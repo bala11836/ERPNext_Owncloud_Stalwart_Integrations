@@ -1,6 +1,6 @@
 # ERP: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 28 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -590,11 +590,11 @@ items as one person and send two as another, then read both lists as each and as
 
 ### P121 — Team tasks: pick up, assign and track work to completion, with one board for every level
 
-**App:** erp · **Also touches:** portal, mobile, dms, general · **State:** open
+**App:** erp · **Also touches:** portal, mobile, dms, general · **State:** in progress
 
 **Owner, 28 November 2026:** "lets go with 'inside ERPNext' with a dashboard tracking tool for quick glance", "include
-the full scope in the P item", "lets start working on this now". Opened the same day. **This item is the plan; nothing
-is built yet.** The design below is the agent's proposal on the owner's requirements; the points under "For the owner
+the full scope in the P item", "lets start working on this now". Opened the same day. **Step 1 of 6 is built and offline-tested (29 November 2026,
+see Progress); nothing is on the test site or in use.** The design below is the agent's proposal on the owner's requirements; the points under "For the owner
 at planning" are the owner's to settle.
 
 **Why (owner):**
@@ -751,6 +751,49 @@ The screen, from top to bottom:
 6. **Escalation days** (the proposal: department head 2 days after the due date, the next level after 7).
 7. **May team members see each other's tasks?** The proposal: no; own tasks and the ones they gave.
 8. **The name** people see: "Tasks".
+
+**Answered by the owner (29 November 2026, on questions 1 and 2):**
+1. **Our own record.**
+2. **The level is another side of the designation, filled in when the employee is onboarded.** There may be many
+   designations, but each fits one of the pre-defined levels of the escalation matrix, or the last one, people who
+   have no login. So: six levels (top management, department head, project manager, site supervisor or engineer,
+   team member, no login); each designation is mapped to one; the person's projects or departments are given at
+   onboarding.
+
+**The other questions: agent's defaults, owner asleep** (owner, 28 November, night: "dont wait for my decisions").
+Each is what is built or will be built unless the owner says otherwise:
+- **3, departments:** the board uses ERPNext's departments as they are; head-office work is the row with no project.
+  Whether the departments are renamed to the nine areas is left open (agent's default, owner asleep).
+- **4, proof and second check:** set per task by the person who gives it; no rule per kind yet (agent's default,
+  owner asleep).
+- **5, compliance calendar:** the company enters its own list; no starter list is shipped (agent's default, owner
+  asleep; step 3).
+- **6, escalation days:** 2 days to the department head, 7 to the next level (agent's default, owner asleep;
+  step 4).
+- **7, team members do not see each other's tasks** (agent's default, owner asleep; built so).
+- **8, the name is "Tasks"** (agent's default, owner asleep).
+- **New, from building step 1 (agent's defaults, owner asleep):**
+  - a supervisor or engineer sees the tasks of the people who **report to them** on the employee record, not a
+    whole site;
+  - a user without an employee record counts as a team member; only `Administrator` is top management without a
+    designation;
+  - rows of projects or departments count only for the three management levels;
+  - a department head heads exactly the departments listed; departments under them in the tree are not followed;
+  - a manager may also start or finish a task for its person; the second check must then be someone else;
+  - the due date is not moved by the task's own person, top management aside;
+  - where the level is kept: a list of our own (`Team Task Level`, designation to level) and one per person
+    (`Team Task Scope`), so nothing is added to ERPNext's Designation or Employee forms. The owner's words "filled
+    when the employee is onboarded" are met by the procedure (SOP), not yet by a field on the onboarding screen.
+
+**Progress (29 November 2026): step 1 built, offline-tested, not on the test site.**
+- Public draft PR #169 (`p121/tasks-core`, `a5cb56b`): the module `team_tasks` (the record and its trail, the six
+  levels, who sees and does what, the calls `mine`, `board`, `task`, `people`, `add`, `act`), its README, the
+  decision-log entry of 29 November, register entry ERPNEXT-4, `docs/sop/team-tasks.md` (draft).
+- 35 offline tests, one per level among them.
+- **Not on the test site:** the test ERP holds another session's build (`90fc6f1`, the Desk top bar and the owner's
+  night list) that waits for the owner's look. Step 1 joins the test site after that, or in the same batch.
+- **Still to do in step 1:** the test site with the made-up accounts of P105; a field for the level and the scope
+  on the onboarding screen, if the owner wants it there and not only in the procedure.
 
 **Mock-up (28 November 2026):** the board at three levels (top management, department head, project manager) and
 the phone's "My tasks", with made-up figures, on a design canvas shared with the owner (private record). It shows

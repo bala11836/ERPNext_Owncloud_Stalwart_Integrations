@@ -2,7 +2,7 @@
 
 > **Generated file: do not edit by hand.** This is the project's work list (every "P" number used in
 > commits, pull requests, READMEs and `docs/decisions.md`) published from the maintainers' private
-> list on 28 November 2026, with every line kept. Only these categories are replaced, by placeholders: the
+> list on 29 November 2026, with every line kept. Only these categories are replaced, by placeholders: the
 > deploying organisation's name (`<tenant>`), host names (`example.com`), IP addresses
 > (documentation ranges), server file paths and rollback folders, mail addresses, names of people and
 > of third parties' internal products, business file names, and links to private records
@@ -266,5 +266,5 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P118 | Waiting approvals with their details, in one call; request ID and version check for ERPNext approvals | [ERP](p-list/erp.md) | mobile · **State:** open | open |
 | P119 | The trail of an item: who did what, when, with reasons | [ERP](p-list/erp.md) | mobile · **State:** open | open |
 | P120 | "Decided by me" and "sent by me" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
-| P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** open | open |
+| P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

@@ -303,21 +303,27 @@ class Rendering(unittest.TestCase):
                             'never the chat server\'s own name: uploaded files are served from that one')
         self.assertEqual(http['services']['isolated-chat-web']['loadBalancer']['servers'][0]['url'], 'http://chat-web:8080')
         headers = http['middlewares'][router['middlewares'][0]]['headers']['customResponseHeaders']
-        self.assertEqual(headers['X-Frame-Options'], 'SAMEORIGIN')
-        self.assertEqual(headers['Content-Security-Policy'], "frame-ancestors 'self'")
+        # P111: inside the Desk and inside no other page
+        self.assertEqual(headers['X-Frame-Options'], '')
+        self.assertEqual(headers['Content-Security-Policy'], "frame-ancestors 'self' https://" + self.HOSTS['erp'])
+        sign_in = http['middlewares'][http['routers']['isolated-chat-auth']['middlewares'][0]]['headers']['customResponseHeaders']
+        self.assertEqual(sign_in['Content-Security-Policy'], "frame-ancestors 'self' https://" + self.HOSTS['erp'])
+        self.assertIn('Path(`/`)', http['routers']['isolated-desk-only-chat-web']['rule'])
+        self.assertEqual(http['middlewares']['isolated-desk-only-chat-web']['redirectRegex']['replacement'],
+                         'https://' + self.HOSTS['erp'] + '/place_holder#chat:${1}')
         self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
         self.assertFalse([name for name in self.routes({**self.HOSTS, 'chat-web': 'test-chat-web.example.net'})['routers']
                           if 'chat' in name], 'no screen without a chat server')
 
-    def test_the_menu_entry_opens_its_own_tab_and_only_where_the_site_names_the_address(self):
+    def test_the_menu_entry_is_an_application_of_the_desk_only_where_the_site_names_the_address(self):
         page = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
         source = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
         self.assertIn("chat = frappe.conf.get('cloud_chat_web_url')", source)
         self.assertIn("re.fullmatch(r'https://[a-z0-9.-]+/', chat)", source, 'an https address and nothing else')
-        self.assertIn("'external': True", source)
+        self.assertNotIn("'external': True", source, 'P111: the chat screen is inside the Desk')
         self.assertIn('{% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}'
                       'data-app-id="{{ app.id | e }}"{% endif %}', page)
-        self.assertIn(".filter(a=>!a.external)", page, 'never put into a frame: its sign-in pages refuse one')
+        self.assertIn(".filter(a=>!a.external)", page, 'an entry marked external would still open in its own tab')
         logo = (ROOT / 'erpnext_drive_integrations/public/app-logos/external-chat.svg').read_text(encoding='utf-8')
         self.assertTrue(logo.startswith('<svg ') and 'script' not in logo and 'href' not in logo)
 

@@ -1693,3 +1693,35 @@ check themselves in keep their existing workflows.
   `integrations/dms/cloud_session/`, `integrations/mail/overlay/components/cloud-session-guard.tsx`,
   `tools/prepare_ingress.py`, `tools/about_components.py`, register entries FRAPPE-5, FRAPPE-7,
   DRIVE-1, DMS-1, WEBMAIL-1 and PROXY-7. AI-assisted by Claude Code.
+
+### The applications' left panes inside the Desk; chat inside the Desk; one mode for all (P111, P114, P115, P116)
+
+- **Decision (owner, 28 November 2026, after a look at the test site):**
+  - **Business system (every Desk application):** My Settings, Manage Dock and Reload leave the user menu at
+    the bottom left and sit just above Edit Sidebar in its style; each runs the framework's own action. The
+    user button is not drawn when nothing else is left in its menu. Insights' left pane has no Collapse button.
+  - **Drive:** the left pane has no fold button; the Preferences page keeps a left pane (Drive draws that page
+    without one, so a copy of the pane stands beside it); the three dots of a space's top level are an element
+    of the path line itself and open Drive's own menu at that place (placed by coordinates before, they sat
+    wrong and stayed behind when the pane changed width).
+  - **DMS:** no fold button and a narrower left pane (204 px); "Manage" and "Administration" are drop-downs
+    whose entries open beneath them, "Attributes" keeps the drop-down Paperless gives it, Dashboard and
+    Documents are untouched; the last line names Paperless-ngx and its version without a link.
+- **The chat screen is an application inside the Desk** (asked for on 28 November). This reverses the choice
+  made with the chat screen (P73): it opened in its own tab and refused every frame, because its sign-in
+  passes through pages of the chat sign-in service that forbid frames. The proxy now lets the chat screen and
+  those sign-in pages be shown inside the Desk and inside no other page (`frame-ancestors` names the Desk
+  alone), and a page visit to the chat screen's own address goes to the Desk (P112).
+- **One mode for all:** the Desk's choice of light, dark or automatic now reaches Mail (its own theme
+  setting), Drive (its theme, with one reload of Drive per change and never while a file is open in an
+  editor) and the DMS, besides the bar and the business system. The Desk repeats font size and mode shortly
+  after an application loads, because some start listening a moment later.
+- **Mail answers the Desk:** search (JMAP search with the person's session; a result opens that message) and
+  the bell (the number of unread messages in the inbox).
+- **Not done:** the mode inside the office editor. Its header, strips and sheet headers were built on fixed
+  light greys by earlier decisions ("always the light theme"); a dark editor means redoing those colours and is
+  left as its own piece of work. The Cameras application is not built.
+- **Where:** `public/module-header-20261115.js`, `public/session.js`, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js`,
+  `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tools/prepare_ingress.py`; register entries
+  FRAPPE-5, DRIVE-1, DMS-1, WEBMAIL-1, CHAT-7, PROXY-7. AI-assisted by Claude Code.

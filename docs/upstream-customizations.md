@@ -314,6 +314,13 @@ Made against: v16.60.2 (`2df0425`).
   and applies the Desk's font size (page zoom) and mode (`data-theme`, `data-theme-mode`).
   **Upgrade: re-check** that the three rows are hidden inside the Desk and present outside it.
 
+- **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
+  above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
+  `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,
+  `.body-sidebar-bottom`) is hidden when no other entry is left. `session.js` hides a button labelled
+  "Collapse" on `/insights`. **Upgrade: re-check** the three rows in each Desk application and Insights'
+  left pane; **silent** if the framework renames those entries (a row would do nothing or be hidden).
+
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
 - **What:** relabels `bootinfo.module_sidebars[*].app` for our modules; filters
@@ -716,6 +723,14 @@ configuration we write (`integrations/chat/configure.py`).
   is on by default (read the release notes and `docs/config.md` of the new version; watch the browser's
   network list on the test site for addresses other than ours).
 - **Tests:** `tests/test_chat_stack.py`; live: sign in, open a room, post, sign out on the test site.
+- **Inside the Desk (P111, P112; 28 November 2026):** the proxy sends the chat screen with
+  `Content-Security-Policy: frame-ancestors 'self' https://<desk>` and without `X-Frame-Options`, and does the
+  same for the chat sign-in service's host, whose pages (Matrix Authentication Service sends
+  `X-Frame-Options: DENY` on everything) must be shown inside the Desk during sign-in. A page visit to the
+  chat screen's own address is redirected to the Desk. The Desk lists Chat where the site setting
+  `cloud_chat_web_url` names the address. **Upgrade: re-check** a first sign-in inside the Desk after an
+  upgrade of the sign-in service or the chat screen; **silent** if either starts sending its own
+  `Content-Security-Policy` (ours replaces it).
 
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
@@ -986,6 +1001,15 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
+
+- **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
+  (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
+  `/account` it shows a copy of the pane (`#uf-account-nav`, kept in `sessionStorage`); the space's menu is
+  opened from `#uf-space-menu`, a button of ours inside the path line, which places Drive's hidden
+  `#space-context-btn` at its own spot and presses it; the Desk's mode is written to `localStorage`
+  `oc_currentThemeName` ("Light Theme", "Dark Theme", or removed for automatic: the names in our
+  `theme.json`) followed by one reload. **Upgrade: re-check** all of these; **silent** if the theme key, the
+  theme names or the element names change.
 
 ### DRIVE-2 Mail attachment picker
 
@@ -1299,6 +1323,13 @@ Made against: 3.4.2.
   The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:
   re-check** the dashboard, a document and the phone width. **Silent** if the element names change.
   Test: `tests/test_desk_top_bar.py` (static).
+
+- **Left menu (owner, 28 November 2026):** a third block of `session.js` hides `.sidebar-slim-toggler`,
+  sets the pane to 204 px (`#sidebarMenu`, `main.col-sidebar-expanded`), turns each `h6.sidebar-heading`
+  into a drop-down for the list after it (the row holding `.attributes-row` and the version line always
+  stay), removes the link from the "Paperless-ngx v…" line, and puts the Desk's mode back into
+  `data-bs-theme` whenever Paperless rewrites it. **Upgrade: re-check** the menu on the dashboard and on an
+  administration page, and the mode.
 
 ### DMS-2 Set-up through the Django shell
 

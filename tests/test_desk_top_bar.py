@@ -252,8 +252,27 @@ class InsideTheDesk(unittest.TestCase):
 
     def test_a_spaces_top_level_looks_like_a_folder(self):              # P115 (v)
         self.assertIn('html.uf-in-desk .space-header{position:absolute!important;width:0!important;height:0!important;', DRIVE_DESK)
-        self.assertIn('html.uf-in-desk .space-header #space-context-btn{visibility:visible!important;position:fixed!important;', DRIVE_DESK)
         self.assertIn("document.querySelector('#files-breadcrumb li:last-child')", DRIVE_DESK)
+
+    def test_the_spaces_three_dots_sit_in_the_path_line_and_open_drives_own_menu_there(self):
+        # Owner, 28 November 2026: the dots were misaligned and stayed behind when the left pane changed width,
+        # because they were placed by coordinates. They are now an element of the path line itself.
+        self.assertIn("b.id='uf-space-menu'", DRIVE_DESK)
+        self.assertIn('crumb.append(b)', DRIVE_DESK)
+        self.assertIn("own.style.left=Math.round(r.left)+'px';own.style.top=Math.round(r.top)+'px';own.click();", DRIVE_DESK)
+        self.assertIn('html.uf-in-desk .space-header #space-context-btn{position:fixed!important;visibility:hidden!important;', DRIVE_DESK)
+        self.assertNotIn('--uf-space-left', DRIVE_DESK)
+
+    def test_drives_left_pane_has_no_fold_button_and_a_folded_one_is_opened_once(self):
+        self.assertIn('html.uf-in-desk #web-nav-sidebar>button:first-child{display:none!important}', DRIVE_DESK)
+        self.assertIn("pane.classList.contains('oc-app-navigation-collapsed')&&!fold.dataset.ufOpened){fold.dataset.ufOpened='1';fold.click();}", DRIVE_DESK)
+
+    def test_drives_preferences_page_keeps_a_left_pane(self):
+        # Drive draws its account page without the left pane; a copy stands beside it.
+        self.assertIn("box.id='uf-account-nav'", DRIVE_DESK)
+        self.assertIn('html.uf-account #web-content-main{padding-left:246px!important}', DRIVE_DESK)
+        self.assertIn("else if(!account&&copy){copy.remove();document.documentElement.classList.remove('uf-account');}", DRIVE_DESK)
+        self.assertIn("if(/^\\/(?!\\/)/.test(to)&&!to.startsWith('/account'))go(to);", DRIVE_DESK)
 
     def test_dms_green_band_and_logo_are_hidden_and_upload_is_not_replaced(self):   # P114
         self.assertIn('pngx-app-frame>nav.navbar{display:none!important}', DMS_DESK)
@@ -297,6 +316,36 @@ class InsideTheDesk(unittest.TestCase):
 
     def test_mail_follows_the_desks_font_size(self):
         self.assertIn("e.data.type === 'look' && [0.9, 1, 1.15].includes(e.data.font)", MAIL)
+
+    def test_dms_left_pane_has_no_fold_button_and_is_narrower(self):
+        self.assertIn('#sidebarMenu .sidebar-slim-toggler{display:none!important}', DMS_DESK)
+        self.assertIn('pngx-app-frame #sidebarMenu{width:204px!important}', DMS_DESK)
+        self.assertIn("side.classList.contains('slim')&&!fold.dataset.ufOpened){fold.dataset.ufOpened='1';fold.click();}", DMS_DESK)
+
+    def test_dms_manage_and_administration_are_drop_downs_and_attributes_keeps_its_own(self):
+        self.assertIn("for(const heading of side.querySelectorAll('h6.sidebar-heading'))", DMS_DESK)
+        self.assertIn('#sidebarMenu ul.uf-group-items.uf-closed>li:not(.uf-keep){display:none!important}', DMS_DESK)
+        self.assertIn("li.classList.toggle('uf-keep',!!li.querySelector('.attributes-row'))", DMS_DESK)
+        self.assertIn("heading.setAttribute('aria-expanded',String(shown))", DMS_DESK)
+        # a group holding the page that is open stays open; Dashboard and Documents are not touched
+        self.assertIn("const current=!!list.querySelector('li:not(.uf-keep) a.active')", DMS_DESK)
+
+    def test_dms_last_line_names_paperless_without_a_link(self):
+        self.assertIn('#sidebarMenu .uf-plain-link{pointer-events:none!important;', DMS_DESK)
+        self.assertIn("/paperless-ngx v/i.test(a.textContent)?'uf-plain-link':'uf-plain-hide'", DMS_DESK)
+
+    def test_insights_has_no_collapse_button_inside_the_desk(self):
+        self.assertIn("if (location.pathname.startsWith('/insights')) {", ERP)
+        self.assertIn("/^collapse$/i.test(el.textContent.trim())", ERP)
+
+    def test_my_settings_manage_dock_and_reload_sit_above_edit_sidebar(self):
+        header = (ROOT / 'erpnext_drive_integrations/public/module-header-20261115.js').read_text(encoding='utf-8')
+        self.assertIn("const USER_ROWS=[['settings','My Settings','settings'],['workspace-selector','Manage Dock','monitor'],['reload','Reload','rotate-ccw']];", header)
+        self.assertLess(header.index("row.className='uf-user-row'"), header.index("edit.innerHTML=icon('pencil')+'<span>Edit Sidebar</span>'"))
+        # each row runs the framework's own action for that entry
+        self.assertIn("row.onclick=()=>userOptions(sidebar).find(x=>x.name===name)?.onclick?.();", header)
+        # the user button goes only when nothing else is left in its menu
+        self.assertIn("document.body.classList.toggle('uf-user-moved',options.length>0&&options.every(o=>moved.has(o.name)));", header)
 
     def test_the_business_system_hides_its_own_search_notification_and_help_rows(self):
         self.assertIn("'body .body-sidebar .standard-items-band,body .body-sidebar .uf-help,'", ERP)

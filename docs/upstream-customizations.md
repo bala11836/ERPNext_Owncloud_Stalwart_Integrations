@@ -982,7 +982,7 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
   `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261128-bar.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261129-pane.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).

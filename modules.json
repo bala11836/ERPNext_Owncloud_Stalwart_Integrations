@@ -56,6 +56,19 @@
       ]
     },
     {
+      "id": "frigate",
+      "title": "Frigate network video recorder",
+      "summary": "Frigate settings for recording IP cameras on TrueNAS, with the login on and camera passwords kept out of the repository (P46 trial).",
+      "readme": "integrations/frigate/README.md",
+      "paths": ["integrations/frigate/**", "tests/test_frigate.py"],
+      "depends_on": [],
+      "tests": ["tests/test_frigate.py"],
+      "upstream": [
+        {"name": "Frigate", "license": "MIT", "url": "https://github.com/blakeblackshear/frigate"},
+        {"name": "OpenVINO Open Model Zoo (SSDLite MobileNet v2)", "license": "Apache-2.0", "url": "https://github.com/openvinotoolkit/open_model_zoo"}
+      ]
+    },
+    {
       "id": "erp-addon-shell",
       "title": "ERP add-on shell",
       "summary": "The single installed Frappe app: hook composition with per-feature switches (cloud_features), bootstrap, migration, shared role fixtures and app logos.",
@@ -171,6 +184,7 @@
         "tests/test_custom_hr_face_queue.py",
         "tests/test_custom_hr_face_switch.py",
         "tests/test_custom_hr_face_enrolers.py",
+        "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
         "deployment/face-models.json",
@@ -187,6 +201,7 @@
         "tests/test_custom_hr_face_queue.py",
         "tests/test_custom_hr_face_switch.py",
         "tests/test_custom_hr_face_enrolers.py",
+        "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
         "tests/test_custom_hr_face_engine.py"
@@ -242,6 +257,31 @@
           "license": "MIT",
           "url": "https://github.com/frappe/frappe"
         }
+      ]
+    },
+    {
+      "id": "mobile-push",
+      "title": "Mobile push",
+      "summary": "Alerts to the mobile app while it is closed: the Mobile Device list, register / unregister calls, and data-only messages to Google FCM when something waits for a person or was returned to them.",
+      "readme": "erpnext_drive_integrations/mobile_push/README.md",
+      "paths": ["erpnext_drive_integrations/mobile_push/**", "tests/test_mobile_push.py"],
+      "depends_on": ["erp-addon-shell"],
+      "tests": ["tests/test_mobile_push.py"],
+      "upstream": [
+        {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"},
+        {"name": "Firebase Cloud Messaging HTTP v1 (Google service, no code included)", "license": "Google APIs Terms of Service", "url": "https://firebase.google.com/docs/cloud-messaging"}
+      ]
+    },
+    {
+      "id": "notifications",
+      "title": "Notification service",
+      "summary": "One function through which the business system tells a person something: a decision alerts the phone and is reminded every 4 hours by day, information goes to the Notices room in chat, mail is the fallback; each event once, a record of what was sent, and the numbers of what waits for a person.",
+      "readme": "erpnext_drive_integrations/notifications/README.md",
+      "paths": ["erpnext_drive_integrations/notifications/**", "tests/test_notifications.py", "tests/test_notification_service.py"],
+      "depends_on": ["erp-addon-shell", "mobile-push", "chat-rooms", "custom-hr"],
+      "tests": ["tests/test_notifications.py", "tests/test_notification_service.py"],
+      "upstream": [
+        {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"}
       ]
     },
     {
@@ -425,6 +465,39 @@
           "name": "Synapse",
           "license": "AGPL-3.0",
           "url": "https://github.com/element-hq/synapse"
+        }
+      ]
+    },
+    {
+      "id": "cameras",
+      "title": "Cameras on the Desk",
+      "summary": "Live view and recordings of the Frigate recorder for administrators, played through the ERP: the ERP checks every request and forwards only allowed recorder addresses; nothing to download (P87).",
+      "readme": "erpnext_drive_integrations/cameras/README.md",
+      "paths": [
+        "erpnext_drive_integrations/cameras/**",
+        "erpnext_drive_integrations/www/cameras.html",
+        "erpnext_drive_integrations/www/cameras.py",
+        "erpnext_drive_integrations/public/cameras/**",
+        "tests/test_cameras.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "frigate"
+      ],
+      "tests": [
+        "tests/test_cameras.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frigate",
+          "license": "MIT",
+          "url": "https://github.com/blakeblackshear/frigate"
+        },
+        {
+          "name": "hls.js",
+          "license": "Apache-2.0",
+          "url": "https://github.com/video-dev/hls.js"
         }
       ]
     },

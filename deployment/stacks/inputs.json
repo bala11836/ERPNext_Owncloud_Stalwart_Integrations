@@ -702,5 +702,13 @@
   "CI_CHAT_CONFIGURE_FEDERATION": {
     "kind": "setting",
     "default": "off"
+  },
+  "CI_CHAT_CONFIGURE_CHAT_WEB_URL": {
+    "kind": "setting",
+    "default": "https://chat-web.example.com/"
+  },
+  "CI_CHAT_CONFIGURE_APP_REDIRECT": {
+    "kind": "setting",
+    "default": "in.unformat.erp:/chat"
   }
 }

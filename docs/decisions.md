@@ -1658,6 +1658,29 @@ check themselves in keep their existing workflows.
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
 
+### Chat: one left pane with a drop-down per space; only our two clients may sign in (P73, P18, P111, P53; 29 November 2026)
+
+- **Decision (owner, 29 November 2026):** "i need a neat simple layout in chat … merge 2 panes on left into one …
+  search in 2 places can be removed … clicking a space (project) will give a drop down of rooms (departments)";
+  people get no settings screen in chat; and "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys".
+- **Layout:** a module of Element Web's own plug-in interface, mounted into the unchanged image (no file of
+  Element's is replaced, and nothing has to be built): one left pane with the spaces as headings and their rooms in
+  drop-downs, "People" for one-to-one chats; Element's space strip, room list (with its search box, filter chips and
+  "+"), space page, settings screen and prompts are hidden; the message box says "Send a message…". Inside the
+  Desk it follows the Desk's mode and font size, runs Element's own message search for the Desk's search (P53), and
+  ends its session on the Desk's sign-out. Register entry CHAT-8.
+- **Clients:** MAS knows exactly two clients, the Desk's chat screen and our phone app; the old-style login other
+  apps use is not served; registering a new client is refused at the proxy, because MAS 1.30.0 has no setting for
+  it; signing in by a code from another device is off. Register entry CHAT-9.
+- **Considered:** our own image of Element with patched files (more to rebuild at every upgrade, for nothing the
+  plug-in interface cannot do); only settings and styles (cannot make the drop-down); our own chat screen for the
+  browser (a whole chat program to keep while the phone app builds its own); another client such as Cinny (also two
+  panes).
+- **Where:** `integrations/chat/web-module/`, `integrations/chat/element-config.json`, `integrations/chat/configure.py`,
+  `tools/prepare_ingress.py`, `deployment/stacks/chat.compose.json`, `tests/test_chat_web_module.py`,
+  `tests/test_chat_stack.py`. AI-assisted by Claude Code.
+
 ### Chat: spaces and department rooms, no encryption, other servers off; Cameras kept apart (P73, P87, P50; 29 November 2026)
 
 - **Decision (owner, 29 November 2026, answering four questions):**

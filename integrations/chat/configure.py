@@ -13,7 +13,10 @@ once and kept: replacing it would sign every session out. Choices fixed here (ow
 only through the upstream sign-in service (no passwords, no registration), and people cannot change the name or
 mail address that comes from the sign-in service. Owner, 29 November 2026: no room is ever encrypted (a small rule
 module, `company_rules.py`, written next to the configuration, refuses it), and chatting with other Matrix servers
-is a switch for the administrator (`FEDERATION`), off unless the profile turns it on.
+is a switch for the administrator (`FEDERATION`), off unless the profile turns it on. Owner, 29 November 2026
+(P18, P73): chat is used only in the Desk's chat screen and in our phone app, so MAS knows exactly those two
+clients (`DESK_CLIENT_ID`, `APP_CLIENT_ID`), the old-style login other chat apps use is not served, and no other
+app can register itself (the proxy refuses MAS's registration address; `tools/prepare_ingress.py`).
 """
 import hashlib
 import ipaddress
@@ -27,8 +30,16 @@ SYNAPSE_UID, MAS_UID = 991, 65532
 REQUIRED = ('CHAT_SERVER_NAME', 'CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'SYNAPSE_DB_PASSWORD', 'MAS_DB_PASSWORD',
             'SHARED_SECRET', 'MACAROON_SECRET', 'FORM_SECRET', 'MAS_ENCRYPTION_SECRET', 'UPSTREAM_ID',
             'UPSTREAM_ISSUER', 'UPSTREAM_CLIENT_ID', 'UPSTREAM_CLIENT_SECRET', 'UPSTREAM_NAME', 'LOCALPART_TEMPLATE',
-            'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID', 'FEDERATION')
+            'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID', 'FEDERATION',
+            'CHAT_WEB_URL', 'APP_REDIRECT')
 FEDERATION_VALUES = ('off', 'on')
+# The only two clients that may sign people in to chat (P18, P73). Both are public clients (a browser page and a
+# phone app cannot keep a secret), so their identifiers are not secret. The Desk's chat screen names its own in
+# integrations/chat/element-config.json (`oidc_static_clients`); the phone app uses the second.
+DESK_CLIENT_ID = '01JDESKCHATWEB000000000000'
+APP_CLIENT_ID = '01JAPPCHAT0000000000000000'
+# A phone app's sign-in returns to an address of the app's own (a custom scheme such as com.example.app:/chat).
+APP_REDIRECT = re.compile(r'[a-z][a-z0-9+.-]*:/[A-Za-z0-9/._~-]*')
 # No room is encrypted (owner, 29 November 2026), so the company can keep, search and export every message. The
 # server enforces it whatever a chat app asks: an encryption setting in a new room's request is dropped (the room is
 # made without it), and a later attempt to switch a room to encryption is refused. Rooms made before this rule are
@@ -77,7 +88,7 @@ def settings(env):
     values = {name: str(env[name]).strip() for name in REQUIRED}
     if not HOST.fullmatch(values['CHAT_SERVER_NAME']):
         raise ValueError('CHAT_SERVER_NAME must be a host name')
-    for name in ('CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'UPSTREAM_ISSUER'):
+    for name in ('CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'UPSTREAM_ISSUER', 'CHAT_WEB_URL'):
         if not values[name].startswith('https://'):
             raise ValueError(name + ' must be an https address')
         if not values[name].endswith('/'):
@@ -97,6 +108,8 @@ def settings(env):
     values['FEDERATION'] = values['FEDERATION'].lower()
     if values['FEDERATION'] not in FEDERATION_VALUES:
         raise ValueError('FEDERATION must be off or on')
+    if not APP_REDIRECT.fullmatch(values['APP_REDIRECT']) or values['APP_REDIRECT'].startswith(('http:', 'https:')):
+        raise ValueError('APP_REDIRECT must be an address of the app\'s own, such as com.example.app:/chat')
     return values
 
 
@@ -193,8 +206,9 @@ def mas(values):
         'http': {
             'public_base': values['CHAT_AUTH_URL'],
             'listeners': [{'name': 'web', 'binds': [{'address': '[::]:8080'}],
+                           # no 'compat': the old-style login (/login) that other chat apps use is not served
                            'resources': [{'name': name} for name in
-                                         ('discovery', 'human', 'oauth', 'compat', 'graphql', 'assets')]},
+                                         ('discovery', 'human', 'oauth', 'graphql', 'assets')]},
                           {'name': 'internal', 'binds': [{'address': '[::]:8081'}], 'resources': [{'name': 'health'}]}],
         },
         'database': {'uri': 'postgresql://mas:%s@database-mas:5432/mas?sslmode=disable' % values['MAS_DB_PASSWORD']},
@@ -203,6 +217,16 @@ def mas(values):
         'secrets': {'encryption': encryption_key(values['MAS_ENCRYPTION_SECRET']),
                     'keys': [{'kid': 'chat-1', 'key_file': '/config/signing.pem'}]},
         'passwords': {'enabled': False},
+        # Only our two clients (P18, P73): the Desk's chat screen and the phone app. Another app could only use one
+        # by receiving its sign-in at the address listed here, which is ours.
+        'clients': [
+            {'client_id': DESK_CLIENT_ID, 'client_name': 'Chat in the Desk', 'client_auth_method': 'none',
+             'redirect_uris': [values['CHAT_WEB_URL']]},
+            {'client_id': APP_CLIENT_ID, 'client_name': 'Phone app', 'client_auth_method': 'none',
+             'redirect_uris': [values['APP_REDIRECT']]},
+        ],
+        # No signing in on one device by typing a code shown on another.
+        'oauth': {'device_code_grant_enabled': False},
         'account': {'email_change_allowed': False, 'displayname_change_allowed': False,
                     'password_registration_enabled': False, 'password_change_allowed': False,
                     'password_recovery_enabled': False, 'account_deactivation_allowed': False},

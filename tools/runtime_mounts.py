@@ -43,7 +43,8 @@ identity_proxy_files = {
 copy_dirs = {'/opt/cloud-extension': 'integrations/dms',
              '/templates': 'integrations/authentik/invite-recovery/templates',
              '/srv/public': 'integrations/authentik/invite-recovery/public',
-             '/srv/site': 'integrations/website/site'}
+             '/srv/site': 'integrations/website/site',
+             '/modules/cloud-desk': 'integrations/chat/web-module'}
 # Mount target -> repository file, copied unchanged (office editor).
 editor_files = {
     '/etc/onlyoffice/documentserver/local-production-linux.json': 'deployment/config/onlyoffice-local-production-linux.json',

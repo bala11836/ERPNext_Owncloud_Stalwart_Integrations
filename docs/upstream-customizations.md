@@ -700,7 +700,8 @@ configuration we write (`integrations/chat/configure.py`).
 
 - **What and why:** the unchanged Element Web image with one configuration file that names only our chat
   server and switches off everything that calls an outside service (integration manager, calls, identity
-  server, link previews, location sharing, feedback). No file of theirs is replaced.
+  server, link previews, location sharing, feedback). No file of theirs is replaced; our module is mounted next to
+  them (CHAT-8).
 - **How:** `integrations/chat/element-config.json` (mounted as `/app/config.json`),
   `deployment/stacks/chat.compose.json` (`web`), `tools/prepare_ingress.py` (its own host, not frameable).
 - **Upgrade:** **re-check:** **silent** if a setting is renamed or a new feature that calls an outside service
@@ -708,10 +709,58 @@ configuration we write (`integrations/chat/configure.py`).
   network list on the test site for addresses other than ours).
 - **Tests:** `tests/test_chat_stack.py`; live: sign in, open a room, post, sign out on the test site.
 
+### CHAT-8 Our module inside the chat screen: one left pane, the Desk's search and look (re-check every upgrade)
+
+- **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
+  space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
+  "People" and any other room under "Other rooms"; no search box in the room list or on a space's page, no filter
+  chips, no "+", no space page, no settings screen, no prompts (device verification and the like); the message box
+  says "Send a message…" (no room is encrypted, CHAT-2). The Desk's mode and font size become Element's own
+  settings on the device; the Desk's search with Chat chosen runs Element's own message search over all rooms;
+  the Desk's sign-out ends the chat session.
+- **How:** `integrations/chat/web-module/index.js` (a module of Element Web's plug-in interface, version 2; the
+  image loads every folder mounted under `/modules`), `integrations/chat/web-module/translations.json` (Element's
+  `custom_translations_url`), `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`
+  (`web`, mount `chat_web_1`). No file of Element's is replaced. The module reads Element's own objects that
+  Element publishes for debugging (`window.mxMatrixClientPeg`, `mxSettingsStore`, `mxDispatcher`), Element's
+  class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer`, `mx_RoomSearchAuxPanel` and the others in
+  the module's style), the dispatcher action `focus_search`, the settings `baseFontSizeV2`, `theme` and
+  `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
+  `composer|placeholder_thread`.
+- **Made against:** Element Web 1.12.36 (image pinned in `deployment/stacks/chat.compose.json`), plug-in interface
+  2.5.0.
+- **Upgrade:** **re-check every Element upgrade.** **Loud:** `tests/test_chat_web_module.py` fails when the image
+  pin changes until `integrations/chat/web-module-base.json` is updated after the check; Element refuses the module
+  if its plug-in interface leaves version 1 or 2. **Silent** if a class name, a published object, the dispatcher
+  action, a setting or a translation key changes: Element's own room list, settings or wording come back, or the
+  Desk's search answers "unsupported". Check on the test site as a made-up person: the one pane and its drop-downs,
+  unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search.
+- **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
+
+### CHAT-9 Only our two clients may sign people in to chat
+
+- **What and why (owner, 29 November 2026; P18, P73):** chat is used only in the Desk's chat screen and in our
+  phone app, both behind the sign-in service's passkeys. The authentication service (MAS) knows exactly those two
+  clients; the old-style login (`/login`, the "compat" part of MAS) that other chat apps use is not served; signing
+  in by a code shown on another device is off; and MAS's registration address, through which a chat app registers
+  itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
+  1.30.0, has none), so the proxy does it.
+- **How:** `integrations/chat/configure.py` (`mas`: `clients`, the listener's resources without `compat`,
+  `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
+  `tools/prepare_ingress.py` (`chat-auth-registration`).
+- **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
+- **Upgrade:** **re-check:** **silent** if MAS adds another way for a client to appear (a new registration path or
+  a setting that turns one on), or Element stops honouring `oidc_static_clients` (the Desk's chat screen would try
+  to register and be refused: loud for people). Clients registered before this change stay in MAS's database until
+  they are removed.
+- **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
+  the Desk's chat screen signs in.
+
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`
-  and `refresh` go to the authentication service; `/_synapse/admin` is not routed.
+  and `refresh` go to the authentication service, which no longer serves them (CHAT-9: no old-style login), so
+  they answer "not found"; `/_synapse/admin` is not routed.
 - **How:** `tools/prepare_ingress.py` (test site). Production route file: not written yet.
 - **Upgrade:** **re-check:** **silent** if upstream adds a delegated path (sign-in from an app then fails).
 - **Tests:** `tests/test_chat_stack.py`.

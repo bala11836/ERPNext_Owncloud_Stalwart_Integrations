@@ -87,10 +87,17 @@ answered with `found`, `ok` and, when not, `reason` `signed-out` or `unsupported
 answers only the Desk's address (`https://erp.example.com`, filled in at render). A new Element image is pinned
 only after the module was checked against it (`web-module-base.json`).
 
+**No consent page for our own clients** (register CHAT-10): MAS 1.30 asks for consent at every sign-in and cannot
+skip it, so `mas-templates/` (MAS's own page templates from the pinned image) is mounted as MAS's templates, with
+one change: the consent page continues by itself for the Desk's chat screen and our phone app. A person's first
+sign-in also makes their chat account without asking (`skip_confirmation`). A new MAS image is pinned only after
+the templates were taken again from it (`mas-templates-base.json`).
+
 ## Tests
 
 - `tests/test_chat_stack.py`
 - `tests/test_chat_web_module.py`
+- `tests/test_chat_mas_templates.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 
@@ -99,6 +106,7 @@ Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP
 - Synapse — AGPL-3.0 — https://github.com/element-hq/synapse
 - Element Web — AGPL-3.0 — https://github.com/element-hq/element-web
 - Matrix Authentication Service — AGPL-3.0 — https://github.com/element-hq/matrix-authentication-service
+  (its page templates are copied into `mas-templates/` with their headers; one page changed, see CHAT-10)
 
 Upstream licenses are as published by each project; verify them at the pinned version before redistributing (LICENSES.md).
 

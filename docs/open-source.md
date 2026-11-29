@@ -57,7 +57,7 @@
 | [OpenCV (opencv-python-headless)](https://github.com/opencv/opencv) | Apache-2.0 | custom-hr (P95), erp image | already in the ERP image through an upstream app, pinned at 5.0.0.93 in deployment/python-constraints.txt (no advisories, OSV, 26 November 2026); Python packages are not in the daily watch yet (gap) | runs the face models on the server |
 | [OpenCV Zoo: SFace and YuNet](https://github.com/opencv/opencv_zoo) | Apache-2.0 (SFace), MIT (YuNet) | custom-hr (P95) | daily watch: `opencv_zoo` | model files pinned by commit and SHA-256 (deployment/face-models.json); SFace training data unverified, asked upstream (opencv/opencv_zoo#313) |
 | [Synapse](https://github.com/element-hq/synapse) | AGPL-3.0 | chat | daily watch: `ghcr.io/element-hq/synapse` |  |
-| [Matrix Authentication Service](https://github.com/element-hq/matrix-authentication-service) | AGPL-3.0 | chat | daily watch: `ghcr.io/element-hq/matrix-authentication-service` |  |
+| [Matrix Authentication Service](https://github.com/element-hq/matrix-authentication-service) | AGPL-3.0 | chat | daily watch: `ghcr.io/element-hq/matrix-authentication-service` | its page templates are copied, with their headers, into integrations/chat/mas-templates; one page changed (register CHAT-10) |
 | [Sygnal](https://github.com/element-hq/sygnal) | AGPL-3.0 | chat | daily watch: `matrixdotorg/sygnal` |  |
 | [Element Web](https://github.com/element-hq/element-web) | AGPL-3.0 | chat | daily watch: `ghcr.io/element-hq/element-web` |  |
 

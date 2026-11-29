@@ -119,7 +119,8 @@
         }
       },
       "volumes": [
-        "mas-config:/config:ro"
+        "mas-config:/config:ro",
+        "${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/chat_mas_0:/cloud-templates:ro"
       ],
       "mem_limit": "512m",
       "ports": [

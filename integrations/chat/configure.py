@@ -38,6 +38,8 @@ FEDERATION_VALUES = ('off', 'on')
 # integrations/chat/element-config.json (`oidc_static_clients`); the phone app uses the second.
 DESK_CLIENT_ID = '01JDESKCHATWEB000000000000'
 APP_CLIENT_ID = '01JAPPCHAT0000000000000000'
+# Where the stack mounts our copy of MAS's page templates (integrations/chat/mas-templates, CHAT-10).
+TEMPLATES = '/cloud-templates/'
 # A phone app's sign-in returns to an address of the app's own (a custom scheme such as com.example.app:/chat).
 APP_REDIRECT = re.compile(r'[a-z][a-z0-9+.-]*:/[A-Za-z0-9/._~-]*')
 # No room is encrypted (owner, 29 November 2026), so the company can keep, search and export every message. The
@@ -228,6 +230,9 @@ def mas(values):
         ],
         # No signing in on one device by typing a code shown on another.
         'oauth': {'device_code_grant_enabled': False},
+        # MAS's own pages, with a consent page that continues by itself for our two clients (CHAT-10): MAS 1.30
+        # asks for consent at every sign-in and has no setting to skip it (upstream #6199).
+        'templates': {'path': TEMPLATES},
         'account': {'email_change_allowed': False, 'displayname_change_allowed': False,
                     'password_registration_enabled': False, 'password_change_allowed': False,
                     'password_recovery_enabled': False, 'account_deactivation_allowed': False},
@@ -236,6 +241,9 @@ def mas(values):
             'client_id': values['UPSTREAM_CLIENT_ID'], 'client_secret': values['UPSTREAM_CLIENT_SECRET'],
             'token_endpoint_auth_method': 'client_secret_basic', 'scope': 'openid profile email chat',
             'claims_imports': {
+                # A person's first sign-in makes their chat account at once, without an "import your data" page
+                # (every value comes from the sign-in service and cannot be changed).
+                'skip_confirmation': True,
                 'localpart': {'action': 'require', 'template': values['LOCALPART_TEMPLATE']},
                 'displayname': {'action': 'force', 'template': '{{ user.name }}'},
                 'email': {'action': 'force', 'template': '{{ user.email }}'}},

@@ -250,5 +250,12 @@
     "path": "chat_web_1",
     "target": "/modules/cloud-desk",
     "source_kind": "directory"
+  },
+  {
+    "stack": "chat",
+    "service": "mas",
+    "path": "chat_mas_0",
+    "target": "/cloud-templates",
+    "source_kind": "directory"
   }
 ]

@@ -1673,6 +1673,12 @@ check themselves in keep their existing workflows.
 - **Clients:** MAS knows exactly two clients, the Desk's chat screen and our phone app; the old-style login other
   apps use is not served; registering a new client is refused at the proxy, because MAS 1.30.0 has no setting for
   it; signing in by a code from another device is off. Register entry CHAT-9.
+- **No consent page (decided through the main session, 29 November 2026):** MAS 1.30.0 asks for consent at every
+  sign-in and has no setting to skip it, so the stack mounts MAS's own templates with a consent page that continues
+  by itself for our two clients; the first sign-in's "import your data" page is skipped by MAS's own setting.
+  Checked against the pinned image, so an upgrade fails loudly until it is redone. Register entry CHAT-10.
+  Considered: a patched MAS image (a source patch to rebuild and publish at every upgrade); accepting the page until
+  upstream #6199 lands; not ending the chat session on the Desk's sign-out (breaks the one sign-out).
 - **Considered:** our own image of Element with patched files (more to rebuild at every upgrade, for nothing the
   plug-in interface cannot do); only settings and styles (cannot make the drop-down); our own chat screen for the
   browser (a whole chat program to keep while the phone app builds its own); another client such as Cinny (also two

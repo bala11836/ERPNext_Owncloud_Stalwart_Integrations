@@ -757,6 +757,28 @@ configuration we write (`integrations/chat/configure.py`).
 - **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
   the Desk's chat screen signs in.
 
+### CHAT-10 Our copy of MAS's page templates: no consent page for our two clients (workaround; re-apply every upgrade)
+
+- **What and why (owner's decision through the main session, 29 November 2026; P73, P18):** people signing in to
+  chat from the Desk or from our phone app see no consent page and no "import your data" page; both clients are
+  ours. MAS 1.30.0 sends every browser sign-in to its consent page (`crates/handlers/src/oauth2/authorization`) and
+  has no setting to skip it (upstream request element-hq/matrix-authentication-service#6199, open). So the stack
+  mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
+  is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
+  sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
+  `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
+  upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
+  `deployment/stacks/chat.compose.json` (`mas`, mount `chat_mas_0` at `/cloud-templates`).
+- **Made against:** Matrix Authentication Service 1.30.0 (image pinned in `deployment/stacks/chat.compose.json`).
+- **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
+  image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
+  a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
+  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
+  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  the mount and `templates.path`.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`

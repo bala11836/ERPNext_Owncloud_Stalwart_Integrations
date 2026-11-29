@@ -6,6 +6,52 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### The phone app has five places: Cockpit, Tasks, Inbox, Chat, More; the Desk keeps one Inbox (P50, P121, P108, P73)
+
+- **Decision (owner, with the app's developer, 29 November 2026):**
+  1. **The Desk keeps one Inbox** as its home, as decided in the entry below. **On the phone that one Inbox becomes
+     three places:**
+     - **Cockpit:** dashboards and analytics;
+     - **Tasks:** the work a person was given, and for managers their team's work (the "my work" and "Team" parts
+       of the Desk's Inbox, unchanged in content);
+     - **Inbox:** approvals and the rest that needs the person or informs them, as already built in the native app.
+  2. **The bottom bar, in this order: Cockpit, Tasks, Inbox, Chat, More.** The app opens on **Cockpit**.
+  3. **More** holds Work, Mail and everything else.
+- **What this replaces:** the four places (Inbox, Cockpit, Chat, More) agreed earlier the same day, and for the
+  phone only the rule of the entry below that the word "Tasks" is shown nowhere: the phone has a tab with that
+  name. The Desk is not changed.
+- **Why:** on a phone, dashboards are for looking and the Inbox is for doing; one long screen holding approvals,
+  work and charts would bury an overdue job. On the Desk there is room for all of it in one view.
+- **Agreed with it (the agent's proposals, the owner's "go", 29 November 2026; several were first proposed by the
+  app's developer):**
+  - **Check-in stays one tap from the first screen:** "My attendance" with its button is the first card of
+    Cockpit; a long press on the app's icon also offers "Check in".
+  - **Cockpit is never empty:** everyone sees their own numbers (attendance this month, leave balance, work done
+    on time); a supervisor also the site's day; managers the dashboards.
+  - **One thing appears once:** a task is shown in Tasks only, never also as a line in the Inbox. The Tasks tab
+    carries a count of new and overdue work. The switch **Mine | Team** for supervisors and above is in Tasks.
+  - **Notices and alerts are in the Inbox** ("for my information") **and nowhere else: each person's read-only
+    Notices room in chat is dropped.** This replaces the rule of 27 November 2026 that information goes to the
+    person's Notices room. Group rooms for announcements (chat spaces, P73) are a different thing and stay.
+  - **Mail** keeps its card in the Inbox; More shows the count of unread mail.
+  - **Only approvals ring.** Work given to a person, or overdue, arrives with the normal sound; notices and the
+    managers' daily summary make no sound. The server gives work and notices their own kind in the phone messages
+    so the phone can tell them apart.
+  - **"Make a task" on a chat message,** for managers: a person and a due date; the task lands in Tasks and links
+    back to the message. An incident is now a chat message, and a quiet thread is archived after 72 hours; this
+    keeps an unsolved one alive until it is done.
+  - **Staff are told that company chat is not private:** one line when chat first opens ("Company chat: messages
+    are kept by the company and can be read by its administrators"), and the same in the consent texts.
+  - **More is grouped:** Apps; Me; This phone.
+  - **The Inbox stays short for managers:** "needs my decision" first; each group shows its first five items with
+    "Show all"; "for my information" is folded when nothing is new; without a connection the last copy opens with
+    its age.
+- **Not built.** The app's part is the developer's (public pull request #114). On the server it needs: the kinds
+  for work and notices in the phone messages and notices leaving the Notices room (notification service, P108);
+  notices in the Inbox's call (P121 step 2); the chat message as the source of a task (`team_tasks`, P121).
+- **Where:** P50 (the app), P121 (tasks and the Inbox's call), P108 (notification service), P73 (chat);
+  `docs/sop/how-we-use-the-system.md` ("The Inbox").
+
 ### One Inbox is the home of the Desk and the phone; no separate Tasks screen (P121, P53, P111)
 
 - **Decision (owner, 29 November 2026):**

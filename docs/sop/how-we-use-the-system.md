@@ -24,8 +24,8 @@ them. The step-by-step procedures are linked; the reasons are in `docs/decisions
 ## The Inbox (decided 29 November 2026; being built)
 
 One place, with one name on the Desk and in the app. **The Inbox collects all alerts and notifications, from the
-workflows and from the applications themselves.** It is the first thing a person sees: the Desk opens into it, and
-so does the app.
+workflows and from the applications themselves.** On the Desk it is the first thing a person sees: the Desk opens
+into it. The phone app shows the same content in three places (see the end of this section) and opens on Cockpit.
 
 - **On top, three cards:** approvals waiting for you; the gist of your unread mail; chat mentions of you.
 - **Below, one list in three groups:**
@@ -38,7 +38,17 @@ so does the app.
 - **Managers** (supervisors and above) switch between **Mine** and **Team**. Team shows the pending work of their
   people: by project and department, per person, with turnaround times, and lets them give work, pass it on and
   follow up. Who sees which team is in [Team tasks](team-tasks.md).
-- There is no separate alerts button, notification bell or task screen to check.
+- There is no separate alerts button, notification bell or task screen to check on the Desk.
+- **In the phone app the same content is in three places** of the bottom bar, which reads Cockpit, Tasks, Inbox,
+  Chat, More:
+  - **Cockpit** (the app opens here): your attendance with its check-in button, your own numbers, and for managers
+    the dashboards;
+  - **Tasks:** "my work", and Mine | Team for managers;
+  - **Inbox:** approvals, the mail and chat cards, and "for my information".
+- **Notices addressed to you are read in the Inbox only.** You have no personal Notices room in chat; group rooms
+  for announcements stay.
+- **Only an approval rings on the phone.** New or overdue work arrives with the normal sound; notices are silent.
+- **Company chat is not private:** messages are kept by the company and can be read by its administrators.
 
 ## Every employee with the app (decided, not built yet; today people sign in with an invited passkey)
 

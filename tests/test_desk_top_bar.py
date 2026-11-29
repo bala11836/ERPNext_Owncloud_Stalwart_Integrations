@@ -369,7 +369,9 @@ class InsideTheDesk(unittest.TestCase):
 
     def test_drive_and_dms_say_when_they_are_ready_and_run_their_own_search(self):
         # P53: the Desk's drop-down search opens the app's own results page
-        self.assertIn("go('/files/search/list?term='+encodeURIComponent(words)+'&provider=files.sdk');reply('found',{round,ok:true});", DRIVE_DESK)
+        self.assertIn("const target='/files/search/list?term='+encodeURIComponent(words)+'&provider=files.sdk';go(target);", DRIVE_DESK)
+        # Drive still starting up sent the page back to its first view: the search is made again until it stays
+        self.assertIn("for(const ms of[1200,3000,6000])setTimeout(()=>{if(!location.pathname.startsWith('/files/search/'))go(target);},ms);reply('found',{round,ok:true});", DRIVE_DESK)
         self.assertIn("go('/documents?query='+encodeURIComponent(words));reply('found',{round,ok:true});", DMS_DESK)
         for script in (DRIVE_DESK, DMS_DESK):
             self.assertIn("reply('found',{round,ok:false,reason:'signed-out'})", script)

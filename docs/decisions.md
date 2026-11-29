@@ -1673,9 +1673,9 @@ check themselves in keep their existing workflows.
 - **Other Matrix servers** (owner): the administrator may allow or stop people chatting with people of other
   servers; it is off. A deployment setting, `CI_CHAT_CONFIGURE_FEDERATION`. Company rooms stay on our server
   either way.
-- **Phone app** (owner, 29 November 2026, later the same day, agreed with the app's developer): four places at
-  the bottom, **Inbox, Cockpit, Chat, More**. The Desk's one Inbox is split in two on the phone: **Inbox** holds
-  approvals, alerts and tasks, **Cockpit** holds the dashboards. Mail, work and the rest move under More.
+- **Phone app** (owner, 29 November 2026): the bottom bar was first **Inbox, Cockpit, Chat, More**, then the
+  same day **Cockpit, Tasks, Inbox, Chat, More**, opening on Cockpit. The entry "the phone app has five places"
+  (P50, P121) is the record; this entry does not repeat it.
 - **Who is in which space and room** (owner, 29 November 2026: "yes", with the designation levels of P121): a
   site's people from the field sites they are assigned to, head-office people from their employee record, rooms
   by department; top management in every room, a department head in their departments' rooms everywhere, a

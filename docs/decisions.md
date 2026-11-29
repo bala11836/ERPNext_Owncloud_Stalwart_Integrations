@@ -1665,18 +1665,21 @@ check themselves in keep their existing workflows.
     room. The company's list of spaces and rooms is private (site setting `chat_spaces`); the bot makes them.
   - **Incidents are posted in the department's room;** there is no incidents room and no incidents button in the
     phone app.
-  - **Threads that have gone quiet are archived after a number of days** (shown apart, back on a new reply), not
-    closed by a tick. Matrix has no archived thread; the phone app does this. The number of days is still to be
-    set.
+  - **A thread is archived 72 hours after its last message** (owner, 29 November 2026): shown apart, back on a new
+    reply; not closed by a tick. Matrix has no archived thread; the phone app does this.
   - **Cameras stay separate from chat:** no camera events in chat. Cameras is an application of its own (P87).
 - **No encryption at all** (owner): no room may be encrypted, enforced by the chat server (register CHAT-2).
   Rooms encrypted before cannot be changed by Matrix; the test chat had none.
 - **Other Matrix servers** (owner): the administrator may allow or stop people chatting with people of other
   servers; it is off. A deployment setting, `CI_CHAT_CONFIGURE_FEDERATION`. Company rooms stay on our server
   either way.
-- **Phone app** (owner): four places at the bottom, **Inbox, Chat, Mail, Others**; Today goes into the Inbox (P121),
-  More becomes Others.
-- **Not decided yet:** who is put into which space and room (the bot makes them empty for now); the number of days
-  before a thread is archived.
+- **Phone app** (owner, 29 November 2026, later the same day, agreed with the app's developer): four places at
+  the bottom, **Inbox, Cockpit, Chat, More**. The Desk's one Inbox is split in two on the phone: **Inbox** holds
+  approvals, alerts and tasks, **Cockpit** holds the dashboards. Mail, work and the rest move under More.
+- **Who is in which space and room** (owner, 29 November 2026: "yes", with the designation levels of P121): a
+  site's people from the field sites they are assigned to, head-office people from their employee record, rooms
+  by department; top management in every room, a department head in their departments' rooms everywhere, a
+  project manager in every room of their projects' spaces; designations without a login in nothing. The table is
+  in `erpnext_drive_integrations/chat_rooms/README.md`.
 - **Where:** `integrations/chat/configure.py`, `erpnext_drive_integrations/chat_rooms/`, `tools/prepare_ingress.py`,
   `tools/prepare_test_profiles.py`. AI-assisted by Claude Code.

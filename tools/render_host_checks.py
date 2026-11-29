@@ -6,6 +6,8 @@ with an optional "host_checks" section) and writes into an output directory:
   config.json                      the check configuration (hosts from the profile)
   cloud-boot-check.service         runs the boot check after Docker and Tailscale
   cloud-restart-watch.service/.timer   crash-loop watch every five minutes
+Both checks run through the alert sender (P72 stage 2, /opt/cloud-alerts/send_alert.py run --if-configured), which
+reports them to the ERP alert inbox and, on a host without /etc/cloud-alerts/config.json, just runs the check.
   docker.service.d/10-after-tailscale.conf   Docker starts after Tailscale
 Nothing is installed; docs/production-moves.md lists the copy commands.
 No host name, address or tenant detail lives in Git: they come from the profile.
@@ -18,6 +20,7 @@ from pathlib import Path
 
 INSTALL_DIR = '/opt/cloud-host-check'
 CONFIG_PATH = '/etc/cloud-host-check/config.json'
+ALERT_SENDER = '/opt/cloud-alerts/send_alert.py'
 
 # Public host key -> path to request and statuses that count as up.
 HOST_PATHS = {'erp': ('/', None), 'sso': ('/', None), 'drive': ('/', None), 'mail': ('/', None),
@@ -101,7 +104,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {install}/host_check.py boot --config {config}
+# P72 stage 2: reported to the alert inbox (critical); without /etc/cloud-alerts/config.json the check just runs.
+ExecStart=/usr/bin/python3 {sender} run --if-configured --key boot-check --title "Boot check: not every stack came up" --severity critical -- /usr/bin/python3 {install}/host_check.py boot --config {config}
 TimeoutStartSec=900
 SuccessExitStatus=0
 
@@ -115,7 +119,8 @@ After=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {install}/host_check.py watch --config {config}
+# P72 stage 2: reported to the alert inbox (critical); without /etc/cloud-alerts/config.json the check just runs.
+ExecStart=/usr/bin/python3 {sender} run --if-configured --key restart-watch --title "Containers keep restarting" --severity critical -- /usr/bin/python3 {install}/host_check.py watch --config {config}
 """
 
 WATCH_TIMER = """[Unit]
@@ -144,7 +149,7 @@ ExecStartPre=-/usr/bin/python3 {install}/host_check.py wait-tailnet --config {co
 def render(profile, output):
     output = Path(output)
     (output / 'docker.service.d').mkdir(parents=True, exist_ok=True)
-    fill = {'install': INSTALL_DIR, 'config': CONFIG_PATH}
+    fill = {'install': INSTALL_DIR, 'config': CONFIG_PATH, 'sender': ALERT_SENDER}
     files = {'config.json': json.dumps(build_config(profile), indent=2) + '\n',
              'cloud-boot-check.service': BOOT_SERVICE.format(**fill),
              'cloud-restart-watch.service': WATCH_SERVICE.format(**fill),

@@ -130,6 +130,8 @@ profile used has no Drive project but the server runs Drive, see
     python3 tools/render_host_checks.py --profile /path/to/profile.private.json --output /tmp/host-checks
     install -d /opt/cloud-host-check /etc/cloud-host-check
     install -m 0755 tools/host_check.py /opt/cloud-host-check/host_check.py
+    # P72 stage 2: both units run through the alert sender; install it (and the cloud-alerts group) first,
+    # see erpnext_drive_integrations/admin_alerts/README.md, "Installing the sender".
     install -m 0644 /tmp/host-checks/config.json /etc/cloud-host-check/config.json
     install -m 0644 /tmp/host-checks/cloud-*.service /tmp/host-checks/cloud-*.timer /etc/systemd/system/
     install -d /etc/systemd/system/docker.service.d
@@ -158,7 +160,9 @@ Install the nightly check on the production host: a read-only clone of this repo
 `/opt/cloud-drift-check/repository`, the settings from `deployment/drift-check.example.json`
 in `/etc/cloud-drift-check/config.json` (root only), and `deployment/drift-check.service.example`
 plus `deployment/drift-check.timer.example` in `/etc/systemd/system/` (without `.example`),
-then `systemctl enable --now drift-check.timer`.
+then `systemctl enable --now drift-check.timer`. The unit reports to the admin's alert inbox
+(P72 stage 2: key `drift`, drift a warning, a check that could not run critical); install
+the alert sender in `/opt/cloud-alerts` and the `cloud-alerts` group (`erpnext_drive_integrations/admin_alerts/README.md`, "Installing the sender") first.
 
 **The ERP core image and the nightly cleanup.** The ERP add-on image is built on the core
 image (`cloud-integrations/erp-core:<version>`). No container runs the core image itself, so

@@ -403,6 +403,26 @@ class RenderTests(unittest.TestCase):
             self.assertIn('WantedBy=multi-user.target', boot)
             self.assertIn('OnUnitActiveSec=5min', (Path(temp) / 'cloud-restart-watch.timer').read_text())
 
+    def test_rendered_checks_report_through_the_alert_sender(self):
+        """P72 stage 2: both checks run unchanged through the sender, which only runs them where no alert config
+        exists (--if-configured)."""
+        import shlex
+        with tempfile.TemporaryDirectory() as temp:
+            rh.render(self.PROFILE, temp)
+            for unit, key, mode in [('cloud-boot-check.service', 'boot-check', 'boot'),
+                                    ('cloud-restart-watch.service', 'restart-watch', 'watch')]:
+                lines = [line for line in (Path(temp) / unit).read_text().splitlines() if line.startswith('ExecStart=')]
+                self.assertEqual(len(lines), 1, unit)
+                words = shlex.split(lines[0][len('ExecStart='):])
+                self.assertEqual(words[:4], ['/usr/bin/python3', '/opt/cloud-alerts/send_alert.py', 'run',
+                                             '--if-configured'])
+                sender = words[4:words.index('--')]
+                self.assertEqual(sender[sender.index('--key') + 1], key)
+                self.assertEqual(sender[sender.index('--severity') + 1], 'critical')
+                self.assertNotIn('--warn-exit', sender)
+                self.assertEqual(words[words.index('--') + 1:], ['/usr/bin/python3', '/opt/cloud-host-check/host_check.py',
+                                                                 mode, '--config', '/etc/cloud-host-check/config.json'])
+
     def test_bridge_check_follows_drive_or_the_explicit_option(self):
         def rendered(profile):
             with tempfile.TemporaryDirectory() as temp:

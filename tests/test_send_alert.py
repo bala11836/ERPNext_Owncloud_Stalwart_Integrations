@@ -118,6 +118,50 @@ class SenderTests(unittest.TestCase):
         code, *_ = self.main('run', '--key', 'k', '--title', 'T', '--warn-exit', '2', *self.check('raise SystemExit(5)'))
         self.assertEqual((code, SENT[1]['body']['severity']), (5, 'critical'))
 
+    def test_critical_exit_codes_override_the_default_and_warn_exit(self):
+        code, *_ = self.main('run', '--key', 'k', '--title', 'T', '--severity', 'warning', '--critical-exit', '2',
+                             *self.check('raise SystemExit(2)'))
+        self.assertEqual((code, SENT[0]['body']['severity']), (2, 'critical'))
+        code, *_ = self.main('run', '--key', 'k', '--title', 'T', '--severity', 'warning', '--critical-exit', '2',
+                             *self.check('raise SystemExit(1)'))
+        self.assertEqual((code, SENT[1]['body']['severity']), (1, 'warning'))
+        code, *_ = self.main('run', '--key', 'k', '--title', 'T', '--warn-exit', '3', '--critical-exit', '3',
+                             *self.check('raise SystemExit(3)'))
+        self.assertEqual(SENT[2]['body']['severity'], 'critical')
+
+    def test_if_configured_still_reports_when_the_config_exists(self):
+        code, *_ = self.main('run', '--if-configured', '--key', 'k', '--title', 'T', *self.check('raise SystemExit(1)'))
+        self.assertEqual((code, SENT[0]['body']['state']), (1, 'open'))
+
+    def test_if_configured_without_a_config_runs_the_command_unchanged(self):
+        """A real process: send_alert.py replaces itself with the check, so the output and exit code are the check's
+        and the sender adds nothing."""
+        import subprocess
+        missing = Path(self.dir.name) / 'absent.json'
+        script = 'import sys; print("checked"); print("DOWN x", file=sys.stderr); raise SystemExit(3)'
+        result = subprocess.run([sys.executable, str(ROOT / 'tools/send_alert.py'), '--config', str(missing), 'run',
+                                 '--if-configured', '--key', 'k', '--title', 'T', '--', sys.executable, '-c', script],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 3)
+        self.assertEqual(result.stderr, 'DOWN x\n')
+        self.assertEqual(result.stdout, 'checked\n')
+        self.assertNotIn('send_alert', result.stdout + result.stderr)
+        without = subprocess.run([sys.executable, str(ROOT / 'tools/send_alert.py'), '--config', str(missing), 'run',
+                                  '--key', 'k', '--title', 'T', '--', sys.executable, '-c', 'pass'],
+                                 capture_output=True, text=True, timeout=60)
+        self.assertEqual(without.returncode, 0)
+        self.assertIn('cannot read the config', without.stderr)  # without the flag a missing config is reported
+
+    def test_if_configured_with_a_missing_command_exits_127(self):
+        missing = Path(self.dir.name) / 'absent.json'
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            code = sa.main(['--config', str(missing), 'run', '--if-configured', '--key', 'k', '--title', 'T', '--',
+                            str(Path(self.dir.name) / 'no-such-check')])
+        self.assertEqual(code, 127)
+        self.assertIn('ERROR cannot run', out.getvalue())
+        self.assertEqual(SENT, [])
+
     def test_detail_lines_and_length_are_capped(self):
         script = '[print("ERROR " + "x" * 300) for i in range(30)]; raise SystemExit(1)'
         self.main('run', '--key', 'k', '--title', 'T' * 200, *self.check(script))
@@ -157,6 +201,74 @@ class SenderTests(unittest.TestCase):
             FakeEnvironment.send_mail = original
         self.assertEqual(code, 2)
         self.assertIn('fallback mail failed', notes)
+
+
+SENDER = ['/usr/bin/python3', '/opt/cloud-alerts/send_alert.py']
+# Stage 2 (P72): each check's unit runs its original command, unchanged, through the sender.
+# unit file: (original command, key, severity, warning exit codes, critical exit codes)
+UNITS = {
+    'integrations/monitoring/cloud-https-monitor.service': (
+        '/usr/bin/python3 /opt/cloud-monitoring/https_probe.py /etc/cloud-monitoring/targets.json',
+        'https-probe', 'critical', [], []),
+    'integrations/monitoring/cloud-backup-monitor.service': (
+        '/usr/bin/python3 /opt/cloud-monitoring/job_probe.py Backup /var/lib/cloud-backup/last-run.json '
+        '/var/lib/cloud-backup/last-success.json succeeded 26', 'backup', 'critical', [], []),
+    'integrations/monitoring/cloud-restore-drill-monitor.service': (
+        '/usr/bin/python3 /opt/cloud-monitoring/job_probe.py Restore-drill /var/lib/cloud-backup-drill/last-drill.json '
+        '/var/lib/cloud-backup-drill/last-drill.json passed 192', 'restore-drill', 'warning', [], []),
+    'deployment/drift-check.service.example': (
+        '/usr/bin/python3 /opt/cloud-drift-check/repository/tools/drift_check.py '
+        '--config /etc/cloud-drift-check/config.json', 'drift', 'critical', [2], []),
+    'integrations/onlyoffice/editor-safety.service.example': (
+        '/usr/bin/python3 /opt/cloud-integrations/repository/tools/editor_safety.py '
+        '--config /etc/cloud-editor-safety/config.json watch', 'editor-safety', 'critical', [], []),
+    'deployment/upstream-watch.service.example': (
+        '/usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_watch.py --source /opt/upstream-watch/repository '
+        '--profile /etc/upstream-watch/profile.json --output /var/lib/upstream-watch '
+        '--github-token-file ${CREDENTIALS_DIRECTORY}/github-token', 'upstream-watch', 'warning', [], [2]),
+}
+
+
+def unit_run(text):
+    """The sender arguments of a unit's one ExecStart line, parsed as the sender parses them."""
+    import shlex
+    lines = [line for line in text.splitlines() if line.startswith('ExecStart=')]
+    assert len(lines) == 1, lines
+    words = shlex.split(lines[0][len('ExecStart='):])
+    assert words[:2] == SENDER, words[:2]
+    args = sa.parser().parse_args(words[2:])
+    return args, words[words.index('--') + 1:]
+
+
+class UnitWiringTests(unittest.TestCase):
+    def test_every_check_unit_wraps_its_original_command(self):
+        for path, (original, key, severity, warn, critical) in UNITS.items():
+            with self.subTest(path):
+                text = (ROOT / path).read_text()
+                args, command = unit_run(text)
+                self.assertEqual(command, original.split())
+                self.assertEqual(args.command, 'run')
+                self.assertTrue(args.if_configured)        # a host without /etc/cloud-alerts keeps working
+                self.assertEqual((args.key, args.severity, args.warn_exit, args.critical_exit),
+                                 (key, severity, warn, critical))
+                self.assertTrue(args.title and '"' not in args.title)
+                self.assertNotIn('PrivateNetwork=yes', text)  # the sender needs the network
+                if 'DynamicUser=yes' in text:                # the token is 0640 root:cloud-alerts
+                    self.assertIn('SupplementaryGroups=cloud-alerts', text)
+
+    def test_example_config_is_neutral_and_loads(self):
+        path = ROOT / 'deployment/cloud-alerts.example.json'
+        config = sa.load_config(path)
+        self.assertEqual(urllib_path(config['url']), '/api/method/erpnext_drive_integrations.admin_alerts.api.report')
+        self.assertEqual(config['token_file'], '/etc/cloud-alerts/token')
+        self.assertIn('example.com', config['url'])
+        self.assertTrue(config['address'].startswith('100.'))  # a tailnet address, never the public one
+        self.assertNotIn('token', config)                       # only the path to the token file
+
+
+def urllib_path(url):
+    import urllib.parse
+    return urllib.parse.urlsplit(url).path
 
 
 class AddressConnectionTests(unittest.TestCase):

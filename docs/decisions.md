@@ -1491,3 +1491,38 @@ check themselves in keep their existing workflows.
   inbox itself is down.
 - **Where:** `erpnext_drive_integrations/admin_alerts/`, `erpnext_drive_integrations/www/admin_alerts.*`,
   `erpnext_drive_integrations/www/place_holder.py`, `tools/send_alert.py`, SOP F5. AI-assisted by Claude Code.
+
+### Every check reports to the alert inbox (P72, stage 2)
+
+- **Decision:** every existing check runs through the alert sender in its systemd unit, with its own command
+  unchanged after `/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key ... --`: boot check
+  and restart watch (rendered by `tools/render_host_checks.py`), HTTPS and certificate probe, backup and
+  restore-drill monitors, drift check, editor file safety watch and upstream watch. Keys and severities are in the
+  module README; drift (exit 2) is a warning and a drift check that could not run is critical; an upstream
+  "upgrade now" (exit 2) is critical through a new `--critical-exit` option. `--if-configured` makes the sender
+  replace itself with the check when `/etc/cloud-alerts/config.json` is absent, so a server without the sender set
+  up runs its checks exactly as before; the sender file and the `cloud-alerts` group are still installed on every
+  server first, because the units name them. The config is 0644 without secrets; the token file is
+  0640 root:cloud-alerts, and the two units that run as a dynamic user get `SupplementaryGroups=cloud-alerts`
+  (`ProtectSystem=strict` already leaves `/etc` readable, so no `ReadOnlyPaths` is added). The backup and
+  restore-drill monitors drop `PrivateNetwork`, which would cut the sender off, and the three monitors' start
+  timeouts grow to leave room for the sender and its fallback mail.
+- **Route:** servers reach the report method over the tailnet only. Production: one POST-only router for the report
+  path on the private entry point `mailprivate` (the one the mail routes already use, bound to the tailnet
+  address), to the ERP service the other ERP exception routes use, identity and Authorization headers removed, no
+  sign-in gate, above the other ERP exception routes; the public entry point keeps the ERP behind the gate, and a
+  test fails if any route file serves the path elsewhere. Test site: its ingress has only the public entry point,
+  so the smallest change consistent with its other private-only routes (the ONLYOFFICE status pages and the mail
+  admin) is the same router limited by the existing `private-admin` allow list (tailnet range and localhost).
+  Because the test site's public names are relayed from production, the ingress now refuses a profile whose relay
+  source lies inside those private networks; otherwise every private-only test route would be public through the
+  relay.
+- **Why:** owner, 26 November 2026: alerts nobody reads are no alerts. Wrapping each unit keeps every check's own
+  behaviour and journal output, adds the inbox in one place, and needs no change to the checks themselves. The
+  dynamic-user units cannot read the root-only SMTP password of the fallback mail; giving that dedicated alert
+  account's password file to the `cloud-alerts` group is left to the owner per server.
+- **Where:** `tools/send_alert.py`, `tools/render_host_checks.py`, `integrations/monitoring/*.service`,
+  `deployment/drift-check.service.example`, `deployment/upstream-watch.service.example`,
+  `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
+  `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.

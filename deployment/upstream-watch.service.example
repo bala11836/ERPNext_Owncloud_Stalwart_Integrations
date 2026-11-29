@@ -8,10 +8,16 @@ Type=oneshot
 # Run on a host without production credentials (for example the test VM).
 # The checkout is a read-only clone of the public repository's main branch; "+" runs only this pull as root.
 ExecStartPre=+/usr/bin/git -C /opt/upstream-watch/repository pull --ff-only --quiet
-ExecStart=/usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_watch.py --source /opt/upstream-watch/repository --profile /etc/upstream-watch/profile.json --output /var/lib/upstream-watch --github-token-file ${CREDENTIALS_DIRECTORY}/github-token
+# P72 stage 2: the check runs through the alert sender (erpnext_drive_integrations/admin_alerts/README.md,
+# "Installing the sender"), which reports it to the ERP alert inbox; without /etc/cloud-alerts/config.json
+# it just runs the check.
+# Exit 1 (a source failed) is a warning; 2 (an "upgrade now" finding) is critical.
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key upstream-watch --title "Upstream watch: a finding or a failed source" --severity warning --critical-exit 2 -- /usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_watch.py --source /opt/upstream-watch/repository --profile /etc/upstream-watch/profile.json --output /var/lib/upstream-watch --github-token-file ${CREDENTIALS_DIRECTORY}/github-token
 # Optional read-only GitHub token (root-only file, 0600); delete this line to run without one.
 LoadCredential=github-token:/etc/upstream-watch/github-token
 DynamicUser=yes
+# The dynamic user reads the sender token through the cloud-alerts group (token file 0640 root:cloud-alerts).
+SupplementaryGroups=cloud-alerts
 StateDirectory=upstream-watch
 StateDirectoryMode=0700
 UMask=0077

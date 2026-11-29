@@ -4,16 +4,20 @@
   send --key K --severity S --title T [--detail D] [--link L] [--resolved]
         one alert (or its resolve) to the inbox; exit 0 when delivered or, for a critical alert the inbox
         could not take, mailed directly instead (fallback_mail); 1 otherwise.
-  run --key K --title T [--severity critical] [--warn-exit N ...] [--link L] -- COMMAND...
+  run [--if-configured] --key K --title T [--severity critical] [--warn-exit N ...] [--critical-exit N ...]
+      [--link L] -- COMMAND...
         run a check, pass its output through unchanged (the journal keeps it), then report: exit 0 resolves K,
-        a failure opens it (warning for the exit codes in --warn-exit) with the check's DOWN / ALERT / FAIL /
-        ERROR / DRIFT / "Upgrade now" lines, or its last 10 lines. Exits with the check's own exit code.
+        a failure opens it with the check's DOWN / ALERT / FAIL / ERROR / DRIFT / "Upgrade now" lines, or its last
+        10 lines. Severity: critical for the exit codes in --critical-exit, else warning for those in --warn-exit,
+        else --severity. Exits with the check's own exit code. With --if-configured and no config file the command
+        simply replaces this process (nothing is reported), so a unit stays valid on a host without the sender set
+        up (P72 stage 2).
 
-Config (JSON, default /etc/cloud-alerts/config.json, root-only): `url` (the report method on ERP), `source`
-(this server's source name in the ERP site config), `token_file` (root-only file with the token; ERP stores only
-its SHA-256), optional `host` (label shown with the alert), `address` (connect to this address but verify the
-certificate for the URL's host name), `timeout` (seconds, default 10) and `fallback_mail` (path to the host-check
-config whose `alert` section host_check.py mails with). The token is never printed.
+Config (JSON, default /etc/cloud-alerts/config.json, 0644, no secret in it): `url` (the report method on ERP),
+`source` (this server's source name in the ERP site config), `token_file` (0640 root:cloud-alerts file with the
+token; ERP stores only its SHA-256), optional `host` (label shown with the alert), `address` (connect to this
+address but verify the certificate for the URL's host name), `timeout` (seconds, default 10) and `fallback_mail`
+(path to the host-check config whose `alert` section host_check.py mails with). The token is never printed.
 
 Standard library only, Python 3.9 or newer.
 """
@@ -173,6 +177,17 @@ def summary(lines):
     return '\n'.join(marked or [line[:200] for line in lines[-10:]])
 
 
+def passthrough(command):
+    """Replace this process with the check (same PID, output, signals and exit code); 127 if it cannot start."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execvp(command[0], command)
+    except OSError as error:
+        print(f'ERROR cannot run {command[0]}: {error.strerror or type(error).__name__}', file=sys.stderr)
+        return 127
+
+
 def parser():
     top = argparse.ArgumentParser(description='Send an alert to the ERP alert inbox.')
     top.add_argument('--config', default=DEFAULT_CONFIG)
@@ -185,10 +200,13 @@ def parser():
     send.add_argument('--link', default='')
     send.add_argument('--resolved', action='store_true')
     run = commands.add_parser('run')
+    run.add_argument('--if-configured', action='store_true',
+                     help='without the config file, just run the command (exec) and report nothing')
     run.add_argument('--key', required=True)
     run.add_argument('--title', required=True)
     run.add_argument('--severity', default='critical', choices=['critical', 'warning', 'info'])
     run.add_argument('--warn-exit', type=int, nargs='+', action='extend', default=[])
+    run.add_argument('--critical-exit', type=int, nargs='+', action='extend', default=[])
     run.add_argument('--link', default='')
     run.add_argument('check', nargs=argparse.REMAINDER)
     return top
@@ -202,6 +220,8 @@ def main(argv=None, connection=AddressHTTPSConnection, out=None, err=None):
         if not check:
             print('send_alert: run needs a command after --', file=sys.stderr)
             return 2
+        if args.if_configured and not os.path.exists(args.config):
+            return passthrough(check)
         code, lines = run_command(check, out, err)
     try:
         config = load_config(args.config)
@@ -214,7 +234,8 @@ def main(argv=None, connection=AddressHTTPSConnection, out=None, err=None):
     if code == 0:
         body = payload(config, args.key, args.severity, args.title, link=args.link, resolved=True)
     else:
-        severity = 'warning' if code in args.warn_exit else args.severity
+        severity = ('critical' if code in args.critical_exit else 'warning' if code in args.warn_exit
+                    else args.severity)
         body = payload(config, args.key, severity, args.title, summary(lines), args.link)
     deliver(config, body, connection)  # a failure is one line on stderr; the check's exit code stands
     return code

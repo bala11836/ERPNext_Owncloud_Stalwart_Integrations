@@ -593,8 +593,8 @@ items as one person and send two as another, then read both lists as each and as
 **App:** erp · **Also touches:** portal, mobile, dms, general · **State:** in progress
 
 **Owner, 28 November 2026:** "lets go with 'inside ERPNext' with a dashboard tracking tool for quick glance", "include
-the full scope in the P item", "lets start working on this now". Opened the same day. **Step 1 of 6 is built and offline-tested (29 November 2026,
-see Progress); nothing is on the test site or in use.** The design below is the agent's proposal on the owner's requirements; the points under "For the owner
+the full scope in the P item", "lets start working on this now". Opened the same day. **Step 1 of 6 is built and on the test site (29 November 2026,
+see Progress). On 29 November the owner made it part of one Inbox that is the home: read "Changed by the owner" first.** The design below is the agent's proposal on the owner's requirements; the points under "For the owner
 at planning" are the owner's to settle.
 
 **Why (owner):**
@@ -794,6 +794,36 @@ Each is what is built or will be built unless the owner says otherwise:
   night list) that waits for the owner's look. Step 1 joins the test site after that, or in the same batch.
 - **Still to do in step 1:** the test site with the made-up accounts of P105; a field for the level and the scope
   on the onboarding screen, if the owner wants it there and not only in the procedure.
+
+**Changed by the owner (29 November 2026, morning): one Inbox is the home; no separate Tasks screen.**
+- **One name, "Inbox", on the Desk and in the phone app.** The Desk's alerts button and notifications button merge
+  into it. Owner: "let SOP record that inbox is for collecting all alerts and notifications from workflow as well as
+  app itself".
+- **The Inbox is the home:** the Desk's address opens straight into it; the phone's first screen is the same. The
+  word "Tasks" is shown nowhere. What this item builds is the "my work" and "Team" parts of the Inbox.
+- **Three cards on top** (owner): approvals; the gist of unread mail; chat mentions. A click on anything opens the
+  application it belongs to.
+- **Below, one list in three groups** (agent's plan, owner: "ok"): needs my decision; my work; for my information.
+  Mail and chat stay cards. One thing appears once. Managers get a switch Mine | Team in the same screen; everyone
+  opens on Mine.
+- **Added from the owner's words:** turnaround times (days from given to done, share done on time, per person and
+  department) and follow-ups (a manager's nudge, on the trail and in the person's Inbox).
+- **Replaced:** section 5 above (the Tasks counter beside the bell, the board as a screen of its own) and the
+  phone's separate Tasks screen in section 6. The nine dashboards stay screens of their own.
+- **Open with the owner:** the brand icon was to toggle full screen (P111, P09): does it now lead to the Inbox, and
+  where does full screen go (the agent's suggestion: the user menu). Search is taken to stay in the bar. The mail
+  card shows subjects (agent's default; the other choice is counts only).
+- **Told:** the session that holds the Desk top bar (it changes the bar in public #166 once this is recorded); the
+  app developer on public #114 (issuecomment-7249883535).
+- **Build order now:** step 2 is the Inbox home on the Desk (cards, groups, Mine and Team, turnaround,
+  follow-ups) with one call that returns the whole Inbox; then pick-up (step 3), reminders and escalation (step 4),
+  the phone (step 5).
+
+**On the test site (29 November 2026, about 09:00 IST):** step 1 runs on the test ERP in the test combination
+`test/desk-top-bar` `2ef6edb` (the other session's `90fc6f1` plus this module). 85 suites in the image; 37 of 37
+HTTP checks as the six made-up accounts (`tools/check_team_tasks_levels.py`); receipt
+`p121-test-erp-team-tasks-core-2ef6edb`. Three items titled "QA task: ..." are left there to look at. Not checked:
+a browser.
 
 **Mock-up (28 November 2026):** the board at three levels (top management, department head, project manager) and
 the phone's "My tasks", with made-up figures, on a design canvas shared with the owner (private record). It shows

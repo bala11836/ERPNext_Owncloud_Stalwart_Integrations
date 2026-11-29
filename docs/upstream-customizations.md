@@ -750,8 +750,9 @@ configuration we write (`integrations/chat/configure.py`).
   `tools/prepare_ingress.py` (`chat-auth-registration`).
 - **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
 - **Upgrade:** **re-check:** **silent** if MAS adds another way for a client to appear (a new registration path or
-  a setting that turns one on), or Element stops honouring `oidc_static_clients` (the Desk's chat screen would try
-  to register and be refused: loud for people). Clients registered before this change stay in MAS's database until
+  a setting that turns one on). **Loud for people** if Element stops honouring `oidc_static_clients` (it would try to
+  register and be refused) or changes the address it returns to after sign-in (today its own address with
+  `?no_universal_links=true`; MAS then answers "redirect_uri is not allowed for this client"). Clients registered before this change stay in MAS's database until
   they are removed.
 - **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
   the Desk's chat screen signs in.

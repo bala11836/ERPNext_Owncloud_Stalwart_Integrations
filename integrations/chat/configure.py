@@ -220,8 +220,9 @@ def mas(values):
         # Only our two clients (P18, P73): the Desk's chat screen and the phone app. Another app could only use one
         # by receiving its sign-in at the address listed here, which is ours.
         'clients': [
+            # Element Web returns to its own address with ?no_universal_links=true (Element 1.12.36; CHAT-9).
             {'client_id': DESK_CLIENT_ID, 'client_name': 'Chat in the Desk', 'client_auth_method': 'none',
-             'redirect_uris': [values['CHAT_WEB_URL']]},
+             'redirect_uris': [values['CHAT_WEB_URL'], values['CHAT_WEB_URL'] + '?no_universal_links=true']},
             {'client_id': APP_CLIENT_ID, 'client_name': 'Phone app', 'client_auth_method': 'none',
              'redirect_uris': [values['APP_REDIRECT']]},
         ],

@@ -144,7 +144,9 @@ class Configuration(unittest.TestCase):
         self.assertEqual(set(clients), {configure.DESK_CLIENT_ID, configure.APP_CLIENT_ID})
         for client_id in clients:
             self.assertTrue(configure.ULID.fullmatch(client_id), client_id)
-        self.assertEqual(clients[configure.DESK_CLIENT_ID]['redirect_uris'], ['https://chat-web.example.net/'])
+        self.assertEqual(clients[configure.DESK_CLIENT_ID]['redirect_uris'],
+                         ['https://chat-web.example.net/', 'https://chat-web.example.net/?no_universal_links=true'],
+                         'Element returns to its own address with this query')
         self.assertEqual(clients[configure.APP_CLIENT_ID]['redirect_uris'], ['com.example.app:/chat'])
         resources = [r['name'] for r in self.mas['http']['listeners'][0]['resources']]
         self.assertNotIn('compat', resources, 'no old-style login for other chat apps')

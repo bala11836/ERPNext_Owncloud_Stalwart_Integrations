@@ -98,6 +98,18 @@ engineer assignment changes.
   `entry`, `entry_photo`, `review`, `review_many`. Writes are POST only. `entry_photo` returns an entry's photo to
   anyone `entry` allows: the private file URL itself applies ERPNext's Employee user permissions, which would stop a
   project manager from seeing another employee's photo.
+- **Version handshake with the mobile apps (P104):** `bootstrap` also returns `contract` and
+  `minimum_app_version`, next to `version`.
+  - `contract` is a 12-character fingerprint of what the apps depend on: every whitelisted function in
+    `custom_hr/api.py` and `drive_store/api.py`, and the fields of Field Attendance Entry, Field Face Capture and
+    Drive Photo. It is recorded in `contract.py`; a test fails when the code changes and the record does not. An
+    app keeps the value it was built against and can tell from a different one that the server has moved on.
+  - `minimum_app_version` is the oldest app version the site accepts, from the site setting
+    `mobile_minimum_app_version` (`number.number.number`). An app below it shows "update needed". Without the
+    setting, or with a mistyped one, it is `0.0.0` and no app is turned away. The app applies it; the server does
+    not refuse calls by version.
+  - Whoever changes a mobile-facing function renews the fingerprint in the same change and says in the pull
+    request whether older apps still work. If they do not, the release raises `mobile_minimum_app_version`.
 - **Request IDs and revisions (P103):** every save answers with the request ID the app sent. `submit`,
   `self_check_out`, `verify`, `review` and `review_many` are carried out once per ID (`request_log.py`, the read-only
   record `App Request`, kept 90 days); `request_status` tells a person what happened to their own ID. `verify`,
@@ -174,6 +186,8 @@ workers that supervisor may record on that site and shift. Decided by the owner 
 - `tests/test_custom_hr_face_queue.py` (offline: who the queue acts for, who decides, photographs, the web screen)
 - `tests/test_custom_hr_face_switch.py` (offline: the off switch, where it applies and where it never does)
 - `tests/test_custom_hr_face_enrolers.py` (offline: who may enrol or remove a face)
+- `tests/test_mobile_contract.py` (offline: the version handshake; fails when a mobile-facing function or field
+  changes without the fingerprint)
 - `tests/test_request_ids.py` (offline: a save sent twice is carried out once; an ID shows nobody what someone else
   did; a decision is made on the revision the person saw)
 - `erpnext_drive_integrations/custom_hr/face_queue_integration_tests.py` (needs a live test site; rollback only)

@@ -70,6 +70,12 @@ engineer assignment changes.
   Attendance Entry with **entry type "Self"**, submitted straight to the site's approvers. One check-in per person
   and shift; a retry with the same request ID returns the same entry.
 - **Self check-out** (`api.self_check_out`): inside the fence, no selfie, before the automatic 12-hour check-out.
+- **Changed on 29 November 2026 (P122):** the selfie is a site setting, **"Own check-in without a selfie"** (off by
+  default); the **server chooses the shift** from the time (from two hours before a shift starts, that shift;
+  `bootstrap` gives `shift_now`); a check-in **without any location** is accepted with the mark `location_missing`
+  and always goes to an approver; a location the phone marks as **made up** is refused and the approvers and
+  attendance managers get a note; a **returned** own check-in is corrected on the same entry with
+  `api.self_correct`; every refusal of the own check-in carries a **`code`**. Details in `API.md`.
 - **Offline** (self and team captures): the phone sends `offline`, its own clock reading `device_captured_at` and
   `clock_offset_s` (server minus phone, measured at its last connection, for example from `bootstrap`'s
   `server_now`). The server uses the corrected time, accepts it only within the last day and not in the future, and
@@ -98,6 +104,24 @@ engineer assignment changes.
   `entry`, `entry_photo`, `review`, `review_many`. Writes are POST only. `entry_photo` returns an entry's photo to
   anyone `entry` allows: the private file URL itself applies ERPNext's Employee user permissions, which would stop a
   project manager from seeing another employee's photo.
+- **Version handshake with the mobile apps (P104):** `bootstrap` also returns `contract` and
+  `minimum_app_version`, next to `version`.
+  - `contract` is a 12-character fingerprint of what the apps depend on: every whitelisted function in
+    `custom_hr/api.py` and `drive_store/api.py`, and the fields of Field Attendance Entry, Field Face Capture and
+    Drive Photo. It is recorded in `contract.py`; a test fails when the code changes and the record does not. An
+    app keeps the value it was built against and can tell from a different one that the server has moved on.
+  - `minimum_app_version` is the oldest app version the site accepts, from the site setting
+    `mobile_minimum_app_version` (`number.number.number`). An app below it shows "update needed". Without the
+    setting, or with a mistyped one, it is `0.0.0` and no app is turned away. The app applies it; the server does
+    not refuse calls by version.
+  - Whoever changes a mobile-facing function renews the fingerprint in the same change and says in the pull
+    request whether older apps still work. If they do not, the release raises `mobile_minimum_app_version`.
+- **Request IDs and revisions (P103):** every save answers with the request ID the app sent. `submit`,
+  `self_check_out`, `verify`, `review` and `review_many` are carried out once per ID (`request_log.py`, the read-only
+  record `App Request`, kept 90 days); `request_status` tells a person what happened to their own ID. `verify`,
+  `review` and `review_many` take the revision the person saw and refuse a decision on an entry that changed
+  since. All of it is optional for the caller: the web page and older apps work as before. Details: `API.md`.
+  A site gets the new record with `bench migrate`.
 
 **Upgrading a site from the former name:** `bench migrate` runs `custom_hr/patches/rename_module.py` before the
 DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has already registered
@@ -197,6 +221,10 @@ November 2026 (P95).
 - `tests/test_custom_hr_face_queue.py` (offline: who the queue acts for, who decides, photographs, the web screen)
 - `tests/test_custom_hr_face_switch.py` (offline: the off switch, where it applies and where it never does)
 - `tests/test_custom_hr_face_enrolers.py` (offline: who may enrol or remove a face)
+- `tests/test_mobile_contract.py` (offline: the version handshake; fails when a mobile-facing function or field
+  changes without the fingerprint)
+- `tests/test_request_ids.py` (offline: a save sent twice is carried out once; an ID shows nobody what someone else
+  did; a decision is made on the revision the person saw)
 - `erpnext_drive_integrations/custom_hr/face_queue_integration_tests.py` (needs a live test site; rollback only)
 - `tests/test_custom_hr_face_engine.py` (model pins and fetch; the live engine part runs in the ERP image)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`

@@ -6,6 +6,21 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### A notice not read in the Inbox is mailed once, after 4 hours (P108)
+
+- **Decision (owner, 29 November 2026, evening):** notices also go by mail to people who do not open the Inbox. A
+  notice still unread 4 hours after it came is mailed once: one mail per person for all of theirs, with each
+  notice's sentence and link, only between 07:00 and 21:00. Notices older than 2 days are not mailed. This
+  completes the decision of the same day that notices are read in the Inbox (each person's Notices room in chat
+  is dropped; the rooms already made are removed, see P73).
+- **Why:** a person who does not open the Inbox would otherwise never learn of a notice. Waiting 4 hours (the
+  rhythm of the decision reminders) keeps mail away from people who do read the Inbox; one mail per person and
+  the 2-day limit keep it from piling up.
+- **The agent's numbers:** 4 hours, 07:00 to 21:00, 2 days; the owner may change them.
+- **Where:** `erpnext_drive_integrations/notifications/` (`rules.notice_mail_due`, `rules.notices_to_mail`,
+  `service.mail_notices`, the record's `mailed_at`), `tests/test_notifications.py`,
+  `tests/test_notification_service.py`.
+
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 
 - **Decision (owner, 29 November 2026, on the app developer's questions; the agent's recommendations, the owner's

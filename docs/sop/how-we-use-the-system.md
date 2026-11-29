@@ -45,7 +45,8 @@ into it. The phone app shows the same content in three places (see the end of th
     the dashboards;
   - **Tasks:** "my work", and Mine | Team for managers;
   - **Inbox:** approvals, the mail and chat cards, and "for my information".
-- **Notices are read in the Inbox only.** There is no Notices room in chat.
+- **Notices addressed to you are read in the Inbox only.** You have no personal Notices room in chat; group rooms
+  for announcements stay.
 - **Only an approval rings on the phone.** New or overdue work arrives with the normal sound; notices are silent.
 - **Company chat is not private:** messages are kept by the company and can be read by its administrators.
 

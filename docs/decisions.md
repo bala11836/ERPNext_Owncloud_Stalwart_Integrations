@@ -30,9 +30,9 @@ discussion that led to a decision is not repeated here.
     on time); a supervisor also the site's day; managers the dashboards.
   - **One thing appears once:** a task is shown in Tasks only, never also as a line in the Inbox. The Tasks tab
     carries a count of new and overdue work. The switch **Mine | Team** for supervisors and above is in Tasks.
-  - **Notices and alerts are in the Inbox** ("for my information") **and nowhere else: the read-only Notices room
-    in chat is dropped.** This replaces the rule of 27 November 2026 that information goes to the person's Notices
-    room.
+  - **Notices and alerts are in the Inbox** ("for my information") **and nowhere else: each person's read-only
+    Notices room in chat is dropped.** This replaces the rule of 27 November 2026 that information goes to the
+    person's Notices room. Group rooms for announcements (chat spaces, P73) are a different thing and stay.
   - **Mail** keeps its card in the Inbox; More shows the count of unread mail.
   - **Only approvals ring.** Work given to a person, or overdue, arrives with the normal sound; notices and the
     managers' daily summary make no sound. The server gives work and notices their own kind in the phone messages

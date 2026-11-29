@@ -18,14 +18,6 @@ Part of the P list: back to the [index and priority order](../p-list.md). Items 
 
 Reconcile the user's “all Frappe apps” request against these separate interfaces. Any equivalent shared-action/module layout for those SPAs needs a per-app mapping; it has not been implemented. Do not treat Desk-hook coverage as proof of identical navigation across every installed Frappe-based app.
 
-### P09 — Portal fullscreen toggle
-
-**App:** portal · **Also touches:** none · **State:** open
-
-**Status:** home-logo toggle is implemented; manual browser acceptance is unconfirmed.
-
-A previous automated click reported fullscreen unavailable. Verify a real user click enters and exits fullscreen in the target desktop browser, then check touch/mobile behavior or provide an appropriate fallback if unsupported.
-
 ### P47 — Company website as the front door of the app portal
 
 **App:** portal · **Also touches:** none · **State:** in progress
@@ -253,9 +245,15 @@ day-planning widgets; not started, nothing designed yet.
 
 ### P111 — Desk: an always-visible top bar instead of the auto-hiding menu
 
-**App:** portal · **Also touches:** erp, drive, dms, mail, editor, raven · **State:** open
+**App:** portal · **Also touches:** erp, drive, dms, mail, editor, raven · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner's change of mind, in a series of messages); **nothing built**. Starts
+**Owner, 29 November 2026 (through session acts-07): the brand icon is the Home button** (minimises every
+application and shows the Desk's home); **full screen is not required any more**; the bell and the Alerts entry
+leave the bar (alerts and notifications go to the Inbox, P121); search stays. Built: public #166 3fb20e2 and #134
+2e62b81; on the test site in 644abee (receipt `p111-test-home-chat-spaces-644abee`). Not seen in a browser yet.
+
+
+**Status:** built on a branch and on the test site (public draft PR, receipt `p111-test-desk-top-bar-f27e9b1`), 28 November 2026; **not checked by a person, not on production**. Not built: font size and mode inside Mail and the editor, mode inside Drive, the chat screen inside the Desk. Earlier status: recorded 28 November 2026 (owner's change of mind, in a series of messages); **nothing built**. Starts
 when the owner says go. Not ranked yet.
 
 **What the owner asked for**
@@ -300,9 +298,9 @@ upstream application is updated.
 
 ### P112 — Applications open only inside the Desk
 
-**App:** portal · **Also touches:** erp, drive, dms, mail, editor, signin · **State:** open
+**App:** portal · **Also touches:** erp, drive, dms, mail, editor, signin · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner); **nothing built**. Not ranked yet.
+**Status:** built on a branch and on the test site as a proxy rule (same pull request and receipt as P111), 28 November 2026; **not on production**. The chat screen still opens in its own tab. Earlier status: recorded 28 November 2026 (owner); **nothing built**. Not ranked yet.
 
 **What the owner asked for:** none of our applications may be opened on its own by entering its address in a
 browser; a direct address redirects, hard, to the Desk.

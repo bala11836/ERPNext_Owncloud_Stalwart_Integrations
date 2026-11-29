@@ -23,9 +23,9 @@ Part of the P list: back to the [index and priority order](../p-list.md). Items 
 
 ### P115 — Drive inside the Desk: header band removed, Spaces first, one look for folders
 
-**App:** drive · **Also touches:** portal · **State:** open
+**App:** drive · **Also touches:** portal · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner, with three screenshots of the test site); **nothing built**. Not
+**Status:** built on a branch and on the test site, all five points (same pull request and receipt as P111), 28 November 2026; **not on production**. Earlier status: recorded 28 November 2026 (owner, with three screenshots of the test site); **nothing built**. Not
 ranked yet.
 
 **What the owner asked for**

@@ -151,9 +151,9 @@ editor check's service and timer, `backup.py` in the backup checkout, `editor-se
 
 ### P117 — Office editor: the header changes of spreadsheets also in text documents and presentations
 
-**App:** editor · **Also touches:** drive · **State:** open
+**App:** editor · **Also touches:** drive · **State:** in progress
 
-**Status:** reported by the owner on 28 November 2026 with two screenshots from production; **not reproduced, not
+**Status:** fixed and merged (public #162, `786cd2d`), on the test editor, confirmed by the owner on the test site, 28 November 2026; **merged, not deployed on production**: waits for the batch release. Earlier status: reported by the owner on 28 November 2026 with two screenshots from production; **not reproduced, not
 fixed**. Waits for the owner's go and a look at a live document.
 
 **What the owner asked for:** in a text document the header lacks what spreadsheets have:

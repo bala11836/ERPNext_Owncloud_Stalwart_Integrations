@@ -1725,3 +1725,13 @@ check themselves in keep their existing workflows.
   `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js`,
   `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tools/prepare_ingress.py`; register entries
   FRAPPE-5, DRIVE-1, DMS-1, WEBMAIL-1, CHAT-7, PROXY-7. AI-assisted by Claude Code.
+
+### The brand icon is the Home button; no full screen, no bell (P111, P121; 29 November 2026)
+
+- **Decision (owner, 29 November 2026):** the brand icon at the left of the Desk's bar "will act as Home button":
+  it minimises every application and shows the Desk's home. Full screen is "not required anymore", so the bar
+  has no full-screen button and the user menu none either. The house icon at the start of the application strip
+  goes, since the brand icon does its job. Search stays in the bar.
+- **The bell leaves the bar:** alerts and notifications move into one Inbox, which becomes the Desk's home (P121).
+  Until the Inbox is built the Desk still collects every application's notifications, but shows them nowhere.
+- **Where:** `www/place_holder.html`. AI-assisted by Claude Code.

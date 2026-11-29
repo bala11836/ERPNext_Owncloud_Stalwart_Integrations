@@ -23,7 +23,10 @@ USER_PERMISSIONS = {name: True for name in [
 class FakeStalwart:
     def __init__(self, listeners, accounts, roles=None, app_passwords=None):
         self.listeners, self.accounts = listeners, accounts
-        self.roles = roles if roles is not None else [{'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS)}]
+        self.roles = roles if roles is not None else [
+            {'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS),
+             'disabledPermissions': {'jmapEmailDestroy': True}},
+            {'id': 'c', 'description': 'Group', 'roleIds': {}, 'enabledPermissions': {}, 'disabledPermissions': {}}]
         self.app_passwords = app_passwords or {}
         self.default_roles = {'b': True}
         self.calls = []
@@ -34,8 +37,6 @@ class FakeStalwart:
             return {'list': self.listeners}
         if method == 'x:Role/get':
             return {'list': self.roles}
-        if method == 'x:Role/set' and 'create' in arguments:
-            return {'created': {'person': {'id': 'p1'}}}
         if method == 'x:Account/get':
             return {'list': self.accounts}
         if method == 'x:AppPassword/get':
@@ -81,28 +82,31 @@ class Listeners(unittest.TestCase):
 
 
 class PeoplesRole(unittest.TestCase):
-    def test_people_get_a_role_without_other_mail_apps_or_credentials_of_their_own(self):
+    def test_the_user_role_is_denied_other_mail_apps_and_credentials_of_its_own(self):
         server = FakeStalwart([], [])
         bootstrap.restrict_people(server, 'production')
-        created = server.made('x:Role/set')[0]['create']['person']
-        self.assertEqual(created['description'], 'Workspace person')
-        granted = set(created['enabledPermissions'])
+        update = server.made('x:Role/set')[0]['update']
+        self.assertEqual(list(update), ['b'])
+        denied = update['b']['disabledPermissions']
         for name in ['imapAuthenticate', 'imapFetch', 'pop3Authenticate', 'pop3Retr', 'sieveAuthenticate', 'sievePutScript',
-                     'sysAppPasswordCreate', 'sysApiKeyCreate', 'sysApiKeyUpdate', 'sysPasskeyCreate', 'sysAccountPasswordUpdate']:
-            self.assertNotIn(name, granted)
+                     'sysAppPasswordCreate', 'sysAppPasswordUpdate', 'sysApiKeyCreate', 'sysApiKeyUpdate',
+                     'sysPasskeyCreate', 'sysPasskeyUpdate', 'sysAccountPasswordUpdate']:
+            self.assertTrue(denied.get(name), name)
         # what the webmail and the phone app use stays: JMAP mail, its filters, sending, the webmail's calendars
         for name in ['authenticate', 'emailSend', 'jmapEmailGet', 'jmapEmailSubmissionCreate', 'jmapSieveScriptCreate',
                      'davCalPut', 'sysAppPasswordGet', 'sysAppPasswordDestroy', 'sysPublicKeyCreate']:
-            self.assertIn(name, granted)
-        self.assertIn({'update': {'singleton': {'defaultUserRoleIds': {'p1': True}}}}, server.made('x:Authentication/set'))
-
-    def test_the_role_is_updated_in_place_and_not_made_twice(self):
-        ours = {'id': 'p9', 'description': 'Workspace person', 'roleIds': {}, 'enabledPermissions': {'authenticate': True}}
-        server = FakeStalwart([], [], roles=[{'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS)}, ours])
-        bootstrap.restrict_people(server, 'production')
+            self.assertNotIn(name, denied)
+        # mail retention's denial of permanent deletion (P69) is kept, not replaced
+        self.assertTrue(denied['jmapEmailDestroy'])
+        # no role of our own and no change of the default role
         self.assertFalse([call for call in server.made('x:Role/set') if 'create' in call])
-        self.assertEqual(list(server.made('x:Role/set')[0]['update']), ['p9'])
-        self.assertIn({'update': {'singleton': {'defaultUserRoleIds': {'p9': True}}}}, server.made('x:Authentication/set'))
+        self.assertFalse(server.made('x:Authentication/set'))
+
+    def test_a_tenants_user_role_or_two_user_roles_stop_the_set_up(self):
+        roles = [{'id': 'b', 'description': 'User', 'enabledPermissions': {}, 'disabledPermissions': {}},
+                 {'id': 'x', 'description': 'User', 'enabledPermissions': {}, 'disabledPermissions': {}}]
+        with self.assertRaisesRegex(ValueError, 'built-in User role'):
+            bootstrap.restrict_people(FakeStalwart([], [], roles=roles), 'production')
 
 
 class PeoplesCredentials(unittest.TestCase):
@@ -114,14 +118,12 @@ class PeoplesCredentials(unittest.TestCase):
         self.assertEqual(result, {'listeners_closed': 0, 'people': 1, 'credentials_removed': 2, 'restart_needed': True})
 
     def test_a_second_run_changes_nothing_and_needs_no_restart(self):
-        ours = {'id': 'p9', 'description': 'Workspace person', 'roleIds': {},
-                'enabledPermissions': bootstrap.person_permissions({'enabledPermissions': dict(USER_PERMISSIONS)})}
-        server = FakeStalwart([{'id': 'smtp25', 'protocol': 'smtp', 'bind': {'[::]:25': True}}], [],
-                              roles=[{'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS)}, ours])
-        server.default_roles = {'p9': True}
+        user = {'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS), 'disabledPermissions': {}}
+        user['disabledPermissions'] = bootstrap.denied_permissions(user)
+        server = FakeStalwart([{'id': 'smtp25', 'protocol': 'smtp', 'bind': {'[::]:25': True}}], [], roles=[user])
         result = bootstrap.restrict_people(server, 'production')
         self.assertFalse(result['restart_needed'])
-        self.assertFalse(server.made('x:Role/set') or server.made('x:Authentication/set') or server.made('x:NetworkListener/set'))
+        self.assertFalse(server.made('x:Role/set') or server.made('x:NetworkListener/set'))
 
     def test_production_restarts_the_server_after_a_change(self):
         # seen on the test server: listeners and roles take effect only after a restart

@@ -46,11 +46,11 @@ class Client:
 # through the sign-in service with a passkey. Other mail apps are refused by the server itself:
 # - no IMAP, POP3 or ManageSieve listener, and no SMTP listener except port 25 (mail from other servers) and
 #   465 (our sender-only service accounts, MAIL-2; their source networks are limited by their app passwords);
-# - people's default role lacks the IMAP, POP3 and ManageSieve permissions and may not make app passwords, API
-#   keys, Stalwart passkeys or a password of their own;
+# - the built-in User role, which people hold, is denied the IMAP, POP3 and ManageSieve permissions and may not make
+#   app passwords, API keys, Stalwart passkeys or a password of its own. The denials are added to the role's
+#   `disabledPermissions`, the same way mail retention (P69) denies permanent deletion, so the two keep each other;
 # - people hold no password, app password or API key, so nothing but a sign-in token from our clients works.
 # The service accounts have roles of their own (`Custom`) and are left alone, as are administrators.
-PERSON_ROLE='Workspace person'
 DENIED_PREFIXES=('imap','pop3','sieve')
 DENIED={'sysAppPasswordCreate','sysAppPasswordUpdate','sysApiKeyCreate','sysApiKeyUpdate',
         'sysPasskeyCreate','sysPasskeyUpdate','sysAccountPasswordUpdate'}
@@ -68,28 +68,25 @@ def unwanted_listener(row,tier):
     return protocol=='smtp' and (tier=='test' or not listener_ports(row)<=SMTP_PORTS)
 
 
-def person_permissions(user_role):
-    return {name:True for name,on in user_role['enabledPermissions'].items()
-            if on and not name.startswith(DENIED_PREFIXES) and name not in DENIED}
+def denied_permissions(user_role):
+    """The User role's denials after P18: what it has, plus every other-app and own-credential permission."""
+    names=set(user_role.get('enabledPermissions') or {})|DENIED
+    return {**(user_role.get('disabledPermissions') or {}),
+            **{name:True for name in names if name.startswith(DENIED_PREFIXES) or name in DENIED}}
 
 
 def restrict_people(client,tier):
     listeners=client.call('x:NetworkListener/get',{})['list']
     destroy=[row['id'] for row in listeners if unwanted_listener(row,tier)]
     if destroy:client.call('x:NetworkListener/set',{'destroy':destroy})
-    roles=client.call('x:Role/get',{})['list']
-    user_role=next(row for row in roles if row.get('description')=='User')
-    wanted={'description':PERSON_ROLE,'roleIds':{},'enabledPermissions':person_permissions(user_role)}
-    ours=next((row for row in roles if row.get('description')==PERSON_ROLE),None)
+    users=[row for row in client.call('x:Role/get',{})['list']
+           if row.get('description')=='User' and not row.get('memberTenantId')]
+    if len(users)!=1:raise ValueError('The built-in User role could not be identified')
+    user_role=users[0]
+    denied=denied_permissions(user_role)
     changed=bool(destroy)
-    if ours:
-        if ours.get('enabledPermissions')!=wanted['enabledPermissions'] or ours.get('roleIds'):
-            client.call('x:Role/set',{'update':{ours['id']:wanted}});changed=True
-        role_id=ours['id']
-    else:role_id=client.call('x:Role/set',{'create':{'person':wanted}})['created']['person']['id'];changed=True
-    current=client.call('x:Authentication/get',{'ids':['singleton']})['list'][0]
-    if current.get('defaultUserRoleIds')!={role_id:True}:
-        client.call('x:Authentication/set',{'update':{'singleton':{'defaultUserRoleIds':{role_id:True}}}});changed=True
+    if denied!=(user_role.get('disabledPermissions') or {}):
+        client.call('x:Role/set',{'update':{user_role['id']:{'disabledPermissions':denied}}});changed=True
     people=[row for row in client.call('x:Account/get',{})['list']
             if row.get('@type')=='User' and (row.get('roles') or {}).get('@type')=='User']
     removed=0
@@ -100,8 +97,8 @@ def restrict_people(client,tier):
                 client.call(kind+'/set',{'accountId':person['id'],'destroy':[row['id'] for row in found]});removed+=len(found)
     with_credentials={row['id']:{'credentials':{}} for row in people if row.get('credentials')}
     if with_credentials:client.call('x:Account/set',{'update':with_credentials})
-    # Listeners, roles and the default role are read by the running server at start only (seen on the test server:
-    # a closed listener still answered and a person could still make an app password until a restart).
+    # Listeners and role permissions are read by the running server at start only (seen on the test server: a closed
+    # listener still answered and a person could still make an app password until a restart).
     return {'listeners_closed':len(destroy),'people':len(people),'credentials_removed':removed+len(with_credentials),
             'restart_needed':changed}
 

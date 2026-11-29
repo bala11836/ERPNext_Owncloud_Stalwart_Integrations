@@ -6,6 +6,36 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### The Inbox on the Desk's home page, with headings and examples where nothing feeds it yet (P121 step 2, P53, P108)
+
+- **Decision (owner, 29 November 2026, evening: "we planned to build and bring tasks, notifications, dashboards in
+  inbox that shows on home" and "we dont have data now but pl give some place holders and headers to show how it
+  looks in future"):** the Desk's home page is the Inbox, drawn as the SOP "The Inbox" describes:
+  1. three cards: approvals waiting for me; the gist of my unread mail; my chat mentions;
+  2. **Needs my decision:** approvals, checks and returned entries; finished work waiting for my confirmation; for
+     managers, work with no person yet;
+  3. **My work:** my tasks by date and what I gave to others; supervisors and above switch **Mine | Team** (the four
+     numbers, by person, the tasks, and turnaround: in the last 30 days, how many done, the share on time and the
+     average days from given to done);
+  4. **For my information:** the system's alerts for those who may read them, then the notices; a notice clears when
+     it is read, an alert when it is resolved;
+  5. **Dashboards:** one tile each.
+- **Examples where nothing feeds a part yet:** the mail and chat cards and the dashboards show their headings and
+  example content, each marked "Example", with fixed made-up figures. An example goes when its source answers. The
+  dashboards' names come from a private site setting; the public default is a neutral list.
+- **Why:** the owner wants to see now how the home page will look; examples marked as such cannot be mistaken for
+  real figures, and real parts (approvals, tasks, notices, alerts) are real from the start.
+- **One call for the Desk, separate calls for the phone:** the Desk asks `team_tasks.inbox.home` once; the phone's
+  Inbox tab asks `team_tasks.inbox.items` (no task in it), its Tasks tab `team_tasks.api.mine` and `board`, as the
+  five-places entry below requires. A task made from a chat message (`team_tasks.api.add` with `chat_room` and
+  `chat_event`) is for managers, once per message, and links back to it.
+- **Not built yet:** follow-ups (a manager's nudge on the trail and in the person's Inbox) and "Show all" counts per
+  group on the phone; the mail and chat cards' real figures (the Desk will pass the counts its Mail and Chat
+  frames already tell it); the dashboards (P53). Pick-up, reminders and escalation stay steps 3 and 4.
+- **Where:** `erpnext_drive_integrations/team_tasks/` (`inbox.py`, `inbox_rules.py`, `README.md`),
+  `erpnext_drive_integrations/public/team_tasks/`, one line in `www/place_holder.html`; register FRAPPE-28 and
+  ERPNEXT-4.
+
 ### The phone app has five places: Cockpit, Tasks, Inbox, Chat, More; the Desk keeps one Inbox (P50, P121, P108, P73)
 
 - **Decision (owner, with the app's developer, 29 November 2026):**

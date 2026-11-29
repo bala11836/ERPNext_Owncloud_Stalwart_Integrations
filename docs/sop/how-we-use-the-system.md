@@ -39,6 +39,13 @@ into it. The phone app shows the same content in three places (see the end of th
   people: by project and department, per person, with turnaround times, and lets them give work, pass it on and
   follow up. Who sees which team is in [Team tasks](team-tasks.md).
 - There is no separate alerts button, notification bell or task screen to check on the Desk.
+- **What is real and what is an example (from 29 November 2026):** approvals, your work, notices and the system's
+  alerts are real. The mail and chat cards and the dashboards show examples, marked "Example", until they are
+  connected. Do not act on an example.
+- **Clearing notices:** opening a notice marks it read and it leaves the Inbox; "Mark all as read" clears them all.
+  An alert leaves when the problem is resolved, not when it is read. Work that waits for your confirmation and,
+  for managers, work with no person yet are under "Needs my decision"; they leave when you confirm or assign
+  them.
 - **In the phone app the same content is in three places** of the bottom bar, which reads Cockpit, Tasks, Inbox,
   Chat, More:
   - **Cockpit** (the app opens here): your attendance with its check-in button, your own numbers, and for managers

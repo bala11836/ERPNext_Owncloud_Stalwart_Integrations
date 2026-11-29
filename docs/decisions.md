@@ -4,6 +4,32 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-29
+
+### The Desk's search runs the chosen application's own search; the strip, the phone bar and colours (P53, P111)
+
+- **Owner, after looking at the test site:** "can we give a drop down to search box for users to select in which app
+  the search should find? user can select only one app in that list and the command triggers app's native search
+  app and produce the search result as if the native search app gave the result ... its just we're moving the
+  search field out of the app to the desk and nothing changes"; then "yes, do it".
+- **What changes:** a list beside the Desk's search box names the application (by default the open one; the
+  business system is one entry for all its applications). Enter shows that application and runs its own search
+  there: the business system opens Frappe's own search screen, Drive, Mail, the DMS and Chat their own results.
+  Only that application is woken. Each application tells the Desk when it is ready (after its own sign-in); the
+  search waits for that and is sent once anyway if no word comes; the Desk says when an application did not
+  answer or the person is not signed in to it. The applications' own search boxes are hidden.
+- **Why:** the earlier design asked every application in the background and merged titles into one list; an
+  application not loaded yet lost the question and an empty answer looked like "nothing found". A search engine
+  holding a copy of all our text was considered (one list across applications) and set aside for now: one more
+  program and a copy of every document's text and permissions to keep in step. Each application keeps deciding
+  who sees what (the decision of 27 November 2026 stands).
+- **Also (owner, the same look):** arrows at the ends of the application strip when applications are cut off on a
+  narrow computer window (phones keep the swipe); Frappe 16's phone bar is not drawn inside the Desk; Insights'
+  Collapse control goes (it was not a button, so the earlier fix missed it); the test site's refresh box opens over
+  an open application; Chat gets its own colour and the DMS its own symbol (an archive box), so no two
+  applications look alike.
+- **Not covered:** one ranked list across applications (the search engine stays on record as a later step).
+
 ## 2026-11-28
 
 ### A chat screen for browsers: Element Web, under its own name, from the Desk menu (P73)

@@ -313,13 +313,27 @@ Made against: v16.60.2 (`2df0425`).
   rows (`.standard-items-band`, `.navbar-modal-search-mobile`, `.sidebar-notification`, `.uf-help`)
   and applies the Desk's font size (page zoom) and mode (`data-theme`, `data-theme-mode`).
   **Upgrade: re-check** that the three rows are hidden inside the Desk and present outside it.
+- **Phone bar inside the Desk (owner, 29 November 2026; made against Frappe 16.60.2):** `session.js` hides
+  Frappe 16's phone tab bar (`frappe-mobile-nav.desk-mobile-nav`, shown under 768 px when the body has
+  `has-mobile-nav`) inside the Desk at every width and sets `--desk-mobile-nav-height` to 0 so pages keep no room
+  for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
+  application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
+  (the bar would show again, or a blank strip would stay).
+- **The Desk's search in the business system (owner, 29 November 2026):** when the Desk names the business
+  system, `session.js` opens Frappe's own search screen with `frappe.searchdialog.search.init_search(text,
+  'global_search')` (the object `frappe/ui/toolbar/toolbar.js` creates) and answers `found`; it tells the Desk
+  `ready` once `frappe.session.user` is set. **Upgrade: re-check** a search from the Desk opens the search screen
+  with results; **silent** if `frappe.searchdialog` or `init_search` is renamed (the Desk then says the search does
+  not work there).
 
 - **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
   above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
   `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,
-  `.body-sidebar-bottom`) is hidden when no other entry is left. `session.js` hides a button labelled
-  "Collapse" on `/insights`. **Upgrade: re-check** the three rows in each Desk application and Insights'
-  left pane; **silent** if the framework renames those entries (a row would do nothing or be hidden).
+  `.body-sidebar-bottom`) is hidden when no other entry is left. `session.js` hides Insights' "Collapse" control
+  on `/insights`: in Insights 3.5 it is a clickable block (`div.cursor-pointer`, its `SidebarLink`), not a button;
+  a pane folded earlier is opened once through its "Expand" before that goes too (29 November 2026). **Upgrade:
+  re-check** the three rows in each Desk application and Insights' left pane; **silent** if the framework renames
+  those entries or Insights changes the control (a row would do nothing or be hidden, the Collapse would show).
 
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
@@ -344,11 +358,11 @@ Made against: v16.60.2 (`2df0425`).
 - **How:** `erpnext_drive_integrations/www/place_holder.py`.
 - **Upgrade:** **re-check** every tile opens. **Silent** (missing tiles, 404s).
 
-- **The Desk's top bar (P111):** the page asks two framework calls with the person's session:
-  `frappe.utils.global_search.search` (search) and our `portal.desk.notifications`, which reads
-  `Notification Log` (unread, for the person). About lists `frappe.get_installed_apps()` with each
-  application's `__version__` and its `app_title` hook. **Upgrade: re-check** a search, the bell and
-  About. **Silent** if global search is renamed (search would only show the other applications).
+- **The Desk's top bar (P111):** the page asks our `portal.desk.notifications` with the person's session, which
+  reads `Notification Log` (unread, for the person). About lists `frappe.get_installed_apps()` with each
+  application's `__version__` and its `app_title` hook. Search no longer calls the framework from the Desk: the
+  person picks one application and that application's own search runs in its pane (FRAPPE-5's "The Desk's search
+  in the business system"). **Upgrade: re-check** the notifications in the Inbox and About.
 
 ### FRAPPE-8 Items added to upstream sidebars at migrate
 

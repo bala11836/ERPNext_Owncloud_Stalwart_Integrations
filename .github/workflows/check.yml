@@ -27,6 +27,12 @@ jobs:
           else
             python tools/check_client_identity.py
           fi
+      - name: Another author's work only with its own acceptance (P123)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: python tools/check_foreign_commits.py --base "origin/$BASE_REF" --text "$PR_BODY"
       - run: python tools/check_repository.py
       - run: python tools/run_unit_tests.py
       - run: python test_recovery_guard.py

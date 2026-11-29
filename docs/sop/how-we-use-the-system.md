@@ -21,6 +21,25 @@ them. The step-by-step procedures are linked; the reasons are in `docs/decisions
   the phone; approvers confirm attendance.
 - **Anything unusual is shown to the admin**, and a key that is not used, or is misused, removes itself.
 
+## The Inbox (decided 29 November 2026; being built)
+
+One place, with one name on the Desk and in the app. **The Inbox collects all alerts and notifications, from the
+workflows and from the applications themselves.** It is the first thing a person sees: the Desk opens into it, and
+so does the app.
+
+- **On top, three cards:** approvals waiting for you; the gist of your unread mail; chat mentions of you.
+- **Below, one list in three groups:**
+  1. **Needs my decision:** approvals; finished work that waits for your confirmation; for managers, work that has
+     no person yet.
+  2. **My work:** what a manager gave you or the system picked up for you (a service that is due, a document that
+     runs out, a filing), overdue first.
+  3. **For my information:** notices. They clear when read. The admin also finds the system's alerts here.
+- **A click on anything opens the application it belongs to.**
+- **Managers** (supervisors and above) switch between **Mine** and **Team**. Team shows the pending work of their
+  people: by project and department, per person, with turnaround times, and lets them give work, pass it on and
+  follow up. Who sees which team is in [Team tasks](team-tasks.md).
+- There is no separate alerts button, notification bell or task screen to check.
+
 ## Every employee with the app (decided, not built yet; today people sign in with an invited passkey)
 
 | Situation | What you do | What the system does |

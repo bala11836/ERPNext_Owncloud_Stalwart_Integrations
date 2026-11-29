@@ -5,6 +5,8 @@ automatic pick-up and the reminders are not built yet. Steps that need them are 
 
 ## Purpose
 
+People meet this work in **the Inbox** (see [How we use the system](how-we-use-the-system.md)): their own under "My work", their team's under "Team". There is no screen called Tasks.
+
 Every piece of work that needs a person has one, with a due date, and someone above can see that it is done. The
 system enforces who may see and change a task. It cannot know who heads a department, who runs a project or
 whether a designation's people sign in: people tell it, at the moments below.

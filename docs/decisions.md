@@ -6,6 +6,44 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### One Inbox is the home of the Desk and the phone; no separate Tasks screen (P121, P53, P111)
+
+- **Decision (owner, 29 November 2026):**
+  1. **One name, "Inbox", on the Desk and in the phone app.** The Desk's alerts button and its notifications button
+     merge into it. The Inbox collects all alerts and notifications, from the workflows and from the applications
+     themselves.
+  2. **The Inbox is the home.** The Desk's address opens straight into it; the phone's first screen is the same.
+     There is no separate Tasks screen and the word "Tasks" is not shown: the work a person was given is one part
+     of the Inbox.
+  3. **Three cards on top:** approvals; the gist of unread mail; chat mentions. A click on anything in the Inbox
+     opens the application it belongs to.
+- **Why (owner):** three names (alerts, notifications, inbox) were confusing, and two screens that both ask for
+  the person's attention overlap: people would check both or trust neither.
+- **How it is laid out (agreed with the owner the same day):**
+  - Below the cards, one list in three groups: **needs my decision** (approvals, finished work waiting for my
+    confirmation, and for managers work that has no person yet); **my work** (given by a manager or picked up
+    automatically from the business system: overdue, today, this week, later); **for my information** (notices,
+    and system alerts for the admin).
+  - Each kind leaves the list in its own way: an approval when decided, work when finished with what it asks for,
+    a notice when read. One thing appears once: new work is a line under "my work", not also a notice about it.
+  - Mail and chat stay cards and never become lines, so unread mail cannot bury an overdue filing.
+  - **Managers** (supervisors and above) get a switch **Mine | Team** in the same screen. Team is the department
+    view of P121: projects by departments, the bars per person, **turnaround times** (days from given to done, share
+    done on time) and **follow-ups** (a manager's nudge, written on the item's trail and sent to the person's
+    Inbox). Everyone opens on Mine; a manager's Mine carries one line that leads to Team.
+  - The mail and chat cards are asked from the browser with the person's own session, as the Desk's search already
+    is; the business system holds no key to anyone's mail or chat.
+- **What this replaces:** the Tasks counter beside the notification bell and the separate board (P121 as first
+  written on 28 November); the separate bell and admin-alerts entry in the Desk's top bar (P111, P53, P72: their
+  content moves into the Inbox); the parked day-planning widgets as the home (P53). The nine dashboards stay
+  screens of their own.
+- **Open with the owner:** the brand icon was to toggle full screen (P111, P09); whether it now leads to the Inbox
+  and where full screen goes. Search stays in the bar.
+- **Not changed:** the record, levels and rules built in step 1 (`Team Task`, the six levels); they are the "my
+  work" and "Team" parts of the Inbox.
+- **Where:** P121 (the build), P111 (the bar), P53, P118 to P120 (the phone's Inbox calls);
+  `docs/sop/how-we-use-the-system.md` ("The Inbox").
+
 ### Team tasks: our own record; a person's level comes from the designation, set at onboarding (P121)
 
 - **Decision (owner, 29 November 2026):**

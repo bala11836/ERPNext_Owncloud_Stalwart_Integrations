@@ -6,6 +6,54 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
+
+- **Decision (owner and MD, 29 November 2026, after the MD's phone trial):**
+  - **Who it is: AuraFace v1** (fal, `glintr100.onnx`, 512 numbers per face) replaces OpenCV Zoo's SFace. YuNet
+    still finds the face and its five points; the face is lined up to the ArcFace layout by a least-squares fit of
+    those points (`custom_hr/face_auraface.py`). The match threshold is 0.40 (site config can change it).
+  - **Live face or a print or screen: MiniFASNet** V2 and V1SE (Silent-Face weights as ONNX) run on every
+    photograph. At 0.80 or more a match may be decided automatically; between 0.30 and 0.80 a person decides; below
+    0.30 nobody is offered and enrolment refuses the photograph.
+  - **One person, one employee:** an enrolment whose face matches another enrolled employee (`same_face` line 0.55,
+    stricter than the match because it is checked against the whole company) is refused. Only HR and the Field
+    Attendance Manager are told which employee, so nobody else can test photographs against the company.
+  - **The search covers the project:** a photograph is compared with every active employee deployed on any site of
+    the site's project (MD: there is no shift muster to keep the group smaller). Who may then be recorded is still
+    decided by the capture rules, and the answer names only workers the caller may record; a face that looks like
+    another team's worker is "uncertain", and a team capture of it waits for the approvers.
+  - **The live-face score** is shown only on trial sites, so nobody can tune a photograph of a screen against it.
+  - **Trials on a test site:** site config `hr_may_capture: true` lets HR try identification by face (it records
+    nothing; team captures stay with supervisors and engineers), and `test_crowd: true` adds 3,336 synthetic strangers (ControlFace10K, CC BY 4.0,
+    numbers only, `custom_hr/test_crowd/`) to every search. The page `/face-trial` enrols a face and shows whom the
+    server recognises, without recording attendance, until the mobile app has these screens.
+- **Why:** the trial on an ordinary Android phone (docs/face-trial.md): with an uncovered face AuraFace scored the
+  right person mostly 0.42 to 0.86 and other real people at most 0.19; among 3,336 synthetic strangers the closest reached
+  0.39. SFace's closest stranger reached 0.50, above its own threshold of 0.363, so it would have taken strangers for
+  workers. MiniFASNet turned down all 10 photographs shown on a laptop screen. One face registered under a second
+  name was the gap the one-person check closes.
+- **Adoption check (AGENTS.md):**
+  - *AuraFace:* Apache-2.0 for code and weights; the model card says it was trained on "commercially and publicly
+    available data", a commercial dataset it does not name. Its `glintr100.onnx` is not a copy of InsightFace's
+    non-commercial antelopev2 file of the same name: all 40 public copies of that file on Hugging Face share one
+    checksum, which differs from AuraFace's (`a7933ea5...`); whether fal started from InsightFace's weights is not
+    published. Only that file and its licence are fetched; the other files in the AuraFace repository are
+    InsightFace's models and are not used. Pinned at commit `af6d057`; Hugging Face has no release feed, so it is
+    not in the daily watch: a new version is adopted only through a pull request.
+  - *MiniFASNet:* Apache-2.0 (Silent-Face weights by Minivision, converted by yakhyo/face-anti-spoofing, release
+    `weights` of 20 December 2025, checksums equal to GitHub's own). The training data is not published.
+  - *ControlFace10K:* CC BY 4.0 (credit shown on the trial page and in face_crowd.py); synthetic people made with
+    Stable Diffusion. Many of them are near-copies of each other, so the crowd measures the margin between real
+    faces and a large crowd, not accuracy among real staff.
+  - No new Python package: OpenCV 5.0.0.93 and numpy are already pinned in the image. Advisories (OSV, GHSA) for
+    them: none open (as recorded for the first face engine).
+- **Still before production:** the legal opinion (P95), now without SFace's training-data question but with
+  AuraFace's and MiniFASNet's unnamed training data; tuning the thresholds on consenting staff in the field.
+  Earlier SFace templates no longer match (another `model_id`): those workers enrol again.
+- **Where:** `custom_hr/face_auraface.py`, `face.py`, `face_service.py`, `face_queue.py`, `face_crowd.py`,
+  `custom_hr/test_crowd/`, `www/face_trial.*`, `public/custom_hr/face_trial.*`, `deployment/face-models.json`,
+  `tools/fetch_face_models.py`, `tools/make_face_test_crowd.py`, `docs/face-trial.md`, the face tests.
+
 ### Cameras on the Desk: the ERP checks every request and forwards it to the recorder; play only (P87)
 
 - **Decision (owner, 29 November 2026):** a **Cameras** application in the Desk menu, for **administrators only for
@@ -532,6 +580,8 @@ discussion that led to a decision is not repeated here.
 
 ### Face engine: OpenCV Zoo's YuNet and SFace in the ERP image, pinned by commit and checksum (P95)
 
+- **Superseded on 29 November 2026:** AuraFace replaces SFace; YuNet stays (see "Face engine: AuraFace replaces
+  SFace" above).
 - **Decision:** the face engine uses YuNet (detection) and SFace fp32 (128 numbers per face) from OpenCV Zoo at
   commit `48b10fa`, fetched into the ERP add-on image with a SHA-256 check per file, and run by the OpenCV already
   in the image (5.0.0.93, pinned). It is switched on per site in site config. A photograph must hold exactly one
@@ -689,6 +739,7 @@ discussion that led to a decision is not repeated here.
 
 ### Face model: build on SFace now; the legal opinion and the training-data question are settled before production (P95)
 
+- **Superseded on 29 November 2026:** AuraFace replaces SFace (see "Face engine: AuraFace replaces SFace" above).
 - **Decision:** the face engine uses OpenCV Zoo's SFace (fp32) with the YuNet detector, run by OpenCV on the server.
   The unanswered question of which dataset trained the published SFace weights was added to the existing upstream
   issue (opencv/opencv_zoo#313). The residual risk, and the lawyer's opinion, are settled before the app is
@@ -744,7 +795,8 @@ discussion that led to a decision is not repeated here.
 - **Decision:** HR enrols field workers with one good phone (several angles, checked against their ID); the server
   keeps encrypted face templates, never the supervisor's phone. The supervisor photographs each worker without
   selecting them first; the phone checks liveness offline (MediaPipe head turn and blink, a photo and screen
-  check), the server matches against that site's roster (SFace). Uncertain matches are picked by the supervisor
+  check), the server matches against that site's roster (SFace; since 29 November 2026 AuraFace against the
+  project's deployed workers, with a live-face check on the server too). Uncertain matches are picked by the supervisor
   when online; offline captures are queued and the project manager clears what the server cannot match. Consent
   is a separate agreement at onboarding, with a path without a face for those who refuse. A lawyer's opinion
   under India's DPDP Act is obtained before launch; development goes ahead meanwhile with synthetic or consenting

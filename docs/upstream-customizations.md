@@ -642,13 +642,22 @@ configuration we write (`integrations/chat/configure.py`).
   account, registration and login options.
 - **Tests:** `tests/test_chat_stack.py`.
 
-### CHAT-2 No federation; rooms not encrypted by default
+### CHAT-2 Other servers only by the administrator's switch; no room ever encrypted
 
-- **What and why:** `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
-  `encryption_enabled_by_default_for_room_type: off`, so the company can keep and search rooms.
-- **How:** `integrations/chat/configure.py` (`homeserver`).
-- **Upgrade:** **re-check:** **silent** if a default changes. People can still switch encryption on in a room
-  they manage until the room rules made by the server side forbid it (P73, not built).
+- **What and why:** by default `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
+  the administrator may switch other servers on (`FEDERATION=on`: the federation listener and
+  `serve_server_wellknown`) (owner, 29 November 2026). No room is encrypted, so the company can keep and search
+  every message: `encryption_enabled_by_default_for_room_type: off`; our module `company_rules.CompanyRules`
+  (third-party rules callbacks `on_create_room`, which drops `m.room.encryption` from a new room's
+  `initial_state`, and `check_event_allowed`, which refuses an `m.room.encryption` event); and
+  `extra_well_known_client_content` with `io.element.e2ee: {default: false, force_disable: true}` so apps do not
+  offer it. The bot's rooms are made with `m.federate: false`.
+- **How:** `integrations/chat/configure.py` (`homeserver`, `COMPANY_RULES`), `PYTHONPATH=/config` on the
+  `synapse` service; the proxy sends `/.well-known/matrix/` on the chat host to Synapse.
+- **Made against:** Synapse 1.166.0 (module API: third-party rules callbacks).
+- **Upgrade:** **re-check:** on the test chat, a room asked for with encryption is made without it and switching
+  a room to encryption is answered 403; **silent** if Synapse renames or retires these callbacks (encryption would
+  be possible again) or Element stops reading `io.element.e2ee`.
 - **Tests:** `tests/test_chat_stack.py`.
 
 ### CHAT-4 The business system's bot; invitations accepted automatically

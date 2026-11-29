@@ -20,6 +20,15 @@ Rules that follow from this:
 - A disabled site keeps its rooms, with nobody in them. A disabled person leaves their site and team rooms.
 - An empty room is not created.
 
+**Spaces (owner, 29 November 2026).** The company's chat is laid out as a **space** per office or site, a
+**room** per department inside it, and each conversation as a **thread** inside a room. Incidents are posted in
+the room of the department they concern; there is no incidents room or button. Which spaces and rooms exist is the
+company's own list, in the private site setting `chat_spaces` (below), never in this code. The bot makes each
+space (`#space-<name>`) and each of its rooms (`#room-<space>-<room>`), lists the room in its space, and lets only
+members of the space join the room (Matrix's "restricted" rule). A space or room taken out of the list is not
+deleted. **Nobody is put into a space by this step yet:** who belongs in which space and room is still to be
+decided.
+
 ## Contents
 
 - `erpnext_drive_integrations/chat_rooms/**`
@@ -48,6 +57,10 @@ Site config, private, never in Git:
 - `url`: the chat server inside the private network, not its public address.
 - `token`: the chat stack's `CI_CHAT_CONFIGURE_BRIDGE_AS_TOKEN`.
 - Without all three, the module does nothing.
+- `chat_spaces` (optional, private): `[{"space": "Head Office", "rooms": ["Accounts", "HR & Payroll"]}, ...]`.
+  Space names must differ from each other, and room names within a space; each needs a letter or digit. A
+  wrong list is refused as a whole and logged as "Chat spaces not updated". Run once by hand with
+  `bench --site <site> execute erpnext_drive_integrations.chat_rooms.sync.sync_spaces`; the hourly run keeps it.
 - Switch the whole feature off with `cloud_features` -> `"chat_rooms": false`.
 
 A problem with the chat server never stops a save in the business system: it is written to the Error Log as "Chat room not updated", without any credential, and tried again at the next run.

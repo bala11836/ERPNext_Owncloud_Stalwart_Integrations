@@ -1657,3 +1657,26 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/config/proxy/office-acme.yml`, `tools/prepare_test_relay.py`,
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
+
+### Chat: spaces and department rooms, no encryption, other servers off; Cameras kept apart (P73, P87, P50; 29 November 2026)
+
+- **Decision (owner, 29 November 2026, answering four questions):**
+  - **Layout:** a space per office or site, a room per department inside it, each conversation a thread inside a
+    room. The company's list of spaces and rooms is private (site setting `chat_spaces`); the bot makes them.
+  - **Incidents are posted in the department's room;** there is no incidents room and no incidents button in the
+    phone app.
+  - **Threads that have gone quiet are archived after a number of days** (shown apart, back on a new reply), not
+    closed by a tick. Matrix has no archived thread; the phone app does this. The number of days is still to be
+    set.
+  - **Cameras stay separate from chat:** no camera events in chat. Cameras is an application of its own (P87).
+- **No encryption at all** (owner): no room may be encrypted, enforced by the chat server (register CHAT-2).
+  Rooms encrypted before cannot be changed by Matrix; the test chat had none.
+- **Other Matrix servers** (owner): the administrator may allow or stop people chatting with people of other
+  servers; it is off. A deployment setting, `CI_CHAT_CONFIGURE_FEDERATION`. Company rooms stay on our server
+  either way.
+- **Phone app** (owner): four places at the bottom, **Inbox, Chat, Mail, Others**; Today goes into the Inbox (P121),
+  More becomes Others.
+- **Not decided yet:** who is put into which space and room (the bot makes them empty for now); the number of days
+  before a thread is archived.
+- **Where:** `integrations/chat/configure.py`, `erpnext_drive_integrations/chat_rooms/`, `tools/prepare_ingress.py`,
+  `tools/prepare_test_profiles.py`. AI-assisted by Claude Code.

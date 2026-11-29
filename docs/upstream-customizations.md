@@ -1184,6 +1184,9 @@ it adds its entries when it merges.
     (`x:Authentication.defaultUserRoleIds`).
   - **Credentials:** it removes every credential, app password and API key of people's accounts (`@type` User
     with the `User` role). Service senders (`Custom` role, MAIL-2) and administrators are left alone.
+  - The running server reads listeners, roles and the default role only when it starts. On the test server a
+    closed listener still answered, and a person could still make an app password, until a restart. So the set-up
+    restarts Stalwart after any change; test restarts it anyway.
   - The accepted token audiences are the webmail's client and `extra_client_ids` (the phone app's, once it
     exists).
   - The renderer refuses to publish ports 110, 143, 587, 993, 995 and 4190 (`production_mail_ports` and

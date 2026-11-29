@@ -25,6 +25,7 @@ class FakeStalwart:
         self.listeners, self.accounts = listeners, accounts
         self.roles = roles if roles is not None else [{'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS)}]
         self.app_passwords = app_passwords or {}
+        self.default_roles = {'b': True}
         self.calls = []
 
     def call(self, method, arguments):
@@ -41,6 +42,8 @@ class FakeStalwart:
             return {'list': self.app_passwords.get(arguments['accountId'], [])}
         if method == 'x:ApiKey/get':
             return {'list': []}
+        if method == 'x:Authentication/get':
+            return {'list': [{'id': 'singleton', 'defaultUserRoleIds': self.default_roles}]}
         return {}
 
     def made(self, method):
@@ -108,7 +111,22 @@ class PeoplesCredentials(unittest.TestCase):
         result = bootstrap.restrict_people(server, 'production')
         self.assertEqual(server.made('x:AppPassword/set'), [{'accountId': 'u1', 'destroy': ['ap1']}])
         self.assertEqual(server.made('x:Account/set'), [{'update': {'u1': {'credentials': {}}}}])
-        self.assertEqual(result, {'listeners_closed': 0, 'people': 1, 'credentials_removed': 2})
+        self.assertEqual(result, {'listeners_closed': 0, 'people': 1, 'credentials_removed': 2, 'restart_needed': True})
+
+    def test_a_second_run_changes_nothing_and_needs_no_restart(self):
+        ours = {'id': 'p9', 'description': 'Workspace person', 'roleIds': {},
+                'enabledPermissions': bootstrap.person_permissions({'enabledPermissions': dict(USER_PERMISSIONS)})}
+        server = FakeStalwart([{'id': 'smtp25', 'protocol': 'smtp', 'bind': {'[::]:25': True}}], [],
+                              roles=[{'id': 'b', 'description': 'User', 'roleIds': {}, 'enabledPermissions': dict(USER_PERMISSIONS)}, ours])
+        server.default_roles = {'p9': True}
+        result = bootstrap.restrict_people(server, 'production')
+        self.assertFalse(result['restart_needed'])
+        self.assertFalse(server.made('x:Role/set') or server.made('x:Authentication/set') or server.made('x:NetworkListener/set'))
+
+    def test_production_restarts_the_server_after_a_change(self):
+        # seen on the test server: listeners and roles take effect only after a restart
+        source = (ROOT / 'integrations/mail/stalwart_bootstrap.py').read_text(encoding='utf-8')
+        self.assertIn("if policy['restart_needed'] and profile['tier']=='production':", source)
 
 
 class PublishedPorts(unittest.TestCase):

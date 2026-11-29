@@ -81,12 +81,15 @@ def restrict_people(client,tier):
     user_role=next(row for row in roles if row.get('description')=='User')
     wanted={'description':PERSON_ROLE,'roleIds':{},'enabledPermissions':person_permissions(user_role)}
     ours=next((row for row in roles if row.get('description')==PERSON_ROLE),None)
+    changed=bool(destroy)
     if ours:
         if ours.get('enabledPermissions')!=wanted['enabledPermissions'] or ours.get('roleIds'):
-            client.call('x:Role/set',{'update':{ours['id']:wanted}})
+            client.call('x:Role/set',{'update':{ours['id']:wanted}});changed=True
         role_id=ours['id']
-    else:role_id=client.call('x:Role/set',{'create':{'person':wanted}})['created']['person']['id']
-    client.call('x:Authentication/set',{'update':{'singleton':{'defaultUserRoleIds':{role_id:True}}}})
+    else:role_id=client.call('x:Role/set',{'create':{'person':wanted}})['created']['person']['id'];changed=True
+    current=client.call('x:Authentication/get',{'ids':['singleton']})['list'][0]
+    if current.get('defaultUserRoleIds')!={role_id:True}:
+        client.call('x:Authentication/set',{'update':{'singleton':{'defaultUserRoleIds':{role_id:True}}}});changed=True
     people=[row for row in client.call('x:Account/get',{})['list']
             if row.get('@type')=='User' and (row.get('roles') or {}).get('@type')=='User']
     removed=0
@@ -97,7 +100,10 @@ def restrict_people(client,tier):
                 client.call(kind+'/set',{'accountId':person['id'],'destroy':[row['id'] for row in found]});removed+=len(found)
     with_credentials={row['id']:{'credentials':{}} for row in people if row.get('credentials')}
     if with_credentials:client.call('x:Account/set',{'update':with_credentials})
-    return {'listeners_closed':len(destroy),'people':len(people),'credentials_removed':removed+len(with_credentials)}
+    # Listeners, roles and the default role are read by the running server at start only (seen on the test server:
+    # a closed listener still answered and a person could still make an app password until a restart).
+    return {'listeners_closed':len(destroy),'people':len(people),'credentials_removed':removed+len(with_credentials),
+            'restart_needed':changed}
 
 
 def configure(profile):
@@ -162,6 +168,13 @@ def configure(profile):
         client.call('x:Account/set',{'update':{by_name[account['name']]['id']:{'memberGroupIds':membership}}})
     client.call('x:Authentication/set',{'update':{'singleton':{'directoryId':ident}}})
     policy=restrict_people(client,profile['tier'])
+    if policy['restart_needed'] and profile['tier']=='production':
+        subprocess.run(['docker','restart',profile['container']],check=True,stdout=subprocess.DEVNULL)
+        for attempt in range(30):
+            try:client.call('x:Directory/get',{});break
+            except OSError:
+                if attempt==29:raise
+                time.sleep(1)
     if profile['tier']=='test':
         from urllib.parse import urlsplit
         hostname = urlsplit(profile['public_url']).hostname

@@ -43,6 +43,9 @@
 | [Linux kernel](https://kernel.org) | GPL-2.0 | hosts | daily watch: `linux` |  |
 | [Ubuntu](https://ubuntu.com) | various free licences (Canonical) | hosts | daily watch: `ubuntu` |  |
 | [TrueNAS](https://www.truenas.com) | GPL-3.0 (to verify) | backup host, test host | daily watch: `truenas` |  |
+| [Frigate](https://github.com/blakeblackshear/frigate) | MIT | frigate (P46 trial) | daily watch: `frigate` | one-camera trial on the TrueNAS trial host, private network only (P46) |
+| [hls.js](https://github.com/video-dev/hls.js) | Apache-2.0 | cameras (P87): recordings in browsers without native HLS | a copied browser file, not an image or a lock entry: compare with the latest release at every Frigate upgrade (register FRIGATE-1) | 1.7.4 light build copied into erpnext_drive_integrations/public/cameras/ with its licence; npm integrity checked; no advisories (OSV and GitHub, 29 November 2026); the player Frigate's own interface uses |
+| [OpenVINO Open Model Zoo (SSDLite MobileNet v2)](https://github.com/openvinotoolkit/open_model_zoo) | Apache-2.0 | frigate (P46 trial) | detection model bundled inside the Frigate image; it changes only with Frigate, which is watched |  |
 | [restic](https://github.com/restic/restic) | BSD-2-Clause | backup | daily watch: `restic` |  |
 | [RustFS](https://github.com/rustfs/rustfs) | Apache-2.0 | backup | daily watch: `rustfs` |  |
 | [Grafana](https://github.com/grafana/grafana) | AGPL-3.0 | monitoring | daily watch: `grafana/grafana` |  |
@@ -87,6 +90,8 @@
 | [Pebble](https://github.com/letsencrypt/pebble) | MPL-2.0 | P11 | — | Let's Encrypt's ACME test server, for a local rehearsal of the certificate switch (P11) only; not shipped. v2.10.3 (11 Nov 2026), release checksums verified. |
 | [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk) | Apache-2.0 | P73, P50 | — | Matrix client library for the phone app, through its Kotlin bindings; adoption check passed 27 November 2026 (use 0.20.0 or later) |
 | [Ltt.rs](https://codeberg.org/iNPUTmice/lttrs-android) | Apache-2.0 | P109 | — | Android JMAP client; its JMAP library code may be borrowed for the light mail client. Little upkeep (library last changed April 2025), so we maintain our copy |
+| [Vikunja](https://github.com/go-vikunja/vikunja) | AGPL-3.0 | P121 | — | considered for team tasks and set aside for now (owner, 28 November 2026): tasks are built inside ERPNext. The alternative on record: sign-in through authentik in the free edition, v2.8.0 of 5 November 2026; one main developer and 131 advisories in 12 months. Not installed |
+| [Frappe Gameplan](https://github.com/frappe/gameplan) | AGPL-3.0 | P121 | — | considered for team tasks and set aside for now (owner, 28 November 2026): young (v0.1.38), mostly one developer, built around discussions. Not installed |
 
 ## Used before
 

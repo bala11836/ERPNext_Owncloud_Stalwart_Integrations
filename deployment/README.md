@@ -179,6 +179,10 @@ test, merge and production change that the owner takes up.
   `/etc/systemd/system/` (without `.example`) and
   `systemctl enable --now upstream-watch.timer`. The service runs as a
   temporary unprivileged user; digests land in `/var/lib/upstream-watch`.
+  The nightly pull runs as root with its own `umask 022`, so the files it
+  updates stay readable for that user. A checkout updated under the service's
+  `UMask=0077` (the unit before 29 November 2026) needs
+  `chmod -R a+rX /opt/upstream-watch/repository` once.
 - **Our upstream posts (P35):** when the checkout has `docs/upstream-posts.json`, the watch also checks
   every watched post for new replies and state changes (`tools/upstream_posts.py`) and writes
   `YYYY-MM-DD-posts.md` for anything new, each reply once (the state keeps what was reported). It never posts.

@@ -2,7 +2,7 @@
 
 > **Generated file: do not edit by hand.** This is the project's work list (every "P" number used in
 > commits, pull requests, READMEs and `docs/decisions.md`) published from the maintainers' private
-> list on 28 November 2026, with every line kept. Only these categories are replaced, by placeholders: the
+> list on 29 November 2026, with every line kept. Only these categories are replaced, by placeholders: the
 > deploying organisation's name (`<tenant>`), host names (`example.com`), IP addresses
 > (documentation ranges), server file paths and rollback folders, mail addresses, names of people and
 > of third parties' internal products, business file names, and links to private records
@@ -155,14 +155,14 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 30 | 30 |
-| DMS | [pending/dms.md](p-list/dms.md) | 1 | 1 |
-| Drive | [pending/drive.md](p-list/drive.md) | 1 | 1 |
-| Editor | [pending/editor.md](p-list/editor.md) | 3 | 3 |
-| ERP | [pending/erp.md](p-list/erp.md) | 15 | 15 |
-| Mail | [pending/mail.md](p-list/mail.md) | 6 | 6 |
+| General | [pending/general.md](p-list/general.md) | 31 | 31 |
+| DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
+| Drive | [pending/drive.md](p-list/drive.md) | 2 | 2 |
+| Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
+| ERP | [pending/erp.md](p-list/erp.md) | 19 | 19 |
+| Mail | [pending/mail.md](p-list/mail.md) | 7 | 7 |
 | Mobile | [pending/mobile.md](p-list/mobile.md) | 10 | 10 |
-| Portal (eZone) | [pending/portal.md](p-list/portal.md) | 4 | 4 |
+| Portal (eZone) | [pending/portal.md](p-list/portal.md) | 6 | 6 |
 | Raven and Insights | [pending/raven.md](p-list/raven.md) | 1 | 1 |
 | Sign-in | [pending/signin.md](p-list/signin.md) | 8 | 8 |
 | Test site | [pending/test-site.md](p-list/test-site.md) | 6 | 6 |
@@ -250,10 +250,21 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P102 | Admin tools: single sign-on by default, the tailnet as the backup door | [General](p-list/general.md) | signin, test-site · **State:** open | open |
 | P103 | Request ID on every app action, and "what happened to my request" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
 | P104 | Version handshake between the server and the mobile apps | [ERP](p-list/erp.md) | mobile · **State:** open | open |
-| P105 | Test site ready for the native app's five-phone test round | [Test site](p-list/test-site.md) | erp, signin, mobile · **State:** blocked | blocked |
+| P105 | Test site ready for the native app's five-phone test round | [Test site](p-list/test-site.md) | erp, signin, mobile · **State:** in progress | in progress |
 | P106 | Short video clips with site incidents | [Mobile](p-list/mobile.md) | drive, erp · **State:** open | open |
 | P107 | User support: "Report a problem" in the apps, and an admin support desk | [General](p-list/general.md) | erp, mobile, portal, signin · **State:** parked | parked |
 | P108 | Remove Raven from ERPNext; all messages through our own channels | [General](p-list/general.md) | raven, mail, mobile, portal, signin, general · **State:** open | open |
 | P109 | A light mail client in the phone app (JMAP) | [Mobile](p-list/mobile.md) | mail, signin · **State:** open · **Category:** now | open |
 | P110 | Delegation of approvals (deputy, peers, the higher official) | [Mobile](p-list/mobile.md) | erp, signin · **State:** open | open |
+| P111 | Desk: an always-visible top bar instead of the auto-hiding menu | [Portal (eZone)](p-list/portal.md) | erp, drive, dms, mail, editor, raven · **State:** open | open |
+| P112 | Applications open only inside the Desk | [Portal (eZone)](p-list/portal.md) | erp, drive, dms, mail, editor, signin · **State:** open | open |
+| P113 | The public repository takes the application's internal name | [General](p-list/general.md) | erp, portal · **State:** in progress | in progress |
+| P114 | DMS inside the Desk: its header band and logo removed | [DMS](p-list/dms.md) | portal · **State:** open | open |
+| P115 | Drive inside the Desk: header band removed, Spaces first, one look for folders | [Drive](p-list/drive.md) | portal · **State:** open | open |
+| P116 | Mail inside the Desk: one fixed left pane | [Mail](p-list/mail.md) | portal · **State:** open | open |
+| P117 | Office editor: the header changes of spreadsheets also in text documents and presentations | [Editor](p-list/editor.md) | drive · **State:** open | open |
+| P118 | Waiting approvals with their details, in one call; request ID and version check for ERPNext approvals | [ERP](p-list/erp.md) | mobile · **State:** open | open |
+| P119 | The trail of an item: who did what, when, with reasons | [ERP](p-list/erp.md) | mobile · **State:** open | open |
+| P120 | "Decided by me" and "sent by me" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
+| P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

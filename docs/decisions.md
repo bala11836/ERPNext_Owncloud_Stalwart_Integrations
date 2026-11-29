@@ -4,6 +4,56 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-29
+
+### Cameras on the Desk: the ERP checks every request and forwards it to the recorder; play only (P87)
+
+- **Decision (owner, 29 November 2026):** a **Cameras** application in the Desk menu, for **administrators only for
+  now**; **play only** (nothing to download); recordings kept **as long as the recorder's storage allows**. People
+  watch from the Desk in an ordinary browser, without the private network or any app ("user will not be using
+  tailnet"); only the ERP server talks to the recorder (Frigate), which stays unpublished.
+- **How it works:**
+  - The page `/cameras` is part of the ERP. Video comes through `/cameras/stream/...` on the ERP's own address.
+  - Before each such request (every recording piece, every still and the live socket) the ERP's web server asks
+    the ERP (`cameras.api.authorize_stream`, nginx `auth_request`). The ERP checks the signed-in person's role and
+    the exact address against an allow list (`cameras/rules.py`), and answers with the one recorder address the
+    request may reach and the recorder's sign-in header. Everything else is refused: Frigate's download addresses,
+    its settings, users and notifications, any other camera.
+  - The ERP signs in to Frigate with its own `viewer` account and keeps the token until shortly before it expires
+    (Frigate has no API keys).
+  - Video does not pass through the ERP's Python workers: the web server streams it, so a viewer does not hold a
+    worker.
+  - Live view uses Frigate's restream (go2rtc) over its MSE socket; recordings play as HLS, natively on Safari and
+    iPad, with **hls.js** elsewhere (the player Frigate's own interface uses).
+- **Why this and not the alternatives:**
+  - *Frigate's own page through a proxy:* it would publish its whole interface (settings, exports, users) to
+    anyone the proxy lets in, and its camera limits for non-admin roles have an open flaw (GHSA-74x4-gw64-2mq5).
+  - *Each person a Frigate account:* a second sign-in to keep in step with ours, and the same flaw.
+  - *Video through Python:* each viewer would hold an ERP worker for as long as they watch.
+- **Accepted limits:**
+  - "Play only" means no download button and no download address; a determined person can still record their
+    screen or capture the stream. Nothing in a browser can prevent that.
+  - The recorder's certificate is its own, so it is not checked by name. The address must be a private or
+    tailnet IP, and the tailnet authenticates the machine.
+  - Live video uses the upload of the place where the recorder stands.
+  - **The ERP's `viewer` account in Frigate (owner accepted, 29 November 2026).** The Frigate trial (P46) was
+    accepted with administrator accounts only while advisories for lower roles stay open. This account is the one
+    exception: it is not camera-limited (GHSA-74x4-gw64-2mq5 concerns those), its token never reaches a browser, and
+    the ERP forwards only allowed addresses, so `/api/notifications/` (GHSA-w3c4-957q-2jw4) is out of reach.
+- **Where:** `erpnext_drive_integrations/cameras/`, `www/cameras.*`, `public/cameras/`, the `/cameras/stream/`
+  location in `deployment/erp/frappe.conf.template`, `integrations/frigate/config.yml` (restream, retention),
+  register FRIGATE-1 to FRIGATE-3 and BUILD-2, `docs/sop/cameras.md`, `tests/test_cameras.py`.
+
+### Recordings are kept until the space runs out (P87, P46)
+
+- **Decision (owner, 29 November 2026):** "as long as its allocated storage allows". The recorder's day limits are
+  only a far ceiling (3650 days); Frigate's own cleanup deletes the oldest recordings when less than about an hour
+  of space is left. On the trial that space is the recordings dataset's quota (100 GiB: about three and a half
+  days for the trial camera, measured on 29 November 2026 at about 29 GB a day: 2.3 GB an hour by day, 0.15 at
+  night). Snapshots are outside that cleanup and keep 30 days.
+- **Why:** the owner wants the longest history the disk allows, not a fixed number of days.
+- **Where:** `integrations/frigate/config.yml`, register FRIGATE-2.
+
 ## 2026-11-28
 
 ### Request IDs on every save, and decisions made on the revision the person saw (P103)
@@ -26,6 +76,112 @@ discussion that led to a decision is not repeated here.
   list of waiting approvals.
 - **Where:** `erpnext_drive_integrations/custom_hr/request_log.py`, `service.py` (`check_revision`, `refusal`),
   `api.py`, `API.md`, `tests/test_request_ids.py`.
+
+### Team tasks are built inside ERPNext; Vikunja and Gameplan considered and set aside for now (P121)
+
+- **Decision (owner, 28 November 2026):** the tool that picks up work (recurring jobs, tax filings, preventive
+  maintenance, renewals, alerts from the other tools), gives each task a person and follows it until it is done is
+  **a module of our own add-on inside ERPNext**, with one board on the Desk and a Tasks screen in the phone app.
+  No separate task application is installed. **Vikunja** and **Frappe Gameplan** were considered and are on record
+  as the alternatives; the choice is "for now" and can be looked at again.
+- **Why:**
+  - Our Frappe version (16.60.2) already has the parts that hand out and repeat work: Assignment Rules (in turn, to
+    the person with the fewest open, by a field, by weight), Auto Repeat, asset maintenance schedules, to-dos per
+    person, and date-triggered automation. What is missing is small and specific: a view of a department's pending
+    work per person, escalation, proof of completion and one place for renewals and filings.
+  - The work is caused by ERPNext records, so the task lives next to its cause: no second server, no two-way sync,
+    no second set of users and roles, no new security exposure, and the sign-in, backups, monitoring and test site
+    are the ones that exist.
+  - It must be seen where people already look (owner): beside the notifications on the Desk and in the phone app,
+    which can hold only our own screens.
+  - The cost: we build and maintain the board, the escalation and the phone screens ourselves.
+- **The owner's tests for a tool:** open source; commercial use allowed; works with single sign-on; actively
+  maintained; built on a current language, framework and database.
+- **Candidates checked (28 November 2026; each project's GitHub repository, licence file, releases and GitHub
+  Security Advisories of the last 12 months; the vendors' own edition and pricing pages for sign-in):**
+
+  | Candidate | Licence | Sign-in with our service in the free edition | Latest release | Advisories, 12 months | Result |
+  |---|---|---|---|---|---|
+  | [Vikunja](https://github.com/go-vikunja/vikunja) | AGPL-3.0 | yes (OpenID Connect, teams from the sign-in service) | v2.8.0, 5 Nov 2026 | 131 (4 critical, 31 high) | the alternative on record: Go and PostgreSQL, light; but one main developer and many fixes to follow |
+  | [Frappe Gameplan](https://github.com/frappe/gameplan) | AGPL-3.0 | yes (a Frappe app, the ERP's own sign-in) | v0.1.38, 25 Nov 2026 | 1 (low) | on record: young, mostly one developer, built around discussions more than assigned work |
+  | [Leantime](https://github.com/Leantime/leantime) | AGPL-3.0 | yes | v3.17.0, 23 Nov 2026 | 18 (4 high) | passes the tests; made for client projects, PHP; not chosen |
+  | [Plane](https://github.com/makeplane/plane) | AGPL-3.0 | no (paid edition only) | v1.5.1, 25 Nov 2026 | 106 (6 critical, 44 high) | out: sign-in |
+  | [OpenProject](https://github.com/opf/openproject) | GPL-3.0 | no (Enterprise add-on) | v17.8.3, 19 Nov 2026 | 108 (16 critical, 12 high) | out: sign-in |
+  | [Planka](https://github.com/plankanban/planka) | PLANKA Community License ("fair-code", not open source) | no (moved to the paid edition) | v2.3.1, 5 Nov 2026 | 3 (1 high) | out: licence and sign-in |
+  | [Kanboard](https://github.com/kanboard/kanboard) | MIT | by plugin | v1.2.58, 21 Nov 2026 | 9 (1 critical, 3 high) | out: its README says it is in maintenance mode |
+  | [WeKan](https://github.com/wekan/wekan) | MIT | yes | v13.36, 27 Nov 2026 | 106 (11 critical, 35 high) | out: security history, older stack |
+  | Focalboard, Huly, Taiga | | | no release since June 2024 (Focalboard), July 2026 (Huly); Taiga publishes none on GitHub | | out: upkeep stalled or slowing |
+
+  Sign-in sources: [Plane editions](https://developers.plane.so/self-hosting/editions-and-versions),
+  [OpenProject OpenID providers](https://www.openproject.org/docs/system-admin-guide/authentication/openid-providers/),
+  [Planka issue 1754](https://github.com/plankanban/planka/issues/1754),
+  [Vikunja OpenID](https://vikunja.io/docs/openid). Not checked: any candidate installed and tried; the advisories
+  open at each latest version one by one (none is adopted, so none is shipped).
+- **What it relies on in Frappe and ERPNext** is entered in the register of our changes
+  (`docs/upstream-customizations.md`) in the pull requests that build it, with "re-check" at an upgrade.
+- **Where:** P121 (scope, the board's three dimensions and levels, build order, the questions still open);
+  `docs/open-source.json` (Vikunja and Frappe Gameplan, status `evaluating`, set aside).
+
+### One header row in every office editor; new sheet views recognised by being new (P117)
+
+- **Decision (owner, 28 November 2026):** Text documents and presentations get the
+  header that spreadsheets have: the editor's logo at the far right, the file name
+  to its left, the tabs first in line for the space on narrow screens. The
+  "Editing" mode button of text documents is hidden.
+- **Why it was missing:** The layout addressed the tabs row as `section.box-tabs`.
+  That is its markup in spreadsheets and presentations; in text documents (and the
+  PDF and diagram editors) it is a `div` with the same class, so none of the rules
+  applied there. The rules now name the class only.
+- **Private sheet views:** The keeper recognised the view it had just created by
+  the name "Temporary View N". The editor now names a new view "ViewN", so nothing
+  was renamed and each attempt left another view (seven in one new file on the test
+  site). The keeper now takes the active view whose name was not in the list before
+  it asked for one; no name is assumed.
+- **Consequence:** With the "Editing" button hidden, the Viewing and Reviewing modes
+  cannot be chosen from the header; Track changes stays on the Collaboration tab.
+  Views already left behind as "ViewN" stay in their files; they are not removed
+  automatically, because a person may have made a view with such a name.
+- **Where:** `integrations/onlyoffice/editor-wopi.ejs`,
+  `tests/test_onlyoffice_editor.py`, `tests/test_onlyoffice_private_views.py`,
+  `integrations/onlyoffice/README.md`, register entry OFFICE-1. AI-assisted by
+  Claude Code.
+
+### The repository carries the application's internal name (P113)
+
+- **Decision (owner, 28 November 2026):** The public repository is renamed from
+  `ERPNext_Owncloud_Stalwart_Integrations` to `erpnext_drive_integrations`, the
+  name under which the ERP installs the application, so one name is used
+  everywhere: on GitHub, in the ERP's list of installed applications and in the
+  About popup of the Desk.
+- **Why:** The other way round (renaming the installed application to the
+  repository's name) would need a migration on every site and would touch nearly
+  every file and address; renaming the repository touches no running code.
+- **Consequence:** GitHub redirects the old address, so existing links, clones
+  and posts on other projects keep working; the redirect ends only if a
+  repository is ever created under the old name, so none will be. Working copies
+  on our computers and servers use the new address. Earlier entries in this log
+  and dated records keep the old name. The display title of the application
+  (`app_title`) and the version shown in About follow with the Desk's top bar
+  (P111).
+- **Where:** GitHub repository settings; this entry. AI-assisted by Claude Code.
+
+### A person is named by the user in approvals and delegation (P110)
+
+- **Decision (owner, 28 November 2026):** The user (the sign-in ID) is the one
+  identifier for a person who acts on an approval: the sender of an item, the
+  person who decides it, and each person in the list of who may receive a
+  delegation. The Employee ID stays the name of the person whose attendance or
+  leave it is. Lists of waiting items and the delegation calls, when they are
+  built, give the sender and the possible receivers as users.
+- **Why:** The phone app keeps "never delegate to the sender" by comparing the
+  sender with the receivers, so both must use the same identifier (asked by the
+  app's developer on #114). ERPNext records who sent and who approved by user,
+  and the attendance calls already name the sender by user (`captured_by`).
+- **Consequence:** Nothing changes in the code today. The list of waiting items
+  in the notification service (P108) carries no sender yet; it comes with the
+  detailed list and with delegation (P110).
+- **Where:** `erpnext_drive_integrations/custom_hr/API.md` ("Who a person is, in
+  these calls"), work item P110. AI-assisted by Claude Code.
 
 ### A chat screen for browsers: Element Web, under its own name, from the Desk menu (P73)
 
@@ -683,6 +839,39 @@ discussion that led to a decision is not repeated here.
   people. The related work stays with the app: push notifications (P14), native sign-in on production (P64), the
   photo and document store (P74) and passkeys in the app (P82).
 - **Where:** `docs/p-list/mobile.md` (P50), `docs/p-closed.md` (P23).
+
+### Camera recording trial with Frigate on TrueNAS (P46)
+
+- **Decision:** start P46 as a trial with one camera on the local network. Use the
+  official TrueNAS catalogue app Frigate 0.18.3 (standard image, pinned by digest),
+  detection with OpenVINO on the processor, recordings in their own dataset with a
+  100 GiB quota, and only the web port with a login published, on the local and private
+  networks. Coral is dropped: Frigate 0.18.3's hardware guide no longer recommends it for
+  new installations, and the PCIe version needs a host driver that TrueNAS updates remove.
+  Hardware for more cameras and remote sites is decided after the trial.
+- **Why:** the owner asked for a proof of concept with one camera, without capacity
+  planning. The host's processor has no graphics chip, which is enough for one camera.
+- **Adoption review (26 November 2026):** MIT licence (checked at v0.18.3); actively
+  maintained (monthly releases, last 19 November 2026); fixes are published as GitHub
+  security advisories with releases. The 2026 history is heavy: several critical flaws
+  (remote code execution, some without a login, fixed in 0.18.2 and 0.18.3). Hence 0.18.3
+  as the minimum, Frigate in the daily upstream watch, no internet exposure, and administrator
+  accounts only.
+- **Open advisories (checked 27 November 2026 against Frigate's own advisory pages and the
+  source of v0.18.3):** five list no fixed version. Two are high and are closed in 0.18.3 in
+  the code, although their pages were never updated: GHSA-c4qf-xxq4-vf55 (the logs route is
+  administrator-only now) and GHSA-mgh5-cr9h-g6hr (the proxied go2rtc interface is gone).
+  Three medium ones remain: GHSA-74x4-gw64-2mq5 (recordings of other cameras for a
+  camera-limited user; still in the web server configuration), GHSA-w3c4-957q-2jw4 (a
+  signed-in user can make the server call internal addresses; not checked in the code) and
+  GHSA-4xp7-86rr-9758 (a hostile camera can crash the bundled go2rtc 1.9.14). The first two
+  need a signed-in account with lower rights, the third a hostile camera. The code was read;
+  the attacks were not tried.
+- **Owner's acceptance (27 November 2026):** the trial runs with these open, on the private
+  network, with administrator accounts only and our own camera. No camera-limited or
+  view-only accounts until GHSA-74x4-gw64-2mq5 is fixed. Production is decided after the
+  trial, including whether detection is needed at all.
+- **Where:** `integrations/frigate/`, `deployment/upstream-watch.json`. AI-assisted by Claude.
 
 ### The mail archive reader signs in with a passkey, to mail only (P69)
 
@@ -1572,40 +1761,3 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/config/proxy/office-acme.yml`, `tools/prepare_test_relay.py`,
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
-
-### A person is named by the user in approvals and delegation (P110)
-
-- **Decision (owner, 28 November 2026):** The user (the sign-in ID) is the one
-  identifier for a person who acts on an approval: the sender of an item, the
-  person who decides it, and each person in the list of who may receive a
-  delegation. The Employee ID stays the name of the person whose attendance or
-  leave it is. Lists of waiting items and the delegation calls, when they are
-  built, give the sender and the possible receivers as users.
-- **Why:** The phone app keeps "never delegate to the sender" by comparing the
-  sender with the receivers, so both must use the same identifier (asked by the
-  app's developer on #114). ERPNext records who sent and who approved by user,
-  and the attendance calls already name the sender by user (`captured_by`).
-- **Consequence:** Nothing changes in the code today. The list of waiting items
-  in the notification service (P108) carries no sender yet; it comes with the
-  detailed list and with delegation (P110).
-- **Where:** `erpnext_drive_integrations/custom_hr/API.md` ("Who a person is, in
-  these calls"), work item P110. AI-assisted by Claude Code.
-
-### The repository carries the application's internal name (P113)
-
-- **Decision (owner, 28 November 2026):** The public repository is renamed from
-  `ERPNext_Owncloud_Stalwart_Integrations` to `erpnext_drive_integrations`, the
-  name under which the ERP installs the application, so one name is used
-  everywhere: on GitHub, in the ERP's list of installed applications and in the
-  About popup of the Desk.
-- **Why:** The other way round (renaming the installed application to the
-  repository's name) would need a migration on every site and would touch nearly
-  every file and address; renaming the repository touches no running code.
-- **Consequence:** GitHub redirects the old address, so existing links, clones
-  and posts on other projects keep working; the redirect ends only if a
-  repository is ever created under the old name, so none will be. Working copies
-  on our computers and servers use the new address. Earlier entries in this log
-  and dated records keep the old name. The display title of the application
-  (`app_title`) and the version shown in About follow with the Desk's top bar
-  (P111).
-- **Where:** GitHub repository settings; this entry. AI-assisted by Claude Code.

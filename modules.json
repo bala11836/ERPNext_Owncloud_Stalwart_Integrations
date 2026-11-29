@@ -56,6 +56,19 @@
       ]
     },
     {
+      "id": "frigate",
+      "title": "Frigate network video recorder",
+      "summary": "Frigate settings for recording IP cameras on TrueNAS, with the login on and camera passwords kept out of the repository (P46 trial).",
+      "readme": "integrations/frigate/README.md",
+      "paths": ["integrations/frigate/**", "tests/test_frigate.py"],
+      "depends_on": [],
+      "tests": ["tests/test_frigate.py"],
+      "upstream": [
+        {"name": "Frigate", "license": "MIT", "url": "https://github.com/blakeblackshear/frigate"},
+        {"name": "OpenVINO Open Model Zoo (SSDLite MobileNet v2)", "license": "Apache-2.0", "url": "https://github.com/openvinotoolkit/open_model_zoo"}
+      ]
+    },
+    {
       "id": "erp-addon-shell",
       "title": "ERP add-on shell",
       "summary": "The single installed Frappe app: hook composition with per-feature switches (cloud_features), bootstrap, migration, shared role fixtures and app logos.",
@@ -423,6 +436,39 @@
           "name": "Synapse",
           "license": "AGPL-3.0",
           "url": "https://github.com/element-hq/synapse"
+        }
+      ]
+    },
+    {
+      "id": "cameras",
+      "title": "Cameras on the Desk",
+      "summary": "Live view and recordings of the Frigate recorder for administrators, played through the ERP: the ERP checks every request and forwards only allowed recorder addresses; nothing to download (P87).",
+      "readme": "erpnext_drive_integrations/cameras/README.md",
+      "paths": [
+        "erpnext_drive_integrations/cameras/**",
+        "erpnext_drive_integrations/www/cameras.html",
+        "erpnext_drive_integrations/www/cameras.py",
+        "erpnext_drive_integrations/public/cameras/**",
+        "tests/test_cameras.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "frigate"
+      ],
+      "tests": [
+        "tests/test_cameras.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frigate",
+          "license": "MIT",
+          "url": "https://github.com/blakeblackshear/frigate"
+        },
+        {
+          "name": "hls.js",
+          "license": "Apache-2.0",
+          "url": "https://github.com/video-dev/hls.js"
         }
       ]
     },

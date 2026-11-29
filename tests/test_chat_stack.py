@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -27,7 +28,7 @@ ENV = {
     'UPSTREAM_CLIENT_ID': 'chat', 'UPSTREAM_CLIENT_SECRET': 'placeholder-g', 'UPSTREAM_NAME': 'Company sign-in',
     'LOCALPART_TEMPLATE': '{{ user.chat_name }}',
     'BRIDGE_AS_TOKEN': 'placeholder-h', 'BRIDGE_HS_TOKEN': 'placeholder-i',
-    'NETWORK_SUBNET': '172.30.250.0/24', 'ALERTS_APP_ID': 'com.example.app',
+    'NETWORK_SUBNET': '172.30.250.0/24', 'ALERTS_APP_ID': 'com.example.app', 'FEDERATION': 'off',
 }
 STACK = json.loads((ROOT / 'deployment/stacks/chat.compose.json').read_text(encoding='utf-8'))
 INPUTS = json.loads((ROOT / 'deployment/stacks/inputs.json').read_text(encoding='utf-8'))
@@ -70,6 +71,45 @@ class Configuration(unittest.TestCase):
         self.assertEqual(self.synapse['encryption_enabled_by_default_for_room_type'], 'off')
         names = [name for listener in self.synapse['listeners'] for r in listener['resources'] for name in r['names']]
         self.assertEqual(names, ['client'], 'no federation resource is served')
+        self.assertNotIn('serve_server_wellknown', self.synapse)
+        self.assertEqual(INPUTS['CI_CHAT_CONFIGURE_FEDERATION'], {'kind': 'setting', 'default': 'off'},
+                         'chatting with other servers is off unless the administrator turns it on (owner, 29 November 2026)')
+
+    def test_the_administrator_may_let_people_chat_with_other_servers(self):
+        on = configure.homeserver(configure.settings({**ENV, 'FEDERATION': 'On'}))
+        names = [name for listener in on['listeners'] for r in listener['resources'] for name in r['names']]
+        self.assertEqual(names, ['client', 'federation'])
+        self.assertNotIn('federation_domain_whitelist', on, 'every other server may be reached')
+        self.assertIs(on['serve_server_wellknown'], True, 'other servers find this one on port 443')
+        self.assertIs(on['allow_public_rooms_over_federation'], False, 'the room directory stays private')
+        self.assertIs(on['auto_accept_invites']['only_from_local_users'], True, 'outsiders cannot pull people in')
+        with self.assertRaises(ValueError) as refused:
+            configure.settings({**ENV, 'FEDERATION': 'sometimes'})
+        self.assertIn('FEDERATION', str(refused.exception))
+
+    def test_no_room_is_ever_encrypted(self):
+        import asyncio
+        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules', 'config': {}}])
+        self.assertEqual(self.synapse['extra_well_known_client_content'],
+                         {'io.element.e2ee': {'default': False, 'force_disable': True}},
+                         'chat apps are told not to offer encryption')
+        self.assertEqual(STACK['services']['synapse']['environment']['PYTHONPATH'], '/config',
+                         'Synapse finds the rule module next to its configuration')
+        module = types.ModuleType('company_rules')
+        exec(compile(configure.COMPANY_RULES, 'company_rules.py', 'exec'), module.__dict__)
+        registered = {}
+        api = types.SimpleNamespace(register_third_party_rules_callbacks=lambda **kw: registered.update(kw))
+        module.CompanyRules(module.CompanyRules.parse_config({}), api)
+        self.assertEqual(sorted(registered), ['check_event_allowed', 'on_create_room'])
+        request = {'name': 'x', 'initial_state': [
+            {'type': 'm.room.encryption', 'state_key': '', 'content': {'algorithm': 'm.megolm.v1.aes-sha2'}},
+            {'type': 'm.room.history_visibility', 'state_key': '', 'content': {'history_visibility': 'shared'}}]}
+        asyncio.run(registered['on_create_room'](None, request, False))
+        self.assertEqual([e['type'] for e in request['initial_state']], ['m.room.history_visibility'],
+                         'a new room asked for with encryption is made without it')
+        event = lambda kind: types.SimpleNamespace(type=kind)  # noqa: E731
+        self.assertEqual(asyncio.run(registered['check_event_allowed'](event('m.room.encryption'), {})), (False, None))
+        self.assertEqual(asyncio.run(registered['check_event_allowed'](event('m.room.message'), {})), (True, None))
 
     def test_the_business_system_has_a_bot_and_needs_no_admin_right(self):
         bridge = configure.bridge(self.values)
@@ -129,6 +169,7 @@ class Configuration(unittest.TestCase):
             self.assertEqual(json.loads((root / 's/homeserver.yaml').read_text())['server_name'], 'chat.example.net')
             self.assertEqual(json.loads((root / 'm/config.yaml').read_text())['matrix']['homeserver'], 'chat.example.net')
             self.assertEqual((root / 'm' / KEY_FILE).read_bytes(), b'KEY-1')
+            self.assertEqual((root / 's/company_rules.py').read_text(), configure.COMPANY_RULES)
             with mock.patch.object(configure, 'signing_key', return_value=b'KEY-2'):
                 self.assertEqual(configure.main({**ENV, 'UPSTREAM_NAME': 'Renamed'}, root / 's', root / 'm', root / 'd'), 0)
             self.assertEqual((root / 'm' / KEY_FILE).read_bytes(), b'KEY-1', 'a second run keeps the key')
@@ -364,6 +405,8 @@ class Rendering(unittest.TestCase):
         for path in ('/_matrix/client/v3/sync', '/_matrix/client/v3/login/sso/redirect', '/_synapse/admin/v1/users'):
             self.assertFalse(re.search(pattern, path), path)
         self.assertNotIn('/_synapse/admin', routers['isolated-chat']['rule'], 'the admin interface is not routed')
+        self.assertIn('PathPrefix(`/.well-known/matrix/`)', routers['isolated-chat']['rule'],
+                      'the discovery files (no encryption; other servers when switched on) come from Synapse')
         self.assertEqual(http['services']['isolated-chat']['loadBalancer']['servers'][0]['url'], 'http://chat-synapse:8008')
         self.assertEqual(http['services']['isolated-chat-auth']['loadBalancer']['servers'][0]['url'], 'http://chat-mas:8080')
 

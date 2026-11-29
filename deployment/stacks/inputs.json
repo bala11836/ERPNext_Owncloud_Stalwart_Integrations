@@ -698,5 +698,9 @@
   "CI_CHAT_CONFIGURE_ALERTS_APP_ID": {
     "kind": "setting",
     "default": "in.unformat.erp"
+  },
+  "CI_CHAT_CONFIGURE_FEDERATION": {
+    "kind": "setting",
+    "default": "off"
   }
 }

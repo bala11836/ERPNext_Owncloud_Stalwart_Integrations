@@ -10,9 +10,10 @@ MAS image has no shell, so the settings the renderer puts in this service's envi
 
 Both files are written as JSON, which is valid YAML, so no YAML library is needed. The MAS signing key is made
 once and kept: replacing it would sign every session out. Choices fixed here (owner, 27 November 2026): sign-in
-only through the upstream sign-in service (no passwords, no registration), no federation at first, rooms not
-encrypted by default so the company can keep and search them, and people cannot change the name or mail address
-that comes from the sign-in service.
+only through the upstream sign-in service (no passwords, no registration), and people cannot change the name or
+mail address that comes from the sign-in service. Owner, 29 November 2026: no room is ever encrypted (a small rule
+module, `company_rules.py`, written next to the configuration, refuses it), and chatting with other Matrix servers
+is a switch for the administrator (`FEDERATION`), off unless the profile turns it on.
 """
 import hashlib
 import ipaddress
@@ -26,7 +27,34 @@ SYNAPSE_UID, MAS_UID = 991, 65532
 REQUIRED = ('CHAT_SERVER_NAME', 'CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'SYNAPSE_DB_PASSWORD', 'MAS_DB_PASSWORD',
             'SHARED_SECRET', 'MACAROON_SECRET', 'FORM_SECRET', 'MAS_ENCRYPTION_SECRET', 'UPSTREAM_ID',
             'UPSTREAM_ISSUER', 'UPSTREAM_CLIENT_ID', 'UPSTREAM_CLIENT_SECRET', 'UPSTREAM_NAME', 'LOCALPART_TEMPLATE',
-            'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID')
+            'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID', 'FEDERATION')
+FEDERATION_VALUES = ('off', 'on')
+# No room is encrypted (owner, 29 November 2026), so the company can keep, search and export every message. The
+# server enforces it whatever a chat app asks: an encryption setting in a new room's request is dropped (the room is
+# made without it), and a later attempt to switch a room to encryption is refused. Rooms made before this rule are
+# not changed by it (Matrix cannot switch encryption off in a room).
+COMPANY_RULES = '''\"\"\"Company rules for the chat server (written by configure.py; P73, owner 29 November 2026).\"\"\"
+ENCRYPTION = 'm.room.encryption'
+
+
+class CompanyRules:
+    def __init__(self, config, api):
+        api.register_third_party_rules_callbacks(on_create_room=self.on_create_room,
+                                                 check_event_allowed=self.check_event_allowed)
+
+    @staticmethod
+    def parse_config(config):
+        return config or {}
+
+    async def on_create_room(self, requester, request_content, is_requester_admin):
+        state = request_content.get('initial_state')
+        if isinstance(state, list):
+            request_content['initial_state'] = [event for event in state
+                                                if not (isinstance(event, dict) and event.get('type') == ENCRYPTION)]
+
+    async def check_event_allowed(self, event, state_events):
+        return event.type != ENCRYPTION, None
+'''
 # Phone alerts (optional): where an operator has placed Google's service-account key in the key folder, the alert
 # gateway (Sygnal) is configured for one app. The app registers the gateway's address below as its push address.
 # The name exists only on the stack's own network, so it always resolves to an address in NETWORK_SUBNET (the
@@ -66,16 +94,21 @@ def settings(env):
         raise ValueError('NETWORK_SUBNET must be a private network of at most 256 addresses')
     if not APP_ID.fullmatch(values['ALERTS_APP_ID']):
         raise ValueError('ALERTS_APP_ID must be an app ID such as com.example.app')
+    values['FEDERATION'] = values['FEDERATION'].lower()
+    if values['FEDERATION'] not in FEDERATION_VALUES:
+        raise ValueError('FEDERATION must be off or on')
     return values
 
 
 def homeserver(values):
-    return {
+    outside = values['FEDERATION'] == 'on'
+    names = ['client', 'federation'] if outside else ['client']
+    config = {
         'server_name': values['CHAT_SERVER_NAME'],
         'public_baseurl': values['CHAT_PUBLIC_URL'],
         'pid_file': '/data/homeserver.pid',
         'listeners': [{'port': 8008, 'type': 'http', 'tls': False, 'x_forwarded': True, 'bind_addresses': ['0.0.0.0'],
-                       'resources': [{'names': ['client'], 'compress': False}]}],
+                       'resources': [{'names': names, 'compress': False}]}],
         'database': {'name': 'psycopg2', 'args': {
             'user': 'synapse', 'password': values['SYNAPSE_DB_PASSWORD'], 'dbname': 'synapse',
             'host': 'database-synapse', 'port': 5432, 'cp_min': 2, 'cp_max': 10}},
@@ -90,12 +123,16 @@ def homeserver(values):
         'password_config': {'enabled': False},
         'matrix_authentication_service': {'enabled': True, 'endpoint': 'http://mas:8080/',
                                           'secret': values['SHARED_SECRET']},
-        # No federation at first: no other server is contacted or answered.
-        'federation_domain_whitelist': [],
+        # Other Matrix servers (owner, 29 November 2026: the administrator's switch, off for now). Off: no other
+        # server is contacted or answered. On: people may chat with people of other servers; the company's own
+        # rooms stay on this server whatever the switch says (the bot makes them unfederated). The room directory
+        # is never shown to other servers, and only people of this server can invite here without a tap.
         'trusted_key_servers': [],
         'allow_public_rooms_over_federation': False,
-        # Company rooms are not encrypted, so the company can keep, search and export them.
+        # No room is encrypted (COMPANY_RULES, above); chat apps are told so through the client discovery file.
         'encryption_enabled_by_default_for_room_type': 'off',
+        'modules': [{'module': 'company_rules.CompanyRules', 'config': {}}],
+        'extra_well_known_client_content': {'io.element.e2ee': {'default': False, 'force_disable': True}},
         'url_preview_enabled': False,
         'enable_room_list_search': True,
         # The business system's bot signs in with its own token (bridge(), below).
@@ -107,6 +144,12 @@ def homeserver(values):
         # is named, so the one private place an alert can go is the gateway next to it.
         'ip_range_whitelist': [values['NETWORK_SUBNET']],
     }
+    if outside:
+        # Other servers find this one through the discovery file on its own name (port 443, through the proxy).
+        config['serve_server_wellknown'] = True
+    else:
+        config['federation_domain_whitelist'] = []
+    return config
 
 
 def alerts(values, key):
@@ -135,7 +178,8 @@ def bridge(values):
         'id': 'business-system', 'url': None, 'sender_localpart': BRIDGE_USER, 'rate_limited': False,
         'as_token': values['BRIDGE_AS_TOKEN'], 'hs_token': values['BRIDGE_HS_TOKEN'],
         'namespaces': {'users': [{'exclusive': True, 'regex': '@' + BRIDGE_USER + ':' + server}],
-                       'aliases': [{'exclusive': True, 'regex': '#(site|team|notices)-.*:' + server}], 'rooms': []},
+                       'aliases': [{'exclusive': True, 'regex': '#(site|team|notices|space|room)-.*:' + server}],
+                       'rooms': []},
     }
 
 
@@ -225,6 +269,7 @@ def main(env=os.environ, synapse_dir=Path('/synapse-config'), mas_dir=Path('/mas
         return 1
     write(synapse_dir / 'homeserver.yaml', (json.dumps(homeserver(values), indent=1) + '\n').encode(), SYNAPSE_UID)
     write(synapse_dir / 'bridge.yaml', (json.dumps(bridge(values), indent=1) + '\n').encode(), SYNAPSE_UID)
+    write(synapse_dir / 'company_rules.py', COMPANY_RULES.encode(), SYNAPSE_UID)
     write(mas_dir / 'config.yaml', (json.dumps(mas(values), indent=1) + '\n').encode(), MAS_UID)
     key = mas_dir / 'signing.pem'
     if not key.exists():

@@ -4,6 +4,16 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-29
+
+### No personal Notices room in chat; notices are in the Inbox (P73, P108, P121)
+
+- **Owner (29 November 2026, agreed with the phone app's developer):** notices ("for my information") are in the
+  Inbox only, and the Notices room in chat is dropped.
+- **What changes:** the bot no longer makes a read-only Notices room per person, and the chat module's `notify`
+  call is gone; the notification service records a notice for the Inbox instead (#151). Rooms made earlier are
+  left as they are. A group room for announcements in a space's layout (a room marked "everyone") is not affected.
+
 ## 2026-11-28
 
 ### Team tasks are built inside ERPNext; Vikunja and Gameplan considered and set aside for now (P121)

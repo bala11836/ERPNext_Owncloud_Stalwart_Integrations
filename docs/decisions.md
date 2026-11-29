@@ -38,8 +38,8 @@ discussion that led to a decision is not repeated here.
   content moves into the Inbox); the parked day-planning widgets as the home (P53). The nine dashboards stay
   screens of their own.
 - **The top bar (owner, 29 November 2026):** the brand icon is the **Home button**: it minimises every open
-  application and shows the Inbox on the Desk. It no longer toggles full screen (P111, P09); full screen moves to
-  the user menu (the agent's default, not yet confirmed by the owner). **Search stays in the bar.** The bell and
+  application and shows the Inbox on the Desk. It no longer toggles full screen, and full screen is dropped:
+  "full screen not required anymore" (owner; P111, P09). **Search stays in the bar.** The bell and
   the alerts entry leave the bar.
 - **Not changed:** the record, levels and rules built in step 1 (`Team Task`, the six levels); they are the "my
   work" and "Team" parts of the Inbox.

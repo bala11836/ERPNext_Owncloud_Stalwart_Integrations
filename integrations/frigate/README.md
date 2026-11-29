@@ -73,7 +73,9 @@ allows. Frigate has no such setting, so the day limits are only a far ceiling
 (3650 days) and Frigate's own low-space cleanup does the work: when less than
 about an hour of space is left in `/media/frigate/recordings`, it deletes the
 oldest recordings (alerts included). On the trial the space is the dataset's
-100 GiB quota, about four days at the camera's full rate. Snapshots are not part
+100 GiB quota: about three and a half days for the trial camera (measured
+29 November 2026: about 29 GB a day, 2.3 GB an hour by day and 0.15 at night;
+`df` on the media dataset shows the quota as its size). Snapshots are not part
 of that cleanup and keep 30 days. Check after a change that the app sees the
 quota as its free space (`df -h /media/frigate/recordings` in the app's shell).
 

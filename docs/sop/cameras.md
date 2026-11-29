@@ -42,6 +42,12 @@ are not enforced by code and rely on a person:
    there as "Frigate: ERP account".
 2. The operator writes it into the ERP's site settings `cloud_cameras.recorder_password` on the server (on the test
    site: the root-only file named by `test_cameras.password_file` in the test profile), without showing it.
+   - **When the password cannot travel from the password manager to the server unseen** (for example the operator
+     is an agent): the admin gives the account a **throwaway** password and passes it to the operator. The operator
+     at once signs in as `erp_gateway` and changes the account's own password (Frigate asks for the old one) to the
+     one generated on the server, so the throwaway is dead within minutes and the real one is never shown. The
+     server file is then the only copy; if it is lost, the admin sets a new throwaway password and this step is
+     repeated.
 3. Open **Cameras** on the Desk: the stills appear and one camera plays live.
 
 ### Change the recorder account's password

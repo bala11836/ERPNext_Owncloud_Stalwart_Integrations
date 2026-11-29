@@ -48,8 +48,9 @@ discussion that led to a decision is not repeated here.
 
 - **Decision (owner, 29 November 2026):** "as long as its allocated storage allows". The recorder's day limits are
   only a far ceiling (3650 days); Frigate's own cleanup deletes the oldest recordings when less than about an hour
-  of space is left. On the trial that space is the recordings dataset's quota (100 GiB: about four days at the
-  trial camera's full rate). Snapshots are outside that cleanup and keep 30 days.
+  of space is left. On the trial that space is the recordings dataset's quota (100 GiB: about three and a half
+  days for the trial camera, measured on 29 November 2026 at about 29 GB a day: 2.3 GB an hour by day, 0.15 at
+  night). Snapshots are outside that cleanup and keep 30 days.
 - **Why:** the owner wants the longest history the disk allows, not a fixed number of days.
 - **Where:** `integrations/frigate/config.yml`, register FRIGATE-2.
 

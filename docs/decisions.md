@@ -6,6 +6,20 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
+
+- **Decision (owner, 29 November 2026, "do now"):** four fixes to `mobile_push` found by the review of its code after
+  it reached main without its own review: trouble with the key file or with Google is logged and never stops the
+  notification service (which then mails); a bare 404 no longer switches a phone off, only Google's `UNREGISTERED`
+  does; a removed phone is deleted for good, and each person may call registration and removal 30 times an hour;
+  behaviour tests on a fake site.
+- **Why:** before, one Google outage or a rotated key left a whole batch of decisions unsent with no mail, and one
+  wrong key file (a 404 for every phone) would have switched off every phone in one run.
+- **Where:** `mobile_push/sender.py`, `rules.py`, `api.py`, `events.py`, `tests/test_mobile_push_behaviour.py`,
+  register FRAPPE-29.
+- **Later (from the same review, not done here):** an allow-list for the message's extra fields, a clean-up of old
+  phone rows, the calls answering while the feature is off.
+
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 
 - **Decision (owner, 29 November 2026, on the app developer's questions; the agent's recommendations, the owner's

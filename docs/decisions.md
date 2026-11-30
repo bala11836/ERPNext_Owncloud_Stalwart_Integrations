@@ -17,8 +17,9 @@ discussion that led to a decision is not repeated here.
   wrong key file (a 404 for every phone) would have switched off every phone in one run.
 - **Where:** `mobile_push/sender.py`, `rules.py`, `api.py`, `events.py`, `tests/test_mobile_push_behaviour.py`,
   register FRAPPE-29.
-- **Later (from the same review, not done here):** an allow-list for the message's extra fields, a clean-up of old
-  phone rows, the calls answering while the feature is off.
+- **Also (owner, 30 November 2026, "go"):** only the service's listed extra fields go into a message, each short; a
+  daily clean-up deletes phone records switched off or not seen for 90 days; the feature switch also closes the two
+  calls.
 
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 

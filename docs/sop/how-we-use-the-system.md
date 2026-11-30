@@ -85,11 +85,24 @@ Procedures: [onboarding and re-onboarding](onboarding-identity-and-biometrics.md
 | Marking the team | Photograph each worker, one at a time. No need to choose the worker first. | Recognises the worker among your team for that shift and records the attendance in your name. |
 | The phone asks the worker to turn the head or blink | Let them; it takes seconds. | Checks on the phone that it is a live person, not a picture or a screen. |
 | The system is not sure | Pick from the two or three closest names it shows. | Marks your choice for the project manager. |
-| No connection | Keep photographing; the app shows "queued". | Sends the captures when you are online; what it cannot settle goes to the project manager. You get no instant confirmation offline. |
-| A worker who did not agree to face attendance | Mark them the usual way (choose the worker, photograph). | The project manager approves as before. |
+| No connection (most sites) | Keep photographing as usual. | Recognises the worker on your phone, without signal. When you are online again it sends everything, and the server checks every photo again; only what the phone and the server disagree on goes to the project manager. |
+| The name is wrong or the face is not recognised | Retake with the app's tips; if it still fails, pick the worker's name. | The phone checks the photo against that worker's face. A weak resemblance is accepted but counted; no resemblance, or another worker's face, goes to the project manager (and HR). Picking names often alerts HR, the project manager and the admin. |
+| A worker whose face is not registered yet, or keeps failing | Mark them by hand with a photo; ask for re-registration when the app offers it. | The project manager approves the entry, and approves the re-registration. |
 | Machine workers | Give the machine or standby as today. | A recognised operator without it waits for the project manager. |
 
-You never hold the team's face data: it stays on the server, never on your phone.
+**You hold your workers' face data.** So that attendance works without signal, your phone keeps the face numbers
+(face templates, never photographs) of the registered field workers, and the photos waiting to be sent. They are
+personal data of your workers:
+- they are locked with your phone's fingerprint key and can be opened only by the app, with your fingerprint;
+- your phone must pass the hardware check (no rooted, unlocked or custom-system phone); otherwise it gets no face data;
+- they are wiped when you sign out, when your role is removed, and after some days without contact with the server
+  (an admin setting); face marking stops after some days without a sync (an admin setting);
+- never copy, photograph or share them, and never let anyone else use your phone for attendance;
+- a lost or stolen phone: tell HR and the admin at once.
+
+Every worker accepted this when their face was registered: face attendance is part of their employment, and the
+[agreement](face-attendance-agreement.md) tells them their face numbers are kept, locked, on the field attendance
+phones. ([procedure](field-face-enrolment-and-consent.md))
 
 ## Project manager (approval: live; the rest decided, partly built)
 

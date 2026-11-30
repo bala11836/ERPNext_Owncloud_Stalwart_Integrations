@@ -27,11 +27,11 @@ class Setting:
         self.owner_only, self.label, self.legacy, self.why = owner_only, label, legacy, why
 
 
-# The match line: 0.42 sits 0.03 above the closest of 3,336 synthetic strangers to a real face in the trial (0.39,
-# docs/face-trial.md), because the phone now searches every registered worker instead of one project; the trial's
-# 0.45 cost a quarter of one tester's recognitions, while uncovered real faces mostly scored from 0.42.
+# The match line: 0.45 for phone and server, the owner's decision of 1 December 2026 ("use 0.45 for both"): the
+# phone trial's line, where different people reached at most 0.44; the phone searches every registered worker. Its
+# known cost: on the server's trial re-scoring it would have dropped about a quarter of one tester's recognitions.
 SETTINGS = (
-    Setting('match_line', 0.42, 0.38, 0.70, 'Match line (phone and server)', 'the score a face needs to be '
+    Setting('match_line', 0.45, 0.38, 0.70, 'Match line (phone and server)', 'the score a face needs to be '
             'recognised, on the phone and on the server', owner_only=True, legacy='match'),
     Setting('match_margin', 0.05, 0.02, 0.20, 'Margin over the next worker', 'how far the best worker must lead the '
             'next one; two look-alikes are never decided alone', owner_only=True, legacy='margin'),

@@ -350,6 +350,12 @@ Takes `employee`, `photos` (a list of 1 to 10 photographs, several angles) and `
 acceptance of the agreement; face attendance is part of the employment contract and there is no withdrawal by the
 worker (owner, 30 November 2026).
 
+Since P135, from the phone: `points` (a list as long as `photos`; each the five points the phone aligned that photo on,
+as in "The phone's alignment points" below, or null) and `straight_on` (true for the phone's five straight-on frames:
+the registration is then one template, the unit-length mean of the frames, as the phone makes it). Send the images
+and the live step's result (`live_step`); the server computes every template itself from the images and runs its own
+live-face check. Numbers the phone computed are never sent or stored.
+
 Who: HR, a manager, an approver of the worker's site, or the worker's own supervisor or engineer.
 
 Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`,
@@ -375,8 +381,9 @@ whose).
 
 ### `face_identify` (POST)
 
-Takes `site`, `photo` (`shift` is still accepted and no longer needed), and since P135 optionally `employee` and
-`attempt_id`. Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
+Takes `site`, `photo` (`shift` is still accepted and no longer needed), and since P135 optionally `employee`,
+`attempt_id` and `points` (the five points the phone aligned on; the answer's `alignment` says whether the server
+used them: `phone` or `server`). Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
 (identification only; `face_capture` stays with supervisors and engineers). The photograph is compared with every
 active employee deployed on any site of the site's project; the answer names only workers the caller may record (HR
 on a trial site: all). Matching uses the registration's templates and the self-update templates.
@@ -414,7 +421,8 @@ person's own. Answers `sites[]` (`name`, `site_name`, `project`), `match` (the t
 Takes `site`. Who: HR and the Field Attendance Manager see every worker deployed on the site's project; a member of
 the site (supervisor, engineer, approver) sees only the workers they may enrol. Answers `workers[]` (`employee`,
 `employee_name`, `designation`, `site`, `face`: `enrolled`, `enrol again`, `awaiting confirmation` or `not
-enrolled`, `awaiting_confirmation`, `may_enrol`).
+enrolled`, `awaiting_confirmation`, `may_enrol`, and since P135 `face_state`, the phone's three states: `registered`,
+`waiting` (a registration waits for its confirmation) or `none`). This is the phone's employee list, per site.
 
 ### `face_registrations_pending` (GET)
 
@@ -517,6 +525,22 @@ settings, given to the phone in every answer as `limits`.
 face (confidence 0.8, at least 80 pixels), lined up to the ArcFace layout from its five points (112 x 112), AuraFace's
 512 numbers, compared by cosine similarity, a worker's score being the best of their templates. Send the server the
 exact photo the phone matched on.
+
+**The phone's alignment points.** The phone lines faces up on MediaPipe's points, the server on YuNet's; for the
+same face the two templates differ (cosine median 0.950 on 3,336 synthetic people), enough to make a re-check near
+the line disagree. So send, with each synced capture (`points`), each online check (`face_identify`'s `points`) and
+each registration photo, the five points the phone aligned on: `[[x, y] x 5]`, in the pixels of the photo as sent
+(after its EXIF orientation), in this order: the eye centre on the picture's left (MediaPipe 33/133), the other eye
+centre (362/263), the nose tip (1), the mouth corner on the left (61), the one on the right (291). The server scales
+them to the photo it reads, still finds the face with YuNet, and lines it up on the phone's points only when all five
+lie inside that face's box (of a sane size, inside the photo) and form an upright face; otherwise on its own. The
+answer and the capture record say which (`alignment`). The decision is always the server's own reading, never the
+phone's score.
+
+**One match line.** `limits` in every answer to a phone (status, register, download, sync) carries the server's
+`match_line` (0.45 by default, the owner's decision of 1 December 2026), `match_margin`, `resembles_floor`,
+`live_ok` and `live_floor`. The phone uses these, never its own built-in values. The margin is measured over the next
+worker **and** over the 3,336 synthetic strangers (`strangers.bin` on the phone; the same people on the server).
 
 ### What every answer to a phone carries
 
@@ -622,6 +646,8 @@ captures), `offline` (default true), `live_step` (optional), and `phone`:
 | `live` | the phone's live-face reading, if any |
 | `model_id` | the model the phone used |
 
+Beside `phone`, a capture carries `points`: the five points the phone aligned on (see "The phone's alignment points").
+
 Each attempt (a failed face check the phone made offline, for the worker the supervisor then picked or marked by
 hand): `attempt_id`, `employee`, `device_at`, `clock_offset_s`. It counts towards "mark by hand" only, never
 towards re-registration (it has no photo the server checked), and must lie after the phone's last complete sync
@@ -684,9 +710,13 @@ worker's site are told. Answers `name`, `state` (`Unblocked`).
 
 ### `face_addon_manifest` (GET) and `face_addon_file` (GET)
 
-`face_addon_manifest` answers `files[]` (`name`, `kind`: `face` or `voice`, `version`, `size`, `sha256`,
-`required`) and `face_part`: the face part's files for people whose role needs them, the voice file for anyone
-signed in. `face_addon_file` takes `name` and answers the file itself (read-only; range requests continue a broken
+`face_addon_manifest` answers `files[]` (`name`, `kind`: `face`, `voice` or `notice` (a licence file), `version`,
+`size`, `sha256`, `required`) and `face_part`: the face part's files for people whose role needs them, the voice
+files and the notices for anyone signed in. The list comes from the publisher pins (`deployment/face-models.json`,
+written into the folder by `tools/fetch_face_addon.py`): the face part is `auraface_glintr100.onnx`,
+`MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`, `face_landmarker.task`, `strangers.bin` and (optional) `ict468.bin`; the
+voice is `kokoro_q8.onnx`, `af_heart.bin`, (optional) `af_bella.bin`, `kokoro_tokenizer.json`, `us_gold.json` and
+`us_silver.json`. `face_addon_file` takes `name` and answers the file itself (read-only; range requests continue a broken
 download). Check the SHA-256 before using a file. `file_not_found` for a file that is not listed or not allowed.
 
 ### Face refusal codes

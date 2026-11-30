@@ -42,9 +42,32 @@ discussion that led to a decision is not repeated here.
      `margin` are read until the settings hold a value.
 - **Defaults chosen** (each a setting): the SOP's numbers (3 attempts in 7 days, 1 hour, 10 minutes; 5 picks; 5
   checks in 10 minutes; 10 %; 3 and 7 days; 120, 120, 40 an hour), the "resembles" floor 0.30, 3 self-update
-  templates, and **match line 0.42**: 0.03 above the closest synthetic stranger to a real face in the trial (0.39),
-  because the phone searches every registered worker instead of one project, while the trial's 0.45 cost a quarter
-  of one tester's recognitions and uncovered real faces mostly scored from 0.42.
+  templates, and the margin 0.05.
+- **Decision (owner, 1 December 2026): the match line is 0.45 for phone and server** ("use 0.45 for both"); an
+  owner-only setting with its range. 0.45 is the phone trial's line, where different people reached at most 0.44, and
+  the phone searches every registered worker. Its known cost: re-scoring the server's trial, 0.45 would have dropped
+  about a quarter of one tester's recognitions (0.42, 0.03 above the closest synthetic stranger, was proposed first).
+  The phone takes the line, the floor, the margin and `live_ok` from the server in every answer, never from its own
+  built-in value. The margin is measured over the next worker **and** over the 3,336 synthetic strangers on every site,
+  as the phone does with `strangers.bin` (the same people); the strangers are never offered or named.
+- **The phone's alignment points (1 December 2026):** the phone aligns on MediaPipe's points, the server on YuNet's,
+  and the same face gave templates at cosine median 0.950 (5th percentile 0.912) on the 3,336 ControlFace10K people.
+  So the phone sends the five points it aligned on; the server still finds the face with YuNet and uses the phone's
+  points only when all five lie inside that face's box in an upright shape, else its own, and records which. The
+  decision stays the server's reading. Registration from the phone sends images (and their points); with
+  `straight_on`, one template is the unit-length mean of the five frames, as the phone makes it; the server never
+  stores numbers a phone computed. Checked against the developer's note: the ArcFace layout, the (x - 127.5) / 127.5
+  RGB input, the softmax of class 1 and the mean of the two MiniFASNet models are the same; one difference is left
+  for the phone to follow: near the photo's edge the server moves the widened liveness box back inside the photo
+  (Silent-Face's own way) where the phone cuts it.
+- **The add-on files are pinned from their publishers (1 December 2026):** each file of the phone's face part and
+  voice is in `deployment/face-models.json` with an exact-revision publisher URL (Hugging Face and GitHub at a commit,
+  MediaPipe's versioned model URL), its size, SHA-256 and licence (Apache-2.0, MIT or CC BY 4.0; licence files read
+  and served as notices; Kokoro's licence is stated in its model cards, which have no separate licence file).
+  `tools/fetch_face_addon.py` fetches them, refuses any changed file and writes the manifest the server serves; our
+  copy store keeps every publisher's files. Every publisher file equals the developer's tested copy. Two files have no
+  publisher and are ours: `strangers.bin` (the 3,336 ControlFace10K people with the phone's alignment, CC BY 4.0) and
+  `ict468.bin` (a face shape model made from ICT FaceKit, MIT); they come from our own copy, checked by checksum.
 - **After the independent review of #218 (1 December 2026):**
   - A re-registration needs at least one photo of a failed attempt that the server checked. The phone's offline
     failed checks carry no photo, so they count towards "mark by hand" only, never towards re-registration, and they
@@ -64,8 +87,8 @@ discussion that led to a decision is not repeated here.
   - Whether a pick that matches counts as a failed attempt is one named switch in `face_offline.py`, pending the
     owner's answer.
 - **The match line migration:** a site whose config sets `thresholds.match` to 0.40, the server's old default, gets
-  the new 0.42, because the phone now searches every registered worker. Any other value a site chose is kept, until
-  an admin sets the line on the settings screen.
+  the new 0.45 (the owner's line), because the phone now searches every registered worker. Any other value a site
+  chose is kept, until an admin sets the line on the settings screen.
 - **The add-on files and the voice file** are served read-only from the site's private folder `face-addon/` with a
   manifest and SHA-256, after the server's check (nginx's X-Accel-Redirect where the proxy offers it): no file is in the repository, and the folder can
   be a read-only mount. Chosen over Frappe File records because a 300 MB file in File would be in every backup of

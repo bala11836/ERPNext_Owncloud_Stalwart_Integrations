@@ -291,7 +291,9 @@ def face_model_sources(source):
         return []
     pins = json.loads(path.read_text())
     out = []
-    for pin in pins.get('sources') or [pins]:
+    # P135: the phone add-on's publishers too (`phone_sources`); the files built by us have no publisher to copy from.
+    phone = [p for p in pins.get('phone_sources') or [] if p.get('repository') and p.get('commit')]
+    for pin in (pins.get('sources') or [pins]) + phone:
         repository, commit = pin['repository'].rstrip('/'), pin['commit']
         files = []
         for f in pin.get('files') or []:

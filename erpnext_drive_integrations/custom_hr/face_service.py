@@ -161,6 +161,31 @@ def examine(model, jpeg):
     return model.embed(jpeg), None
 
 
+def examine_aligned(model, jpeg, points=None):
+    """(template, live, alignment): with the phone's five points (already in the read photo's pixels) the engine
+    lines the face up on them when they are usable (P135); 'server' when it used its own."""
+    if points is not None and callable(getattr(model, 'examine_with', None)):
+        return model.examine_with(jpeg, points)
+    template, live = examine(model, jpeg)
+    return template, live, 'server'
+
+
+def points_for(photo, jpeg, value):
+    """The phone's points (face_offline.phone_points) moved into the pixels of the photo the server reads."""
+    points = checked(face_offline.phone_points, value)
+    if not points:
+        return None
+    import base64
+    import io
+    from PIL import Image, ImageOps
+    try:
+        sent = ImageOps.exif_transpose(Image.open(io.BytesIO(base64.b64decode(str(photo).split(',', 1)[1])))).size
+        used = Image.open(io.BytesIO(jpeg)).size
+    except Exception:
+        return None
+    return face_offline.scale_points(points, sent, used)
+
+
 def read(model, photo):
     from erpnext_drive_integrations.custom_hr.service import decode_photo
     try:
@@ -319,7 +344,23 @@ def duplicate_message(user, other):
             'HR can look into it.')
 
 
-def enrol(employee, photos, consent, live_step=None, override_reason=None):
+def read_aligned(model, photo, points):
+    """A photograph read with the phone's five points (P135), when the engine may use them; the numbers are always the
+    server's own, computed from the image: numbers computed by a phone are never stored."""
+    from erpnext_drive_integrations.custom_hr.service import decode_photo
+    jpeg = decode_photo(photo)
+    try:
+        template, live, _ = examine_aligned(model, jpeg, points_for(photo, jpeg, points))
+    except ValueError:
+        refuse(NO_CLEAR_FACE, 'no_clear_face')
+    return template, live
+
+
+def enrol(employee, photos, consent, live_step=None, override_reason=None, points=None, straight_on=False):
+    """Register a worker's face from photographs (P95). Since P135 the phone may send, per photo, the five points it
+    aligned on (`points`, a list as long as `photos`, each five [x, y] or null), and `straight_on` for its five
+    straight-on frames: the registration is then one template, the unit-length mean of the frames, as the phone
+    makes it. The server always computes the numbers itself from the images and runs its own live-face check."""
     require_enabled()
     user = require_user()
     worker = frappe.db.get_value('Employee', employee, ['name', 'employee_name', 'status'], as_dict=True)
@@ -350,11 +391,16 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None):
     if after_deletion and not (is_manager(user) or is_hr(user)):
         refuse('This worker’s face was deleted before. Registering it again needs HR’s identity check in person.',
                'hr_identity_check_needed', frappe.PermissionError)
-    readings = [read(model, p) for p in photos]
+    if points not in (None, '') and (not isinstance(points, list) or len(points) != len(photos)):
+        refuse('Send the face points for every photograph, or none.', 'capture_invalid')
+    readings = [read_aligned(model, p, points[i]) if points not in (None, '') and points[i] else read(model, p)
+                for i, p in enumerate(photos)]
     # `not (live >= floor)`: a failed reading (NaN) is never taken as live (P95 follow-up, 30 November 2026).
     if any(live is not None and not (live >= limits['live_floor']) for _, live in readings):
         refuse(face.PHOTO_OF_A_PHOTO, 'not_live')
     templates = checked(face.validate_enrolment, [template for template, _ in readings], limits)
+    if straight_on in (True, 1, '1', 'true'):
+        templates = [face.mean_template(templates)]  # one registration, as the phone makes it (P135)
     if face.same_face_elsewhere(templates, blocked_faces(str(model.model_id)), limits):
         # A face found wrong stays blocked under every name (owner, 30 November 2026). Nobody is told whose.
         refuse('This face cannot be registered. HR can look into it.', 'face_blocked')
@@ -586,7 +632,7 @@ def enrolled_templates(model_id, exclude=None):
     return found
 
 
-def recognise(site, photo_bytes, model, limits, picked_employee=None):
+def recognise(site, photo_bytes, model, limits, picked_employee=None, points=None):
     """One photograph against the project's deployed workers (and the test crowd when switched on).
     Returns face.identify's result with the counts of the deployed workers behind it. With `picked_employee`, also
     `picked_score` (that worker's templates, registration and self-update) and `probe`, kept by the caller for the
@@ -594,13 +640,17 @@ def recognise(site, photo_bytes, model, limits, picked_employee=None):
     employees = roster_for(site)
     if picked_employee and picked_employee not in employees:
         employees = employees + [picked_employee]
-    probe, live = examine(model, photo_bytes)
+    probe, live, alignment = examine_aligned(model, photo_bytes, points)
     roster, stale = templates_of(employees, str(model.model_id)) if employees else ({}, [])
     crowd = face_crowd.closest(probe, str(model.model_id), config())
-    result = face.identify(probe, roster, limits, live=live, crowd=crowd)
+    # The margin is also over the synthetic strangers, on every site, as on the phone (owner, 1 December 2026); on a
+    # test site with the crowd on, the crowd already competes.
+    result = face.identify(probe, roster, limits, live=live, crowd=crowd,
+                           strangers=None if crowd else face_crowd.strangers(probe, str(model.model_id)))
     result['deployed'] = len(employees)
     result['not_enrolled'] = len(set(employees) - set(roster) - set(stale))
     result['needs_re_enrolment'] = len(stale)
+    result['alignment'] = alignment
     if picked_employee:
         unit = face.normalise(probe)
         theirs = roster.get(picked_employee)
@@ -665,7 +715,7 @@ def recordable(site, user, employees, shift=None):
     return found
 
 
-def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=None):
+def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=None, points=None):
     """Recognise one photograph among the project's deployed workers (P95). With `employee` (P135), the supervisor
     picked that worker after the face was not recognised: the photo is also checked against them by the SOP's table
     (`pick` in the answer), the pick and any failure are counted, and `standing` tells the failed attempts and when
@@ -693,7 +743,10 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
     from erpnext_drive_integrations.custom_hr.service import decode_photo
     try:
         jpeg = decode_photo(photo)
-        result = checked(recognise, site, jpeg, model, limits, **({'picked_employee': employee} if employee else {}))
+        extra = {'picked_employee': employee} if employee else {}
+        if points not in (None, ''):  # the phone's alignment points (P135); the server decides whether to use them
+            extra['points'] = points_for(photo, jpeg, points)
+        result = checked(recognise, site, jpeg, model, limits, **extra)
     except ValueError:
         refuse(NO_CLEAR_FACE, 'no_clear_face')
     except (frappe.ValidationError, frappe.PermissionError):
@@ -723,7 +776,7 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
               'candidates': [{'employee': e, 'employee_name': names.get(e, e), 'score': s} for e, s in result['candidates']],
               'deployed': result['deployed'], 'not_enrolled': result['not_enrolled'],
               'needs_re_enrolment': result['needs_re_enrolment']}
-    for key in ('live', 'note', 'crowd'):
+    for key in ('live', 'note', 'crowd', 'alignment'):
         if key in result:
             answer[key] = result[key]
     if picked:
@@ -771,8 +824,11 @@ def people(site):
         allowed = manager or bool(where and may_enrol(user, where.site, where.supervisor))
         if not allowed:
             continue  # only HR and the manager see the whole project; others see whom they may enrol
+        face_now = state.get(row.name, 'not enrolled')
         workers.append({'employee': row.name, 'employee_name': row.employee_name, 'designation': row.designation,
-                        'site': where.site if where else None, 'face': state.get(row.name, 'not enrolled'),
+                        'site': where.site if where else None, 'face': face_now,
+                        # The phone's three states (P135): registered, waiting (for the confirmation), none.
+                        'face_state': face_offline.face_state(face_now, row.name in waiting),
                         'awaiting_confirmation': row.name in waiting, 'may_enrol': True})
     return {'workers': workers}
 

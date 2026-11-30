@@ -7,7 +7,8 @@ for the supervisor (online) or the project manager (offline queue), and no match
 
 The default thresholds suit AuraFace's cosine similarity, from the phone trial of 29 November 2026 (docs/face-trial.md):
 the right person scored mostly 0.42 to 0.86 with an uncovered face, other real people at most 0.19, the closest of 3,336
-synthetic strangers 0.39, so a match needed 0.40; since P135 the line is 0.42 (face_settings.py), because the phone
+synthetic strangers 0.39, so a match needed 0.40; since P135 the line is 0.45 for phone and server (the owner, 1 December
+2026; face_settings.py), because the phone
 searches every registered worker. `live_ok` and `live_floor` are MiniFASNet's chance of a live face:
 at or above `live_ok` a match may be decided automatically; between the two a person decides; below `live_floor` the
 photograph is taken for a print or a screen. A site can override them in site config `custom_hr_face` (README).
@@ -88,6 +89,13 @@ def validate_enrolment(templates, rules=None):
     return unit
 
 
+def mean_template(templates):
+    """One registration from straight-on frames, as the phone makes it (P135): the unit-length mean of the frames'
+    unit templates."""
+    unit = [normalise(t) for t in templates]
+    return normalise([sum(values) / len(unit) for values in zip(*unit)])
+
+
 def worker_score(probe, templates):
     return max(cosine(probe, t) for t in templates)
 
@@ -115,7 +123,7 @@ def scores(probe, roster):
     return [(value, employee) for employee, value in best.items()]
 
 
-def identify(probe, roster, rules=None, live=None, crowd=None):
+def identify(probe, roster, rules=None, live=None, crowd=None, strangers=None):
     """Compare one face with the deployed workers' templates.
 
     `roster` maps employee -> list of unit templates. Returns a dict with `decision` ('match', 'uncertain' or 'none'),
@@ -127,6 +135,10 @@ def identify(probe, roster, rules=None, live=None, crowd=None):
     is offered; below `live_ok` a match becomes 'uncertain'. `crowd` is (best score, index, size) against the test
     site's synthetic strangers (test sites only): a stranger competes like another worker, and `crowd.wins` says when
     one came out on top at or above the threshold, which in a real company would have been the wrong person.
+
+    `strangers` (P135, everywhere, as the phone does): the best score of the probe against the 3,336 synthetic
+    strangers. The margin is measured over the next worker **and** over the strangers, so a face is never matched
+    only because few people are registered; the strangers are never offered or named.
     """
     rules = rules or settings()
     extra = {}
@@ -150,6 +162,8 @@ def identify(probe, roster, rules=None, live=None, crowd=None):
     candidates = [(employee, round(score, 4)) for score, employee in scored if score >= rules['floor']][:rules['candidates']]
     best = scored[0][0] if scored else -1
     second = scored[1][0] if len(scored) > 1 else -1
+    if strangers is not None:
+        second = max(second, float(strangers))
     if crowd is not None:
         second = max(second, crowd[0])
         extra['crowd']['wins'] = crowd[0] >= rules['match'] and crowd[0] > best

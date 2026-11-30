@@ -39,7 +39,7 @@ PAGE = 200
 STATUS_URL = 'https://android.googleapis.com/attestation/status'
 STATUS_FILE = 'attestation-status.json'
 ADDON_FOLDER = 'face-addon'
-ADDON_KINDS = ('face', 'voice')
+ADDON_KINDS = ('face', 'voice', 'notice')
 refuse = face_service.refuse
 
 
@@ -492,8 +492,9 @@ def _sha256(path):
 
 
 def manifest_entries(root, read_json=None):
-    """The files listed in `manifest.json` that exist, with their size and SHA-256 (checked against the listed one
-    when it is given; a file that does not match is left out and logged)."""
+    """The files listed in `manifest.json` (written by tools/fetch_face_addon.py from deployment/face-models.json)
+    that exist and match their listed SHA-256; a file without a checksum, or one that does not match, is left out
+    (and a mismatch logged)."""
     try:
         with open(os.path.join(root, 'manifest.json'), encoding='utf-8') as handle:
             listed = (read_json or json.load)(handle)
@@ -510,7 +511,7 @@ def manifest_entries(root, read_json=None):
             continue
         digest = _sha256(path)
         expected = str(item.get('sha256') or '').lower()
-        if expected and expected != digest:
+        if expected != digest:
             frappe.log_error(title='Face add-on file does not match its checksum', message=name)
             continue
         entries.append({'name': name, 'kind': kind, 'version': str(item.get('version') or ''),
@@ -520,8 +521,9 @@ def manifest_entries(root, read_json=None):
 
 
 def may_have(user, kind):
-    """The voice file is for anyone signed in; the face part's files only for the people who need the face part."""
-    return kind == 'voice' or needs_face_part(user)
+    """The voice files and the licence notices are for anyone signed in; the face part's files only for the people
+    who need the face part."""
+    return kind in ('voice', 'notice') or needs_face_part(user)
 
 
 def addon_manifest():

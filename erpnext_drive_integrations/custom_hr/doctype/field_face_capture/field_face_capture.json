@@ -39,7 +39,8 @@
     "server_score",
     "result",
     "reason",
-    "hr_told"
+    "hr_told",
+    "alignment"
   ],
   "fields": [
     {
@@ -268,6 +269,12 @@
       "fieldtype": "Check",
       "read_only": 1,
       "default": "0"
+    },
+    {
+      "fieldname": "alignment",
+      "label": "Re-check lined up on (phone or server points)",
+      "fieldtype": "Data",
+      "read_only": 1
     }
   ],
   "permissions": [

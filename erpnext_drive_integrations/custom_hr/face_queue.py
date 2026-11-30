@@ -187,7 +187,8 @@ def _rows(filters, limit):
     fields = ['name', 'state', 'site', 'shift', 'attendance_date', 'captured_by', 'captured_at', 'captured_offline',
               'accuracy_m', 'photo', 'decision', 'candidates', 'note', 'employee', 'entry', 'remarks',
               # A capture synced from a field attendance phone (P135): what the phone said and why it is here.
-              'source', 'claimed_employee', 'phone_how', 'phone_score', 'server_score', 'result', 'reason', 'hr_told']
+              'source', 'claimed_employee', 'phone_how', 'phone_score', 'server_score', 'result', 'reason', 'hr_told',
+              'alignment']
     rows = frappe.get_all(QUEUE, filters=filters, fields=fields, order_by='captured_at asc', limit=limit)
     for row in rows:
         row.candidates = json.loads(row.candidates or '[]')

@@ -19,7 +19,7 @@ import re
 import frappe
 from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
-from erpnext_drive_integrations.custom_hr import domain, face, face_attempts, face_offline, face_phone, face_queue
+from erpnext_drive_integrations.custom_hr import domain, face, face_attempts, face_crowd, face_offline, face_phone, face_queue
 from erpnext_drive_integrations.custom_hr import face_service, request_log, service
 from erpnext_drive_integrations.custom_hr.access import require_site, require_user, site_access, supervised_users
 
@@ -165,6 +165,7 @@ def _capture(item, user, phone, limits, model, touched):
         refuse('You cannot record this worker here.', 'not_your_worker', frappe.PermissionError)
     passed = face_service.live_step_passed(site.name, item.get('live_step'))
     photo = service.decode_photo(item.get('photo'))
+    points = face_service.points_for(item.get('photo'), photo, item.get('points'))
     lat, lon, accuracy = service.fail_rule(
         domain.validate_location, item.get('latitude'), item.get('longitude'), item.get('accuracy_m'),
         site.latitude, site.longitude, float(site.radius_m or 0), float(site.maximum_accuracy_m or 200))
@@ -191,7 +192,8 @@ def _capture(item, user, phone, limits, model, touched):
     face_queue._save(doc)
     face_queue.keep_photo(doc, photo)
 
-    server, probe = _server_view(photo, model, claim['employee'], limits)
+    server, probe = _server_view(photo, model, claim['employee'], limits, points)
+    doc.alignment = server.get('alignment')  # which points the re-check lined the face up on (P135)
     before = face_attempts.standing(claim['employee'], limits) if claim['how'] == 'picked' else None
     verdict = face_offline.recheck(claim, server, limits, pick_blocked=bool(before and before['pick_blocked']))
     if old and verdict['record']:
@@ -272,11 +274,13 @@ def made_up_location(site, claim, capture_id, user):
     return {'capture_id': capture_id, 'result': 'refused', 'code': 'mock_location'}
 
 
-def _server_view(photo, model, worker, limits):
+def _server_view(photo, model, worker, limits, points=None):
     """The server's own reading of the photo against every registered worker (the phone's search), and against the
-    capture's worker. Never raises for the photo itself: a photo the engine cannot read waits for a person."""
+    capture's worker. Never raises for the photo itself: a photo the engine cannot read waits for a person. With the
+    phone's five points, the face is lined up on them when they are usable (`alignment` says which were used); the
+    decision is still the server's reading, never the phone's score."""
     try:
-        probe, live = face_service.examine(model, photo)
+        probe, live, alignment = face_service.examine_aligned(model, photo, points)
     except ValueError:
         return {'decision': 'none', 'employee': None, 'score': None, 'note': 'no_clear_face'}, None
     except Exception:
@@ -286,11 +290,14 @@ def _server_view(photo, model, worker, limits):
     active = face_service.active_templates(model_id)
     roster = {e: t['registration'] + t['adaptive'] for e, t in active.items()}
     if not roster:
-        return {'decision': 'none', 'employee': None, 'score': None, 'live': live}, face.normalise(probe)
+        return ({'decision': 'none', 'employee': None, 'score': None, 'live': live, 'alignment': alignment},
+                face.normalise(probe))
     unit = face.normalise(probe, len(next(iter(roster.values()))[0]))
-    result = face.identify(unit, roster, limits, live=live)
+    # The margin over the next worker and over the synthetic strangers, as the phone measures it (owner, 1 December).
+    result = face.identify(unit, roster, limits, live=live, strangers=face_crowd.strangers(unit, model_id))
     theirs = active.get(worker)
     return {'decision': result['decision'], 'employee': result['employee'], 'live': result.get('live'),
+            'alignment': alignment,
             'score': round(face.worker_score(unit, roster[worker]), 4) if theirs else None,
             'registration_score': round(face.worker_score(unit, theirs['registration']), 4) if theirs else None}, unit
 

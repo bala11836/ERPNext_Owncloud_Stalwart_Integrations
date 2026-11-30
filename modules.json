@@ -205,6 +205,8 @@
         "tests/test_custom_hr_face_offline.py",
         "tests/test_custom_hr_face_sync_mock.py",
         "tests/test_custom_hr_face_review.py",
+        "tests/test_custom_hr_face_addon.py",
+        "tools/fetch_face_addon.py",
         "tests/attestation/**"
       ],
       "depends_on": [
@@ -226,7 +228,8 @@
         "tests/test_attestation.py",
         "tests/test_custom_hr_face_offline.py",
         "tests/test_custom_hr_face_sync_mock.py",
-        "tests/test_custom_hr_face_review.py"
+        "tests/test_custom_hr_face_review.py",
+        "tests/test_custom_hr_face_addon.py"
       ],
       "upstream": [
         {

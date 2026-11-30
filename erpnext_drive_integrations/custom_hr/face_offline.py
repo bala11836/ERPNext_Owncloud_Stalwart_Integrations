@@ -219,6 +219,45 @@ def score_number(value, what='score'):
     return round(number, 4)
 
 
+def face_state(face, waiting):
+    """The phone's face state of a worker: 'registered' (a face in use), 'waiting' (a registration waits for its
+    confirmation, whether or not an older face is still in use) or 'none'."""
+    if waiting:
+        return 'waiting'
+    return 'registered' if face == 'enrolled' else 'none'
+
+
+def phone_points(value):
+    """The five points the phone aligned the face on (P135), as [[x, y] x 5] in the pixels of the photo as sent (after
+    its EXIF orientation): the eye on the picture's left, the other eye, the nose tip, the mouth corners left and
+    right. None when not sent; anything else malformed is refused. Whether they are used is the server's decision
+    (face_auraface.phone_points_usable)."""
+    if value in (None, ''):
+        return None
+    if isinstance(value, str):
+        import json
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise RuleError('The face points are not valid.', 'capture_invalid')
+    try:
+        points = [[float(x), float(y)] for x, y in value]
+    except (TypeError, ValueError):
+        raise RuleError('The face points are not valid.', 'capture_invalid')
+    if len(points) != 5 or not all(math.isfinite(v) and 0 <= v <= 20000 for p in points for v in p):
+        raise RuleError('The face points are not valid.', 'capture_invalid')
+    return points
+
+
+def scale_points(points, sent_size, used_size):
+    """The phone's points moved from the photo as sent to the photo the server reads (decode_photo makes it at most
+    1280 pixels on the long side)."""
+    if not points or not sent_size or not used_size or not sent_size[0] or not sent_size[1]:
+        return None
+    sx, sy = used_size[0] / sent_size[0], used_size[1] / sent_size[1]
+    return [[x * sx, y * sy] for x, y in points]
+
+
 def phone_claim(item):
     """What the phone says about one synced capture, checked: how the worker was chosen and who.
 

@@ -300,16 +300,17 @@ def my_records():
 # so nobody may run it without bound; the numbers are admin settings since P135 (Field Face Settings, face_settings.py).
 @frappe.whitelist(methods=['POST'])
 @face_settings.limited('enrol_per_hour')
-def face_enrol(employee,photos,consent,live_step=None,override_reason=None):
+def face_enrol(employee,photos,consent,live_step=None,override_reason=None,points=None,straight_on=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.enrol(employee,data(photos),data(consent),live_step,override_reason)
+    return face_service.enrol(employee,data(photos),data(consent),live_step,override_reason,data(points),
+                              straight_on in (True,1,'1','true'))
 
 
 @frappe.whitelist(methods=['POST'])
 @face_settings.limited('identify_per_hour')
-def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None):
+def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None,points=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,photo,shift,live_step,employee,attempt_id)
+    return face_service.identify(site,photo,shift,live_step,employee,attempt_id,data(points))
 
 
 @frappe.whitelist(methods=['GET'])

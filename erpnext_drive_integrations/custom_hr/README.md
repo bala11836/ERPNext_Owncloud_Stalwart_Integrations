@@ -340,11 +340,34 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 - **Codes on every face refusal** (`face_offline.CODES`), as attendance has.
 - **The add-on files and the voice file** (`face_addon_manifest`, `face_addon_file`): read-only, from the site's
   private folder `sites/<site>/private/face-addon/` (a deployment mounts the files there read-only, or places them
-  there; nothing is in this repository and Frappe's backups of private files do not include them). The folder holds
-  the files and a `manifest.json`: `{"files": [{"name": "...", "kind": "face" | "voice", "version": "...",
-  "sha256": "...", "required": true}]}`. The server lists only the files that exist and match their SHA-256, and
-  serves them after its own check (by nginx's X-Accel-Redirect where the proxy offers it, else Frappe streams the file): the face part's files to people whose role needs
-  them, the voice file to anyone signed in.
+  there; nothing is in this repository and Frappe's backups of private files do not include them). **The files are
+  pinned from their publishers**, not from a laptop: `deployment/face-models.json` lists each one with an
+  exact-revision publisher URL, its size, SHA-256 and licence (the files marked `phone` in `sources`, and
+  `phone_sources`), and `python3 tools/fetch_face_addon.py --output sites/<site>/private/face-addon --local <our
+  copy>` fetches them, refuses any file whose checksum differs, and writes the folder's `manifest.json` from the pins
+  (`{"files": [{"name", "kind": "face" | "voice" | "notice", "version", "sha256", "size", "required", "licence"}]}`).
+  The two files built by us (`strangers.bin` from ControlFace10K, `ict468.bin` from ICT FaceKit) have no publisher
+  and come from our own copy (`--local`), checked against the same checksums. Our copy store
+  (`tools/upstream_copies.py`) keeps every publisher's files too. The server lists only the files that exist and match
+  their listed SHA-256, and serves them after its own check (by nginx's X-Accel-Redirect where the proxy offers it,
+  else Frappe streams the file): the face part's files to people whose role needs them, the voice files and the
+  licence notices to anyone signed in. Checked on 1 December 2026: every publisher file equals the copy the
+  developer tested on the phone (their note on #200).
+- **The phone's alignment points:** the phone aligns faces on MediaPipe's points, the server on YuNet's; for the same
+  face the two templates differ (cosine median 0.950 on the 3,336 ControlFace10K people), enough to make a re-check
+  near the line disagree. So the phone sends, with each synced capture, each online check and each registration
+  photo, the five points it aligned on; the server still finds the face with YuNet and lines it up on the phone's
+  points only when all five lie inside that face's box (of a sane size) in an upright face shape, else on its own,
+  and records which it used (`alignment`). The decision is always the server's own reading.
+- **Registration from the phone:** the phone sends the images (its five straight-on frames, with `straight_on` and
+  their points) and the live step's result; the server computes the templates itself (the same line-up, AuraFace,
+  unit length; with `straight_on` one template, the unit-length mean of the frames, as the phone makes it) and runs
+  its own live-face check. Numbers computed by a phone are never stored. `face_people` gives each worker's
+  `face_state` for the phone (`registered`, `waiting`, `none`), scoped to what the person may see.
+- **The margin over strangers:** a match needs the margin over the next worker **and** over the 3,336 synthetic
+  strangers (`custom_hr/test_crowd/`, numbers only) on every site, as the phone measures it with `strangers.bin`
+  (the same people). The strangers are never offered or named; on a test site with `test_crowd` they also compete as
+  before.
 - **Private site config** `custom_hr_face` -> `attestation`: `package` (the app's package name), `signing_cert_sha256`
   (a list of the release signing certificates' SHA-256, hex), optional `minimum_security` (`TrustedEnvironment`,
   default, or `StrongBox`), `minimum_patch_level` (`YYYYMM`), `status_url` (default Google's revocation list). Without
@@ -360,12 +383,12 @@ with a default and an allowed range checked when it is saved (`face_settings.py`
 Every change is kept in the version history (who, what, when). On install and every migrate the values in force are
 written into empty fields; until then, for `match_line` and `match_margin`, the older site config `custom_hr_face` ->
 `thresholds` (`match`, `margin`) is read, except that `match` 0.40, the server's old default, gives way to the new
-0.42 (the phone searches every registered worker); any other value a site chose is kept. The other thresholds (`floor`, `candidates`, `minimum_angles`,
+0.45 (the owner's decision; the phone searches every registered worker); any other value a site chose is kept. The other thresholds (`floor`, `candidates`, `minimum_angles`,
 `same_person`, `live_ok`, `live_floor`, `same_face`) stay in that site config, as before.
 
 | Setting | Default | Range | What |
 |---|---|---|---|
-| `match_line` (owner) | 0.42 | 0.38 to 0.70 | the score a face needs, on the phone and on the server |
+| `match_line` (owner) | 0.45 | 0.38 to 0.70 | the score a face needs, on the phone and on the server |
 | `match_margin` (owner) | 0.05 | 0.02 to 0.20 | how far the best worker must lead the next one |
 | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the match line | a picked name from here up to the line is accepted and counted as a failed attempt |
 | `adaptive_templates` (owner) | 3 | 0 to 10 | self-update templates per worker; 0 switches the self-update off |
@@ -384,9 +407,11 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
 
-The match line 0.42 sits 0.03 above the closest of 3,336 synthetic strangers to a real face in the trial (0.39,
-`docs/face-trial.md`), because the phone searches every registered worker rather than one project; the trial's 0.45
-cost a quarter of one tester's recognitions, while uncovered real faces mostly scored from 0.42.
+The match line is 0.45 for phone and server, the owner's decision of 1 December 2026 ("use 0.45 for both"): the phone
+trial's line, where different people reached at most 0.44, and the phone searches every registered worker rather than
+one project. Its known cost: re-scoring the server's trial (`docs/face-trial.md`), 0.45 would have dropped about a
+quarter of one tester's recognitions. The phone takes the line, the floor, the margin and the live-face numbers from
+the server in every answer (`limits`), never from its own built-in values.
 
 ### Phone hardware check (attestation) (P135, in progress)
 
@@ -431,6 +456,8 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
   refused, noted once and counted nowhere; the sync runs for real on a faked Frappe)
 - `tests/test_custom_hr_face_review.py` (offline, P135: one test or more per point of the independent review of
   #218, each failing without its fix; the services run for real on a faked Frappe)
+- `tests/test_custom_hr_face_addon.py` (offline, P135: the phone's alignment points, one match line in every answer,
+  the add-on pinned from its publishers and the fetch tool)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
 
@@ -446,7 +473,11 @@ Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP
 - MiniFASNet V2 and V1SE (Silent-Face weights, Apache-2.0) as ONNX — https://github.com/yakhyo/face-anti-spoofing
   (licence files copied with the models into `/opt/face-models`)
 - ControlFace10K synthetic faces (CC BY 4.0, by HuMInGameLab), as numbers in the test crowd —
-  https://huggingface.co/datasets/HuMInGameLab/ControlFace10K
+  https://huggingface.co/datasets/HuMInGameLab/ControlFace10K (also strangers.bin in the phone add-on, built by us)
+- The phone add-on, served to field attendance phones (pinned in deployment/face-models.json, not in this repository):
+  MediaPipe Face Landmarker (Apache-2.0) — https://github.com/google-ai-edge/mediapipe; Kokoro-82M as ONNX (Apache-2.0)
+  — https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX; misaki (Apache-2.0) — https://github.com/hexgrad/misaki;
+  ICT FaceKit (MIT), the source of ict468.bin — https://github.com/USC-ICT/ICT-FaceKit
 - Android key attestation sample library (Apache-2.0), one certificate chain as a test fixture —
   https://github.com/google/android-key-attestation
 

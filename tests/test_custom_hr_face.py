@@ -104,8 +104,8 @@ class LiveStepReport(unittest.TestCase):
 class Settings(unittest.TestCase):
     def test_defaults_are_auraface_s_from_the_trial_and_overrides(self):
         rules = face.settings()
-        # P135: one match line for phone and server, 0.42 (face_settings.py says why).
-        self.assertEqual((rules['match'], rules['live_ok'], rules['live_floor']), (0.42, 0.80, 0.30))
+        # P135: one match line for phone and server, 0.45 (the owner, 1 December 2026).
+        self.assertEqual((rules['match'], rules['live_ok'], rules['live_floor']), (0.45, 0.80, 0.30))
         self.assertEqual(face.settings({'match': 0.5, 'candidates': 2})['candidates'], 2)
 
     def test_refuses_unknown_and_out_of_bounds_values(self):

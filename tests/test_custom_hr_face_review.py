@@ -352,7 +352,7 @@ class Point8ClearAndDownload(Base):
 class Point9MatchLine(Base):
     def test_the_old_default_gives_way_and_a_chosen_value_stays(self):
         resolve = self.m.settings.resolve
-        self.assertEqual(resolve({}, {'match': 0.40})['match_line'], 0.42)
+        self.assertEqual(resolve({}, {'match': 0.40})['match_line'], 0.45)
         self.assertEqual(resolve({}, {'match': 0.41})['match_line'], 0.41)
         self.assertEqual(resolve({'match_line': 0.40}, {'match': 0.40})['match_line'], 0.40,
                          'a value set on the settings screen is the admin’s')

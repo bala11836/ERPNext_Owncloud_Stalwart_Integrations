@@ -41,8 +41,8 @@
       "label": "Match line (phone and server)",
       "fieldtype": "Float",
       "reqd": 1,
-      "default": "0.42",
-      "description": "Default 0.42; allowed 0.38 to 0.7. The score a face needs to be recognised, on the phone and on the server.",
+      "default": "0.45",
+      "description": "Default 0.45; allowed 0.38 to 0.7. The score a face needs to be recognised, on the phone and on the server.",
       "precision": "2",
       "permlevel": 1
     },

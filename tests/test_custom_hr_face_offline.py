@@ -54,7 +54,7 @@ class Settings(unittest.TestCase):
 
     def test_one_match_line_between_the_servers_and_the_trials(self):
         line = face_settings.DEFAULTS['match_line']
-        self.assertTrue(0.40 < line < 0.45, line)
+        self.assertEqual(line, 0.45, 'the owner, 1 December 2026: "use 0.45 for both"')
         self.assertGreater(line, 0.39, 'above the closest synthetic stranger of the trial (docs/face-trial.md)')
         self.assertEqual(face.DEFAULTS['match'], line, 'face.py takes the default from the one place')
         self.assertEqual(face.settings()['match'], line)
@@ -83,15 +83,15 @@ class Settings(unittest.TestCase):
     def test_only_the_owner_changes_a_security_number(self):
         previous = dict(face_settings.DEFAULTS)
         with self.assertRaisesRegex(face_settings.SettingError, 'only a System Manager'):
-            face_settings.validate(dict(previous, match_line=0.45), previous, owner=False)
-        self.assertEqual(face_settings.validate(dict(previous, match_line=0.45), previous, owner=True)['match_line'], 0.45)
+            face_settings.validate(dict(previous, match_line=0.48), previous, owner=False)
+        self.assertEqual(face_settings.validate(dict(previous, match_line=0.48), previous, owner=True)['match_line'], 0.48)
         # HR may change the operational numbers
         self.assertEqual(face_settings.validate(dict(previous, picks_before_block=4), previous, owner=False)
                          ['picks_before_block'], 4)
 
     def test_the_older_site_config_line_is_read_until_the_doctype_holds_one(self):
         self.assertEqual(face_settings.resolve({}, {'match': 0.41})['match_line'], 0.41)
-        self.assertEqual(face_settings.resolve({}, {'match': 0.40})['match_line'], 0.42, 'the old default gives way')
+        self.assertEqual(face_settings.resolve({}, {'match': 0.40})['match_line'], 0.45, 'the old default gives way')
         self.assertEqual(face_settings.resolve({'match_line': '0.44'}, {'match': 0.41})['match_line'], 0.44)
         self.assertEqual(face_settings.resolve({}, {'match': 0.1})['match_line'], face_settings.DEFAULTS['match_line'],
                          'an older value out of range is ignored, not used')

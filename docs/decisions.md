@@ -497,6 +497,30 @@ discussion that led to a decision is not repeated here.
   `custom_hr/test_crowd/`, `www/face_trial.*`, `public/custom_hr/face_trial.*`, `deployment/face-models.json`,
   `tools/fetch_face_models.py`, `tools/make_face_test_crowd.py`, `docs/face-trial.md`, the face tests.
 
+### A notice not read in the Inbox is mailed once, after 4 hours (P108)
+
+- **Decision (owner, 29 November 2026, evening):** notices also go by mail to people who do not open the Inbox. A
+  notice still unread 4 hours after it came is mailed once: one mail per person for all of theirs, with each
+  notice's sentence and link, only between 07:00 and 21:00. Notices older than 2 days are not mailed. This
+  completes the decision of the same day that notices are read in the Inbox (each person's Notices room in chat
+  is dropped; the rooms already made are removed, see P73).
+- **Why:** a person who does not open the Inbox would otherwise never learn of a notice. Waiting 4 hours (the
+  rhythm of the decision reminders) keeps mail away from people who do read the Inbox; one mail per person and
+  the 2-day limit keep it from piling up.
+- **The agent's numbers:** 4 hours, 07:00 to 21:00, 2 days; the owner may change them.
+- **Where:** `erpnext_drive_integrations/notifications/` (`rules.notice_mail_due`, `rules.notices_to_mail`,
+  `service.mail_notices`, the record's `mailed_at`), `tests/test_notifications.py`,
+  `tests/test_notification_service.py`.
+
+**Settings, not code (30 November 2026).** Under the owner's rule of the same day (operational choices are admin
+settings with a default and checked limits), the times of the notification service are now a page on the desk,
+**Notification Service Settings**: the day window (07:00 to 21:00), the reminder interval (4 hours), notice mail on
+or off, its delay (4 hours) and cut-off (2 days), and how long closed records are kept (90 days). The numbers above
+are the defaults. (It was first called "Notification Settings", which is Frappe's own page for each person's
+notification choices; on the test site the migrate replaced Frappe's and broke clearing the cache, so it was
+renamed before merge.) A stored value outside its limits is refused on save and, if it reaches the service anyway, is logged and
+replaced by its default, so the service never stops over a setting.
+
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 
 - **Decision (owner, 29 November 2026, on the app developer's questions; the agent's recommendations, the owner's

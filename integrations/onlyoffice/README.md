@@ -24,8 +24,12 @@ Editor (this module, `editor-wopi.ejs`):
   button of text documents (`#slot-btn-edit-mode`) is hidden; Track changes stays on the Collaboration tab,
   the Viewing and Reviewing modes are no longer reachable from the header.
 - **Logo:** kept, as the licence requires, but not linked to the vendor site.
-- **Always the light theme** (also on devices in dark mode), so the agreed
-  greys, icons and headers look the same everywhere.
+- **Light or dark as Drive is** (owner, 29 November 2026; until then always the light theme): before the
+  editor starts, the page asks Drive (its parent page) for the mode and starts ONLYOFFICE's light or dark theme;
+  without an answer within 0.8 s it starts light. In light the agreed greys stay exactly as they were; in dark
+  our fixed greys (side strip, its button, the About card) give way to the editor's own dark colours and the
+  sheet headers get a dark set. A change of mode while a file is open is applied in place where the editor
+  allows it, otherwise when the file is opened next.
 - **Tabs start after Drive's ✕ and ⋮** (84 px), which sit at the top left.
 - **One side strip, on the right, header grey (#D9D9D9), opened from a
   hamburger (≡) at the far right of the status bar** (after zoom +, like the

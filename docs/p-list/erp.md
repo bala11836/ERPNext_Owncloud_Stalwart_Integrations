@@ -282,7 +282,7 @@ recognises the face, clears that person's attendance and the supervisor moves on
 people with the app uses the fingerprint instead (P82), so this item covers only team attendance.
 
 **What (owner decisions, 26 November 2026):**
-- **No team faces on the supervisor's phone.** Face data lives on our server only.
+- **No team faces on the supervisor's phone.** Face data lives on our server only. **Superseded on 30 November 2026 (P135):** the face numbers are also kept, encrypted, on attested field attendance phones, because most sites have no signal.
 - **Bulk onboarding:** HR (or the project manager) enrols each field worker with one good phone, checked against the
   worker's ID: several angles (front, left, right, up, down) on video. True 3D needs a depth sensor, which only
   iPhones have; on Android it is several 2D views. The server keeps encrypted face templates (numbers), not the
@@ -992,3 +992,40 @@ be renewed in whichever merges second (done in the test combination: `fd6d98812d
 **Merged, not deployed (29 November 2026, owner's "go"):** public #173 at `19e3f95` (16:07 UTC; tested head `f5508e3`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
 
 **Related:** P50, P103, P104, P82, P105.
+
+### P135 — Offline face attendance: the server side, the settings and the agreement
+
+**App:** erp · **Also touches:** mobile, test-site · **State:** in progress
+
+**Why (MD's decisions of 30 November 2026, confirmed by the owner the same day):** most sites have no signal, so recognition also runs on the phone. This supersedes P95's "no team faces on the supervisor's phone". The owner settled the legal point: face attendance is part of attendance and a precondition of the employment, with no withdrawal; the worker still accepts the agreement at registration, and the acceptance is recorded. The supervisor holds the team's face numbers, encrypted, and that is admitted in the guides.
+
+**What:**
+- phone hardware key attestation checked on the server (locked bootloader, verified boot, our app's signature), with no face data for a phone that fails it;
+- the face numbers of every registered field worker, encrypted to the attested phone key, versioned, with deletions first;
+- every synced capture re-checked ("agrees" / "disagrees" to the PM);
+- the picked-name table (match; resembles from the floor, counted; below the floor to the PM; another worker's face to the PM and HR);
+- failed attempts counted on the server (3 in 7 days, 1 hour apart, 10 minutes as one), and a re-registration request approved by the PM;
+- picks capped (5) and a supervisor watch (10 % a week) alerting HR, the PM and the admin;
+- 5 failures in 10 minutes means marking by hand;
+- `face_withdraw` only for "Employment ended" or "Wrong face found";
+- codes on every face refusal;
+- the self-update from strong server matches, never replacing the registered templates;
+- the add-on and voice files with checksums;
+- every limit in one "Field Face Settings" page with defaults and checked ranges; the match line and the floor are owner-only;
+- the agreement version 3 and the supervisor's guide (public #213).
+
+**Tested by:** unit tests per point (the attestation with synthetic chains), then the joint test with #212 on the test site.
+
+**Related:** P95, P125, P105, P134, P136; public #212, #213.
+
+### P136 — The team capture refuses a made-up location
+
+**App:** erp · **Also touches:** mobile · **State:** in progress
+
+**Why (found in the review of #212, 30 November 2026; owner: "fix it"):** `service.capture` (team marking) never reads `mock_location`. A supervisor with a location-spoofing app could mark a team present from anywhere, while the app says the server refuses it. Self check-in, correction and check-out already refuse it.
+
+**What:** the team capture refuses a made-up location with the same code and background note as the self paths, with tests.
+
+**Tested by:** unit tests; the joint test with #212 on the test site.
+
+**Related:** P95, P122, P134; public #212.

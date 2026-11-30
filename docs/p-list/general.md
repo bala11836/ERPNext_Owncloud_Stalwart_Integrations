@@ -1501,8 +1501,13 @@ with versioning on; create an access key for it with the policy from `harden_sto
 upstream-copies`; then on the test VM run `sudo upstream-copies-set-key` (asks for the key, never shows it). The
 endpoint file is already there. Then the agent runs `harden_storage.py verify` and the first sync.
 
-**After merge:** install `upstream-copies.service` and `.timer` on the test VM from main; remove the trial checkout
-`<server path>`; first quarterly drill with P41.
+**Merged and running (30 November 2026, owner's go):** public #186 (`b600943`), private #117 (`dcda2a2`), working
+agreements #15 (`bfa661d`). On the test VM from main `3b806dd`: `upstream-copies.service` and `.timer` installed
+(daily about 07:15 to 07:30 IST); first run 47 components, 0 copied, 47 already kept, 0 failed; the RustFS step
+says the key is not set up. The trial checkout is removed. The Actions copy runs daily at 02:40 UTC from main.
+**Fix found on test, PR #194 (not merged):** a preview of the watch's licence check against the real repositories
+showed one false urgent hold (Element Web: a sub-module's tag was taken as the newest release); with the fix, 37
+components, 0 licence findings. First quarterly drill with P41.
 
 **Not covered yet (next steps of this item):** our own built images (ERP, Mail; today kept only by the rule to save a
 rollback image to a file), and the other packages the ERP and Mail builds download from PyPI and npm (only

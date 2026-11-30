@@ -39,16 +39,30 @@ ranked yet.
 
 **To settle in the design:** the large tile carries the space's picture and description; without it they are not
 shown (the three-dots menu with members, rename and the rest stays beside the name). The version line at the
-bottom left stays; the same versions appear in About.
+bottom left stays; the same versions appear in About. (oCIS 9.0 removes the web version from the left pane and
+the About page shows the backend version only: P126, change-remove-web-version-from-ui.)
 
 **Records:** register entries for each overlay or setting on Drive's screens, in the same pull request (see P111).
 
 ### P126 — Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds
 
-**App:** drive · **Also touches:** editor, dms, mobile · **State:** open
+**App:** drive · **Also touches:** editor, dms, mobile · **State:** in progress
 
-**Status:** decided by the owner on 30 November 2026 ("B": stay on oCIS and plan the 9.0 upgrade, keeping our
-registration workarounds). A plan only. Nothing is built or deployed; 9.0.0 is due on 4 December 2026.
+**Status:**
+- Decided by the owner on 30 November 2026 ("B": stay on oCIS and plan the 9.0 upgrade, keeping our registration
+  workarounds).
+- Then: "cant we build 9 now?" and "ok 9 rc3". So the plan is to build against 9.0.0-rc.3 now, run it on the test
+  site, and move to the final 9.0.0 (due 4 December) before production. 8.2.4 is skipped (P127).
+- **Built:** public draft #192 (`p126/ocis-9`). The rc.3 image is pinned by digest. Checked from the source:
+  every setting we use is unchanged; the web page parts, embed messages and token key our scripts use are still
+  there; the theme assets and the configuration structure are unchanged; no storage migration is needed. The
+  three security fixes are in rc.3.
+- **rc.3 lacks two dependency updates** (crewjam/saml, gobwas/ws) that are on stable-9.0 for 9.0.0, so rc.3 is
+  for the test site only.
+- **Not on the test site yet:** the test Drive holds system32-7c's batch, which is waiting for the owner's look.
+- After that look, step 3 below. On 4 December, steps 1 and 3 again with 9.0.0.
+- Also in 9.0, for the upgrade: ownCloud added a command to remove trash-bin access from existing space viewers
+  (stable-9.0 #13591, after rc.3). Look at whether we run it.
 
 **Why:**
 - 8.2 is likely to lose patches soon after 9.0 ships. ownCloud says it focuses on the latest release.
@@ -59,7 +73,7 @@ registration workarounds). A plan only. Nothing is built or deployed; 9.0.0 is d
 the test VM. It was removed the same day. Its findings are in the decision log, and its stack is on the
 unmerged public branch `p126/opencloud-trial`.
 
-**Plan (to be agreed with the owner before work starts):**
+**Plan (agreed with the owner on 30 November 2026):**
 1. **When 9.0.0 is out:**
    - Read its release notes and the upgrade notes from 8.2.
    - Check advisories (GitHub, OSV, owncloud/security-advisories), and confirm in the code that OCISDEV-1383,
@@ -84,16 +98,22 @@ unmerged public branch `p126/opencloud-trial`.
 4. **Production** from main after the owner's look, with the drift check and a document opened after the release
    (P81 E).
 
-**Not in this item:** 8.2.4 (P127 decides whether it goes in before 9.0).
+**Not in this item:** 8.2.4, which is skipped (P127).
 
 **Depends on:** 9.0.0's release; the test site free of other batches; P127.
 
 ### P127 — Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have
 
-**App:** drive · **Also touches:** editor · **State:** open
+**App:** drive · **Also touches:** editor · **State:** in progress
 
-**Status:** found 30 November 2026 in the evaluation for P126; nothing changed. Security comes before features
-(working agreements), so it is raised to the owner; not started.
+**Status:**
+- Owner, 30 November 2026: build 9.0 now ("ok 9 rc3"). 8.2.4 is skipped, and the three fixes come with 9.0
+  (P126). No backport is asked for.
+- Confirmed from the code on 30 November: all three fixes are in 9.0.0-rc.3. The reva version rc.3 uses contains
+  owncloud/reva#795; #12572 and #12573 are in 9.0.0-rc.1.
+- **No limit on share links meanwhile:** we do not restrict public links for anyone (all Drive users may make
+  them, oCIS's default), so OCISDEV-1383, which bypasses such a restriction, has nothing to bypass here.
+- **Done when** 9.0.0 is on production (P126).
 
 - **oCIS 8.2.4** (26 November 2026) replaces our 8.2.3: dependency security updates (crewjam/saml GO-2026-6909,
   gobwas/ws GO-2026-6940) and a viewer fix (#13585). It goes into the next Drive batch, with the register checks

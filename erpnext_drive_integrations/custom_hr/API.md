@@ -10,7 +10,9 @@ the same pull request.
 
 ## How to call
 
-- **Address:** `/api/method/erpnext_drive_integrations.custom_hr.api.<name>`, as the signed-in person.
+- **Address:** `/api/method/erpnext_drive_integrations.custom_hr.api.<name>`, as the signed-in person. The calls of
+  on-phone face attendance (P135, at the end of this page) are at
+  `/api/method/erpnext_drive_integrations.custom_hr.face_api.<name>`.
 - **Method:** given per call. "POST" means POST only; "GET" means GET only; "any" accepts both.
 - **Answer:** Frappe wraps every answer as `{"message": <answer>}`. The tables below show `<answer>`.
 - **Lists and objects as arguments** (`payload`, `names`, `photos`, `consent`) may be sent as JSON or as a JSON string.
@@ -332,37 +334,70 @@ attendance for that worker, date and shift already exists; nothing is overwritte
 
 ## Face attendance
 
-Every call here except `face_withdraw` answers 403 ("Face attendance is switched off on this site.") unless the
-site's configuration switches face attendance on.
+Every call here except `face_withdraw` and `face_agreement` answers 403 ("Face attendance is switched off on this
+site.", code `face_off`) unless the site's configuration switches face attendance on.
+
+**Every face refusal carries a `code` (P135)**, at the top of the answer beside the sentence, as the own check-in
+does. The codes are listed at the end of this page ("Face refusal codes"). A refusal by the hourly limit is Frappe's
+429 with the code `limit_reached`; the limits are admin settings (Field Face Settings).
 
 ### `face_enrol` (POST)
 
 Takes `employee`, `photos` (a list of 1 to 10 photographs, several angles) and `consent`: `accepted: true`,
-`identity_checked: true`, `agreement_version`, `language` (each at most 40 characters).
+`identity_checked: true`, `agreement_version`, `language` (each at most 40 characters). The consent is the worker's
+acceptance of the agreement; face attendance is part of the employment contract and there is no withdrawal by the
+worker (owner, 30 November 2026).
 
 Who: HR, a manager, an approver of the worker's site, or the worker's own supervisor or engineer.
 
-Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`, and
-`awaiting_confirmation`. **A second registration** (the worker's face is already enrolled with the current model,
-or the look-alike override is used) waits for the project manager of the worker's site or an HR manager
-(`face_registration_decide`); until then its templates are not used for matching, the earlier ones (if any) stay in
-use, and the site's approvers are told. Otherwise enrolling again (for example after a model change) replaces the
-earlier templates at once. The
-photographs are not kept. Refused when a photograph looks like a photo of a photo or a screen, and when the face is
-already enrolled as another employee (only HR and the Field Attendance Manager are told which one).
+Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`,
+`awaiting_confirmation` and `kind`: `first`, `second`, `look_alike`, `reregistration` or `after_deletion`.
+
+- **A worker whose face is registered** (with the current model) can be registered again only through a
+  re-registration: an open request (`face_reregistration_request`) is needed, else `reregistration_not_open`. The
+  new face must reach the match line against the photos of the worker's failed picks (`not_same_person`
+  otherwise). It waits for the **project manager** of the worker's site (`face_registration_decide`); the old face
+  stays in use until then.
+- **A worker whose face was deleted** ("Employment ended" or "Wrong face found"): only HR or the Field Attendance
+  Manager register again (`hr_identity_check_needed` otherwise), and the registration waits for the project
+  manager.
+- **The look-alike override** (a twin) waits for the project manager or an HR manager, as before.
+- Otherwise (a first registration, or again after the face model changed) the templates are used at once and the
+  phones get them at their next download.
+
+The photographs are not kept. Refused when a photograph looks like a photo of a photo or a screen (`not_live`),
+when the face is already registered as another employee (`duplicate_face`; only HR and the Field Attendance Manager
+are told which one), and when it is a face found wrong before (`face_blocked`, under every name; nobody is told
+whose).
 
 ### `face_identify` (POST)
 
-Takes `site`, `photo` (`shift` is still accepted and no longer needed). Who: a supervisor or engineer at the site;
-on a test site with `hr_may_capture`, HR too (identification only; `face_capture` stays with supervisors and
-engineers). The photograph is compared with every active employee deployed on any site of the site's project; the
-answer names only workers the caller may record (HR on a trial site: all).
+Takes `site`, `photo` (`shift` is still accepted and no longer needed), and since P135 optionally `employee` and
+`attempt_id`. Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
+(identification only; `face_capture` stays with supervisors and engineers). The photograph is compared with every
+active employee deployed on any site of the site's project; the answer names only workers the caller may record (HR
+on a trial site: all). Matching uses the registration's templates and the self-update templates.
 
 Answers `decision` (`match`, `uncertain` or `none`), `employee` (on a match), `candidates[]` (`employee`,
 `employee_name`, `score`), `note` (when the live-face check or another team changed the decision), `deployed`,
 `not_enrolled` and `needs_re_enrolment` (counts among those workers). On a trial site (`test_crowd` or
 `hr_may_capture`) also `live` (0 to 1, the chance of a live face), and with `test_crowd` a `crowd` object (`size`,
-`closest`, `index`, `wins`: a synthetic stranger came out on top).
+`closest`, `index`, `wins`: a synthetic stranger came out on top). A match clears that worker's failed attempts.
+
+**With `employee`** (the supervisor picked that worker after the face was not recognised, online): the photo is
+also checked against that worker by the SOP's table, and the answer adds:
+
+- `pick`: `employee`, `outcome` (`match`, `resembles`, `no_match` or `other_worker`), `accepted` (true for `match`
+  and `resembles`), `to_project_manager`, `hr_told`, `score`. `resembles` and `no_match` count as a failed attempt;
+  every pick counts towards the pick block. When accepted, the app records the worker with `save_capture`
+  (`chosen_by: "picked"`, `score`); otherwise it sends the capture to the project manager (`face_capture`).
+- `standing`: where the worker stands (see "Standing" at the end of this page): the failed attempts, when the next
+  one counts, whether re-registration is open.
+
+Refused before the photo is read with `pick_blocked` (picking that worker is blocked until re-registration) or
+`mark_by_hand` (too many failed checks of that worker just now); both answers carry `standing` too. `not_your_worker`
+when the caller may not record that worker. `attempt_id` (16 to 80 of `A-Z a-z 0-9 _ -`) makes a resent check count
+once.
 
 ### `face_sites` (GET)
 
@@ -382,15 +417,19 @@ enrolled`, `awaiting_confirmation`, `may_enrol`).
 Takes `site` (optional). Who: an HR manager (every site) or the site's project manager (approver). Answers
 `registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
-person's own registration). No templates, no photographs.
+person's own registration), and since P135 `kind` (`second`, `look_alike`, `reregistration`, `after_deletion`),
+`requested_by` and `request_reason` (a re-registration's request), `failed_photos_score` (the new face against the
+failed photos). No templates, no photographs.
 
 ### `face_registration_decide` (POST)
 
 Takes `employee`, `decision` (`Confirm` or `Reject`) and `reason` (needed for `Reject`; at most 500 characters).
 Who: the project manager of the worker's site or an HR manager, never the person who registered the face again nor
-the worker. `Confirm` puts the new templates in use; `Reject` deletes them (a look-alike with no earlier face keeps
-no record, and its consent is ended). Answers `employee`, `decision`, `record_removed`. The person who registered
-it is told.
+the worker; a `reregistration` or `after_deletion` only the project manager (or the Field Attendance Manager for a
+worker without a site). `Confirm` puts the new templates in use, removes the old face's self-update templates and
+starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
+no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers
+`employee`, `decision`, `record_removed`. The person who registered it is told.
 
 ### `face_agreement` (GET)
 
@@ -402,8 +441,15 @@ the `version` and the language shown back in `face_enrol`'s `consent`.
 
 ### `face_withdraw` (POST)
 
-Takes `employee`, `reason` (needed). Same people as `face_enrol`. Works whether face attendance is on or off.
-Answers `employee`, `templates_deleted` (true or false).
+Deletes a worker's face. Takes `employee`, `reason`: **only** `employment_ended` or `wrong_face` (the labels
+"Employment ended" and "Wrong face found" are accepted too; anything else is refused with `deletion_reason`; owner,
+30 November 2026: face attendance is part of the employment contract, there is no withdrawal by the worker), and
+optional `remarks` (at most 300 characters). Same people as `face_enrol`. Works whether face attendance is on or off.
+Who, when and why are kept on the registration record; HR managers and the project managers of the worker's site are
+told. A wrong face is kept, encrypted, as a **Blocked Face** and can never be registered again under any name. A
+later registration of the worker needs HR and the project manager (see `face_enrol`). Answers `employee`,
+`templates_deleted`, `reason` (the code) and `face_blocked`. A leaver's face is deleted automatically, as
+"Employment ended".
 
 ### `face_capture` (POST)
 
@@ -449,6 +495,195 @@ Takes `request_id`. For the signed-in person's own IDs only. Answers `request_id
   `revision`, and `notices` (how many notices were written about it; a number, not their text or receivers).
 
 An ID that belongs to someone else and an ID that never arrived both answer an empty `found`.
+
+## On-phone (offline) face attendance (P135)
+
+The phone recognises the worker itself, offline, with the same model, the same photo preparation and the same match
+line as the server; the server checks every capture again when it is synced. Address:
+`/api/method/erpnext_drive_integrations.custom_hr.face_api.<name>`. Only attested phones of people whose role
+needs the face part get face data. The rules are in the [module README](README.md); the numbers are admin
+settings, given to the phone in every answer as `limits`.
+
+**The photo preparation** is the server's (`face_auraface.py`): the photo as sent, decoded and re-encoded the way
+`decode_photo` does (EXIF turned upright, RGB, at most 1280 pixels on the long side, JPEG quality 82), YuNet's one
+face (confidence 0.8, at least 80 pixels), lined up to the ArcFace layout from its five points (112 x 112), AuraFace's
+512 numbers, compared by cosine similarity, a worker's score being the best of their templates. Send the server the
+exact photo the phone matched on.
+
+### What every answer to a phone carries
+
+- `phone_state`: `face_part` (true: keep the face part), `wipe` (true: delete the face numbers, waiting photos and
+  entries now; the role ended or the phone was removed), `stop_marking_after_days`, `wipe_after_days` (count from the
+  last answer the phone received), `server_now`, `last_contact`.
+- `limits`: `match_line`, `match_margin`, `resembles_floor`, `live_ok`, `live_floor`, `reregistration_attempts`,
+  `reregistration_days`, `reregistration_min_hours`, `attempt_window_minutes`, `picks_before_block`,
+  `failed_checks_mark_by_hand`, `failed_checks_minutes`, `days_without_sync_stop`, `days_without_contact_wipe`,
+  `capture_per_hour`, `identify_per_hour`.
+
+`device_id` in every call is the app's own install identifier (16 to 80 of `A-Z a-z 0-9 _ -`), the same for the
+life of the installation.
+
+### `face_phone_challenge` (POST)
+
+Takes `device_id`. Who: a person whose role needs the face part (HR, the Field Attendance Manager, a supervisor,
+engineer or project manager of an enabled site). Answers `challenge` (Base64 of 32 random bytes) and
+`expires_in_s` (600). Use it once, as the attestation challenge of a new key pair in the phone's hardware keystore:
+an **EC P-256 key with `PURPOSE_AGREE_KEY`** (recommended) or an **RSA key of 2048 bits or more with
+`PURPOSE_DECRYPT`, OAEP padding and the SHA-256 digest**.
+
+### `face_phone_register` (POST)
+
+Takes `device_id` and `chain` (the key's certificate chain from the keystore, leaf first, each certificate Base64
+DER; at most 10). The server checks it with `attestation.verify` (Google's roots, a locked bootloader, verified boot,
+our package and signing certificate, the revocation list, the challenge) and that the key can open what the server
+seals to it. Answers `phone` (the record), `phone_state`, `limits`. Refused with `phone_not_attested` (the answer
+also has `attestation_code`, the reason from the attestation check, for example `device_unlocked`),
+`phone_key_unsupported` (the key cannot receive face data), `challenge_expired`, or `attestation_not_configured`
+(the site lacks the app's package and signing digest). A refused phone is recorded and gets no face data. Register
+again with a new challenge at any time (a new key replaces the old one).
+
+### `face_phone_status` (GET)
+
+Takes `device_id`. Answers `phone_state` and `limits`. Works whether face attendance is on or off, so a phone always
+learns that it must wipe. Call it at every contact (start of the shift, whenever there is signal, end of the shift).
+
+### `face_download` (GET)
+
+Takes `device_id`, `since` (the version the phone holds; none or 0 for everything), and for the next pages `after`
+(the previous answer's `next`) and `version` (the first page's `version`). Answers `phone_state`, `limits`,
+`version`, `full` (true: the pages together are everything; drop any worker not in them), `next` (null on the last
+page), `model_id`, `workers` and `deletions` (counts on this page) and `envelope` (null when the phone must wipe).
+A phone that is not attested or whose role ended gets no envelope.
+
+**The envelope** (`format` `custom_hr.face-download.v1`; every binary value standard Base64 with padding):
+
+| Field | Meaning |
+|---|---|
+| `alg` | `ECDH-ES-P256+HKDF-SHA256+A256GCM` for an EC key, `RSA-OAEP-256+A256GCM` for an RSA key |
+| `ephemeral_public_key` | EC only: the server's one-time P-256 public key, X.509 SubjectPublicKeyInfo DER |
+| `wrapped_key` | RSA only: the 32-byte content key, RSA-OAEP with SHA-256 as the OAEP digest and **MGF1 with SHA-1** |
+| `nonce` | 12 random bytes |
+| `aad` | the additional data; pass these exact bytes to the decryption |
+| `ciphertext` | AES-256-GCM of the content, followed by the 16-byte tag |
+
+To open it on the phone:
+
+- **EC:** `KeyAgreement.getInstance("ECDH", "AndroidKeyStore")` with the attested private key and
+  `ephemeral_public_key` (`KeyFactory.getInstance("EC")` with `X509EncodedKeySpec`) gives the 32-byte shared secret;
+  the content key is HKDF-SHA256 of it with no salt (32 zero bytes, RFC 5869), the info
+  `custom_hr face download v1` (ASCII) and a length of 32.
+- **RSA:** `Cipher.getInstance("RSA/ECB/OAEPPadding")` with
+  `OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)` unwraps the content key.
+  MGF1-SHA-1 is what Android's keystore supports on every version.
+- Then `Cipher.getInstance("AES/GCM/NoPadding")`, `GCMParameterSpec(128, nonce)`, `updateAAD(aad)`, and
+  `doFinal(ciphertext)` gives the content, UTF-8 JSON.
+
+**The content:** `version`, `since`, `full`, `model_id`, `deletions[]` (employees to delete first; first page
+only), `workers[]` (`employee`, `employee_name`, `registration[]` and `adaptive[]`: each template Base64 of 512
+little-endian float32 numbers, 2,048 bytes), `standing[]` (first page only; see "Standing"), `after`, `next`. Match
+against `registration` and `adaptive` together. Keep the content only inside the phone's encrypted store. After the
+last page, keep `version` and send it as `since` next time. A `since` older than the server keeps (180 days) gives
+`full` again.
+
+### `face_sync` (POST)
+
+Takes `device_id`, `captures` (at most 20), `attempts` (at most 500) and `request_id` (the whole sync is carried out
+once per ID). Who: the phone's person, on an attested phone that still has the face part. Rate-limited per hour
+(`capture_per_hour`, calls), and the captures synced in the last hour may not pass `capture_per_hour`: the rest are
+answered `limit_reached` and sent again later.
+
+Each capture: `capture_id` (kept across retries: a capture sent again answers the first result with `repeated`),
+`site`, `shift`, `photo` (the frame the phone matched on, as in `save_capture`), `latitude`, `longitude`,
+`accuracy_m`, `gps_captured_at`, `device_captured_at`, `clock_offset_s` (server minus phone, as in offline team
+captures), `offline` (default true), `live_step` (optional), and `phone`:
+
+| `phone` field | Meaning |
+|---|---|
+| `recognised` | the worker the phone recognised (alone: the attendance is for this worker) |
+| `score` | the phone's score of that worker |
+| `picked` | the worker the supervisor picked (the attendance is for this worker) |
+| `picked_score` | the phone's score of the photo against the picked worker |
+| `by_hand` | the worker marked by hand (after five failed checks, or a blocked pick) |
+| `live` | the phone's live-face reading, if any |
+| `model_id` | the model the phone used |
+
+Each attempt (a failed face check the phone made offline, for the worker the supervisor then picked or marked by
+hand): `attempt_id`, `employee`, `device_at`, `clock_offset_s`.
+
+Answers `captures[]` (`capture_id`, `name`, `result`: `agrees`, `disagrees`, `by_hand` or `refused`, `state`:
+`Matched` (recorded and submitted in the supervisor's name) or `Needs review` (in the project manager's face queue),
+`entry`, `employee`, `reason`, and for `refused` a `code` and `message`), `attempts[]` (`attempt_id`, `result`:
+`counted`, `already counted` or `refused` with a `code`), `standing[]` for every worker the sync touched, `version`
+(the face data version now: download when it is above the phone's), `phone_state`, `limits`.
+
+`reason` of a capture in the project manager's queue: `server_disagrees`, `other_worker_recognised` (HR is told
+too), `does_not_resemble`, `pick_blocked`, `marked_by_hand`, `older_than_a_day` (captures from 1 to
+`days_without_sync_stop` + 1 days ago are accepted, never recorded alone), `no_clear_face`, `not_recorded` (the
+attendance rules refused it, for example another supervisor's worker). A refused capture can carry any attendance
+refusal code too (for example `outside_fence`, `not_a_site_shift`).
+
+### `face_reregistration_request` (POST)
+
+Takes `employee`, `reason` (10 to 300 characters) and `request_id`. Who: the worker's own supervisor or engineer.
+Refused with `reregistration_not_open` (the answer carries `standing`) until the rule of `reregistration_attempts`
+failed attempts is met. Answers `request`, `state` (`Open`), `standing`, or `already_asked: true` with the open
+request. The project manager is told. Then register the worker again with `face_enrol` (with a connection); the
+project manager approves it with `face_registration_decide`.
+
+### `face_standing` (GET)
+
+Takes `employee`. Who: the worker's supervisor or engineer, the site's project manager, HR, the Field Attendance
+Manager. Answers the worker's standing.
+
+### Standing
+
+`employee`, `attempts` (counted attempts in the window), `attempts_needed`, `reregistration_open`, `next_counts_at`
+and `next_counts_in_minutes` (when the next failed try counts as a new attempt: the app's "try again in about N
+minutes"), `reregistration_earliest_at` (the earliest moment an attempt could open re-registration),
+`first_attempt_at`, `picks`, `picks_limit`, `pick_blocked`, `failed_checks_recent`, `failed_checks_limit`,
+`mark_by_hand`, `reregistration_requested`.
+
+### `face_phone_revoke` (POST)
+
+Takes `name` (the phone record) and `reason` (3 to 300 characters). Who: an HR manager, the Field Attendance
+Manager, a System Manager. The phone wipes at its next contact (and after `days_without_contact_wipe` in any case).
+
+### `face_addon_manifest` (GET) and `face_addon_file` (GET)
+
+`face_addon_manifest` answers `files[]` (`name`, `kind`: `face` or `voice`, `version`, `size`, `sha256`,
+`required`) and `face_part`: the face part's files for people whose role needs them, the voice file for anyone
+signed in. `face_addon_file` takes `name` and answers the file itself (read-only; range requests continue a broken
+download). Check the SHA-256 before using a file. `file_not_found` for a file that is not listed or not allowed.
+
+### Face refusal codes
+
+| Code | Why |
+|---|---|
+| `face_off` | face attendance is switched off on this site |
+| `engine_off`, `engine_failed` | the face model is not switched on, or could not read the photo |
+| `no_clear_face` | no single clear face in a photograph |
+| `not_live` | a photo of a photo or a screen |
+| `live_step_missing`, `live_step_failed`, `live_step_invalid` | the live-person step |
+| `angles_missing`, `photos_invalid` | not enough angles, or too many or invalid photos |
+| `not_same_person` | the angles are not one person; a re-registration does not match the failed photos |
+| `duplicate_face` | the face is registered as another employee |
+| `face_blocked` | a face found wrong before; blocked under every name |
+| `agreement_not_accepted`, `identity_not_checked` | the agreement was not accepted, or the identity not checked |
+| `not_allowed`, `not_your_worker` | the person may not do this, or not for this worker |
+| `not_active_employee`, `not_registered` | the worker is not active, or has no registered face |
+| `limit_reached` | the hourly limit (429), or the sync's captures in the last hour |
+| `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported` | the phone |
+| `face_part_not_granted` | the person's role does not use face attendance (now) |
+| `attestation_not_configured`, `challenge_expired` | the attestation check cannot run, or the challenge expired |
+| `reregistration_not_open`, `reregistration_reason` | the re-registration rule, or its reason |
+| `hr_identity_check_needed` | a registration after a deletion needs HR |
+| `pick_blocked`, `mark_by_hand` | picking this worker is blocked; mark by hand |
+| `deletion_reason` | a face is deleted only for `employment_ended` or `wrong_face` |
+| `sync_too_large`, `capture_invalid` | the sync's size, or one capture or attempt is not valid |
+| `file_not_found` | an add-on file |
+| `override_reason`, `decision_invalid`, `settings_invalid` | the look-alike reason, a decision, the thresholds |
+| `clock_invalid`, `time_needed`, `time_future`, `offline_too_old`, `location_needed`, `location_old` | an offline time or place |
+| `refused` | any other rule |
 
 ## Not on this page
 

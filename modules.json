@@ -202,6 +202,7 @@
         "docs/face-trial.md",
         "tests/test_custom_hr_face_engine.py",
         "tests/test_attestation.py",
+        "tests/test_custom_hr_face_offline.py",
         "tests/attestation/**"
       ],
       "depends_on": [
@@ -220,7 +221,8 @@
         "tests/test_own_check_in.py",
         "tests/test_app_screens.py",
         "tests/test_custom_hr_face_engine.py",
-        "tests/test_attestation.py"
+        "tests/test_attestation.py",
+        "tests/test_custom_hr_face_offline.py"
       ],
       "upstream": [
         {

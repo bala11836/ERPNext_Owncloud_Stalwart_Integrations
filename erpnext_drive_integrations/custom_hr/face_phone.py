@@ -350,7 +350,7 @@ def download(device_id, since=None, after=None, version=None):
             filters['name'] = ['>', after]
         page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc', limit=PAGE)
     else:
-        touched = sorted(set(frappe.get_all(CHANGE, filters={'name': ['between', [since + 1, target]]},
+        touched = sorted(set(frappe.get_all(CHANGE, filters=[['name', '>', since], ['name', '<=', target]],
                                             pluck='employee', limit=100000)))
         live = set(face_service.active_templates(model_id, employees=touched)) if touched else set()
         if not after:

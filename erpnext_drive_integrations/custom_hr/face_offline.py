@@ -30,7 +30,9 @@ CODES = (
     'phone_not_attested', 'phone_not_registered', 'phone_revoked', 'face_part_not_granted', 'attestation_not_configured',
     'challenge_expired', 'phone_key_unsupported', 'reregistration_not_open', 'reregistration_reason',
     'hr_identity_check_needed', 'pick_blocked', 'mark_by_hand', 'not_your_worker', 'deletion_reason',
-    'not_registered', 'sync_too_large', 'capture_invalid', 'file_not_found', 'refused',
+    'not_registered', 'sync_too_large', 'capture_invalid', 'file_not_found', 'override_reason', 'decision_invalid',
+    'settings_invalid', 'clock_invalid', 'time_needed', 'time_future', 'offline_too_old', 'location_needed',
+    'location_old', 'refused',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 

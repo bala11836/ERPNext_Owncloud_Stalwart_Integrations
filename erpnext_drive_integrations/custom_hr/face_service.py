@@ -609,6 +609,8 @@ def pick_check(site, user, employee, result, limits, attempt_id=None):
     standing_now = face_attempts.standing(employee, limits)
     face_attempts.note_pick_block(employee, standing_now)
     face_sync.after_pick(user, site, employee, standing_now, hr)
+    if hr:  # possibly a wrong face or a ghost worker: HR looks into it (the SOP's table)
+        tell(hr_managers(), 'A face check needs HR: another worker was recognised', 'Employee', employee, skip=user)
     return {'employee': employee, 'outcome': outcome, 'accepted': accepted, 'to_project_manager': to_pm,
             'hr_told': hr, 'score': result.get('picked_score'), 'standing': standing_now}
 

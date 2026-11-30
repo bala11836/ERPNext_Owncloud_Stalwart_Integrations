@@ -6,6 +6,57 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### Face attendance on the phone, offline: the server side (P135)
+
+- **Decision (MD, confirmed by the owner on 30 November 2026):** most sites have no signal, so the phone recognises
+  the worker itself, offline, with the same model (AuraFace), the same photo preparation and one match line, and the
+  server checks every face again when the phone syncs. Face attendance is part of the employment contract: the
+  worker's acceptance is still recorded at registration, but there is no withdrawal; a face is deleted only for
+  "Employment ended" or "Wrong face found", and a wrong face stays blocked under every name.
+- **What the server does:**
+  1. **Only attested phones get face data.** Android hardware key attestation (`attestation.py`) with a one-time
+     challenge; the package and signing digests in private site config; Google's revocation list fetched daily, the
+     last good copy kept. The attested key must be able to open the download (EC P-256 key agreement, or RSA-OAEP
+     with SHA-256), because the attestation check itself does not look at key purposes. Only the people who register
+     faces or take field attendance get the face part; it goes when the role ends.
+  2. **The face download** is sealed to the phone's attested key: AES-256-GCM with a fresh key per answer, sealed by
+     ECDH P-256 and HKDF-SHA256, or by RSA-OAEP (SHA-256, MGF1-SHA-1, the one MGF1 digest Android's keystore offers
+     on every version). Versions and deltas (deletions first) come from a change log kept 180 days; an older phone
+     gets everything again.
+  3. **Sync and re-check**: every synced capture becomes a face capture record; the server's verdict "agrees" is
+     recorded in the supervisor's name, "disagrees" goes to the project manager's face queue, as do the SOP's
+     picked-name cases, marks by hand and captures older than a day (accepted up to `days_without_sync_stop` + 1
+     days, never recorded alone). Request ID, capture ID and attempt ID: nothing is counted twice.
+  4. **Failed attempts and re-registration** counted on the server by the MD's rule, fed by the phone's offline
+     checks; the request is made by hand by the supervisor or engineer; the new face must match the photos that
+     failed (so the person who failed is the person registered again); the project manager approves; the old face
+     stays in use until then. A registration after a deletion needs HR and the project manager.
+  5. **Self-update**: a strong, live match the server confirms becomes a self-update template, up to a limit, the
+     oldest replaced first, and only when it is also above the line against the registration's own templates (so
+     the self-update cannot drift away from the registered person). The registration's templates are never touched;
+     a picked name never changes a face.
+  6. **Supervisor watch** through the existing alert inbox (`admin_alerts.api.upsert`) and notices to HR and the
+     project manager, once a week per supervisor; codes on every face refusal.
+  7. **Every limit is an admin setting** (Field Face Settings, track changes on, ranges checked on save; the security
+     numbers owner-only), as the owner's rule of 30 November asks. The older site config `thresholds.match` and
+     `margin` are read until the settings hold a value.
+- **Defaults chosen** (each a setting): the SOP's numbers (3 attempts in 7 days, 1 hour, 10 minutes; 5 picks; 5
+  checks in 10 minutes; 10 %; 3 and 7 days; 120, 120, 40 an hour), the "resembles" floor 0.30, 3 self-update
+  templates, and **match line 0.42**: 0.03 above the closest synthetic stranger to a real face in the trial (0.39),
+  because the phone searches every registered worker instead of one project, while the trial's 0.45 cost a quarter
+  of one tester's recognitions and uncovered real faces mostly scored from 0.42.
+- **The add-on files and the voice file** are served read-only from the site's private folder `face-addon/` with a
+  manifest and SHA-256, after the server's check (nginx's X-Accel-Redirect where the proxy offers it): no file is in the repository, and the folder can
+  be a read-only mount. Chosen over Frappe File records because a 300 MB file in File would be in every backup of
+  private files and would need a File record per version.
+- **Why:** attendance must work where there is no signal, without the project manager deciding every face, and
+  without giving face data to a phone that could leak it.
+- **Where:** `custom_hr/face_settings.py`, `face_offline.py`, `face_crypto.py`, `face_phone.py`, `face_sync.py`,
+  `face_attempts.py`, `face_api.py`, changes in `face_service.py`, `face_queue.py`, `face.py`, `api.py`; the
+  doctypes Field Face Settings, Field Face Phone, Field Face Attempt, Field Face Change, Field Face Reregistration,
+  Blocked Face; `custom_hr/README.md`, `custom_hr/API.md`; `tests/test_custom_hr_face_offline.py`. No new
+  dependency (`cryptography` and `requests` come with Frappe). AI-assisted by Claude Code.
+
 ### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)
 
 - **Decision (owner, 30 November 2026, "review and rectify", on the first contributor pull request the check met):**

@@ -623,6 +623,28 @@ Made against: v16.60.2 (`2df0425`).
   file's link as a person who cannot see the task (refused) and as its manager (shown).
 - **Tests:** `tests/test_team_tasks.py` (offline; Frappe's file check itself only on the test site).
 
+### FRAPPE-32 On-phone face attendance relies on Frappe's rate limiter, private files and Singles (P135)
+
+- **What:** (1) the face calls' hourly limits are admin settings: `rate_limit(limit=<callable>, ...)`, whose
+  callable limit Frappe reads at every call, wrapped so a `RateLimitExceededError` also carries our code
+  `limit_reached` (extends FRAPPE-30; `face_sync` is limited the same way). (2) The add-on files are answered with
+  `frappe.utils.response.send_private_file('face-addon/<name>')`, a werkzeug Response that Frappe's handler passes
+  through: nginx's X-Accel-Redirect (`/protected/`) when the proxy sends `X-Use-X-Accel-Redirect`, else werkzeug
+  streams the file with range requests. (3) Field Face Settings are read raw with `frappe.db.get_singles_dict(...,
+  cast=False)` so an empty field means "the default", and filled on migrate with `frappe.db.set_single_value`.
+  (4) Field Face Change is named `autoincrement`; the version is `MAX(name)`. Made against Frappe 16.60.2 on 30
+  November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/face_settings.py`, `face_phone.py`, `api.py`, `face_api.py`.
+- **Upgrade:** **re-check** that `rate_limit` still accepts a callable `limit`, that a whitelisted method may answer
+  a Response, that `send_private_file` keeps its path rule (`<private_path>/<path>`) and its X-Accel header, and that
+  `get_singles_dict(cast=False)` still answers the stored text. **Loud** if a name moves (an import fails); **silent**
+  if a whitelisted Response is wrapped as JSON (the app would get a broken file: it checks the SHA-256, so it refuses
+  it). Test on the test site: the manifest and one file download with its checksum; the 121st sync within an hour
+  refused with `limit_reached`; after the migrate the settings screen shows the values in force.
+- **Tests:** `tests/test_custom_hr_face.py`, `tests/test_custom_hr_face_offline.py` (offline; Frappe's side only on the
+  test site).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.

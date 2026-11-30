@@ -133,6 +133,36 @@ class WhereItApplies(unittest.TestCase):
             self.assertIn('_decide(', ast.get_source_segment(SOURCES['face_queue'], node), name)
 
 
+class PhoneCalls(unittest.TestCase):
+    """P135: the on-phone face calls (face_api.py). Whatever takes in or hands out face data checks the switch first;
+    the phone's status (it may have to wipe), removing a phone's face part and the add-on files never depend on it."""
+    GATED = {'face_phone_challenge': ('face_phone', 'challenge'), 'face_phone_register': ('face_phone', 'register'),
+             'face_download': ('face_phone', 'download'), 'face_sync': ('face_sync', 'sync'),
+             'face_reregistration_request': ('face_sync', 'request_reregistration'),
+             'face_standing': ('face_sync', 'worker_standing')}
+    ALWAYS = {'face_phone_status': ('face_phone', 'status'), 'face_phone_revoke': ('face_phone', 'revoke'),
+              'face_addon_manifest': ('face_phone', 'addon_manifest'), 'face_addon_file': ('face_phone', 'addon_file')}
+
+    def test_every_phone_call_has_a_decision(self):
+        text = (HR / 'face_api.py').read_text(encoding='utf-8')
+        endpoints = {n.name for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name.startswith('face_')}
+        self.assertEqual(endpoints, set(self.GATED) | set(self.ALWAYS), 'a new face endpoint needs a decision here')
+        for endpoint, (module, name) in {**self.GATED, **self.ALWAYS}.items():
+            node = next(n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name == endpoint)
+            self.assertIn(f'.{name}(', ast.get_source_segment(text, node), endpoint)
+
+    def test_the_gated_ones_check_the_switch_first_and_the_others_never(self):
+        for module, name in self.GATED.values():
+            text = (HR / f'{module}.py').read_text(encoding='utf-8')
+            node = next(n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef) and n.name == name)
+            statements = [s for s in node.body if not (isinstance(s, ast.Expr) and isinstance(s.value, ast.Constant))]
+            self.assertTrue(calls_require_enabled(statements[0]), f'{module}.{name}')
+        for module, name in self.ALWAYS.values():
+            text = (HR / f'{module}.py').read_text(encoding='utf-8')
+            node = next(n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef) and n.name == name)
+            self.assertNotIn('require_enabled', ast.get_source_segment(text, node), f'{module}.{name}')
+
+
 class TrialPage(unittest.TestCase):
     def test_the_trial_page_exists_only_where_face_attendance_is_on(self):
         # P95 follow-up, 30 November 2026: /face-trial was open to any signed-in person on every site

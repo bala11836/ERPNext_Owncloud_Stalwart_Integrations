@@ -2078,3 +2078,29 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Our own copies of everything we pin, and a licence hold (P124)
+
+- **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
+  so a rebuild does not depend on the publisher still serving it ("option C"). `tools/upstream_copies.py` reads the
+  upstream watch's inventory and copies every image pinned by digest (the index and our platform's manifest, config
+  and layers), the source of every component pinned by commit with its licence files, and the release files the ERP
+  build downloads (frappe-bench, Node.js, Yarn), checking every byte against the publisher's digest or checksum. It
+  runs daily on the test VM into a content-addressed store that is synced to a versioned RustFS bucket the job
+  cannot purge, and in a GitHub Actions run of the private repository that pushes the same copies to a private
+  container registry (images keep their digest). Copies are never removed. The servers keep downloading from the
+  publishers; switching them to our copies for every deploy ("option D") is left for later, per app, because it makes
+  the copy store part of every production deploy.
+- **Decision (owner, 30 November 2026):** if an upstream changes its licence in a way that affects us, we stay on the
+  last version under a suitable licence and part ways with them. `deployment/licence-policy.json` lists the licences
+  we accept, by strength. The watch compares the licence of the version we pin with the default branch and the newest
+  release: a licence not on the list is an urgent **hold**; a stronger copyleft goes to the owner to review. A
+  recorded hold makes the tests fail if the pin moves past its last suitable version.
+- **Why:** a plain GitHub fork is manual, sits on the same platform as the original, and copies only the source,
+  while we deploy images and release files. Deleted projects, takedowns, suspended accounts, removed images (the 2025
+  Bitnami removal) and licence changes have all broken other setups. Nothing new is adopted: the copy tool uses only
+  Python's standard library and the registries' public API; the bucket upload uses the backups' pinned AWS CLI image
+  and storage hardening. Measured on 30 November 2026: the 20 digest-pinned images are 4.2 GB to download.
+- **Where:** `tools/upstream_copies.py`, `tools/upstream_watch.py`, `deployment/licence-policy.json`,
+  `deployment/upstream-copies.service.example` and `.timer.example`, their tests, `docs/sop/upstream-copies-restore.md`,
+  `docs/sop/upstream-licence-change.md`, `docs/disaster-recovery.md`. AI-assisted by Claude Code.

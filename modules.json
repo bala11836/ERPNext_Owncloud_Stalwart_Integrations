@@ -673,6 +673,9 @@
         "tests/test_editor_registration.py",
         "tools/upstream_watch.py",
         "tests/test_upstream_watch.py",
+        "tools/upstream_copies.py",
+        "tests/test_upstream_copies.py",
+        "tests/test_licence_policy.py",
         "tools/open_source.py",
         "tests/test_open_source.py",
         "tools/upstream_posts.py",
@@ -711,6 +714,8 @@
         "tests/test_host_checks.py",
         "tests/test_editor_registration.py",
         "tests/test_upstream_watch.py",
+        "tests/test_upstream_copies.py",
+        "tests/test_licence_policy.py",
         "tests/test_open_source.py",
         "tests/test_upstream_posts.py"
       ],

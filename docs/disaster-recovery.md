@@ -36,6 +36,10 @@ RustFS console with item 2.
 - Retention: **7 daily, 4 weekly, 6 monthly** (about six months).
 - Weekly restore drill on the test VM with a read-only key; a full restore
   rehearsal on a separate machine (P39) proves the recovery time.
+- **Our own copies of the upstream software** (P124): every pinned image,
+  source and build download, in a private registry on GitHub and in the
+  protected RustFS bucket `upstream-copies`, so a rebuild does not depend on a
+  publisher still serving what we run ([restore from copies](sop/upstream-copies-restore.md)).
 
 ## Ransomware and compromised accounts
 

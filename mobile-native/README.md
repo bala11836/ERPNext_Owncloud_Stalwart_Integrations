@@ -38,8 +38,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   flash at start in night mode. The app's icon is its own mark, a white key on the accent colour, as one drawing
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
-  five agreed places (Today, Inbox, Chat, Mail, More; only More is finished, the others are in test builds only,
-  against stand-ins), and behind More three
+  owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; only More
+  is finished, the others are in test builds only, against stand-ins, and a real build shows no made-up number on
+  the bar). More is in three groups: Work (Mail and HR, test builds only; More shows the unread mail in words),
+  This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
 - **Building blocks with rules built in** (`Parts.kt`): a plain status line cannot be tapped and must not name an
@@ -61,7 +63,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   for the moment of one match: no PIN, no pattern, no weak face unlock. After making it the app reads back what
   the phone really did and deletes a key that is protected less than asked. That key locks a random data key, and
   holding the data key (in memory only, overwritten when dropped) is what "open" means, and the safe (below) is
-  locked with it. Rules: 5 misses in a row erase the key (each miss is written at once, so closing the app does
+  locked with it. Rules (the numbers are settings with these defaults, see Settings): 5 misses in a row erase the key (each miss is written at once, so closing the app does
   not give tries back; the miss that makes the phone lock its own sensor counts too); a fingerprint added to the phone destroys it (the chip does this); away from the app for
   5 minutes, or the app's process ended, and the fingerprint is asked again. The real "Welcome back", "Make your
   key" and "Your key is gone" screens are in use. **Stand-in until sign-in exists:** a phone without a key goes
@@ -84,14 +86,33 @@ tap leads to a finished screen. This folder currently holds the foundation every
   so an amount of a crore or more stays an amount. **No sign-in yet**, so no token is sent; test
   builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
 
-- **Chat screens** (`core` `Chat`, `app` `ChatScreen.kt`): the list of rooms (Notices first, then the person's site,
-  then the newest), a room (read, write, answer one message by tapping it), and starting a one-to-one chat with a
-  colleague. Rooms are made by the server, never in the app. Company rooms say that their messages are kept by the
-  company; Notices cannot be written to; a message written without a connection waits, marked in words, and is
-  sent later. Phone: list, then room; tablet: side by side. **Not live:** there is no chat server and no sign-in
-  yet, so the screens run against a stand-in (`ChatPreview.kt`) that only test builds can reach, with made-up
-  rooms in memory; nothing is sent or stored. Not built yet: photos, the unread badge on the place, keeping 7
-  days on the phone, alerts.
+- **Chat screens** (`core` `Chat`, `app` `ChatScreen.kt`), to the owner's layout (P73, draft #171): spaces, then
+  the department rooms of a space, then conversations (open first; archived after 72 hours without a message, by
+  the clock; a reply brings one back), then a conversation's messages with the writing line. Spaces and rooms come
+  from the server in its order; rooms the person is not in, and spaces left empty, are never shown. Writing only
+  where the server lets the person post (the announcements room is read-only unless it says so); "Make a task" on a
+  message for managers by default (a setting; the server reports who is one), behind a confirm page. One line says that company chat is not
+  private. A message written without a connection waits, marked in words. The 7-day keep is a rule in `core` (`Chat.kept`), used once messages are stored on the phone. Phone: one
+  view at a time; tablet: lists and conversation side by side. **Not live:** no chat library, chat server or
+  sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
+  the signal and for "manager"); nothing is sent or stored.
+
+- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`), the owner's team tasks (P121, draft #169): Mine (overdue,
+  today, this week, later, to confirm, given by me) and Team (for supervisors and above, overdue first); a task's
+  page with its state, people, what finishing needs and its history; only the actions the server's `can` list
+  offers, each with what it does and whether it can be taken back, a reason or note where needed, signed with the
+  fingerprint; a new task, kept as one request (the same request ID on a retry); the result page, including "changed
+  since you opened it". The rules follow #169's `rules.py` row by row (69 path-table rows, one test each). **Not
+  live:** the task calls are not on main yet; the screens run against a stand-in (`TasksPreview.kt`, test builds
+  only). Missing on the server: names on tasks, finished tasks, uploading proof, a client ID on `add`.
+
+- **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
+  refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and
+  cancel (confirmed first, signed), my attendance this month, payslips (net pay through `Money`, hidden until
+  "Show", forgotten when the page is left), holidays. The unsent form and its request ID survive leaving HR; a new
+  ID only after the server accepted. Nothing to sign without a connection. **Not live:** the stand-in
+  (`HrPreview.kt`, test builds only) sends through the real `Saver` to a pretend server. Missing on the server: a
+  call to apply for and cancel leave; the HRMS calls are those of the Expo app, not yet confirmed against HRMS 16.
 
 - **Mail screens** (`core` `Mail`, `app` `MailScreen.kt`): the received mail as conversations (the list is called
   "Received", because "Inbox" is the approvals place), folders, reading, reply, reply to all, forward and a new
@@ -100,11 +121,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the app cannot be sure about cannot be opened at all (special or look-alike letters, which programs convert
   differently from browsers; a host written as a number or without a dot; any character outside plain ASCII); a mail to someone
   outside says so before it is sent; Send exists only when the mail can be sent. Attachments open inside the app;
-  there is no "save to phone" (a setting that is off, owner's decision). **Not live:** there is no mail sign-in
+  "Save to the phone" appears only when its setting is on (off by default, owner's decision). **Not live:** there is no mail sign-in
   yet, so the screens run against a stand-in (`MailPreview.kt`) that only test builds can reach; nothing is sent,
   no link is opened, and there is no file viewer and no picture loading yet.
 
-- **Today, the home screen** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server
+- **Cockpit, the first place** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server
   says exists for the person, never from a job title: my attendance, my team, returned to me, waiting to send, to
   verify, to approve, face queue, access requests, my sites, faces missing, my requests, chat, mail. Only what
   applies is shown; counts only, never a name, an amount or a message (what Today knows holds no free text from
@@ -158,7 +179,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   decision belong to the server.
 
 - **Alerts** (`core` `Alerts`, `app` `AlertCenter.kt`, `AlertsScreen.kt`): what the phone shows when something
-  waits, also while the app is closed. A signal carries a kind and short fields only; **every word shown is a
+  waits, also while the app is closed. A signal carries a kind and short fields only (for an approval: a short code
+  for the sort of thing and the server's own mark of it; no document type, no document name, no site); **every word shown is a
   fixed sentence in the app, and nothing shown is ever taken from a signal**, so a wrong or forged signal cannot
   put a name or an amount on a locked phone, and an unknown kind is dropped (the server must send data-only
   signals; a ready-made notification text would be shown by Google's library itself). One alert per kind with its count
@@ -172,7 +194,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   apps (permission `SYSTEM_ALERT_WINDOW`, their own switch, offered on the Alerts screen) the same full page opens
   then too: only for an approval the phone did not know yet or a reminder the person asked for, never during a
   call, at most once a minute. The app draws nothing over other apps. Phones without that setting keep the banner.
-  "Remind me in 2 hours" is fixed (no chooser), rings at every hour of the day and repeats until nothing waits;
+  "Remind me in 2 hours" has no chooser (the hours are a setting, 2 by default), rings at every hour of the day and repeats until nothing waits;
   it is kept by the phone's alarm service and set again after a restart (permission `RECEIVE_BOOT_COMPLETED`). Rejected items and chat messages use the normal sound, mail and notices
   none; each kind has the phone's own switch. An alert
   decides nothing: a tap opens the app behind its fingerprint lock (asked again after 5 minutes away) and shows the place. A lost key
@@ -183,6 +205,33 @@ tap leads to a finished screen. This folder currently holds the foundation every
   have one button per kind of signal and show the phone's delivery address for one test from Google's console.
   The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
   reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
+
+## Settings
+
+Every operational choice is a setting, not a fixed value in the app (settings register of 30 November 2026, Part
+B): for example how long a chat stays open, who may make a task from a message, one-to-one chats, the pinned rooms,
+the company's mail domains, whether attachments may be saved, whether leave is asked for in the app, payslips, the
+fingerprint on one's own requests and on small task steps, the modules shown, the lock's minutes, misses and
+offline hours, and the reminder's hours. Only the logic decided with the owner (Part A) is fixed.
+
+- **The server decides:** `bootstrap` → `settings`, one object of plain values (yes or no, whole numbers, words,
+  lists), turned into plain values by `settingsMap` (a JSON null becomes "not set", a JSON list a list). The app
+  reads it with `core` `AppSettings.parse`; a missing value is its default, a wrong or out-of-range one is its
+  default plus a line in the list of problems, and nothing there can crash the app.
+- **The defaults live in one place:** `core` `AppSettings.kt`, each with its limits and its number in the register.
+  The screens get the settings through `FrameState(settings = ...)`; the lock and the reminder alarm, which run
+  without the screens, read the same values (`SettingsInUse`).
+- **The lock never goes past its hard limits:** they are logic in `LockRules` (asked again after 1 to 30 minutes
+  away; 3 to 10 misses; 1 to 24 hours offline), which holds them for every caller. A lock value outside them is
+  the nearest limit (and a problem); a wrong type is the default.
+- **A module that is off** is not in the bar or under More, a Cockpit card does not lead to it, More says no mail
+  count without Mail, and "Make a task" in chat needs Tasks; More and its own screens always stay.
+- **A step for someone else is always signed** (A7): the fingerprint settings for one's own requests and for small
+  task steps cover only the person's own leave and their own tasks.
+- **Test builds only:** More → Test builds only → *Settings preview* shows every setting, its value and whether it
+  came from the default, the server or a change on this phone, and lets the tester change them for the stand-ins.
+  Until the bootstrap exists, test builds start from a stand-in server that sends only the made-up mail domain. Like
+  the other previews it ships as unreachable code: it cannot be reached in a real build.
 
 ## Contents
 
@@ -221,7 +270,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (92), Android lint with warnings as errors, the app's screen and connection tests (73) and a
+runs the rules module's unit tests (266), Android lint with warnings as errors, the app's screen and connection tests (152) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

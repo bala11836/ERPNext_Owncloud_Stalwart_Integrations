@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Decided
 import com.example.erp.core.Decision
 import com.example.erp.core.DecisionResult
@@ -46,7 +47,7 @@ import java.time.LocalDateTime
 @Composable
 fun InboxPreviewScreen(
     sign: (String, (Boolean, String?) -> Unit) -> Unit, now: LocalDateTime = LocalDateTime.now(), jump: InboxJump? = null, onJumped: () -> Unit = {},
-    standIn: DelegationStandIn = remember { DelegationStandIn() }, remind: () -> Unit = {}, onCount: (Int) -> Unit = {},
+    standIn: DelegationStandIn = remember { DelegationStandIn() }, remind: () -> Unit = {}, onCount: (Int) -> Unit = {}, remindHours: Int = AppSettings.DEFAULTS.remindHours,
 ) {
     var waiting by remember { mutableStateOf(sampleWaiting(now)) }
     LaunchedEffect(waiting) { onCount(Inbox.count(waiting)) }
@@ -106,7 +107,7 @@ fun InboxPreviewScreen(
     )
     Column(Modifier.fillMaxSize()) {
         OutlineButton(if (online) "Signal: on (stand-in)" else "Signal: off (stand-in)", { online = !online }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
-        Box(Modifier.weight(1f)) { InboxScreen(waiting, decided, sent, now, online, actions, jump, onJumped, standIn.facts(now)) }
+        Box(Modifier.weight(1f)) { InboxScreen(waiting, decided, sent, now, online, actions, jump, onJumped, standIn.facts(now), remindHours) }
     }
 }
 
@@ -149,6 +150,10 @@ fun DelegationPreviewScreen(standIn: DelegationStandIn, sign: (String, (Boolean,
     }
 }
 
+/** The marks the test signals carry for two things of the made-up Inbox; a real mark comes from the server. */
+const val STAND_IN_PAYMENT = "000000000000000000000000000000a1"
+const val STAND_IN_LEAVE = "000000000000000000000000000000b2"
+
 private const val TAKEN = "attendance-b"
 private const val CHANGES = "purchase-steel"
 
@@ -174,7 +179,7 @@ private fun sampleWaiting(now: LocalDateTime): List<Item> {
             entries = listOf(worker(1, "08:40"), worker(2, "08:44"), worker(3, "08:51")),
         ),
         Item(
-            "payment", ItemKind.PAYMENT, "Payment to a supplier", "Accounts, S. Example", now.minusHours(6), amount = "150000",
+            "payment", ItemKind.PAYMENT, "Payment to a supplier", "Accounts, S. Example", now.minusHours(6), amount = "150000", mark = STAND_IN_PAYMENT,
             trail = listOf(Step("Accounts, S. Example", "Prepared", now.minusHours(6))),
             lines = listOf(Line("For", "Cement, delivered to Site A on 24 Nov."), Line("Invoice", "Attached, 1 page."), Line("Purchase order", "Approved on 20 Nov.")),
         ),
@@ -188,7 +193,7 @@ private fun sampleWaiting(now: LocalDateTime): List<Item> {
             delegatedBy = "Project manager, P. Example", delegationReason = "Travelling",
             lines = listOf(Line("What", "Excavator, 2 days, 16 hours."), Line("Log", "Signed by the operator.")),
         ),
-        Item("leave", ItemKind.LEAVE, "Leave, 3 days", supervisor, now.minusHours(20), lines = listOf(Line("Days", "2 to 4 December."), Line("Who covers", "The second supervisor of Site A."))),
+        Item("leave", ItemKind.LEAVE, "Leave, 3 days", supervisor, now.minusHours(20), mark = STAND_IN_LEAVE, lines = listOf(Line("Days", "2 to 4 December."), Line("Who covers", "The second supervisor of Site A."))),
         Item(
             "advance", ItemKind.PAYMENT, "Advance for site expenses", "You", now.minusHours(2), amount = "20000", sentByMe = true,
             lines = listOf(Line("For", "Small purchases at Site A in December.")),

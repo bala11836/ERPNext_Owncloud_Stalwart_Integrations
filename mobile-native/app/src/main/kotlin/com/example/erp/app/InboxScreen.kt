@@ -26,6 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.Alerts
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Decided
 import com.example.erp.core.Decision
 import com.example.erp.core.DecisionResult
@@ -52,7 +54,7 @@ class InboxActions(
     val decide: (id: String, modified: String, decision: Decision, reason: String?) -> DecisionResult,
     /** An attendance sheet reviewed worker by worker: these are approved, those rejected, each with its reason. */
     val review: (id: String, modified: String, approve: List<String>, reject: Map<String, String>) -> DecisionResult,
-    /** "Remind me in 2 hours": nothing is decided and nothing is sent; this phone rings again. */
+    /** "Remind me later" (B47): nothing is decided and nothing is sent; this phone rings again. */
     val remind: () -> Unit,
     /** One thing goes to [to]. Nothing counts as delegated until the server said so. */
     val delegate: (id: String, modified: String, to: Receiver, reason: String?) -> DecisionResult,
@@ -83,13 +85,15 @@ private fun kind(tone: Tone) = when (tone) {
  * Built in: two decisions only, Approve and Reject, each signed with the fingerprint, and the fingerprint question
  * says what is signed; Approve is offered only after the person said they have seen the evidence; a rejection
  * has an optional reason and the sender is told of it; without a connection nothing can be decided; nothing is
- * shown as decided before the answer came. A person who does not decide now delegates or is reminded in 2 hours.
+ * shown as decided before the answer came. A person who does not decide now delegates or is reminded later
+ * (after the set hours, B47).
  * "Delegate" hands one thing, or everything during approved leave, to someone the server offers; it is signed too.
  */
 @Composable
 fun InboxScreen(
     waiting: List<Item>, decided: List<Decided>, sent: List<Sent>, now: LocalDateTime, online: Boolean, actions: InboxActions,
     jump: InboxJump? = null, onJumped: () -> Unit = {}, delegation: DelegationFacts = DelegationFacts(),
+    remindHours: Int = AppSettings.DEFAULTS.remindHours,
 ) {
     var view by rememberSaveable { mutableStateOf(InboxView.WAITING) }
     var step by rememberSaveable { mutableStateOf(Screen.LIST) }
@@ -111,10 +115,12 @@ fun InboxScreen(
     // it may be decided or delegated and that there is a connection). A thing that is not in the list leaves the list as it is.
     LaunchedEffect(jump) {
         if (jump != null) {
-            if (waiting.any { it.id == jump.id }) {
+            // An alert names the thing by the server's mark; a place inside the app names it by its own id.
+            val target = waiting.firstOrNull { it.mark == jump.id } ?: waiting.firstOrNull { it.id == jump.id }
+            if (target != null) {
                 view = InboxView.WAITING
                 result = null
-                openId = jump.id
+                openId = target.id
                 step = when (jump.start) {
                     InboxJump.Start.REJECT -> Screen.REJECT
                     InboxJump.Start.DELEGATE -> Screen.DELEGATE
@@ -202,7 +208,8 @@ fun InboxScreen(
                 item, now, online, seen, trouble, onSeen = { seen = it }, onBack = toList, onApprove = { decide(item, Decision.APPROVED, null) },
                 onReject = { trouble = null; step = Screen.REJECT },
                 onReview = { approve, reject -> review(item, approve, reject) },
-                onRemind = { actions.remind(); toList(); note = "You will be reminded in 2 hours, and again every 2 hours while it waits." },
+                onRemind = { actions.remind(); toList(); note = Alerts.remindNote(remindHours) },
+                remindHours = remindHours,
                 onDelegate = if (Delegations.canDelegate(item)) ({ trouble = null; step = Screen.DELEGATE }) else null,
             )
         }
@@ -346,6 +353,7 @@ private fun ItemView(
     onReview: (approve: List<String>, reject: Map<String, String>) -> Unit,
     onRemind: () -> Unit,
     onDelegate: (() -> Unit)?,
+    remindHours: Int,
 ) = Page {
     ItemHead(item, now, onBack)
     Delegations.itemLine(item)?.let { Notice(StatusKind.INFO, it) }
@@ -362,7 +370,7 @@ private fun ItemView(
         Inbox.workersMissing(item) -> Notice(StatusKind.BAD, "The workers of this sheet are not here, so nothing can be decided. Open it on the web.")
         !online -> Notice(StatusKind.NONE, "Needs a connection. Nothing can be decided now.")
         // An attendance sheet is reviewed worker by worker.
-        Reviews.applies(item) -> ReviewPart(item, seen, trouble, onSeen, onReview, onDelegate = onDelegate, onRemind = onRemind)
+        Reviews.applies(item) -> ReviewPart(item, seen, trouble, onSeen, onReview, onDelegate = onDelegate, onRemind = onRemind, remindHours = remindHours)
         else -> {
             if (trouble != null) Notice(StatusKind.WARN, trouble)
             // Approve is offered only after the person says they have seen what they sign.
@@ -371,7 +379,7 @@ private fun ItemView(
             OutlineButton("Reject", onReject, danger = true)
             // Not on what was delegated to me, and not twice: one step only.
             if (onDelegate != null) OutlineButton("Delegate", onDelegate)
-            OutlineButton("Remind me in 2 hours", onRemind)
+            OutlineButton(Alerts.remindLabel(remindHours), onRemind)
         }
     }
 }
@@ -384,7 +392,7 @@ internal fun ReasonField(value: String, onChange: (String) -> Unit, label: Strin
 /** One of the quick reasons, or none. A second tap on the chosen one takes it away again. */
 @Composable
 internal fun QuickReasons(choices: List<String>, chosen: String?, onChoose: (String?) -> Unit) {
-    for (choice in choices) RowCard(R.drawable.ic_forward, choice, if (choice == chosen) "Chosen. Tap again to take it away." else "", selected = choice == chosen, onClick = { onChoose(if (choice == chosen) null else choice) })
+    for (choice in choices) Choice(choice, choice == chosen, { onChoose(if (choice == chosen) null else choice) })
 }
 
 @Composable

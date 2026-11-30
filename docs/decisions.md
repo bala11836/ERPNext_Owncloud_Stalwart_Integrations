@@ -2042,9 +2042,12 @@ check themselves in keep their existing workflows.
   removes one build tool.
 - **Consequence:** The library makes its own connection to Google, the one exception to
   "the app talks to one server". Google learns that the app is installed on a phone,
-  when a signal is delivered, and the signal's short fields: its kind and, for an
-  approval, a rejection or a removal, the document type and name the server puts in so the phone can count and
-  remove. Open with the owner: the server sends a keyed fingerprint instead of the name.
+  when a signal is delivered, and the signal's short fields: its kind, a short code for
+  the sort of thing (payment, attendance ...) and the server's mark of the waiting thing:
+  32 characters made with a key of the server's own, different for every person, that say
+  nothing by themselves (the owner's shapes of 28 November 2026; before that the signal
+  carried the document's type and name). The phone finds the thing behind a mark in the
+  server's "what waits for me" list.
   A "decided elsewhere" signal that gets lost leaves a count too high until the real
   Inbox sets it right (not built yet). The fingerprint match is known to the phone only;
   the server gets no proof of it (open with the owner). Phones without Google services
@@ -2125,3 +2128,31 @@ check themselves in keep their existing workflows.
   the switch that moves people off Apple Passwords one by one.
 - **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
   configuration. AI-assisted by Claude Code.
+
+### Native app: the five places, Tasks, HR and Chat screens, and settings instead of fixed values (P50, P121, P73)
+
+- **Decision (owner, 29 November 2026; built 30 November 2026):** the native app's bar is Cockpit, Tasks, Inbox,
+  Chat, More and opens on Cockpit; Mail and HR are under More, which is in three groups. A mail alert opens More,
+  Mail. A real build shows none of the unfinished places and no made-up count.
+- **Decision (developer, 30 November 2026): operational choices are settings, not code.** The developer decides
+  only the application and business logic; every operational procedure (who signs what with a fingerprint, counts,
+  time windows, what is shown as waiting, chat posting and pinning, modules on or off, the lock's numbers within
+  hard limits) is a setting the admin configures on the server. The app reads one `settings` object from
+  `bootstrap` and keeps the defaults in one place (`core` `AppSettings`); a missing, wrong or out-of-range value
+  never crashes it and is never used. Fixed in the app whatever the settings say: every approval and every decision
+  for someone else is signed with the fingerprint; the lock stays within 1 to 30 minutes away, 3 to 10 misses and
+  1 to 24 hours without a connection (a value outside goes to the nearest limit).
+- **Built against stand-ins (test builds only), on the owner's drafts:** Tasks on #169's rules (one test per row of
+  its path table), Chat on #171's layout (spaces, department rooms, conversations archived after 72 hours,
+  "Make a task" for managers), HR (leave with its rules, my attendance, payslips hidden until asked, holidays).
+  Every new save carries a request ID kept across retries; after a lost answer the form is locked to "Try again"
+  or "Discard".
+- **Why:** a change of mind by the admin must not need a release, and the same app must fit another company. The
+  rules module is tested on the computer's Java but runs on the phone's: `LocalDate.EPOCH` passed every check and
+  crashed on a phone, so a test now refuses parts of Java that Android lacks.
+- **Consequence:** the server parts are still open: `bootstrap.settings`, the calls to apply for and cancel leave,
+  a client ID on tasks `add`, the room flags and the manager level for chat, sign-in (P105 part 4). No new library
+  was added, so there is no new advisory check.
+- **Where:** `mobile-native/` (`core` `AppSettings`, `Tasks`, `MyHr`, `Chat`, `Lock`; `app` `AppFrame.kt`,
+  `TasksScreen.kt`, `HrScreen.kt`, `ChatScreen.kt`, `SettingsPreview.kt` and their stand-ins and tests),
+  `tests/test_mobile_native.py`. AI-assisted by Claude Code.

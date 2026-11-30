@@ -2,32 +2,45 @@ package com.example.erp.core
 
 /**
  * The rules of the fingerprint lock. Decided by the owner (26 November 2026: fingerprint only, 5 misses erase)
- * and the developer (27 November 2026: asked again after 5 minutes away, 8 hours without a connection).
+ * and the developer (27 November 2026: asked again after 5 minutes away, 8 hours without a connection). Since the
+ * settings register (30 November 2026) those numbers are settings ([AppSettings] B44-B46) with these defaults;
+ * the hard limits below are logic, so no setting can make the lock looser than them.
  */
 object LockRules {
-    /** Misses in a row that erase the key. A match sets the count back to zero. */
-    const val MAX_MISSES = 5
+    /** The fewest and most misses in a row that may erase the key (B45 chooses within them). */
+    const val FEWEST_MISSES = 3
+    const val MOST_MISSES = 10
 
-    /** Away from the app this long (another app, screen off), and the fingerprint is asked again. */
-    const val AWAY_MS = 5 * 60 * 1000L
+    /** Away from the app at most this long before the fingerprint is asked again (B44). */
+    const val FEWEST_AWAY_MINUTES = 1
+    const val MOST_AWAY_MINUTES = 30
 
-    /** Hours the app still opens without a connection. Used from the sign-in part on. */
-    const val OFFLINE_HOURS = 8
+    /** Without a connection the app opens for at most this long (B46; used from the sign-in part on). */
+    const val FEWEST_OFFLINE_HOURS = 1
+    const val MOST_OFFLINE_HOURS = 24
 
-    fun triesLeft(misses: Int): Int = (MAX_MISSES - misses).coerceIn(0, MAX_MISSES)
+    /** Whatever a caller passes, the lock never goes past its hard limits. */
+    private fun missLimit(max: Int) = max.coerceIn(FEWEST_MISSES, MOST_MISSES)
+
+    fun triesLeft(misses: Int, max: Int = AppSettings.DEFAULTS.lockMisses): Int = missLimit(max).let { (it - misses).coerceIn(0, it) }
 
     /** What a miss says where a decision is signed; null before any miss. */
-    fun missWords(misses: Int): String? {
+    fun missWords(misses: Int, max: Int = AppSettings.DEFAULTS.lockMisses): String? {
         if (misses <= 0) return null
-        val left = triesLeft(misses)
-        return "Not signed. " + (if (left == 1) "1 try left" else "$left tries left") + ". After $MAX_MISSES misses in a row the key is erased."
+        val left = triesLeft(misses, max)
+        return "Not signed. " + (if (left == 1) "1 try left" else "$left tries left") + ". After ${missLimit(max)} misses in a row the key is erased."
     }
 
-    fun erases(misses: Int): Boolean = misses >= MAX_MISSES
+    /** [max] misses in a row erase the key; a match sets the count back to zero. */
+    fun erases(misses: Int, max: Int = AppSettings.DEFAULTS.lockMisses): Boolean = misses >= missLimit(max)
+
+    /** Away from the app this long (another app, screen off), and the fingerprint is asked again. */
+    fun awayMs(minutes: Int = AppSettings.DEFAULTS.lockAwayMinutes): Long = minutes.coerceIn(FEWEST_AWAY_MINUTES, MOST_AWAY_MINUTES) * 60_000L
 
     /**
      * [leftAt] and [now] come from a clock that only runs forward and cannot be set by the person (time since the
      * phone started). A clock that went backwards means the phone restarted: locked.
      */
-    fun mustLock(leftAt: Long?, now: Long): Boolean = leftAt != null && (now < leftAt || now - leftAt >= AWAY_MS)
+    fun mustLock(leftAt: Long?, now: Long, awayMs: Long = awayMs()): Boolean =
+        leftAt != null && (now < leftAt || now - leftAt >= awayMs.coerceIn(FEWEST_AWAY_MINUTES * 60_000L, MOST_AWAY_MINUTES * 60_000L))
 }

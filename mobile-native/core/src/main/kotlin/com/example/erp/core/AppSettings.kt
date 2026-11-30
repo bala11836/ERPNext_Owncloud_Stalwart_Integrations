@@ -1,0 +1,305 @@
+package com.example.erp.core
+
+/*
+ * The settings the app reads (settings register of 30 November 2026, Part B): every operational choice that an
+ * admin may set for the company, a site or a role. The server decides them and sends them in `bootstrap` →
+ * `settings`; until it does, and for every value it does not send or sends wrongly, the app uses the default here.
+ * This file is the one place where the defaults live: no screen keeps a copy.
+ *
+ * A value is used only when it has the right type and is within its limits; anything else is the default plus one
+ * line in the list of problems. Nothing here ever throws. The lock's settings (B44-B46) have hard limits that are
+ * logic, not settings (`LockRules`): a server can make the lock stricter, never looser than those limits.
+ *
+ * Path table, every way a value reaches the app (one test per row in AppSettingsTest, named by its number):
+ *
+ * | #   | What the server sent                                          | Result                                               |
+ * |-----|---------------------------------------------------------------|------------------------------------------------------|
+ * | P1  | no settings at all (an empty object)                          | every default; no problem                            |
+ * | P2  | a setting is missing                                          | its default, from "default"; no problem              |
+ * | P3  | a setting is null (an empty field on the desk)                | as missing                                           |
+ * | P4  | a name the app does not know (a newer or a server-only one)   | ignored; no problem                                  |
+ * | P5  | a whole number within its limits                              | used, from "server"                                  |
+ * | P6  | a whole number at either limit                                | used                                                 |
+ * | P7  | a whole number one past either limit                          | the default and a problem                            |
+ * | P8  | a whole number written as a decimal (5.0); a fraction (5.5)   | 5 is used; a fraction is the default and a problem   |
+ * | P9  | a text, a yes/no or a list where a number belongs             | the default and a problem                            |
+ * | P10 | a number too big for the phone, or not a number (NaN, 1e300)  | the default and a problem, never a crash             |
+ * | P11 | yes or no                                                     | used                                                 |
+ * | P12 | yes or no as 1 or 0 (a tick box on the desk); 2               | 1 and 0 used; 2 is the default and a problem         |
+ * | P13 | a text ("yes") where yes or no belongs                        | the default and a problem                            |
+ * | P14 | one of the allowed words, with spaces around it               | used, without the spaces                             |
+ * | P15 | a word that is not allowed, or in other capitals              | the default and a problem                            |
+ * | P16 | a list of allowed items, one twice, a domain in capitals      | used, each once, a domain in small letters           |
+ * | P17 | an empty list                                                 | used (nothing)                                       |
+ * | P18 | a list with one bad item (unknown, blank, not a text)         | the whole list is the default and a problem          |
+ * | P19 | a text where a list belongs                                   | the default and a problem                            |
+ * | P20 | a list longer than 50 items                                   | the default and a problem                            |
+ * | P21 | a lock number (B44-B46) outside its hard limits               | the nearest limit and a problem: below the lowest is |
+ * |     |                                                               | the lowest, above the highest is the highest; a      |
+ * |     |                                                               | wrong type is the default; never past a hard limit   |
+ * | P22 | the lock's limits                                             | are LockRules' own (Part A), not written twice       |
+ * | P23 | the defaults                                                  | each within its own limits; every name once          |
+ * | P24 | one bad value among good ones                                 | only that one is the default; the others are used    |
+ * | P25 | a test build changes one on the phone                         | an allowed value is used, from "this phone"; any     |
+ * |     |                                                               | other value changes nothing                          |
+ * | P26 | a list as an array, or a JSON object, not converted to plain   | the default and a problem (see `settingsMap`)        |
+ * |     | values                                                        |                                                      |
+ *
+ * And every setting on its own (S rows, one test each): missing, a valid value, the edge, out of range, wrong type.
+ *
+ * | #   | Setting (server name)            | Default            | Valid       | Edge            | Out of range  | Wrong type |
+ * |-----|----------------------------------|--------------------|-------------|-----------------|---------------|------------|
+ * | B30 | attendance_unapproved_shown_as   | waiting            | present     | " waiting "     | approved      | 1          |
+ * | B32 | leave_apply                      | yes                | no          | 0               | 2             | "no"       |
+ * | B33 | own_request_fingerprint          | no                 | yes         | 1               | 2             | "yes"      |
+ * | B35 | payslips                         | yes                | no          | 0               | 2             | "no"       |
+ * | B36 | chat_one_to_one                  | no                 | yes         | 1               | 2             | "yes"      |
+ * | B37 | chat_announcement_posters        | HR User, Management| [HR User]   | []              | [""]          | "HR User"  |
+ * | B38 | chat_pin_announcements           | yes                | no          | 0               | 2             | "no"       |
+ * | B38 | chat_pinned_rooms                | none               | [room-1]    | []              | [""]          | "room-1"   |
+ * | B38 | chat_own_site_first              | yes                | no          | 0               | 2             | "no"       |
+ * | B39 | chat_archive_hours               | 72                 | 24          | 1, 720          | 0, 721        | "72"       |
+ * | B39 | chat_keep_days                   | 7                  | 3           | 1, 30           | 0, 31         | "7"        |
+ * | B40 | chat_make_task                   | managers           | everyone    | nobody          | admins        | true       |
+ * | B41 | mail_save_attachments            | no                 | yes         | 1               | 2             | "yes"      |
+ * | B42 | mail_company_domains             | none (all outside) | [example.com]| []             | [not a domain]| "x.com"    |
+ * | B43 | modules                          | the six built ones | [chat]      | []              | [games]       | "chat"     |
+ * | B44 | lock_away_minutes                | 5                  | 2           | 1, 30           | 0 → 1, 31 → 30 | "5"       |
+ * | B45 | lock_misses                      | 5                  | 4           | 3, 10           | 2 → 3, 11 → 10 | "5"       |
+ * | B46 | offline_lock_hours               | 8                  | 4           | 1, 24           | 0 → 1, 25 → 24 | "8"       |
+ * | B47 | remind_hours                     | 2                  | 4           | 1, 24           | 0, 25         | "2"        |
+ * | B49 | language                         | en                 | en          | " en "          | hi            | 1          |
+ * | B50 | tasks_small_step_fingerprint     | no                 | yes         | 1               | 2             | "yes"      |
+ * | B51 | tasks_count                      | overdue, today, to_confirm | [overdue] | []        | [late]        | "overdue"  |
+ * | B52 | tasks_due_needed                 | yes                | no          | 0               | 2             | "no"       |
+ * | B52 | tasks_due_not_past               | yes                | no          | 0               | 2             | "no"       |
+ */
+
+/** One setting: its server name, its number in the register, what it is in words, its default and its limits. */
+sealed class Setting<T : Any>(val key: String, val register: String, val title: String, val default: T) {
+    /** The value as the app uses it, or null when [raw] has the wrong type or is outside the limits. */
+    abstract fun read(raw: Any): T?
+
+    /** The allowed values, in words. */
+    abstract val limits: String
+
+    /** A value as a person reads it. */
+    open fun show(value: Any): String = value.toString()
+}
+
+/**
+ * A whole number from [min] to [max]. A whole number written as a decimal (5.0) counts; a fraction does not. With
+ * [toNearestLimit] (the lock's numbers, B44-B46) a whole number outside the limits becomes the nearest limit rather
+ * than the default, so a server never gets a lock looser than it asked for, nor beyond the hard limits.
+ */
+class Whole(key: String, register: String, title: String, default: Int, val min: Int, val max: Int, val unit: String, val toNearestLimit: Boolean = false) : Setting<Int>(key, register, title, default) {
+    init {
+        require(default in min..max) { "$key: the default is outside its own limits" }
+    }
+
+    override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()
+
+    /** The nearest limit for a whole number outside them; null for one within them or not a whole number. */
+    fun nearest(raw: Any): Int? = whole(raw)?.takeIf { toNearestLimit && it !in min..max }?.coerceIn(min.toLong(), max.toLong())?.toInt()
+
+    private fun whole(raw: Any): Long? {
+        return when (raw) {
+            is Int, is Long, is Short, is Byte -> (raw as Number).toLong()
+            is Double, is Float -> {
+                val d = (raw as Number).toDouble()
+                if (!d.isFinite() || d != Math.floor(d) || Math.abs(d) > 1e9) return null
+                d.toLong()
+            }
+            else -> null
+        }
+    }
+
+    override val limits: String get() = "a whole number from $min to $max"
+
+    override fun show(value: Any): String = "$value $unit"
+}
+
+/** Yes or no. A tick box on the desk sends 1 or 0, which counts too. */
+class YesNo(key: String, register: String, title: String, default: Boolean) : Setting<Boolean>(key, register, title, default) {
+    override fun read(raw: Any): Boolean? = when (raw) {
+        is Boolean -> raw
+        is Int, is Long -> when ((raw as Number).toLong()) {
+            1L -> true
+            0L -> false
+            else -> null
+        }
+        else -> null
+    }
+
+    override val limits: String get() = "yes or no"
+
+    override fun show(value: Any): String = if (value == true) "yes" else "no"
+}
+
+/** One of a few fixed words, exactly as written here (spaces around it are left out). */
+class OneOf(key: String, register: String, title: String, default: String, val options: List<String>) : Setting<String>(key, register, title, default) {
+    init {
+        require(default in options) { "$key: the default is not one of its words" }
+    }
+
+    override fun read(raw: Any): String? = (raw as? String)?.trim()?.takeIf { it in options }
+
+    override val limits: String get() = "one of: " + options.joinToString(", ")
+}
+
+/**
+ * A list of texts, each once. With [options], every item must be one of them; otherwise [valid] decides each item.
+ * One bad item makes the whole list wrong, so a half-read list is never used.
+ */
+class Texts(
+    key: String,
+    register: String,
+    title: String,
+    default: List<String>,
+    val options: List<String>? = null,
+    private val lower: Boolean = false,
+    private val valid: (String) -> Boolean = { item -> item.length <= 140 && item.all { it >= ' ' } },
+    private val what: String = "texts",
+) : Setting<List<String>>(key, register, title, default) {
+    init {
+        require(default.all(::ok)) { "$key: a default item is not allowed" }
+    }
+
+    private fun ok(item: String) = item.isNotEmpty() && (options?.contains(item) ?: valid(item))
+
+    override fun read(raw: Any): List<String>? {
+        if (raw !is List<*> || raw.size > MAX_ITEMS) return null
+        val items = raw.map { item -> (item as? String)?.trim()?.let { if (lower) it.lowercase() else it } ?: return null }
+        return if (items.all(::ok)) items.distinct() else null
+    }
+
+    override val limits: String get() = options?.let { "a list of: " + it.joinToString(", ") } ?: "a list of $what"
+
+    override fun show(value: Any): String = (value as? List<*>)?.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "none"
+
+    companion object {
+        const val MAX_ITEMS = 50
+    }
+}
+
+/** Where a setting's value came from. */
+enum class SettingSource(val words: String) { DEFAULT("default"), SERVER("server"), THIS_PHONE("changed on this phone (test build)") }
+
+/** The settings and the lines that say what the server sent wrongly (each was replaced by its default). */
+class ParsedSettings(val settings: AppSettings, val problems: List<String>)
+
+/** Every setting the app reads, each with its value; immutable. Read one with its typed name, or with [get]. */
+class AppSettings private constructor(private val values: Map<String, Any>, private val sources: Map<String, SettingSource>) {
+    @Suppress("UNCHECKED_CAST")
+    operator fun <T : Any> get(setting: Setting<T>): T = values[setting.key] as T
+
+    fun source(setting: Setting<*>): SettingSource = sources[setting.key] ?: SettingSource.DEFAULT
+
+    /** Test builds: one setting changed on this phone. Null when [value] is not allowed: nothing changes then. */
+    fun <T : Any> with(setting: Setting<T>, value: T): AppSettings? =
+        setting.read(value)?.let { AppSettings(values + (setting.key to it), sources + (setting.key to SettingSource.THIS_PHONE)) }
+
+    val attendanceUnapprovedWaiting: Boolean get() = this[ATTENDANCE_UNAPPROVED] == "waiting"
+    val leaveApply: Boolean get() = this[LEAVE_APPLY]
+    val ownRequestFingerprint: Boolean get() = this[OWN_REQUEST_FINGERPRINT]
+    val payslips: Boolean get() = this[PAYSLIPS]
+    val chatOneToOne: Boolean get() = this[CHAT_ONE_TO_ONE]
+    val chatPinAnnouncements: Boolean get() = this[CHAT_PIN_ANNOUNCEMENTS]
+    val chatPinnedRooms: List<String> get() = this[CHAT_PINNED_ROOMS]
+    val chatOwnSiteFirst: Boolean get() = this[CHAT_OWN_SITE_FIRST]
+    val chatArchiveHours: Int get() = this[CHAT_ARCHIVE_HOURS]
+    val chatKeepDays: Int get() = this[CHAT_KEEP_DAYS]
+    val chatMakeTask: String get() = this[CHAT_MAKE_TASK]
+    val mailSaveAttachments: Boolean get() = this[MAIL_SAVE_ATTACHMENTS]
+    val mailCompanyDomains: List<String> get() = this[MAIL_COMPANY_DOMAINS]
+    val modules: List<String> get() = this[MODULES]
+    val lockAwayMinutes: Int get() = this[LOCK_AWAY_MINUTES]
+    val lockMisses: Int get() = this[LOCK_MISSES]
+    val offlineLockHours: Int get() = this[OFFLINE_LOCK_HOURS]
+    val remindHours: Int get() = this[REMIND_HOURS]
+    val language: String get() = this[LANGUAGE]
+    val tasksSmallStepFingerprint: Boolean get() = this[TASKS_SMALL_STEP_FINGERPRINT]
+    val tasksCount: List<String> get() = this[TASKS_COUNT]
+    val tasksDueNeeded: Boolean get() = this[TASKS_DUE_NEEDED]
+    val tasksDueNotPast: Boolean get() = this[TASKS_DUE_NOT_PAST]
+
+    companion object {
+        /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
+        private fun domain(text: String): Boolean =
+            text.length <= 253 && '.' in text && text.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' } &&
+                text.split('.').all { part -> part.isNotEmpty() && !part.startsWith('-') && !part.endsWith('-') }
+
+        val ATTENDANCE_UNAPPROVED = OneOf("attendance_unapproved_shown_as", "B30", "A check-in not yet approved is shown as", "waiting", listOf("waiting", "present"))
+        val LEAVE_APPLY = YesNo("leave_apply", "B32", "Apply for leave from the app", true)
+        val OWN_REQUEST_FINGERPRINT = YesNo("own_request_fingerprint", "B33", "Fingerprint to send or cancel one's own request", false)
+        val PAYSLIPS = YesNo("payslips", "B35", "Payslips in the app", true)
+        val CHAT_ONE_TO_ONE = YesNo("chat_one_to_one", "B36", "One-to-one chats", false)
+
+        /** The server says per room who may post (`Room.mayPost`); the app keeps only the default, to show it. */
+        val CHAT_ANNOUNCEMENT_POSTERS = Texts("chat_announcement_posters", "B37", "Who may post in the announcements room (the server decides per room)", listOf("HR User", "Management"), what = "roles")
+        val CHAT_PIN_ANNOUNCEMENTS = YesNo("chat_pin_announcements", "B38", "The announcements room is pinned", true)
+        val CHAT_PINNED_ROOMS = Texts("chat_pinned_rooms", "B38", "Other pinned rooms", emptyList(), what = "room IDs")
+        val CHAT_OWN_SITE_FIRST = YesNo("chat_own_site_first", "B38", "The person's own site first", true)
+        val CHAT_ARCHIVE_HOURS = Whole("chat_archive_hours", "B39", "Conversations archived after", 72, 1, 720, "hours")
+        val CHAT_KEEP_DAYS = Whole("chat_keep_days", "B39", "Chat kept on the phone", 7, 1, 30, "days")
+        val CHAT_MAKE_TASK = OneOf("chat_make_task", "B40", "\"Make a task\" from a message", "managers", listOf("nobody", "managers", "everyone"))
+        val MAIL_SAVE_ATTACHMENTS = YesNo("mail_save_attachments", "B41", "Save mail attachments to the phone", false)
+
+        /** Empty until the server says: then every mail is "Outside", the careful way round. */
+        val MAIL_COMPANY_DOMAINS = Texts("mail_company_domains", "B42", "Company mail domains", emptyList(), lower = true, valid = ::domain, what = "domains")
+
+        /** The modules a phone may show (A12: More and its own screens always stay). Drive is not built yet. */
+        val MODULE_NAMES = listOf("cockpit", "tasks", "inbox", "chat", "mail", "hr", "drive")
+        val MODULES = Texts("modules", "B43", "Modules on", listOf("cockpit", "tasks", "inbox", "chat", "mail", "hr"), options = MODULE_NAMES)
+        val LOCK_AWAY_MINUTES = Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 5, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)
+        val LOCK_MISSES = Whole("lock_misses", "B45", "Misses before the key is erased", 5, LockRules.FEWEST_MISSES, LockRules.MOST_MISSES, "misses", toNearestLimit = true)
+        val OFFLINE_LOCK_HOURS = Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 8, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)
+        val REMIND_HOURS = Whole("remind_hours", "B47", "\"Remind me later\" for approvals", 2, 1, 24, "hours")
+        val LANGUAGE = OneOf("language", "B49", "Language", "en", listOf("en"))
+        val TASKS_SMALL_STEP_FINGERPRINT = YesNo("tasks_small_step_fingerprint", "B50", "Tasks: fingerprint on small steps (start, waiting, a task for oneself)", false)
+        val TASK_COUNT_PARTS = listOf("overdue", "today", "to_confirm")
+        val TASKS_COUNT = Texts("tasks_count", "B51", "Tasks: what the number on the bar counts", TASK_COUNT_PARTS, options = TASK_COUNT_PARTS)
+        val TASKS_DUE_NEEDED = YesNo("tasks_due_needed", "B52", "A new task needs a due date", true)
+        val TASKS_DUE_NOT_PAST = YesNo("tasks_due_not_past", "B52", "A new task's due date is not in the past", true)
+
+        val ALL: List<Setting<*>> = listOf(
+            ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
+            CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
+            MAIL_SAVE_ATTACHMENTS, MAIL_COMPANY_DOMAINS,
+            MODULES, LOCK_AWAY_MINUTES, LOCK_MISSES, OFFLINE_LOCK_HOURS, REMIND_HOURS, LANGUAGE,
+            TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT, TASKS_DUE_NEEDED, TASKS_DUE_NOT_PAST,
+        )
+
+        val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())
+
+        /**
+         * The server's `bootstrap` → `settings` object, as plain values (a JSON array as a [List]). A missing or empty
+         * value is the default; a wrong one is the default and a line in [ParsedSettings.problems]; never a crash.
+         * A lock number outside its hard limits is the nearest limit, with a line in the problems.
+         *
+         * Read from org.json, `JSONObject.NULL` must become null and a `JSONArray` a [List] first, or every such value
+         * reads as the wrong type: the app's `settingsMap` does that.
+         */
+        fun parse(map: Map<String, Any?>): ParsedSettings {
+            val values = DEFAULTS.values.toMutableMap()
+            val sources = mutableMapOf<String, SettingSource>()
+            val problems = mutableListOf<String>()
+            for (setting in ALL) {
+                val raw = map[setting.key] ?: continue
+                val value = setting.read(raw)
+                val nearest = (setting as? Whole)?.nearest(raw)
+                if (value == null && nearest != null) {
+                    problems += "${setting.key}: $raw is outside ${setting.min} to ${setting.max}; the nearest limit (${setting.show(nearest)}) is used."
+                    values[setting.key] = nearest
+                    sources[setting.key] = SettingSource.SERVER
+                } else if (value == null) {
+                    problems += "${setting.key}: ${Format.short(raw.toString(), 60)} is not allowed (${setting.limits}); the default (${setting.show(setting.default)}) is used."
+                } else {
+                    values[setting.key] = value
+                    sources[setting.key] = SettingSource.SERVER
+                }
+            }
+            return ParsedSettings(AppSettings(values, sources), problems)
+        }
+    }
+}

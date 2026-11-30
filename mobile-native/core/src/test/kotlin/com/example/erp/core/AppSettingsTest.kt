@@ -1,0 +1,338 @@
+package com.example.erp.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One test per row of the path table in AppSettings.kt (P rows, then one per setting). */
+class AppSettingsTest {
+    private val d = AppSettings.DEFAULTS
+
+    private fun parse(vararg pairs: Pair<String, Any?>) = AppSettings.parse(mapOf(*pairs))
+
+    /** The setting's value and whether a problem was noted, for one raw value. */
+    private fun <T : Any> one(setting: Setting<T>, raw: Any?): Pair<T, Boolean> = parse(setting.key to raw).let { it.settings[setting] to it.problems.isNotEmpty() }
+
+    /** Missing, a valid value, the edges, out of range, wrong type: the five ways of every S row. */
+    private fun <T : Any> fiveWays(setting: Setting<T>, valid: Pair<Any, T>, edges: List<Pair<Any, T>>, outOfRange: List<Any>, wrongType: Any) {
+        assertEquals("${setting.key} missing", setting.default to false, one(setting, null))
+        assertEquals(SettingSource.DEFAULT, AppSettings.parse(emptyMap()).settings.source(setting))
+        assertEquals("${setting.key} valid", valid.second to false, one(setting, valid.first))
+        assertEquals(SettingSource.SERVER, parse(setting.key to valid.first).settings.source(setting))
+        for ((raw, used) in edges) assertEquals("${setting.key} edge $raw", used to false, one(setting, raw))
+        for (raw in outOfRange) assertEquals("${setting.key} out of range $raw", setting.default to true, one(setting, raw))
+        assertEquals("${setting.key} wrong type", setting.default to true, one(setting, wrongType))
+        assertEquals(SettingSource.DEFAULT, parse(setting.key to wrongType).settings.source(setting))
+    }
+
+    private fun yesNo(setting: YesNo) {
+        val other = !setting.default
+        fiveWays(setting, other to other, listOf((if (other) 1 else 0) to other, (if (other) 0 else 1) to setting.default), listOf(2, -1), if (other) "yes" else "no")
+    }
+
+    private fun whole(setting: Whole, valid: Int) =
+        fiveWays(setting, valid to valid, listOf(setting.min to setting.min, setting.max to setting.max), listOf(setting.min - 1, setting.max + 1), "${setting.default}")
+
+    /** A lock number: like [whole], but one past a limit is that limit (and a problem), never the default. */
+    private fun lock(setting: Whole, valid: Int) {
+        fiveWays(setting, valid to valid, listOf(setting.min to setting.min, setting.max to setting.max), emptyList(), "${setting.default}")
+        assertEquals(setting.min to true, one(setting, setting.min - 1))
+        assertEquals(setting.max to true, one(setting, setting.max + 1))
+        assertEquals(SettingSource.SERVER, parse(setting.key to setting.max + 1).settings.source(setting))
+    }
+
+    @Test
+    fun p01EmptyIsDefaults() {
+        val parsed = AppSettings.parse(emptyMap())
+        assertEquals(emptyList<String>(), parsed.problems)
+        for (setting in AppSettings.ALL) assertEquals(setting.key, setting.default, parsed.settings[setting])
+    }
+
+    @Test
+    fun p02MissingKey() {
+        val parsed = parse(AppSettings.REMIND_HOURS.key to 4)
+        assertEquals(5, parsed.settings.lockAwayMinutes)
+        assertEquals(SettingSource.DEFAULT, parsed.settings.source(AppSettings.LOCK_AWAY_MINUTES))
+        assertEquals(emptyList<String>(), parsed.problems)
+    }
+
+    @Test
+    fun p03NullIsMissing() {
+        val parsed = parse(AppSettings.LOCK_MISSES.key to null)
+        assertEquals(5, parsed.settings.lockMisses)
+        assertEquals(emptyList<String>(), parsed.problems)
+    }
+
+    @Test
+    fun p04UnknownKeyIgnored() {
+        val parsed = parse("face_match_line" to 0.45, "something_new" to listOf(1, 2))
+        assertEquals(emptyList<String>(), parsed.problems)
+        for (setting in AppSettings.ALL) assertEquals(setting.default, parsed.settings[setting])
+    }
+
+    @Test
+    fun p05WholeValid() = assertEquals(12 to false, one(AppSettings.REMIND_HOURS, 12))
+
+    @Test
+    fun p06WholeEdges() {
+        assertEquals(1 to false, one(AppSettings.LOCK_AWAY_MINUTES, 1))
+        assertEquals(30 to false, one(AppSettings.LOCK_AWAY_MINUTES, 30))
+        assertEquals(30 to false, one(AppSettings.LOCK_AWAY_MINUTES, 30L))
+    }
+
+    @Test
+    fun p07WholeOutOfRange() {
+        assertEquals(2 to true, one(AppSettings.REMIND_HOURS, 0))
+        assertEquals(2 to true, one(AppSettings.REMIND_HOURS, 25))
+        assertEquals(2 to true, one(AppSettings.REMIND_HOURS, -5))
+    }
+
+    @Test
+    fun p08WholeAsDecimal() {
+        assertEquals(6 to false, one(AppSettings.LOCK_AWAY_MINUTES, 6.0))
+        assertEquals(5 to true, one(AppSettings.LOCK_AWAY_MINUTES, 5.5))
+    }
+
+    @Test
+    fun p09WholeWrongType() {
+        for (raw in listOf<Any>("10", true, listOf(10), mapOf("value" to 10))) assertEquals("$raw", 72 to true, one(AppSettings.CHAT_ARCHIVE_HOURS, raw))
+    }
+
+    @Test
+    fun p10HugeNumber() {
+        for (raw in listOf<Any>(Long.MAX_VALUE, Long.MIN_VALUE, 1e300, Double.NaN, Double.POSITIVE_INFINITY, 4_294_967_301L)) {
+            assertEquals("$raw", 2 to true, one(AppSettings.REMIND_HOURS, raw))
+        }
+    }
+
+    @Test
+    fun p11YesNo() {
+        assertEquals(true to false, one(AppSettings.CHAT_ONE_TO_ONE, true))
+        assertEquals(false to false, one(AppSettings.CHAT_ONE_TO_ONE, false))
+    }
+
+    @Test
+    fun p12YesNoAsCheck() {
+        assertEquals(true to false, one(AppSettings.CHAT_ONE_TO_ONE, 1))
+        assertEquals(false to false, one(AppSettings.PAYSLIPS, 0L))
+        assertEquals(false to true, one(AppSettings.CHAT_ONE_TO_ONE, 2))
+        assertEquals(false to true, one(AppSettings.CHAT_ONE_TO_ONE, 1.0))
+    }
+
+    @Test
+    fun p13YesNoWrongType() {
+        for (raw in listOf<Any>("yes", "true", "1", listOf(true))) assertEquals("$raw", false to true, one(AppSettings.OWN_REQUEST_FINGERPRINT, raw))
+    }
+
+    @Test
+    fun p14OneOfValid() = assertEquals("everyone" to false, one(AppSettings.CHAT_MAKE_TASK, "  everyone "))
+
+    @Test
+    fun p15OneOfUnknown() {
+        for (raw in listOf<Any>("Everyone", "admins", "", 2)) assertEquals("$raw", "managers" to true, one(AppSettings.CHAT_MAKE_TASK, raw))
+    }
+
+    @Test
+    fun p16ListValid() {
+        assertEquals(listOf("chat", "mail") to false, one(AppSettings.MODULES, listOf("chat", " mail", "chat")))
+        assertEquals(listOf("example.com", "site.example.in") to false, one(AppSettings.MAIL_COMPANY_DOMAINS, listOf("Example.COM", "site.example.in")))
+    }
+
+    @Test
+    fun p17EmptyList() = assertEquals(emptyList<String>() to false, one(AppSettings.MODULES, emptyList<String>()))
+
+    @Test
+    fun p18ListBadItem() {
+        val all = AppSettings.MODULES.default
+        for (raw in listOf<Any>(listOf("chat", "games"), listOf("chat", " "), listOf("chat", 5), listOf("chat", null))) assertEquals("$raw", all to true, one(AppSettings.MODULES, raw))
+        for (bad in listOf("example", "exa mple.com", "-x.com", "x..com", "exämple.com", "x.com.", "a@x.com")) {
+            assertEquals(bad, emptyList<String>() to true, one(AppSettings.MAIL_COMPANY_DOMAINS, listOf("example.com", bad)))
+        }
+    }
+
+    @Test
+    fun p19ListWrongType() {
+        for (raw in listOf<Any>("chat,mail", 1, mapOf("chat" to true))) assertEquals("$raw", AppSettings.MODULES.default to true, one(AppSettings.MODULES, raw))
+    }
+
+    @Test
+    fun p20ListTooLong() {
+        val many = (1..51).map { "room-$it" }
+        assertEquals(emptyList<String>() to true, one(AppSettings.CHAT_PINNED_ROOMS, many))
+        assertEquals(many.take(50) to false, one(AppSettings.CHAT_PINNED_ROOMS, many.take(50)))
+    }
+
+    @Test
+    fun p21SecurityLimits() {
+        // Asking for looser than allowed gets the loosest allowed, never beyond; stricter than allowed, the strictest.
+        val looser = parse(AppSettings.LOCK_AWAY_MINUTES.key to 60, AppSettings.LOCK_MISSES.key to 50, AppSettings.OFFLINE_LOCK_HOURS.key to 72)
+        assertEquals(30, looser.settings.lockAwayMinutes)
+        assertEquals(10, looser.settings.lockMisses)
+        assertEquals(24, looser.settings.offlineLockHours)
+        assertEquals(3, looser.problems.size)
+        assertTrue(looser.problems[0], looser.problems[0].startsWith("lock_away_minutes: 60 is outside 1 to 30; the nearest limit (30 minutes) is used."))
+        assertEquals(3 to true, one(AppSettings.LOCK_MISSES, 2))
+        assertEquals(1 to true, one(AppSettings.LOCK_AWAY_MINUTES, 0))
+        assertEquals(10 to true, one(AppSettings.LOCK_MISSES, Long.MAX_VALUE))
+        // Within the limits it is used as sent; a wrong type is the default.
+        assertEquals(3 to false, one(AppSettings.LOCK_MISSES, 3))
+        assertEquals(1 to false, one(AppSettings.OFFLINE_LOCK_HOURS, 1))
+        assertEquals(5 to true, one(AppSettings.LOCK_MISSES, "50"))
+        assertEquals(5 to true, one(AppSettings.LOCK_AWAY_MINUTES, 60.5))
+        // Only the lock does this: other numbers out of range are the default.
+        assertEquals(72 to true, one(AppSettings.CHAT_ARCHIVE_HOURS, 9999))
+        // The test-build preview cannot go past the limits either.
+        assertNull(d.with(AppSettings.LOCK_AWAY_MINUTES, 31))
+        // And the lock's own rules hold the limits for any caller.
+        assertEquals(30 * 60_000L, LockRules.awayMs(600))
+        assertEquals(60_000L, LockRules.awayMs(0))
+        assertTrue(LockRules.erases(10, 99))
+        assertTrue(LockRules.erases(3, 1))
+        assertEquals(false, LockRules.erases(2, 1))
+        assertEquals(10, LockRules.triesLeft(0, 99))
+        assertEquals("Not signed. 2 tries left. After 3 misses in a row the key is erased.", LockRules.missWords(1, 0))
+        assertTrue(LockRules.mustLock(0, 30 * 60_000L, awayMs = Long.MAX_VALUE))
+        assertEquals(false, LockRules.mustLock(0, 59_999L, awayMs = 0))
+    }
+
+    @Test
+    fun p22LimitsAreLockRules() {
+        assertEquals(LockRules.MOST_AWAY_MINUTES, AppSettings.LOCK_AWAY_MINUTES.max)
+        assertEquals(LockRules.FEWEST_MISSES, AppSettings.LOCK_MISSES.min)
+        assertEquals(LockRules.MOST_MISSES, AppSettings.LOCK_MISSES.max)
+        assertEquals(LockRules.MOST_OFFLINE_HOURS, AppSettings.OFFLINE_LOCK_HOURS.max)
+        // The lock's rules use the setting's default.
+        assertEquals("Not signed. 1 try left. After 5 misses in a row the key is erased.", LockRules.missWords(4))
+        assertEquals("Not signed. 1 try left. After 3 misses in a row the key is erased.", LockRules.missWords(2, 3))
+        assertTrue(LockRules.erases(3, 3))
+        assertEquals(5 * 60_000L, LockRules.awayMs())
+    }
+
+    @Test
+    fun p23DefaultsValid() {
+        assertEquals(AppSettings.ALL.size, AppSettings.ALL.map { it.key }.toSet().size)
+        for (setting in AppSettings.ALL) {
+            assertEquals(setting.key, setting.default, setting.read(setting.default))
+            assertTrue(setting.key, setting.register.startsWith("B") && setting.title.isNotEmpty() && setting.limits.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun p24OneBadOthersKept() {
+        val parsed = parse(AppSettings.REMIND_HOURS.key to "two", AppSettings.CHAT_ONE_TO_ONE.key to true, AppSettings.LOCK_MISSES.key to 4)
+        assertEquals(2, parsed.settings.remindHours)
+        assertEquals(true, parsed.settings.chatOneToOne)
+        assertEquals(4, parsed.settings.lockMisses)
+        assertEquals(1, parsed.problems.size)
+        assertTrue(parsed.problems[0], parsed.problems[0].startsWith("remind_hours: two is not allowed"))
+    }
+
+    @Test
+    fun p25ChangeHere() {
+        val changed = d.with(AppSettings.CHAT_ONE_TO_ONE, true)!!
+        assertEquals(true, changed.chatOneToOne)
+        assertEquals(SettingSource.THIS_PHONE, changed.source(AppSettings.CHAT_ONE_TO_ONE))
+        assertEquals(false, d.chatOneToOne)
+        assertNull(d.with(AppSettings.MODULES, listOf("games")))
+        assertNull(d.with(AppSettings.CHAT_MAKE_TASK, "admins"))
+    }
+
+    @Test
+    fun b30AttendanceUnapprovedShownAs() = fiveWays(AppSettings.ATTENDANCE_UNAPPROVED, "present" to "present", listOf(" waiting " to "waiting"), listOf("approved", "Present"), 1)
+
+    @Test
+    fun b32LeaveApply() = yesNo(AppSettings.LEAVE_APPLY)
+
+    @Test
+    fun b33OwnRequestFingerprint() = yesNo(AppSettings.OWN_REQUEST_FINGERPRINT)
+
+    @Test
+    fun b35Payslips() = yesNo(AppSettings.PAYSLIPS)
+
+    @Test
+    fun b36ChatOneToOne() = yesNo(AppSettings.CHAT_ONE_TO_ONE)
+
+    @Test
+    fun b37ChatAnnouncementPosters() = fiveWays(AppSettings.CHAT_ANNOUNCEMENT_POSTERS, listOf("HR User") to listOf("HR User"), listOf(emptyList<String>() to emptyList()), listOf(listOf(""), listOf("x".repeat(141))), "HR User")
+
+    @Test
+    fun b38ChatPinAnnouncements() = yesNo(AppSettings.CHAT_PIN_ANNOUNCEMENTS)
+
+    @Test
+    fun b38ChatPinnedRooms() = fiveWays(AppSettings.CHAT_PINNED_ROOMS, listOf("room-1") to listOf("room-1"), listOf(emptyList<String>() to emptyList()), listOf(listOf(""), listOf("a\nb")), "room-1")
+
+    @Test
+    fun b38ChatOwnSiteFirst() = yesNo(AppSettings.CHAT_OWN_SITE_FIRST)
+
+    @Test
+    fun b39ChatArchiveHours() = whole(AppSettings.CHAT_ARCHIVE_HOURS, 24)
+
+    @Test
+    fun b39ChatKeepDays() = whole(AppSettings.CHAT_KEEP_DAYS, 3)
+
+    @Test
+    fun b40ChatMakeTask() = fiveWays(AppSettings.CHAT_MAKE_TASK, "everyone" to "everyone", listOf("nobody" to "nobody"), listOf("admins"), true)
+
+    @Test
+    fun b41MailSaveAttachments() = yesNo(AppSettings.MAIL_SAVE_ATTACHMENTS)
+
+    @Test
+    fun b42MailCompanyDomains() = fiveWays(AppSettings.MAIL_COMPANY_DOMAINS, listOf("example.com") to listOf("example.com"), listOf(emptyList<String>() to emptyList()), listOf(listOf("not a domain")), "example.com")
+
+    @Test
+    fun b43Modules() = fiveWays(AppSettings.MODULES, listOf("chat") to listOf("chat"), listOf(emptyList<String>() to emptyList(), AppSettings.MODULE_NAMES to AppSettings.MODULE_NAMES), listOf(listOf("games")), "chat")
+
+    @Test
+    fun b44LockAwayMinutes() = lock(AppSettings.LOCK_AWAY_MINUTES, 2)
+
+    @Test
+    fun b45LockMisses() = lock(AppSettings.LOCK_MISSES, 4)
+
+    @Test
+    fun b46OfflineLockHours() = lock(AppSettings.OFFLINE_LOCK_HOURS, 4)
+
+    @Test
+    fun b47RemindHours() {
+        whole(AppSettings.REMIND_HOURS, 4)
+        assertEquals("Remind me in 2 hours", Alerts.remindLabel())
+        assertEquals("Remind me in 1 hour", Alerts.remindLabel(1))
+        assertEquals("You will be reminded in 1 hour, and again every hour while it waits.", Alerts.remindNote(1))
+        assertEquals("You will be reminded in 4 hours, and again every 4 hours while it waits.", Alerts.remindNote(4))
+    }
+
+    @Test
+    fun b49Language() = fiveWays(AppSettings.LANGUAGE, "en" to "en", listOf(" en " to "en"), listOf("hi"), 1)
+
+    @Test
+    fun b50TasksSmallStepFingerprint() = yesNo(AppSettings.TASKS_SMALL_STEP_FINGERPRINT)
+
+    @Test
+    fun b51TasksCount() = fiveWays(AppSettings.TASKS_COUNT, listOf("overdue") to listOf("overdue"), listOf(emptyList<String>() to emptyList()), listOf(listOf("late")), "overdue")
+
+    @Test
+    fun b52TasksDueNeeded() = yesNo(AppSettings.TASKS_DUE_NEEDED)
+
+    @Test
+    fun b52TasksDueNotPast() = yesNo(AppSettings.TASKS_DUE_NOT_PAST)
+
+    @Test
+    fun p26ValuesNotConvertedFromJson() {
+        // An array (not a List) and a nested object are the wrong type: the default and a problem, never a crash.
+        val parsed = parse(AppSettings.MODULES.key to arrayOf("chat"), AppSettings.CHAT_PINNED_ROOMS.key to mapOf("a" to 1), AppSettings.REMIND_HOURS.key to Any())
+        assertEquals(AppSettings.MODULES.default, parsed.settings.modules)
+        assertEquals(emptyList<String>(), parsed.settings.chatPinnedRooms)
+        assertEquals(2, parsed.settings.remindHours)
+        assertEquals(3, parsed.problems.size)
+    }
+
+    /** Each setting by its server name: B38 has three and B52 two, and each needs its own test. */
+    @Test
+    fun everySettingHasItsOwnTest() {
+        val tested = AppSettingsTest::class.java.declaredMethods.map { it.name }.toSet()
+        for (setting in AppSettings.ALL) {
+            val name = setting.register.lowercase() + setting.key.split('_').joinToString("") { part -> part.replaceFirstChar { it.uppercaseChar() } }
+            assertTrue("no test $name", name in tested)
+        }
+    }
+}

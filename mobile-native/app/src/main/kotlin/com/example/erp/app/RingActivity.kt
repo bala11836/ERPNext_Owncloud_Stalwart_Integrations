@@ -50,8 +50,8 @@ import java.lang.ref.WeakReference
  *
  * It shows nothing private and decides nothing: nothing is done on the lock screen. "Approve", "Reject", "Delegate"
  * and "Open" are ways in: each asks the phone to unlock and then opens the app, whose own fingerprint lock comes before any
- * detail, and the person sees the thing before deciding and signs the decision there. "Remind me in 2 hours" stops
- * the ringing and brings it back, every 2 hours, until nothing waits.
+ * detail, and the person sees the thing before deciding and signs the decision there. "Remind me in 2 hours" (the
+ * set hours, B47) stops the ringing and brings it back, every so many hours, until nothing waits.
  */
 class RingActivity : ComponentActivity() {
     private var words by mutableStateOf("")
@@ -160,7 +160,7 @@ class RingActivity : ComponentActivity() {
 
 /** The page itself, apart from the phone, so it can be drawn and measured in a test. */
 @Composable
-fun RingPage(words: String, oneThing: Boolean = false, test: Boolean = false, onOpen: () -> Unit, onReject: () -> Unit = {}, onDelegate: () -> Unit = {}, onRemind: () -> Unit) {
+fun RingPage(words: String, oneThing: Boolean = false, test: Boolean = false, onOpen: () -> Unit, onReject: () -> Unit = {}, onDelegate: () -> Unit = {}, onRemind: () -> Unit, remindHours: Int = SettingsInUse.now.remindHours) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), contentAlignment = Alignment.TopCenter) {
         // The buttons sit at the bottom when there is room; with large text the whole page scrolls instead.
         Column(
@@ -186,7 +186,7 @@ fun RingPage(words: String, oneThing: Boolean = false, test: Boolean = false, on
                 } else {
                     MainButton("Open", onOpen, forward = true)
                 }
-                OutlineButton(if (test) "Stop" else "Remind me in 2 hours", onRemind)
+                OutlineButton(if (test) "Stop" else Alerts.remindLabel(remindHours), onRemind)
             }
         }
     }

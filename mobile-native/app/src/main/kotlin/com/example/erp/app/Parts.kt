@@ -1,5 +1,11 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -238,5 +244,40 @@ fun SwitchRow(title: String, explanation: String, checked: Boolean, onChange: (B
             Text(explanation, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
         Switch(checked, onCheckedChange = null)
+    }
+}
+
+/**
+ * One of several choices of which at most one is taken: a round mark and the words, one touch-high row. Looks like
+ * a choice, not like a way to another screen.
+ */
+@Composable
+fun Choice(label: String, chosen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = Look.Touch).selectable(chosen, role = Role.RadioButton, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(chosen, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Look.Accent, unselectedColor = Look.Muted))
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    }
+}
+
+/** One line with one action at its end: something to know now, without taking the screen. */
+@Composable
+fun LineBar(text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(2.dp, Look.Accent), color = Look.Soft, contentColor = Look.Ink) {
+        Row(Modifier.padding(start = 14.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
+            SmallAction(actionLabel, onAct)
+        }
+    }
+}
+
+/** A small action inside a card or a line: touch-high, as wide as its word. [says] is what a screen reader reads. */
+@Composable
+fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, says: String? = null) {
+    TextButton(onClick, modifier.heightIn(min = Look.Touch).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = Look.Accent)
     }
 }

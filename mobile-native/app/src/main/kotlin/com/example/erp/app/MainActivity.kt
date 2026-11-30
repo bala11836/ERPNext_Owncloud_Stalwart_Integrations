@@ -33,6 +33,7 @@ import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.AccessRequest
 import com.example.erp.core.AlertAction
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Approval
 import com.example.erp.core.Format
 import com.example.erp.core.KeyLoss
@@ -40,6 +41,7 @@ import com.example.erp.core.KeyState
 import com.example.erp.core.Lead
 import com.example.erp.core.LockRules
 import com.example.erp.core.OutdoorSwitch
+import com.example.erp.core.ParsedSettings
 import com.example.erp.core.Palettes
 import com.example.erp.core.Point
 import com.example.erp.core.Reply
@@ -81,6 +83,7 @@ class MainActivity : FragmentActivity() {
     }
     private var alerts by mutableStateOf(AlertsView())
     private var goTo by mutableStateOf<Place?>(null)
+    private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
@@ -124,11 +127,11 @@ class MainActivity : FragmentActivity() {
     private fun opened(intent: Intent?) {
         // Reopened from the list of recent apps: the old alert's wish was followed once already.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        goTo = when (intent?.getStringExtra(AlertCenter.OPEN_PLACE)) {
-            Lead.INBOX.name -> Place.INBOX
-            Lead.CHAT.name -> Place.CHAT
-            Lead.MAIL.name -> Place.MAIL
-            else -> goTo
+        when (intent?.getStringExtra(AlertCenter.OPEN_PLACE)) {
+            Lead.INBOX.name -> { goTo = Place.INBOX; goTool = null }
+            Lead.CHAT.name -> { goTo = Place.CHAT; goTool = null }
+            Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL } // mail lives under More (owner, 29 Nov)
+            else -> Unit
         }
         // A shortcut of an alert: one thing to open. It only chooses the screen; the lock and the signing stay as they are.
         AlertCenter.asked(this, intent)?.let { goItem = it }
@@ -181,7 +184,7 @@ class MainActivity : FragmentActivity() {
             // Five misses erase the key here too; the app is then locked and shows why.
             if (result is LockResult.Erased) readLock()
             // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
-            done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses))
+            done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
         }
     }
 
@@ -215,6 +218,10 @@ class MainActivity : FragmentActivity() {
         // decision of 28 November 2026). A build for people always blocks them.
         if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val testBuild = BuildConfig.DEBUG
+        // The server's settings arrive with the bootstrap (not built yet): a real build uses the defaults until then, a
+        // test build a stand-in server's (cleanup list).
+        val serverSettings = if (testBuild) STAND_IN_SETTINGS else ParsedSettings(AppSettings.DEFAULTS, emptyList())
+        SettingsInUse.start(serverSettings.settings)
         val settings = getSharedPreferences("display", Context.MODE_PRIVATE)
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -259,6 +266,8 @@ class MainActivity : FragmentActivity() {
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux,
                         safeNote = safeNote,
                         alerts = alerts,
+                        settings = SettingsInUse.now,
+                        settingProblems = serverSettings.problems,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(
@@ -274,8 +283,9 @@ class MainActivity : FragmentActivity() {
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
                     ),
                     goTo = goTo,
+                    goTool = goTool,
                     goItem = goItem,
-                    onWent = { goTo = null; goItem = null },
+                    onWent = { goTo = null; goTool = null; goItem = null },
                     line = line?.words,
                     onLine = { open ->
                         val alert = line
@@ -290,6 +300,7 @@ class MainActivity : FragmentActivity() {
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
                     onTryConnection = ::tryConnection,
                     onSafeNote = { safe.put(TEST_NOTE, LocalDateTime.now().toString()); readSafeNote() },
+                    onSettings = { SettingsInUse.now = it },
                 )
             }
         }
@@ -313,7 +324,7 @@ class MainActivity : FragmentActivity() {
                 account = "",
                 mobile = "",
                 now = now,
-                triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses) else null,
+                triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,
                 keyProblem = if (view.phone.usable) null else "its fingerprint sensor is not ready. Save your fingerprint in the phone's Settings, then come back.",
                 trouble = view.trouble,
             ),

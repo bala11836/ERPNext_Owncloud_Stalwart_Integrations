@@ -74,7 +74,7 @@ private fun facts(day: Day, now: LocalDateTime): TodayFacts {
 }
 
 @Composable
-fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTime.now()) {
+fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTime.now(), open: Set<Lead> = Lead.entries.toSet()) {
     var day by rememberSaveable { mutableStateOf(Day.SUPERVISOR) }
     var retried by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -85,6 +85,6 @@ fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTim
         )
         // "Try again" asks no server here: the stand-in shows the same made-up day with every check answered.
         val shown = facts(day, now).let { if (retried) it.copy(failed = emptyList()) else it }
-        Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }) }
+        Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open) }
     }
 }

@@ -1591,7 +1591,6 @@ check themselves in keep their existing workflows.
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
 
-<<<<<<< HEAD
 ## Sign-out moves from the applications to the Desk (P53, 27 November 2026)
 
 - **Decision:** Help, notifications, search and sign-out leave each application's own screen and
@@ -1621,7 +1620,7 @@ check themselves in keep their existing workflows.
   `integrations/drive/workspace.js`, `integrations/dms/cloud_session/`,
   `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tests/test_desk_signout.py`,
   register entries FRAPPE-4, DRIVE-1, DMS-1 and WEBMAIL-1. AI-assisted by Claude Code.
-=======
+
 ### A person is named by the user in approvals and delegation (P110)
 
 - **Decision (owner, 28 November 2026):** The user (the sign-in ID) is the one
@@ -1682,7 +1681,6 @@ check themselves in keep their existing workflows.
   `tests/test_onlyoffice_editor.py`, `tests/test_onlyoffice_private_views.py`,
   `integrations/onlyoffice/README.md`, register entry OFFICE-1. AI-assisted by
   Claude Code.
->>>>>>> origin/main
 
 ### One always-visible top bar on the Desk; applications only inside the Desk (P111, P112, P114, P115, P116)
 

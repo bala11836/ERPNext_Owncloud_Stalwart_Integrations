@@ -1474,3 +1474,88 @@ release records keep the old name. Links posted on other projects redirect.
 
 **Follows in P111:** About shows this name with the version we carry, in place of the display title
 `ERPNext_drive_integrations` and `0.1.0`.
+
+### P124 — Our own copies of every upstream app we run
+
+**App:** general · **Also touches:** test-site, erp, mail, drive, editor, dms, signin · **State:** in progress
+
+**Decided (owner, 30 November 2026):** option C ("go with c"). And: "also keep monitoring the licensing. if the
+upstream ever changes license in a way that effect us, we go with the last known suitable license and we part ways
+with them." Both are also proposed as rules for every project (working-agreements PR #15).
+
+**Built (30 November 2026, not merged):** public branch `p124/upstream-copies`: `tools/upstream_copies.py` (copies
+from the watch's inventory: images by digest, sources at the pinned commit with licence files, frappe-bench, Node.js
+and Yarn; every byte checked; standard library only), the licence guard in `tools/upstream_watch.py` with
+`deployment/licence-policy.json` (a licence we do not accept is an urgent hold; a stronger copyleft goes to the owner;
+a recorded hold fails the tests if the pin moves past it), the test VM service and timer examples, SOPs
+`upstream-copies-restore.md` and `upstream-licence-change.md`, decision log. Private PR #117: the daily Actions run
+that pushes the copies to `ghcr.io/<owner>/upstream-copies/...` with the run's own token. Live trial from the laptop
+(7 components, 1 minute, no failures). Actions run: 43 copied and pushed, 0 failed; re-run 43 already kept. Test VM
+trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept. Public PR #186 (checks pass on
+`3d9dbdd`, merged with main after P95's second engine). The face models are copied too, file by file against
+their sha256; after #185 both places picked up the new pins by themselves (47 components, 4 copied, 0 failed).
+
+**Waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
+is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`
+with versioning on; create an access key for it with the policy from `harden_storage.py policy --bucket
+upstream-copies`; then on the test VM run `sudo upstream-copies-set-key` (asks for the key, never shows it). The
+endpoint file is already there. Then the agent runs `harden_storage.py verify` and the first sync.
+
+**After merge:** install `upstream-copies.service` and `.timer` on the test VM from main; remove the trial checkout
+`<server path>`; first quarterly drill with P41.
+
+**Not covered yet (next steps of this item):** our own built images (ERP, Mail; today kept only by the rule to save a
+rollback image to a file), and the other packages the ERP and Mail builds download from PyPI and npm (only
+frappe-bench, Node.js and Yarn are copied); the copy job's `status.json` into the alert inbox (with P72).
+
+**Why (owner, 26 November 2026, recorded 29 November 2026):** we run many upstream projects (56 adopted in
+`docs/open-source.json`) and carry our own changes to several of them (`docs/upstream-customizations.md`). Today
+every rebuild downloads them from their publishers. If a project is deleted, archived, taken down, its account
+suspended, its licence changed, a release tag moved or its image removed (Bitnami removed most of its free images
+from Docker Hub in 2025), the running services keep working. But the next fresh server, disaster recovery, test
+rebuild or re-application of our register changes fails. A plain GitHub "Fork" now and then is not enough: it is
+manual, it sits on the same platform (a takedown or a problem with our account hits both), and it copies only the
+source, not the images and release files we actually deploy.
+
+**What (option C, recommended 26 November 2026):** an automatic copy of exactly what we pin, kept where we control
+it.
+1. For every adopted upstream, keep:
+   - the source at the exact tag or commit we run, with its licence and notices;
+   - the container image saved by its digest (on 29 November 2026 every image in our stack files was pinned by
+     digest except ERP and Mail, which we build ourselves, so their build inputs and the built images are kept);
+   - every release file we download during a build.
+2. **Refresh at every upgrade, not on a calendar:** the upgrade pull request also stores the new version's copy,
+   and the old copy is kept as long as it is a rollback point. A light weekly sync may keep the full history.
+3. **Two places:** one private copy on GitHub, plus one outside GitHub (default: RustFS on TrueNAS, already used
+   for backups), so a GitHub problem cannot take both.
+4. **The upstream watch (P62) also reports** an upstream that is archived, deleted, moved or relicensed, and any of
+   our pinned images that can no longer be downloaded.
+5. **Prove the copies work:** at the quarterly recovery check (P41), build the test environment from our copies
+   only, with the publishers' addresses blocked.
+
+**Option D (later, owner decides per app):** the servers always download from our copies, and the publishers are
+used only when we refresh a copy at an upgrade. It also covers a publisher being briefly down or rate-limiting us
+during a deploy, and every deploy proves the copy works. The cost: the copy store becomes part of production (if it
+is down, deploys fail), so it needs its own monitoring, backups and private-network access from production. A middle
+step: the test site uses option D while production stays on option C.
+
+**Size and cost (measured 30 November 2026):** the 20 digest-pinned images in our stack files are 4.2 GB to
+download (linux/amd64; largest ONLYOFFICE 0.94 GB, Paperless 0.82 GB, Gotenberg 0.70 GB). With our own ERP and Mail
+images, source and release files, and one previous version kept for rollback, about 15 to 25 GB (estimate, not
+measured). Neither option keeps the copy on the production VPS: it must survive the loss of that server. For C,
+private GitHub repositories cost nothing, GitHub's container registry is "currently free" (GitHub promises a month's
+notice before charging; its listed package rate is USD 0.008 per GB per day, about 0.25 per GB a month), and RustFS
+uses disk the TrueNAS already has. D adds a registry the servers download from: either GitHub's (production then
+depends on GitHub at every deploy) or our own on TrueNAS over the private network (production deploys then depend
+on the office link and the NAS being up), plus its monitoring and backups.
+
+**Open decisions (owner):** C for all adopted upstreams now; whether and when D is used, for the test site or for
+the most critical apps (ERP, sign-in, mail). The store for images (for example a registry, or image archives in
+RustFS) goes through "Choosing a tool" before it is adopted.
+
+**How it is tested:** delete-and-rebuild drill on the test site from our copies only (publishers blocked), with the
+register's changes re-applied; the watch flags a test repository we archive on purpose; each copy's checksum matches
+the pinned digest or tag.
+
+**Depends on / with:** P62 (upstream watch), P41 (quarterly recovery check), P40 (backups), the register of our
+changes to upstream apps, and `docs/open-source.json` as the list of what to copy.

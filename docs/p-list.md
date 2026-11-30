@@ -156,7 +156,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 31 | 31 |
+| General | [pending/general.md](p-list/general.md) | 32 | 32 |
 | DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
 | Drive | [pending/drive.md](p-list/drive.md) | 4 | 4 |
 | Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
@@ -267,6 +267,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P120 | "Decided by me" and "sent by me" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
 | P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** in progress | in progress |
 | P122 | The person's own check-in on the phone: shift, selfie, no location, made-up location, correction, refusal codes | [ERP](p-list/erp.md) | mobile · **State:** in progress | in progress |
+| P124 | Our own copies of every upstream app we run | [General](p-list/general.md) | test-site, erp, mail, drive, editor, dms, signin · **State:** in progress | in progress |
 | P126 | Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds | [Drive](p-list/drive.md) | editor, dms, mobile · **State:** in progress | in progress |
 | P127 | Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have | [Drive](p-list/drive.md) | editor · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

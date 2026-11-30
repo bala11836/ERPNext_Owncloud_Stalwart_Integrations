@@ -71,6 +71,7 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Coolify](#coolify)
 - [Host: Docker, Tailscale, TrueNAS, RustFS](#host-docker-tailscale-truenas-rustfs)
 - [Mobile app (Expo, React Native)](#mobile-app-expo-react-native)
+- [Frigate (camera recorder)](#frigate-camera-recorder)
 - [Retired](#retired)
 - [Lessons from earlier upgrades](#lessons-from-earlier-upgrades)
 - [Open questions found while building this register](#open-questions-found-while-building-this-register)
@@ -137,7 +138,10 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
   because the public proxy trusts no forwarded headers from outside on its https
   entry point, the frontend is published only on the server's loopback address,
   and Gunicorn trusts only the frontend's own address.
-- **Tests:** `tests/test_realtime_origin.py` (Origin; forwarded headers, P98), `tests/test_files_forced_download.py`.
+- **Our own addition (P87, 29 November 2026):** the `/cameras/stream/` and `/cameras-authorize` locations and the
+  `$camera_connection` map (FRIGATE-1). Not upstream's; **re-apply** them with the two changes above at every bump.
+- **Tests:** `tests/test_realtime_origin.py` (Origin; forwarded headers, P98), `tests/test_files_forced_download.py`,
+  `tests/test_cameras.py` (the camera locations).
 - **Upstream:** reported privately to frappe_docker on 26 November 2026 (the Origin
   overwrite also switches off Frappe's own Origin check). Workaround to retire if
   upstream stops overwriting Origin.
@@ -210,19 +214,22 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
 
 ### BUILD-11 Face models fetched into the ERP add-on image (P95)
 
-- **What:** OpenCV Zoo's SFace recogniser (fp32, `face_recognition_sface_2021dec.onnx`) and YuNet detector
-  (`face_detection_yunet_2023mar.onnx`) with their licence files, at commit `48b10fa`, each checked against its
-  SHA-256 in `deployment/face-models.json`; written to `/opt/face-models` with a `model-id` file. Run by the
+- **What (since 29 November 2026):** OpenCV Zoo's YuNet detector (`face_detection_yunet_2023mar.onnx`, commit
+  `48b10fa`), AuraFace v1's recogniser (`glintr100.onnx` as `auraface_glintr100.onnx`, Hugging Face commit
+  `af6d057`, about 260 MB) and MiniFASNet V2 and V1SE (`MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`, release
+  `weights` of yakhyo/face-anti-spoofing), with their licence files, each checked against its SHA-256 in
+  `deployment/face-models.json`; written to `/opt/face-models` with a `model-id` file. Run by the
   `opencv-python-headless` 5.0.0.93 already in the image (pinned in `deployment/python-constraints.txt` through an
-  upstream app).
+  upstream app). SFace (26 to 29 November 2026) is no longer fetched.
 - **How:** `tools/fetch_face_models.py` in `deployment/erp/Dockerfile.addon`; the build stops on any checksum
   difference.
 - **Relies on:** with OpenCV 5's graph engine, `FaceDetectorYN.setInputSize` after creation has no effect, so the
-  engine creates one detector per photo size (`custom_hr/face_sface.py`, found in the engine test).
-- **Upgrade:** **re-check**. A new model pin changes `model-id`, and every enrolled worker must enrol again (the
-  service reports them as "needs re-enrolment"). An OpenCV upgrade (through an upstream app) re-runs the live engine
-  test (`tests/test_custom_hr_face_engine.py`) in the new image. Training data of the SFace weights is unverified
-  (opencv/opencv_zoo#313).
+  engine creates one detector per photo size (`custom_hr/face_auraface.py`, found in the first engine test).
+- **Upgrade:** **re-check**. A new recogniser, detector or line-up changes `model-id`, and every enrolled worker
+  must enrol again (the service reports them as "needs re-enrolment"; the test crowd is ignored until it is made
+  again with `tools/make_face_test_crowd.py`). An OpenCV upgrade (through an upstream app) re-runs the live engine
+  test (`tests/test_custom_hr_face_engine.py`) in the new image. Training data of AuraFace and MiniFASNet is not
+  published (P95, legal opinion).
 - **Test:** `tests/test_custom_hr_face_engine.py` (pins, fetch refusal, image wiring; live part in the image).
 - **Workaround to retire:** the per-size detector, once `setInputSize` works again in OpenCV 5.
 ## Frappe
@@ -1440,6 +1447,52 @@ Made against: 3.4.2.
   `--clean` (expo#53158). From P82 research, **to verify** when the trial starts.
 - pnpm supply-chain settings (`mobile/pnpm-workspace.yaml`) are our policy, not a
   workaround. **None.**
+
+## Frigate (camera recorder)
+
+Added 29 November 2026 with P87, against Frigate 0.18.3 (source read at tag `v0.18.3`).
+
+### FRIGATE-1 The Cameras application relies on Frigate's sign-in and media addresses
+
+- **What and why:** the ERP shows live view and recordings without publishing the recorder (P87). It relies on:
+  `POST /api/login` answering with the cookie `frigate_token` (a signed token whose `exp` we read, accepted as
+  `Authorization: Bearer`); `GET /api/<camera>/recordings?after=&before=` (`start_time`, `end_time`) and
+  `GET /api/review?severity=alert` (`start_time`, `end_time`, `camera`, `data.objects`); the HLS addresses
+  `/vod/<camera>/start/<s>/end/<e>/master.m3u8` with **relative** piece addresses; go2rtc's MSE socket
+  `/live/mse/api/ws?src=<stream>`; `/api/<camera>/latest.jpg?height=`. Anything else is refused by
+  `erpnext_drive_integrations/cameras/rules.py`, including every download address (`clip.mp4`, exports,
+  `/recordings/`, `/clips/`) and `/api/notifications/*` (GHSA-w3c4-957q-2jw4, open in 0.18.3).
+- **How:** `erpnext_drive_integrations/cameras/` (rules, recorder client, ERP calls), the `/cameras/stream/`
+  location in `deployment/erp/frappe.conf.template` (BUILD-2), `public/cameras/cameras.js` (the MSE message
+  `{"type": "mse"}` as Frigate's own player sends it).
+- **Upgrade:** **re-check** at every Frigate upgrade on the test site: sign-in, a still, live view, an hour of
+  recordings and an alert play; and read the release notes for changes to `/api/login`, `/vod/`, `/live/mse/` and
+  the review fields. **Silent:** a renamed field empties the lists without an error; a token without `exp` stops
+  the sign-in (the page says the recorder cannot be reached).
+- **Known upstream behaviour we work around:** a token stays valid until it expires even after the account's
+  password changes (Frigate checks the password only when it refreshes a cookie); so rotating the ERP's recorder
+  password also means clearing the ERP's cached token (`docs/sop/cameras.md`).
+- **Tests:** `tests/test_cameras.py`.
+
+### FRIGATE-2 Recordings are kept until the space runs out (Frigate's low-space cleanup)
+
+- **What and why:** owner, 29 November 2026: keep recordings as long as the storage allows. Frigate has no such
+  setting; its day limits are set to a far ceiling (3650 days) and we rely on its cleanup that deletes the oldest
+  recordings when less than about an hour of space is left in `/media/frigate/recordings`
+  (`frigate/storage.py` in 0.18.3). Snapshots are outside that cleanup and keep 30 days.
+- **How:** `integrations/frigate/config.yml`.
+- **Upgrade:** **re-check** that the low-space cleanup still exists and still measures the recordings folder.
+  **Silent:** if it is removed, the disk fills and recording stops. Also to check on the trial host: that the
+  dataset's quota is what the container sees as free space (`df` inside the app).
+- **Tests:** `tests/test_frigate.py`.
+
+### FRIGATE-3 The ERP's recorder account is made by hand in Frigate
+
+- **What and why:** Frigate has no API keys, so the ERP signs in with its own account (role `viewer`). It is
+  created in Frigate's user screen, not by code.
+- **How:** `docs/sop/cameras.md`; the password is in the ERP's site settings (test: from a root-only file through
+  `test_cameras` in the test profile).
+- **Upgrade:** **none**; re-check that the account still signs in after an upgrade (FRIGATE-1).
 
 ## Retired
 

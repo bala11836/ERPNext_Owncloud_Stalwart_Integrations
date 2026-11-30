@@ -34,8 +34,50 @@ Frappe's standard answers, by the kind of refusal:
 | 404 | The record named does not exist | an unknown entry name; an entry with no photo |
 | 417 | A rule refused the request | outside the fence; location too old; already submitted; record changed |
 
-The sentence is in the answer's `_server_messages` (and `exception`). There are no separate refusal codes yet: a
-client can tell the kinds apart by status only, and the cases within 417 only by their sentence.
+The sentence is in the answer's `_server_messages` (and `exception`). A client can tell the kinds apart by status.
+Within 417 one case has a name of its own: a decision on a record that changed since the person opened it answers
+with `exc_type` `TimestampMismatchError` (see "Request IDs and revisions").
+
+**Refusal codes (P122):** a refusal of the person's own check-in, correction or check-out also carries `code` at
+the top of the answer, beside the sentence:
+
+| Code | Why |
+|---|---|
+| `outside_fence` | the place is outside the site's fence |
+| `location_inaccurate` | the location is less accurate than the site allows |
+| `location_old` | the location is older than five minutes |
+| `location_needed`, `location_invalid` | no usable location was sent (and no `no_location`) |
+| `mock_location` | the phone reported a made-up location |
+| `photo_needed` | the site wants a selfie and none was sent |
+| `already_checked_in` | a check-in for this shift and day exists |
+| `not_a_site_shift`, `no_shift` | the shift sent is not one of the site's; the site has none |
+| `offline_too_old`, `time_future`, `time_needed`, `clock_invalid` | an offline time that cannot be accepted |
+| `checkout_before_check_in`, `closed_automatically`, `no_open_check_in` | check-out |
+| `not_yours`, `not_returned`, `reason_needed` | a correction |
+| `no_employee`, `supervisor_records`, `not_your_site`, `company_mismatch` | who may check in where |
+| `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself |
+| `refused` | any other rule; the supervisors' screens still answer only this |
+
+Inside `review_many` the code of each entry is in its own result, never at the top.
+
+### Request IDs and revisions (P103)
+
+**Every save answers with the request ID the client sent**, as `request_id`.
+
+- The calls that make an entry (`self_check_in`, `save_capture`) need one and keep it on the entry, as before.
+- The calls that only change an entry (`submit`, `self_check_out`, `verify`, `review`, `review_many`) take
+  `request_id` as an optional argument (`self_check_out`: inside `payload`). With it, the call is carried out
+  **once**: a repeat with the same ID changes nothing and answers the first answer again, with `repeated: true`.
+  An ID is 16 to 80 characters of `A-Z a-z 0-9 _ -`. It belongs to the person and the call that used it first;
+  used by someone else or for another call it is refused ("This request identifier is already used."). When a
+  call is refused, its ID is not used up: the same ID can be sent again after the correction. IDs are kept 90 days.
+- Without `request_id` these calls behave as before, and their answers are unchanged.
+
+**A decision is made on the revision the person saw.** `approvals`, `verifications`, `team` and `entry` give each
+entry's `revision`. `verify` and `review` take it back as `revision`; `review_many` takes each entry as
+`{"name": …, "revision": …}`. When the entry has changed since, nothing is decided and the call is refused (417,
+`TimestampMismatchError`, "This record changed after you opened it. Refresh before deciding."). Without a
+revision the decision is made on the entry as it is now, as before.
 
 ### Parts shared by several calls
 
@@ -76,6 +118,8 @@ Takes nothing. Answers who the person is and what they may do.
 | `manager` | true for a Field Attendance Manager or System Manager |
 | `server_now` | The server's clock |
 | `version` | The version of these calls (`0.2.0`) |
+| `contract` | A 12-character fingerprint of what the apps depend on (the calls and the fields of the attendance records); it changes when they change |
+| `minimum_app_version` | The oldest app version this site accepts (`number.number.number`; `0.0.0` without the site setting). The app applies it; the server refuses no call by version |
 | `sites[]` | Sites where the person has a team role (all enabled sites for a manager) |
 | `check_in_sites[]` | Sites where the person may check in themselves; empty when they have no employee record or a supervisor records them |
 
@@ -84,7 +128,8 @@ Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `super
 `label`).
 
 Each of `check_in_sites[]`: `name`, `label`, `project`, `latitude`, `longitude`, `radius_m`, `maximum_accuracy_m`,
-`shifts[]`. The fence is there so the client can warn before sending; the server decides.
+`shifts[]`, `shift_now` (the shift the server would take for a check-in now) and `self_photo_required`. The fence
+is there so the client can warn before sending; the server decides.
 
 Each of `shifts[]`: `name`, `label` (`Day` or `Night`), `start`, `end` (`HH:MM`), `attendance_date` (the date an
 entry made now would belong to; a night shift belongs to the date it starts).
@@ -97,33 +142,49 @@ Takes `payload`:
 
 | Field | Needed | Meaning |
 |---|---|---|
-| `site`, `shift` | yes | One of `check_in_sites[]` and one of its shifts |
+| `site` | yes | One of `check_in_sites[]` |
+| `shift` | no | Leave it out: the server chooses the shift from the time (P122). An older app's shift is still taken |
 | `request_id` | yes | Made by the client; the same one on a retry |
-| `photo` | yes | The selfie |
-| `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` | yes | The place and its time |
+| `photo` | when the site wants it | The selfie; `check_in_sites[].self_photo_required` says whether it is needed |
+| `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` | yes, unless `no_location` | The place and its time |
+| `no_location` | no | `true` when the phone has no location at all; send no coordinates with it |
+| `mock_location` | no | `true` when the phone marks the location as made up; the check-in is then refused |
 | `remarks` | no | At most 2,000 characters |
 | `offline`, `device_captured_at`, `clock_offset_s` | offline only | See "A time" |
 
-Answers `name`, `state`, `check_in_time`, `captured_offline`. The state is `Submitted`, or `Approved` at once at a
-site that needs no approval or for the site's own approver (online only).
+Answers `name`, `state`, `check_in_time`, `captured_offline`, `shift` and `attendance_date` (the ones the server
+took) and `location_missing`. The state is `Submitted`, or `Approved` at once at a site that needs no approval or
+for the site's own approver (online only, and never without a location).
 
 A retry with the same `request_id` answers `name` and `state` only, and changes nothing. A second check-in for the
 same shift and day is refused.
 
+### `self_correct` (POST)
+
+Puts a **returned** own check-in right and sends it again (P122). Takes `payload`: `name` (the entry), `remarks`
+(what was corrected; needed), `revision` (the one the screen showed; optional, as for decisions), `request_id`
+(optional, as for `self_check_out`), the place as for `self_check_in` (or `no_location`), `mock_location`, and
+`photo` when the entry has none and the site wants one.
+
+Answers `name`, `state` (`Submitted`), `revision`, `location_missing`. The check-in time stays the first one; the
+entry goes to the site's approvers again and is never approved without one.
+
 ### `self_check_out` (POST)
 
-Takes `payload`: `name` (the check-in's entry), `latitude`, `longitude`, `accuracy_m`, `gps_captured_at`, and the
-offline fields when offline. No photograph.
+Takes `payload`: `name` (the check-in's entry), `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` (or
+`no_location`), `mock_location`, and the offline fields when offline. No photograph. A check-out without a location
+says so in `checkout_method` (`Self check-out, no location`).
 
-Answers `name`, `check_out_time`, `checkout_method` (`Self check-out` or `Self check-out (offline)`). A repeat
-answers the check-out already recorded. It is refused before the check-in time and after the automatic check-out
+Answers `name`, `check_out_time`, `checkout_method` (`Self check-out` or `Self check-out (offline)`), and
+`request_id` when `payload` had one. A repeat answers the check-out already recorded. It is refused before the check-in time and after the automatic check-out
 12 hours later.
 
 ### `my_attendance` (GET)
 
 Takes nothing. Answers the person's own check-ins, newest first, at most 100; an empty list when no employee record
 is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `check_out_time`,
-`checkout_method`, `captured_offline`, `review_remarks`, `attendance` (the HR Attendance, once approved).
+`checkout_method`, `captured_offline`, `location_missing`, `revision` (send it to `self_correct`), `review_remarks`,
+`attendance` (the HR Attendance, once approved).
 
 ## Team attendance
 
@@ -166,7 +227,7 @@ Answers `name`, `state` (`Draft`), `revision`.
 
 ### `submit` (POST)
 
-Takes `name`. Only the person who captured the entry; not for self check-ins.
+Takes `name`, and optionally `request_id`. Only the person who captured the entry; not for self check-ins.
 
 Answers `name`, `state`: `Pending Verification` (the supervisor has an engineer), `Verified` (the engineer captured
 it), `Submitted`, or `Approved` (a site that needs no approval, online). A repeat answers the current state.
@@ -200,17 +261,19 @@ none.
 ### `verifications` (any)
 
 Takes `site`. Who: a verifier at the site. Answers the entries waiting for this engineer, oldest first, at most 200:
-`name`, `employee_name`, `attendance_date`, `shift`, `attendance_status`, `captured_by`. An empty list when no
-supervisor is assigned to them.
+`name`, `employee_name`, `attendance_date`, `shift`, `attendance_status`, `captured_by`, `revision`. An empty list
+when no supervisor is assigned to them.
 
 ### `verify` (POST)
 
-Takes `name`, `decision` (`Verify` or `Return`), `remarks` (needed for `Return`; at most 2,000 characters).
+Takes `name`, `decision` (`Verify` or `Return`), `remarks` (needed for `Return`; at most 2,000 characters), and
+optionally `revision` and `request_id`.
 
 Who: the engineer assigned to the entry's supervisor; never the person who captured it, never the person whose
 attendance it is, never a self check-in.
 
-Answers `name`, `state` (`Verified` or `Returned`). A repeat of `Verify` by the same person answers the same.
+Answers `name`, `state` (`Verified` or `Returned`), `revision` (the new one). A repeat of `Verify` by the same
+person answers the same.
 
 ## Approval (the site's approvers)
 
@@ -221,18 +284,27 @@ Takes `site`, and optionally `shift` (then only that shift's current attendance 
 Answers the entries ready for approval, oldest first, at most 200: `name`, `site`, `employee`, `employee_name`,
 `attendance_date`, `shift`, `attendance_status`, `state`, `work_mode`, `asset`, `captured_by`, `submitted_at`,
 `entry_type` (`Self` for a self check-in), `captured_offline`, `check_in_time`, `accuracy_m`,
-`verification_required`, `verified_by`, `verification_method`, and `can_review` (false for the person's own
-submission, own attendance, or an entry they verified).
+`verification_required`, `verified_by`, `verification_method`, `revision`, and `can_review` (false for the
+person's own submission, own attendance, or an entry they verified).
 
 ### `review` and `review_many` (POST)
 
 `review` takes `name`, `decision` (`Approve` or `Return`), `remarks` (needed for `Return`; at most 2,000
-characters). It answers `name`, `state` (`Approved` or `Returned`), `attendance` (the HR Attendance made by the
-approval).
+characters), and optionally `revision` and `request_id`. It answers `name`, `state` (`Approved` or `Returned`),
+`attendance` (the HR Attendance made by the approval), `revision` (the new one).
 
-`review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all. Each entry is
-reviewed on its own; one refusal does not stop the rest. It answers a list, one per entry: `name`, `state`,
-`attendance`, `ok: true`; or `name`, `ok: false`, `error` (the sentence).
+`review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all, and optionally
+`request_id`. An entry in `names` is its name, or `{"name": …, "revision": …}`. Each entry is reviewed on its own;
+one refusal does not stop the rest. It answers a list, one per entry:
+
+- decided: `name`, `state`, `attendance`, `revision`, `ok: true`, `code: "done"`;
+- not decided: `name`, `ok: false`, `error` (the sentence) and `code`:
+  - `changed`: the entry is no longer what the person saw. Then also `state` and `revision` as they are now, and
+    `decided_by` (a user) and `decided_at` when someone has reviewed it;
+  - `not_allowed`: this person may not review it. Nothing about the entry is told;
+  - `refused`: a rule refused it (not ready for approval, HR attendance already exists, no remark for a return).
+
+With `request_id` the answer is `{"results": [the list], "request_id": …}`, since a list has no place for the ID.
 
 Who: an approver of the entry's site; never the person who captured it, the person whose attendance it is, or the
 person who verified it. A repeat of `Approve` on an approved entry answers the same. An approval is refused when HR
@@ -251,15 +323,33 @@ Takes `employee`, `photos` (a list of 1 to 10 photographs, several angles) and `
 Who: HR, a manager, an approver of the worker's site, or the worker's own supervisor or engineer.
 
 Answers `employee`, `angles`, `consent` (the consent record). Enrolling again replaces the earlier templates. The
-photographs are not kept.
+photographs are not kept. Refused when a photograph looks like a photo of a photo or a screen, and when the face is
+already enrolled as another employee (only HR and the Field Attendance Manager are told which one).
 
 ### `face_identify` (POST)
 
-Takes `site`, `shift`, `photo`. Who: a supervisor or engineer at the site. The photograph is compared only with the
-workers that person may record on that shift.
+Takes `site`, `photo` (`shift` is still accepted and no longer needed). Who: a supervisor or engineer at the site;
+on a test site with `hr_may_capture`, HR too (identification only; `face_capture` stays with supervisors and
+engineers). The photograph is compared with every active employee deployed on any site of the site's project; the
+answer names only workers the caller may record (HR on a trial site: all).
 
 Answers `decision` (`match`, `uncertain` or `none`), `employee` (on a match), `candidates[]` (`employee`,
-`employee_name`, `score`), `not_enrolled` and `needs_re_enrolment` (counts among those workers).
+`employee_name`, `score`), `note` (when the live-face check or another team changed the decision), `deployed`,
+`not_enrolled` and `needs_re_enrolment` (counts among those workers). On a trial site (`test_crowd` or
+`hr_may_capture`) also `live` (0 to 1, the chance of a live face), and with `test_crowd` a `crowd` object (`size`,
+`closest`, `index`, `wins`: a synthetic stranger came out on top).
+
+### `face_sites` (GET)
+
+The sites the person may use for faces: all enabled sites for HR and the Field Attendance Manager, otherwise the
+person's own. Answers `sites[]` (`name`, `site_name`, `project`), `match` (the threshold), `hr_may_capture`, and
+`test_crowd` (its credit line, or null when off).
+
+### `face_people` (GET)
+
+Takes `site`. Who: HR and the Field Attendance Manager see every worker deployed on the site's project; a member of
+the site (supervisor, engineer, approver) sees only the workers they may enrol. Answers `workers[]` (`employee`,
+`employee_name`, `designation`, `site`, `face`: `enrolled`, `enrol again` or `not enrolled`, `may_enrol`).
 
 ### `face_withdraw` (POST)
 
@@ -298,8 +388,21 @@ already decided is refused.
 
 Both answer the capture as `face_capture` does, with the state `Resolved` or `Rejected`.
 
+## What happened to my request
+
+### `request_status` (GET)
+
+Takes `request_id`. For the signed-in person's own IDs only. Answers `request_id` and `found[]`:
+
+- `what: "call"`: a call carried out with this ID: `method`, `at`, `entry`, `answer` (what the call answered), and
+  `state_now` (the entry's state now);
+- `what: "record"`: the entry this ID made (`self_check_in`, `save_capture`): `entry`, `at`, `state_now`,
+  `revision`, and `notices` (how many notices were written about it; a number, not their text or receivers).
+
+An ID that belongs to someone else and an ID that never arrived both answer an empty `found`.
+
 ## Not on this page
 
 Moving workers between supervisors (`move`) and the manager's setup calls (`setup_options`, `create_shifts`,
 `save_site`, `unassigned`, `enroll`) are in `api.py`. Other ERPNext approvals use Frappe's own
-`frappe.model.workflow.get_transitions` and `apply_workflow`.
+`frappe.model.workflow.get_transitions` and `apply_workflow`; those take no request ID and no revision from us yet.

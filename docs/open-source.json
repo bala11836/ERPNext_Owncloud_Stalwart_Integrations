@@ -168,6 +168,16 @@
       "note": "planned under P04, not installed"
     },
     {
+      "name": "OpenCloud",
+      "repo": "https://github.com/opencloud-eu/opencloud",
+      "licence": "Apache-2.0 (server, reva); AGPL-3.0 (web, web-extensions); GPL-2.0 (desktop, Android); GPL-3.0 (iOS); no CLA",
+      "used_in": [
+        "P126"
+      ],
+      "status": "evaluating",
+      "note": "fork of ownCloud Infinite Scale (January 2025), considered for the Drive and set aside for now (owner, 30 November 2026): the Drive stays on oCIS and moves to 9.0 (P126). A short trial on the test VM (removed the same day) opened our oCIS data in place with versions, deleted items, tags and members kept; editor saving and browser sign-in were not tested. Not installed. OpenCloud logos need written consent for commercial use"
+    },
+    {
       "name": "authentik",
       "repo": "https://github.com/goauthentik/authentik",
       "licence": "MIT (core; enterprise features under their own licence)",
@@ -500,6 +510,17 @@
       ]
     },
     {
+      "name": "hls.js",
+      "repo": "https://github.com/video-dev/hls.js",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "cameras (P87): recordings in browsers without native HLS"
+      ],
+      "status": "adopted",
+      "note": "1.7.4 light build copied into erpnext_drive_integrations/public/cameras/ with its licence; npm integrity checked; no advisories (OSV and GitHub, 29 November 2026); the player Frigate's own interface uses",
+      "not_watched": "a copied browser file, not an image or a lock entry: compare with the latest release at every Frigate upgrade (register FRIGATE-1)"
+    },
+    {
       "name": "OpenVINO Open Model Zoo (SSDLite MobileNet v2)",
       "repo": "https://github.com/openvinotoolkit/open_model_zoo",
       "licence": "Apache-2.0",
@@ -667,17 +688,53 @@
       "not_watched": "already in the ERP image through an upstream app, pinned at 5.0.0.93 in deployment/python-constraints.txt (no advisories, OSV, 26 November 2026); Python packages are not in the daily watch yet (gap)"
     },
     {
-      "name": "OpenCV Zoo: SFace and YuNet",
+      "name": "YuNet (OpenCV Zoo)",
       "repo": "https://github.com/opencv/opencv_zoo",
-      "licence": "Apache-2.0 (SFace), MIT (YuNet)",
+      "licence": "MIT",
       "used_in": [
         "custom-hr (P95)"
       ],
       "status": "adopted",
-      "note": "model files pinned by commit and SHA-256 (deployment/face-models.json); SFace training data unverified, asked upstream (opencv/opencv_zoo#313)",
+      "note": "face detector, pinned by commit and SHA-256 (deployment/face-models.json); its SFace recogniser was used from 26 to 29 November 2026 and replaced by AuraFace (training data unverified, asked upstream in opencv/opencv_zoo#313)",
       "watch": [
         "opencv_zoo"
       ]
+    },
+    {
+      "name": "AuraFace v1",
+      "repo": "https://huggingface.co/fal/AuraFace-v1",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "custom-hr (P95)"
+      ],
+      "status": "adopted",
+      "note": "face recogniser glintr100.onnx only, pinned by commit af6d057 and SHA-256 (deployment/face-models.json); trained on a commercial dataset it does not name; not a copy of InsightFace's non-commercial file of the same name (checksums differ); the repository's other files are InsightFace's and are not used",
+      "not_watched": "Hugging Face model repository without releases or a feed the daily watch reads; pinned by commit, a new version only through a pull request"
+    },
+    {
+      "name": "MiniFASNet ONNX weights (face-anti-spoofing)",
+      "repo": "https://github.com/yakhyo/face-anti-spoofing",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "custom-hr (P95)"
+      ],
+      "status": "adopted",
+      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published",
+      "watch": [
+        "face_anti_spoofing"
+      ]
+    },
+    {
+      "name": "ControlFace10K",
+      "repo": "https://huggingface.co/datasets/HuMInGameLab/ControlFace10K",
+      "licence": "CC BY 4.0",
+      "used_in": [
+        "custom-hr (P95)"
+      ],
+      "status": "adopted",
+      "note": "3,336 synthetic people, kept as AuraFace numbers only (no picture) in the test-site crowd (custom_hr/test_crowd/); credit: ControlFace10K by HuMInGameLab",
+      "not_watched": "a fixed dataset, used once to make the test crowd (tools/make_face_test_crowd.py)",
+      "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0)"
     },
     {
       "name": "Silent-Face-Anti-Spoofing",
@@ -823,6 +880,56 @@
       "note": "P82 trial app (mobile/trials/passkey-android), never shipped; 16.1.0 reads the QR code; needs Google Play services, so the real app needs another reader for phones without them"
     },
     {
+      "name": "Jetpack Compose and AndroidX (native app)",
+      "repo": "https://github.com/androidx/androidx",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P50"
+      ],
+      "status": "evaluating",
+      "note": "mobile-native (in progress, not shipped): Compose BOM 2026.09.00, Activity 1.12.4, Biometric 1.1.0 (which brings Fragment 1.2.5, used for the fingerprint question); no open advisories (OSV, 26 November 2026)"
+    },
+    {
+      "name": "Firebase Cloud Messaging for Android",
+      "repo": "https://github.com/firebase/firebase-android-sdk",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P50"
+      ],
+      "status": "evaluating",
+      "note": "mobile-native (in progress, not shipped): firebase-messaging 26.0.2 (published 11 November 2026) for alerts while the app is closed; the messaging part only, no analytics, no settings file and no build plug-in. It brings Google Play services base, tasks and cloud-messaging, Firebase common, installations and datatransport, AndroidX DataStore 1.1.7 and Okio 3.4.0. All 63 resolved versions asked in OSV on 28 November 2026: no open advisory in any version the app uses (play-services-basement 17.0.0 appears only as metadata and is replaced by 18.9.0, which has the fix for GHSA-cm6r-892j-jv2g)"
+    },
+    {
+      "name": "Kotlin",
+      "repo": "https://github.com/JetBrains/kotlin",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P50"
+      ],
+      "status": "evaluating",
+      "note": "mobile-native (in progress, not shipped): 2.2.10 with the Android Gradle plugin 9.2.1; the two old standard-library advisories in OSV were fixed before 1.6"
+    },
+    {
+      "name": "Robolectric",
+      "repo": "https://github.com/robolectric/robolectric",
+      "licence": "MIT",
+      "used_in": [
+        "P50"
+      ],
+      "status": "evaluating",
+      "note": "mobile-native tests only (screen tests on the computer): 4.18, no open advisories (OSV, 26 November 2026)"
+    },
+    {
+      "name": "Gradle",
+      "repo": "https://github.com/gradle/gradle",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P50"
+      ],
+      "status": "evaluating",
+      "note": "mobile-native build tool (developers and the CI job): 9.9.2 or newer; 9.9.2 fixes the critical and high advisories published up to 19 November 2026 (GitHub Security Advisories, 27 November 2026)"
+    },
+    {
       "name": "Pebble",
       "repo": "https://github.com/letsencrypt/pebble",
       "licence": "MPL-2.0",
@@ -888,6 +995,18 @@
       "watch": [
         "matrixdotorg/sygnal"
       ]
+    },
+    {
+      "name": "Firebase Cloud Messaging (Google service)",
+      "repo": "https://firebase.google.com/docs/cloud-messaging",
+      "licence": "Google APIs Terms of Service (a service, not open source)",
+      "used_in": [
+        "mobile-push",
+        "chat"
+      ],
+      "status": "adopted",
+      "not_watched": "an outside service with no version we pin; the server only calls its HTTP v1 interface with the project's service-account key",
+      "note": "carries phone alerts to the app (approvals through mobile-push, chat through the chat stack's gateway); no Google code is included in this repository"
     },
     {
       "name": "Element Web",

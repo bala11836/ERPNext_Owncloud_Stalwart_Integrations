@@ -1520,6 +1520,13 @@ record of finished ones, and reach server alerts and logs.
 
 **App:** erp · **Also touches:** raven, mail, mobile, portal, signin, general · **State:** open
 
+**30 November 2026, evening (session acts-d1, owner "pr#181"): #181 merged at `48c4330`; merged, not deployed.**
+- Its settings commit `2774a1a` named the page Notification Settings, which is Frappe's own DocType: on the test
+  site the migrate replaced Frappe's and broke clearing the cache. Rolled back and the database restored at once.
+- Fixed in `1b2b2d3`: the page is **Notification Service Settings**. Retested on the test ERP (`e5f7e34`, the
+  batch plus the fix): migrate passed, live checks 11 of 11 (receipt `p108-test-erp-settings-name-e5f7e34`).
+- Waits for the batch: the owner's look at the test site, then production with `bench migrate`.
+
 **30 November 2026 (session acts-78): public #181 (notice mail) ready for the owner.**
 - Main was merged in (`f365f93`).
 - On the test ERP build `9c1b0aa` (with migrate), the real hourly job, run by hand in a transaction that was rolled
@@ -1730,3 +1737,54 @@ the pinned digest or tag.
 
 **Depends on / with:** P62 (upstream watch), P41 (quarterly recovery check), P40 (backups), the register of our
 changes to upstream apps, and `docs/open-source.json` as the list of what to copy.
+
+### P130 — Every upstream finding gets a decision; the watch reads what the NAS really runs
+
+**App:** general · **Also touches:** test-site · **State:** in progress
+
+**Why (owner, 30 November 2026, with a screenshot of the NAS's apps):** "why aren't we tracking these updates? we've a
+policy for this to track and evaluate all the updates". The NAS showed updates for RustFS and Tailscale. The watch
+had listed RustFS 1.0.7 and seven advisories since 26 November under "Schedule", and nobody decided them; it was silent
+on Tailscale because its profile said 1.104.7 while the NAS ran v1.104.2 (before the fixes of TS-2026-014 to 017).
+Only "upgrade now" was raised at session start; 68 findings were open. TrueNAS itself and restic were not checked.
+
+**What (owner's "go", 30 November 2026, on a to d):**
+- a. The watch reads the NAS's own version, update state and apps over TrueNAS's API (read-only key, pinned
+  certificate) instead of hand-typed versions; TrueNAS's offered updates become findings.
+- b. Every finding that asks for action gets a written decision in the public `docs/upstream-findings.json` within
+  `decide_within_days` (profile setting, 7 by default); overdue ones alert. Also proposed for every project (working
+  agreements).
+- c. Advisories with bare pre-release labels ("alpha.79") are read correctly.
+- d. Evaluate now: RustFS, Tailscale, Frigate, TrueNAS (decisions recorded; upgrades in P131).
+
+**Built:** public branch `p130/findings-decisions` (`fb9496c`), PR to follow; 45 unit tests. Live: from the test
+VM, the client reached the NAS's websocket API over TLS with the certificate pinned (fingerprint recorded on the test
+VM); a made-up key and a wrong pin are refused. Dry run of the branch against the real watch state: 62 open (the six
+old RustFS advisories now read as not affected), 40 without a decision, 0 overdue; decisions shown beside their
+findings.
+
+**Open:**
+- **The read-only TrueNAS key.** Creating the NAS user (Read-Only Administrator role, password login off) was refused
+  by this session's permission check; the owner creates it, or allows the agent to: user `upstream-watch`, role
+  Read-Only Administrator, then an API key for it, stored on the test VM as
+  `<server path>` (root-only). Then the profile gets the `truenas` block.
+- After merge: install the watch's unit from main (`ImportCredential`), add the profile block, run once.
+- The 40 findings without a decision need one by 7 December 2026 (the week started on 30 November).
+- restic's version is still not checked (it runs on the production and test hosts, not on the NAS).
+
+
+### P131 — The NAS apps upgraded as one batch: RustFS 1.0.7, Tailscale v1.104.7; TrueNAS 27.0 when released
+
+**App:** general · **Also touches:** test-site · **State:** open
+
+**Why (P130's decisions of 30 November 2026):** RustFS 1.0.4 to 1.0.7 (stability fixes in the store that holds the
+backups and the upstream copies; its old advisories do not affect 1.0.4); Tailscale on the NAS v1.104.2 to v1.104.7
+(security fixes TS-2026-014 to 017, fixed in 1.104.4; not reachable as configured, since the app has no SSH or serve
+switch on); the NAS runs TrueNAS 27.0.0-RC.1 (early-adopter train) while 27.0 is announced for early December.
+
+**Plan (owner's go needed for the upgrade itself):** one quiet moment outside the nightly backup (01:35 UTC) and the
+copy run (about 07:15 IST); ZFS snapshots of the apps' datasets first; RustFS then Tailscale through the TrueNAS app
+update; checks after: the RustFS console, `harden_storage.py verify` on both buckets, a restic `check` from the test
+VM, the upstream-copies sync, the NAS reachable over the tailnet. TrueNAS 27.0, when released: a separate step with a
+boot environment as the way back, decided by the owner.
+

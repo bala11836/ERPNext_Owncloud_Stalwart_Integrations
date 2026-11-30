@@ -1520,6 +1520,13 @@ record of finished ones, and reach server alerts and logs.
 
 **App:** erp · **Also touches:** raven, mail, mobile, portal, signin, general · **State:** open
 
+**30 November 2026, evening (session acts-d1, owner "pr#181"): #181 merged at `48c4330`; merged, not deployed.**
+- Its settings commit `2774a1a` named the page Notification Settings, which is Frappe's own DocType: on the test
+  site the migrate replaced Frappe's and broke clearing the cache. Rolled back and the database restored at once.
+- Fixed in `1b2b2d3`: the page is **Notification Service Settings**. Retested on the test ERP (`e5f7e34`, the
+  batch plus the fix): migrate passed, live checks 11 of 11 (receipt `p108-test-erp-settings-name-e5f7e34`).
+- Waits for the batch: the owner's look at the test site, then production with `bench migrate`.
+
 **30 November 2026 (session acts-78): public #181 (notice mail) ready for the owner.**
 - Main was merged in (`f365f93`).
 - On the test ERP build `9c1b0aa` (with migrate), the real hourly job, run by hand in a transaction that was rolled

@@ -28,6 +28,8 @@ EOL = 'https://endoflife.date/api/'
 KEV = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json'
 NVD_DELAY = 6.5  # NVD allows five requests per 30 seconds without an API key
 PRE = re.compile(r'rc|beta|alpha|dev|preview|nightly', re.I)
+PRE_LABEL = r'(?:alpha|beta|rc|pre|preview)[.-]?\d+'
+BARE = re.compile(r'(?<![\w.-])(' + PRE_LABEL + r')\b', re.I)  # a pre-release label without its version
 IMAGE = re.compile(r'([a-z0-9][a-z0-9./_-]*(?::[\w.-]+)?)@(sha256:[0-9a-f]{64})')
 RANK = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1, 'unknown': 0, 'info': 0}
 RECOMMENDATIONS = [('Hold: stay on our version (licence)', 'hold'), ('Upgrade now', 'upgrade now'),
@@ -69,7 +71,8 @@ def in_range(version, text):
     ours, text = vkey(version), (text or '').strip()
     if not ours or not text:
         return None
-    span = re.fullmatch(r'v?([\d.]+)\s*(?:–|-|to)\s*v?([\d.]+)', text)
+    span = (re.fullmatch(r'v?([\d.]+)\s*(?:–|-|to)\s*v?([\d.]+)', text) or
+            re.fullmatch(r'v?(\d[\w.+-]*)\s+(?:–|-|to)\s+v?(\d[\w.+-]*)', text))
     parts = ['>=' + span[1], '<=' + span[2]] if span else [p for p in re.split(r'\s*,\s*', text) if p]
     result = True
     for part in parts:
@@ -345,11 +348,28 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
                     recommendation='ignore', reason='a new release line is its own planned upgrade',
                     url='https://endoflife.date/' + c['endoflife'])
 
+    labels = {}
+
+    def full(text):
+        """'alpha.13 - alpha.78' as '1.0.0-alpha.13 - 1.0.0-alpha.78': some projects publish advisories with bare
+        pre-release labels, which the project's own tags complete (seen with RustFS, 30 November 2026)."""
+        if not text or not BARE.search(text):
+            return text
+        if not labels:
+            labels['_read'] = True
+            for ref in watch.github('/repos/' + c['github'] + '/git/matching-refs/tags'):
+                match = re.fullmatch(r'v?(\d+(?:\.\d+)*)-(' + PRE_LABEL + r')', ref['ref'].rsplit('/', 1)[-1], re.I)
+                if match:
+                    labels.setdefault(match[2].lower(), set()).add(match[1] + '-' + match[2])
+        return BARE.sub(lambda m: next(iter(labels[m[1].lower()])) if len(labels.get(m[1].lower(), ())) == 1
+                        else m[0], text)
+
     def repository_advisories():
         for a in watch.github('/repos/' + c['github'] + '/security-advisories?per_page=100&state=published'):
             if a.get('withdrawn_at'):
                 continue
-            vulns = a.get('vulnerabilities') or []
+            vulns = [{**v, 'vulnerable_version_range': full(v.get('vulnerable_version_range')),
+                      'patched_versions': full(v.get('patched_versions'))} for v in a.get('vulnerabilities') or []]
             results = [in_range(version, v.get('vulnerable_version_range')) for v in vulns]
             patched = sorted({p.strip() for v in vulns for p in (v.get('patched_versions') or '').split(',') if p.strip()})
             affected = True if True in results else None if (None in results or not results) else False
@@ -470,6 +490,15 @@ def render(title, today, findings, ignored=(), notices=(), errors=()):
                 facts.append('ACTIVELY EXPLOITED (CISA KEV)')
             lines += ['', '### ' + ('URGENT: ' if f.get('urgent') else '') + f['component'] + ' ' + f['version'] + ': ' +
                       f['title'], '- ' + '; '.join(facts), '- Recommendation: ' + f['recommendation'] + ', ' + f['reason']]
+            if f.get('decision'):
+                d = f['decision']
+                lines.append('- Decision: %s (%s%s%s): %s' % (d['disposition'], d['decided'],
+                                                             ', ' + d['item'] if d.get('item') else '',
+                                                             ', until ' + str(d['until']) if d.get('until') else '',
+                                                             clean(d.get('reason', ''))))
+            elif 'undecided_days' in f:
+                lines.append('- No decision yet (%d days): record one in docs/upstream-findings.json' %
+                             f['undecided_days'])
             lines += ['- ' + n for n in f['notes']]
             if f.get('used_in'):
                 lines.append('- Used in: ' + ', '.join(f['used_in']))
@@ -483,7 +512,87 @@ def render(title, today, findings, ignored=(), notices=(), errors=()):
     return '\n'.join(lines) + '\n'
 
 
-def run(source, output, profile, token=None, today=None, dry_run=False):
+DISPOSITIONS = ('not affected', 'false positive', 'upgrade', 'wait', 'accepted')
+NEEDS_DECISION = ('hold', 'upgrade now', 'schedule')
+DECIDE_WITHIN = (7, 1, 30)  # default, fewest and most days a finding may stay without a decision (profile setting)
+
+
+def nas_versions(profile, live, notes):
+    """The profile with the versions the TrueNAS server reports (P130), and notes where the hand-typed ones differ."""
+    nas = profile.get('truenas') or {}
+    versions = dict(profile.get('versions') or {})
+    reported = {'truenas': live['truenas']['version']}
+    for app, key in (nas.get('apps') or {}).items():
+        found = (live['apps'].get(app) or {}).get('app_version')
+        if found:
+            reported[key] = str(found)
+        else:
+            notes.append('TrueNAS app ' + app + ': not installed on the server, its profile version is used')
+    for key, value in reported.items():
+        if versions.get(key) and vkey(versions[key]) != vkey(value):
+            notes.append(key + ': the profile said ' + str(versions[key]) + ', the server runs ' + value +
+                         '; the server\'s version is used (update the profile or drop the line)')
+        versions[key] = value
+    return {**profile, 'versions': versions}
+
+
+def nas_findings(profile, live, today):
+    """What the TrueNAS server itself offers: an app update, a system update, a release-candidate train."""
+    nas, out = profile.get('truenas') or {}, []
+    exposure = profile.get('exposure') or {}
+
+    def add(ident, component, version, title, reason, key, severity='low'):
+        out.append({'id': ident, 'component': component, 'version': version, 'severity': severity, 'notes': [],
+                    'exposure': exposure.get(key, 'tailnet'), 'title': clean(title), 'recommendation': 'schedule',
+                    'reason': reason, 'source': 'TrueNAS'})
+
+    for app, info in sorted(live['apps'].items()):
+        if info.get('upgrade_available'):
+            ours, theirs = str(info.get('app_version')), str(info.get('latest_app_version'))
+            add('nas-update:%s@%s:%s' % (app, info.get('version'), info.get('latest_version')), 'TrueNAS app ' + app,
+                ours, 'TrueNAS offers %s (app package %s to %s)' % (theirs, info.get('version'), info.get('latest_version')),
+                'an update offered by the TrueNAS catalog: check its release notes and advisories, then plan it as a '
+                'NAS app upgrade', (nas.get('apps') or {}).get(app, app))
+    system = live['truenas']
+    if system.get('update'):
+        add('nas-update:truenas@%s:%s' % (system['version'], system['update']), 'TrueNAS', system['version'],
+            'TrueNAS offers ' + str(system['update']), 'a system update: plan it with a ZFS snapshot as the way back',
+            'truenas', 'medium')
+    if re.search(r'RC|BETA|MASTER|NIGHTLY', str(system.get('version', '')) + str(system.get('train', '')), re.I):
+        add('nas-train:truenas@%s' % system['version'], 'TrueNAS', system['version'],
+            'the server runs a pre-release (%s, train %s, profile %s)' % (system['version'], system.get('train'),
+                                                                           system.get('profile')),
+            'a release candidate on the server that holds the backups: decide whether to stay on it or move to the '
+            'stable train at its release', 'truenas', 'medium')
+    return out
+
+
+def decide(active, decisions, first_seen, today, within):
+    """Attach each finding's recorded decision; return the findings that still need one, and the overdue ones."""
+    undecided, overdue = [], []
+    for f in active:
+        d = next((decisions[i] for i in [f['id'], *f.get('ids', [])] if i in decisions), None)
+        if d and (not d.get('until') or str(d['until']) >= str(today)):
+            f['decision'] = d
+            continue
+        if f['recommendation'] not in NEEDS_DECISION:
+            continue
+        seen = datetime.date.fromisoformat(first_seen.get(f['id'], str(today)))
+        f['undecided_days'] = (today - seen).days
+        undecided.append(f)
+        if f['undecided_days'] > within:
+            overdue.append(f)
+    return undecided, overdue
+
+
+def load_decisions(source):
+    path = Path(source) / 'docs' / 'upstream-findings.json'
+    if not path.is_file():
+        return {}
+    return {d['finding']: d for d in json.loads(path.read_text(encoding='utf-8')).get('decisions', [])}
+
+
+def run(source, output, profile, token=None, today=None, dry_run=False, nas_key=None, nas_reader=None):
     today, source, output = today or datetime.date.today(), Path(source).resolve(), Path(output).resolve()
     if output == source or source in output.parents:
         raise ValueError('The output folder must be outside the repository checkout')
@@ -491,7 +600,20 @@ def run(source, output, profile, token=None, today=None, dry_run=False):
     first = not state_file.exists()
     state = {'seen': [], 'licences': {}} if first else json.loads(state_file.read_text())
     watch = Watch(token)
+    live, nas_notes = None, []
+    if profile.get('truenas'):  # what the NAS really runs, not what the profile says (P130)
+        try:
+            if not nas_key:
+                raise RuntimeError('no API key file given (--truenas-key-file)')
+            if nas_reader is None:
+                import truenas_versions
+                nas_reader = truenas_versions.read
+            live = nas_reader(profile['truenas']['url'], nas_key, profile['truenas'].get('cert_sha256'))
+            profile = nas_versions(profile, live, nas_notes)
+        except Exception as exc:  # the hand-typed versions are used, and the failure is reported
+            watch.errors.append('TrueNAS versions: ' + clean(exc) + ' (the profile\'s versions were used)')
     items, notices = inventory(source, profile)
+    notices = nas_notes + notices
     try:
         kev = {v['cveID'] for v in fetch(KEV)['vulnerabilities']}
     except Exception as exc:
@@ -504,6 +626,8 @@ def run(source, output, profile, token=None, today=None, dry_run=False):
     findings = []
     for c in items:
         findings += check(watch, c, today, kev, state['licences'], c.get('github') in due, policy)
+    if live:
+        findings += nas_findings(profile, live, today)
     ignore = {str(i['id']): clean(i.get('reason', '')) for i in profile.get('ignore') or []}
     for f in findings:
         hit = next((i for i in [f['id'], *f.get('ids', [])] if i in ignore), None)
@@ -513,6 +637,15 @@ def run(source, output, profile, token=None, today=None, dry_run=False):
     ignored = [f for f in findings if 'ignored' in f]
     new = [f for f in active if f['id'] not in set(state['seen'])]
     urgent = [f for f in active if f.get('urgent')]
+    # Every finding that asks for action gets a decision (P130): first seen is kept per finding, and one still
+    # undecided after the profile's decide_within_days (7 by default, 1 to 30) is an alert.
+    default, fewest, most = DECIDE_WITHIN
+    within = profile.get('decide_within_days', default)
+    within = within if isinstance(within, int) and not isinstance(within, bool) and fewest <= within <= most else default
+    first_seen = {k: v for k, v in (state.get('first_seen') or {}).items() if k in {f['id'] for f in active}}
+    for f in active:
+        first_seen.setdefault(f['id'], str(today))
+    undecided, overdue = decide(active, load_decisions(source), first_seen, today, within)
     week = '%d-W%02d' % today.isocalendar()[:2]
     files = {}
     posts_new = []
@@ -530,14 +663,19 @@ def run(source, output, profile, token=None, today=None, dry_run=False):
                                                '`python3 tools/upstream_posts.py check --record`.\n')
     if first:
         files[str(today) + '-baseline.md'] = render('baseline', today, active, ignored, notices, watch.errors)
-    elif new:
-        files[str(today) + '.md'] = render('daily digest', today, new, errors=watch.errors)
+    elif new or overdue:
+        files[str(today) + '.md'] = render('daily digest', today, new + [f for f in overdue if f not in new],
+                                           errors=watch.errors)
     if not first and state.get('rollup_week') != week:
         files[week + '.md'] = render('weekly roll-up', today, active, ignored, notices, watch.errors)
     summary = ('upstream-watch ' + str(today) + ': ' + str(len(new)) + ' new, ' + str(len(urgent)) + ' urgent, ' +
-               str(len(active)) + ' open, ' + str(len(ignored)) + ' ignored, ' + str(len(watch.errors)) +
+               str(len(active)) + ' open, ' + str(len(undecided)) + ' without a decision (' + str(len(overdue)) +
+               ' over ' + str(within) + ' days), ' + str(len(ignored)) + ' ignored, ' + str(len(watch.errors)) +
                ' source errors' + (', ' + str(len(posts_new)) + ' upstream replies' if posts_new else '') +
                ('; wrote ' + ', '.join(sorted(files)) if files else ''))
+    for f in sorted(overdue, key=lambda f: -f['undecided_days'])[:20]:  # the alert sender quotes these lines
+        print('ALERT no decision for %d days: %s %s: %s (%s)' % (f['undecided_days'], f['component'], f['version'],
+                                                                 f['title'][:120], f['id']))
     if dry_run:
         for name, text in sorted(files.items()):
             print('=== ' + name + '\n' + text)
@@ -548,14 +686,17 @@ def run(source, output, profile, token=None, today=None, dry_run=False):
             (output / name).write_text(text)
         state['seen'] = sorted(set(state['seen']) | {f['id'] for f in findings})
         state['posts_seen'] = sorted(set(state.get('posts_seen', [])) | set(posts_new))
+        state['first_seen'] = first_seen
         if first or week + '.md' in files:
             state['rollup_week'] = week
         state_file.write_text(json.dumps(state, indent=1, sort_keys=True) + '\n')
         (output / 'status.json').write_text(json.dumps({
             'date': str(today), 'new': len(new), 'urgent': [f['id'] for f in urgent], 'open': len(active),
-            'ignored': len(ignored), 'errors': watch.errors, 'files': sorted(files)}, indent=1) + '\n')
+            'ignored': len(ignored), 'errors': watch.errors, 'files': sorted(files),
+            'undecided': len(undecided), 'overdue': [f['id'] for f in overdue], 'decide_within_days': within,
+            'truenas': live['truenas'] if live else None}, indent=1) + '\n')
         print(summary)
-    return 2 if urgent else 1 if watch.errors else 0
+    return 2 if urgent else 1 if watch.errors or overdue else 0
 
 
 if __name__ == '__main__':
@@ -564,9 +705,12 @@ if __name__ == '__main__':
     parser.add_argument('--output', required=True, help='folder for the digests and state, outside the checkout')
     parser.add_argument('--profile', help='private profile: host versions, exposure, ignore list')
     parser.add_argument('--github-token-file', help='optional read-only GitHub token; missing file = no token')
+    parser.add_argument('--truenas-key-file', help='read-only TrueNAS API key, when the profile names a server')
     parser.add_argument('--dry-run', action='store_true', help='print what would be written; write nothing')
     args = parser.parse_args()
     token_file = Path(args.github_token_file) if args.github_token_file else None
     token = token_file.read_text().strip() if token_file and token_file.is_file() else None
+    nas_file = Path(args.truenas_key_file) if args.truenas_key_file else None
+    nas_key = nas_file.read_text().strip() if nas_file and nas_file.is_file() else None
     sys.exit(run(args.source, args.output, json.loads(Path(args.profile).read_text()) if args.profile else {},
-                 token, dry_run=args.dry_run))
+                 token, dry_run=args.dry_run, nas_key=nas_key))

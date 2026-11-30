@@ -2779,3 +2779,24 @@ check themselves in keep their existing workflows.
   `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
   `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
   `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.
+
+### Every upstream finding gets a decision; the watch reads what the NAS really runs (P130)
+
+- **Decision (owner, 30 November 2026):** every finding of the upstream watch that asks for action (hold, upgrade
+  now, schedule) gets a written decision in `docs/upstream-findings.json` within `decide_within_days` (a profile
+  setting, 7 by default, 1 to 30): not affected, false positive, upgrade (with its P item), wait (with a P item and an
+  until date), or a risk accepted by the owner in writing. The digest shows the decision beside the finding; one
+  still without a decision after the set days is an `ALERT` line and a warning in the alert inbox. The watch reads the
+  TrueNAS server's own version and update state and every app's installed and latest version over its API
+  (`tools/truenas_versions.py`, JSON-RPC over a websocket, a read-only key, the certificate pinned), and uses them
+  instead of the versions typed into its profile; the updates TrueNAS offers become findings too. Advisories that name
+  bare pre-release labels ("alpha.79") are completed from the project's tags before they are compared.
+- **Why:** on 30 November 2026 the NAS showed updates for RustFS and Tailscale. The watch had reported RustFS's
+  1.0.7 and seven advisories since 26 November, under "Schedule", and nobody had decided them; it was silent on
+  Tailscale because its profile said 1.104.7 while the NAS ran 1.104.2 (before the fixes of TS-2026-014 to 017).
+  Only "upgrade now" was raised at session start; the rest piled up (68 open). The seven RustFS advisories were
+  fixed in 1.0.0 pre-releases: not affected once the labels are read.
+- **Where:** `tools/upstream_watch.py`, `tools/truenas_versions.py`, `docs/upstream-findings.json`,
+  `deployment/upstream-watch.service.example` and `.example.json`, `tests/test_findings_decisions.py`,
+  `docs/sop/upstream-findings-decisions.md`. Nothing new is adopted: Python's standard library and TrueNAS's own
+  API. AI-assisted by Claude Code.

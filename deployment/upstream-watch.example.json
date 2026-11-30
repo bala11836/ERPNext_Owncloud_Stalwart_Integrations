@@ -1,5 +1,5 @@
 {
-  "_comment": "Private profile of the upstream watch (P62), kept outside Git (/etc/upstream-watch/profile.json). versions: the components that are not in this repository, as installed on the servers (sample values here). exposure: override the catalog's exposure per component (public, tailnet, internal, build). ignore: the false-positive list; an entry matches a finding id from a digest or an advisory id (GHSA, CVE, OSV), with the reason. No secrets: the optional GitHub token is a separate root-only file.",
+  "_comment": "Private profile of the upstream watch (P62), kept outside Git (/etc/upstream-watch/profile.json). versions: the components that are not in this repository, as installed on the servers (sample values here). exposure: override the catalog's exposure per component (public, tailnet, internal, build). ignore: the false-positive list; an entry matches a finding id from a digest or an advisory id (GHSA, CVE, OSV), with the reason. No secrets: the optional GitHub token is a separate root-only file. truenas (P130): the NAS whose real versions replace the hand-typed ones: url (wss://<host>/api/current), cert_sha256 (the NAS certificate's fingerprint, for its self-signed certificate), apps (TrueNAS app name -> the watch's key); the read-only API key is a separate root-only credential, never in this file. decide_within_days (P130): days a finding that asks for action may stay without a decision in docs/upstream-findings.json before it is an alert; 7 by default, 1 to 30.",
   "versions": {
     "coolify": "4.0.0",
     "traefik": "3.6.0",
@@ -20,5 +20,15 @@
       "id": "eol:linux@6.8.0:6.8",
       "reason": "Ubuntu maintains its 6.8 kernel for 24.04 LTS beyond the upstream line"
     }
-  ]
+  ],
+  "truenas": {
+    "url": "wss://nas.example/api/current",
+    "cert_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "apps": {
+      "rustfs": "rustfs",
+      "tailscale": "tailscale",
+      "frigate": "frigate"
+    }
+  },
+  "decide_within_days": 7
 }

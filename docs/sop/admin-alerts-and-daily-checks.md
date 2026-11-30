@@ -39,7 +39,9 @@ Every working day, first thing. Also after any release, restart or power or netw
    weekly restore drill passed. A missing result is a failure, not "probably fine".
 3. **Upstream watch digest** (new each day only when something changed): anything marked **upgrade now** goes to
    the owner the same day, before feature work. Anything under **Hold: stay on our version (licence)** goes to the
-   owner the same day too, and follows [licence change](upstream-licence-change.md). Read the "upstream posts" page
+   owner the same day too, and follows [licence change](upstream-licence-change.md). Every finding that asks for
+   action gets a decision within the week ([decide every finding](upstream-findings-decisions.md)); "over 7 days"
+   in the summary line is 0 on a normal day. Read the "upstream posts" page
    of the digest for replies to our posts. The copy job's `status.json` on the test VM (P124) is less than two days
    old and lists no failures.
 4. **Drift check:** every production stack clean. A stack "behind" means a release missed it.

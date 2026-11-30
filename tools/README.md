@@ -6,7 +6,7 @@ refresh worker) do not change; this index groups them by module.
 
 ## Reboot resilience (`deployment`)
 
-- `host_check.py` — Post-boot check, crash-loop watch and tailnet wait for a Docker host (P57).
+- `host_check.py` — Post-boot check, crash-loop watch and tailnet wait for a Docker host (P57); the office editor's registration with Drive: five-minute check with one repair, the `editor-restart` step after any Drive restart, and the check account setup (P80).
 - `render_host_checks.py` — Render its config, systemd units and the Docker start-after-Tailscale drop-in from the private profile.
 
 ## Admin alert inbox (`admin-alerts`)
@@ -17,7 +17,8 @@ refresh worker) do not change; this index groups them by module.
 
 - `open_source.py` — One list of every open-source project we use, borrow from or evaluate; renders the README acknowledgements and `docs/open-source.md` and checks them against the upstream watch and `modules.json` (P35).
 - `upstream_posts.py` — The list of our posts on other projects and a read-only check for replies, state changes and unlisted posts; `check --gh --record` at every session start (P35).
-- `upstream_watch.py` — Daily digest of new releases, security advisories, end of life and licence changes for every pinned component, from public sources only; never upgrades anything (P62).
+- `upstream_watch.py` — Daily digest of new releases, security advisories, end of life and licence changes for every pinned component, from public sources only; never upgrades anything (P62). A licence change to one not in `deployment/licence-policy.json` is an urgent **hold**: stay on our version and part ways (P124, [SOP](../docs/sop/upstream-licence-change.md)).
+- `upstream_copies.py` — Our own copy of exactly what we pin (images by digest, sources at the pinned commit with their licence files, the ERP build's release files), every byte checked, in a content-addressed store synced to RustFS and pushed to a private registry; never changes a pin (P124, `deployment/upstream-copies.service.example`, [restore SOP](../docs/sop/upstream-copies-restore.md)).
 
 ## Drive (ownCloud Infinite Scale) adapters (`drive`)
 

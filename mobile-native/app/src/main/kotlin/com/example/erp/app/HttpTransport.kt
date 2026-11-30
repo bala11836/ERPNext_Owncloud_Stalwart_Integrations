@@ -121,3 +121,17 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
         }
     }
 }
+
+/**
+ * The server's `bootstrap.settings` object as the plain values `AppSettings.parse` reads: `JSONObject.NULL` becomes
+ * null (so a field left empty on the desk is the default, not a wrong type), a `JSONArray` becomes a List, and a
+ * nested object a Map. Nothing is guessed or converted besides.
+ */
+fun settingsMap(json: JSONObject): Map<String, Any?> = json.keys().asSequence().associateWith { plain(json.opt(it)) }
+
+private fun plain(value: Any?): Any? = when (value) {
+    null, JSONObject.NULL -> null
+    is JSONArray -> (0 until value.length()).map { plain(value.opt(it)) }
+    is JSONObject -> settingsMap(value)
+    else -> value
+}

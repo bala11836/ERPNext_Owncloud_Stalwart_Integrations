@@ -15,12 +15,12 @@ class LockTest {
     }
 
     @Test
-    fun theAppLocksAfterFiveMinutesAwayAndNotBefore() {
+    fun theAppLocksAfterThreeMinutesAwayAndNotBefore() {
         val left = 1_000_000L
         assertFalse("never left", LockRules.mustLock(null, left))
         assertFalse(LockRules.mustLock(left, left))
-        assertFalse(LockRules.mustLock(left, left + 5 * 60_000 - 1))
-        assertTrue(LockRules.mustLock(left, left + 5 * 60_000))
+        assertFalse(LockRules.mustLock(left, left + 3 * 60_000 - 1))
+        assertTrue(LockRules.mustLock(left, left + 3 * 60_000))
         assertTrue("the clock went backwards: the phone restarted", LockRules.mustLock(left, left - 1))
     }
 }

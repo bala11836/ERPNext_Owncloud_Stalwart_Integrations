@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Tracer
@@ -61,7 +63,8 @@ class ScreensTest {
     private val seenCalls = mutableListOf<String>()
     private var lineAnswers = mutableListOf<Boolean>()
 
-    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goItem: InboxJump? = null, line: String? = null) {
+    // A test build starts from the stand-in server's settings, as on the phone.
+    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings) {
         val tracer = Tracer()
         if (withTraces) sampleTraces(tracer)
         compose.setContent {
@@ -71,7 +74,7 @@ class ScreensTest {
             var note by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
             ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -81,6 +84,7 @@ class ScreensTest {
                         seen = { seenCalls += it },
                     ),
                     goTo = goTo,
+                    goTool = goTool,
                     goItem = goItem,
                     line = line,
                     onLine = { lineAnswers += it },
@@ -131,7 +135,7 @@ class ScreensTest {
             checkLayout("$name / ${place.label}")
         }
         // Every made-up day on Today: each role and each situation.
-        place(Place.TODAY).performClick()
+        place(Place.COCKPIT).performClick()
         for (day in Day.entries) {
             compose.onNodeWithText("Role: ${day.label}").assertIsDisplayed()
             checkLayout("$name / today, ${day.label}")
@@ -191,21 +195,20 @@ class ScreensTest {
             compose.onNodeWithText("Situation: ${situation.label}").performClick()
         }
         compose.onNodeWithText("Situation: ${Situation.NEW.label}").assertIsDisplayed()
-        // Every chat room opens and leads back, and so does the list of colleagues.
+        // Chat inside the frame: a space, a room and a conversation open and lead back (every link: ChatScreensTest).
         place(Place.CHAT).performClick()
-        for (room in listOf("Notices", "Site A", "Site A engineers", "Project manager")) {
-            tap(room)
-            reach(compose.onNode(hasText(room) and !hasClickAction())).assertIsDisplayed()
-            checkLayout("$name / chat room $room")
-            if (!wide) reach(compose.onNodeWithContentDescription("Back")).performClick()
-        }
-        tap("New chat with a colleague")
-        compose.onNodeWithText("New chat").assertIsDisplayed()
-        checkLayout("$name / new chat")
+        tap("Project 1")
+        tap("Site A")
+        reach(compose.onNode(hasText("Site A") and !hasClickAction())).assertIsDisplayed()
+        checkLayout("$name / chat room Site A")
+        tap("The concrete arrives at 11:00, keep the east gate free.")
+        checkLayout("$name / chat conversation")
+        if (!wide) reach(compose.onNodeWithContentDescription("Back")).performClick()
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         compose.onNode(hasText("Chat") and !hasClickAction()).assertIsDisplayed()
         // Every mail conversation opens and leads back; so do the folders, a new mail and an attachment.
-        place(Place.MAIL).performClick()
+        tool(Tool.MAIL)
         for (sender in listOf("Project manager", "Supplier accounts", "IT Support", "HR (2)")) {
             tap(sender)
             reach(compose.onNode(hasText("Reply") and hasClickAction())).assertIsDisplayed()
@@ -238,7 +241,7 @@ class ScreensTest {
     @Test
     fun mailFromOutsideSaysSoAndALinkShowsWhereItLeadsBeforeItOpens() {
         show(Palettes.LIGHT)
-        place(Place.MAIL).performClick()
+        tool(Tool.MAIL)
         // Unread is said in words; an outside sender too.
         reach(compose.onNode(hasText("Project manager") and hasText("New") and hasClickAction())).assertIsDisplayed()
         reach(compose.onNode(hasText("IT Support") and hasText("Outside") and hasClickAction())).assertIsDisplayed()
@@ -270,7 +273,7 @@ class ScreensTest {
     @Test
     fun aReplyIsFilledInWarnsBeforeLeavingTheCompanyAndLandsInSent() {
         show(Palettes.LIGHT)
-        place(Place.MAIL).performClick()
+        tool(Tool.MAIL)
         tap("Project manager")
         tap("Reply to all") // the sender and the engineer in copy, not me
         shown("pm@example.com, engineer@example.com")
@@ -314,50 +317,6 @@ class ScreensTest {
         assertEquals(0, compose.onAllNodes(hasText("Reply") and hasClickAction()).fetchSemanticsNodes().size)
     }
 
-    @Test
-    fun aMessageIsSentWaitsWithoutSignalAndNoticesCannotBeWrittenTo() {
-        show(Palettes.LIGHT)
-        place(Place.CHAT).performClick()
-        // Notices first, then my site; unread shown in words.
-        compose.onNode(hasText("Site A") and hasText("2 new") and hasClickAction()).assertIsDisplayed()
-        compose.onNode(hasText("Site A") and hasClickAction()).performClick()
-        shown("Company room. Messages here are kept by the company.")
-        assertEquals("nothing to send yet, so no Send button", 0, compose.onAllNodesWithText("Send").fetchSemanticsNodes().size)
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("On my way")
-        tap("Send")
-        shown("On my way")
-        assertEquals(0, compose.onAllNodesWithText("Waiting to send").fetchSemanticsNodes().size)
-        // A tap on a message answers it.
-        reach(compose.onNode(hasText("Two more vibrators", substring = true) and hasClickAction())).performClick()
-        shown("Replying to Store keeper")
-        tap("Signal: on (stand-in)") // now without signal
-        compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("I have it")
-        tap("Send")
-        shown("Reply to Store keeper")
-        shown("Waiting to send")
-        tap("Signal: off (stand-in)") // back online: it is sent
-        assertEquals(0, compose.onAllNodesWithText("Waiting to send").fetchSemanticsNodes().size)
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
-        // Opening the room read its messages; the list shows my last line.
-        assertEquals(0, compose.onAllNodesWithText("2 new").fetchSemanticsNodes().size)
-        reach(compose.onNode(hasText("You: I have it", substring = true) and hasClickAction())).assertIsDisplayed()
-        // Nobody writes in Notices.
-        tap("Notices")
-        shown("Nobody can write in this room.")
-        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().size)
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
-        // A new one-to-one chat opens empty, is not a company room, and the same colleague opens the same chat again.
-        tap("New chat with a colleague")
-        tap("HR")
-        shown("No messages yet.")
-        assertEquals(0, compose.onAllNodesWithText("Company room", substring = true).fetchSemanticsNodes().size)
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
-        tap("New chat with a colleague")
-        tap("HR")
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
-        assertEquals(1, compose.onAllNodes(hasText("HR") and hasClickAction()).fetchSemanticsNodes().size)
-    }
-
     /** Scrolled to as a person would; something outside any scrolling area is simply where it is. */
     private fun reach(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
@@ -391,7 +350,7 @@ class ScreensTest {
         tap("Open with fingerprint") // the stand-in answers with a miss
         shown("3 tries left")
         tap("Open with fingerprint") // and then with the last one
-        shown("not recognised 5 times in a row")
+        shown("not recognised too many times in a row")
         compose.onNodeWithText("Situation: ${Situation.GONE.label}").performClick() // round to "new here"
         repeat(Situation.UNLOCK.ordinal) { compose.onNodeWithText("Situation:", substring = true).performClick() }
         // From waiting, a confirmed cancel leads back to the start.
@@ -424,7 +383,7 @@ class ScreensTest {
         shown("No key was made.")
         assertEquals(0, compose.onAllNodesWithText("Make my key").fetchSemanticsNodes().size)
         go(Situation.GONE)
-        shown("not recognised 5 times in a row")
+        shown("not recognised too many times in a row")
         tap("Request a new key")
         shown("Your phone becomes your key.")
     }
@@ -468,10 +427,15 @@ class ScreensTest {
         }
         // The real app opens on More, its only finished place; no unfinished place and no stand-in can be reached.
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (unfinished in listOf(Place.TODAY, Place.INBOX, Place.CHAT, Place.MAIL)) {
+        for (unfinished in listOf(Place.COCKPIT, Place.TASKS, Place.INBOX, Place.CHAT)) {
             assertEquals("${unfinished.label} is not in the real app", 0, compose.onAllNodesWithText(unfinished.label).fetchSemanticsNodes().size)
         }
+        for (unfinished in listOf(Tool.MAIL, Tool.HR)) {
+            assertEquals("${unfinished.title} is not in the real app", 0, compose.onAllNodesWithText(unfinished.title).fetchSemanticsNodes().size)
+        }
         assertEquals("the Welcome stand-in is not in the real app", 0, compose.onAllNodesWithText(Tool.WELCOME.title).fetchSemanticsNodes().size)
+        // No made-up number on the bar of a real build (review, 30 Nov).
+        assertEquals("no stand-in count on the bar", 0, compose.onAllNodesWithContentDescription(":", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
         tool(Tool.TRACE)
         assertEquals(0, compose.onAllNodesWithText("Add a sample trace", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("Try the connection", substring = true).fetchSemanticsNodes().size)
@@ -509,8 +473,13 @@ class ScreensTest {
     @Test
     fun theBarHasTheFivePlacesAndMoreAlwaysLeadsBackToItsList() {
         show(Palettes.LIGHT)
-        // The app opens on Today.
-        compose.onNode(hasText("Today") and !hasClickAction()).assertIsDisplayed()
+        // The app opens on Cockpit (owner, 29 Nov), and the bar has the owner's five places in his order.
+        compose.onNode(hasText("Cockpit") and !hasClickAction()).assertIsDisplayed()
+        assertEquals(listOf("Cockpit", "Tasks", "Inbox", "Chat", "More"), Place.entries.map { it.label })
+        // More in three groups; Mail and HR are under Work, and More says how much mail is unread.
+        place(Place.MORE).performClick()
+        for (group in Group.entries) shown(group.title.uppercase()) // headings are drawn in capitals (Eyebrow)
+        shown("2 unread. Your mail.")
         // A tap on More shows More's list, also from inside one of its screens.
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
@@ -642,7 +611,7 @@ class ScreensTest {
         // Nothing is signed from a narrowed list, and "I have looked" is taken back.
         shown("Showing 2 of 6. Go back to All to approve or reject.")
         assertEquals(0, button("Approve 5 with your fingerprint"))
-        tap("Show the photo of Worker 5")
+        reach(compose.onNodeWithContentDescription("Show the photo of Worker 5")).performClick()
         shown("No photo in the made-up data.")
         checkLayout("attendance, to look at closely")
         tap("All (6)")
@@ -758,6 +727,27 @@ class ScreensTest {
         assertEquals(emptyList<String>(), calls)
     }
 
+    /** Review, 30 Nov: two taps on Approve before the screen redraws ask the fingerprint once and decide once. */
+    @Test
+    fun aDoubleTapOnApproveAsksTheFingerprintOnce() {
+        val now = java.time.LocalDateTime.of(2026, 11, 28, 9, 15)
+        val item = com.example.erp.core.Item("one", com.example.erp.core.ItemKind.PAYMENT, "50,000.00 cement one", "Accounts, S. Example", now.minusHours(1), amount = "50000.00")
+        val calls = mutableListOf<String>()
+        var answer: ((Boolean, String?) -> Unit)? = null
+        val actions = InboxActions(sign = { what, done -> calls += what; answer = done }, decide = { id, _, _, _ -> calls += id; com.example.erp.core.DecisionResult.Done("Approved.") }, review = { id, _, _, _ -> calls += id; com.example.erp.core.DecisionResult.NotAllowed }, remind = { calls += "remind" },
+            delegate = { id, _, _, _ -> calls += id; com.example.erp.core.DecisionResult.NotAllowed }, delegateAll = { _, _ -> calls += "all"; com.example.erp.core.DecisionResult.NotAllowed })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { InboxScreen(listOf(item), emptyList(), emptyList(), now, online = true, actions = actions) } }
+        reach(compose.onNode(hasText("50,000.00 cement one") and hasClickAction())).performClick()
+        tap("I have looked at everything above")
+        val approve = reach(compose.onNode(hasText("Approve with your fingerprint") and hasClickAction())).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { approve() } }
+        compose.waitForIdle()
+        assertEquals("one fingerprint question", 1, calls.size)
+        compose.runOnUiThread { answer!!(true, null) }
+        compose.waitForIdle()
+        assertEquals("decided once", listOf(calls[0], "one"), calls)
+    }
+
     @Test
     fun theFullPageForSeveralWaitingThingsOnlyLeadsToTheListOrRemindsLater() {
         val taps = mutableListOf<String>()
@@ -808,6 +798,14 @@ class ScreensTest {
         shown("Payment to a supplier")
         shown("I have looked at everything above")
         absent("Approve with your fingerprint")
+        assertEquals(emptyList<String>(), signed)
+    }
+
+    @Test
+    fun anAlertFindsItsThingByTheServersMark() {
+        show(Palettes.LIGHT, goTo = Place.INBOX, goItem = InboxJump(STAND_IN_PAYMENT, InboxJump.Start.REJECT))
+        shown("Payment to a supplier")
+        shown("Reject with your fingerprint")
         assertEquals(emptyList<String>(), signed)
     }
 
@@ -929,12 +927,12 @@ class ScreensTest {
 
     @Test
     fun anAlertForOneChatOrOneMailOpensExactlyThatAndItsAlertGoesWhenThePlaceIsLookedAt() {
-        show(Palettes.LIGHT, goTo = Place.CHAT, goItem = InboxJump("direct-Project manager"))
-        // The chat itself, not the list of chats.
+        show(Palettes.LIGHT, goTo = Place.CHAT, goItem = InboxJump("p1-site-a"))
+        // The room itself, not the list of spaces.
         reach(compose.onNodeWithContentDescription("Back")).assertIsDisplayed()
-        absent("Site A engineers")
+        absent("Head office")
         assertEquals(listOf("chat", "notice"), seenCalls)
-        place(Place.MAIL).performClick()
+        tool(Tool.MAIL)
         compose.waitForIdle()
         assertEquals(listOf("chat", "notice", "mail"), seenCalls)
         // Looking at Inbox removes no approval alert: only a decision does.
@@ -945,7 +943,7 @@ class ScreensTest {
 
     @Test
     fun anAlertForOneMailOpensThatConversation() {
-        show(Palettes.LIGHT, goTo = Place.MAIL, goItem = InboxJump("t4"))
+        show(Palettes.LIGHT, goTo = Place.MORE, goTool = Tool.MAIL, goItem = InboxJump("t4"))
         shown("Re: Leave plan for December")
         reach(compose.onNodeWithContentDescription("Back")).assertIsDisplayed()
     }
@@ -954,7 +952,7 @@ class ScreensTest {
     fun thePlacesShowHowMuchWaitsAndTheNumberFollowsWhatIsDone() {
         show(Palettes.LIGHT)
         // Made-up numbers of the stand-ins: 7 to decide or correct, 3 unread messages, 2 unread mails.
-        for (badge in listOf("Inbox: 7", "Chat: 3", "Mail: 2")) compose.onNodeWithContentDescription(badge, useUnmergedTree = true).assertExists()
+        for (badge in listOf("Inbox: 7", "Chat: 3", "More: 2")) compose.onNodeWithContentDescription(badge, useUnmergedTree = true).assertExists()
         place(Place.INBOX).performClick()
         tap("Leave, 3 days")
         tap("Reject")
@@ -1050,7 +1048,7 @@ class ScreensTest {
     }
 
     private fun day(day: Day) {
-        place(Place.TODAY).performClick()
+        place(Place.COCKPIT).performClick()
         while (compose.onAllNodesWithText("Role: ${day.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Role:", substring = true).performClick()
     }
 
@@ -1079,7 +1077,7 @@ class ScreensTest {
         shown("Folder: Received")
         day(Day.PROJECT_MANAGER)
         reach(compose.onNode(hasText("5 unread.") and hasClickAction())).performClick()
-        shown("New chat with a colleague")
+        shown("Company chat is not private")
         // Staff see their own day and nothing of anyone else's.
         day(Day.STAFF)
         shown("Not checked in yet. You are outside the site.")
@@ -1133,5 +1131,96 @@ class ScreensTest {
         compose.onNodeWithText("Outdoor: strongest contrast, larger text").assertIsDisplayed()
         compose.onNode(hasText("Outdoor mode now", substring = true) and hasClickAction()).performClick()
         compose.onNodeWithText("Dark: follows your phone's night mode").assertIsDisplayed()
+    }
+
+    // --- Settings (bootstrap.settings; the register of 30 November 2026, Part B) ---------------------------------
+
+    private val standIn = STAND_IN_SETTINGS.settings
+
+    private fun inBar(place: Place) = compose.onAllNodes(hasText(place.label) and androidx.compose.ui.test.isSelectable()).fetchSemanticsNodes().size
+
+    @Test
+    fun aModuleTheServerSwitchedOffIsNotInTheBarNorUnderMore() {
+        show(Palettes.LIGHT, settings = standIn.with(AppSettings.MODULES, listOf("inbox", "chat", "mail"))!!)
+        assertEquals(0, inBar(Place.COCKPIT))
+        assertEquals(0, inBar(Place.TASKS))
+        // The first place that is on opens; More always stays, with its own screens.
+        compose.onNode(hasText(Place.INBOX.title) and !hasClickAction()).assertIsDisplayed()
+        place(Place.MORE).performClick()
+        assertEquals(0, compose.onAllNodes(hasText(Tool.HR.title) and hasClickAction()).fetchSemanticsNodes().size)
+        for (stays in listOf(Tool.MAIL, Tool.ALERTS, Tool.DISPLAY, Tool.PHONE, Tool.TRACE)) reach(compose.onNode(hasText(stays.title) and hasClickAction())).assertIsDisplayed()
+    }
+
+    @Test
+    fun theSettingsPreviewShowsEverySettingAndTheScreensFollowAChange() {
+        show(Palettes.LIGHT)
+        tool(Tool.SETTINGS)
+        checkLayout("settings preview")
+        for (setting in AppSettings.ALL) shown(setting.title)
+        // The stand-in server sent the mail domains; everything else is the default.
+        shown("Now: example.com. From: server.")
+        shown("Now: 3 minutes. From: default.")
+        shown("Now: 12 hours. From: default.")
+        // One-to-one chats on: Chat offers a new chat with a colleague.
+        tap(AppSettings.CHAT_ONE_TO_ONE.title)
+        shown("B36. Now: yes. From: changed on this phone (test build).")
+        place(Place.CHAT).performClick()
+        tap("New chat with a colleague")
+        // A module off on this phone: it leaves the bar.
+        tool(Tool.SETTINGS)
+        tap("tasks")
+        assertEquals(0, inBar(Place.TASKS))
+        // A whole number steps one at a time (the first is the archive hours, B39).
+        repeat(3) { reach(compose.onAllNodes(hasText("1 more") and hasClickAction())[0]).performClick() }
+        shown("Now: 75 hours. From: changed on this phone")
+    }
+
+    @Test
+    fun aRealBuildHasNoSettingsPreview() {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        assertEquals(0, compose.onAllNodesWithText(Tool.SETTINGS.title).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun theReminderUsesTheSetHours() {
+        show(Palettes.LIGHT, settings = standIn.with(AppSettings.REMIND_HOURS, 4)!!)
+        place(Place.INBOX).performClick()
+        tap("Leave, 3 days")
+        absent("Remind me in 2 hours")
+        tap("Remind me in 4 hours")
+        assertEquals(listOf("remind"), alertCalls)
+        shown("You will be reminded in 4 hours, and again every 4 hours while it waits.")
+        tool(Tool.ALERTS)
+        shown("\"Remind me in 4 hours\" on a real approval brings it back every 4 hours")
+    }
+
+    @Test
+    fun mailFollowsTheCompanyDomainsAndTheSaveSetting() {
+        // Without the server's domains every sender is outside: the careful way round.
+        show(Palettes.LIGHT, settings = AppSettings.DEFAULTS.with(AppSettings.MAIL_SAVE_ATTACHMENTS, true)!!)
+        tool(Tool.MAIL)
+        tap("Project manager")
+        shown("This sender is not in the company.")
+        tap("pour-checklist.pdf")
+        absent("Saving to the phone is switched off.")
+        tap("Save to the phone")
+        shown("pour-checklist.pdf would be saved to the phone.")
+    }
+
+    @Test
+    fun aCockpitCardDoesNotLeadToAModuleThatIsOffAndMoreSaysNoMailWhenMailIsOff() {
+        show(Palettes.LIGHT, settings = standIn.with(AppSettings.MODULES, listOf("cockpit", "inbox"))!!)
+        // The supervisor's day has a Chat card; with Chat off it is still told, but leads nowhere.
+        reach(compose.onNode(hasText("3 unread.", substring = true))).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodes(hasText("3 unread.", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
+        // No made-up mail count on More, as a number or in words.
+        assertEquals(0, compose.onAllNodesWithContentDescription("More:", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        place(Place.MORE).performClick()
+        absent("unread")
+        assertEquals(0, compose.onAllNodes(hasText(Tool.MAIL.title) and hasClickAction()).fetchSemanticsNodes().size)
     }
 }

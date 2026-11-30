@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Folder
 import com.example.erp.core.Mail
 import com.example.erp.core.Mails
@@ -25,7 +26,10 @@ import java.time.LocalDateTime
  * (cleanup list).
  */
 @Composable
-fun MailPreviewScreen(now: LocalDateTime = LocalDateTime.now(), open: String? = null, onOpened: () -> Unit = {}, onCount: (Int) -> Unit = {}) {
+fun MailPreviewScreen(
+    now: LocalDateTime = LocalDateTime.now(), open: String? = null, onOpened: () -> Unit = {}, onCount: (Int) -> Unit = {}, onLeave: (() -> Unit)? = null,
+    settings: AppSettings = STAND_IN_SETTINGS.settings,
+) {
     val me = Person("You", "you@example.com")
     var mails by remember { mutableStateOf(sampleMails(now, me)) }
     LaunchedEffect(mails) { onCount(mails.count { it.unread }) }
@@ -39,10 +43,11 @@ fun MailPreviewScreen(now: LocalDateTime = LocalDateTime.now(), open: String? = 
             note = "Stand-in: put in Sent, not sent."
         },
         openLink = { link -> note = "Stand-in: the browser would open ${Mails.realHost(link)}." },
+        save = { file -> note = "Stand-in: $file would be saved to the phone." },
     )
     Column(Modifier.fillMaxSize()) {
         Notice(StatusKind.NONE, note, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
-        Box(Modifier.weight(1f)) { MailScreen(mails, me, setOf("example.com"), now, actions, open, onOpened) }
+        Box(Modifier.weight(1f)) { MailScreen(mails, me, settings.mailCompanyDomains.toSet(), now, actions, open, onOpened, onLeave, settings.mailSaveAttachments) }
     }
 }
 

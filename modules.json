@@ -385,13 +385,15 @@
         "deployment/stacks/drive.compose.json",
         "deployment/drive-clients.example.json",
         "deployment/native-clients-lock.json",
-        "tools/prepare_native_drive_clients.py"
+        "tools/prepare_native_drive_clients.py",
+        "tests/test_mail_picker.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
-        "tests/test_rebuild_templates.py"
+        "tests/test_rebuild_templates.py",
+        "tests/test_mail_picker.py"
       ],
       "upstream": [
         {

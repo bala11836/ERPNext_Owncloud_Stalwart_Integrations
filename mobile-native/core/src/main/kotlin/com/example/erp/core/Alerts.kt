@@ -5,7 +5,8 @@ import java.security.MessageDigest
 /**
  * Alerts: what the phone shows for a signal (plans of 27 and 28 November 2026, finalised by the owner).
  *
- * A signal carries no content: a kind, sometimes a count, a number of hours and a reference. **Every word shown is
+ * A signal carries no content: a kind, sometimes a count, a number of hours, a short code for the sort of thing and
+ * the server's mark of it. No document type, no document name, no site. **Every word shown is
  * written here. Nothing shown is ever taken from the signal**, so a wrong or forged signal cannot put a name, an
  * amount or a text on a locked phone; a kind this app does not know is dropped. (This is true of every signal the
  * app handles. The server must send data-only signals: see `AlertService`.)
@@ -46,9 +47,9 @@ enum class About(val code: String, val words: String) {
 
 sealed interface AlertAction {
     /**
-     * @param item set when exactly this one thing waits: its reference, so "Approve" and "Reject" on the alert
-     *   can open it. It is never shown and the app does not store it; the phone holds it inside the
-     *   alert while that alert lives.
+     * @param item set when exactly this one thing waits, so "Approve" and "Reject" on the alert can open it: the
+     *   server's mark for an approval (looked up in "what waits for me"), the chat's or the mail's number
+     *   otherwise. It is never shown.
      * @param test the phone's own test: it cannot be reminded of, only stopped.
      */
     data class Show(val slot: Slot, val words: String, val strength: Strength, val item: String? = null, val test: Boolean = false) : AlertAction
@@ -60,7 +61,7 @@ sealed interface AlertAction {
 
 /**
  * What the phone remembers between signals so it can count and remove: for each thing that waits, a short
- * fingerprint of its reference, never the reference itself. Nothing readable about the business is kept.
+ * the server's mark of it, which says nothing by itself. Nothing readable about the business is kept.
  */
 data class AlertState(
     val deciding: Set<String> = emptySet(),
@@ -81,37 +82,41 @@ object Alerts {
      */
     const val MAX_MARKS = 500
 
-    /** The fingerprint kept for one waiting thing. The same thing always gives the same fingerprint. */
-    fun mark(doctype: String, docname: String): String =
-        MessageDigest.getInstance("SHA-256").digest("$doctype\n$docname".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+    private val MARK = Regex("[0-9a-f]{32}")
 
-    private fun mark(data: Map<String, String>): String? {
-        val doctype = data["doctype"].orEmpty()
-        val docname = data["docname"].orEmpty()
-        return if (doctype.isEmpty() || docname.isEmpty() || doctype.length > 200 || docname.length > 200) null else mark(doctype, docname)
-    }
+    /**
+     * The server's mark of one waiting thing: 32 hex characters, made there with a key of its own and different for
+     * every person. The phone cannot make it and learns nothing from it; it only compares: the alert and its
+     * removal carry the same one, and "what waits for me" lists it beside the thing it stands for.
+     */
+    private fun mark(data: Map<String, String>): String? = data["mark"]?.takeIf { MARK.matches(it) }
+
+    /** A fingerprint of a chat's number, so the number itself is not kept. */
+    private fun fingerprint(room: String): String =
+        MessageDigest.getInstance("SHA-256").digest("room\n$room".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
     private fun number(text: String?, max: Int): Int? = text?.takeIf { it.length <= 6 && it.all { c -> c in '0'..'9' } && it.isNotEmpty() }?.toInt()?.coerceIn(0, max)
 
-    /** The kind of thing, from the server's short code, or from a document type this app knows; null otherwise. */
-    fun about(data: Map<String, String>): About? {
-        About.entries.find { it.code == data["about"] }?.let { return it }
-        val doctype = data["doctype"].orEmpty()
-        return when {
-            doctype.length > 200 -> null
-            "Attendance" in doctype -> About.ATTENDANCE
-            doctype == "Payment Entry" -> About.PAYMENT
-            doctype in setOf("Purchase Order", "Purchase Invoice", "Material Request") -> About.PURCHASE
-            doctype == "Leave Application" -> About.LEAVE
-            doctype == "Expense Claim" -> About.PETTY_CASH
-            doctype == "Stock Entry" -> About.STORE
-            else -> null
-        }
-    }
+    /** The sort of thing, from the server's short code; null when it sends none or one this app does not know. */
+    fun about(data: Map<String, String>): About? = About.entries.find { it.code == data["about"] }
+
+    /** "1 hour", "2 hours". */
+    private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"
+
+    /** The button: "Remind me in 2 hours". The hours are a setting (B47); the person does not choose them. */
+    fun remindLabel(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind me in ${hours(hours)}"
+
+    /** The same on an alert's banner, where room is short: "Remind in 2 hours". */
+    fun remindShort(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind in ${hours(hours)}"
+
+    /** What the screen says after the button. */
+    fun remindNote(hours: Int = AppSettings.DEFAULTS.remindHours): String =
+        "You will be reminded in ${hours(hours)}, and again every ${if (hours == 1) "hour" else hours(hours)} while it waits."
 
     /**
-     * "Remind me in 2 hours" has come due (the developer's decision of 28 November 2026: fixed at 2 hours, at every
-     * hour of the day, repeating until nothing waits). Nothing waiting any more: nothing is shown and the repeat ends.
+     * "Remind me later" has come due (the developer's decision of 28 November 2026: at every hour of the day,
+     * repeating until nothing waits; every 2 hours by default, a setting since 30 November). Nothing waiting any
+     * more: nothing is shown and the repeat ends.
      */
     fun remind(state: AlertState, asked: Boolean = false): AlertAction = when {
         state.deciding.isNotEmpty() -> AlertAction.Show(Slot.DECIDE, reminderWords(state.deciding.size, null), Strength.RING)
@@ -145,7 +150,8 @@ object Alerts {
     const val TEST_WORDS = "Test alert. This is how an approval rings."
 
     /**
-     * One signal in, the new state and what to do out. The server's kinds (owner's note of 28 November 2026):
+     * One signal in, the new state and what to do out. The server's kinds (the owner's shapes of 28 November 2026,
+     * `v: 2`: a kind, `mark`, and `about` when the server has a code):
      * `approval`, `verify` (something waits for a decision), `returned` (something came back to its sender, shown
      * as "rejected"), `reminder`, `remove`. `message` and `mail` are for the chat and mail senders. `notice` is
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
@@ -164,11 +170,11 @@ object Alerts {
             "approval", "verify" -> {
                 val mark = mark(data)
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark
-                // A signal without a usable reference still rings: a real approval is never dropped for a missing field.
+                // A signal without a usable mark still rings: a real approval is never dropped for a missing field.
                 // When this is the only thing waiting, the alert says its kind and can lead straight to it.
                 val only = mark != null && deciding == setOf(mark)
                 val words = if (only || deciding.isEmpty()) about(data)?.words ?: waitingWords(1) else waitingWords(deciding.size)
-                return state.copy(deciding = deciding) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = data["docname"].takeIf { only })
+                return state.copy(deciding = deciding) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only })
             }
             "returned" -> {
                 val mark = mark(data)
@@ -197,7 +203,7 @@ object Alerts {
             "message" -> {
                 val room = reference(data["room"] ?: data["room_id"])
                 // One alert for all chats, counting the chats, not the messages. A chat without a number counts once.
-                val chats = if (state.chats.size >= MAX_MARKS) state.chats else state.chats + (room?.let { mark("room", it) } ?: "?")
+                val chats = if (state.chats.size >= MAX_MARKS) state.chats else state.chats + (room?.let { fingerprint(it) } ?: "?")
                 // A message in a busy room makes no sound; one to me alone, or one that names me, does.
                 // The chat sender marks it itself: `prio` is "high" for those and "normal" for a busy room.
                 val strength = if (data["prio"] == "normal") Strength.QUIET else Strength.ALERT
@@ -218,7 +224,7 @@ object Alerts {
             "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"]) {
                 "chat" -> {
                     val room = reference(data["room"])
-                    val left = if (room == null) emptySet() else state.chats - mark("room", room)
+                    val left = if (room == null) emptySet() else state.chats - fingerprint(room)
                     return state.copy(chats = left) to if (left.isEmpty()) AlertAction.Remove(Slot.MESSAGE) else AlertAction.Show(Slot.MESSAGE, chatWords(left.size), Strength.QUIET)
                 }
                 "mail" -> return state.copy(mails = 0) to AlertAction.Remove(Slot.MAIL)

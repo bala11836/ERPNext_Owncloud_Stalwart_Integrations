@@ -156,13 +156,13 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 37 | 37 |
+| General | [pending/general.md](p-list/general.md) | 38 | 38 |
 | DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
 | Drive | [pending/drive.md](p-list/drive.md) | 4 | 4 |
 | Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
-| ERP | [pending/erp.md](p-list/erp.md) | 21 | 21 |
+| ERP | [pending/erp.md](p-list/erp.md) | 23 | 23 |
 | Mail | [pending/mail.md](p-list/mail.md) | 6 | 6 |
-| Mobile | [pending/mobile.md](p-list/mobile.md) | 10 | 10 |
+| Mobile | [pending/mobile.md](p-list/mobile.md) | 12 | 12 |
 | Portal (eZone) | [pending/portal.md](p-list/portal.md) | 5 | 5 |
 | Raven and Insights | [pending/raven.md](p-list/raven.md) | 1 | 1 |
 | Sign-in | [pending/signin.md](p-list/signin.md) | 8 | 8 |
@@ -276,4 +276,9 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P129 | The chat's sign-in and sign-out page is plain, not Element's photo | [General](p-list/general.md) | erp · **State:** in progress | in progress |
 | P130 | Every upstream finding gets a decision; the watch reads what the NAS really runs | [General](p-list/general.md) | test-site · **State:** in progress | in progress |
 | P131 | The NAS apps upgraded as one batch: RustFS 1.0.7, Tailscale v1.104.7; TrueNAS 27.0 when released | [General](p-list/general.md) | test-site · **State:** open | open |
+| P132 | The restore drill waits for the real database server, keeps its errors, retries once | [General](p-list/general.md) | test-site · **State:** in progress (public #209 open) | in progress |
+| P134 | The native app's sign-in and attendance on the server | [Mobile](p-list/mobile.md) | erp, portal, test-site · **State:** in progress | in progress |
+| P135 | Offline face attendance: the server side, the settings and the agreement | [ERP](p-list/erp.md) | mobile, test-site · **State:** in progress | in progress |
+| P136 | The team capture refuses a made-up location | [ERP](p-list/erp.md) | mobile · **State:** in progress | in progress |
+| P137 | The native app's release signing key: held by the company, backed up, and named in production's app-link file | [Mobile](p-list/mobile.md) | portal, signin · **State:** open (owner: "we'll clear this up later", 30 November 2026) | open |
 <!-- APP-INDEX-END -->

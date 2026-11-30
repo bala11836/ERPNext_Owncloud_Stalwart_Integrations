@@ -80,6 +80,21 @@ class WatchLicenceTests(unittest.TestCase):
             self.assertIn('our version is under Apache-2.0', f['title'])
         self.assertIn('Hold', uw.render('daily digest', TODAY, found))
 
+    def test_a_sub_module_tag_is_not_the_apps_newest_release(self):
+        """Seen on the test VM, 30 November 2026: Element Web's repository also tags module/banner/v2.2.0."""
+        answers = {'/repos/example/app/releases?per_page=50': [{'tag_name': 'module/banner/v2.2.0', 'body': ''},
+                                                               {'tag_name': 'v2.0.1', 'body': ''}],
+                   '/repos/example/app': lic('AGPL-3.0'), '/repos/example/app/license?ref=2.0.0': lic('AGPL-3.0'),
+                   '/repos/example/app/license?ref=v2.0.1': lic('AGPL-3.0'),
+                   '/repos/example/app/license?ref=module%2Fbanner%2Fv2.2.0': lic('NOASSERTION')}
+        found, watch = self.run_check(answers)
+        self.assertEqual(found, [])
+        self.assertIn('/repos/example/app/license?ref=v2.0.1', watch.asked)
+        for tag in ('1.2.3', 'v1.2.3', 'version/2026.8.7', 'release-1.2', 'V2.0'):
+            self.assertTrue(uw.release_tag(tag), tag)
+        for tag in ('module/banner/v2.2.0', '@scope/pkg@1.0.0', 'helm-chart-1.0', 'docs-v3'):
+            self.assertFalse(uw.release_tag(tag), tag)
+
     def test_pinned_commit_is_the_reference(self):
         c = component(version=None, commit='c' * 40, branch='develop')
         answers = {'/repos/example/app': lic('GPL-3.0'), '/repos/example/app/license?ref=' + 'c' * 40: lic('MIT')}

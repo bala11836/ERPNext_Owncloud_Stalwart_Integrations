@@ -80,7 +80,7 @@ Backups: both databases (`pg_dumpall` in each database container) and the volume
 **Our module inside the chat screen** (owner, 29 November 2026; register CHAT-8): `web-module/` is mounted into
 the Element Web image as `/modules/cloud-desk`, which the image loads as a module. It replaces Element's two left
 panes by one: each space is a heading with a drop-down of its rooms, one-to-one chats are under "People"; there is
-no "+", no settings screen and no prompt. Element's own search stays (owner, 30 November 2026): a "Search" button
+no "+", no settings screen and no prompt; the sign-in and sign-out page is plain (white in light mode) instead of Element's photo (P129). Element's own search stays (owner, 30 November 2026): a "Search" button
 at the top of the pane opens Element's search window, as Ctrl+K does, and a room's message search is shown. Inside
 the Desk it answers the Desk's messages: `ready` (on load, and with `signedIn: true` after sign-in), `look` (mode
 and font size, as Element's own settings), `unsaved?` and `signout`. It

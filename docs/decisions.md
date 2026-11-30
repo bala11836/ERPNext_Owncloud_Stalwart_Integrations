@@ -6,6 +6,19 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### The chat's sign-in and sign-out page is plain, not Element's photo (P129)
+
+- **Owner (30 November 2026), on the photo behind Element's sign-in box in the Desk's chat screen:** "make this
+  white background".
+- **What:** our chat module's style gives that page the page colour (white in light mode, the dark canvas in dark
+  mode, so a dark Desk is not lit up white), removes the blurred copy of the photo and the dark band under the
+  footer, and shows the footer in grey. Element's Blog, Mastodon and GitHub links are emptied in its configuration;
+  Element always adds "Powered by Matrix", which stays.
+- **Why the module and not only Element's setting:** Element 1.12.36 takes one image for the page
+  (`branding.welcome_background_url`), but its footer keeps a dark band and white links, which a white image would
+  leave behind. The module's style covers both, needs no new file and is checked with the module at every Element
+  upgrade (register CHAT-8).
+
 ### Team tasks: a request ID on adding and acting (P121)
 
 - **Why:** acts-21's review of the developer's app (#200): `add` had no request ID, so a retry after a lost answer

@@ -66,6 +66,18 @@ class Module(unittest.TestCase):
         for heading in ("'People'", "'Other rooms'"):
             self.assertIn(heading, MODULE)
 
+    def test_the_sign_in_page_is_plain_not_a_photo(self):
+        # owner, 30 November 2026: "make this white background" (P129)
+        self.assertIn('.mx_AuthPage{background:var(--cpd-color-bg-canvas-default)!important}', MODULE,
+                      'the page colour beats the photo Element sets inline; white in light mode')
+        self.assertIn('.mx_AuthPage_modalBlur{display:none!important}', MODULE, 'no blurred copy of the photo')
+        self.assertIn('.mx_AuthFooter{background:none!important;opacity:1}', MODULE, 'no dark band at the bottom')
+        self.assertIn('.mx_AuthFooter a:link,.mx_AuthFooter a:visited,.mx_AuthFooter a:hover'
+                      '{color:var(--cpd-color-text-secondary)!important}', MODULE, 'the footer stays readable')
+        config = json.loads((ROOT / 'integrations/chat/element-config.json').read_text(encoding='utf-8'))
+        self.assertEqual(config['branding'], {'auth_footer_links': []},
+                         "no Blog, Mastodon or GitHub links; Element keeps its own \"Powered by Matrix\"")
+
     def test_the_message_box_does_not_speak_of_encryption(self):
         words = json.loads((ROOT / 'integrations/chat/web-module/translations.json').read_text(encoding='utf-8'))
         self.assertEqual(set(words), {'composer|placeholder', 'composer|placeholder_reply', 'composer|placeholder_thread'})

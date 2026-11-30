@@ -1,6 +1,6 @@
 # ERP: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 28 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -590,11 +590,11 @@ items as one person and send two as another, then read both lists as each and as
 
 ### P121 — Team tasks: pick up, assign and track work to completion, with one board for every level
 
-**App:** erp · **Also touches:** portal, mobile, dms, general · **State:** open
+**App:** erp · **Also touches:** portal, mobile, dms, general · **State:** in progress
 
 **Owner, 28 November 2026:** "lets go with 'inside ERPNext' with a dashboard tracking tool for quick glance", "include
-the full scope in the P item", "lets start working on this now". Opened the same day. **This item is the plan; nothing
-is built yet.** The design below is the agent's proposal on the owner's requirements; the points under "For the owner
+the full scope in the P item", "lets start working on this now". Opened the same day. **Step 1 of 6 is built and on the test site (29 November 2026,
+see Progress). On 29 November the owner made it part of one Inbox that is the home: read "Changed by the owner" first.** The design below is the agent's proposal on the owner's requirements; the points under "For the owner
 at planning" are the owner's to settle.
 
 **Why (owner):**
@@ -752,6 +752,93 @@ The screen, from top to bottom:
 7. **May team members see each other's tasks?** The proposal: no; own tasks and the ones they gave.
 8. **The name** people see: "Tasks".
 
+**Answered by the owner (29 November 2026, on questions 1 and 2):**
+1. **Our own record.**
+2. **The level is another side of the designation, filled in when the employee is onboarded.** There may be many
+   designations, but each fits one of the pre-defined levels of the escalation matrix, or the last one, people who
+   have no login. So: six levels (top management, department head, project manager, site supervisor or engineer,
+   team member, no login); each designation is mapped to one; the person's projects or departments are given at
+   onboarding.
+
+**The other questions: agent's defaults, owner asleep** (owner, 28 November, night: "dont wait for my decisions").
+Each is what is built or will be built unless the owner says otherwise:
+- **3, departments:** the board uses ERPNext's departments as they are; head-office work is the row with no project.
+  Whether the departments are renamed to the nine areas is left open (agent's default, owner asleep).
+- **4, proof and second check:** set per task by the person who gives it; no rule per kind yet (agent's default,
+  owner asleep).
+- **5, compliance calendar:** the company enters its own list; no starter list is shipped (agent's default, owner
+  asleep; step 3).
+- **6, escalation days:** 2 days to the department head, 7 to the next level (agent's default, owner asleep;
+  step 4).
+- **7, team members do not see each other's tasks** (agent's default, owner asleep; built so).
+- **8, the name is "Tasks"** (agent's default, owner asleep).
+- **New, from building step 1 (agent's defaults, owner asleep):**
+  - a supervisor or engineer sees the tasks of the people who **report to them** on the employee record, not a
+    whole site;
+  - a user without an employee record counts as a team member; only `Administrator` is top management without a
+    designation;
+  - rows of projects or departments count only for the three management levels;
+  - a department head heads exactly the departments listed; departments under them in the tree are not followed;
+  - a manager may also start or finish a task for its person; the second check must then be someone else;
+  - the due date is not moved by the task's own person, top management aside;
+  - where the level is kept: a list of our own (`Team Task Level`, designation to level) and one per person
+    (`Team Task Scope`), so nothing is added to ERPNext's Designation or Employee forms. The owner's words "filled
+    when the employee is onboarded" are met by the procedure (SOP), not yet by a field on the onboarding screen.
+
+**Progress (29 November 2026): step 1 built, offline-tested, not on the test site.**
+- Public draft PR #169 (`p121/tasks-core`, `a5cb56b`): the module `team_tasks` (the record and its trail, the six
+  levels, who sees and does what, the calls `mine`, `board`, `task`, `people`, `add`, `act`), its README, the
+  decision-log entry of 29 November, register entry ERPNEXT-4, `docs/sop/team-tasks.md` (draft).
+- 35 offline tests, one per level among them.
+- **Not on the test site:** the test ERP holds another session's build (`90fc6f1`, the Desk top bar and the owner's
+  night list) that waits for the owner's look. Step 1 joins the test site after that, or in the same batch.
+- **Still to do in step 1:** the test site with the made-up accounts of P105; a field for the level and the scope
+  on the onboarding screen, if the owner wants it there and not only in the procedure.
+
+**Changed by the owner (29 November 2026, morning): one Inbox is the home; no separate Tasks screen.**
+- **One name, "Inbox", on the Desk and in the phone app.** The Desk's alerts button and notifications button merge
+  into it. Owner: "let SOP record that inbox is for collecting all alerts and notifications from workflow as well as
+  app itself".
+- **The Inbox is the home:** the Desk's address opens straight into it; the phone's first screen is the same. The
+  word "Tasks" is shown nowhere. What this item builds is the "my work" and "Team" parts of the Inbox.
+- **Three cards on top** (owner): approvals; the gist of unread mail; chat mentions. A click on anything opens the
+  application it belongs to.
+- **Below, one list in three groups** (agent's plan, owner: "ok"): needs my decision; my work; for my information.
+  Mail and chat stay cards. One thing appears once. Managers get a switch Mine | Team in the same screen; everyone
+  opens on Mine.
+- **Added from the owner's words:** turnaround times (days from given to done, share done on time, per person and
+  department) and follow-ups (a manager's nudge, on the trail and in the person's Inbox).
+- **Replaced:** section 5 above (the Tasks counter beside the bell, the board as a screen of its own) and the
+  phone's separate Tasks screen in section 6. The nine dashboards stay screens of their own.
+- **Answered by the owner (29 November 2026):** the brand icon "will act as Home button = minimize everything and
+  shows inbox on the desk"; search stays in the top bar ("yes"). Full screen, which the brand icon toggled until
+  now (P111, P09), is dropped: "full screen not required anymore" (owner, 29 November 2026). P09 (the portal's
+  full-screen toggle) is to be closed as no longer wanted. The mail card shows subjects
+  (agent's default; the other choice is counts only).
+- **Told:** the session that holds the Desk top bar (it changes the bar in public #166 once this is recorded); the
+  app developer on public #114 (issuecomment-7249883535).
+- **Build order now:** step 2 is the Inbox home on the Desk (cards, groups, Mine and Team, turnaround,
+  follow-ups) with one call that returns the whole Inbox; then pick-up (step 3), reminders and escalation (step 4),
+  the phone (step 5).
+
+**Changed for the phone only (owner, 29 November 2026, later the same day):** the Desk keeps one Inbox; the phone
+splits it into Cockpit, Tasks and Inbox (bar: Cockpit, Tasks, Inbox, Chat, More; details and the owner's words in
+P50). For this item:
+- The phone has a **Tasks** tab with "my work" and Mine | Team; a task is not also a line in the phone's Inbox. The
+  phone therefore asks the tasks part and the Inbox part separately; the one call for the whole Inbox stays right
+  for the Desk.
+- **Notices are in the Inbox only** (the Notices room in chat is dropped), so the Inbox's call of step 2 must carry
+  them ("for my information").
+- **"Make a task" on a chat message** (managers): `team_tasks.api.add` must accept the chat message as the source;
+  `service.add` already stores a source, the call does not pass one.
+- Recorded in public draft #172 (on top of #169). Told to session system32-7c, which holds this item. Not built.
+
+**On the test site (29 November 2026, about 09:00 IST):** step 1 runs on the test ERP in the test combination
+`test/desk-top-bar` `2ef6edb` (the other session's `90fc6f1` plus this module). 85 suites in the image; 37 of 37
+HTTP checks as the six made-up accounts (`tools/check_team_tasks_levels.py`); receipt
+`p121-test-erp-team-tasks-core-2ef6edb`. Three items titled "QA task: ..." are left there to look at. Not checked:
+a browser.
+
 **Mock-up (28 November 2026):** the board at three levels (top management, department head, project manager) and
 the phone's "My tasks", with made-up figures, on a design canvas shared with the owner (private record). It shows
 the layout only; nothing in it is built.
@@ -778,3 +865,32 @@ the Desk counter, the board and the phone agree; an overdue task is escalated on
 register entries are in the same pull requests as the behaviour.
 
 **Related:** P53, P111, P108, P118, P119, P120, P110, P50, P72, P74, P103, P104, P105.
+
+### P122 — The person's own check-in on the phone: shift, selfie, no location, made-up location, correction, refusal codes
+
+**App:** erp · **Also touches:** mobile · **State:** in progress
+
+**Why (owner, 29 November 2026):** the app developer's questions 5 to 9 and 11 on public #114
+(issuecomment-7252371893) showed six gaps in the own check-in. The agent recommended an answer to each; owner:
+"go", then "Questions 5, 6, 7, 8, 9 and 11 mean new server work on attendance — you do this while my colleague will
+be working on mobile app". Answers posted on #114 (issuecomment-7253057017).
+
+**What (as built):**
+1. A Field Site setting "Own check-in without a selfie", off by default (question 5).
+2. The server chooses the shift from the time; from two hours before a shift starts, that shift (question 6). The
+   two hours are the agent's number (`domain.SHIFT_LEAD`).
+3. `self_correct`: a returned own check-in is corrected on the same entry and sent again (question 7).
+4. No location at all: accepted with the mark `location_missing`, never approved without an approver (question 8).
+5. A location the phone marks as made up is refused; approvers and attendance managers get a note (question 9).
+6. A `code` beside the sentence on every refusal of the own check-in (question 11).
+
+**Acceptance (test site):** each of the six, live; the earlier attendance checks still pass; older apps still work.
+
+**Progress (29 November 2026):** public draft #173 (`p122/own-check-in`, `9df8d9f`, on top of #161), CI passed on
+`3f0bd2b`. On the test ERP in the combination `test/desk-top-bar` `b2b4791` (receipt
+`p122-p108-test-erp-b2b4791`): 94 of 94 custom-hr live checks, among them the 9 new ones; 86 suites in the image.
+**Not done:** no phone has used it; the supervisors' screens still refuse with the code `refused`; codes for team
+capture, transfer and review are a later step. When #173 and #156 are both merged, the app-contract fingerprint must
+be renewed in whichever merges second (done in the test combination: `fd6d98812d72`).
+
+**Related:** P50, P103, P104, P82, P105.

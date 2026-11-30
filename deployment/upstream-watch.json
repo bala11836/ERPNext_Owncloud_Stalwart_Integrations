@@ -85,6 +85,12 @@
       "branch": "main",
       "exposure": "build"
     },
+    "frigate": {
+      "name": "Frigate (TrueNAS app)",
+      "host": true,
+      "github": "blakeblackshear/frigate",
+      "exposure": "tailnet"
+    },
     "ghcr.io/goauthentik/server": {
       "name": "authentik",
       "github": "goauthentik/authentik",
@@ -207,6 +213,12 @@
     "opencv_zoo": {
       "name": "OpenCV Zoo (face models, P95)",
       "github": "opencv/opencv_zoo",
+      "branch": "main",
+      "exposure": "internal"
+    },
+    "face_anti_spoofing": {
+      "name": "MiniFASNet ONNX weights (live-face check, P95)",
+      "github": "yakhyo/face-anti-spoofing",
       "branch": "main",
       "exposure": "internal"
     },

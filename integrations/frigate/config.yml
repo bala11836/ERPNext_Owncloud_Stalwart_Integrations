@@ -1,0 +1,90 @@
+# Frigate 0.18.3 configuration for a one-camera trial (P46).
+# Copy to the app's config folder as config.yml. Keep camera passwords out of
+# this file: Frigate replaces {FRIGATE_*} placeholders in camera paths with
+# environment variables set in the app (see README.md).
+
+mqtt:
+  enabled: false
+
+auth:
+  enabled: true
+  failed_login_rate_limit: "1/second;5/minute;20/hour"
+  session_length: 43200
+
+# No graphics chip on the trial host: OpenVINO on the processor with the
+# model bundled in the image (Frigate docs, object detectors, SSDLite).
+detectors:
+  ov:
+    type: openvino
+    device: CPU
+
+model:
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+
+objects:
+  track:
+    - person
+    - car
+    - motorcycle
+    - bicycle
+
+# Recordings stay as long as the recorder's storage allows (owner, 29 November
+# 2026). Frigate has no such setting: the day limits below are only a far
+# ceiling, and Frigate's own low-space cleanup deletes the oldest recordings
+# when less than about an hour of space is left in /media/frigate/recordings
+# (on the trial: the dataset's quota). Snapshots are not part of that cleanup,
+# so they keep a day limit.
+record:
+  enabled: true
+  continuous:
+    days: 3650
+  alerts:
+    retain:
+      days: 3650
+  detections:
+    retain:
+      days: 3650
+
+snapshots:
+  enabled: true
+  retain:
+    default: 30
+
+# Live view (P87): the recorder's own restream (go2rtc) connects to the camera
+# once per stream; recording, detection and the live view all read from it.
+# Its ports (8554, 1984) stay inside the app and are never published.
+go2rtc:
+  streams:
+    cam1:
+      - rtsp://{FRIGATE_CAM1_USER}:{FRIGATE_CAM1_PASSWORD}@{FRIGATE_CAM1_HOST}:554/Streaming/Channels/101
+    cam1_sub:
+      - rtsp://{FRIGATE_CAM1_USER}:{FRIGATE_CAM1_PASSWORD}@{FRIGATE_CAM1_HOST}:554/Streaming/Channels/102
+
+# The trial camera (an Annke I51DS). Its address, view-only user and password
+# come from the app's environment variables (see README.md), so the same file
+# is deployed unchanged.
+cameras:
+  cam1:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/cam1
+          input_args: preset-rtsp-restream
+          roles: [record]
+        - path: rtsp://127.0.0.1:8554/cam1_sub
+          input_args: preset-rtsp-restream
+          roles: [detect]
+    live:
+      streams:
+        Main: cam1
+        Small: cam1_sub
+    detect:
+      width: 640
+      height: 360
+      fps: 5
+
+version: 0.18-0

@@ -1,6 +1,6 @@
 # General: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -1509,6 +1509,16 @@ used only when we refresh a copy at an upgrade. It also covers a publisher being
 during a deploy, and every deploy proves the copy works. The cost: the copy store becomes part of production (if it
 is down, deploys fail), so it needs its own monitoring, backups and private-network access from production. A middle
 step: the test site uses option D while production stays on option C.
+
+**Size and cost (measured 30 November 2026):** the 20 digest-pinned images in our stack files are 4.2 GB to
+download (linux/amd64; largest ONLYOFFICE 0.94 GB, Paperless 0.82 GB, Gotenberg 0.70 GB). With our own ERP and Mail
+images, source and release files, and one previous version kept for rollback, about 15 to 25 GB (estimate, not
+measured). Neither option keeps the copy on the production VPS: it must survive the loss of that server. For C,
+private GitHub repositories cost nothing, GitHub's container registry is "currently free" (GitHub promises a month's
+notice before charging; its listed package rate is USD 0.008 per GB per day, about 0.25 per GB a month), and RustFS
+uses disk the TrueNAS already has. D adds a registry the servers download from: either GitHub's (production then
+depends on GitHub at every deploy) or our own on TrueNAS over the private network (production deploys then depend
+on the office link and the NAS being up), plus its monitoring and backups.
 
 **Open decisions (owner):** C for all adopted upstreams now; whether and when D is used, for the test site or for
 the most critical apps (ERP, sign-in, mail). The store for images (for example a registry, or image archives in

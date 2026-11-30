@@ -168,7 +168,8 @@ test, merge and production change that the owner takes up.
   is new, `YYYY-Www.md` as the weekly roll-up of everything still open,
   `state.json`, `status.json`, and one summary line. Exit code 0 fine, 1 a
   source failed, 2 an urgent finding is open. It sends no messages and never
-  commits or pushes; delivering alerts is P72. `--dry-run` writes nothing.
+  commits or pushes. Its unit reports the result to the admin's alert inbox through the alert sender
+  (P72 stage 2: key `upstream-watch`, a failed source a warning, "upgrade now" critical). `--dry-run` writes nothing.
 - **False positives:** the profile's `ignore` list (finding id or advisory id
   plus the reason); ignored findings stay visible in the roll-up.
 - **Install** on a host without production credentials (for example the test
@@ -179,6 +180,8 @@ test, merge and production change that the owner takes up.
   `/etc/systemd/system/` (without `.example`) and
   `systemctl enable --now upstream-watch.timer`. The service runs as a
   temporary unprivileged user; digests land in `/var/lib/upstream-watch`.
+  Install the alert sender in `/opt/cloud-alerts` and the `cloud-alerts` group (`erpnext_drive_integrations/admin_alerts/README.md`, "Installing the sender") first (the unit needs both; without
+  `/etc/cloud-alerts/config.json` it runs the watch as before).
   The nightly pull runs as root with its own `umask 022`, so the files it
   updates stay readable for that user. A checkout updated under the service's
   `UMask=0077` (the unit before 29 November 2026) needs

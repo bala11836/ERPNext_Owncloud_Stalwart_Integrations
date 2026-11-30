@@ -5,8 +5,14 @@ After=network-online.target
 [Service]
 Type=oneshot
 DynamicUser=yes
-ExecStart=/usr/bin/python3 /opt/cloud-monitoring/https_probe.py /etc/cloud-monitoring/targets.json
-TimeoutStartSec=50s
+# The dynamic user reads the sender token through the cloud-alerts group (token file 0640 root:cloud-alerts).
+SupplementaryGroups=cloud-alerts
+# P72 stage 2: the check runs through the alert sender (erpnext_drive_integrations/admin_alerts/README.md,
+# "Installing the sender"), which reports it to the ERP alert inbox; without /etc/cloud-alerts/config.json
+# it just runs the check.
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key https-probe --title "A site or certificate check failed" --severity critical -- /usr/bin/python3 /opt/cloud-monitoring/https_probe.py /etc/cloud-monitoring/targets.json
+# Room for the sender after the check: up to 10 s to the inbox, and the direct mail if the inbox is down.
+TimeoutStartSec=90s
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

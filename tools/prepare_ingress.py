@@ -5,6 +5,7 @@ Publish only to the administrator-selected proxy directory. The proxy must join
 the workspace network. The test ERP can use a dedicated test identity service.
 """
 import argparse
+import ipaddress
 import json
 from pathlib import Path
 import re
@@ -62,8 +63,14 @@ def prepare(source, profile):
     middlewares['alt-svc-clear']={'headers':{'customResponseHeaders':{'Alt-Svc':'clear'}}}
     middlewares['dms-frame']={'headers':{'customResponseHeaders':{'X-Frame-Options':'',
         'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
-    middlewares['private-admin']={'ipAllowList':{'sourceRange':profile.get('admin_networks',
-                                                        ['100.64.0.0/10','127.0.0.1/32'])}}
+    admin_networks=profile.get('admin_networks',['100.64.0.0/10','127.0.0.1/32'])
+    # The relay's source on this host (it forwards public visitors) must never count as private, or every
+    # private-only route below would be public through the relay (P72 stage 2).
+    for relay in profile.get('proxy_protocol_trusted_ips') or []:
+        address=ipaddress.ip_network(relay if '/' in relay else relay+('/128' if ':' in relay else '/32'))
+        if any(address.overlaps(ipaddress.ip_network(n)) for n in admin_networks):
+            raise ValueError('The relay source '+relay+' lies in admin_networks')
+    middlewares['private-admin']={'ipAllowList':{'sourceRange':admin_networks}}
     route('erp',hosts['erp'],'erp',middleware=['identity-clean','sso-auth'])
     if profile.get('website_front_page'):
         # P47: the company front page answers the exact front path of the host and
@@ -164,6 +171,17 @@ def prepare(source, profile):
             if profile.get('relay_target'):value['middlewares']=value.get('middlewares',[])+['alt-svc-clear']
             routers[key]=value
         middlewares.update(native.get('middlewares',{}))
+    # P72 stage 2: servers report to the ERP alert inbox. Production serves the route on its private (tailnet-only)
+    # entry point; the test ingress has only the public one, so it uses production's route (same rule and header
+    # cleaning) limited to the private networks, as every other private-only route here (private-admin).
+    report=replace(yaml.safe_load((source/'deployment/config/proxy/cloud-alert-report.yaml').read_text())['http'])
+    for key,value in report['routers'].items():
+        value.update({'entryPoints':['https'],'priority':50000+value['priority'],'service':'erp',
+            'tls':{'certResolver':profile.get('cert_resolver','letsencrypt')}})
+        value['middlewares']=value.get('middlewares',[])+['private-admin']
+        if profile.get('relay_target'):value['middlewares']+=['alt-svc-clear']
+        routers[key]=value
+    middlewares.update(report.get('middlewares',{}))
     if not profile.get('existing_sso',True):route('sso',hosts['sso'],'sso')
     # Prefix every local reference, allowing this file alongside other projects.
     result={'http':{'routers':{},'services':{},'middlewares':{}}}

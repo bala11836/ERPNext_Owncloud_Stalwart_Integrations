@@ -170,8 +170,8 @@ class MainActivity : FragmentActivity() {
             // The phone shows its own question once or twice; after that only its settings can switch alerts on.
             fix == Fix.ALLOW && Build.VERSION.SDK_INT >= 33 && !askedForAlerts -> {
                 askedForAlerts = true
-                // The phone's own question. Asked the older way on purpose: the newer way needs a newer part than
-                // the fingerprint library brings, and one more library is not worth it for one question.
+                // The phone's own question, asked the older way. Since fragment 1.8.9 (1 Dec 2026) the newer way
+                // would work too; this one is kept because it works and is tested.
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
             }
             fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))

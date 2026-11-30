@@ -683,8 +683,10 @@ class MobileNativeTests(unittest.TestCase):
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
             self.assertIn(f'providers.gradleProperty("{name}")', build)
             self.assertNotIn(name, (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
-        # The link is believed only as the answer to the attempt this phone started: taken out once, state first.
-        self.assertIn('val made = synchronized(this) { attempt.also { attempt = null } }', account)
+        # The link is believed only as the answer to the attempt this phone started: taken out once, and only when it is
+        # the attempt's own; a wrong link leaves the attempt in progress (owner's review, 30 Nov).
+        self.assertIn('val made = synchronized(this) { if (attempt === pending) attempt.also { attempt = null } else null }', account)
+        self.assertIn('if (pending != null && checked is Returned.Refused && checked.why == SignInFailure.WRONG_LINK) return', account)
         check = rules.split('fun checkReturn(')[1].split('\n    }\n')[0]
         self.assertIn('if (expectedState == null) return Returned.Refused(SignInFailure.NOT_EXPECTED)', check)
         self.assertIn('MessageDigest.isEqual(', rules)
@@ -698,7 +700,10 @@ class MobileNativeTests(unittest.TestCase):
         # The attempt and a sign-in before the key exists are in memory only; nothing is written before the
         # server said who it is, and a different person's data is wiped first.
         self.assertNotRegex(account, r'(prefs|safe)\.[^\n]*(verifier|state\b)')
-        self.assertIn('if (user == null) return', account.split('private fun settle()')[1].split('\n    }\n')[0])
+        settle = account.split('private fun settle()')[1].split('\n    }\n')[0]
+        self.assertIn('val recorded = user ?: return', settle)
+        # A waiting pair goes in only beside its own person's data (owner's review, 30 Nov).
+        self.assertIn('freshOwner == recorded && safe.put(TOKENS', settle)
         use = account.split('private fun use(')[1].split('\n    }\n')[0]
         self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('wipe()'))
         self.assertLess(use.index('wipe()'), use.index('putString(USER, who)'))
@@ -706,7 +711,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('account.config.ready -> account.transport', main)
         transport = account.split('val transport = Transport {')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
-        self.assertEqual(transport.count('renew(first)'), 1)
+        self.assertEqual(transport.count('renew(first, mine)'), 1)
+        # A call is never sent again once another sign-in began (owner's review, 30 Nov).
+        self.assertLess(transport.index('if (generation != mine) return reply'), transport.rindex('http.callAs('))
         self.assertIn('if (again is Reply.Answer && again.status == 401) ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.

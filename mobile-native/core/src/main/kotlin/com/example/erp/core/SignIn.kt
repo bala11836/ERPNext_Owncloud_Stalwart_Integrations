@@ -24,7 +24,8 @@ import java.util.Base64
  * |     |                                                            | then live only in the safe                                          | |
  * | S2  | return with a good code while the app is open (signing in  | the tokens go straight into the safe                                | AccountTest s2 |
  * |     | again after the server ended the sign-in)                  |                                                                     | |
- * | S3  | a return with a wrong `state`                              | refused; nothing is sent to the server; the attempt ends            | SignInTest s3; AccountTest s3 |
+ * | S3  | a return with a wrong `state`                              | refused; nothing is sent to the server; the attempt stays in        | SignInTest s3; AccountTest s3 |
+ * |     |                                                            | progress (owner's review, 30 Nov: another app could cancel it)      | |
  * | S4  | the same return a second time (replayed `state`)           | refused; a signed-in person is not touched                          | SignInTest s4; AccountTest s4 |
  * | S5  | a return for another host, path or scheme, with a port, a  | refused                                                             | SignInTest s5 |
  * |     | name before an "@", two codes or two states, or no code    |                                                                     | |

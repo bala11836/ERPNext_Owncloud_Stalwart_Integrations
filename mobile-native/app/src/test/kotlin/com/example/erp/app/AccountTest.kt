@@ -74,6 +74,9 @@ class AccountTest {
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
         @Volatile var renewGate: java.util.concurrent.CountDownLatch? = null
 
+        /** Holds the answer to a ping until opened, to play a call that is still on its way. */
+        @Volatile var pingGate: java.util.concurrent.CountDownLatch? = null
+
         /** False: the server hands out tokens and then accepts none of them (an account switched off). */
         @Volatile var acceptsWhatItIssues = true
 
@@ -112,6 +115,7 @@ class AccountTest {
                     else -> 400 to """{"error": "unsupported_grant_type"}"""
                 }
             }
+            if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // Everything else needs a token the server still accepts.
             if (request.bearer !in valid) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
@@ -134,7 +138,8 @@ class AccountTest {
                 } catch (e: SocketException) {
                     break
                 }
-                client.use {
+                // Each connection on its own thread: a call held at a gate must not hold up the next person's sign-in.
+                thread { client.use {
                     val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                     val first = input.readLine().orEmpty()
                     val head = StringBuilder()
@@ -157,7 +162,7 @@ class AccountTest {
                     val (status, body) = answer(request)
                     val bytes = body.toByteArray()
                     client.getOutputStream().apply { write("HTTP/1.1 $status Answer\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes); flush() }
-                }
+                } }
             }
         }
 
@@ -275,12 +280,16 @@ class AccountTest {
         val account = account(server)
         val address = account.begin()!!
         account.returned(server.config.returnAddress + "?code=code-1&state=someone-elses")
-        assertEquals(Door.Out(SignInFailure.WRONG_LINK.sentence), account.door)
-        // The attempt ended with it: even the right state is worth nothing now.
-        account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
-        assertEquals(Door.Out(SignInFailure.NOT_EXPECTED.sentence), account.door)
+        // Owner's review, 30 Nov: a link that is not this attempt's own leaves it in progress, so another app cannot
+        // cancel a sign-in with an explicit intent; nothing was sent.
+        assertEquals(Door.Out(started = true), account.door)
         assertEquals(emptyList<String>(), server.asked)
-        assertFalse(account.waiting)
+        account.returned(server.config.returnAddress + "?state=x")
+        assertEquals(Door.Out(started = true), account.door)
+        // The right return still signs in.
+        server.challenge = param(address, "code_challenge")
+        account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
+        assertEquals("a@example.com", person(account.door))
     }
 
     @Test
@@ -329,7 +338,8 @@ class AccountTest {
         assertNotEquals(param(first, "state"), param(second, "state"))
         assertNotEquals(param(first, "code_challenge"), param(second, "code_challenge"))
         account.returned(server.config.returnAddress + "?code=code-1&state=" + param(first, "state"))
-        assertEquals(Door.Out(SignInFailure.WRONG_LINK.sentence), account.door)
+        // The old attempt's link is not the new attempt's own: refused, and the new one stays in progress (S3).
+        assertEquals(Door.Out(started = true), account.door)
         assertEquals(emptyList<String>(), server.asked)
         // No browser on the phone: said, and no attempt stays behind.
         val third = account.begin()!!
@@ -483,6 +493,101 @@ class AccountTest {
         account.returned(server.config.returnAddress + "?code=code-1&state=" + param(address, "state"))
         open(account)
         assertEquals("a@example.com", person(account.door))
+    }
+
+    /** Owner's review, 30 Nov, point 1: a call started for one person is never sent again under the next one's sign-in. */
+    @Test
+    fun aCallOfOnePersonIsNeverResentUnderTheNextPersonsSignIn() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.requests.clear()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.pingGate = gate
+        var reply: Reply? = null
+        val call = thread { reply = account.transport.call(ping, mapOf("photo" to "A's selfie"), callId) }
+        val until = System.currentTimeMillis() + 5_000
+        while (ping !in server.asked && System.currentTimeMillis() < until) Thread.sleep(10)
+        // While A's call is on its way, A signs out and B signs in: the server now accepts only B's token.
+        account.signOut(null)
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", person(account.door))
+        server.pingGate = null
+        gate.countDown() // A's call is answered 401
+        call.join(5_000)
+        assertFalse("A's call was not resent with B's token", server.requests.any { it.path.endsWith(ping) && it.bearer == "access-2" })
+        assertEquals(1, server.requests.count { it.path.endsWith(ping) })
+        assertEquals("A's call answers as A's: refused, not \"no connection\" to try again", Reply.Answer(401), (reply as Reply.Answer).let { Reply.Answer(it.status) })
+    }
+
+    /** Owner's review, 30 Nov, point 2: the next person's pair is never sealed beside the previous person's data. */
+    @Test
+    fun theNextPersonsWaitingPairIsNeverSealedBesideThePreviousPersonsData() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        serverEndsIt(server, account) // A's sign-in ended; A's user ID and key stay
+        server.user = "b@example.com"
+        server.bootstrapStatus = 500 // B signs in, and nobody says who B is yet (S26)
+        signIn(account, server)
+        assertEquals("a@example.com", account.user)
+        Session.lock()
+        open(account) // the app locks and opens again
+        assertNull("B's pair is not in A's safe", stored(Account.TOKENS))
+        // Once the server names B, A's data goes first, as for any different person (S24).
+        server.bootstrapStatus = 200
+        account.retry()
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+        assertFalse("A's key is gone", PhoneLock.hasKey(app))
+    }
+
+    /** Owner's review, 30 Nov, point 4: a renewal that answers after the app locked hands no token out while locked. */
+    @Test
+    fun aRenewalThatAnswersAfterTheAppLockedHandsNoTokenOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.requests.clear() // the sign-in's own exchange is not the renewal
+        wall += 3_600_000 // the token is due: the next call renews it first
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val call = thread { account.transport.call(ping, emptyMap(), callId) }
+        val until = System.currentTimeMillis() + 5_000
+        while (SignIn.TOKEN !in server.asked && System.currentTimeMillis() < until) Thread.sleep(10)
+        Session.lock()
+        gate.countDown()
+        call.join(5_000)
+        server.renewGate = null
+        val before = server.requests.size
+        assertEquals("locked: nothing is sent", Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
+        assertEquals(before, server.requests.size)
+        // Opened again: the renewed pair, kept in memory, goes into the safe.
+        open(account)
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+        assertFalse(account.waiting)
+    }
+
+    /** Second review, 1 Dec: a pair renewed while locked is never sealed under a key made after that key was lost. */
+    @Test
+    fun aPairRenewedUnderALostKeyIsNeverSealedUnderTheNextKey() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.requests.clear()
+        wall += 3_600_000
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val call = thread { account.transport.call(ping, emptyMap(), callId) }
+        val until = System.currentTimeMillis() + 5_000
+        while (SignIn.TOKEN !in server.asked && System.currentTimeMillis() < until) Thread.sleep(10)
+        Session.lock()
+        gate.countDown()
+        call.join(5_000)
+        server.renewGate = null
+        assertTrue("the renewed pair waits in memory", account.waiting)
+        // Someone adds a fingerprint: the key is erased, and a new one is made with another finger.
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit() // as the phone's key store does
+        Safe.wipe(app)
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().putString(PhoneLock.WRAPPED, "another-locked-data-key").commit()
+        Session.open(ByteArray(32) { 9 })
+        account.opened()
+        assertNull("the old pair is not in the new safe", stored(Account.TOKENS))
+        assertFalse(account.waiting)
+        assertEquals(Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
     }
 
     @Test

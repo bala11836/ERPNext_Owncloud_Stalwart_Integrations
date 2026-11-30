@@ -66,6 +66,19 @@ class Account(
     private var fresh: Tokens? = null
     private var freshStart: String? = null
 
+    /**
+     * Whose [fresh] pair it is: the person the start answer named, or null while no start answer came for it yet. It
+     * is sealed into the safe only beside that person's own data (owner's review, 30 Nov: the next person's pair could
+     * be sealed beside the previous person's data).
+     */
+    private var freshOwner: String? = null
+
+    /**
+     * Set when [fresh] is a pair renewed while the app was locked: the key it belongs to. Once that key is gone (erased,
+     * a fingerprint added), the pair is never used or sealed under the next key (second review, 1 Dec).
+     */
+    private var freshKey: String? = null
+
     /** Held for the whole of one renewal, network and all; never while holding this object's own lock. */
     private val renewing = Any()
 
@@ -107,7 +120,15 @@ class Account(
 
     private fun secret() = SignIn.secret(ByteArray(32).also { SecureRandom().nextBytes(it) })
 
-    private fun tokens(): Tokens? = fresh ?: Tokens.parse(safe.get(TOKENS))
+    /**
+     * The pair in use. Nothing while the app is locked (owner's review, 30 Nov: a renewal that answered after the app
+     * locked left its pair handed out from memory); a pair waiting in memory then waits only for [settle]. Before the
+     * phone's key exists, the first sign-in's pair is the one in memory.
+     */
+    private fun tokens(): Tokens? = if (PhoneLock.hasKey(app) && !Session.isOpen) null else waitingPair() ?: Tokens.parse(safe.get(TOKENS))
+
+    /** [fresh], unless it was renewed under a key that is gone since. */
+    private fun waitingPair(): Tokens? = fresh?.takeIf { freshKey == null || freshKey == PhoneLock.keyId(app) }
 
     /**
      * S1, S7: a new attempt. The address for the phone's browser, or null for a build that can sign in nowhere
@@ -138,9 +159,15 @@ class Account(
         // A link for another address is not a return at all: it leaves the attempt in progress alone (review, 30 Nov:
         // any app could end a real sign-in with a stray link).
         if (!link.startsWith(config.returnAddress + "?")) return
-        // Taken out before anything else: one attempt, one return.
-        val made = synchronized(this) { attempt.also { attempt = null } }
-        val checked = SignIn.checkReturn(config, made?.state, made?.startedAt ?: 0, running(), link)
+        val pending = synchronized(this) { attempt }
+        val checked = SignIn.checkReturn(config, pending?.state, pending?.startedAt ?: 0, running(), link)
+        // Not this attempt's own return (a wrong state, a damaged link): the attempt stays in progress, as for a stray
+        // link (owner's review, 30 Nov: another app could cancel a sign-in with an explicit intent).
+        if (pending != null && checked is Returned.Refused && checked.why == SignInFailure.WRONG_LINK) return
+        // Taken out only now that it is this attempt's own: one attempt, one return.
+        val made = synchronized(this) { if (attempt === pending) attempt.also { attempt = null } else null }
+        // Two returns at once: the other one took the attempt and is signing in; this one says nothing (second review).
+        if (checked is Returned.Code && pending != null && made == null) return
         val http = http
         if (checked !is Returned.Code || made == null || http == null) {
             // A link nobody asked for changes nothing for a person who is signed in (S4).
@@ -157,6 +184,8 @@ class Account(
         synchronized(this) {
             generation++
             fresh = answer.tokens
+            freshOwner = null // nobody's until the start answer names the person
+            freshKey = null
         }
         start()
     }
@@ -171,28 +200,33 @@ class Account(
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
         // Nothing is sent for nobody: locked, or signed out.
-        val first = usable() ?: return Reply.Answer(401)
+        val first = usable(mine) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
-        val second = renew(first) ?: return if (tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
+        // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
+        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
+        // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
+        // (owner's review, 30 Nov: A's selfie and place under B's account).
+        if (generation != mine) return reply
         val again = http.callAs(second.access, method, args, trackingId, read)
         if (again is Reply.Answer && again.status == 401) ended(mine) // S15: never a loop
         return again
     }
 
-    private fun usable(): Tokens? {
+    private fun usable(mine: Int): Tokens? {
         val now = tokens() ?: return null
-        return if (SignIn.renewDue(now, wall())) renew(now) ?: tokens() else now
+        return if (SignIn.renewDue(now, wall())) renew(now, mine) ?: tokens()?.takeIf { generation == mine } else now
     }
 
     /** One renewal at a time: two calls must never both spend the same renewal token. Null: none was made. */
-    private fun renew(old: Tokens): Tokens? = synchronized(renewing) {
+    private fun renew(old: Tokens, mine: Int): Tokens? = synchronized(renewing) {
         val http = http ?: return null
-        val mine = generation
+        // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
+        if (generation != mine) return null
         val now = tokens() ?: return null
-        if (now.access != old.access) return now // another call renewed it in the meantime
+        if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
         val refresh = now.refresh
         if (refresh == null) {
             ended(mine)
@@ -205,7 +239,14 @@ class Account(
                     if (generation != mine) return@synchronized false
                     // The server has already replaced the pair. If the app locked meanwhile and the safe takes
                     // nothing, the new pair waits in memory for the next opening instead of being lost.
-                    if (fresh != null || !safe.put(TOKENS, answer.tokens.sealed())) fresh = answer.tokens
+                    if (fresh != null || !safe.put(TOKENS, answer.tokens.sealed())) {
+                        // The pair renewed for the recorded person, unless a waiting sign-in's owner is still unknown.
+                        if (fresh == null) {
+                            freshOwner = user
+                            freshKey = PhoneLock.keyId(app)
+                        }
+                        fresh = answer.tokens
+                    }
                     true
                 }
                 if (kept) answer.tokens
@@ -233,6 +274,8 @@ class Account(
         generation++
         fresh = null
         freshStart = null
+        freshOwner = null
+        freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
         show(Door.Out(SignInFailure.ENDED.sentence))
@@ -274,6 +317,7 @@ class Account(
                 fresh = mine
             }
             prefs.edit(commit = true) { putString(USER, who) }
+            freshOwner = who
             freshStart = text
         }
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
@@ -295,9 +339,15 @@ class Account(
     /** What waits in memory goes into the safe as soon as the safe is open; a locked safe takes nothing. */
     @Synchronized
     private fun settle() {
-        // Never before the phone has recorded whose they are: nothing of a sign-in beside another person's data.
-        if (user == null) return
-        fresh?.let { if (safe.put(TOKENS, it.sealed())) fresh = null }
+        // Never before the phone has recorded whose they are: nothing of a sign-in beside another person's data. A
+        // waiting pair goes in only when the start answer named the person whose data the phone holds (owner's review).
+        val recorded = user ?: return
+        // A pair renewed under a key that is gone since is dropped, never sealed under the new key (second review).
+        if (fresh != null && waitingPair() == null) {
+            fresh = null
+            freshKey = null
+        }
+        fresh?.let { if (freshOwner == recorded && safe.put(TOKENS, it.sealed())) { fresh = null; freshKey = null } }
         if (fresh == null) freshStart?.let { if (safe.put(START, it)) freshStart = null }
     }
 
@@ -327,7 +377,8 @@ class Account(
      * @param alertAddress this phone's delivery address for alerts, when it has one.
      */
     fun signOut(alertAddress: String?): () -> Unit {
-        val last = tokens()
+        // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
+        val last = tokens() ?: fresh
         wipe()
         show(Door.Out(SIGNED_OUT))
         return {
@@ -364,6 +415,8 @@ class Account(
         attempt = null
         fresh = null
         freshStart = null
+        freshOwner = null
+        freshKey = null
         lock.forget()
         prefs.edit(commit = true) { clear() }
         tracer.clear()

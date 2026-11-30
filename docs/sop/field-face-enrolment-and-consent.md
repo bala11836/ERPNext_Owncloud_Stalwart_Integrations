@@ -1,8 +1,9 @@
 # Face registration of field workers, face attendance and deleting a face
 
 **Status:** draft, applies when built (P95; the server part is in progress) · **Owner of this SOP:** HR · **Last
-reviewed:** 30 November 2026. This version carries the MD's decisions of 30 November 2026 for the native app. They
-were discussed with the owner and replace the earlier text where it differs:
+reviewed:** 1 December 2026. This version carries the MD's decisions of 30 November 2026 for the native app, with the
+owner's review of 30 November (#212): the acceptance at registration, every limit an admin setting, the registered
+face never replaced. They replace the earlier text where it differs:
 - face attendance is part of the employment contract;
 - recognition runs on the phone as well, because most sites have no signal;
 - registration only with a connection;
@@ -19,7 +20,8 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
 - **Registers a worker's face:** HR, the **project manager** of the worker's site, or the worker's own
   **supervisor** or **engineer** (the engineer assigned to that supervisor; owner, 27 November 2026). The system
   refuses another team's supervisor or engineer, and records who registered each worker.
-- **Worker:** is told what face attendance is and what is kept, before the face is registered.
+- **Worker:** is told what face attendance is and what is kept, and accepts the agreement themselves, before the face
+  is registered.
 - **Supervisor:** marks attendance by face, and by hand for a worker who has no face registered yet.
 - **Project manager:** approves every re-registration, and looks only at the cases the phone or the server could
   not confirm (step 8).
@@ -35,9 +37,10 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
 
 ## Face attendance is part of the employment contract
 
-Face attendance is part of the worker's employment contract (MD, 30 November 2026). There is no separate consent
-to give or to withdraw. Withdrawing it means ending the employment. The worker is still told in full what is kept
-and why (step 4), and the record of that is kept.
+Face attendance is part of the worker's employment contract and a precondition of the employment (MD and owner, 30
+November 2026). There is no consent to withdraw: withdrawing it means ending the employment. The worker is still told
+in full what is kept and why, and accepts the agreement themselves at registration (step 4). The acceptance is
+recorded.
 
 ## Steps: registering a face
 
@@ -61,6 +64,9 @@ and why (step 4), and the record of that is kept.
 
    Show the agreement text the app gives (in English). If you cannot explain it in their language, do not register
    them: ask HR or someone who speaks it.
+
+   **The worker ticks the acceptance box themselves.** Never tick it for them. The app records the acceptance with the
+   agreement's version and the language it was explained in, before any photograph is taken.
 5. **Capture the face from every angle the app asks for** (front, left, right, up, down, and the blink). The app
    speaks and shows the guidance in English. Repeat if the app reports that the angles do not look like the same
    person.
@@ -91,35 +97,42 @@ and why (step 4), and the record of that is kept.
 
      | The photo against the picked worker | What happens | To the project manager |
      |:--|:--|:--|
-     | Matches (above the match line) | Accepted | No |
-     | Resembles them, below the match line (from 0.30) | Accepted, and counted as a **failed attempt** (step 9) | No |
-     | Does not resemble them (below 0.30) | Not accepted as that worker | **Yes** |
+     | Matches (from the match line; owner-only admin setting, default 0.45, the owner's line of 1 December 2026 for phone and server) | Accepted, and counted as a **failed attempt** (step 9) | No |
+     | Resembles them, below the match line (from the floor; owner-only admin setting, default 0.30) | Accepted, and counted as a **failed attempt** (step 9) | No |
+     | Does not resemble them (below the floor) | Not accepted as that worker | **Yes** |
      | The phone recognised **another** registered worker, and the supervisor picked a different name | Not accepted | **Yes, and HR** (possible wrong face or ghost worker) |
 
-   - **Limits on picking by hand** (admin settings):
-     - every picked name counts as a failed attempt, so 3 attempts in 7 days open re-registration (step 9), and the
-       worker shows "Must re-register" on the supervisor's list;
-     - after **5** picks for one worker without re-registration, picking that worker's name is blocked. The worker
-       can then only be marked by hand with a photo, which goes to the project manager, until re-registered;
-     - after **5 failed checks on one worker within 10 minutes**, the worker is marked by hand with a photo; the
-       project manager sees it.
-   - **A watch on each supervisor:** when a supervisor's picked names pass **10 %** of their team in a week (an admin
-     setting), **HR, the project manager and the admin** are alerted. Picking much more often than other supervisors
-     may mean misuse.
+   - **Limits on picking by hand:**
+     - every picked name counts as a failed attempt, also when the photo matches (MD, 1 December 2026), so 3
+       attempts in 7 days (admin settings; defaults 3 and 7 days) open re-registration (step 9), and the worker shows
+       "Must re-register" on the supervisor's list;
+     - after **5** picks for one worker without re-registration (admin setting; default 5), picking that worker's
+       name is blocked. The worker can then only be marked by hand with a photo, which goes to the project manager,
+       until re-registered. Even then a photo that does not resemble the worker is not accepted as that worker, and
+       the project manager is told (the row above);
+     - after **5 failed checks on one worker within 10 minutes** (admin settings; defaults 5 and 10 minutes), the
+       worker is marked by hand with a photo; the project manager sees it;
+     - a phone whose date and time are earlier than a recorded pick or registration stops picking until they are set
+       right, so setting the clock back never undoes these limits (the app's rule, told to the MD on 1 December 2026).
+       The server holds the counts as well.
+   - **A watch on each supervisor:** when a supervisor's picked names pass **10 %** of their team in a week (admin
+     setting; default 10 %), **HR, the project manager and the admin** are alerted. Picking much more often than other
+     supervisors may mean misuse.
    - **Afterwards:** when the phone has signal again, it sends everything, and the server checks every face again.
      Only an entry where the server and the phone disagree, and the two "Yes" rows above, go to the project manager.
    - **The face keeps itself up to date:** a capture the server confirms as a strong match (high score, live face)
-     is added to that worker's face, up to a small limit per worker. A slowly growing beard or hair is then followed.
-     A picked name never changes a face.
-   - **Limits:** 120 face checks and 120 offline captures an hour per person, 40 registrations an hour. At a limit,
-     the app says so and offers marking by hand.
+     is added to that worker's face, up to a small limit per worker (admin setting; default 3). A slowly growing beard or hair is
+     then followed. A picked name never changes a face. **The faces taken at registration are never replaced**, so the
+     face cannot drift towards another person (owner, 30 November 2026).
+   - **Limits:** 120 face checks and 120 offline captures an hour per person, 40 registrations an hour (admin
+     settings; defaults 120, 120 and 40). At a limit, the app says so and offers marking by hand.
 
 ## Steps: re-registration and deleting a face
 
 9. **Re-registration** (MD, 30 November 2026) is possible only when:
-   - the worker's face failed at attendance in **3 attempts within 7 days**;
-   - the last of those attempts was **at least 1 hour after the first**;
-   - tries within 10 minutes count as one attempt.
+   - the worker's face failed at attendance in **3 attempts within 7 days** (admin settings; defaults 3 and 7 days);
+   - the last of those attempts was **at least 1 hour after the first** (admin setting; default 1 hour);
+   - tries within 10 minutes count as one attempt (admin setting; default 10 minutes).
 
    How it works:
    - The app tells the supervisor "try again in about N minutes", and shows a greyed "Re-register" button from the
@@ -150,15 +163,17 @@ and why (step 4), and the record of that is kept.
   wiped:
   - when the person signs out or the key is erased;
   - when the person's sign-in or role is removed, at the next contact with the server;
-  - after 7 days without server contact (an admin setting).
+  - after 7 days without server contact (admin setting; default 7 days).
 - **The phone syncs** at the start of the shift, whenever it has signal, and at the end. Deletions and
-  re-registrations reach it first. Face marking stops after **3 days** without a sync, until it syncs again, and the
-  face data on the phone is wiped after **7 days** without contact with the server (both admin settings).
+  re-registrations reach it first. Face marking stops after **3 days** without a sync (admin setting; default 3
+  days), until it syncs again, and the face data on the phone is wiped after **7 days** without contact with the
+  server (admin setting; default 7 days).
 
 ## Checks
 
 - Identity document seen in original.
-- The worker was told what is kept and why, in a language they understand (step 4).
+- The worker was told what is kept and why, in a language they understand, and ticked the acceptance box themselves
+  (step 4).
 - A supervisor or engineer who registered their own team: the project manager looks over the new registrations in
   the next approval round (the record names who registered).
 - The app confirmed the registration with the number of angles.
@@ -169,8 +184,8 @@ and why (step 4), and the record of that is kept.
 
 ## Record
 
-- The system keeps the registration record (agreement version, who registered, when, identity checked) and the
-  encrypted face numbers; no photographs and no copy of the identity document. For a re-registration it also keeps
+- The system keeps the registration record (the worker's acceptance with the agreement version and language, who registered,
+  when, identity checked) and the encrypted face numbers; no photographs and no copy of the identity document. For a re-registration it also keeps
   who asked, the reason, who approved or rejected it, and when. For a deletion it keeps the reason, who and when.
 - The app shows the agreement version and text the server gives (site config `custom_hr_face` -> `agreement`). The
   admin updates them there when a new version is approved.

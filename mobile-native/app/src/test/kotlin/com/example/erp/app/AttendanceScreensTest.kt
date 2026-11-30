@@ -966,8 +966,10 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun t15_withoutAPlaceNobodyIsMarkedAndAMadeUpPlaceGoesWithItsMark() {
-        val script = Script(drafted).apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
+    fun t15_withoutAPlaceNobodyIsMarkedAndAMadeUpPlaceGoesWithItsMarkAndIsRefused() {
+        // The server refuses a mark with a made-up place, as it refuses one's own check-in (owner, 30 Nov: P136).
+        val refused = Reply.Answer(417, "The location is made up.", mapOf("code" to "mock_location"))
+        val script = Script(refused).apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
         showTeam(script, team(one))
         tap("Worker One")
         tap("Absent")
@@ -979,6 +981,8 @@ class AttendanceScreensTest {
         shown("Your phone says this location is made up.")
         tap("Save as a draft")
         assertEquals(true, script.sent.single().payload.get("mock_location"))
+        shown("Your phone says the location is made up. Switch off any app that changes the location")
+        absent("Saved for Worker One")
     }
 
     @Test

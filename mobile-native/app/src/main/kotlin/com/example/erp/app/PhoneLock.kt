@@ -302,6 +302,9 @@ class PhoneLock(context: Context) {
     companion object {
         /** Whether this phone has its key, read without touching the key itself. For code that runs while the app is closed. */
         fun hasKey(context: Context): Boolean = context.getSharedPreferences("lock", Context.MODE_PRIVATE).contains(WRAPPED)
+
+        /** Which key this is (its locked form, not a secret): a key erased and made anew is a different one. */
+        fun keyId(context: Context): String? = context.getSharedPreferences("lock", Context.MODE_PRIVATE).getString(WRAPPED, null)
         const val STORE = "AndroidKeyStore"
         const val ALIAS = "app-lock"
         const val AES_GCM = "AES/GCM/NoPadding"

@@ -2960,8 +2960,20 @@ check themselves in keep their existing workflows.
 - **Why:** sign-in and attendance are the first parts the five-phone test needs; the field sites are mostly without
   coverage.
 - **Consequence:** the server items are listed on #200 (sign-in client, app-link file, the gateway for the token,
-  `team_photo_required`, and the face items for on-phone recognition). No new library was added, so there is no new
-  advisory check. The photo is taken by the phone's camera app until the in-app camera (face piece F-1) replaces it.
+  `team_photo_required`, and the face items for on-phone recognition). No new library was added; `androidx.fragment`
+  is raised to 1.8.9 (Apache-2.0, part of AndroidX; https://developer.android.com/jetpack/androidx/releases/fragment;
+  OSV: no advisories, checked 1 December 2026), because the 1.2.5 that the fingerprint library brings crashed every
+  permission question.
+  The photo is taken by the phone's camera app until the in-app camera (face piece F-1) replaces it.
+- **The owner's review (30 November 2026), applied on 1 December:**
+  - a call is never resent under the next person's sign-in;
+  - a waiting pair is sealed only beside its own person's data;
+  - a link that is not the attempt's own leaves it in progress;
+  - no token is handed out while the app is locked;
+  - a team mark with a made-up place expects the server's refusal (P136);
+  - the face SOP: the worker ticks the acceptance box, every number is an admin setting with its default, and the
+    registration faces are never replaced;
+  - every picked name counts as a failed attempt (MD, 1 December 2026).
 - **Where:** `mobile-native/` (`core` `SignIn`, `Attendance`; `app` `Account.kt`, `ServerAttendance.kt`,
   `PhoneSenses.kt`, `AttendanceScreen.kt`, `TeamScreen.kt`, `HttpTransport.kt`, `AppFrame.kt`, the manifest),
   `tests/test_mobile_native.py`, `docs/sop/field-face-enrolment-and-consent.md`. AI-assisted by Claude Code.

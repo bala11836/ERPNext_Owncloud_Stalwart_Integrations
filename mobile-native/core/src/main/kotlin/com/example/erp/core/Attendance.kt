@@ -71,7 +71,7 @@ import java.util.Locale
  * | T13 | a rejected entry                         | final: nothing to do                                                  |
  * | T14 | an unknown state word                    | nothing can be done with it                                           |
  * | T15 | no place, or a made-up one               | not sent without a place (the call has no "no location"); a made-up   |
- * |     |                                          | one goes with its mark                                                |
+ * |     |                                          | one goes with its mark and the server refuses it (P136)               |
  * | T16 | a lost answer on a mark                  | locked; the same request ID, capture ID and payload                   |
  * | T17 | no connection                            | nothing is marked or sent                                             |
  * | T18 | no shift running at the site             | said plainly; nothing to mark                                         |

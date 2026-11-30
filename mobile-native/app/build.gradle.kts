@@ -72,6 +72,12 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     // Alerts when the app is closed. The messaging part only: no analytics, no crash reports, no advertising ID.
     implementation("com.google.firebase:firebase-messaging:26.0.2")
+    constraints {
+        // The fingerprint library brings fragment 1.2.5, whose FragmentActivity refuses the request codes of the
+        // Activity Result API: the location question of real attendance crashed the app (camera and location, Samsung,
+        // 30 Nov 2026). OSV: none for 1.8.9.
+        implementation("androidx.fragment:fragment:1.8.9") { because("fragment 1.3+ accepts the Activity Result API's request codes") }
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("androidx.compose.ui:ui-test-junit4")

@@ -17,6 +17,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -29,7 +30,11 @@ NVD_DELAY = 6.5  # NVD allows five requests per 30 seconds without an API key
 PRE = re.compile(r'rc|beta|alpha|dev|preview|nightly', re.I)
 IMAGE = re.compile(r'([a-z0-9][a-z0-9./_-]*(?::[\w.-]+)?)@(sha256:[0-9a-f]{64})')
 RANK = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1, 'unknown': 0, 'info': 0}
-RECOMMENDATIONS = [('Upgrade now', 'upgrade now'), ('Schedule', 'schedule'), ('Ignore for now', 'ignore')]
+RECOMMENDATIONS = [('Hold: stay on our version (licence)', 'hold'), ('Upgrade now', 'upgrade now'),
+                   ('Schedule', 'schedule'), ('Ignore for now', 'ignore')]
+PART_WAYS = ('stay on our version, the last we know under a suitable licence; do not upgrade past it; part ways '
+             '(docs/sop/upstream-licence-change.md: our copy keeps this version, P124; record a hold in '
+             'deployment/licence-policy.json; choose a replacement or carry it ourselves)')
 
 
 def fetch(url, data=None, headers=None):
@@ -126,6 +131,27 @@ def advise(severity, exploited, exposure, affected):
     return 'schedule', unsure + where
 
 
+def licence_rank(policy, spdx):
+    """Position of a licence in the policy's groups (0 permissive ... 3 network copyleft); None = not suitable."""
+    for rank, group in enumerate((policy.get('suitable') or {}).values()):
+        if spdx in group:
+            return rank
+    return None
+
+
+def judge_licence(policy, ours, new):
+    """(severity, recommendation, reason, urgent) for a licence that differs from the one our version is under."""
+    old_rank, new_rank = licence_rank(policy, ours), licence_rank(policy, new)
+    if new_rank is None:
+        return 'high', 'hold', 'no longer a licence we accept: ' + PART_WAYS, True
+    if old_rank is None:
+        return 'low', 'ignore', 'now a licence we accept (ours was not on the list)', False
+    if new_rank > old_rank:
+        return 'medium', 'schedule', ('stronger copyleft: the owner reviews what it asks of us before any upgrade; '
+                                      'we stay on our version until then'), False
+    return 'low', 'ignore', 'still a licence we accept', False
+
+
 class Watch:
     def __init__(self, token=None):
         self.token, self.errors, self.github_blocked, self.nvd_next = token, [], False, 0.0
@@ -212,9 +238,10 @@ def inventory(source, profile):
     return items, notices
 
 
-def check(watch, c, today, kev, licences, licence_due):
+def check(watch, c, today, kev, licences, licence_due, policy=None):
     """Findings for one component. Each source is asked separately; a failure is recorded, not fatal."""
-    out, seen = [], set()
+    out, seen, newest = [], set(), {}
+    hold = ((policy or {}).get('holds') or {}).get(c['key'])
     version = c.get('version')
     ours = vkey(version)
     cid = c['key'] + '@' + (version or c.get('commit', '')[:12])
@@ -264,6 +291,8 @@ def check(watch, c, today, kev, licences, licence_due):
                     if not PRE.search(n)]
         tags = [t for t in tags if t[0]]
         newer = [t for t in tags if t[0] > ours]
+        if newer:
+            newest['tag'] = max(newer)[1]
         same = [t for t in newer if line(t[0]) == line(ours)]
         if same:
             top = max(same)
@@ -358,10 +387,35 @@ def check(watch, c, today, kev, licences, licence_due):
     def licence():
         spdx = (watch.github('/repos/' + c['github']).get('license') or {}).get('spdx_id') or 'none'
         old, licences[c['github']] = licences.get(c['github']), spdx
-        if old and old != spdx:
-            finding('licence', spdx, title='licence changed from ' + old + ' to ' + spdx, severity='medium',
-                    recommendation='schedule', reason='review the new licence before any upgrade (project principle 2)',
-                    url='https://github.com/' + c['github'])
+        if not policy:
+            if old and old != spdx:
+                finding('licence', spdx, title='licence changed from ' + old + ' to ' + spdx, severity='medium',
+                        recommendation='schedule', reason='review the new licence before any upgrade (project principle 2)',
+                        url='https://github.com/' + c['github'])
+            return
+
+        def at(ref):  # licence detected at one ref; None when GitHub cannot tell (unknown ref or no licence file)
+            try:
+                answer = watch.github('/repos/' + c['github'] + '/license?ref=' + urllib.parse.quote(ref, safe=''))
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404:
+                    return None
+                raise
+            return (answer.get('license') or {}).get('spdx_id') or 'none'
+
+        pinned = c.get('commit') or version
+        ours_spdx = (at(pinned) if pinned else None) or old or spdx
+        places = [('default branch', spdx, 'https://github.com/' + c['github'])]
+        if newest.get('tag'):
+            places.append(('release ' + newest['tag'], at(newest['tag']),
+                           'https://github.com/' + c['github'] + '/releases/tag/' + newest['tag']))
+        for where, found, url in places:
+            if not found or found == ours_spdx:
+                continue
+            severity, recommendation, reason, urgent = judge_licence(policy, ours_spdx, found)
+            finding('licence', where.replace(' ', '-') + ':' + found, severity=severity, url=url,
+                    title='licence on the ' + where + ' is ' + found + '; our version is under ' + ours_spdx,
+                    recommendation=recommendation, reason=reason, urgent=urgent)
 
     if c.get('github') and ours:
         step('GitHub releases', releases)
@@ -377,6 +431,12 @@ def check(watch, c, today, kev, licences, licence_due):
         step('GitHub compare', branch)
     if c.get('github') and licence_due:
         step('GitHub licence', licence)
+    if hold:  # a recorded licence hold: newer releases are not for us (P124)
+        for f in out:
+            if f['id'].split(':', 1)[0] in ('release', 'major'):
+                f['recommendation'] = 'hold'
+                f['reason'] = ('licence hold since ' + str(hold.get('since', '?')) + ' (' + str(hold.get('licence', '?')) +
+                               '): stay on ' + str(hold.get('last_suitable', shown)) + '; part ways')
     return out
 
 
@@ -430,9 +490,11 @@ def run(source, output, profile, token=None, today=None, dry_run=False):
         watch.errors.append('CISA known-exploited list: ' + clean(exc))
     repos = sorted({c['github'] for c in items if c.get('github')})
     due = {r for i, r in enumerate(repos) if i % 7 == today.toordinal() % 7}  # every licence once a week
+    policy_file = source / 'deployment' / 'licence-policy.json'
+    policy = json.loads(policy_file.read_text()) if policy_file.is_file() else None
     findings = []
     for c in items:
-        findings += check(watch, c, today, kev, state['licences'], c.get('github') in due)
+        findings += check(watch, c, today, kev, state['licences'], c.get('github') in due, policy)
     ignore = {str(i['id']): clean(i.get('reason', '')) for i in profile.get('ignore') or []}
     for f in findings:
         hit = next((i for i in [f['id'], *f.get('ids', [])] if i in ignore), None)

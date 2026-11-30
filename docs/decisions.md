@@ -4,6 +4,20 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-01
+
+### Search in every business application; Drive's search and page changes that stay (P138)
+
+- **Owner (1 December 2026):** "search in all frappe apps is not added back. lets add this on all apps above 'my
+  settings'"; and in Drive the search went away after a few clicks, then the page failed with
+  an address made of Drive's name followed by "undefined".
+- **What:** a Search row first in the business applications' rows (above My Settings) opens Frappe's own search.
+  Drive's search is shown over the pane instead of being moved into it; the Preferences copy of the pane changes the
+  page with the record Drive's router expects; Drive is asked as a script, so an expired sign-in brings no password
+  prompt.
+- **Why:** moving an element that Drive draws let Drive lose it; an empty page record made Drive build an address
+  ending in "undefined".
+
 ## 2026-11-30
 
 ### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)

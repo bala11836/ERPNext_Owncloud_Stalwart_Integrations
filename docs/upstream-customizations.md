@@ -329,6 +329,12 @@ Made against: v16.60.2 (`2df0425`).
 - **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
   search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
   them; nothing of ours is involved.
+- **Search row above My Settings (P138, owner, 1 December 2026; made against Frappe 16.60.2):** inside the Desk
+  Frappe's own Search row (`.body-sidebar .navbar-modal-search-mobile`, in `.standard-items-band`) stays hidden, so
+  the module header draws a Search row of ours (`.uf-search-row`) first in its rows; it clicks Frappe's hidden row,
+  which opens Frappe's own search. It is hidden where that row is missing or already shown (an application opened
+  on its own). **Upgrade: re-check** the row and a search in each Desk application; **silent** if Frappe renames
+  the class (the row would be hidden).
 - **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
   above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
   `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,
@@ -1176,16 +1182,21 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   `#files-breadcrumb li:last-child`; answers the Desk's search (WebDAV `REPORT /remote.php/dav/spaces/`
   with `oc:search-files`, results opened as `/f/<file id>`) and notifications (OCS
   `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
-  `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
+  `oc_oAuth.user:*` (none once it has expired), asking as a script (`X-Requested-With`, so a refused request
+  brings no password prompt); changes the page by `history.pushState` plus a `popstate` event, with the record
+  Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
+  the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261130-desk7.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261201-desk8.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
 - **Drive's own search in the left pane (owner, 30 November 2026; checked on oCIS 9.0.0-rc.3):** inside the Desk
-  the top header (`#web-content-header`) is hidden, so the script moves Drive's own search element
-  (`#files-global-search`) into a box at the top of `#web-nav-sidebar` (`#uf-pane-search`); it is as wide as the
-  pane and widens over the page while it has the focus. The Preferences row copied from the Deleted files row drops
+  the top header (`#web-content-header`) is hidden, so the script shows Drive's own search element
+  (`#files-global-search`) over an empty box at the top of `#web-nav-sidebar` (`#uf-pane-search`), with fixed
+  positioning; it is as wide as the pane and widens over the page while it has the focus. It is never moved
+  (P138, 1 December 2026: moved into the pane, it left with the pane on Preferences and Drive never drew it
+  again); where no pane is shown, it is hidden. The Preferences copy of the pane drops any copy of it. The Preferences row copied from the Deleted files row drops
   that row's open-page classes (`oc-button-primary`, `oc-button-primary-raw-inverse`), so it is never white on white.
   **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
   element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).

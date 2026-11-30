@@ -25,7 +25,7 @@ MODULES = ('custom_hr/api.py', 'drive_store/api.py')
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'c41365d957e6'  # renewed with P95's AuraFace face calls (additive: no app calls the face functions yet; face_identify still takes shift by name)
+FINGERPRINT = 'f995b4c4351c'  # renewed with P122 (owner, 30 November 2026: Reject beside Return, Return and the engineer's check as site settings off by default, sites[] shift_now and face_on, optional chosen_by and score on save_capture, the second-registration confirmation, face_agreement; additive: new arguments are optional, and an older app's Return gets a clear refusal where a site leaves return_for_correction off)
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

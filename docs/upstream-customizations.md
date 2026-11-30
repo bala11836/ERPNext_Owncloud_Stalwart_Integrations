@@ -510,6 +510,18 @@ Made against: v16.60.2 (`2df0425`).
 - **What:** `bench uninstall-app` drops the doctypes the app owns (`docs/deployment.md`).
 - **Upgrade:** none; a standing rule.
 
+### FRAPPE-30 Face calls rely on the rate limiter (P125)
+
+- **What:** `face_identify` and `face_capture` (120 an hour) and `face_enrol` (40 an hour) are limited per person
+  with `frappe.rate_limiter.rate_limit(limit=..., seconds=3600, methods=['POST'], ip_based=False, user_based=True)`,
+  under `@frappe.whitelist`. Made against Frappe 16.60.2 on 30 November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/api.py`.
+- **Upgrade:** **re-check** that `rate_limit` keeps `user_based` and counts per user in the cache; **loud** if
+  `rate_limit` moves (the module does not import). Test: `tests/test_custom_hr_face.py` (decorators in place), and
+  on the test site the 61st identification within an hour refused.
+- **Workaround to retire:** no.
+
 ### FRAPPE-27 Face templates rely on Frappe's encryption, field levels and permanent deletion (P95)
 
 - **What:** face templates of field workers are stored encrypted with `frappe.utils.password.encrypt` (the site's

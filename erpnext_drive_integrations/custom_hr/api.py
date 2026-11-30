@@ -1,4 +1,5 @@
 import frappe
+from frappe.rate_limiter import rate_limit
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, entry_access, self_sites, supervised_users, can_verify, approval_access
 from erpnext_drive_integrations.custom_hr import contract, request_log, service
@@ -11,11 +12,14 @@ def data(value):
 @frappe.whitelist()
 def bootstrap():
     user=require_user();sites=[]
+    from erpnext_drive_integrations.custom_hr import face_service
+    face_on=face_service.enabled()  # the site config's face switch; the app no longer learns it from a refused call
     for name in site_ids(user):
         doc=frappe.get_doc('Field Site',name)
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
             supervisor=site_access(name,'Supervisor',user),approver=site_access(name,'Approver',user),
             verifier=bool(supervised_users(name, user)),
+            shift_now=service.shift_now(doc) if (doc.day_shift or doc.night_shift) else None,face_on=face_on,
             shifts=[dict(service.shift_details(doc,s),label=label) for s,label in [(doc.day_shift,'Day'),(doc.night_shift,'Night')]],
             supervisors=[dict(user=m.user,label=frappe.db.get_value('User',m.user,'full_name') or m.user)
                 for m in doc.members if m.enabled and m.team_role=='Supervisor'],
@@ -78,10 +82,14 @@ def entry(name):
     require_user();doc=frappe.get_doc('Field Attendance Entry',name)
     if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     fields=['name','employee','employee_name','site','project','attendance_date','shift','attendance_status','state','work_mode','asset',
-            'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required']
+            'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required',
+            'face_chosen_by','face_score','face_registration_unconfirmed']
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
+    # Reject is always offered to a reviewer; Return only where the site allows it (owner, 30 November 2026).
+    result['can_reject'] = result['can_review']
+    result['can_return'] = result['can_review'] and service.return_allowed(doc.site)
     return result
 
 
@@ -121,6 +129,7 @@ def approvals(site,shift=None):
         'name', 'site', 'employee', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'state',
         'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline', 'location_missing',
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
+        'face_chosen_by', 'face_score', 'face_registration_unconfirmed',
     ).where(eligible)
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -251,6 +260,8 @@ def save_site(payload):
         doc.set(f,p.get(f))
     # Only when sent: a client that does not know the setting must not switch it off by saving the site.
     if 'self_photo_optional' in p:doc.self_photo_optional=cint(p.get('self_photo_optional'))
+    if 'return_for_correction' in p:doc.return_for_correction=cint(p.get('return_for_correction'))
+    if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
     doc.enabled=1;doc.set('members',[]);doc.set('assets',[])
     for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier')))
     for asset in p.get('assets',[]):doc.append('assets',dict(asset=asset))
@@ -286,16 +297,19 @@ def my_records():
 
 
 # Face attendance for field teams (P95). Templates never leave the server; see face_service.py.
+# Rate limits per person (P125): a face search is a lookup against the project, so nobody may run it without bound.
 @frappe.whitelist(methods=['POST'])
-def face_enrol(employee,photos,consent):
+@rate_limit(limit=40, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
+def face_enrol(employee,photos,consent,live_step=None,override_reason=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.enrol(employee,data(photos),data(consent))
+    return face_service.enrol(employee,data(photos),data(consent),live_step,override_reason)
 
 
 @frappe.whitelist(methods=['POST'])
-def face_identify(site,photo,shift=None):
+@rate_limit(limit=120, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
+def face_identify(site,photo,shift=None,live_step=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,photo,shift)
+    return face_service.identify(site,photo,shift,live_step)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -310,6 +324,24 @@ def face_people(site):
     return face_service.people(site)
 
 
+@frappe.whitelist(methods=['GET'])
+def face_agreement():
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.agreement()
+
+
+@frappe.whitelist(methods=['GET'])
+def face_registrations_pending(site=None):
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.registrations_to_confirm(site)
+
+
+@frappe.whitelist(methods=['POST'])
+def face_registration_decide(employee,decision,reason=None):
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.confirm_registration(employee,decision,reason)
+
+
 @frappe.whitelist(methods=['POST'])
 def face_withdraw(employee,reason):
     from erpnext_drive_integrations.custom_hr import face_service
@@ -318,6 +350,7 @@ def face_withdraw(employee,reason):
 
 # Face capture queue (P95): team photographs sent without choosing the worker; see face_queue.py.
 @frappe.whitelist(methods=['POST'])
+@rate_limit(limit=120, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
 def face_capture(payload):
     from erpnext_drive_integrations.custom_hr import face_queue
     return face_queue.add(data(payload))

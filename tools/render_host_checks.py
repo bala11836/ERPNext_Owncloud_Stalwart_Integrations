@@ -169,7 +169,9 @@ After=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {install}/host_check.py editor --config {config}
+# P72 stage 2: reported to the alert inbox (critical, after its one repair attempt); without
+# /etc/cloud-alerts/config.json the check just runs.
+ExecStart=/usr/bin/python3 {sender} run --if-configured --key editor-check --title "Office editor not registered with Drive" --severity critical -- /usr/bin/python3 {install}/host_check.py editor --config {config}
 TimeoutStartSec=600
 """
 

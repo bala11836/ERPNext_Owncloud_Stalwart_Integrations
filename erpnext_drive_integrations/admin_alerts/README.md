@@ -148,6 +148,9 @@ Each check's unit runs the check's own command, unchanged, after
 | Drift check | `deployment/drift-check.service.example` | `drift` | critical; drift (exit 2) warning |
 | Editor file safety | `integrations/onlyoffice/editor-safety.service.example` | `editor-safety` | critical (alarm, exit 2, too) |
 | Upstream watch | `deployment/upstream-watch.service.example` | `upstream-watch` | warning; "upgrade now" (exit 2) critical |
+| Office editor registered (P80) | `cloud-editor-check.service` (`tools/render_host_checks.py`, hosts with Drive) | `editor-check` | critical |
+| Upstream copies (P124) | `deployment/upstream-copies.service.example`, step 1 | `upstream-copies` | warning |
+| Upstream copies, RustFS copy (P124) | `deployment/upstream-copies.service.example`, step 2 | `upstream-copies-sync` | warning |
 
 A check passing resolves its alert; a failure opens it with the check's DOWN / ALERT / FAIL / ERROR / DRIFT /
 "Upgrade now" lines (the HTTPS probe's DOWN lines name the failing site or certificate). The units that run as a
@@ -177,7 +180,7 @@ relay source lies in those networks, so relayed public visitors never reach it.
   the fallback mail for critical alerts only, the token never in output, the address connection verifying the
   URL's host name, every check unit wrapping its original command with its key and severity, and the example
   config.
-- Stage 2 elsewhere: `tests/test_host_checks.py` (rendered boot check and restart watch),
+- Stage 2 elsewhere: `tests/test_host_checks.py` (rendered boot check, restart watch and editor check),
   `tests/test_rebuild_templates.py` (the report route only on the private entry point; the test ingress route
   limited to the private networks), `tests/test_promotion_plan.py` (the new files reach the servers and the proxy).
 - To prove on the test site: the migrate creates the DocType; a report from the test VM's sender reaches it

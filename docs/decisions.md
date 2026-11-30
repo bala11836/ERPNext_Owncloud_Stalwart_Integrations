@@ -2150,7 +2150,9 @@ check themselves in keep their existing workflows.
 - **Decision:** every existing check runs through the alert sender in its systemd unit, with its own command
   unchanged after `/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key ... --`: boot check
   and restart watch (rendered by `tools/render_host_checks.py`), HTTPS and certificate probe, backup and
-  restore-drill monitors, drift check, editor file safety watch and upstream watch. Keys and severities are in the
+  restore-drill monitors, drift check, editor file safety watch and upstream watch; since main was merged in
+  (30 November 2026) also the office editor check (P80) and both steps of the upstream copies job (P124). Keys and
+  severities are in the
   module README; drift (exit 2) is a warning and a drift check that could not run is critical; an upstream
   "upgrade now" (exit 2) is critical through a new `--critical-exit` option. `--if-configured` makes the sender
   replace itself with the check when `/etc/cloud-alerts/config.json` is absent, so a server without the sender set

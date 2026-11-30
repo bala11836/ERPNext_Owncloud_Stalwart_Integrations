@@ -256,6 +256,24 @@ class UnitWiringTests(unittest.TestCase):
                 if 'DynamicUser=yes' in text:                # the token is 0640 root:cloud-alerts
                     self.assertIn('SupplementaryGroups=cloud-alerts', text)
 
+    def test_both_steps_of_the_upstream_copies_job_report(self):
+        """P124 has two steps: a failed copy must not stop the RustFS copy ("-"), and each reports on its own key."""
+        import shlex
+        text = (ROOT / 'deployment/upstream-copies.service.example').read_text()
+        lines = [line for line in text.splitlines() if line.startswith('ExecStart=')]
+        self.assertEqual(len(lines), 2)
+        for line, prefix, key, first in [(lines[0], '-', 'upstream-copies', '/usr/bin/python3'),
+                                         (lines[1], '+', 'upstream-copies-sync', '/bin/sh')]:
+            self.assertTrue(line.startswith('ExecStart=' + prefix), line)
+            words = shlex.split(line[len('ExecStart=') + 1:])
+            self.assertEqual(words[:2], SENDER)
+            args = sa.parser().parse_args(words[2:])
+            self.assertEqual((args.command, args.if_configured, args.key, args.severity), ('run', True, key, 'warning'))
+            self.assertEqual(words[words.index('--') + 1], first)
+        self.assertIn('upstream_copies.py --source /opt/upstream-watch/repository', lines[0])
+        self.assertIn('s3 sync /store s3://upstream-copies', lines[1])
+        self.assertIn('SupplementaryGroups=cloud-alerts', text)
+
     def test_example_config_is_neutral_and_loads(self):
         path = ROOT / 'deployment/cloud-alerts.example.json'
         config = sa.load_config(path)

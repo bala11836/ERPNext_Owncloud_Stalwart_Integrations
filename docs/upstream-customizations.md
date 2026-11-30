@@ -1217,8 +1217,12 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
 - **What:** `integrations/drive/mail-picker.js` ("for ownCloud Web 12.5.0"): Web's embed
   messages `owncloud-embed:file-pick` / `owncloud-embed:cancel`, `resource.webDavPath`,
   `/config.json`, downloads over `/dav/`.
+- **Workaround for Web's start-up (30 November 2026, P126):** Web's sign-in can drop the address's one-time code
+  before the script runs, so the picker never armed. The script also takes the code from the window's name, which
+  Mail sets to `office-file-picker-<code>`; a name never restarts the 10-minute limit, and a pick clears it.
+  **Re-check** on upgrade whether the address keeps the code through sign-in; if so, the fallback can go.
 - **Upgrade:** **re-check** attaching a Drive file in webmail. Loud (error in the picker).
-- **Tests:** none.
+- **Tests:** `tests/test_mail_picker.py` (the script in Node with stand-ins for the browser; skipped without Node).
 
 ### DRIVE-3 Our copies of oCIS configuration files
 

@@ -71,7 +71,17 @@ export function CloudSessionGuard() {
       }
     };
     window.addEventListener('message', onMessage);
-    return () => { observer.disconnect(); window.removeEventListener('message', onMessage); };
+    // P53: the Desk holds a search for Mail until Mail says it is ready, and again once it has signed in.
+    const ready = () => {
+      if (framed) window.parent.postMessage({ source: 'cloud-session', type: 'ready', signedIn: !!useAuthStore.getState().client }, DESK);
+    };
+    let signedIn = !!useAuthStore.getState().client;
+    const unsubscribe = useAuthStore.subscribe(state => {
+      const now = !!state.client;
+      if (now !== signedIn) { signedIn = now; if (now) ready(); }
+    });
+    ready();
+    return () => { observer.disconnect(); window.removeEventListener('message', onMessage); unsubscribe(); };
   }, []);
   // P116: inside the Desk, Mail has one left pane. The narrow first pane is not drawn as a pane: its five
   // entries (mail, calendar, contacts, settings, add) sit as one row beneath the account name; its notification,
@@ -88,51 +98,104 @@ export function CloudSessionGuard() {
       'display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-around!important;padding:0 8px!important;overflow:visible!important;box-sizing:border-box}' +
       '.uf-rail-inner>nav,.uf-rail-inner>div{display:contents!important}' +
       '.uf-rail-inner .uf-lane-hide{display:none!important}' +
-      '.uf-rail-inner .uf-lane-settings{order:4}.uf-rail-inner .uf-lane-add{order:5}' +
+      '.uf-rail-inner .uf-lane-settings{order:4}.uf-rail-inner .uf-lane-add{display:none!important}' +
       '.uf-pane-row{margin-bottom:44px!important}' +
       '.uf-collapse{display:none!important}' +
       'body.uf-lane-top .uf-rail-inner{top:var(--uf-parent-top,0px);width:100%!important;justify-content:flex-start!important;gap:6px;border-bottom:1px solid rgba(128,128,128,.25)}' +
       'body.uf-lane-top .uf-rail-parent{padding-top:44px!important;box-sizing:border-box}' +
       '}';
     document.head.appendChild(css);
+    // Mail's own search box, its filters and the "/" shortcut stay as the webmail draws them (owner, 30 November 2026:
+    // "put back the apps's one search"; the Desk no longer has a search box).
     const wide = () => window.matchMedia('(min-width:1024px)').matches;
+    const MARKS = ['uf-rail', 'uf-rail-inner', 'uf-rail-parent', 'uf-lane-settings', 'uf-lane-add', 'uf-lane-hide', 'uf-pane-row',
+      'uf-collapse'];
+    const setVar = (name: string, value: string) => {
+      if (document.documentElement.style.getPropertyValue(name) !== value) document.documentElement.style.setProperty(name, value);
+    };
+    // Each run works out which elements carry which mark and then brings the page to that: below the wide layout
+    // (the webmail's compact and phone layouts draw other elements in these places) no lane marks are kept, so
+    // nothing marked while the window was narrow is left on the wrong element when it is wide again (owner,
+    // 29 November 2026: narrowing and widening left Mail jumbled). A class is only written when it changes, so the
+    // page settles instead of observing its own changes.
     const arrange = () => {
-      const mail = document.querySelector<HTMLElement>('[data-tour="nav-mail"]');
-      const nav = mail?.closest('nav'), inner = nav?.parentElement, rail = inner?.parentElement;
-      if (!nav || !inner || !rail) return;
-      rail.classList.add('uf-rail'); inner.classList.add('uf-rail-inner'); rail.parentElement?.classList.add('uf-rail-parent');
-      const settings = inner.querySelector<HTMLElement>('[data-tour="nav-settings"]');
-      settings?.classList.add('uf-lane-settings');
-      // The first group: mail, calendar and contacts are links; its remaining button adds an application.
-      nav.querySelectorAll('button').forEach(b => b.classList.add('uf-lane-add'));
-      // Everything else in the lower group: notifications, keyboard shortcuts, the account button.
-      let lower: HTMLElement | null = settings && settings.parentElement !== nav ? settings.parentElement : null;
-      while (lower && lower.parentElement !== inner) lower = lower.parentElement;
-      lower?.querySelectorAll('a,button').forEach(el => { if (el !== settings) el.classList.add('uf-lane-hide'); });
-      // Dividers and anything else in the two groups that is not an entry.
-      [nav, lower].forEach(group => Array.from(group?.children || []).forEach(el => { if (!el.matches('a,button') && !el.querySelector('a,button')) el.classList.add('uf-lane-hide'); }));
-      document.documentElement.style.setProperty('--uf-parent-top', Math.round(rail.parentElement?.getBoundingClientRect().top || 0) + 'px');
-      const folders = document.querySelector<HTMLElement>('[data-tour="sidebar"]'), pane = folders?.parentElement, head = pane?.firstElementChild;
-      const row = head && head !== folders ? head.firstElementChild as HTMLElement | null : null;
-      document.body.classList.toggle('uf-lane-top', !row);
-      if (!row || !pane) return;
-      row.classList.add('uf-pane-row');
-      // The fold buttons are the row's buttons without a text (the account name is the other one); one of
-      // them is drawn on narrow screens only.
-      const folds = Array.from(row.querySelectorAll<HTMLButtonElement>('button')).filter(b => !(b.textContent || '').trim());
-      const fold = folds.find(b => b.getBoundingClientRect().width > 0) || folds[0];
-      // A pane folded earlier is opened once, then its fold button goes.
-      if (fold && wide() && pane.getBoundingClientRect().width < 160 && !fold.dataset.ufOpened) { fold.dataset.ufOpened = '1'; fold.click(); }
-      folds.forEach(b => b.classList.add('uf-collapse'));
-      document.documentElement.style.setProperty('--uf-lane-top', Math.round(row.getBoundingClientRect().bottom) + 'px');
-      document.documentElement.style.setProperty('--uf-lane-width', Math.round(pane.getBoundingClientRect().width) + 'px');
+      const want = new Map<Element, Set<string>>();
+      const mark = (el: Element | null | undefined, name: string) => {
+        if (!el) return;
+        let names = want.get(el);
+        if (!names) { names = new Set(); want.set(el, names); }
+        names.add(name);
+      };
+      const isWide = wide();
+      let laneTop = false, row: HTMLElement | null = null, pane: HTMLElement | null = null, rail: HTMLElement | null = null;
+      if (!isWide) {
+        // A pane folded while the window was narrow is opened again the next time it is wide.
+        document.querySelectorAll<HTMLElement>('[data-uf-opened]').forEach(b => { delete b.dataset.ufOpened; });
+      } else {
+        const mail = document.querySelector<HTMLElement>('[data-tour="nav-mail"]');
+        const nav = mail?.closest('nav'), inner = nav?.parentElement;
+        rail = inner?.parentElement || null;
+        if (nav && inner && rail) {
+          mark(rail, 'uf-rail'); mark(inner, 'uf-rail-inner'); mark(rail.parentElement, 'uf-rail-parent');
+          const settings = inner.querySelector<HTMLElement>('[data-tour="nav-settings"]');
+          mark(settings, 'uf-lane-settings');
+          // The first group: mail, calendar and contacts are links; its remaining button adds an application,
+          // which is not offered inside the Desk (owner, 29 November 2026).
+          nav.querySelectorAll('button').forEach(b => mark(b, 'uf-lane-add'));
+          // Everything else in the lower group: notifications, keyboard shortcuts, the account button.
+          let lower: HTMLElement | null = settings && settings.parentElement !== nav ? settings.parentElement : null;
+          while (lower && lower.parentElement !== inner) lower = lower.parentElement;
+          lower?.querySelectorAll('a,button').forEach(el => { if (el !== settings) mark(el, 'uf-lane-hide'); });
+          // Dividers and anything else in the two groups that is not an entry.
+          [nav, lower].forEach(group => Array.from(group?.children || []).forEach(el => {
+            if (!el.matches('a,button') && !el.querySelector('a,button')) mark(el, 'uf-lane-hide');
+          }));
+          const folders = document.querySelector<HTMLElement>('[data-tour="sidebar"]'), head = folders?.parentElement?.firstElementChild;
+          pane = folders?.parentElement || null;
+          row = head && head !== folders ? head.firstElementChild as HTMLElement | null : null;
+          laneTop = !row;
+          if (row && pane) {
+            mark(row, 'uf-pane-row');
+            // The fold buttons are the row's buttons without a text (the account name is the other one); one of
+            // them is drawn on narrow screens only.
+            const folds = Array.from(row.querySelectorAll<HTMLButtonElement>('button')).filter(b => !(b.textContent || '').trim());
+            const fold = folds.find(b => b.getBoundingClientRect().width > 0) || folds[0];
+            // A pane folded earlier is opened once each time the window is wide, then its fold button goes.
+            if (fold && pane.getBoundingClientRect().width < 160 && !fold.dataset.ufOpened) { fold.dataset.ufOpened = '1'; fold.click(); }
+            folds.forEach(b => mark(b, 'uf-collapse'));
+          }
+        }
+      }
+      MARKS.forEach(name => document.querySelectorAll('.' + name).forEach(el => { if (!want.get(el)?.has(name)) el.classList.remove(name); }));
+      want.forEach((names, el) => names.forEach(name => { if (!el.classList.contains(name)) el.classList.add(name); }));
+      if (document.body.classList.contains('uf-lane-top') !== laneTop) document.body.classList.toggle('uf-lane-top', laneTop);
+      if (rail) setVar('--uf-parent-top', Math.round(rail.parentElement?.getBoundingClientRect().top || 0) + 'px');
+      if (row && pane) {
+        setVar('--uf-lane-top', Math.round(row.getBoundingClientRect().bottom) + 'px');
+        setVar('--uf-lane-width', Math.round(pane.getBoundingClientRect().width) + 'px');
+        // The pane opens after the fold button is clicked, without a change the observer sees: its size is watched,
+        // so the row is measured again once it is open (seen on the test site: a row 48 px wide after widening).
+        if (sized !== pane) { sizes.disconnect(); sizes.observe(pane); sized = pane; }
+      }
+      // The account menu opens from the account name, below the row of entries rather than over it (owner,
+      // 29 November 2026). The webmail places it under the name; it moves down by the row's height.
+      const switcher = row?.querySelector<HTMLElement>('[data-testid="account-switcher"]');
+      const menuId = switcher?.getAttribute('aria-controls');
+      const menu = menuId ? document.getElementById(menuId) : null;
+      if (menu && menu.style.marginTop !== '44px') menu.style.marginTop = '44px';
     };
     let queued = false;
-    const observer = new MutationObserver(() => { if (!queued) { queued = true; window.requestAnimationFrame(() => { queued = false; arrange(); }); } });
+    const later = () => { if (!queued) { queued = true; window.requestAnimationFrame(() => { queued = false; arrange(); }); } };
+    const observer = new MutationObserver(later);
+    const sizes = new ResizeObserver(later);
+    let sized: Element | null = null;
     // The webmail redraws its elements and drops our marks with it, so class changes are watched too.
     observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
     window.addEventListener('resize', arrange); arrange();
-    return () => { observer.disconnect(); window.removeEventListener('resize', arrange); css.remove(); };
+    return () => {
+      observer.disconnect(); sizes.disconnect(); window.removeEventListener('resize', arrange);
+      css.remove();
+    };
   }, []);
   return null;
 }

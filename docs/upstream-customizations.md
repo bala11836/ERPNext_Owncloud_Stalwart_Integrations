@@ -1310,6 +1310,22 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   the mail, calendar, contacts and settings pages inside the Desk after every webmail upgrade.
   **Silent** if upstream renames the `data-tour` marks or restructures the rail (the two panes
   would simply show as upstream draws them). Test: `tests/test_desk_top_bar.py` (static).
+- **Owner's changes inside the Desk (P116, P53; 29 November 2026; made against 1.21.2):**
+  - Each run of the layout script decides afresh which elements carry our marks and removes them
+    from every other element. Below 1024 px no lane marks are kept, because upstream's compact
+    (600 to 1023 px) and phone (under 600 px, `PHONE_BELOW` in `hooks/use-media-query.ts`)
+    layouts draw other elements where the rail was. A pane folded while narrow is opened again
+    each time the window is wide. A class or variable is written only when it changes.
+  - The rail's "add an application" button (`uf-lane-add`) is hidden.
+  - The account menu, which upstream portals to `body` and places at the account button's bottom
+    (`components/layout/account-switcher.tsx`, found through the button's `aria-controls`), gets a
+    44 px top margin so that it opens below our row of entries.
+  - Mail's own search, its filters and the "/" shortcut are left as upstream draws them (owner, 30 November 2026;
+    they were hidden from 29 November while the Desk had a search box).
+  - **Desk messages:** `ready` (on load and after sign-in).
+  - **Upgrade: re-check** narrowing and widening and the account menu. **Silent** if upstream renames the
+    switcher's `aria-controls` (the menu covers the row again). Test:
+    `tests/test_desk_top_bar.py` (static).
 
 ### WEBMAIL-2 Admin policy and blocked admin routes
 

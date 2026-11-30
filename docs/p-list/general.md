@@ -1477,7 +1477,29 @@ release records keep the old name. Links posted on other projects redirect.
 
 ### P124 — Our own copies of every upstream app we run
 
-**App:** general · **Also touches:** test-site, erp, mail, drive, editor, dms, signin · **State:** open
+**App:** general · **Also touches:** test-site, erp, mail, drive, editor, dms, signin · **State:** in progress
+
+**Decided (owner, 30 November 2026):** option C ("go with c"). And: "also keep monitoring the licensing. if the
+upstream ever changes license in a way that effect us, we go with the last known suitable license and we part ways
+with them." Both are also proposed as rules for every project (working-agreements PR #15).
+
+**Built (30 November 2026, not merged):** public branch `p124/upstream-copies`: `tools/upstream_copies.py` (copies
+from the watch's inventory: images by digest, sources at the pinned commit with licence files, frappe-bench, Node.js
+and Yarn; every byte checked; standard library only), the licence guard in `tools/upstream_watch.py` with
+`deployment/licence-policy.json` (a licence we do not accept is an urgent hold; a stronger copyleft goes to the owner;
+a recorded hold fails the tests if the pin moves past it), the test VM service and timer examples, SOPs
+`upstream-copies-restore.md` and `upstream-licence-change.md`, decision log. Private PR #117: the daily Actions run
+that pushes the copies to `ghcr.io/<owner>/upstream-copies/...` with the run's own token. Live trial from the laptop
+(7 components, 1 minute, no failures); full trial copy running on the test VM from the branch.
+
+**Waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
+is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`
+with versioning on; create an access key for it with the policy from `harden_storage.py policy --bucket
+upstream-copies`; then on the test VM run `sudo upstream-copies-set-key` (asks for the key, never shows it). The
+endpoint file is already there. Then the agent runs `harden_storage.py verify` and the first sync.
+
+**After merge:** install `upstream-copies.service` and `.timer` on the test VM from main; remove the trial checkout
+`<server path>`; first quarterly drill with P41.
 
 **Why (owner, 26 November 2026, recorded 29 November 2026):** we run many upstream projects (56 adopted in
 `docs/open-source.json`) and carry our own changes to several of them (`docs/upstream-customizations.md`). Today

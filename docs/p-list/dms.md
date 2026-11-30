@@ -1,6 +1,6 @@
 # DMS: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -20,9 +20,9 @@ Keep authoritative scans/OCR in Paperless and associate stable document IDs/link
 
 ### P114 — DMS inside the Desk: its header band and logo removed
 
-**App:** dms · **Also touches:** portal · **State:** open
+**App:** dms · **Also touches:** portal · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner, with a screenshot of the test site); **nothing built**. Not ranked yet.
+**Status:** built on a branch and on the test site (same pull request and receipt as P111), 28 November 2026; **not on production**. Earlier status: recorded 28 November 2026 (owner, with a screenshot of the test site); **nothing built**. Not ranked yet.
 
 **What the owner asked for**
 - Inside the Desk, the DMS's green header band goes, together with its logo, and the Desk's top bar (P111) takes

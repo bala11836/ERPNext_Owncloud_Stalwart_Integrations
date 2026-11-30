@@ -4,6 +4,66 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
+
+- **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale (oCIS). The next Drive move is
+  the upgrade to **oCIS 9.0** (due 4 December 2026), planned as P126, keeping our registration workarounds (P80,
+  DRIVE-5). Neither Stalwart's own file storage nor oCIS's fork OpenCloud replaces it for now. The security fixes
+  missing from oCIS 8.2 are P127; 9.0 carries them.
+- **Why Stalwart's file storage was set aside** (checked 30 November 2026 at Stalwart 1.2.1, the JMAP FileNode
+  draft -22 and Bulwark Webmail 1.22.1):
+  - There are no **file versions**. Our recovery rule for damaged documents ("do not delete, restore a version",
+    P61) depends on them.
+  - There are **no public links** (Stalwart issue #1952, open since July 2025), so P17 has nothing to build on.
+  - There is **no sync client**: only a mapped WebDAV drive or rclone.
+  - Stalwart has no editor bridge. The only ready one is in Bulwark Webmail. It does not lock files
+    (`SupportsLocks: false`), it puts the user's own Stalwart sign-in inside the editor's access token, and no
+    proof-key check was found in it.
+  - The file standard is still an Internet-Draft, and Bulwark's own documentation calls the storage "still maturing".
+  - Our photo store and document worker rely on tags and previews, which Stalwart files do not have.
+  - Gains we would give up for now: one system fewer, content search built in, Bulwark's own attach button.
+  - **Revisit when** Stalwart files have versions and public links, the draft is a standard, and an editor bridge
+    with locks exists.
+- **Why oCIS 9.0 rather than OpenCloud:** OpenCloud has no migration that keeps our data as it is. The only
+  documented route copies personal files and drops versions, project spaces, shares, links, trash and tags. A move
+  would also redo about 80 public and 41 private files that name oCIS: the riskiest are the test-copy scrambler,
+  the Drive screen overlays (P111, P115), stored file IDs (ERP photo records, Paperless notes) and the tools that
+  use the `ocis` command. oCIS 9.0 is an upgrade in place. None of 9.0's announced breaking changes touch our
+  settings or code: the removed `owncloudsql` and `posixfs` drivers, `GRPC_MAX_CONNECTION_AGE`, the LDAP filter for
+  several instances, OIDC through the proxy settings, and fetch instead of axios in Web extensions.
+- **What we found about OpenCloud, for the record** (alternative on record; revisit if oCIS's maintenance or our
+  registration bug gets worse):
+  - It is a January 2025 fork of oCIS by the Heinlein Group. 11 of oCIS's 25 most active developers from before
+    the fork now commit there.
+  - In the last 12 months it had 49 authors and 2,241 commits; oCIS had 40 authors and 1,172 commits.
+  - It fixed the editor-registration bug (opencloud#1035) that caused three outages here; on oCIS that bug is still
+    open (#3832, our DRIVE-5 and P80).
+  - Licences: Apache-2.0 server, AGPL-3.0 web, GPL clients, no CLA. Commercial use and our own branding are
+    allowed; its logos need written consent, so the Unformat brand replaces them.
+  - Single sign-on, the API, backups and audit are in the open code. Paid plans add support, long-term-support
+    backports and production Helm charts.
+  - It is Go and TypeScript like oCIS, not PHP.
+  - It has no Matrix chat. Its unfinished groupware module is built on Stalwart over JMAP.
+  - Modules are chosen as on oCIS (`OC_RUN_SERVICES`, `OC_EXCLUDE_RUN_SERVICES`, `OC_ADD_RUN_SERVICES`), and the
+    web apps are chosen with `WEB_UI_CORE_APPS`.
+  - A short trial ran on the test VM on 30 November 2026. It ran by the agent's mistake, not the owner's
+    decision, and was removed the same day. Its stack is on the unmerged branch `p126/opencloud-trial`.
+    OpenCloud 9.1.1 opened a copy of the test Drive's oCIS data in place, with two settings:
+    `OC_METADATA_PREFIX=user.ocis.` (decomposed storage) and the ownCloud names of the user directory's
+    attributes, which OpenCloud renamed (`OC_LDAP_USER_SCHEMA_ID=ownCloudUUID` and the rest). All of the
+    following matched what is on disk:
+    - 22 spaces;
+    - files, folders and file IDs;
+    - every version (444 of 444 on the busiest file);
+    - deleted items, tags, members, and file contents by checksum.
+  - Its editor bridge registered again about 30 s after a restart of OpenCloud alone; on oCIS that restart leaves
+    office files download-only.
+  - Not tested: opening and saving in ONLYOFFICE, and sign-in through authentik in a browser.
+- **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
+  (considered, set aside for now).
+
 ## 2026-11-29
 
 ### Another author's work reaches main only with its own acceptance (P123)
@@ -17,6 +77,54 @@ discussion that led to a decision is not repeated here.
   contributors; `tests/test_foreign_commits.py`.
 - **Why a list of authors and not "commits of another pull request":** our own stacked pull requests (a branch on
   another of ours) are fine; what must not slip through is someone else's work.
+
+### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
+
+- **Decision (owner and MD, 29 November 2026, after the MD's phone trial):**
+  - **Who it is: AuraFace v1** (fal, `glintr100.onnx`, 512 numbers per face) replaces OpenCV Zoo's SFace. YuNet
+    still finds the face and its five points; the face is lined up to the ArcFace layout by a least-squares fit of
+    those points (`custom_hr/face_auraface.py`). The match threshold is 0.40 (site config can change it).
+  - **Live face or a print or screen: MiniFASNet** V2 and V1SE (Silent-Face weights as ONNX) run on every
+    photograph. At 0.80 or more a match may be decided automatically; between 0.30 and 0.80 a person decides; below
+    0.30 nobody is offered and enrolment refuses the photograph.
+  - **One person, one employee:** an enrolment whose face matches another enrolled employee (`same_face` line 0.55,
+    stricter than the match because it is checked against the whole company) is refused. Only HR and the Field
+    Attendance Manager are told which employee, so nobody else can test photographs against the company.
+  - **The search covers the project:** a photograph is compared with every active employee deployed on any site of
+    the site's project (MD: there is no shift muster to keep the group smaller). Who may then be recorded is still
+    decided by the capture rules, and the answer names only workers the caller may record; a face that looks like
+    another team's worker is "uncertain", and a team capture of it waits for the approvers.
+  - **The live-face score** is shown only on trial sites, so nobody can tune a photograph of a screen against it.
+  - **Trials on a test site:** site config `hr_may_capture: true` lets HR try identification by face (it records
+    nothing; team captures stay with supervisors and engineers), and `test_crowd: true` adds 3,336 synthetic strangers (ControlFace10K, CC BY 4.0,
+    numbers only, `custom_hr/test_crowd/`) to every search. The page `/face-trial` enrols a face and shows whom the
+    server recognises, without recording attendance, until the mobile app has these screens.
+- **Why:** the trial on an ordinary Android phone (docs/face-trial.md): with an uncovered face AuraFace scored the
+  right person mostly 0.42 to 0.86 and other real people at most 0.19; among 3,336 synthetic strangers the closest reached
+  0.39. SFace's closest stranger reached 0.50, above its own threshold of 0.363, so it would have taken strangers for
+  workers. MiniFASNet turned down all 10 photographs shown on a laptop screen. One face registered under a second
+  name was the gap the one-person check closes.
+- **Adoption check (AGENTS.md):**
+  - *AuraFace:* Apache-2.0 for code and weights; the model card says it was trained on "commercially and publicly
+    available data", a commercial dataset it does not name. Its `glintr100.onnx` is not a copy of InsightFace's
+    non-commercial antelopev2 file of the same name: all 40 public copies of that file on Hugging Face share one
+    checksum, which differs from AuraFace's (`a7933ea5...`); whether fal started from InsightFace's weights is not
+    published. Only that file and its licence are fetched; the other files in the AuraFace repository are
+    InsightFace's models and are not used. Pinned at commit `af6d057`; Hugging Face has no release feed, so it is
+    not in the daily watch: a new version is adopted only through a pull request.
+  - *MiniFASNet:* Apache-2.0 (Silent-Face weights by Minivision, converted by yakhyo/face-anti-spoofing, release
+    `weights` of 20 December 2025, checksums equal to GitHub's own). The training data is not published.
+  - *ControlFace10K:* CC BY 4.0 (credit shown on the trial page and in face_crowd.py); synthetic people made with
+    Stable Diffusion. Many of them are near-copies of each other, so the crowd measures the margin between real
+    faces and a large crowd, not accuracy among real staff.
+  - No new Python package: OpenCV 5.0.0.93 and numpy are already pinned in the image. Advisories (OSV, GHSA) for
+    them: none open (as recorded for the first face engine).
+- **Still before production:** the legal opinion (P95), now without SFace's training-data question but with
+  AuraFace's and MiniFASNet's unnamed training data; tuning the thresholds on consenting staff in the field.
+  Earlier SFace templates no longer match (another `model_id`): those workers enrol again.
+- **Where:** `custom_hr/face_auraface.py`, `face.py`, `face_service.py`, `face_queue.py`, `face_crowd.py`,
+  `custom_hr/test_crowd/`, `www/face_trial.*`, `public/custom_hr/face_trial.*`, `deployment/face-models.json`,
+  `tools/fetch_face_models.py`, `tools/make_face_test_crowd.py`, `docs/face-trial.md`, the face tests.
 
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 
@@ -698,6 +806,8 @@ discussion that led to a decision is not repeated here.
 
 ### Face engine: OpenCV Zoo's YuNet and SFace in the ERP image, pinned by commit and checksum (P95)
 
+- **Superseded on 29 November 2026:** AuraFace replaces SFace; YuNet stays (see "Face engine: AuraFace replaces
+  SFace" above).
 - **Decision:** the face engine uses YuNet (detection) and SFace fp32 (128 numbers per face) from OpenCV Zoo at
   commit `48b10fa`, fetched into the ERP add-on image with a SHA-256 check per file, and run by the OpenCV already
   in the image (5.0.0.93, pinned). It is switched on per site in site config. A photograph must hold exactly one
@@ -855,6 +965,7 @@ discussion that led to a decision is not repeated here.
 
 ### Face model: build on SFace now; the legal opinion and the training-data question are settled before production (P95)
 
+- **Superseded on 29 November 2026:** AuraFace replaces SFace (see "Face engine: AuraFace replaces SFace" above).
 - **Decision:** the face engine uses OpenCV Zoo's SFace (fp32) with the YuNet detector, run by OpenCV on the server.
   The unanswered question of which dataset trained the published SFace weights was added to the existing upstream
   issue (opencv/opencv_zoo#313). The residual risk, and the lawyer's opinion, are settled before the app is
@@ -910,7 +1021,8 @@ discussion that led to a decision is not repeated here.
 - **Decision:** HR enrols field workers with one good phone (several angles, checked against their ID); the server
   keeps encrypted face templates, never the supervisor's phone. The supervisor photographs each worker without
   selecting them first; the phone checks liveness offline (MediaPipe head turn and blink, a photo and screen
-  check), the server matches against that site's roster (SFace). Uncertain matches are picked by the supervisor
+  check), the server matches against that site's roster (SFace; since 29 November 2026 AuraFace against the
+  project's deployed workers, with a live-face check on the server too). Uncertain matches are picked by the supervisor
   when online; offline captures are queued and the project manager clears what the server cannot match. Consent
   is a separate agreement at onboarding, with a path without a face for those who refuse. A lawyer's opinion
   under India's DPDP Act is obtained before launch; development goes ahead meanwhile with synthetic or consenting
@@ -1978,3 +2090,50 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Our own copies of everything we pin, and a licence hold (P124)
+
+- **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
+  so a rebuild does not depend on the publisher still serving it ("option C"). `tools/upstream_copies.py` reads the
+  upstream watch's inventory and copies every image pinned by digest (the index and our platform's manifest, config
+  and layers), the source of every component pinned by commit with its licence files, and the release files the ERP
+  build downloads (frappe-bench, Node.js, Yarn), checking every byte against the publisher's digest or checksum. It
+  runs daily on the test VM into a content-addressed store that is synced to a versioned RustFS bucket the job
+  cannot purge, and in a GitHub Actions run of the private repository that pushes the same copies to a private
+  container registry (images keep their digest). Copies are never removed. The servers keep downloading from the
+  publishers; switching them to our copies for every deploy ("option D") is left for later, per app, because it makes
+  the copy store part of every production deploy.
+- **Decision (owner, 30 November 2026):** if an upstream changes its licence in a way that affects us, we stay on the
+  last version under a suitable licence and part ways with them. `deployment/licence-policy.json` lists the licences
+  we accept, by strength. The watch compares the licence of the version we pin with the default branch and the newest
+  release: a licence not on the list is an urgent **hold**; a stronger copyleft goes to the owner to review. A
+  recorded hold makes the tests fail if the pin moves past its last suitable version.
+- **Why:** a plain GitHub fork is manual, sits on the same platform as the original, and copies only the source,
+  while we deploy images and release files. Deleted projects, takedowns, suspended accounts, removed images (the 2025
+  Bitnami removal) and licence changes have all broken other setups. Nothing new is adopted: the copy tool uses only
+  Python's standard library and the registries' public API; the bucket upload uses the backups' pinned AWS CLI image
+  and storage hardening. Measured on 30 November 2026: the 20 digest-pinned images are 4.2 GB to download.
+- **Where:** `tools/upstream_copies.py`, `tools/upstream_watch.py`, `deployment/licence-policy.json`,
+  `deployment/upstream-copies.service.example` and `.timer.example`, their tests, `docs/sop/upstream-copies-restore.md`,
+  `docs/sop/upstream-licence-change.md`, `docs/disaster-recovery.md`. AI-assisted by Claude Code.
+
+### Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)
+
+- **Decision (owner, 30 November 2026):** Android keeps the signed APK we host, with the sign-in key created inside
+  ERP Mobile. On Apple devices, Apple Passwords holds the keys for now: every Apple user is put in the Apple exception
+  group (no longer kept small) until the Apple version of ERP Mobile exists. That app will create one key per device,
+  on the iPhone and on the iPad, each in the device's secure hardware and marked this-device-only, locked to the
+  biometrics enrolled at sign-up and checked with Apple App Attest; each device is approved by the admin, so an iPad
+  can sign in by itself without the phone. When a person has set up the app, the admin takes them out of the group
+  and their Apple Passwords key is refused.
+- **Decision (owner, 30 November 2026): two devices, tablets on request.** Each person has one phone and one
+  computer; the newest sign-in of a kind ends the older one. A tablet, Android or iPad, is enrolled only on request
+  and approved by the admin, with a key of its own that signs in that tablet only: it cannot sign in a computer by
+  QR, the phone or any other session. Until the Apple app exists, the Apple group keeps its extra tablet session,
+  because Apple Passwords keys cannot be tied to one device.
+- **Why:** no Apple app exists yet, and an Apple user outside the group could not sign in at all. Apple Passwords
+  keys copy to every device on the person's Apple ID and can be shared, so one phone per person cannot be enforced for
+  them: this is accepted until the Apple app, which keeps each key in one device as the Android app does. The group is
+  the switch that moves people off Apple Passwords one by one.
+- **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
+  configuration. AI-assisted by Claude Code.

@@ -1,0 +1,12 @@
+{
+  "_comment": "P124 licence guard (owner, 30 November 2026: if an upstream changes its licence in a way that affects us, we stay on the last version under a suitable licence and part ways with them). tools/upstream_watch.py compares the licence of the version we pin with the upstream's default branch and newest release. 'suitable' lists the licences we accept, by strength (SPDX identifiers as GitHub reports them, with the -only and -or-later forms). A change to a licence not listed is a hold: an urgent finding, no upgrade past our version, and the parting-ways SOP (docs/sop/upstream-licence-change.md). A change to a stronger group is for the owner to review before any upgrade. 'holds' records each component we stay on: tests/test_licence_policy.py fails when its pin moves past last_suitable.",
+  "suitable": {
+    "permissive": ["MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Zlib", "BSL-1.0",
+                   "PostgreSQL", "PSF-2.0", "Python-2.0", "Unlicense", "CC0-1.0", "X11"],
+    "weak-copyleft": ["MPL-2.0", "LGPL-2.1", "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0", "LGPL-3.0-only",
+                      "LGPL-3.0-or-later", "EPL-1.0", "EPL-2.0", "CDDL-1.0"],
+    "copyleft": ["GPL-2.0", "GPL-2.0-only", "GPL-2.0-or-later", "GPL-3.0", "GPL-3.0-only", "GPL-3.0-or-later"],
+    "network-copyleft": ["AGPL-3.0", "AGPL-3.0-only", "AGPL-3.0-or-later"]
+  },
+  "holds": {}
+}

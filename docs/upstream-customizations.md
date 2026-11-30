@@ -542,6 +542,40 @@ Made against: v16.60.2 (`2df0425`).
   Document row.
 - **Workaround to retire:** no.
 
+### FRAPPE-28 The Desk's Inbox reads Workflow Action and Notification Log, and marks notices read (P121)
+
+- **What:** the Inbox on the Desk's home page (and the phone's Inbox tab) lists a person's open approvals from
+  Frappe's `Workflow Action` (`status` = `Open`, `reference_doctype`, `reference_name`, `workflow_state`), read with
+  `frappe.get_list` so Frappe's own permission condition on that DocType decides whose they are (version 16:
+  the person's roles through `Workflow Action Permitted Role`, everything for Administrator). It lists the person's
+  notifications from `Notification Log` (`for_user`, `subject`, `document_type`, `document_name`, `read`,
+  `creation`), strips markup from the subject, and sets `read` = 1 when the person reads one in the Inbox. A
+  thing's title comes from its DocType's title field (`get_meta().get_title_field()`), and everything is shown
+  only while `frappe.has_permission(doctype, 'read', name)` allows it. The Inbox's page is not a Desk form, so the
+  Inbox call hands it the session's CSRF token (`frappe.sessions.get_csrf_token`) for the one write it makes.
+- **How:** `erpnext_drive_integrations/team_tasks/inbox.py`; no hook, no override, no field added.
+- **Upgrade:** **re-check** the field names above, that `get_list` on Workflow Action still applies its condition
+  for a normal user, and that `get_csrf_token` still exists. **Silent** if Workflow Action's condition changes:
+  people would see approvals of others' roles (they still cannot act on them, ERPNext checks on the form), or none.
+  Test on the test site: a made-up approver sees their approval and another person does not; a notice read in the
+  Inbox is read in Frappe's own list too.
+- **Tests:** `tests/test_team_tasks_inbox.py` (offline; Frappe's condition itself only on the test site).
+
+### FRAPPE-31 Team task photos are private Files read through the task's permission (P121)
+
+- **What:** a photo given as proof when finishing a team task is stored with
+  `frappe.utils.file_manager.save_file(..., 'Team Task', <name>, is_private=1)` (as the attendance photographs are)
+  and its `file_url` is kept in the task's `proof_file`. We rely on Frappe serving a private file only to the
+  uploader, a System Manager, or someone who may read the document it is attached to; reading a `Team Task`
+  follows our `has_permission` (`team_tasks/permissions.py`, the slice of `rules.can_see`). Display names come from
+  `User.full_name`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`act`, `decode_photo`, `names`); no hook added.
+- **Upgrade:** **re-check** that `save_file` still exists with these arguments and that a private file's download
+  still checks the attached document's read permission. **Silent** if that check changes: a person with the link
+  but outside the slice could open the photo. Test on the test site: finish a task with a photo, then open the
+  file's link as a person who cannot see the task (refused) and as its manager (shown).
+- **Tests:** `tests/test_team_tasks.py` (offline; Frappe's file check itself only on the test site).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -569,6 +603,23 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   `contact_email`.
 - **How:** `onboarding/hooks.py`, `onboarding/client/request_response.js`.
 - **Upgrade:** **re-check** the button works.
+
+### ERPNEXT-4 Team tasks read Employee, Designation, Department and Project (P121)
+
+- **What:** our own task records rely on ERPNext's and Frappe HR's records without changing them: `Employee`
+  (`user_id`, `designation`, `department`, `reports_to`, `status` = `Active`) gives a person's level, department and
+  team; `Designation`, `Department` and `Project` are linked by name. A person's slice is also given to Frappe's own
+  lists through `permission_query_conditions` and `has_permission` on our `Team Task`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`who`, `assignable`), `permissions.py`, `hooks.py`.
+  No custom field, no override, nothing added to an upstream form.
+- **Upgrade:** **re-check** that the five Employee fields still exist with these names and that `Active` is still
+  the status of a working employee. **Silent** if one is renamed: people fall back to "Team member" and managers
+  see only their own tasks.
+- **Tests:** `tests/test_team_tasks.py` (offline, on a stand-in); the levels on the test site with the made-up
+  accounts.
+- **The Inbox (P121 step 2):** the turnaround figures read the task's own `creation` and `completed_on`; a task made
+  from a chat message keeps the room and the event in `source_key` (`chat:<room>/<event>`). Nothing upstream is
+  changed. **Upgrade: none** beyond the line above. Tests: `tests/test_team_tasks_inbox.py`.
 
 ## HRMS (Frappe HR)
 

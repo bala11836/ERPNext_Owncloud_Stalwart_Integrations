@@ -545,3 +545,24 @@ notification service (P108; `items[]` carries no sender today).
 two phones: delegate one item and everything, decide as the receiver, end it early, cut the leave short.
 
 **Related:** P50, P82, P103, P104, P108.
+
+### P134 — The native app's sign-in and attendance on the server
+
+**App:** mobile · **Also touches:** erp, portal, test-site · **State:** in progress
+
+**Why (owner, 30 November 2026):** the colleague's app (#212) signs in with Frappe's OAuth and reads attendance from `custom_hr`. That cannot work until the server has its parts. The owner: "create P items and finish the work"; the server side is ours, and the app stays with the colleague's agent.
+
+**What:**
+- a public OAuth client with PKCE (scopes `all openid`, skip authorization, redirect `https://<host>/app/signed-in`), created by code from the profile, and its ID in `cloud_native_mobile_clients`;
+- `/.well-known/assetlinks.json` without sign-in: the package and the signing fingerprint come from private config (the MD sends the fingerprint); the gateway lets exactly that path through;
+- the bearer token reaches `/api/method/…` for the `custom_hr` calls, GET and POST, and nothing else;
+- `bootstrap` answers 403 for an account with no access;
+- `team_photo_required` is a Field Site setting (default on);
+- a one-shift site no longer breaks `bootstrap` and `check_in_sites`;
+- the session length is an admin setting if Frappe allows it.
+
+**Tested by:** unit tests per point, then the joint test with #212 on the test site (sign-in on a test phone, own and team attendance).
+
+**Owner's input needed:** the app's signing certificate SHA-256 (from the MD, privately) for the app-link file.
+
+**Related:** P105, P82, P50, P135, P136; public #212.

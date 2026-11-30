@@ -32,7 +32,7 @@ DMS_DESK = DMS[DMS.index('window.__cloudDmsDesk'):]
 class TheBar(unittest.TestCase):
     def test_order_from_left_to_right(self):
         order = [BAR.index('id="%s"' % name) for name in
-                 ('ph-home', 'ph-apps', 'ph-refresh-toggle', 'ph-search', 'ph-user')]
+                 ('ph-home', 'ph-apps', 'ph-refresh-toggle', 'ph-user')]
         self.assertEqual(order, sorted(order))
 
     def test_it_is_always_visible_and_the_applications_start_below_it(self):
@@ -127,44 +127,19 @@ class About(unittest.TestCase):
 
 
 class UniversalSearchAndNotifications(unittest.TestCase):
-    def test_the_person_picks_one_application_and_its_own_search_runs_there(self):
-        # Owner, 29 November 2026: a list beside the box names the application; Enter shows it and runs its own
-        # search, so only that application is woken and its own results screen shows.
-        self.assertIn('<div id="ph-search-box"><select id="ph-search-app" aria-label="Search in"></select><input id="ph-search"', BAR)
-        self.assertIn("search.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();runFind();}", SCRIPT)
-        self.assertIn("let id=pick.value;if(id==='erp')id=isErp(current)?current:erpId();", SCRIPT)
-        self.assertIn("tell(f,'find',{text:w.text,round:w.round});", SCRIPT)
-        self.assertIn("for(const a of apps)if(a.find&&!isErp(a.id))list.push([a.id,a.name]);", SCRIPT)
-        # the open application is the list's default
-        self.assertIn("current=app?id:'';if(app)choose(id);", SCRIPT)
-        # no application is asked in the background any more
-        self.assertNotIn("tell(f,'search'", SCRIPT)
-        self.assertNotIn("frappe.utils.global_search.search", SCRIPT)
+    def test_each_application_keeps_its_own_search_and_the_desk_has_no_box(self):
+        # Owner, 30 November 2026: "each app uses specialized search parameters ... put back the apps's one search".
+        for gone in ('ph-search', 'ph-results', 'runFind', "tell(f,'find'"):
+            self.assertNotIn(gone, PAGE, gone)
+        # a page still says when it is ready, and the chosen mode is sent to it then
+        self.assertIn("if(e.data?.source==='cloud-session'&&e.data.type==='ready'){const id=idOf(e.source);if(id)sendLook(frames.get(id));return;}", SCRIPT)
         self.assertIn("call('erpnext_drive_integrations.portal.desk.notifications')", SCRIPT)
-        self.assertIn("tell(f,'notifications?')", SCRIPT)
-        for app in ("'id': 'drive', 'find': True", "'id': 'mail', 'find': True", "'id': 'dms', 'find': True",
-                    "'id': 'chat', 'find': True"):
-            self.assertIn(app, CODE)
-
-    def test_a_search_waits_for_the_application_to_be_ready_and_says_when_it_cannot_answer(self):
-        # A page that loads again (a redirect after sign-in) says ready again; a search it may have missed is sent again.
-        self.assertIn("if(e.data?.source==='cloud-session'&&e.data.type==='ready'){const id=idOf(e.source);if(id){ready.add(id);sendLook(frames.get(id));const w=waiting.get(id);if(w&&w.sent)w.sent=false;deliver(id);}return;}", SCRIPT)
-        self.assertIn("if(ready.has(id))deliver(id);else w.timer=setTimeout(()=>{if(waiting.get(id)===w&&!w.sent)deliver(id);},10000);", SCRIPT)
-        self.assertIn("' did not answer. Try again.'", SCRIPT)
-        self.assertIn("'Sign in to '+nameFor(id)+' first, then search again.'", SCRIPT)
-        self.assertIn("function found(id,d){const w=waiting.get(id);if(!w||d.round!==w.round)return;", SCRIPT)
 
     def test_answers_are_taken_only_from_our_own_frames(self):
         self.assertIn("if((!trusted.has(e.origin)&&e.origin!==location.origin)||![...frames.values()].some(f=>f.contentWindow===e.source))return;", SCRIPT)
         self.assertIn("for(const a of apps)if(a.id==='chat'){try{trusted.add(new URL(a.url).origin);}catch(_){}}", SCRIPT)
         self.assertIn("f.contentWindow.postMessage(Object.assign({source:'cloud-desk',type},extra||{}),o)", SCRIPT)
         self.assertNotIn(",'*')", SCRIPT)
-
-    def test_the_business_system_answers_with_its_own_search_screen(self):
-        self.assertIn("else if (e.data.type === 'find' && typeof e.data.text === 'string') {", ERP)
-        self.assertIn("dialog.init_search(text, 'global_search'); answer(true);", ERP)
-        self.assertIn("if (user === 'Guest') { answer(false, 'signed-out'); return; }", ERP)
-        self.assertIn("window.parent.postMessage({ source: 'cloud-session', type: 'ready' }, DESK);", ERP)
 
     def test_an_application_loaded_in_the_background_never_takes_the_person_away(self):
         # 28 November 2026, on the test site: searching loaded Mail hidden, Mail asked to sign in, and the Desk
@@ -231,6 +206,12 @@ class OnlyInsideTheDesk(unittest.TestCase):
             self.assertIn('Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`)', router['rule'])
             self.assertEqual(router['service'], 'noop@internal')
             self.assertEqual(router['middlewares'][0], 'isolated-desk-only-' + name)
+
+    def test_drives_file_picker_window_is_never_sent_into_the_desk(self):
+        # Mail's "Files" button opens Drive in embed mode as a window of its own (found by acts-d1, 30 November 2026)
+        rule = self.routes()['routers']['isolated-desk-only-drive']['rule']
+        self.assertTrue(rule.endswith(' && !Query(`embed`, `true`))'), rule)
+        self.assertNotIn('Query(`embed`', self.routes()['routers']['isolated-desk-only-dms']['rule'])
 
     def test_the_desk_opens_the_same_place(self):
         http = self.routes()

@@ -319,13 +319,9 @@ Made against: v16.60.2 (`2df0425`).
   for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
   application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
   (the bar would show again, or a blank strip would stay).
-- **The Desk's search in the business system (owner, 29 November 2026):** when the Desk names the business
-  system, `session.js` opens Frappe's own search screen with `frappe.searchdialog.search.init_search(text,
-  'global_search')` (the object `frappe/ui/toolbar/toolbar.js` creates) and answers `found`; it tells the Desk
-  `ready` once `frappe.session.user` is set. **Upgrade: re-check** a search from the Desk opens the search screen
-  with results; **silent** if `frappe.searchdialog` or `init_search` is renamed (the Desk then says the search does
-  not work there).
-
+- **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
+  search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
+  them; nothing of ours is involved.
 - **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
   above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
   `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,

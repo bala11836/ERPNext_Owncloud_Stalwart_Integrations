@@ -4,6 +4,19 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### Each application's own search again; the Desk keeps no search box (P53, P111)
+
+- **Owner (30 November 2026), after using the Desk's one-application search:** "each app uses specialized search
+  parameters ... its bad to generalize the search"; then "put back the apps's one search", and the company-wide
+  search engine stays a work item for later.
+- **What:** the Desk's search box and its list of applications go; Mail's and Chat's own search come back; Drive's
+  search moves into its left pane; the DMS and the business system keep theirs. The 29 November entry on the Desk's
+  search is replaced by this one.
+- **Also:** the rule that keeps Drive inside the Desk leaves Drive's embed mode alone, so Mail's "Files" button opens
+  Drive's file picker in its own window again (found by acts-d1).
+
 ## 2026-11-29
 
 ### The Desk's search runs the chosen application's own search; the strip, the phone bar and colours (P53, P111)

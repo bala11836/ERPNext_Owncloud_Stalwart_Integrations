@@ -1,5 +1,0 @@
-list -H -o name pool/s3
-snapshot pool/s3@backup-guard-2026-11-30_2020
-list -H -t snapshot -o name -s creation pool/s3
-destroy pool/s3@backup-guard-2026-01-01_0500
-destroy pool/s3@backup-guard-2026-01-02_0500

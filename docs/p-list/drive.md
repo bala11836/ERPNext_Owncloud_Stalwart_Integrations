@@ -1,6 +1,6 @@
 # Drive: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 1 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -88,7 +88,8 @@ the About page shows the backend version only: P126, change-remove-web-version-f
      30 November (owner "go"), public #208:** the bridge also reads the code from the window name
      (`office-file-picker-<nonce>`), which survives Drive's three sign-in reloads. On the test Drive (file put in
      by hand), Mail received the whole file in 4 of 5 runs; the old script, as a control, received nothing.
-     Receipt `p126-test-drive-mail-picker-window-name-8a162d0`. (This morning's check had used the repository's
+     Receipt `p126-test-drive-mail-picker-window-name-8a162d0`. **Merged at `9db1f2c` (30 November, owner "go"); merged, not
+     deployed:** it reaches production with the next Drive release (the P126 batch). (This morning's check had used the repository's
      parameter name, not the test site's; the control with the right name confirmed the defect anyway.)
   Point 1 was fixed on #166 (merged): Drive's embed mode is no longer sent into the Desk.
 - **Not checked:**

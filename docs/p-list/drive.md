@@ -39,6 +39,88 @@ ranked yet.
 
 **To settle in the design:** the large tile carries the space's picture and description; without it they are not
 shown (the three-dots menu with members, rename and the rest stays beside the name). The version line at the
-bottom left stays; the same versions appear in About.
+bottom left stays; the same versions appear in About. (oCIS 9.0 removes the web version from the left pane and
+the About page shows the backend version only: P126, change-remove-web-version-from-ui.)
 
 **Records:** register entries for each overlay or setting on Drive's screens, in the same pull request (see P111).
+
+### P126 — Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds
+
+**App:** drive · **Also touches:** editor, dms, mobile · **State:** in progress
+
+**Status:**
+- Decided by the owner on 30 November 2026 ("B": stay on oCIS and plan the 9.0 upgrade, keeping our registration
+  workarounds).
+- Then: "cant we build 9 now?" and "ok 9 rc3". So the plan is to build against 9.0.0-rc.3 now, run it on the test
+  site, and move to the final 9.0.0 (due 4 December) before production. 8.2.4 is skipped (P127).
+- **Built:** public draft #192 (`p126/ocis-9`). The rc.3 image is pinned by digest. Checked from the source:
+  every setting we use is unchanged; the web page parts, embed messages and token key our scripts use are still
+  there; the theme assets and the configuration structure are unchanged; no storage migration is needed. The
+  three security fixes are in rc.3.
+- **rc.3 lacks two dependency updates** (crewjam/saml, gobwas/ws) that are on stable-9.0 for 9.0.0, so rc.3 is
+  for the test site only.
+- **Not on the test site yet:** the test Drive holds system32-7c's batch, which is waiting for the owner's look.
+- After that look, step 3 below. On 4 December, steps 1 and 3 again with 9.0.0.
+- Also in 9.0, for the upgrade: ownCloud added a command to remove trash-bin access from existing space viewers
+  (stable-9.0 #13591, after rc.3). Look at whether we run it.
+
+**Why:**
+- 8.2 is likely to lose patches soon after 9.0 ships. ownCloud says it focuses on the latest release.
+- 9.0 carries three security fixes that no 8.2 release has (P127).
+- Stalwart's file storage and the OpenCloud fork were considered and set aside (decision log, 30 November 2026).
+
+**Correction:** on 30 November the agent read the owner's "go" as the trial of OpenCloud and ran part of one on
+the test VM. It was removed the same day. Its findings are in the decision log, and its stack is on the
+unmerged public branch `p126/opencloud-trial`.
+
+**Plan (agreed with the owner on 30 November 2026):**
+1. **When 9.0.0 is out:**
+   - Read its release notes and the upgrade notes from 8.2.
+   - Check advisories (GitHub, OSV, owncloud/security-advisories), and confirm in the code that OCISDEV-1383,
+     #12572 and #12573 are in it.
+   - Pin the image by version and digest.
+   - Wait for the first patch release if 9.0.0 has open upgrade bugs.
+2. **Our settings against 9.0's breaking changes.** Checked 30 November; none apply to us:
+   - the `owncloudsql` and `posixfs` drivers (removed);
+   - `GRPC_MAX_CONNECTION_AGE`;
+   - the LDAP filter for several instances;
+   - OIDC through the proxy settings;
+   - fetch instead of axios in Web extensions.
+
+   Check again against the final notes.
+3. **On the test site, in a batch:**
+   - rollback point (data copy and the 8.2.3 image kept as a file);
+   - upgrade;
+   - every register entry DRIVE-1 to DRIVE-9 and the OFFICE entries re-applied or re-checked;
+   - the workarounds of P80 (editor registration after a restart) kept and checked;
+   - the photo store, the document worker, the mail picker, the Desk's Drive screens (P111, P115), the test-copy
+     scrambler and restore (DRIVE-6), the desktop and iPhone clients, backups.
+4. **Production** from main after the owner's look, with the drift check and a document opened after the release
+   (P81 E).
+
+**Not in this item:** 8.2.4, which is skipped (P127).
+
+**Depends on:** 9.0.0's release; the test site free of other batches; P127.
+
+### P127 — Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have
+
+**App:** drive · **Also touches:** editor · **State:** in progress
+
+**Status:**
+- Owner, 30 November 2026: build 9.0 now ("ok 9 rc3"). 8.2.4 is skipped, and the three fixes come with 9.0
+  (P126). No backport is asked for.
+- Confirmed from the code on 30 November: all three fixes are in 9.0.0-rc.3. The reva version rc.3 uses contains
+  owncloud/reva#795; #12572 and #12573 are in 9.0.0-rc.1.
+- **No limit on share links meanwhile:** we do not restrict public links for anyone (all Drive users may make
+  them, oCIS's default), so OCISDEV-1383, which bypasses such a restriction, has nothing to bypass here.
+- **Done when** 9.0.0 is on production (P126).
+
+- **oCIS 8.2.4** (26 November 2026) replaces our 8.2.3: dependency security updates (crewjam/saml GO-2026-6909,
+  gobwas/ws GO-2026-6940) and a viewer fix (#13585). It goes into the next Drive batch, with the register checks
+  (DRIVE-1 to DRIVE-9) on the test site first.
+- **Not in any 8.2 release** (read from release notes and branch history, not from the code; to confirm):
+  OCISDEV-1383 "enforce sharing permissions when updating links" (in 8.0.11 and 9.0; first noted 25 November);
+  #12572 "harden embed-mode origin validation" (our mail picker uses embed mode); #12573 "restrict group member
+  data to authorized users". All three are in 9.0.0-rc.1.
+- **Options for the owner:** ask upstream for a backport to 8.2; or take them with the next big Drive move (oCIS
+  9.0 or OpenCloud, P126); meanwhile limit who may edit share links.

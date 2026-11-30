@@ -88,6 +88,7 @@ until the owner says; the table only fixes the order to take them up.
 |---|---|---|---|
 | 5 | **P62** daily upstream watch (releases, security flaws, upgrade advice) | security: new flaws and fixes reach us only by chance today; advice only, no automatic upgrades | none; baseline first, dry-run a week; owner may place it higher |
 | 5a | **P100** mobile app checks in CI (build, typecheck, lint, tests, secret scan, code scanner, dependency advisories; app dependencies in the daily watch) | **owner** 26 Nov: tier 1; the build loop for every screen relies on these checks and CI checks nothing in `mobile/` today | scanners need an adoption check first; overlaps PR #75 (template) and P71 (workflows); next to P62 because it extends the watch |
+| 5b | **P127** Drive security: oCIS 8.2.4 and three fixes missing from 8.2 | security on what we run (30 Nov); placed here by the agent, the owner adjusts | with P126: owner 30 Nov, skip 8.2.4 and take the fixes with 9.0 (built on rc.3, draft #192) |
 | 6 | **P72** monitoring and alerting | VPS metrics, uptime, probe logs and backup audit live | phone delivery deferred; remaining storage and logging checks in P72 |
 | 7 | **P64** native app sign-in on production: latent auth-hook crash, stale client list | crash fix live since 21 Nov (`4a5151f`) | remaining: correct the stale native client list on production when the app goes live (P50) |
 | 8 | **P71** GitHub CI/CD and central secrets management: Actions deploy test and production, owner approves production; secrets in one managed place; "Refresh code" button removed | owner decision 21 Nov; removes the hand-run steps behind several slips today | plan settled 21 Nov, **scheduled for later** (owner go needed); order in the item; takes over deploy parts of P67, P54, P59 |
@@ -157,7 +158,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 |---|---|---|---|
 | General | [pending/general.md](p-list/general.md) | 32 | 32 |
 | DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
-| Drive | [pending/drive.md](p-list/drive.md) | 2 | 2 |
+| Drive | [pending/drive.md](p-list/drive.md) | 4 | 4 |
 | Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
 | ERP | [pending/erp.md](p-list/erp.md) | 20 | 20 |
 | Mail | [pending/mail.md](p-list/mail.md) | 6 | 6 |
@@ -267,4 +268,6 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** in progress | in progress |
 | P122 | The person's own check-in on the phone: shift, selfie, no location, made-up location, correction, refusal codes | [ERP](p-list/erp.md) | mobile · **State:** in progress | in progress |
 | P124 | Our own copies of every upstream app we run | [General](p-list/general.md) | test-site, erp, mail, drive, editor, dms, signin · **State:** in progress | in progress |
+| P126 | Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds | [Drive](p-list/drive.md) | editor, dms, mobile · **State:** in progress | in progress |
+| P127 | Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have | [Drive](p-list/drive.md) | editor · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

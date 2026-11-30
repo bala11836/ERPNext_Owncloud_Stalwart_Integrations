@@ -846,10 +846,12 @@ configuration we write (`integrations/chat/configure.py`).
   CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
   at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
   The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
-  session.
+  session. The sign-in and sign-out page has the page colour instead of Element's photo, without its blur or the
+  footer's dark band; the footer keeps only Element's "Powered by Matrix", in grey (owner, 30 November 2026: "make
+  this white background"; P129).
 - **How:** `integrations/chat/web-module/index.js` (a module of Element Web's plug-in interface, version 2; the
   image loads every folder mounted under `/modules`), `integrations/chat/web-module/translations.json` (Element's
-  `custom_translations_url`), `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`
+  `custom_translations_url`), `integrations/chat/element-config.json` (with `branding.auth_footer_links` empty), `deployment/stacks/chat.compose.json`
   (`web`, mount `chat_web_1`). No file of Element's is replaced. The module reads Element's own objects that
   Element publishes for debugging (`window.mxMatrixClientPeg`, `mxSettingsStore`, `mxDispatcher`), Element's
   class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer` and the others in the module's style), Element's
@@ -862,8 +864,10 @@ configuration we write (`integrations/chat/configure.py`).
   pin changes until `integrations/chat/web-module-base.json` is updated after the check; Element refuses the module
   if its plug-in interface leaves version 1 or 2. **Silent** if a class name, a published object, the dispatcher
   action, a setting or a translation key changes: Element's own room list, settings or wording come back, or the
-  Desk's search answers "unsupported". Check on the test site as a made-up person: the one pane and its drop-downs,
-  unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search.
+  Desk's search answers "unsupported", or Element's photo comes back behind the sign-in box (`mx_AuthPage`,
+  `mx_AuthPage_modalBlur`, `mx_AuthFooter`). Check on the test site as a made-up person: the one pane and its
+  drop-downs, unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search,
+  and the sign-in and sign-out page plain in light and dark.
 - **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
 
 ### CHAT-9 Only our two clients may sign people in to chat

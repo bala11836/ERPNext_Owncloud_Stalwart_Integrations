@@ -2028,9 +2028,14 @@ check themselves in keep their existing workflows.
   biometrics enrolled at sign-up and checked with Apple App Attest; each device is approved by the admin, so an iPad
   can sign in by itself without the phone. When a person has set up the app, the admin takes them out of the group
   and their Apple Passwords key is refused.
+- **Decision (owner, 30 November 2026): two devices, tablets on request.** Each person has one phone and one
+  computer; the newest sign-in of a kind ends the older one. A tablet, Android or iPad, is enrolled only on request
+  and approved by the admin, with a key of its own that signs in that tablet only: it cannot sign in a computer by
+  QR, the phone or any other session. Until the Apple app exists, the Apple group keeps its extra tablet session,
+  because Apple Passwords keys cannot be tied to one device.
 - **Why:** no Apple app exists yet, and an Apple user outside the group could not sign in at all. Apple Passwords
   keys copy to every device on the person's Apple ID and can be shared, so one phone per person cannot be enforced for
   them: this is accepted until the Apple app, which keeps each key in one device as the Android app does. The group is
   the switch that moves people off Apple Passwords one by one.
 - **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
-  configuration. Open: whether Android tablets also get their own key. AI-assisted by Claude Code.
+  configuration. AI-assisted by Claude Code.

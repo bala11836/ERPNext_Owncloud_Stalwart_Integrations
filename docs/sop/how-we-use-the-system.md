@@ -94,8 +94,11 @@ You never hold the team's face data: it stays on the server, never on your phone
   is left; nothing changes for the user.
 - **iPhones and iPads:** an Apple version of the app follows. Until then every Apple user is in the exception group
   and signs in with Apple Passwords; those keys travel with their Apple ID (an accepted risk until the app). The app
-  will make one key on the iPhone and another on the iPad, each kept on that device only, so an iPad can sign in by
-  itself; the admin approves each device and then takes the person out of the group.
+  will make one key on the iPhone and, on request, another on the iPad, each kept on that device only; the admin
+  approves each device and then takes the person out of the group.
+- **Tablets (Android and iPad):** everyone has two devices, one phone and one computer. A tablet is added only on
+  request, approved by the admin, with its own key that signs in that tablet and nothing else (not a computer by
+  QR, not the phone). (decided, not built)
 - **Before real sign-ins and before production:** the security review of the QR route, and the legal opinion on
   face attendance.
 

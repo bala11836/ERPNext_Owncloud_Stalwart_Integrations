@@ -4,6 +4,66 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
+
+- **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale (oCIS). The next Drive move is
+  the upgrade to **oCIS 9.0** (due 4 December 2026), planned as P126, keeping our registration workarounds (P80,
+  DRIVE-5). Neither Stalwart's own file storage nor oCIS's fork OpenCloud replaces it for now. The security fixes
+  missing from oCIS 8.2 are P127; 9.0 carries them.
+- **Why Stalwart's file storage was set aside** (checked 30 November 2026 at Stalwart 1.2.1, the JMAP FileNode
+  draft -22 and Bulwark Webmail 1.22.1):
+  - There are no **file versions**. Our recovery rule for damaged documents ("do not delete, restore a version",
+    P61) depends on them.
+  - There are **no public links** (Stalwart issue #1952, open since July 2025), so P17 has nothing to build on.
+  - There is **no sync client**: only a mapped WebDAV drive or rclone.
+  - Stalwart has no editor bridge. The only ready one is in Bulwark Webmail. It does not lock files
+    (`SupportsLocks: false`), it puts the user's own Stalwart sign-in inside the editor's access token, and no
+    proof-key check was found in it.
+  - The file standard is still an Internet-Draft, and Bulwark's own documentation calls the storage "still maturing".
+  - Our photo store and document worker rely on tags and previews, which Stalwart files do not have.
+  - Gains we would give up for now: one system fewer, content search built in, Bulwark's own attach button.
+  - **Revisit when** Stalwart files have versions and public links, the draft is a standard, and an editor bridge
+    with locks exists.
+- **Why oCIS 9.0 rather than OpenCloud:** OpenCloud has no migration that keeps our data as it is. The only
+  documented route copies personal files and drops versions, project spaces, shares, links, trash and tags. A move
+  would also redo about 80 public and 41 private files that name oCIS: the riskiest are the test-copy scrambler,
+  the Drive screen overlays (P111, P115), stored file IDs (ERP photo records, Paperless notes) and the tools that
+  use the `ocis` command. oCIS 9.0 is an upgrade in place. None of 9.0's announced breaking changes touch our
+  settings or code: the removed `owncloudsql` and `posixfs` drivers, `GRPC_MAX_CONNECTION_AGE`, the LDAP filter for
+  several instances, OIDC through the proxy settings, and fetch instead of axios in Web extensions.
+- **What we found about OpenCloud, for the record** (alternative on record; revisit if oCIS's maintenance or our
+  registration bug gets worse):
+  - It is a January 2025 fork of oCIS by the Heinlein Group. 11 of oCIS's 25 most active developers from before
+    the fork now commit there.
+  - In the last 12 months it had 49 authors and 2,241 commits; oCIS had 40 authors and 1,172 commits.
+  - It fixed the editor-registration bug (opencloud#1035) that caused three outages here; on oCIS that bug is still
+    open (#3832, our DRIVE-5 and P80).
+  - Licences: Apache-2.0 server, AGPL-3.0 web, GPL clients, no CLA. Commercial use and our own branding are
+    allowed; its logos need written consent, so the Unformat brand replaces them.
+  - Single sign-on, the API, backups and audit are in the open code. Paid plans add support, long-term-support
+    backports and production Helm charts.
+  - It is Go and TypeScript like oCIS, not PHP.
+  - It has no Matrix chat. Its unfinished groupware module is built on Stalwart over JMAP.
+  - Modules are chosen as on oCIS (`OC_RUN_SERVICES`, `OC_EXCLUDE_RUN_SERVICES`, `OC_ADD_RUN_SERVICES`), and the
+    web apps are chosen with `WEB_UI_CORE_APPS`.
+  - A short trial ran on the test VM on 30 November 2026. It ran by the agent's mistake, not the owner's
+    decision, and was removed the same day. Its stack is on the unmerged branch `p126/opencloud-trial`.
+    OpenCloud 9.1.1 opened a copy of the test Drive's oCIS data in place, with two settings:
+    `OC_METADATA_PREFIX=user.ocis.` (decomposed storage) and the ownCloud names of the user directory's
+    attributes, which OpenCloud renamed (`OC_LDAP_USER_SCHEMA_ID=ownCloudUUID` and the rest). All of the
+    following matched what is on disk:
+    - 22 spaces;
+    - files, folders and file IDs;
+    - every version (444 of 444 on the busiest file);
+    - deleted items, tags, members, and file contents by checksum.
+  - Its editor bridge registered again about 30 s after a restart of OpenCloud alone; on oCIS that restart leaves
+    office files download-only.
+  - Not tested: opening and saving in ONLYOFFICE, and sign-in through authentik in a browser.
+- **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
+  (considered, set aside for now).
+
 ## 2026-11-29
 
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
@@ -2018,6 +2078,32 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Our own copies of everything we pin, and a licence hold (P124)
+
+- **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
+  so a rebuild does not depend on the publisher still serving it ("option C"). `tools/upstream_copies.py` reads the
+  upstream watch's inventory and copies every image pinned by digest (the index and our platform's manifest, config
+  and layers), the source of every component pinned by commit with its licence files, and the release files the ERP
+  build downloads (frappe-bench, Node.js, Yarn), checking every byte against the publisher's digest or checksum. It
+  runs daily on the test VM into a content-addressed store that is synced to a versioned RustFS bucket the job
+  cannot purge, and in a GitHub Actions run of the private repository that pushes the same copies to a private
+  container registry (images keep their digest). Copies are never removed. The servers keep downloading from the
+  publishers; switching them to our copies for every deploy ("option D") is left for later, per app, because it makes
+  the copy store part of every production deploy.
+- **Decision (owner, 30 November 2026):** if an upstream changes its licence in a way that affects us, we stay on the
+  last version under a suitable licence and part ways with them. `deployment/licence-policy.json` lists the licences
+  we accept, by strength. The watch compares the licence of the version we pin with the default branch and the newest
+  release: a licence not on the list is an urgent **hold**; a stronger copyleft goes to the owner to review. A
+  recorded hold makes the tests fail if the pin moves past its last suitable version.
+- **Why:** a plain GitHub fork is manual, sits on the same platform as the original, and copies only the source,
+  while we deploy images and release files. Deleted projects, takedowns, suspended accounts, removed images (the 2025
+  Bitnami removal) and licence changes have all broken other setups. Nothing new is adopted: the copy tool uses only
+  Python's standard library and the registries' public API; the bucket upload uses the backups' pinned AWS CLI image
+  and storage hardening. Measured on 30 November 2026: the 20 digest-pinned images are 4.2 GB to download.
+- **Where:** `tools/upstream_copies.py`, `tools/upstream_watch.py`, `deployment/licence-policy.json`,
+  `deployment/upstream-copies.service.example` and `.timer.example`, their tests, `docs/sop/upstream-copies-restore.md`,
+  `docs/sop/upstream-licence-change.md`, `docs/disaster-recovery.md`. AI-assisted by Claude Code.
 
 ### Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)
 

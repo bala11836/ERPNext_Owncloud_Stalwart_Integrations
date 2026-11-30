@@ -21,6 +21,7 @@ const STYLE = `
 .mx_SpacePanel,.mx_LeftPanel_roomListContainer>:not(#uf-chat-pane),.mx_ToastContainer,
 .mx_HomePage_default_buttons,.mx_HomePage_default_wrapper>*,
 .mx_UserSettingsDialog,.mx_SpaceCreateMenu_wrapper{display:none!important}
+.mx_AuthPage:has(.mx_CompleteSecurity_header){visibility:hidden!important}
 #uf-chat-pane .uf-search{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 10px;padding:7px 10px;border:1px solid var(--cpd-color-border-interactive-secondary);border-radius:8px;background:var(--cpd-color-bg-canvas-default);color:var(--cpd-color-text-secondary);font:var(--cpd-font-body-md-regular);cursor:pointer;text-align:left}
 #uf-chat-pane .uf-search span{flex:1 1 auto}
 #uf-chat-pane .uf-search kbd{font:inherit;font-size:12px;opacity:.8}
@@ -223,7 +224,17 @@ function onPaneClick(event) {
 }
 
 /** Element's own settings and "create" dialogs are not for people here: close them if opened. */
+let skippingIdentity = false;
 function closeUnwanted() {
+    // P139 (owner, 1 December 2026, "chat error"): an account that has device-identity keys (made by an older device)
+    // gets Element's "Confirm your digital identity" step after every new sign-in. No room is encrypted (CHAT-2), so
+    // the step protects nothing: it is finished the way its own close button finishes it (force_verification is off).
+    const finish = window.matrixChat && window.matrixChat.onCompleteSecurityE2eSetupFinished;
+    if (!skippingIdentity && typeof finish === 'function' && document.querySelector('.mx_CompleteSecurity_header')) {
+        skippingIdentity = true;
+        Promise.resolve().then(() => finish.call(window.matrixChat)).catch(() => undefined)
+            .finally(() => { skippingIdentity = false; });
+    }
     for (const dialog of document.querySelectorAll('.mx_UserSettingsDialog,.mx_CreateRoomDialog,.mx_SpaceCreateMenu')) {
         const cancel = dialog.querySelector('.mx_Dialog_cancelButton');
         if (cancel) cancel.click();

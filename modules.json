@@ -421,7 +421,8 @@
         "tools/refresh_webmail_overlay_base.py",
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
-        "tests/test_mail_clients_only.py"
+        "tests/test_mail_clients_only.py",
+        "tests/test_webmail_signin_after_signout.py"
       ],
       "depends_on": [
         "authentik-identity",
@@ -431,7 +432,8 @@
         "tests/test_rebuild_templates.py",
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
-        "tests/test_mail_clients_only.py"
+        "tests/test_mail_clients_only.py",
+        "tests/test_webmail_signin_after_signout.py"
       ],
       "upstream": [
         {

@@ -4,6 +4,17 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-01
+
+### After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)
+
+- **Owner (1 December 2026):** "mail stops here until i press that blue button"; "chat error" (Element's "Confirm your
+  digital identity"); "go".
+- **What:** inside the Desk, Mail skips upstream's "show the login page after a sign-out" rule, and its loop guard
+  counts 30 seconds instead of staying set; chat finishes Element's identity step as its close button does.
+- **Why:** the Desk's sign-out now ends the sign-in service's session (P133), so the reason for Mail's rule does not
+  apply there; no chat room is encrypted (CHAT-2), so the identity step protects nothing.
+
 ## 2026-11-30
 
 ### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)

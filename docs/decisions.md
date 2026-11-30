@@ -6,6 +6,21 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### Team tasks for the phone app: names, finished tasks, a photo as proof, due dates (P121)
+
+- **Owner (30 November 2026):** "go" for people's names on tasks, a list of finished tasks and a photo as proof
+  when finishing; and yes to "a new task must always have a due date, not in the past".
+- **What:** every user id the task calls return (`responsible`, `assigned_by`, `completed_by`, `checked_by`, and
+  each trail step's `by`) has a display name next to it (`*_name`, `by_name`: the User's full name, else the id),
+  only on tasks the caller already sees. `team_tasks.api.finished(scope, days, start, limit)` lists finished tasks,
+  newest first, with the same slices as `mine` (`scope='mine'`: own or given) and `board` (`scope='team'`). `act`
+  with `done` takes an optional `photo` (a base64 data URL), re-encoded like the attendance photographs and kept as
+  a private File on the task; it counts as the file a task with `needs_proof = File` asks for. `add` refuses a task
+  without a due date or with one in the past (`date_needed`); tasks the module makes itself are unchanged.
+- **Why:** the phone app shows names, not addresses, and needs a history of finished work; proof photos must
+  follow the task's own permission (register FRAPPE-29). All new arguments are optional; no DocType change, so no
+  migrate.
+
 ### The Desk's home in two columns (P121)
 
 - **Owner (30 November 2026):** "divide screen in 2 columns. left is for dashboard cards, each stacked vertically ...

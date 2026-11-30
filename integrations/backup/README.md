@@ -14,7 +14,10 @@ throwaway container, so "backup succeeded" is checked by an actual restore.
 ## Contents
 
 - `integrations/backup/backup.py`: `init`, `run`, `check` from a private profile
-- `integrations/backup/restore_drill.py`: restore latest snapshot and verify
+- `integrations/backup/restore_drill.py`: restore latest snapshot and verify. A throwaway database counts as
+  ready only when it answers over TCP (the images' setup server listens on the socket only); an import cut off
+  is tried once more in a fresh container; the report keeps the import's error lines (values masked) and names
+  a failed import instead of stopping with a traceback (P132).
 - `integrations/backup/*.example.json`: profile templates (no secrets)
 - `integrations/backup/*.service.example`, `*.timer.example`: systemd units
 - `tests/backup/test_backup.py`

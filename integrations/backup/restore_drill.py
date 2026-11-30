@@ -9,6 +9,7 @@ database container, counts tables and files, then removes everything it made.
   restore_drill.py --profile P
 """
 import argparse
+import re
 from datetime import datetime, timezone
 import json
 import os
@@ -28,13 +29,55 @@ def throwaway(kind, image, name, password):
     return ['docker', 'run', '-d', '--rm', '--network', 'none', '--name', name, *env, image]
 
 
-def wait_ready(kind, name, password, run=subprocess.run):
-    probe = (['docker', 'exec', '-e', 'MYSQL_PWD=' + password, name, 'mariadb', '-uroot', '-e', 'select 1']
-             if kind == 'mariadb' else ['docker', 'exec', name, 'pg_isready', '-U', 'postgres'])
+def wait_ready(kind, name, password, run=subprocess.run, sleep=time.sleep):
+    """Ready means the real server answers over TCP on the container's loopback. While the official images set
+    themselves up, a temporary server answers on the Unix socket only (PostgreSQL listen_addresses '', MariaDB
+    --skip-networking) and is then stopped: an import started against it is cut off (P132, drill of 29 November
+    2026: psql exit 2 three seconds after the container started)."""
+    probe = (['docker', 'exec', '-e', 'MYSQL_PWD=' + password, name, 'mariadb', '-h', '127.0.0.1', '-uroot', '-e', 'select 1']
+             if kind == 'mariadb' else ['docker', 'exec', name, 'pg_isready', '-h', '127.0.0.1', '-p', '5432', '-U', 'postgres'])
     for _ in range(90):
         if run(probe, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0: return
-        time.sleep(2)
+        sleep(2)
     raise RuntimeError('Throwaway database did not start')
+
+
+ERROR_LINE = re.compile(r'^(psql:|ERROR|FATAL|PANIC|server closed|connection to server)', re.I)
+
+
+def error_lines(stderr, limit=20):
+    """The database tool's error lines for the report: values in quotes or after '=' are masked (a dump's rows may
+    hold personal data), each line is cut, and at most [limit] are kept."""
+    out = []
+    for line in stderr.decode('utf-8', errors='replace').splitlines():
+        line = line.strip()
+        if not ERROR_LINE.match(line):
+            continue
+        line = re.sub(r"'[^']*'", "'…'", line)
+        line = re.sub(r'=\([^)]*\)', '=(…)', line)
+        out.append(line[:200])
+        if len(out) >= limit:
+            break
+    return out
+
+
+def import_dump(kind, image, name, dump, run=subprocess.run, ready=wait_ready):
+    """Start a throwaway database, import [dump], count its tables; always remove the container.
+    Returns (exit code, error lines, tables or None)."""
+    password = secrets.token_urlsafe(18)
+    run(throwaway(kind, image, name, password), check=True, stdout=subprocess.DEVNULL)
+    try:
+        ready(kind, name, password)
+        importer = (['docker', 'exec', '-i', '-e', 'MYSQL_PWD=' + password, name, 'mariadb', '-uroot']
+                    if kind == 'mariadb' else ['docker', 'exec', '-i', name, 'psql', '-U', 'postgres', '-q', '-v', 'ON_ERROR_STOP=0'])
+        with dump.open('rb') as data:
+            done = run(importer, stdin=data, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        errors = error_lines(done.stderr or b'')
+        if done.returncode != 0:
+            return done.returncode, errors, None
+        return 0, errors, count_tables(kind, name, password)
+    finally:
+        run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def count_tables(kind, name, password):
@@ -64,23 +107,23 @@ def drill(profile):
             kind = profile['database_kinds'][dump.stem]
             image = profile['images'][kind]
             if not DIGEST.fullmatch(image): raise ValueError('Drill database images must be pinned')
-            name = 'restore-drill-' + dump.stem + '-' + secrets.token_hex(3)
-            password = secrets.token_urlsafe(18)
-            subprocess.run(throwaway(kind, image, name, password), check=True, stdout=subprocess.DEVNULL)
-            try:
-                wait_ready(kind, name, password)
-                importer = (['docker', 'exec', '-i', '-e', 'MYSQL_PWD=' + password, name, 'mariadb', '-uroot']
-                            if kind == 'mariadb' else ['docker', 'exec', '-i', name, 'psql', '-U', 'postgres', '-q', '-v', 'ON_ERROR_STOP=0'])
-                with dump.open('rb') as data:
-                    subprocess.run(importer, stdin=data, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                report['databases'][dump.stem] = {'kind': kind, 'bytes': dump.stat().st_size,
-                                                  'tables': count_tables(kind, name, password)}
-            finally:
-                subprocess.run(['docker', 'rm', '-f', name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            entry = {'kind': kind, 'bytes': dump.stat().st_size, 'attempts': 0}
+            for _attempt in range(2):  # an import cut off once is tried again in a fresh container (P132)
+                entry['attempts'] += 1
+                code, errors, tables = import_dump(kind, image, 'restore-drill-' + dump.stem + '-' + secrets.token_hex(3), dump)
+                if errors:
+                    entry['errors'] = errors
+                if code == 0:
+                    entry['tables'] = tables
+                    break
+                entry['import_exit'] = code
+            report['databases'][dump.stem] = entry
         minimum = profile.get('minimum_tables', {})
-        short = {k: v['tables'] for k, v in report['databases'].items() if v['tables'] < minimum.get(k, 1)}
-        report['result'] = 'passed' if report['databases'] and not short else 'failed'
+        failed = {k: v.get('import_exit') for k, v in report['databases'].items() if 'tables' not in v}
+        short = {k: v['tables'] for k, v in report['databases'].items() if 'tables' in v and v['tables'] < minimum.get(k, 1)}
+        report['result'] = 'passed' if report['databases'] and not short and not failed else 'failed'
         if short: report['too_few_tables'] = short
+        if failed: report['import_failed'] = failed
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
         report['finished_at'] = datetime.now(timezone.utc).isoformat()

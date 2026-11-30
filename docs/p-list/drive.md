@@ -70,8 +70,11 @@ the About page shows the backend version only: P126, change-remove-web-version-f
   - Tags and file IDs.
   - In a headless browser as the made-up account: Drive inside the Desk with the batch's script, then a new
     document opened, edited and saved in ONLYOFFICE, with a version recorded.
-- **Found, existing before 9.0 (not fixed):** the test ERP's saved Drive tokens are refused: the photo store's
-  since 29 November 19:55 and the document worker's since 27 November 19:20, both on 8.2.3.
+- **Found, existing before 9.0:** the test ERP's saved Drive tokens are refused: the photo store's
+  since 29 November 19:55 and the document worker's since 27 November 19:20, both on 8.2.3. **Renewed on
+  30 November (owner "go")**: new 30-day tokens for both. The photo store lists its spaces again; the worker is
+  healthy and a Paperless round trip passed. Receipt `p126-test-drive-tokens-renewed-20261130`. The cause is not
+  known; watch both after the next Drive restart.
 - **Later the same day (owner "ya go"), passed:**
   - the test-copy scrubber on a copy of the 9.0 data, which a throwaway 9.0 Drive then opened;
   - a Drive backup into the trial store, restored with 4,082 of 4,082 stored files, and opened by a throwaway
@@ -81,13 +84,16 @@ the About page shows the backend version only: P126, change-remove-web-version-f
   for two reasons that are not from 9.0:
   1. the batch's proxy rule redirects the picker's Drive window into the Desk. system32-7c will exempt embed
      mode on #166 when the owner lets new work start;
-  2. `mail-picker.js` (DRIVE-2) loses its one-time code to a timing gap in Drive's start-up. The proposed fix,
-     waiting for the owner: also read the code from `window.name`, which the attach button already sets to
-     `office-file-picker-<nonce>`.
+  2. `mail-picker.js` (DRIVE-2) loses its one-time code to a timing gap in Drive's start-up. **Fixed on
+     30 November (owner "go"), public #208:** the bridge also reads the code from the window name
+     (`office-file-picker-<nonce>`), which survives Drive's three sign-in reloads. On the test Drive (file put in
+     by hand), Mail received the whole file in 4 of 5 runs; the old script, as a control, received nothing.
+     Receipt `p126-test-drive-mail-picker-window-name-8a162d0`. (This morning's check had used the repository's
+     parameter name, not the test site's; the control with the right name confirmed the defect anyway.)
+  Point 1 was fixed on #166 (merged): Drive's embed mode is no longer sent into the Desk.
 - **Not checked:**
   - the desktop client: installing it on the laptop was blocked by the session's permission check;
   - the iPhone client: it needs the owner's phone;
-  - the worker's Paperless round trip: its saved token is refused, and renewing it is the owner's decision.
 - **Remaining:** on 4 December, steps 1 and 3 again with the final 9.0.0, then production with the batch.
 - Also in 9.0, for the upgrade: ownCloud added a command to remove trash-bin access from existing space viewers
   (stable-9.0 #13591, after rc.3). Look at whether we run it.

@@ -36,7 +36,19 @@ def face_phone_revoke(name, reason):
     return face_phone.revoke(name, reason)
 
 
-@frappe.whitelist(methods=['GET'])
+@frappe.whitelist(methods=['POST'])
+def face_phone_lift(name, reason):
+    from erpnext_drive_integrations.custom_hr import face_phone
+    return face_phone.lift(name, reason)
+
+
+@frappe.whitelist(methods=['POST'])
+def face_unblock(name, reason):
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.unblock_face(name, reason)
+
+
+@frappe.whitelist(methods=['POST'])
 def face_download(device_id, since=None, after=None, version=None):
     from erpnext_drive_integrations.custom_hr import face_phone
     return face_phone.download(device_id, since, after, version)
@@ -44,9 +56,9 @@ def face_download(device_id, since=None, after=None, version=None):
 
 @frappe.whitelist(methods=['POST'])
 @face_settings.limited('capture_per_hour')
-def face_sync(device_id, captures=None, attempts=None, request_id=None):
+def face_sync(device_id, captures=None, attempts=None, request_id=None, complete=True):
     from erpnext_drive_integrations.custom_hr import face_sync as sync
-    return sync.sync(device_id, data(captures), data(attempts), request_id)
+    return sync.sync(device_id, data(captures), data(attempts), request_id, complete)
 
 
 @frappe.whitelist(methods=['POST'])

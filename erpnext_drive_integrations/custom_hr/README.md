@@ -210,7 +210,11 @@ November 2026 (P95).
   `wrong_face`. The templates are deleted permanently (not kept in Deleted Documents); the registration record stays
   as evidence, marked Ended with the reason code, who and when; HR and the project manager are told. A wrong face is
   kept encrypted as a **Blocked Face** and refused under every name; registering the worker again after either
-  reason needs HR's identity check and the project manager's approval.
+  reason needs HR's identity check and the project manager's approval. Only HR, the Field Attendance Manager or the
+  project manager of the worker's site may record a wrong face; "Employment ended" only for an employee who is no
+  longer Active or whose relieving date has come (`employment_not_ended` otherwise). An HR manager can lift a
+  blocked face with a reason (`face_unblock`; the templates are removed, the record and its history stay, HR and
+  the project manager are told).
 - **Face model** (since 29 November 2026; `custom_hr/face_auraface.py`): YuNet finds the face and its five points,
   AuraFace v1 says who it is (512 numbers), MiniFASNet V2 and V1SE say whether it is a live face. It replaces
   SFace, which the phone trial showed taking synthetic strangers for the testers (`docs/face-trial.md`). The ERP
@@ -291,7 +295,12 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   package and signing certificate, and Google's revocation list. The key must be able to open what the server seals
   to it (EC P-256 for key agreement, or RSA with OAEP and SHA-256). A refused phone is recorded, and gets no face data.
   The face part is taken away when the role ends (at the next contact, and a daily sweep), or by HR or the manager
-  (`face_phone_revoke`, a lost phone); the phone then wipes.
+  (`face_phone_revoke`, a lost phone); the phone then wipes. A removal by HR applies to the person and to the
+  attested key, not only to one install ID: neither registers again until HR or the manager lifts it with a reason
+  (`face_phone_lift`, kept in the version history). Google's revocation list is used only when it is no older than
+  `attestation_list_max_days`; past that, or with none, no phone is registered (`attestation_list_stale`) and the
+  admin is alerted. The daily sweep checks every active phone's chain against the current list and removes a revoked
+  one.
 - **The face download** (`face_download`): the face numbers of every registered, active worker, sealed to that phone's
   attested key (`face_crypto.py`: AES-256-GCM with a key sealed by ECDH P-256 and HKDF-SHA256, or RSA-OAEP), with a
   version number (**Field Face Change**, kept 180 days) and only the changes since the phone's version, deletions
@@ -300,7 +309,10 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   every capture again. "Agrees" is recorded and submitted in the supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
-  (request ID, capture ID, attempt ID). A capture whose phone marked the location as made up is refused
+  (request ID, capture ID, attempt ID). Only workers of the person's own team (or the team they verify) are counted
+  or answered (`not_your_worker` otherwise). A time that is no time refuses that one capture (`capture_invalid`). The
+  phone's offline failed checks (no photo) count towards "mark by hand" only, never towards re-registration, and must
+  lie after the phone's last complete sync. A capture whose phone marked the location as made up is refused
   (`mock_location`), stored and counted nowhere, and the approvers get the team path's note (P136), once per capture.
 - **Picked names** (the SOP's table): a match is accepted; "resembles" (from the floor to the match line) is accepted
   and counted as a failed attempt; below the floor it goes to the project manager; another worker recognised and a
@@ -308,11 +320,14 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   the same table. After `picks_before_block` picks, picking that worker is blocked until re-registration.
 - **Failed attempts and re-registration** (`face_attempts.py`, record **Field Face Attempt**): re-registration opens
   after `reregistration_attempts` failed attempts within `reregistration_days`, the last at least
-  `reregistration_min_hours` after the first, tries within `attempt_window_minutes` being one; a recognition clears
-  the count. The worker's supervisor or engineer asks by hand with a reason (`face_reregistration_request`, record
-  **Field Face Reregistration**); the worker is registered again with a connection; the new face must match the
-  photos that failed; the project manager approves it (`face_registration_decide`); the old face stays in use until
-  then. `failed_checks_mark_by_hand` failed checks within `failed_checks_minutes` mean "mark by hand", and the project
+  `reregistration_min_hours` after the first, tries within `attempt_window_minutes` being one. Only failures the
+  server checked count (a pick it re-checked, online or synced). A recognition that was recorded clears the count (the
+  moment never moves back). The worker's supervisor or engineer asks by hand with a reason
+  (`face_reregistration_request`, record **Field Face Reregistration**); the worker is registered again with a
+  connection; at least one photo of a failed attempt the server checked is needed (`reregistration_needs_photo`) and
+  the new face must match those photos; the project manager approves it (`face_registration_decide`), never the
+  person who asked or registered; the old face stays in use until then. Registering again while it waits replaces it
+  as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks within `failed_checks_minutes` mean "mark by hand", and the project
   manager is told.
 - **Self-update:** a capture the server confirms as a strong, live match (above the match line plus the margin, a
   live-face reading at or above `live_ok`, and above the match line against the registration's own templates) is
@@ -344,7 +359,8 @@ with a default and an allowed range checked when it is saved (`face_settings.py`
 "owner") can be changed only by a System Manager; HR managers and the Field Attendance Manager change the others.
 Every change is kept in the version history (who, what, when). On install and every migrate the values in force are
 written into empty fields; until then, for `match_line` and `match_margin`, the older site config `custom_hr_face` ->
-`thresholds` (`match`, `margin`) is read. The other thresholds (`floor`, `candidates`, `minimum_angles`,
+`thresholds` (`match`, `margin`) is read, except that `match` 0.40, the server's old default, gives way to the new
+0.42 (the phone searches every registered worker); any other value a site chose is kept. The other thresholds (`floor`, `candidates`, `minimum_angles`,
 `same_person`, `live_ok`, `live_floor`, `same_face`) stay in that site config, as before.
 
 | Setting | Default | Range | What |
@@ -363,6 +379,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `supervisor_watch_percent` | 10 | 1 to 100 | picked names, % of the supervisor's team in a week, before the alert |
 | `days_without_sync_stop` (owner) | 3 | 1 to 14 | days without a sync before the phone stops face marking |
 | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above | days without server contact before the phone wipes its face data |
+| `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
 | `identify_per_hour` | 120 | 10 to 600 | face checks an hour per person |
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
@@ -412,6 +429,8 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
   deletion for two reasons, refusal codes, the download format with RSA and EC keys, key purposes)
 - `tests/test_custom_hr_face_sync_mock.py` (offline, P135 with P136: a synced capture with a made-up location is
   refused, noted once and counted nowhere; the sync runs for real on a faked Frappe)
+- `tests/test_custom_hr_face_review.py` (offline, P135: one test or more per point of the independent review of
+  #218, each failing without its fix; the services run for real on a faked Frappe)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
 

@@ -41,9 +41,12 @@ REASONS = {
 }
 
 
-def sync(device_id, captures=None, attempts=None, request_id=None):
+def sync(device_id, captures=None, attempts=None, request_id=None, complete=True):
+    """`complete`: false on every batch of a sync but the last, so the server knows when everything the phone held
+    before this sync has arrived (offline attempts must lie after that moment)."""
     face_service.require_enabled()
     user = require_user()
+    started = now_datetime()
     phone = face_phone.contact(device_id, user, sync=True)
     face_phone.require_allowed(phone)
     captures = captures if isinstance(captures, list) else [] if captures in (None, '') else None
@@ -51,13 +54,17 @@ def sync(device_id, captures=None, attempts=None, request_id=None):
     if captures is None or attempts is None or len(captures) > MAX_CAPTURES or len(attempts) > MAX_ATTEMPTS:
         refuse(f'Send at most {MAX_CAPTURES} captures and {MAX_ATTEMPTS} attempts in one sync, as lists.',
                'sync_too_large')
-    return request_log.once('face_sync', request_id, lambda: _sync(phone, user, captures, attempts))
+    complete = complete not in (False, 0, '0', 'false', 'False')
+    return request_log.once('face_sync', request_id, lambda: _sync(phone, user, captures, attempts, started, complete))
 
 
-def _sync(phone, user, captures, attempts):
+def _sync(phone, user, captures, attempts, started=None, complete=True):
     limits = face_service.all_rules()
     touched = set()
-    attempt_results = [_attempt(item, user, limits, touched) for item in attempts]
+    # Offline attempts must lie after the last complete sync (or the phone's registration): a phone cannot date
+    # failures back into the past it already reported (review of #218).
+    floor = phone.get('synced_up_to') or phone.get('attested_at')
+    attempt_results = [_attempt(item, user, limits, touched, floor) for item in attempts]
     room = max(limits['capture_per_hour'] - frappe.db.count(QUEUE, {'captured_by': user, 'source': 'Phone sync',
                                                                     'creation': ['>', add_to_date(now_datetime(), hours=-1)]}),
                0)
@@ -73,6 +80,8 @@ def _sync(phone, user, captures, attempts):
     standing = [face_attempts.standing(e, limits) for e in sorted(touched)]
     for item in standing:
         face_attempts.note_pick_block(item['employee'], item)
+    if complete and started:
+        frappe.db.set_value(face_phone.PHONE, phone.name, 'synced_up_to', started, update_modified=False)
     return {'captures': capture_results, 'attempts': attempt_results, 'standing': standing,
             'version': face_phone.current_version(), **face_phone.answer_state(phone, limits)}
 
@@ -100,21 +109,30 @@ def _guarded(item, user, phone, limits, model, touched):
         return {'capture_id': _cid(item), 'result': 'refused', 'code': code, 'message': str(error)[:300]}
 
 
-def _attempt(item, user, limits, touched):
-    """One failed face check the phone made offline: {attempt_id, employee, device_at, clock_offset_s}."""
+def own_worker(site, user, employee, shift=None):
+    """The worker is one this person may record at this site, as online (face_service.recordable): their own team or
+    the team they verify. Checked before anything of the worker is counted or answered (review of #218)."""
+    return bool(site and employee and employee in face_service.recordable(site, user, [employee], shift))
+
+
+def _attempt(item, user, limits, touched, floor=None):
+    """One failed face check the phone made offline: {attempt_id, employee, device_at, clock_offset_s}. It counts
+    towards "mark by hand" only: with no photo the server could check, it never counts towards re-registration
+    (review of #218)."""
     if not isinstance(item, dict) or not isinstance(item.get('attempt_id'), str) or not ID.fullmatch(item['attempt_id']):
         return {'attempt_id': None, 'result': 'refused', 'code': 'capture_invalid'}
     attempt_id, employee = item['attempt_id'], item.get('employee')
     site = face_service.worker_site(employee) if isinstance(employee, str) else None
-    if not site or not (site_access(site, 'Supervisor', user) or supervised_users(site, user)):
+    if not own_worker(site, user, employee):
         return {'attempt_id': attempt_id, 'result': 'refused', 'code': 'not_your_worker'}
     try:
         device_at = get_datetime(item.get('device_at')) if item.get('device_at') else None
         at, _, _ = face_offline.offline_time(now_datetime(), device_at, item.get('clock_offset_s', 0), device_at,
                                              limits['days_without_contact_wipe'] + 1)
+        face_offline.after_last_sync(at, get_datetime(floor) if floor else None)
     except (domain.RuleError, ValueError, TypeError) as error:
         return {'attempt_id': attempt_id, 'result': 'refused', 'code': getattr(error, 'code', 'capture_invalid')}
-    written = face_attempts.record(employee, face_offline.FAILED_CHECK, at, True, 'Phone sync', user, site=site,
+    written = face_attempts.record(employee, face_offline.FAILED_CHECK, at, False, 'Phone sync', user, site=site,
                                    attempt_id=attempt_id)
     touched.add(employee)
     if written:
@@ -142,6 +160,9 @@ def _capture(item, user, phone, limits, model, touched):
         refuse('You cannot record attendance at this site.', 'not_allowed', frappe.PermissionError)
     if domain.flag(item.get('mock_location')):
         return made_up_location(site, claim, capture_id, user)
+    if not own_worker(site.name, user, claim['employee'], item.get('shift')):
+        # Nothing of another team's worker is counted or answered (review of #218).
+        refuse('You cannot record this worker here.', 'not_your_worker', frappe.PermissionError)
     passed = face_service.live_step_passed(site.name, item.get('live_step'))
     photo = service.decode_photo(item.get('photo'))
     lat, lon, accuracy = service.fail_rule(
@@ -149,11 +170,11 @@ def _capture(item, user, phone, limits, model, touched):
         site.latitude, site.longitude, float(site.radius_m or 0), float(site.maximum_accuracy_m or 200))
     offline = bool(item.get('offline', True))
     now = now_datetime()
+    device_at = moment_of(item.get('device_captured_at')) if offline else None
     if offline:
         captured_at, gps_time, old = face_service.checked(
-            face_offline.offline_time, now, get_datetime(item['device_captured_at']) if item.get('device_captured_at')
-            else None, item.get('clock_offset_s', 0), get_datetime(item['gps_captured_at']) if
-            item.get('gps_captured_at') else None, limits['days_without_sync_stop'] + 1)
+            face_offline.offline_time, now, device_at, item.get('clock_offset_s', 0),
+            moment_of(item.get('gps_captured_at')), limits['days_without_sync_stop'] + 1)
     else:
         captured_at, gps_time = service.moment(item, with_gps=True)
         old = False
@@ -163,7 +184,7 @@ def _capture(item, user, phone, limits, model, touched):
                               captured_by=user, captured_at=captured_at, capture_id=capture_id, latitude=lat,
                               longitude=lon, accuracy_m=accuracy, gps_captured_at=gps_time, live_step_passed=passed,
                               captured_offline=1 if offline else 0,
-                              device_captured_at=get_datetime(item.get('device_captured_at')) if offline else None,
+                              device_captured_at=device_at,
                               clock_offset_s=int(item.get('clock_offset_s') or 0) if offline else 0,
                               claimed_employee=claim['employee'], phone_how=claim['how'],
                               phone_score=claim['picked_score'] if claim['how'] == 'picked' else claim['score']))
@@ -190,8 +211,6 @@ def _capture(item, user, phone, limits, model, touched):
             face_attempts.record(claim['employee'], face_offline.FAILED_CHECK, captured_at, True, 'Phone sync', user,
                                  site=site.name, attempt_id=f'{capture_id}:check', capture=doc.name,
                                  outcome=verdict['outcome'], score=server.get('score'))
-    if verdict['clears']:
-        face_attempts.clear(claim['employee'], captured_at)
     touched.add(claim['employee'])
 
     if verdict['record']:
@@ -200,6 +219,8 @@ def _capture(item, user, phone, limits, model, touched):
             doc.entry = face_queue._record(doc, claim['employee'], matched=verdict['chosen_by'] == 'matched',
                                            choice=(verdict['chosen_by'], server.get('score')))
             doc.state, doc.employee = 'Matched', claim['employee']
+            if verdict['clears']:  # only a recognition that was recorded clears the failed attempts
+                face_attempts.clear(claim['employee'], captured_at)
             face_queue._drop_photo(doc)
             if verdict['adaptive'] and probe is not None:
                 face_service.add_adaptive(claim['employee'], probe, captured_at, limits)
@@ -221,6 +242,17 @@ def _capture(item, user, phone, limits, model, touched):
     if verdict['pick']:
         after_pick(user, site.name, claim['employee'], face_attempts.standing(claim['employee'], limits), False)
     return _result(doc)
+
+
+def moment_of(value):
+    """A time the phone sent, or None; text that is no time refuses this one capture with a code (review of #218),
+    never the whole sync."""
+    if value in (None, ''):
+        return None
+    try:
+        return get_datetime(value)
+    except Exception:
+        refuse('A time in this capture is not valid.', 'capture_invalid')
 
 
 def made_up_location(site, claim, capture_id, user):

@@ -12,7 +12,11 @@
     "blocked_by",
     "blocked_at",
     "remarks",
-    "templates"
+    "templates",
+    "state",
+    "unblocked_by",
+    "unblocked_at",
+    "unblock_reason"
   ],
   "fields": [
     {
@@ -59,6 +63,34 @@
       "read_only": 1,
       "print_hide": 1,
       "report_hide": 1
+    },
+    {
+      "fieldname": "state",
+      "label": "State",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Blocked\nUnblocked",
+      "in_list_view": 1,
+      "default": "Blocked"
+    },
+    {
+      "fieldname": "unblocked_by",
+      "label": "Lifted by",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "unblocked_at",
+      "label": "Lifted at",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "unblock_reason",
+      "label": "Why it was lifted",
+      "fieldtype": "Small Text",
+      "read_only": 1
     }
   ],
   "permissions": [

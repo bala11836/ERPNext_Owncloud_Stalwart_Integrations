@@ -45,6 +45,27 @@ discussion that led to a decision is not repeated here.
   templates, and **match line 0.42**: 0.03 above the closest synthetic stranger to a real face in the trial (0.39),
   because the phone searches every registered worker instead of one project, while the trial's 0.45 cost a quarter
   of one tester's recognitions and uncovered real faces mostly scored from 0.42.
+- **After the independent review of #218 (1 December 2026):**
+  - A re-registration needs at least one photo of a failed attempt that the server checked. The phone's offline
+    failed checks carry no photo, so they count towards "mark by hand" only, never towards re-registration, and they
+    must lie after the phone's last complete sync. A registration that is still waiting keeps its kind and its request
+    when registered again; it is never downgraded to a plain second registration. The person who asked for a
+    re-registration cannot confirm it.
+  - The sync counts and answers only workers of the person's own team, as online.
+  - A removal by HR applies to the person and to the attested key; lifting it needs HR and a reason.
+  - Google's revocation list never fails open: older than `attestation_list_max_days` (default 3; an owner-only
+    setting), or with none, no phone is registered and the admin is alerted. The daily sweep checks every active
+    phone's chain again.
+  - Only HR or the project manager record a wrong face; "Employment ended" only once it has; HR managers can lift a
+    blocked face with a reason.
+  - A recognition clears the failed attempts only once it is recorded, and the moment never moves back. The download
+    is a POST and records the version delivered.
+  - A synced capture with a made-up location is refused as every team mark is (P136).
+  - Whether a pick that matches counts as a failed attempt is one named switch in `face_offline.py`, pending the
+    owner's answer.
+- **The match line migration:** a site whose config sets `thresholds.match` to 0.40, the server's old default, gets
+  the new 0.42, because the phone now searches every registered worker. Any other value a site chose is kept, until
+  an admin sets the line on the settings screen.
 - **The add-on files and the voice file** are served read-only from the site's private folder `face-addon/` with a
   manifest and SHA-256, after the server's check (nginx's X-Accel-Redirect where the proxy offers it): no file is in the repository, and the folder can
   be a read-only mount. Chosen over Frappe File records because a 300 MB file in File would be in every backup of

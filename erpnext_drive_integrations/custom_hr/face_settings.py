@@ -58,6 +58,9 @@ SETTINGS = (
             'until it syncs again', owner_only=True),
     Setting('days_without_contact_wipe', 7, 1, 30, 'Days without server contact before the phone wipes face data',
             'the phone deletes the face numbers and waiting photos', owner_only=True),
+    Setting('attestation_list_max_days', 3, 1, 14, 'Days the revocation list may be old', 'Google\'s list of revoked '
+            'phone keys, fetched daily; older than this (or none), no phone is registered and the admin is alerted',
+            owner_only=True),
     Setting('adaptive_templates', 3, 0, 10, 'Self-update templates per worker', 'strong, live matches the server '
             'confirmed, added to the worker\'s face; 0 switches the self-update off', owner_only=True),
     Setting('identify_per_hour', 120, 10, 600, 'Face checks an hour per person', 'face_identify'),
@@ -65,6 +68,7 @@ SETTINGS = (
     Setting('enrol_per_hour', 40, 5, 200, 'Registrations an hour per person', 'face_enrol'),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
+OLD_DEFAULTS = {'match_line': 0.40}  # the site config defaults before P135 that give way to the new default
 DEFAULTS = {s.key: s.default for s in SETTINGS}
 OWNER_ONLY = tuple(s.key for s in SETTINGS if s.owner_only)
 
@@ -109,6 +113,11 @@ def resolve(stored=None, legacy=None):
             values[setting.key] = check(setting, number)
             continue
         if setting.legacy and setting.legacy in legacy:
+            if setting.key in OLD_DEFAULTS and cast(setting, legacy[setting.legacy]) == OLD_DEFAULTS[setting.key]:
+                # The old default of the server alone (0.40): the new line applies, because the phone now searches
+                # every registered worker (review of #218). Any other value a site chose is kept.
+                values[setting.key] = setting.default
+                continue
             try:
                 values[setting.key] = check(setting, cast(setting, legacy[setting.legacy]) if
                                             legacy[setting.legacy] is not None else setting.default)

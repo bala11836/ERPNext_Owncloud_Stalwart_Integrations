@@ -235,6 +235,29 @@ def block_face(employee, user, remarks=''):
     return True
 
 
+def unblock_face(name, reason):
+    """Lift a face found wrong (review of #218): an HR manager only, with a reason (10 to 300 characters). The
+    encrypted templates are removed, so the face is no longer refused; who, when and why stay on the record and in
+    its version history; HR managers and the project manager of the worker's site are told."""
+    user = require_user()
+    if CONFIRMER_ROLE not in set(frappe.get_roles(user)):
+        refuse('Only an HR manager can lift a blocked face.', 'not_allowed', frappe.PermissionError)
+    reason = str(reason or '').strip()
+    if not 10 <= len(reason) <= 300:
+        refuse('Give the reason for lifting the block in 10 to 300 characters.', 'unblock_reason')
+    if not frappe.db.exists(BLOCKED, name):
+        refuse('This blocked face was not found.', 'not_registered')
+    doc = frappe.get_doc(BLOCKED, name)
+    if doc.get('state') == 'Unblocked':
+        refuse('This face is no longer blocked.', 'not_registered')
+    doc.update(dict(state='Unblocked', templates='', unblocked_by=user, unblocked_at=now_datetime(),
+                    unblock_reason=reason))
+    save_doc(doc)
+    tell(hr_managers() + site_approvers(worker_site(doc.employee)), 'A blocked face was lifted', BLOCKED, name,
+         skip=user)
+    return {'name': name, 'state': 'Unblocked'}
+
+
 def adaptive_of(row):
     """The self-update templates of an enrolment row ([{"at", "template"}]); none when unreadable."""
     if not row.get('adaptive_templates'):
@@ -309,19 +332,21 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None):
     if not isinstance(photos, list) or not photos or len(photos) > MAXIMUM_PHOTOS:
         refuse(f'Send between 1 and {MAXIMUM_PHOTOS} photographs.', 'photos_invalid')
     exists = frappe.db.exists(ENROLMENT, worker.name)
-    existing = frappe.db.get_value(ENROLMENT, worker.name, ['model_id', 'awaiting_confirmation'], as_dict=True) \
-        if exists else None
+    existing = frappe.db.get_value(ENROLMENT, worker.name, ['model_id', 'awaiting_confirmation', 'pending_kind',
+                                                            'reregistration'], as_dict=True) if exists else None
     model, limits = engine(), rules()
-    # Which registration this is (P135): a first one; again after the face model changed; a re-registration (only
-    # with an open request, by the rule of three failed attempts); or after a deletion (a rehire, or a wrong face
-    # found), which needs HR's identity check and the project manager's approval.
-    request = None
-    after_deletion = None if exists else deleted_before(worker.name)
-    if existing and str(existing.model_id) == str(model.model_id) and not existing.awaiting_confirmation:
-        request = frappe.db.get_value(REREGISTRATION, {'employee': worker.name, 'state': 'Open'}, 'name')
-        if not request:
-            refuse('This worker’s face is registered. It can be registered again only after three failed attendance '
-                   'attempts, when the supervisor or engineer has asked for it.', 'reregistration_not_open')
+    # Which registration this is (P135, face_offline.registration_kind): a first one; again after the face model
+    # changed; a re-registration (only with a request, by the rule of three failed attempts); or after a deletion (a
+    # rehire, or a wrong face found), which needs HR's identity check and the project manager's approval. One still
+    # waiting keeps its kind and its request when registered again.
+    open_request = frappe.db.get_value(REREGISTRATION, {'employee': worker.name, 'state': 'Open'}, 'name') \
+        if existing else None
+    kind, request = checked(face_offline.registration_kind, existing.model_id if existing else None,
+                            str(model.model_id), bool(existing and existing.awaiting_confirmation),
+                            existing.pending_kind if existing else None, open_request,
+                            existing.reregistration if existing else None,
+                            None if exists else deleted_before(worker.name))
+    after_deletion = kind == 'after_deletion'
     if after_deletion and not (is_manager(user) or is_hr(user)):
         refuse('This worker’s face was deleted before. Registering it again needs HR’s identity check in person.',
                'hr_identity_check_needed', frappe.PermissionError)
@@ -334,16 +359,12 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None):
         # A face found wrong stays blocked under every name (owner, 30 November 2026). Nobody is told whose.
         refuse('This face cannot be registered. HR can look into it.', 'face_blocked')
     failed_check = None
-    if request:
-        # The new face must reach the match line against the photos that failed (P135), so the person who failed
-        # is the person registered again.
-        from erpnext_drive_integrations.custom_hr import face_attempts
-        probes = face_attempts.failed_probes(worker.name)
-        if probes:
-            failed_check = round(max(face.worker_score(face.normalise(p), templates) for p in probes), 4)
-            if failed_check < limits['match']:
-                refuse('The new face does not look like the photos that failed. Register the worker who failed, '
-                       'in person.', 'not_same_person')
+    if kind == 'reregistration':
+        # At least one photo of a failed attempt the server checked, and the new face must reach the match line
+        # against them (P135; review of #218: a phone's word alone never opens a re-registration).
+        probes = failed_probes(worker.name)
+        failed_check = round(max(face.worker_score(face.normalise(p), templates) for p in probes), 4) if probes else -1
+        checked(face_offline.reregistration_photos_check, probes, failed_check, limits['match'])
     others = enrolled_templates(str(model.model_id), exclude=worker.name)
     twin = face.same_face_elsewhere(templates, others, limits)
     override = {}
@@ -354,13 +375,12 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None):
             refuse(duplicate_message(user, twin[0]), 'duplicate_face')
         override = dict(look_alike_of=twin[0], look_alike_reason=reason, look_alike_override_by=user,
                         look_alike_override_at=now_datetime())
-    existing_model = existing.model_id if existing else None
-    # A second registration (the face is already enrolled, or the look-alike override) waits for the project manager
-    # or an HR manager; until then its templates are not used (owner, 30 November 2026). A re-registration and one
-    # after a deletion wait for the project manager (P135).
-    second = face.second_registration(existing_model, str(model.model_id), bool(override)) or bool(after_deletion)
-    kind = ('reregistration' if request else 'after_deletion' if after_deletion else 'look_alike' if override
-            else 'second' if second else None)
+    # A registration that waits (the look-alike override, a re-registration, one after a deletion) is not used for
+    # matching until it is confirmed (owner, 30 November 2026); a re-registration and one after a deletion by the
+    # project manager only (P135).
+    if override and kind is None:
+        kind = 'look_alike'
+    second = kind is not None
     end_consent(worker.name, 'Replaced', 'Enrolled again')
     record = save_doc(frappe.get_doc(dict(doctype=CONSENT, employee=worker.name, employee_name=worker.employee_name,
                                           status='Active', accepted_at=now_datetime(), recorded_by=user,
@@ -416,11 +436,12 @@ def notify_confirmers(employee, user, kind=None):
     tell(site_approvers(worker_site(employee)), title, ENROLMENT, employee, skip=user)
 
 
-def may_confirm(employee, user, enrolled_by, kind=None):
+def may_confirm(employee, user, enrolled_by, kind=None, requested_by=None):
     """The project manager (approver) of the worker's site or an HR manager, and never the person who registered
-    the face again, nor the worker. A re-registration or a registration after a deletion: the project manager only
-    (MD, 30 November 2026), or the Field Attendance Manager for a worker without a site."""
-    if user == enrolled_by or frappe.db.get_value('Employee', employee, 'user_id') == user:
+    the face again, nor the one who asked for the re-registration, nor the worker. A re-registration or a
+    registration after a deletion: the project manager only (MD, 30 November 2026), or the Field Attendance Manager
+    for a worker without a site."""
+    if user in (enrolled_by, requested_by) or frappe.db.get_value('Employee', employee, 'user_id') == user:
         return False
     site = worker_site(employee)
     if kind in PM_ONLY:
@@ -443,11 +464,11 @@ def registrations_to_confirm(site=None):
                           order_by='pending_enrolled_at asc', limit=200)
     found = []
     for row in rows:
-        if not may_confirm(row.employee, user, None, row.pending_kind):
-            continue
-        look_alike = bool(row.consent and frappe.db.get_value(CONSENT, row.consent, 'look_alike_of'))
         request = frappe.db.get_value(REREGISTRATION, row.reregistration, ['requested_by', 'reason'], as_dict=True) \
             if row.reregistration else None
+        if not may_confirm(row.employee, user, None, row.pending_kind, request.requested_by if request else None):
+            continue
+        look_alike = bool(row.consent and frappe.db.get_value(CONSENT, row.consent, 'look_alike_of'))
         found.append({'employee': row.employee, 'employee_name': row.employee_name, 'site': row.site,
                       'registered_by': row.pending_enrolled_by, 'registered_at': row.pending_enrolled_at,
                       'look_alike': look_alike, 'replaces_a_face': bool(row.angle_count),
@@ -470,7 +491,9 @@ def confirm_registration(employee, decision, reason=None):
     if not doc.get('awaiting_confirmation'):
         refuse('There is no second registration of this worker to confirm.', 'not_registered')
     kind = doc.get('pending_kind')
-    if not may_confirm(employee, user, doc.pending_enrolled_by, kind):
+    requested_by = frappe.db.get_value(REREGISTRATION, doc.reregistration, 'requested_by') \
+        if doc.get('reregistration') else None
+    if not may_confirm(employee, user, doc.pending_enrolled_by, kind, requested_by):
         refuse('Only the project manager of the worker’s site' + ('' if kind in PM_ONLY else ' or an HR manager')
                + ', other than the person who registered the face, can confirm it.', 'not_allowed',
                frappe.PermissionError)
@@ -586,10 +609,15 @@ def recognise(site, photo_bytes, model, limits, picked_employee=None):
     return result
 
 
-def clear_count(employee):
-    """A recognition: the worker's failed attempts before it no longer count (P135)."""
+def failed_probes(employee):
     from erpnext_drive_integrations.custom_hr import face_attempts
-    face_attempts.clear(employee)
+    return face_attempts.failed_probes(employee)
+
+
+def clear_count(employee, at=None):
+    """A recognised and recorded capture: the worker's failed attempts before it no longer count (P135)."""
+    from erpnext_drive_integrations.custom_hr import face_attempts
+    face_attempts.clear(employee, at)
 
 
 def pick_check(site, user, employee, result, limits, attempt_id=None):
@@ -676,8 +704,8 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         refuse('The face engine could not read this photograph. Try again; if it repeats, tell HR.', 'engine_failed')
     if employee:
         picked = pick_check(site, user, employee, result, everything, attempt_id)
-    elif result['decision'] == 'match' and result['employee']:
-        clear_count(result['employee'])
+    # A recognition here records nothing, so it clears no failed attempts (review of #218): only a recorded match
+    # does (a synced capture, or a face capture the server matched and recorded).
     if not (is_hr(user) and hr_may_capture()):
         # The search covers the project, but nobody learns about workers they do not record.
         mine = recordable(site, user, [e for e, _ in result['candidates']], shift)
@@ -757,6 +785,12 @@ def withdraw(employee, reason, remarks=None):
     user = require_user()
     require_enroller(employee, user)
     code = checked(face_offline.deletion_reason, reason)
+    site = worker_site(employee)
+    is_pm = bool(site and site_access(site, 'Approver', user))
+    worker = frappe.db.get_value('Employee', employee, ['status', 'relieving_date'], as_dict=True) or frappe._dict()
+    from frappe.utils import getdate
+    checked(face_offline.deletion_allowed, code, is_manager(user) or is_hr(user) or is_pm, worker.status,
+            getdate(worker.relieving_date) if worker.relieving_date else None, getdate())
     remarks = str(remarks or '').strip()[:300]
     blocked = block_face(employee, user, remarks) if code == 'wrong_face' else False
     removed = delete_templates(employee)

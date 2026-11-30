@@ -25,7 +25,7 @@ MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py')
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = '38bdea3924ca'  # renewed with P135 (owner, 30 November 2026: on-phone face attendance; the face_api.py calls for phones, download, sync, re-registration and add-on files; optional employee and attempt_id on face_identify; face_withdraw takes only the codes employment_ended or wrong_face, plus optional remarks; Field Face Capture fields of a synced capture; the hourly limits as settings. Older apps: every earlier call works as before, except face_withdraw with a free-text reason, which is now refused with the code deletion_reason)
+FINGERPRINT = '9a40a3043ff8'  # renewed with P135 (owner, 30 November 2026, and the review of #218: face_download is a POST, face_sync takes complete, face_phone_lift and face_unblock; on-phone face attendance; the face_api.py calls for phones, download, sync, re-registration and add-on files; optional employee and attempt_id on face_identify; face_withdraw takes only the codes employment_ended or wrong_face, plus optional remarks; Field Face Capture fields of a synced capture; the hourly limits as settings. Older apps: every earlier call works as before, except face_withdraw with a free-text reason, which is now refused with the code deletion_reason)
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

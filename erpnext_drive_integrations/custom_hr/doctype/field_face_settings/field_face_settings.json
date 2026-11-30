@@ -24,6 +24,7 @@
     "section_4",
     "days_without_sync_stop",
     "days_without_contact_wipe",
+    "attestation_list_max_days",
     "section_5",
     "identify_per_hour",
     "capture_per_hour",
@@ -169,6 +170,15 @@
       "reqd": 1,
       "default": "7",
       "description": "Default 7; allowed 1 to 30. The phone deletes the face numbers and waiting photos.",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "attestation_list_max_days",
+      "label": "Days the revocation list may be old",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "3",
+      "description": "Default 3; allowed 1 to 14. Google's list of revoked phone keys, fetched daily; older than this (or none), no phone is registered and the admin is alerted.",
       "permlevel": 1
     },
     {

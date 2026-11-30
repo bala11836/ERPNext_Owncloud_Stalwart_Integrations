@@ -64,7 +64,7 @@ class Settings(unittest.TestCase):
             self.assertTrue(s.low <= s.default <= s.high, s.key)
         self.assertEqual(set(face_settings.OWNER_ONLY), {'match_line', 'match_margin', 'resembles_floor',
                                                          'adaptive_templates', 'days_without_sync_stop',
-                                                         'days_without_contact_wipe'})
+                                                         'days_without_contact_wipe', 'attestation_list_max_days'})
         self.assertGreaterEqual(face_settings.BY_KEY['match_line'].low, 0.38, 'never below the trial’s danger zone')
 
     def test_values_out_of_range_are_refused_not_clamped(self):
@@ -90,8 +90,9 @@ class Settings(unittest.TestCase):
                          ['picks_before_block'], 4)
 
     def test_the_older_site_config_line_is_read_until_the_doctype_holds_one(self):
-        self.assertEqual(face_settings.resolve({}, {'match': 0.40})['match_line'], 0.40)
-        self.assertEqual(face_settings.resolve({'match_line': '0.44'}, {'match': 0.40})['match_line'], 0.44)
+        self.assertEqual(face_settings.resolve({}, {'match': 0.41})['match_line'], 0.41)
+        self.assertEqual(face_settings.resolve({}, {'match': 0.40})['match_line'], 0.42, 'the old default gives way')
+        self.assertEqual(face_settings.resolve({'match_line': '0.44'}, {'match': 0.41})['match_line'], 0.44)
         self.assertEqual(face_settings.resolve({}, {'match': 0.1})['match_line'], face_settings.DEFAULTS['match_line'],
                          'an older value out of range is ignored, not used')
         self.assertEqual(face_settings.resolve({}, {'margin': 0.08})['match_margin'], 0.08)
@@ -338,9 +339,11 @@ class Deletion(unittest.TestCase):
 
     def test_re_registration_needs_an_open_request_and_the_failed_photos(self):
         enrol = function('face_service', 'enrol')
-        self.assertIn("'reregistration_not_open'", enrol)
-        self.assertIn('face_attempts.failed_probes(worker.name)', enrol)
-        self.assertIn("'not_same_person'", enrol)
+        self.assertIn('face_offline.registration_kind', enrol)
+        self.assertIn("'reregistration_not_open'", function('face_offline', 'registration_kind'))
+        self.assertIn('failed_probes(worker.name)', enrol)
+        self.assertIn('face_offline.reregistration_photos_check', enrol)
+        self.assertIn("'not_same_person'", function('face_offline', 'reregistration_photos_check'))
         confirm = function('face_service', 'may_confirm')
         self.assertIn('if kind in PM_ONLY:', confirm)
         request = function('face_sync', '_request')
@@ -372,10 +375,11 @@ class Endpoints(unittest.TestCase):
         tree = ast.parse(source('face_api'))
         methods = {n.name: ast.unparse(n.decorator_list[0]) for n in tree.body if isinstance(n, ast.FunctionDef)
                    and n.decorator_list}
-        for name in ('face_phone_challenge', 'face_phone_register', 'face_phone_revoke', 'face_sync',
+        for name in ('face_phone_challenge', 'face_phone_register', 'face_phone_revoke', 'face_sync', 'face_download',
+                     'face_phone_lift', 'face_unblock',
                      'face_reregistration_request'):
             self.assertIn("methods=['POST']", methods[name], name)
-        for name in ('face_phone_status', 'face_download', 'face_standing', 'face_addon_manifest', 'face_addon_file'):
+        for name in ('face_phone_status', 'face_standing', 'face_addon_manifest', 'face_addon_file'):
             self.assertIn("methods=['GET']", methods[name], name)
 
     def test_face_data_only_to_an_attested_phone_that_still_needs_it(self):

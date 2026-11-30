@@ -62,9 +62,12 @@ def standing(employee, rules, now=None):
 
 
 def clear(employee, at=None):
-    """A recognition the server confirmed: the failed attempts before it no longer count."""
-    if frappe.db.exists(ENROLMENT, employee):
-        frappe.db.set_value(ENROLMENT, employee, 'attempts_cleared_at', at or now_datetime(), update_modified=False)
+    """A recognition the server confirmed and recorded: the failed attempts before it no longer count. The moment
+    never moves back (a late sync of an older capture does not bring old failures back to life)."""
+    at = get_datetime(at) if at else now_datetime()
+    current = frappe.db.get_value(ENROLMENT, employee, 'attempts_cleared_at')
+    if frappe.db.exists(ENROLMENT, employee) and face_offline.later(at, get_datetime(current) if current else None):
+        frappe.db.set_value(ENROLMENT, employee, 'attempts_cleared_at', at, update_modified=False)
 
 
 def reset(employee, at=None):

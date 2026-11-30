@@ -168,7 +168,7 @@ class SecondRegistration(unittest.TestCase):
 
     def test_only_the_project_manager_or_an_hr_manager_other_than_the_registrar_confirms(self):
         rule = body(FACE, 'may_confirm')
-        self.assertIn('user == enrolled_by', rule)
+        self.assertIn('user in (enrolled_by, requested_by)', rule)  # P135: nor the one who asked
         self.assertIn("site_access(site, 'Approver', user)", rule)
         self.assertIn("CONFIRMER_ROLE = 'HR Manager'", FACE.read_text(encoding='utf-8'))
         confirm = body(FACE, 'confirm_registration')

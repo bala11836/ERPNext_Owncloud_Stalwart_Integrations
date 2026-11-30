@@ -170,6 +170,7 @@ def add(payload):
         try:
             doc.entry = _record(doc, matched, matched=True)
             doc.state, doc.employee = 'Matched', matched
+            face_service.clear_count(matched, doc.captured_at)  # P135: a recorded recognition clears the count
             _drop_photo(doc)
         except (frappe.ValidationError, frappe.PermissionError) as error:
             frappe.db.rollback(save_point='face_queue_record')

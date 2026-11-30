@@ -122,6 +122,8 @@ class MadeUpLocation(unittest.TestCase):
         self.assertEqual(touched, set(), 'it counts towards nothing')
 
     def test_a_capture_without_the_flag_goes_on(self):
+        self.patched.append((self.sync, 'own_worker', self.sync.own_worker))
+        self.sync.own_worker = lambda *a, **k: True  # the worker of the person's own team (review of #218)
         with self.assertRaises(AssertionError):  # it reaches the photo's live-step check, faked to stop here
             self.sync._capture(self.item(), 'supervisor@x', Row(name='PHONE-1'), {}, None, set())
         self.assertEqual(self.frappe.queued, [])

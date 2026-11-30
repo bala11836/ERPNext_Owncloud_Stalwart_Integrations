@@ -23,7 +23,7 @@ import re
 import secrets
 
 import frappe
-from frappe.utils import now_datetime
+from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service
 from erpnext_drive_integrations.custom_hr.access import (APPROVER, MANAGER, SUPERVISOR, VERIFIER, is_manager,
@@ -122,15 +122,41 @@ def _chain(chain):
     return out
 
 
-def revoked_serials():
-    """Google's revocation list, from the last good daily download (None when there never was one)."""
+def revocation_list():
+    """The last good daily download of Google's revocation list: {"fetched_at", "serials"}, or None."""
     path = frappe.get_site_path('private', STATUS_FILE)
     try:
         with open(path, encoding='utf-8') as handle:
             stored = json.load(handle)
-        return set(stored.get('serials') or [])
-    except (OSError, ValueError):
+        return {'fetched_at': get_datetime(stored['fetched_at']), 'serials': set(stored.get('serials') or [])}
+    except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def current_revocations(limits=None):
+    """The revoked serials, only from a list no older than the setting (review of #218: never fail open). None when
+    there is no list or it is too old; the admin is alerted then."""
+    limits = limits or face_service.all_rules()
+    listing = revocation_list()
+    fresh = face_offline.list_fresh(listing and listing['fetched_at'], now_datetime(),
+                                    limits['attestation_list_max_days'])
+    if not fresh:
+        alert('attestation-list-stale', 'Phone revocation list missing or too old',
+              'Google’s list of revoked phone keys could not be refreshed for longer than the setting allows. No '
+              'field attendance phone can be registered until it is. Check the ERP’s outbound access to the list.')
+        return None
+    return listing['serials']
+
+
+def alert(key, title, detail, severity='warning', state='open'):
+    """An entry in the admin alert inbox (no secrets, no face data); `state` 'resolved' closes it."""
+    try:
+        from erpnext_drive_integrations.admin_alerts import api as alerts
+        if alerts.enabled():
+            alerts.upsert('custom_hr', alerts.validate({'key': key, 'severity': severity, 'title': title,
+                                                         'detail': detail, 'state': state}))
+    except Exception:
+        frappe.log_error(title=f'Admin alert not raised: {title}')
 
 
 def refresh_revocations():
@@ -145,21 +171,32 @@ def refresh_revocations():
         serials = attestation.revocation_serials(response.json())
     except Exception:
         frappe.log_error(title='Attestation revocation list not refreshed')
+        current_revocations()  # alerts the admin once the last good copy is too old
         return False
     path = frappe.get_site_path('private', STATUS_FILE)
     with open(path + '.tmp', 'w', encoding='utf-8') as handle:
         json.dump({'fetched_at': str(now_datetime()), 'url': url, 'serials': sorted(serials)}, handle)
     os.replace(path + '.tmp', path)
+    alert('attestation-list-stale', 'Phone revocation list missing or too old', 'Refreshed again.', state='resolved')
     return True
 
 
-def revocation_age():
-    path = frappe.get_site_path('private', STATUS_FILE)
-    try:
-        with open(path, encoding='utf-8') as handle:
-            return json.load(handle).get('fetched_at')
-    except (OSError, ValueError):
-        return None
+def chain_serials(certificates):
+    """The serial numbers of an attestation chain, as attestation.verify compares them (lowercase hex)."""
+    from cryptography import x509
+    from erpnext_drive_integrations.custom_hr import attestation
+    return sorted(attestation._serial_hex(x509.load_der_x509_certificate(bytes(c)).serial_number) for c in certificates)
+
+
+def revoked_for(user=None, key_sha256=None):
+    """A phone of this person, or with this key, whose face part was removed and not lifted (review of #218: a
+    removal applies to the person and the attested key, not to one install ID). A removal because the person's role
+    ended is not one: it needs no lifting."""
+    if user and frappe.db.exists(PHONE, {'user': user, 'state': 'Revoked', 'revoked_kind': 'manual',
+                                          'revocation_lifted': 0}):
+        return True
+    return bool(key_sha256 and frappe.db.exists(PHONE, {'key_sha256': key_sha256, 'state': 'Revoked',
+                                                          'revocation_lifted': 0}))
 
 
 def _phone(user, device_id):
@@ -179,17 +216,27 @@ def register(device_id, chain):
     device_id = _device_id(device_id)
     if not needs_face_part(user):
         refuse('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
+    if revoked_for(user=user):
+        refuse('Your phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     certificates = _chain(chain)
     value = _take_challenge(user, device_id)
     config = _attestation_config()
+    revoked = current_revocations()
+    if revoked is None:
+        refuse('Phones cannot be checked now: the list of revoked phone keys is missing or too old. The admin is '
+               'told; try again later.', 'attestation_list_stale')
     from erpnext_drive_integrations.custom_hr import attestation
     try:
-        verdict = attestation.verify(certificates, challenge=value, revoked=revoked_serials(), **config)
+        verdict = attestation.verify(certificates, challenge=value, revoked=revoked, **config)
     except ValueError:  # a mistake in the configuration, not a phone to refuse
         frappe.log_error(title='Face phone attestation: configuration refused')
         refuse('Field attendance phones cannot be checked: the app’s identity is configured wrongly on this site.',
                'attestation_not_configured')
     doc = _phone(user, device_id) or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
+    if doc.get('state') == 'Revoked' and not doc.get('revocation_lifted'):
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     doc.update(dict(attestation_code=verdict.code, security_level=verdict.security_level,
                     verified_boot_state=verdict.verified_boot_state, device_locked=1 if verdict.device_locked else 0,
                     os_patch_level=verdict.os_patch_level, package=verdict.package, attested_at=now_datetime(),
@@ -211,9 +258,13 @@ def register(device_id, chain):
             refuse(f'This phone’s key cannot receive face data ({why}). Update the app.', 'phone_key_unsupported')
         refuse('This phone did not pass the hardware check (a locked, unmodified phone running our app is needed). '
                'It gets no face data.', 'phone_not_attested')
+    key_sha256 = hashlib.sha256(verdict.public_key_der).hexdigest()
+    if revoked_for(key_sha256=key_sha256):
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     doc.update(dict(state='Active', face_granted=1, public_key=face_crypto.b64(verdict.public_key_der), key_kind=kind,
-                    key_sha256=hashlib.sha256(verdict.public_key_der).hexdigest(), revoked_at=None, revoked_by=None,
-                    revoked_reason=None))
+                    key_sha256=key_sha256, chain_serials=json.dumps(chain_serials(certificates)), revoked_at=None,
+                    revoked_by=None, revoked_reason=None, revoked_kind=None, revocation_lifted=0))
     _save(doc)
     return {'phone': doc.name, **answer_state(doc)}
 
@@ -277,17 +328,45 @@ def revoke(name, reason):
     if not 3 <= len(reason) <= 300:
         refuse('Say why the phone’s face part is removed (3 to 300 characters).', 'refused')
     doc = frappe.get_doc(PHONE, name)
-    doc.update(dict(state='Revoked', face_granted=0, revoked_at=now_datetime(), revoked_by=user, revoked_reason=reason))
+    doc.update(dict(state='Revoked', face_granted=0, revoked_at=now_datetime(), revoked_by=user, revoked_reason=reason,
+                    revoked_kind='manual', revocation_lifted=0))
     _save(doc)
     return {'phone': doc.name, 'state': doc.state}
 
 
+def lift(name, reason):
+    """Lift a removal (HR or the Field Attendance Manager, with a reason; kept in the record's version history), so
+    the person, or a phone with that key, may register again. The phone itself stays removed until it registers
+    again with a new challenge."""
+    user = require_user()
+    if not (is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
+        refuse('Only HR or the Field Attendance Manager can lift a phone’s removal.', 'not_allowed',
+               frappe.PermissionError)
+    reason = str(reason or '').strip()
+    if not 10 <= len(reason) <= 300:
+        refuse('Say why the removal is lifted (10 to 300 characters).', 'lift_reason')
+    doc = frappe.get_doc(PHONE, name)
+    if doc.state != 'Revoked' or doc.get('revocation_lifted'):
+        refuse('This phone’s face part is not removed.', 'refused')
+    doc.update(dict(revocation_lifted=1, lifted_by=user, lifted_at=now_datetime(), lift_reason=reason))
+    _save(doc)
+    return {'phone': doc.name, 'state': doc.state, 'lifted': True}
+
+
 def sweep():
-    """Daily: phones whose person no longer needs the face part lose it (the phone wipes at its next contact)."""
-    for row in frappe.get_all(PHONE, filters={'state': 'Active', 'face_granted': 1}, fields=['name', 'user'],
-                              limit=5000):
-        enabled = frappe.db.get_value('User', row.user, 'enabled')
-        if not enabled or not needs_face_part(row.user):
+    """Daily: phones whose person no longer needs the face part lose it, and every active phone's attestation chain is
+    checked again against Google's current revocation list: a revoked key is removed (the phone wipes at its next
+    contact). With no current list, the admin is alerted (current_revocations)."""
+    revoked = current_revocations()
+    for row in frappe.get_all(PHONE, filters={'state': 'Active'}, fields=['name', 'user', 'face_granted',
+                                                                       'chain_serials'], limit=5000):
+        if revoked and set(json.loads(row.chain_serials or '[]')) & revoked:
+            frappe.db.set_value(PHONE, row.name, {'state': 'Revoked', 'face_granted': 0, 'revoked_at': now_datetime(),
+                                                  'revoked_kind': 'attestation', 'revocation_lifted': 0,
+                                                  'revoked_reason': 'Google revoked the phone’s attestation key.'},
+                                update_modified=False)
+            continue
+        if row.face_granted and (not frappe.db.get_value('User', row.user, 'enabled') or not needs_face_part(row.user)):
             frappe.db.set_value(PHONE, row.name, {'face_granted': 0, 'revoked_at': now_datetime(),
                                                   'revoked_reason': 'The role no longer uses face attendance.'},
                                 update_modified=False)
@@ -371,8 +450,8 @@ def download(device_id, since=None, after=None, version=None):
                                     face_crypto.unb64(doc.public_key), aad)
     except face_crypto.KeyUnsupported:
         refuse('This phone’s key cannot receive face data. Register the phone again.', 'phone_key_unsupported')
-    if not after:
-        frappe.db.set_value(PHONE, doc.name, 'face_version', since or 0, update_modified=False)
+    if following is None:  # the last page: this version is now delivered (the call is a POST, review of #218)
+        frappe.db.set_value(PHONE, doc.name, 'face_version', target, update_modified=False)
     return {**state, 'version': target, 'full': full, 'next': following, 'model_id': model_id, 'envelope': envelope,
             'workers': len(names), 'deletions': len(deletions)}
 

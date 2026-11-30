@@ -32,7 +32,8 @@ CODES = (
     'hr_identity_check_needed', 'pick_blocked', 'mark_by_hand', 'not_your_worker', 'deletion_reason',
     'not_registered', 'sync_too_large', 'capture_invalid', 'file_not_found', 'override_reason', 'decision_invalid',
     'settings_invalid', 'clock_invalid', 'time_needed', 'time_future', 'offline_too_old', 'location_needed',
-    'location_old', 'mock_location', 'refused',
+    'location_old', 'mock_location', 'reregistration_needs_photo', 'attestation_list_stale', 'attempt_too_old',
+    'employment_not_ended', 'unblock_reason', 'lift_reason', 'refused',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 
@@ -52,7 +53,79 @@ def deletion_reason(value):
                     '"employment_ended" or "wrong_face".', 'deletion_reason')
 
 
+def deletion_allowed(code, hr_or_pm, status, relieving_date, today):
+    """Who may delete a face for which reason (the SOP): "Wrong face found" only HR, the Field Attendance Manager or
+    the project manager of the worker's site; "Employment ended" only when it has: the employee is no longer Active,
+    or their relieving date has come."""
+    if code == 'wrong_face' and not hr_or_pm:
+        raise RuleError('Only HR or the project manager can record a wrong face. Tell them; they check it in person.',
+                        'not_allowed')
+    if code == 'employment_ended' and status == 'Active' and not (relieving_date and relieving_date <= today):
+        raise RuleError('The employment has not ended: the employee is still active and has no relieving date that '
+                        'has come.', 'employment_not_ended')
+
+
+# ---------- which registration an enrolment is ----------
+
+PM_ONLY_KINDS = ('reregistration', 'after_deletion')
+
+
+def registration_kind(existing_model, current_model, awaiting, pending_kind, open_request, pending_request,
+                      deleted_before):
+    """(kind, request) of a new face enrolment, or RuleError.
+
+    kind: None (a first registration, or again after the face model changed: used at once), 'reregistration' (only
+    with a request; the project manager confirms), 'after_deletion' (a rehire or after a wrong face; HR registers,
+    the project manager confirms), 'look_alike' (a twin waiting). A registration that is still waiting keeps its
+    kind when it is registered again: a re-registration stays a re-registration with its request and its checks,
+    never a plain second registration (review of #218)."""
+    if existing_model is None:
+        return ('after_deletion' if deleted_before else None), None
+    if str(existing_model) != str(current_model):
+        return None, None
+    if awaiting and pending_kind == 'reregistration':
+        if not pending_request:
+            raise RuleError('This re-registration has lost its request. Ask for it again.', 'reregistration_not_open')
+        return 'reregistration', pending_request
+    if awaiting and pending_kind in ('after_deletion', 'look_alike'):
+        return pending_kind, None
+    if not open_request:
+        raise RuleError('This worker’s face is registered. It can be registered again only after three failed '
+                        'attendance attempts, when the supervisor or engineer has asked for it.',
+                        'reregistration_not_open')
+    return 'reregistration', open_request
+
+
+def reregistration_photos_check(probes, best_score, match_line):
+    """A re-registration needs at least one photo of a failed attempt the server checked, and the new face must reach
+    the match line against those photos, so the person who failed is the person registered again."""
+    if not probes:
+        raise RuleError('A re-registration needs a photo of a failed attempt that the server checked. Take the '
+                        'worker’s photo at attendance and send it (it goes to the project manager), then ask again.',
+                        'reregistration_needs_photo')
+    if best_score < match_line:
+        raise RuleError('The new face does not look like the photos that failed. Register the worker who failed, '
+                        'in person.', 'not_same_person')
+
+
 # ---------- failed attempts ----------
+
+def after_last_sync(at, floor):
+    """An offline attempt must lie after the phone's last complete sync (or its registration): what the phone held
+    then it has sent, so it cannot add failures dated before (review of #218)."""
+    if floor is not None and at < floor - CLOCK_TOLERANCE:
+        raise RuleError('This attempt is dated before the phone’s last complete sync.', 'attempt_too_old')
+
+
+def list_fresh(fetched_at, now, max_days):
+    """Google's revocation list may be used only when it exists and is no older than `max_days` (never fail open)."""
+    return fetched_at is not None and now - fetched_at <= timedelta(days=max_days)
+
+
+def later(moment, current):
+    """True when `moment` moves a "cleared at" forward (never back)."""
+    return current is None or moment > current
+
 
 def attempt_starts(times, window_minutes):
     """The start of each attempt: tries within `window_minutes` of an attempt's first try belong to that attempt."""

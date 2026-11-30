@@ -141,7 +141,8 @@ class PhoneCalls(unittest.TestCase):
              'face_reregistration_request': ('face_sync', 'request_reregistration'),
              'face_standing': ('face_sync', 'worker_standing')}
     ALWAYS = {'face_phone_status': ('face_phone', 'status'), 'face_phone_revoke': ('face_phone', 'revoke'),
-              'face_addon_manifest': ('face_phone', 'addon_manifest'), 'face_addon_file': ('face_phone', 'addon_file')}
+              'face_addon_manifest': ('face_phone', 'addon_manifest'), 'face_addon_file': ('face_phone', 'addon_file'),
+              'face_phone_lift': ('face_phone', 'lift'), 'face_unblock': ('face_service', 'unblock_face')}
 
     def test_every_phone_call_has_a_decision(self):
         text = (HR / 'face_api.py').read_text(encoding='utf-8')

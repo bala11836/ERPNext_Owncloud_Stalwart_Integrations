@@ -339,7 +339,8 @@ class InsideTheDesk(unittest.TestCase):
         self.assertIn("if (!framed || e.origin !== DESK || e.source !== window.parent || e.data?.source !== 'cloud-desk') return;", MAIL)
 
     def test_drive_follows_the_desks_mode_without_reloading_an_open_file(self):
-        self.assertIn("if(document.body.classList.contains('uf-editor'))return;", DRIVE_DESK)
+        # an open file is never reloaded: the editor is told the new mode instead (P111, 29 November 2026)
+        self.assertIn("if(document.body.classList.contains('uf-editor')){window.__cloudEditorMode?.(", DRIVE_DESK)
         self.assertIn("want=theme==='auto'?null:(theme==='dark'?'Dark Theme':'Light Theme')", DRIVE_DESK)
         self.assertIn("if(sessionStorage.getItem('cloud-desk-mode')===theme)return;", DRIVE_DESK)
 
@@ -351,14 +352,59 @@ class InsideTheDesk(unittest.TestCase):
     def test_dms_manage_and_administration_are_drop_downs_and_attributes_keeps_its_own(self):
         self.assertIn("for(const heading of side.querySelectorAll('h6.sidebar-heading'))", DMS_DESK)
         self.assertIn('#sidebarMenu ul.uf-group-items.uf-closed>li:not(.uf-keep){display:none!important}', DMS_DESK)
-        self.assertIn("li.classList.toggle('uf-keep',!!li.querySelector('.attributes-row')||", DMS_DESK)
+        self.assertIn("li.classList.toggle('uf-keep',!!li.querySelector('.attributes-row'));", DMS_DESK)
         self.assertIn("heading.setAttribute('aria-expanded',String(shown))", DMS_DESK)
         # a group holding the page that is open stays open; Dashboard and Documents are not touched
         self.assertIn("const current=!!list.querySelector('li:not(.uf-keep) a.active')", DMS_DESK)
 
     def test_dms_last_line_names_paperless_without_a_link(self):
-        self.assertIn('#sidebarMenu .uf-plain-link{pointer-events:none!important;', DMS_DESK)
-        self.assertIn("/paperless-ngx v/i.test(a.textContent)?'uf-plain-link':'uf-plain-hide'", DMS_DESK)
+        # owner, 29 November 2026: plain text at the foot of the pane; no link, no update check
+        self.assertIn('#sidebarMenu li.uf-version{display:none!important}', DMS_DESK)
+        self.assertIn("#uf-dms-version{margin-top:auto;", DMS_DESK)
+        self.assertIn("foot=document.createElement('div');foot.id='uf-dms-version';sticky.append(foot);", DMS_DESK)
+        self.assertIn("if(foot.textContent!==label)foot.textContent=label;", DMS_DESK)
+
+    def test_dms_attributes_is_a_drop_down_like_manage_and_administration(self):
+        # owner, 29 November 2026: an arrow instead of the round button, no icons, the same indent
+        self.assertIn('#sidebarMenu .attributes-expand-btn{display:none!important}', DMS_DESK)
+        self.assertIn('#sidebarMenu .attributes-row pngx-bs-icon,#sidebarMenu .attributes-submenu pngx-bs-icon{display:none!important}', DMS_DESK)
+        self.assertIn('#sidebarMenu .attributes-row{display:flex;align-items:center;justify-content:space-between;margin:0;padding:.45rem 1rem;', DMS_DESK)
+        self.assertIn("#sidebarMenu .attributes-row.uf-open::after{transform:rotate(45deg)}", DMS_DESK)
+        # the whole row opens and closes the list; the hidden button is pressed, never looped back into
+        self.assertIn("const flip=e=>{if(e.target.closest&&e.target.closest('.attributes-expand-btn'))return;", DMS_DESK)
+        self.assertIn("row.querySelector('.attributes-expand-btn')?.click();", DMS_DESK)
+
+    def test_drive_and_dms_say_when_they_are_ready_and_run_their_own_search(self):
+        # P53: the Desk's drop-down search opens the app's own results page
+        self.assertIn("const target='/files/search/list?term='+encodeURIComponent(words)+'&provider=files.sdk';go(target);", DRIVE_DESK)
+        # Drive still starting up sent the page back to its first view: the search is made again until it stays
+        self.assertIn("for(const ms of[1200,3000,6000])setTimeout(()=>{if(!location.pathname.startsWith('/files/search/'))go(target);},ms);reply('found',{round,ok:true});", DRIVE_DESK)
+        self.assertIn("go('/documents?query='+encodeURIComponent(words));reply('found',{round,ok:true});", DMS_DESK)
+        for script in (DRIVE_DESK, DMS_DESK):
+            self.assertIn("reply('found',{round,ok:false,reason:'signed-out'})", script)
+            self.assertIn("reply('ready',{signedIn", script)
+            self.assertIn("if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);", script)
+
+    def test_drives_own_search_sits_in_the_left_pane_and_preferences_never_hides(self):
+        # Owner, 30 November 2026: the search box in the left pane, as wide as the pane, wider while in use; and
+        # Preferences was invisible (white on white) when it was copied from the open Deleted files row.
+        self.assertIn("box.id='uf-pane-search';", DRIVE)
+        self.assertIn("const pane=document.getElementById('web-nav-sidebar'),search=document.getElementById('files-global-search');", DRIVE)
+        self.assertIn("#uf-pane-search:focus-within #files-global-search{position:fixed;", DRIVE)
+        self.assertIn("'#uf-pane-search:not(:focus-within) #files-global-search-filter{display:none!important}'", DRIVE)
+        self.assertIn("a.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');a.classList.add('oc-button-passive','oc-button-passive-raw');", DRIVE)
+        self.assertIn("if(mine&&!location.pathname.startsWith('/account')&&mine.classList.contains('oc-button-primary-raw-inverse'))", DRIVE)
+
+    def test_drive_preferences_pane_folds_and_highlights_preferences(self):
+        # owner, 29 November 2026: the copy folds where Drive's own pane does; the open entry keeps its look on hover
+        self.assertIn('@media(max-width:639.98px){#uf-account-nav{display:none!important}', DRIVE_DESK)
+        self.assertIn("mine.classList.add('active','oc-button-primary','oc-button-primary-raw-inverse');", DRIVE_DESK)
+        self.assertIn("light.style.transform='translateY('+(row.offsetTop-first.offsetTop)+'px)';", DRIVE_DESK)
+
+    def test_drive_spaces_are_rows_on_a_narrow_screen(self):
+        self.assertIn("const narrow=innerWidth<640,tiles=/view-mode=resource-tiles/.test(location.search)", DRIVE_DESK)
+        self.assertIn("if(narrow&&tiles&&buttons.length){try{sessionStorage.setItem('uf-drive-narrow-table','1');}catch(_){}press('table');}", DRIVE_DESK)
+        self.assertIn("else if(!narrow&&switched&&buttons.length){try{sessionStorage.removeItem('uf-drive-narrow-table');}catch(_){}if(!tiles)press('tiles');}", DRIVE_DESK)
 
     def test_insights_has_no_collapse_button_inside_the_desk(self):
         self.assertIn("if (location.pathname.startsWith('/insights')) {", ERP)

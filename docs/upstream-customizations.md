@@ -1007,10 +1007,17 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
   `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261129-mode.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261130-desk7.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
+- **Drive's own search in the left pane (owner, 30 November 2026; checked on oCIS 9.0.0-rc.3):** inside the Desk
+  the top header (`#web-content-header`) is hidden, so the script moves Drive's own search element
+  (`#files-global-search`) into a box at the top of `#web-nav-sidebar` (`#uf-pane-search`); it is as wide as the
+  pane and widens over the page while it has the focus. The Preferences row copied from the Deleted files row drops
+  that row's open-page classes (`oc-button-primary`, `oc-button-primary-raw-inverse`), so it is never white on white.
+  **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
+  element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
 
 - **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
   (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
@@ -1020,6 +1027,19 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   `oc_currentThemeName` ("Light Theme", "Dark Theme", or removed for automatic: the names in our
   `theme.json`) followed by one reload. **Upgrade: re-check** all of these; **silent** if the theme key, the
   theme names or the element names change.
+
+- **The owner's look, 29 November 2026 (P111, P53):** the copy of the pane on `/account` gets Drive's own look
+  for the open page (classes `oc-button-primary oc-button-primary-raw-inverse active` on Preferences, passive on
+  the others, `#nav-highlighter` moved under Preferences; before, the highlight stayed under the page Drive had
+  open and Preferences' icon turned white on white under the mouse) and is hidden below 640 px, where Drive
+  itself draws no pane. On a narrow screen `/files/spaces/projects` is switched from tiles to Drive's table view
+  by pressing the hidden view buttons (`.viewmode-switch-buttons`, labels "…table view" and "…tiles view"),
+  and back when the window is wide again (`sessionStorage` `uf-drive-narrow-table`). The script tells the Desk
+  `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening Drive's own results page
+  `/files/search/list?term=<text>&provider=files.sdk` (`{type: 'found', round, ok}`). It answers the editor's
+  mode question and colours its ✕, ⋮ and file menu over a dark editor (`body.uf-editor-dark`). **Upgrade:
+  re-check** the Preferences highlight, the narrow width (640 px), the view buttons and the search route;
+  **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DRIVE-2 Mail attachment picker
 
@@ -1108,7 +1128,11 @@ on the pinned image 26 November 2026).
 ### OFFICE-1 Patched WOPI start page over the image's own file (re-apply every upgrade)
 
 - **What and why:** ONLYOFFICE Community ignores the official layout options. Our
-  page carries the agreed layout, the always-light theme, private sheet views, the
+  page carries the agreed layout, the theme that follows Drive's mode (P111, 29 November 2026: it asks the
+  parent page with `{source: 'cloud-editor-ui', type: 'mode?'}` and Drive answers `{source: 'cloud-drive',
+  type: 'mode', dark}`; a change is applied through the editor frame's `Common.UI.Themes.setTheme`, which is
+  not a documented interface: **re-check** it, **silent** if it goes, the mode then changes at the next opening),
+  private sheet views, the
   view cap, the retry keeper, the AGPL "modified version" notice and the test marker
   (`integrations/onlyoffice/README.md`, `docs/decisions.md` P42).
 - **How:** `integrations/onlyoffice/editor-wopi.ejs` (and the unmodified
@@ -1340,6 +1364,16 @@ Made against: 3.4.2.
   stay), removes the link from the "Paperless-ngx v…" line, and puts the Desk's mode back into
   `data-bs-theme` whenever Paperless rewrites it. **Upgrade: re-check** the menu on the dashboard and on an
   administration page, and the mode.
+
+- **The owner's look, 29 November 2026 (P111, P53):** in the same third block, `.attributes-row` is drawn like
+  the two headings (its icon and `.attributes-expand-btn` hidden, an arrow of ours, the whole row presses the
+  hidden button; the submenu's icons hidden); groups lose their extra margins; the version line
+  (`li.uf-version`) is hidden and its text ("Paperless-ngx v…") is written as plain text into `#uf-dms-version`
+  at the foot of `.sidebar-sticky`, so `.version-check` (the round (i) and its update box) is gone. The second
+  block tells the Desk `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening
+  `/documents?query=<text>`. **Upgrade: re-check** the Attributes row, the foot of the pane and the search;
+  **silent** if `.attributes-row`, `.attributes-submenu`, `.attributes-expand-btn` or the query parameter
+  change. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DMS-2 Set-up through the Django shell
 

@@ -1757,13 +1757,32 @@ check themselves in keep their existing workflows.
   after an application loads, because some start listening a moment later.
 - **Mail answers the Desk:** search (JMAP search with the person's session; a result opens that message) and
   the bell (the number of unread messages in the inbox).
-- **Not done:** the mode inside the office editor. Its header, strips and sheet headers were built on fixed
-  light greys by earlier decisions ("always the light theme"); a dark editor means redoing those colours and is
-  left as its own piece of work. The Cameras application is not built.
+- **Not done then (done on 29 November 2026, see "Drive, the DMS and the editor after the owner's look"):**
+  the mode inside the office editor. Its header, strips and sheet headers were built on fixed light greys by
+  earlier decisions ("always the light theme"); a dark editor means redoing those colours. The Cameras application is not built.
 - **Where:** `public/module-header-20261115.js`, `public/session.js`, `www/place_holder.*`,
   `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js`,
   `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tools/prepare_ingress.py`; register entries
   FRAPPE-5, DRIVE-1, DMS-1, WEBMAIL-1, CHAT-7, PROXY-7. AI-assisted by Claude Code.
+
+### Drive, the DMS and the editor after the owner's look (P111, P53; 29 November 2026)
+
+- **Decision (owner, 29 November 2026, after looking at the test site):**
+  - **Drive:** on Preferences the open entry keeps Drive's own look under the mouse (its icon disappeared);
+    our copy of the left pane folds where Drive's own pane does (below 640 px); on a narrow screen the spaces
+    are compact rows (Drive's table view) instead of big tiles, while the computer keeps its view.
+  - **DMS:** Manage, Attributes and Administration are one group of three drop-downs with the same indent,
+    spacing and arrow (Attributes had a round "+"); no icons in Attributes; "Paperless-ngx v…" is plain text
+    at the foot of the pane, without the round (i) and its "check for updates" box (update checks stay off:
+    our upstream watch does that job).
+  - **The office editor follows the mode** ("apps are not respecting dark mode"). This reverses "always the
+    light theme" (P42): light keeps the agreed greys exactly; dark uses ONLYOFFICE's dark theme, with the
+    editor's own dark colours where we had fixed greys, so the strip's icons stay visible (the reason dark
+    was refused on 18 November). The document page itself may stay white, as in ONLYOFFICE's own dark theme.
+  - **Search (P53):** Drive and the DMS tell the Desk when they are ready and run their own search when the
+    Desk asks: Drive's results page, the DMS's documents list with the words as its full-text query.
+- **Where:** `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js` and
+  `middleware.py`, `integrations/onlyoffice/editor-wopi.ejs`; register entries DRIVE-1, DMS-1 and OFFICE-1.
 
 ### The brand icon is the Home button; no full screen, no bell (P111, P121; 29 November 2026)
 

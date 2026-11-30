@@ -4,6 +4,19 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### Every server checks that it still reaches the internet (P128)
+
+- **Owner (30 November 2026):** "yes, go" to a monitoring check after the test server lost its IPv4 address on
+  29 November under heavy build load (the network service timed out setting the route) and nobody noticed for 15
+  hours, because the private network still worked.
+- **What:** `host_check.py network`, every two minutes on every host: an IPv4 default route, a name lookup, a
+  connection out (the deployment's own public name by default). It mails once when this breaks and once when it is
+  back, and changes nothing; the SOP says what the administrator does.
+- **Why not repair it automatically:** re-applying a card's settings is safe on the test server, but on production a
+  network change waits for a person who sees the whole picture.
+
 ## 2026-11-29
 
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)

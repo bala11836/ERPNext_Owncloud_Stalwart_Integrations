@@ -66,3 +66,21 @@ rules).
 
 Where each result is read (addresses, server paths, the monitoring page), who the operator is, and where the daily
 line is written are in the private operations repository.
+
+## "Network lost on <server>" (P128)
+
+**Who:** the administrator. **When:** the mail arrives (the server's network check runs every two minutes and
+mails once when it breaks, once when it is back).
+
+1. Sign in to the server over the private network (the tailnet usually still works when the internet does not).
+2. Look: `ip -4 -br addr` (does the main network card still have its address?), `ip route show default`,
+   `networkctl status`.
+3. If the card lost its address or its route (on the test server on 29 November 2026, the network service timed
+   out under heavy load and marked the card failed): `sudo networkctl reconfigure <card>` re-applies its settings;
+   nothing is changed. Then check again that a name resolves and the internet answers.
+4. If the card has its address and the route but nothing answers: the router or the provider; note the time and
+   tell the owner.
+5. **Record** a live-change receipt in the private records (what was found, what was run, the time), and avoid
+   several image builds at once on that server for the rest of the day.
+6. **If it goes wrong:** if `reconfigure` does not bring the address back, do not reboot a production server
+   without the owner's go; on the test server a reboot is acceptable after the running builds finished.

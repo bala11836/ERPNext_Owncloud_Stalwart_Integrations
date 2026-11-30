@@ -183,6 +183,13 @@ class Picks(unittest.TestCase):
         self.assertEqual(face_offline.pick_effect('no_match'), (False, True, False, True))
         self.assertEqual(face_offline.pick_effect('other_worker'), (False, True, True, False))
 
+    def test_whether_a_matching_pick_is_a_failed_attempt_is_one_named_switch(self):
+        # Pending the owner's answer: a pick that matches is not a failed attempt, but counts towards the pick block.
+        self.assertIs(face_offline.MATCHING_PICK_IS_A_FAILED_ATTEMPT, False)
+        self.assertEqual(source('face_offline').count('MATCHING_PICK_IS_A_FAILED_ATTEMPT'), 2, 'defined and used once')
+        v = face_offline.recheck(claim('picked', 'A', picked_score=0.5), {'decision': 'none', 'score': 0.5}, rules())
+        self.assertEqual((v['record'], v['failed_attempt'], v['pick']), (True, False, True))
+
     def test_the_phones_claim_is_checked(self):
         claim = face_offline.phone_claim({'phone': {'recognised': 'EMP-1', 'score': 0.61, 'live': 0.93}})
         self.assertEqual((claim['how'], claim['employee'], claim['score']), ('recognised', 'EMP-1', 0.61))

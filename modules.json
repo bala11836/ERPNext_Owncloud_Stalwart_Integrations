@@ -203,6 +203,7 @@
         "tests/test_custom_hr_face_engine.py",
         "tests/test_attestation.py",
         "tests/test_custom_hr_face_offline.py",
+        "tests/test_custom_hr_face_sync_mock.py",
         "tests/attestation/**"
       ],
       "depends_on": [
@@ -222,7 +223,8 @@
         "tests/test_app_screens.py",
         "tests/test_custom_hr_face_engine.py",
         "tests/test_attestation.py",
-        "tests/test_custom_hr_face_offline.py"
+        "tests/test_custom_hr_face_offline.py",
+        "tests/test_custom_hr_face_sync_mock.py"
       ],
       "upstream": [
         {

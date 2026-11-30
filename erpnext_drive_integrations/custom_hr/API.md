@@ -625,6 +625,10 @@ too), `does_not_resemble`, `pick_blocked`, `marked_by_hand`, `older_than_a_day` 
 attendance rules refused it, for example another supervisor's worker). A refused capture can carry any attendance
 refusal code too (for example `outside_fence`, `not_a_site_shift`).
 
+A capture with `mock_location` set (the phone marked the location as made up, P136) is refused with the code
+`mock_location`: it is not stored, not recorded and counts towards nothing (attempts, picks, self-update); the site's
+approvers and the attendance managers get the team path's note, once per `capture_id`. The rest of the sync goes on.
+
 ### `face_reregistration_request` (POST)
 
 Takes `employee`, `reason` (10 to 300 characters) and `request_id`. Who: the worker's own supervisor or engineer.
@@ -686,6 +690,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `file_not_found` | an add-on file |
 | `override_reason`, `decision_invalid`, `settings_invalid` | the look-alike reason, a decision, the thresholds |
 | `clock_invalid`, `time_needed`, `time_future`, `offline_too_old`, `location_needed`, `location_old` | an offline time or place |
+| `mock_location` | a synced capture whose phone marked the location as made up |
 | `refused` | any other rule |
 
 ## Not on this page

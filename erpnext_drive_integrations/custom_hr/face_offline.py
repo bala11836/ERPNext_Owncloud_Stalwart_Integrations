@@ -32,7 +32,7 @@ CODES = (
     'hr_identity_check_needed', 'pick_blocked', 'mark_by_hand', 'not_your_worker', 'deletion_reason',
     'not_registered', 'sync_too_large', 'capture_invalid', 'file_not_found', 'override_reason', 'decision_invalid',
     'settings_invalid', 'clock_invalid', 'time_needed', 'time_future', 'offline_too_old', 'location_needed',
-    'location_old', 'refused',
+    'location_old', 'mock_location', 'refused',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 
@@ -119,9 +119,15 @@ def pick_outcome(score, rules, other_worker=False):
     return 'no_match'
 
 
+# THE ONE PLACE for the open question to the owner (P135, 30 November 2026): the SOP's list says "every picked name
+# counts as a failed attempt", its table says a pick that matches is simply accepted. Built: a pick that matches is
+# NOT a failed attempt (it still counts towards the pick block, like every pick). Set True to count it too.
+MATCHING_PICK_IS_A_FAILED_ATTEMPT = False
+
+
 def pick_effect(outcome):
     """(accepted, to the project manager, HR told too, counted as a failed attempt)."""
-    return {'match': (True, False, False, False), 'resembles': (True, False, False, True),
+    return {'match': (True, False, False, MATCHING_PICK_IS_A_FAILED_ATTEMPT), 'resembles': (True, False, False, True),
             'no_match': (False, True, False, True), 'other_worker': (False, True, True, False)}[outcome]
 
 

@@ -165,7 +165,8 @@ class Service(unittest.TestCase):
         queue = (HR / 'face_queue.py').read_text(encoding='utf-8').split('def add(')[1].split('\ndef ')[0]
         self.assertIn("if domain.flag(payload.get('mock_location')):", queue)
         self.assertIn('service.made_up_location(site, None, user, team=True)', queue)
-        self.assertLess(queue.index("payload.get('mock_location')"), queue.index('save_file('))
+        # P135 moved the photo's storing into face_queue.keep_photo, called from add
+        self.assertLess(queue.index("payload.get('mock_location')"), queue.index('keep_photo('))
 
     def test_a_correction_is_the_same_entry_back_to_the_approvers(self):
         body = self.body('self_correct')

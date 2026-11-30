@@ -300,7 +300,8 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   every capture again. "Agrees" is recorded and submitted in the supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
-  (request ID, capture ID, attempt ID).
+  (request ID, capture ID, attempt ID). A capture whose phone marked the location as made up is refused
+  (`mock_location`), stored and counted nowhere, and the approvers get the team path's note (P136), once per capture.
 - **Picked names** (the SOP's table): a match is accepted; "resembles" (from the floor to the match line) is accepted
   and counted as a failed attempt; below the floor it goes to the project manager; another worker recognised and a
   different name picked goes to the project manager and HR. Online, `face_identify` with the picked `employee` applies
@@ -409,6 +410,8 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_custom_hr_face_offline.py` (offline, P135: the settings and their ranges, failed attempts and
   re-registration, the picked-name table, the re-check of synced captures, the self-update, the supervisor watch,
   deletion for two reasons, refusal codes, the download format with RSA and EC keys, key purposes)
+- `tests/test_custom_hr_face_sync_mock.py` (offline, P135 with P136: a synced capture with a made-up location is
+  refused, noted once and counted nowhere; the sync runs for real on a faked Frappe)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
 

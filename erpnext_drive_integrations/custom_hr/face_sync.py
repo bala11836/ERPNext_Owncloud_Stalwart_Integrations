@@ -68,7 +68,7 @@ def _sync(phone, user, captures, attempts):
             capture_results.append({'capture_id': _cid(item), 'result': 'refused', 'code': 'limit_reached'})
             continue
         result = _guarded(item, user, phone, limits, model, touched)
-        room -= 0 if result.get('repeated') else 1
+        room -= 1 if result.get('name') and not result.get('repeated') else 0  # only a stored capture uses the room
         capture_results.append(result)
     standing = [face_attempts.standing(e, limits) for e in sorted(touched)]
     for item in standing:
@@ -140,6 +140,8 @@ def _capture(item, user, phone, limits, model, touched):
     site = require_site(item.get('site'))
     if not (site_access(site.name, 'Supervisor', user) or supervised_users(site.name, user)):
         refuse('You cannot record attendance at this site.', 'not_allowed', frappe.PermissionError)
+    if domain.flag(item.get('mock_location')):
+        return made_up_location(site, claim, capture_id, user)
     passed = face_service.live_step_passed(site.name, item.get('live_step'))
     photo = service.decode_photo(item.get('photo'))
     lat, lon, accuracy = service.fail_rule(
@@ -219,6 +221,23 @@ def _capture(item, user, phone, limits, model, touched):
     if verdict['pick']:
         after_pick(user, site.name, claim['employee'], face_attempts.standing(claim['employee'], limits), False)
     return _result(doc)
+
+
+def made_up_location(site, claim, capture_id, user):
+    """A capture whose phone marked the location as made up (P136, the same rule as every team mark): not stored, not
+    recorded, and nothing of it counts (attempts, picks, self-update). The site's approvers and the attendance
+    managers get the team path's note from the same background job, queued now (not after a commit) and once per
+    capture ID, so a sync sent again does not repeat it. Only this capture is refused; the rest of the sync goes on."""
+    key = f'custom_hr:face-sync-mock:{capture_id}'
+    if not frappe.cache.get_value(key):
+        frappe.cache.set_value(key, 1, expires_in_sec=7 * 24 * 3600)
+        frappe.enqueue('erpnext_drive_integrations.custom_hr.service.note_made_up_location', queue='short',
+                       enqueue_after_commit=False, site=site.name, employee=claim['employee'], user=user, team=True)
+    try:
+        domain.refuse_made_up(True)
+    except domain.RuleError as error:
+        return {'capture_id': capture_id, 'result': 'refused', 'code': error.code, 'message': str(error)[:300]}
+    return {'capture_id': capture_id, 'result': 'refused', 'code': 'mock_location'}
 
 
 def _server_view(photo, model, worker, limits):

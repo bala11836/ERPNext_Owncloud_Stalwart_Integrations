@@ -2018,3 +2018,19 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)
+
+- **Decision (owner, 30 November 2026):** Android keeps the signed APK we host, with the sign-in key created inside
+  ERP Mobile. On Apple devices, Apple Passwords holds the keys for now: every Apple user is put in the Apple exception
+  group (no longer kept small) until the Apple version of ERP Mobile exists. That app will create one key per device,
+  on the iPhone and on the iPad, each in the device's secure hardware and marked this-device-only, locked to the
+  biometrics enrolled at sign-up and checked with Apple App Attest; each device is approved by the admin, so an iPad
+  can sign in by itself without the phone. When a person has set up the app, the admin takes them out of the group
+  and their Apple Passwords key is refused.
+- **Why:** no Apple app exists yet, and an Apple user outside the group could not sign in at all. Apple Passwords
+  keys copy to every device on the person's Apple ID and can be shared, so one phone per person cannot be enforced for
+  them: this is accepted until the Apple app, which keeps each key in one device as the Android app does. The group is
+  the switch that moves people off Apple Passwords one by one.
+- **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
+  configuration. Open: whether Android tablets also get their own key. AI-assisted by Claude Code.

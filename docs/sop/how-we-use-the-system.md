@@ -78,8 +78,9 @@ You never hold the team's face data: it stays on the server, never on your phone
 ## Admin (sign-in administrator)
 
 - **Approve** access after the project manager's identity check; remove keys and devices when asked or needed.
-- **Groups:** decide who is in the Apple exception group (kept small; its members may use Apple Passwords on their
-  own Apple devices and get one extra tablet session) and how many unused days each group's keys are allowed.
+- **Groups:** add every Apple user to the Apple exception group (its members may use Apple Passwords on their own
+  Apple devices and get one extra tablet session) until the Apple version of the app exists, and take each person out
+  once they have set up that app. Also set how many unused days each group's keys are allowed.
 - **Computers:** only company computers with a certificate can sign in; you list and remove them. (decided, not
   built)
 - **Alerts:** you receive the system's alerts and exceptions, on a widget on your Desk and by mail when built, by
@@ -91,7 +92,10 @@ You never hold the team's face data: it stays on the server, never on your phone
 
 - **Older phones (below Android 14)** use the app's own QR route for computers. It is retired when no such phone
   is left; nothing changes for the user.
-- **iPhones:** an Apple version of the app follows; until then the exception group covers Apple users.
+- **iPhones and iPads:** an Apple version of the app follows. Until then every Apple user is in the exception group
+  and signs in with Apple Passwords; those keys travel with their Apple ID (an accepted risk until the app). The app
+  will make one key on the iPhone and another on the iPad, each kept on that device only, so an iPad can sign in by
+  itself; the admin approves each device and then takes the person out of the group.
 - **Before real sign-ins and before production:** the security review of the QR route, and the legal opinion on
   face attendance.
 

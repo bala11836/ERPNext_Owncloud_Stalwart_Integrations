@@ -1,6 +1,6 @@
 # Closed P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 27 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](p-list.md) for the rules).
 
@@ -59,3 +59,5 @@ Only the current retained requests are included here; superseded historical prop
 | P97 | Uploaded files that can run script are always downloaded (GHSA-94mh-qq29-qwrf) | erp | completed | 2026-11-26 | Upstream's forced-download rule (any case, 14 file types) in our ERP web server template, GHSA-94mh-qq29-qwrf (PR #103, merge bf8d5c8); on test and production since 26 Nov 2026 (one mounted file; receipts and release log); owner's browser check passed. The drift check cannot see mounted files and still lists the template: P99. Rest of upstream's template changes: P98. |
 | P99 | Drift check sees mounted runtime files, not only image tags and notes | general | completed | 2026-11-26 | The drift check compares every read-only mounted runtime file with main (equal, behind, changed by hand, not compared), records are written at deployment and by a record command; the nightly run uses main's code (PR #111, merge c4872e3); on production since 26 Nov 2026; P97's file recorded; five stacks re-linked after a render comparison. |
 | P98 | ERP web server template: take up upstream's trusted-HTTPS forwarding changes | erp | completed | 2026-11-27 | Part A: the ERP web server clears X-Forwarded-SSL and X-Forwarded-Protocol as upstream (PR #115, merge cbe976c), on test and production since 26 Nov 2026; part B (upstream's trusted-forwarding switch, set to on) is a re-apply step at the next frappe_docker bump in register BUILD-2, guarded by a test (owner: close now). |
+| P12 | PTR and external mail delivery | mail | completed | 2026-11-27 | PTR mx.example.com; outside sending (SPF, DKIM, DMARC pass, Inbox) and receiving verified 27 Nov; receipt p12-production-outside-delivery-20261127; delivery-log follow-up moved to P15 |
+| P09 | Portal fullscreen toggle | portal | irrelevant |  | Owner, 29 November 2026: full screen is not required anymore; the brand icon is the Home button that shows the Inbox (P121, P111). The toggle is removed with the bar change in public #166. |

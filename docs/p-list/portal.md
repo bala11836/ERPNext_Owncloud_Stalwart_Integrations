@@ -1,6 +1,6 @@
 # Portal (eZone): P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 27 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -17,14 +17,6 @@ Part of the P list: back to the [index and priority order](../p-list.md). Items 
 **Status:** final shared menu is deployed in native Desk apps; Raven/Insights retain their separate native SPA navigation.
 
 Reconcile the user's “all Frappe apps” request against these separate interfaces. Any equivalent shared-action/module layout for those SPAs needs a per-app mapping; it has not been implemented. Do not treat Desk-hook coverage as proof of identical navigation across every installed Frappe-based app.
-
-### P09 — Portal fullscreen toggle
-
-**App:** portal · **Also touches:** none · **State:** open
-
-**Status:** home-logo toggle is implemented; manual browser acceptance is unconfirmed.
-
-A previous automated click reported fullscreen unavailable. Verify a real user click enters and exits fullscreen in the target desktop browser, then check touch/mobile behavior or provide an appropriate fallback if unsupported.
 
 ### P47 — Company website as the front door of the app portal
 
@@ -220,3 +212,108 @@ These four leave every app's own screen and become universal on the Desk; the da
     in a real browser.
 - **Overlap:** public #134 (admin alerts, draft) also changes the Desk page's code file; the two are reconciled
   when the second one is ready.
+
+**Step 1 on the whole test site (28 November 2026):** the combined test build `70636f4` (public #142 with #134 and #69)
+puts the Desk bar and sign-out on the test ERP and the matching scripts into test Drive, DMS and webmail; every site
+serves the new code (receipt `p53-p72-p69-test-combined-70636f4`). The bar shows on the Desk home only (owner's
+correction). Open: the owner's browser check. On test the Desk's sign-out cannot prove Drive, Mail and DMS are signed
+out, because they use the production sign-in service; that is checked on production after promotion. Drive content
+search (owner: turn it on) is not started.
+
+**Additional scope (owner, 28 November 2026): the dashboards are organised into nine.** Parked with the rest of the
+day-planning widgets; not started, nothing designed yet.
+- The dashboards are grouped into **nine dashboards**, and **each one is visible to a person according to that
+  person's access**: someone without access to an area does not see its dashboard.
+- The nine, in the owner's order and with the owner's names:
+  1. Acts, Taxes
+  2. Fin, AP, AR
+  3. HR, PR
+  4. Assets
+  5. Proc, Inv
+  6. Production
+  7. Prod, Sales
+  8. Budget, Proj
+  9. IT Admin
+- Six of the names are the same as the head-office spaces in Drive since 28 November 2026 ("Acts, Taxes",
+  "Fin, AP, AR", "HR, PR", "Assets", "Proc, Inv", "Prod, Sales"), so a department finds its files and its
+  figures under one name. "Production", "Budget, Proj" and "IT Admin" have no Drive space of that name.
+- **To settle with the owner at planning:** what each of the nine shows; what "access" is decided by (ERP roles, Drive
+  space membership, or groups in the sign-in service); what "Prod" stands for in "Prod, Sales" next to the separate
+  "Production"; whether "IT Admin" is the admin alerts widget and links panel already taken up above, or a
+  dashboard beside them; and how this fits the existing rule that each widget asks the app with the person's own
+  session.
+
+### P111 — Desk: an always-visible top bar instead of the auto-hiding menu
+
+**App:** portal · **Also touches:** erp, drive, dms, mail, editor, raven · **State:** in progress
+
+**Owner, 29 November 2026 (through session acts-07): the brand icon is the Home button** (minimises every
+application and shows the Desk's home); **full screen is not required any more**; the bell and the Alerts entry
+leave the bar (alerts and notifications go to the Inbox, P121); search stays. Built: public #166 3fb20e2 and #134
+2e62b81; on the test site in 644abee (receipt `p111-test-home-chat-spaces-644abee`). Not seen in a browser yet.
+
+
+**Status:** built on a branch and on the test site (public draft PR, receipt `p111-test-desk-top-bar-f27e9b1`), 28 November 2026; **not checked by a person, not on production**. Not built: font size and mode inside Mail and the editor, mode inside Drive, the chat screen inside the Desk. Earlier status: recorded 28 November 2026 (owner's change of mind, in a series of messages); **nothing built**. Starts
+when the owner says go. Not ranked yet.
+
+**What the owner asked for**
+- An always-visible top bar on the Desk replaces the auto-hiding menu.
+- From right to left: the **user button**, **notifications**, **search**, a **strip of application icons** that
+  scrolls inside its own space, and at the far left the **brand icon**, which toggles full screen (P09). On the
+  test site a **refresh button** is always shown.
+- **Notifications and search are universal:** one of each for all applications (the universal alerts and search
+  already described under P53).
+- **Help:** where an application's Help is only a link to its online documentation, it is removed.
+- **User button:** squarish, with the person's initial. Its menu: About, font size, dark or automatic mode, Sign out.
+- **About** is a popup laid out like Frappe's own About (two screenshots from the owner, 28 November):
+  - our application's name (the repository's name, P113) with the version we carry;
+  - a link to our public GitHub repository, with the Git icon;
+  - the Frappe applications (seven) with their versions;
+  - all other applications (Drive, the office editor, Mail and webmail, the DMS, sign-in, chat and the rest) with
+    their versions;
+  - the Unformat brand icon, **hardcoded**: it is not read from the assets folder and stays visible whatever
+    customer branding is set elsewhere.
+- The bar takes the place of each application's own header band inside the Desk: P114 (DMS), P115 (Drive),
+  P116 (Mail).
+
+**What this replaces or changes (to confirm with the owner before building)**
+- The Desk bar of public #142 (P53 step 1: a bar at the top right with Sign out last) is folded into this bar.
+- The touch-screen plan of 28 November morning (no overlay on phones and tablets, "Back to home" inside each
+  application's menu) is superseded; with P112 an application cannot be open on its own, so "Back to home" is not
+  needed.
+- The Chat entry of public #154 becomes an icon in the strip; under P112 the chat screen lives inside the Desk.
+- Our ERP module header (register FRAPPE-5) draws its own Help, Search and Notification rows; they go when the bar
+  has them.
+
+**Open points for the owner**
+- Where exactly the test site's refresh button sits in the bar.
+- Phones and tablets: how the bar and the icon strip behave on a narrow screen.
+- "Font size" and "dark or automatic mode": whether they must reach inside every application or only the Desk
+  and the applications that support them.
+
+**Records (owner, 28 November 2026):** every change made to another project's screens for this item gets its
+entry in the register of our changes to upstream apps in the same pull request (how it is applied, the upstream
+version, re-apply or re-check at an upgrade), so it is carried into every image build and re-applied when an
+upstream application is updated.
+
+### P112 — Applications open only inside the Desk
+
+**App:** portal · **Also touches:** erp, drive, dms, mail, editor, signin · **State:** in progress
+
+**Status:** built on a branch and on the test site as a proxy rule (same pull request and receipt as P111), 28 November 2026; **not on production**. The chat screen still opens in its own tab. Earlier status: recorded 28 November 2026 (owner); **nothing built**. Not ranked yet.
+
+**What the owner asked for:** none of our applications may be opened on its own by entering its address in a
+browser; a direct address redirects, hard, to the Desk.
+
+**To settle in the design**
+- **Only a person's page visit is redirected.** The same addresses must keep answering for the Drive desktop and
+  phone clients, mail programs, the phone application, the office editor's saving and callbacks, sign-in
+  callbacks, health checks, and public share links sent to outsiders.
+- **Deep links:** a link to one document, file or mail opens the Desk with that item, not the Desk's home.
+- **Chat screen:** it was built (#154) to open in its own tab, with headers that forbid showing it in a frame;
+  under this rule it lives inside the Desk, so those headers and the menu entry change.
+- **Administration screens** reached only over the private network stay as they are.
+- "Back to home" in the applications (public #142) is no longer needed.
+
+**Records:** proxy rules and settings made for this go into the register of our changes to upstream apps
+(owner, 28 November 2026; see P111).

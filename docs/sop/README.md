@@ -16,7 +16,7 @@ Every step the system relies on a **person** to do or check, because no code enf
   SOPs in the same change, without waiting to be asked: the picture by role in
   [How we use the system](how-we-use-the-system.md), and the steps in the procedure concerned.
 
-**Start here:** [How we use the system](how-we-use-the-system.md) (sign-in, ERP Mobile and attendance, by role).
+**Start here:** [How we use the system](how-we-use-the-system.md) (sign-in, UNformat ERP and attendance, by role).
 
 ## Inventory (study of 26 November 2026)
 
@@ -37,7 +37,7 @@ private companion.
 | A6 | Admin impersonation (reason, logging) | admin | service account set-up | in use, not described | — | yes |
 | A7 | Joiner access app by app (ERP roles, site membership, mailbox, Drive and DMS first sign-in) | admin | joiner | partly | — | yes |
 | A8 | Sign-in and logout acceptance after a sign-in or ERP deploy | owner | every such deploy | in use | — | yes |
-| A9 | Onboarding in ERP Mobile: identity check, then admin approval (P82) | project manager, admin | "Request access" | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
+| A9 | Onboarding in UNformat ERP: identity check, then admin approval (P82) | project manager, admin | "Request access" | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A10 | Only the person's own fingerprints and face on the phone; confirmation in the app (proposal) (P82) | project manager, employee | onboarding | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A11 | Re-onboarding after a 5-miss erase, or a new, lost or replacement phone (P82) | employee, project manager, admin | lockout, phone change | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A12 | Device and session review (phones and computers); unused-key grace days per group (P82) | admin | periodic, leavers | designed | — | no |
@@ -53,6 +53,7 @@ private companion.
 | B2 | Photo-store Drive account and its token renewal | operator | set-up, renewal failure | in use | — | yes |
 | B3 | Per-person storage quota and camera viewers | admin | joiner, request | designed | — | yes |
 | B4 | Lost or stolen phone (remote wipe, key removal, sessions ended) | employee, admin | loss or theft | **gap** | — | no |
+| B5 | Camera access on the Desk (admins only for now) and the ERP's account on the recorder, its password and token (P87) | owner decides; admin, operator | access change, set-up, rotation | designed | [cameras](cameras.md) | yes |
 
 ### C. Attendance and HR
 
@@ -114,6 +115,8 @@ private companion.
 | G8 | Test-site deployment | operator, developer group | each test deploy | partly | — | yes |
 | G9 | Test data refresh | owner, System Manager | on demand | in use | — | yes |
 | G10 | Production approval on GitHub and a break-glass deploy or rollback | owner | P71 | designed; break-glass a gap | — | yes |
+| G11 | An upstream changes its licence: hold at the last suitable version and part ways (P124) | operator, owner | watch finding | partly | [licence change](upstream-licence-change.md) | no |
+| G12 | Rebuild from our own copies of the upstream components; quarterly drill (P124) | operator | upstream gone, every quarter | partly | [restore from copies](upstream-copies-restore.md) | yes |
 
 ### H. Security and secrets
 

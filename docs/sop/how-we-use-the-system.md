@@ -1,4 +1,4 @@
-# How we use the system: sign-in, ERP Mobile and attendance
+# How we use the system: sign-in, UNformat ERP and attendance
 
 **Status:** the agreed way of working, written from the owner's decisions of 25 and 26 November 2026 (P82, P95,
 P96). Each part says whether it is **live** today or **decided, not built yet** · **Owner of this SOP:** HR ·
@@ -25,7 +25,7 @@ them. The step-by-step procedures are linked; the reasons are in `docs/decisions
 
 | Situation | What you do | What the system does |
 |---|---|---|
-| First time | Install ERP Mobile, tap **Request access**, give your work mail, mobile number and a face photo. Meet your project manager with your phone and ID. | After the project manager and then the admin approve, the key is made in your phone and you are signed in. The photo is not kept. |
+| First time | Install UNformat ERP, tap **Request access**, give your work mail, mobile number and a face photo. Meet your project manager with your phone and ID. | After the project manager and then the admin approve, the key is made in your phone and you are signed in. The photo is not kept. |
 | Before onboarding | Remove any fingerprint or face on the phone that is not yours, and confirm it in the app. | Every fingerprint on the phone at that moment can open the key, so this check matters. |
 | Every sign-in | Fingerprint (or a strong face unlock). No PIN. | One match, one sign-in. Needs internet; without it the app opens for a limited time and keeps your captures until you are back online. |
 | On a computer | Open the sign-in page, scan its QR code in the app, Bluetooth on, phone next to the computer. | Signs you in on that computer. Works on every supported Android phone. |
@@ -78,8 +78,9 @@ You never hold the team's face data: it stays on the server, never on your phone
 ## Admin (sign-in administrator)
 
 - **Approve** access after the project manager's identity check; remove keys and devices when asked or needed.
-- **Groups:** decide who is in the Apple exception group (kept small; its members may use Apple Passwords on their
-  own Apple devices and get one extra tablet session) and how many unused days each group's keys are allowed.
+- **Groups:** add every Apple user to the Apple exception group (its members may use Apple Passwords on their own
+  Apple devices and get one extra tablet session) until the Apple version of the app exists, and take each person out
+  once they have set up that app. Also set how many unused days each group's keys are allowed.
 - **Computers:** only company computers with a certificate can sign in; you list and remove them. (decided, not
   built)
 - **Alerts:** you receive the system's alerts and exceptions, on a widget on your Desk and by mail when built, by
@@ -91,7 +92,13 @@ You never hold the team's face data: it stays on the server, never on your phone
 
 - **Older phones (below Android 14)** use the app's own QR route for computers. It is retired when no such phone
   is left; nothing changes for the user.
-- **iPhones:** an Apple version of the app follows; until then the exception group covers Apple users.
+- **iPhones and iPads:** an Apple version of the app follows. Until then every Apple user is in the exception group
+  and signs in with Apple Passwords; those keys travel with their Apple ID (an accepted risk until the app). The app
+  will make one key on the iPhone and, on request, another on the iPad, each kept on that device only; the admin
+  approves each device and then takes the person out of the group.
+- **Tablets (Android and iPad):** everyone has two devices, one phone and one computer. A tablet is added only on
+  request, approved by the admin, with its own key that signs in that tablet and nothing else (not a computer by
+  QR, not the phone). (decided, not built)
 - **Before real sign-ins and before production:** the security review of the QR route, and the legal opinion on
   face attendance.
 

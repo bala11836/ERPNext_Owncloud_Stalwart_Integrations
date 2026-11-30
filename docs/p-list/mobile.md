@@ -1,6 +1,6 @@
 # Mobile: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 27 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -22,7 +22,21 @@ Recheck native Raven login/chat/refresh and revoked-token refusal, and coordinat
 
 ### P50 — Native mobile app for phones and tablets (modules `mobile-app` and `mobile-native`)
 
+**Name (owner, 28 November 2026): the app is "UNformat ERP"**, app ID `in.unformat.erp` (also for test builds); it
+was "ERP Mobile" until then, and older notes below keep that name. Public PR #149; the native app's own texts change
+in #114.
+
 **App:** mobile · **Also touches:** none · **State:** open
+
+**Owner, 29 November 2026, last word of the day (recorded by acts-21, public branch p50/app-five-places
+fc7d7c7): five places at the bottom: Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit.** Cockpit holds
+dashboards and analytics, Tasks the `team_tasks` work, Inbox approvals and the rest; Work, Mail and everything else
+go under More; Cameras stays under More. Notices are in the Inbox only; the per-person Notices room in chat is
+dropped (the head office's "Notices-Announcements" room is a separate room the owner asked for and stays). This
+replaces "Inbox, Cockpit, Chat, More" (#114 issuecomment-7251619706) and the morning's "Inbox, Chat, Mail,
+Others". Told on public #114 (issuecomment-7252756457). **No incidents button:** an incident is an ordinary chat message in the department's room (P73).
+The developer was told on public #114 (issuecomment-7251079600) and asked to start the chat integration now.
+
 
 **Status:** opened 19 November 2026. The Expo app (module `mobile-app`) is the app in use on test. The native
 Android rebuild (module `mobile-native`, Kotlin with Jetpack Compose) is under way: Phase 0 (foundation, no
@@ -128,6 +142,38 @@ issuecomment-7220894102):**
   through ERPNext.
 - **Open for the owner, later:** who decides while someone is on leave.
 
+**Site reminder (owner, 28 November 2026: agreed):** when a person with own check-in enters or leaves their site's
+area, the phone reminds them to check in or out.
+- The app gives the site's place and radius (already in `custom_hr.api.bootstrap`, `check_in_sites`) to Android's
+  own area watching; the phone raises its own reminder; **no position leaves the phone** and the server is not
+  involved.
+- **A reminder only, never an automatic check-in:** check-in keeps the fingerprint.
+- Needs the "location all the time" permission (some will refuse; the Play Store asks for a justification); best
+  effort only (delays, phone makers that stop background apps); the consent text must say that the app notices the
+  site area in the background.
+- App work for the colleague, with the attendance phase. Server side: nothing new.
+
+**The bottom bar now (owner with the developer, 29 November 2026; replaces every bar named below and the four places
+of the same morning): Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit.**
+- Owner: "one inbox (home or desk) on desktop will now become 3 tabs in mobile app: cockpit = dashboards &
+  analytics; tasks = tasks (no change here); inbox = approvals, etc. (as already built in native app); chat will be
+  4th; more will be 5th and it will have work, mail, all others"; then "1st tab cockpit will open".
+- **Agreed by the owner's "go" on the agent's proposals** (several first proposed by the developer on public #114,
+  issuecomment-7252371893): check-in on Cockpit's first card and a long-press shortcut; Cockpit shows "my numbers"
+  to everyone, the site's day to supervisors, the dashboards to managers; a task appears in Tasks only, with a
+  count on the tab, and Mine | Team is in Tasks; notices and alerts in the Inbox only, **the Notices room is
+  dropped**; the mail card stays in the Inbox and More shows unread mail; only approvals ring; "Make a task" on a
+  chat message for managers; one line that company chat is not private, also in the consent texts; More in three
+  groups; a short Inbox for managers.
+- **The agent's own reading, not the owner's words:** the phone shows the word "Tasks" as a tab name (the morning's
+  rule "shown nowhere" now holds for the Desk only); Mine | Team leaves the phone's Inbox.
+- **Recorded:** public draft #172 (`p50/app-five-places`, `fc7d7c7`, on top of #169). **Told:** the developer on
+  public #114 (issuecomment-7252756457); session system32-7c, which holds P121.
+- **Server work this needs, none built:** see P108 (kinds for work and notices in the phone messages; notices
+  leave the Notices room) and P121 (notices in the Inbox's call; the chat message as a task's source).
+- **Open:** the developer's 13 questions to the owner in issuecomment-7252371893, section 5; the consent texts get
+  the chat line when they are written (they go to the lawyer with the face agreement).
+
 **The developer's screen plan and the owner's answers (27 November 2026; public #114, issuecomment-7219041831 and
 issuecomment-7219386949):**
 - **Bottom bar: Today, Inbox, Chat, Mail, More** (owner; replaces Today, Inbox, My HR, Menu of 22 November; "Inbox"
@@ -164,6 +210,13 @@ connection, sign-in, home):**
   next connection; the 3-minute fingerprint lock covers a lost phone meanwhile.
 - **Photos offline:** see P74 (cache decision of 27 November).
 
+**Distribution and keys per platform (decided 30 November 2026)** (owner, 30 November 2026: "for android we will continue with apk install route and key will be installed within the app"; "for iOS we decided to let apple keychain to handle the keys for now"; "we're putting all apple users in a group today"; "can we let him generate multiple keys on iphone and ipad if he doesn't like to use the phone and scan for a quick look on the ipad?"; "go"): Android stays a signed APK we host, with
+the sign-in key inside the app (P82). On Apple devices, Apple Passwords holds the keys for now: every Apple user is in
+P82's Apple exception group until the Apple app exists. The Apple app, when built, creates one key per device (iPhone
+and iPad each their own, this-device-only, admin-approved), so an iPad can sign in by itself; details and the move out
+of the group in P82. Tablets (Android and iPad): enrolled on request only, with a key of their own that signs in
+that tablet and nothing else (owner, 30 November 2026; P82); the phone-and-computer policy stays two devices.
+
 ### P64 — Native app sign-in on production: latent auth-hook crash and a stale client list
 
 **App:** mobile · **Also touches:** signin, erp · **State:** in progress
@@ -190,6 +243,12 @@ when the app goes to production (P50), and whether Raven Mobile should be a nati
 ### P74 — Document and photo store in the mobile app (Drive / oCIS)
 
 **App:** mobile · **Also touches:** drive, erp, signin · **State:** in progress
+
+**Owner, 29 November 2026: no incidents button.** Incidents are posted as chat messages in the department's room
+(P73), so the app's incident screen and its "pick one or more rooms" step are dropped. Photos sent in chat are kept
+by the chat server, not Drive; the chat server's upload size, keeping and backups cover them. To revisit: whether
+incident photos still go to Drive at all.
+
 
 **Status:** proposed in public issue #53 (owner decisions 23 November 2026), design revised by the owner on
 24 November 2026. Server part public PR #65, app part PR #66 (builds on #64).
@@ -266,7 +325,19 @@ growth counted with P72.
 
 ### P87 — Camera videos in the mobile app (Frigate)
 
-**App:** mobile · **Also touches:** general, signin · **State:** open
+**App:** mobile · **Also touches:** general, signin · **State:** open (stage 1, the Desk: merged, not deployed)
+
+**Stage 1, the Desk (29 November 2026): merged, not deployed.** Public #175, merge `c5c6df9` on main. Cameras in
+the Desk menu for administrators, play only, the ERP checks every video request (decision log 29 November 2026).
+Tested on the test site (ERP `471d527`, owner's look "ok"). Waits for the evening's batch to production; that
+release needs a production recorder account, production `cloud_cameras` and a route from the production ERP to
+the recorder (SOP `docs/sop/cameras.md`). Still open: the phone app's screens (stage 2), more cameras, per-site
+access instead of administrators only, and the alert list seen filled (P46 detection check).
+
+**Owner, 29 November 2026: Cameras stay separate from chat.** No camera events are posted into chat rooms (the agent
+had proposed a "Cameras" space with events); Cameras is its own application on the Desk and under Others in the
+phone app.
+
 
 **Why (owner, 26 November 2026):** Frigate on the TrueNAS server records the cameras (P46); people need to watch live
 views, alerts and recordings on their phones, inside ERP Mobile.
@@ -292,8 +363,26 @@ the trial. This item builds on the trial's result.
 despite camera limits; CVE-2026-75608 (a viewer reaching the internal go2rtc API) is fixed in 0.18.0. Keep Frigate
 behind the gateway, the viewer roles camera-limited, and Frigate in the daily upstream watch.
 
-**To decide:** who sees which cameras (by site, by role); mobile data use (live in low resolution, recordings on
-request); how long alerts and clips stay available; whether the app may download clips (evidence) or only play them.
+**Where it goes (owner, 28 November 2026: agreed):**
+- **On the Desk:** a Cameras application in the auto-hiding menu, like the other applications; people see only the
+  cameras of their own sites.
+- **In the phone app:** under **More**, as **Cameras**, shown only to people with camera access; not a place in the
+  bottom bar (Today, Inbox, Chat, Mail, More stay). A Today card with a count only for those people. A camera alert
+  opens its clip directly, after the fingerprint.
+- **Split of work (owner):** the owner's agent takes the server side (who sees which camera from site membership,
+  the gateway to Frigate, the Desk application, alerts through the notification service); the colleague takes the
+  app's screens.
+
+**Decided (owner, 29 November 2026):**
+- **Who sees which cameras:** "admin for now". Only administrators see the Cameras application and every camera; access
+  by site comes later.
+- **How long clips stay:** "as long as its allocated storage allows". Recordings are kept until the recorder's own
+  storage allocation (today the trial's 100 GiB quota) is full; then the oldest go first. Agent's reading: Frigate's
+  fixed day limits (3 days continuous, 14 days alerts and detections in `integrations/frigate/config.yml`) are
+  raised so the space limit is what deletes, not the calendar.
+- **Download or play only:** "play only". No download button and no download through our gateway.
+
+**Still to decide:** mobile data use (live in low resolution, recordings on request).
 
 **Acceptance (test site, after P46):** a viewer sees only their cameras in the app (and is refused another camera's
 recording through the API); live view, an alert, and a recording play on Android and iPhone over mobile data.
@@ -344,6 +433,10 @@ for sensitive screens only (sign-in, security, payments, personal or biometric d
 ### P106 — Short video clips with site incidents
 
 **App:** mobile · **Also touches:** drive, erp · **State:** open
+
+**Owner, 29 November 2026:** there is no incident screen any more (P74, P73): short clips would be chat messages in
+the department's room. **To revisit with the owner** whether this item stays (as clips in chat) or closes.
+
 
 **Why (owner, 27 November 2026):** people reporting an incident in the app attach photos; a short video often shows
 what happened better.
@@ -396,3 +489,57 @@ accepts that risk.
 
 **Related:** P108, P73, P18, P50, P82.
 
+
+### P110 — Delegation of approvals (deputy, peers, the higher official)
+
+**App:** mobile · **Also touches:** erp, signin · **State:** open
+
+**Owner, 28 November 2026:** delegation is agreed in principle and gets its own work item; it is designed and built
+after sign-in works in the native app. Opened on the owner's word the same day. Nothing is designed or built yet.
+
+**Why:** an approval must not wait because the person who decides is on leave or away. The app's developer has built
+the app side (screens and calls against a stand-in) and listed what the server has to provide (public #114, the
+list of 28 November 2026, section 6).
+
+**Decided (owner, 28 November 2026): one identifier for a person, the user (the sign-in ID).** The same user names an
+item's sender and each person in the list of who may receive a delegation, so "never to the sender" is kept by
+comparing the two. The Employee ID stays the name of the person whose attendance or leave it is. In today's
+attendance calls the sender is already a user (`captured_by`).
+
+**What the app's developer asks of the server (to be confirmed by the owner at planning; not yet decided):**
+- **Who may receive:** for a person, the deputy, peers with the same role and the higher official, each with name,
+  role, user and whether they are on leave in given days. "Higher" can come from "reports to". The deputy is not a
+  standard field and needs one.
+- **Approved leave** of the person (from, until). Only approved leave counts.
+- **A delegation record:** from whom, to whom, one document or everything, from when, until when, why, ended when.
+  Never deleted.
+- **Calls:** delegate one item (with its version and an optional reason); delegate everything (receiver, from,
+  until); end it; what is set for me; whose approvals are delegated to me.
+- **The check at the decision:** the receiver may decide this document because of that record and only while it runs.
+  The receiver is not given the first person's role.
+- **The server refuses:** everything without matching approved leave; a period outside the leave; the higher official
+  as receiver of everything; the item's sender as receiver; a second step.
+- **Two rules only the server can hold:** when everything is delegated, an approval the receiver sent themselves must
+  not reach them; and what was delegated to a person must not travel on with that person's own delegation.
+- **It ends by itself** at its end, and when the leave is cancelled or cut short.
+- **The trail** says who delegated to whom and why, and who approved for whom; the sender sees with whom the item is.
+- **"What waits for me"** marks items delegated to me and by me.
+- **Alerts:** the receiver's phone rings; the first person's alert goes quiet for a delegated item; during an away
+  period the away person's phone stays quiet.
+- **On the web:** the same delegation visible and usable there, and the deputy field on the person.
+
+**Questions to settle at planning:**
+- Which approvals it covers first: attendance (our own review rules), other ERPNext approvals (workflows), or both.
+- How the check at the decision is added to ERPNext workflows without giving the receiver the role, and whether that
+  changes upstream behaviour (then it goes into the register of our changes).
+- Where the deputy is recorded and who may set it.
+- Whether every person who decides has a user and, for leave, an Employee record (not checked on a site).
+- The SOP for setting a deputy and for ending a delegation by hand.
+
+**Depends on:** sign-in in the native app (P82); the detailed list of waiting items, with the sender, in the
+notification service (P108; `items[]` carries no sender today).
+
+**How it is tested (outline):** offline tests of each refusal and of the two server-only rules; on the test site with
+two phones: delegate one item and everything, decide as the receiver, end it early, cut the leave short.
+
+**Related:** P50, P82, P103, P104, P108.

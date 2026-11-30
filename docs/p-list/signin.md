@@ -1,6 +1,6 @@
 # Sign-in: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 27 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -79,7 +79,7 @@ on `main` at `5db9a66`. The merge tree matches the tested TrueNAS revision
 and the test invitation mail setting. Production identity reconciliation
 and promotion remain open under P49.
 
-**Production cutover preflight.** [PR #67](https://github.com/rdavuluri44/ERPNext_Owncloud_Stalwart_Integrations/pull/67)
+**Production cutover preflight.** [PR #67](https://github.com/rdavuluri44/erpnext_drive_integrations/pull/67)
 updates the affected identity pins and renders both gateway configs. All
 GitHub checks and the isolated PostgreSQL 16.15 to 16.16 upgrade rehearsal
 passed. A production scratch render preserved the running environment and
@@ -532,7 +532,10 @@ piece or find another free tool). Agent research, primary sources; decided below
   set aside. Consequences to keep in mind: a person's mail address is their identity, so a changed address needs an
   admin rename; colleagues see each other's addresses in lists.
 - **Chat name** (owner, 27 November 2026, night): the sign-up service also makes each person's chat name,
-  `firstname.initial` with a number on a clash, and stores it as the attribute `chat_name` (P73).
+  `firstname.initial` with a number on a clash, and stores it as the attribute `chat_name` (P73). **The initial is
+  the surname's first letter; when no surname was entered, the service asks for it and never guesses** (found on
+  test, 27 November: an account named only "Asha" was given `asha.r`; the owner's is `asha.d`). A chat
+  address cannot be renamed once the person has signed in, so the name is shown to the person to confirm first.
 - **Mail address verified** with a **6-digit code** sent by **our own mail server** (not Firebase, which only sends
   sign-in links). The code expires after 10 minutes, allows 5 tries, and a new one can be asked after 60 seconds.
 - **Mobile number verified** with a 6-digit code **over WhatsApp** (P04), same limits; no SMS and no Firebase.
@@ -543,3 +546,29 @@ this repository). Open before real sign-ins: the Codex security review of the QR
 November 2026). A local branch
 `p82/android-trial` (no commits, not pushed) exists in a worktree on the owner's PC; the colleague taking up P82
 picks the trial branch name.
+
+**Apple users and the Apple app (decided 30 November 2026)** (owner, 30 November 2026: "for android we will continue with apk install route and key will be installed within the app"; "for iOS we decided to let apple keychain to handle the keys for now"; "we're putting all apple users in a group today"; "can we let him generate multiple keys on iphone and ipad if he doesn't like to use the phone and scan for a quick look on the ipad?"; "go"):
+- **Android, unchanged:** the app is a signed APK we host (no store), and the key is created inside ERP Mobile in the
+  phone's secure hardware, never synced or exported.
+- **Every Apple user is in the Apple exception group from today**, until the Apple version of ERP Mobile exists. They
+  sign in with Apple Passwords (the iCloud Keychain) on their iPhone, iPad or Mac. Accepted risk, with an end date
+  (the Apple app): their keys copy to every device on their Apple ID and can be shared through it or directly from
+  the iPhone; one-phone-per-person cannot be enforced for them (the same key is on all their Apple devices); there is
+  no proof of the genuine app at sign-up. The group is no longer "kept small"; the admin adds every Apple user.
+- **The Apple app (later): one key per device.** ERP Mobile on the iPhone and on the iPad each create their own key in
+  that device's secure hardware, marked this-device-only (never in iCloud, cannot be shared or moved), locked to the
+  face or fingerprint enrolled at sign-up (`biometryCurrentSet`), with Apple App Attest at sign-up. A person may have
+  both: the iPad signs in by itself for a quick look, without the phone or a scan. Each device is approved by the
+  admin like a new phone and listed and removed on its own; sessions stay 1 phone + 1 computer + 1 tablet. The
+  family-fingerprint rule of onboarding applies to the iPad too. To confirm in a trial like the Android one (iPhones
+  accept other passkey providers since iOS 17); needs the Apple Developer account.
+- **Moving to the app:** when someone has set up the Apple app, the admin takes them out of the exception group; from
+  then their Apple Passwords key is refused and only the app's device keys work. People not yet moved sign in as
+  before. Mac sign-in then goes by QR from the iPhone, like Windows, unless the owner keeps some people in the group.
+- **Tablets, Android and iPad alike** (owner, 30 November 2026: "its a 2 device policy. one phone and a desktop (latest wins)"; "we can enroll a tab on request with a dedicated key for it but the key can't be used to access other sessions"): the policy is two devices, one phone and one computer; the newest
+  sign-in of a kind ends the older one. A tablet is enrolled only on request (admin-approved, like a new phone),
+  with a key of its own made on the tablet, and that key signs in that tablet only: it cannot sign in a computer
+  (no QR sign-in from a tablet), the phone or any other session. To build: the sign-up service records the key
+  as a tablet key; the tablet app offers no computer sign-in; the sign-in service refuses a tablet key for any
+  session other than the tablet's own (to confirm on test). Until the Apple app exists, the Apple group's extra
+  tablet session stays as it is, because Apple Passwords keys cannot be tied to one device.

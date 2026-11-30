@@ -2907,3 +2907,25 @@ check themselves in keep their existing workflows.
   server, and discarded psql's error output, so the cause was not visible.
 - **Where:** `integrations/backup/restore_drill.py`, `tests/backup/test_backup.py`, the backup README. AI-assisted by
   Claude Code.
+
+### Face attendance agreement, version 3, and the supervisor's face data (P135)
+
+- **Decision (owner, 30 November 2026):** the MD's design for offline face attendance stands, and the legal point is
+  settled. Face attendance is part of attendance and a precondition of the employment, so the worker cannot withdraw
+  it. The worker is still told in full and accepts the agreement themselves at registration, and the acceptance is
+  recorded. The agreement (`docs/sop/face-attendance-agreement.md`) becomes version 3:
+  - part of the employment;
+  - the face numbers kept, encrypted, on the server and on the field attendance phones, which must pass the hardware
+    check;
+  - the server re-checks every photo;
+  - the registered face is never replaced by the self-update;
+  - deletion only when the employment ends or a wrong face is found.
+- **Decision (owner, 30 November 2026):** the supervisor's guide says plainly that the supervisor now holds the team's
+  face numbers, encrypted on the phone. It says how they are protected and wiped, and what the supervisor must never
+  do with them. The old "you never hold the team's face data" is gone, and so is the path for a worker who did not
+  agree.
+- **Why:** most sites have no signal, so recognition also runs on the phone (MD, 30 November 2026). A supervisor
+  holding personal data of the team cannot be avoided, so it is admitted and covered by the worker's acceptance.
+- **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
+  face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
+  acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.

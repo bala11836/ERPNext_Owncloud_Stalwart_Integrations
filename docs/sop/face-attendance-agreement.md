@@ -1,68 +1,86 @@
-# Face attendance agreement (draft for the lawyer's review)
+# Face attendance agreement
 
-**Status:** draft 2, 27 November 2026 (P95, P96; draft 1 of 26 November plus the owner's decisions of 27 November on
-who records the agreement and on languages). **Not for use** until the legal opinion is in and the owner has
-approved the final text; the opinion is required before the app is connected to production. `<Company>` and the
-contact details are filled in from the private companion; translations are listed there.
+**Status:** version 3, 30 November 2026 (P95, P135). It carries the MD's decisions of 30 November 2026 for offline
+face attendance, which the owner confirmed the same day: face attendance is part of attendance and a precondition of
+the employment, and the face numbers are kept, encrypted, on the company's server and on the field attendance phones.
+The owner settled the legal point on 30 November 2026. `<Company>` and the contact details are filled in from the
+private companion; translations are listed there.
 
-**Version:** 2026-11-draft-2 (the version and the language shown are recorded with every acceptance; every
-translation of a version carries the same version).
+**Version:** 2026-11-3 (the version and the language shown are recorded with every acceptance; every translation of
+a version carries the same version).
 
 ---
 
 ## Face attendance at <Company> sites
 
 This agreement is shown in English. If you prefer, choose another language and read it in that language, or ask
-someone to read it to you, before you decide. If a translation and the English differ, the English version
+someone to read it to you, before you accept it. If a translation and the English differ, the English version
 applies.
 
-**What we ask.** At your sites, your supervisor can mark your attendance by taking a photograph of your face. To
-recognise you, we need to record your face once, from several sides (front, left, right, up, down).
+**What face attendance is.** At your sites, your supervisor marks your attendance by taking a photograph of your
+face. To recognise you, we record your face once, from several sides (front, left, right, up, down).
 
-**What we keep.** We do **not** keep these photographs. The system turns them into a set of numbers (a "face
-template") that describes your face. The template is locked (encrypted) on <Company>'s own server. No person, not
-even an administrator, can open it or see your face from it. When your supervisor takes your attendance photo, the
-system compares it only with the people of your team on that site and shift, and tells the supervisor your name.
-The attendance photo itself is kept with your attendance record, as it is today.
+**It is part of your employment.** Face attendance is how attendance is taken at <Company> sites. It is part of your
+employment contract and a condition of working at these sites. It ends when your employment ends.
 
-**Why.** To record attendance quickly and correctly at sites, and to stop attendance being marked for someone who
-is not there.
+**What we keep, and where.**
+- We do **not** keep the photographs taken to register your face. The system turns them into a set of numbers (a
+  "face template") that describes your face. No person, not even an administrator, can see your face from it.
+- The template is kept locked (encrypted) on <Company>'s own server.
+- Most sites have no signal, so a locked copy is also kept on the phones of the people who take field attendance
+  (supervisors, engineers, project managers and HR). It can only be opened by the app on that phone, with that
+  person's fingerprint. Those phones must pass a hardware check; a phone that fails it gets no face data. The copy
+  is wiped when the person signs out, loses that role, or the phone is not in contact with the server for some days.
+- When your supervisor takes your attendance photo, the phone compares it with the registered faces and shows your
+  name. When the phone is back online, the server checks every photo again.
+- The attendance photo itself is kept with your attendance record, as it is today.
+- Your face template may be kept up to date from your own attendance photos that the server is sure are you (for
+  example as your beard or hair changes). The template made when you registered is never replaced.
 
-**How long.** Until you withdraw your agreement or leave <Company>. Then your face template is deleted
-permanently. We keep a record that you agreed and when it ended.
+**Why.** To record attendance quickly and correctly at sites, also without signal, and to stop attendance being
+marked for someone who is not there.
 
-**Your choice.**
-- This is your choice. If you do not agree, your supervisor marks your attendance in the usual way and the project
-  manager approves it.
-- You can withdraw at any time by telling HR, your project manager, or your supervisor or engineer. Your template is
-  deleted at once.
+**How long.** Until your employment ends. Then your face template is deleted permanently, on the server and on every
+phone. It is also deleted if it turns out to be someone else's face. We keep a record that you accepted this, and
+when the face was deleted and why.
+
+**Your rights.**
 - You can ask HR what we hold about you, and ask us to correct it.
+- If your face is not recognised well, your supervisor can ask for your face to be registered again; the project
+  manager approves it.
 - Questions or complaints: <Company>'s contact for personal data, `<contact>`. You may also complain to the Data
   Protection Board of India.
 
-**Your agreement.** By ticking "I agree", I confirm that the person enrolling me (HR, the project manager, or my
-supervisor or engineer) explained these terms to me in a language I understand, that I could ask questions and
-they were answered, and that I agree that my face is recorded for attendance as described above.
+**Your acceptance.** By ticking "I accept", I confirm that:
+- the person registering me (HR, the project manager, or my supervisor or engineer) explained these terms to me in
+  a language I understand, and I could ask questions and they were answered;
+- I understand that face attendance is part of my employment, and I accept that my face is recorded and kept for
+  attendance as described above.
 
-[ ] I agree (ticked by the worker)  ·  Language I read it in (chosen by the worker; English unless they chose
-another)  ·  Date and time (recorded by the system)  ·  Recorded by (HR, project manager, or the worker's own
+[ ] I accept (ticked by the worker)  ·  Language I read it in (chosen by the worker; English unless they chose
+another)  ·  Date and time (recorded by the system)  ·  Registered by (HR, project manager, or the worker's own
 supervisor or engineer; recorded by the system)  ·  Identity document checked (recorded by the system)
 
 ---
 
-## Notes for the lawyer and the owner (not part of the text)
+## Notes (not part of the text)
 
-- Legal basis to confirm: consent (this text) or the employment purposes in section 7 of the DPDP Act; whether a
-  separate notice is still needed if section 7 applies.
+- Legal basis (owner, 30 November 2026): face attendance is part of attendance and a precondition of the employment
+  (the employment purposes in section 7 of the DPDP Act). The worker is still told in full and accepts the text at
+  registration, and the acceptance is recorded. There is no withdrawal by the worker: a face is deleted only when
+  the employment ends ("Employment ended") or a wrong face is found ("Wrong face found").
+- Earlier versions: draft 1 (26 November) and draft 2 (27 November) asked for consent that could be withdrawn and
+  kept the template on the server only. Version 3 replaces them. A worker registered under draft 2 accepts version 3
+  at their next registration or re-registration, or when HR asks them to; the app shows the version the server
+  gives (site config `custom_hr_face` -> `agreement`).
 - Languages (owner, 27 November 2026): **English by default**; the worker may choose to read a translation in the
   language of their choice, and the language they read is recorded. This fits DPDP's choice of English or a
   language of the Eighth Schedule. The proposed list and the translator are in the private companion; each
   translation is checked by translating it back. **If a translation and the English differ, the English version
   governs** (owner, 27 November 2026); the text says so to the worker.
-- Explanation in the worker's language (owner, 27 November 2026): ticking "I agree" also confirms that the person
-  enrolling them explained the terms in a language they understand. The system records who enrolled and the language,
-  which backs the statement up. To confirm with the lawyer: that this acknowledgement, with those records, is enough
-  for informed consent when the worker cannot read the text themselves.
-- Retention of the consent record after it ends: proposed **3 years** (to answer a later dispute); to confirm.
-- Attendance photographs are already kept today with each attendance entry; their retention is a separate point for
-  the same opinion.
+- Explanation in the worker's language (owner, 27 November 2026): ticking "I accept" also confirms that the person
+  registering them explained the terms in a language they understand. The system records who registered and the
+  language, which backs the statement up.
+- Retention of the acceptance record after the face is deleted: proposed **3 years** (to answer a later dispute).
+- Attendance photographs are already kept today with each attendance entry; their retention is a separate
+  point.

@@ -2892,3 +2892,25 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/` (`core` `AppSettings`, `Tasks`, `MyHr`, `Chat`, `Lock`; `app` `AppFrame.kt`,
   `TasksScreen.kt`, `HrScreen.kt`, `ChatScreen.kt`, `SettingsPreview.kt` and their stand-ins and tests),
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Native app: sign-in, own and team attendance on the server, and the face SOP for offline attendance (P105, P95)
+
+- **Decision (developer, 30 November 2026):** the app signs in in the phone's browser with Frappe's OAuth (PKCE,
+  no secret in the app, the return as a verified app link), keeps the tokens only in the fingerprint-sealed safe,
+  renews them one at a time, and wipes everything at sign-out or when a different person signs in. "My attendance"
+  and "My team" read `custom_hr` through the signed-in connection (reading calls as GET, saves as POST with their
+  request IDs, refusals by their `code`); a real build shows them only while someone is signed in.
+- **Decision (MD, 30 November 2026, discussed with the owner):** face attendance is part of the employment contract;
+  recognition also runs on the phone, because most sites have no signal; registration and re-registration need a
+  connection; a picked name is checked by the phone and counts as a failed attempt; only cases the phone or the
+  server cannot confirm reach the project manager; supervisors who pick names unusually often are reported to HR,
+  the project manager and the admin. The face SOP (`docs/sop/field-face-enrolment-and-consent.md`) is rewritten to
+  these decisions; the agreement text is left to the owner and his lawyer.
+- **Why:** sign-in and attendance are the first parts the five-phone test needs; the field sites are mostly without
+  coverage.
+- **Consequence:** the server items are listed on #200 (sign-in client, app-link file, the gateway for the token,
+  `team_photo_required`, and the face items for on-phone recognition). No new library was added, so there is no new
+  advisory check. The photo is taken by the phone's camera app until the in-app camera (face piece F-1) replaces it.
+- **Where:** `mobile-native/` (`core` `SignIn`, `Attendance`; `app` `Account.kt`, `ServerAttendance.kt`,
+  `PhoneSenses.kt`, `AttendanceScreen.kt`, `TeamScreen.kt`, `HttpTransport.kt`, `AppFrame.kt`, the manifest),
+  `tests/test_mobile_native.py`, `docs/sop/field-face-enrolment-and-consent.md`. AI-assisted by Claude Code.

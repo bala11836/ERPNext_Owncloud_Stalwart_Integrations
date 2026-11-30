@@ -105,9 +105,10 @@ You never hold the team's face data: it stays on the server, never on your phone
 
 ## HR
 
-- **Field workers without a phone:** enrol each one's face with one good phone, against their ID, after they
-  accepted the [agreement](face-attendance-agreement.md) themselves, in a language they read. They may refuse or
-  withdraw at any time. ([procedure](field-face-enrolment-and-consent.md))
+- **Field workers without a phone:** register each one's face with one good phone, against their ID, with a
+  connection to the server, after telling them what is kept and why in a language they understand. Face
+  attendance is part of the employment contract; a face is deleted only when the employment ends or a wrong face
+  is found. ([procedure](field-face-enrolment-and-consent.md))
 - **Exits:** record the separation in Frappe HR. That is what closes the person's access: by the admin's checklist
   today, automatically once built (keys, devices and sessions removed, app data purged, face data deleted).
 

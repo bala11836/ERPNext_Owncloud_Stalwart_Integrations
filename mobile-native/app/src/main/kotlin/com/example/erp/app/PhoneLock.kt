@@ -92,6 +92,19 @@ class PhoneLock(context: Context) {
         AlertCenter.clear(app)
     }
 
+    /**
+     * Sign-out, and a different person signing in: the key goes with everything it protected, and no "your key is
+     * gone" page follows. If the chip does not answer, its key stays behind unusable: the locked data key it opened
+     * is erased here, and the next key made replaces it.
+     */
+    fun forget() {
+        runCatching { store().deleteEntry(ALIAS) }
+        Safe.wipe(app)
+        Session.lock()
+        prefs.edit(commit = true) { clear() }
+        AlertCenter.clear(app)
+    }
+
     private fun generate(strongBox: Boolean) {
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

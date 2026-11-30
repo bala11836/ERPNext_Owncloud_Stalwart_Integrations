@@ -510,6 +510,21 @@ Made against: v16.60.2 (`2df0425`).
 - **What:** `bench uninstall-app` drops the doctypes the app owns (`docs/deployment.md`).
 - **Upgrade:** none; a standing rule.
 
+### FRAPPE-29 Phone registrations: permanent deletion and the rate limiter (P123)
+
+- **What:** the phone channel (`mobile_push`) deletes a phone's record with `frappe.delete_doc(...,
+  delete_permanently=True)`, so no copy of the phone's push address goes to Deleted Document, and limits its two calls
+  with `frappe.rate_limiter.rate_limit(limit=30, seconds=3600, methods=['POST'], ip_based=False, user_based=True)`.
+  Made against Frappe 16.60.2 on 29 November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/mobile_push/api.py`, `mobile_push/events.py`.
+- **Upgrade:** **re-check** that `delete_permanently` still skips Deleted Document and that `rate_limit` keeps
+  `user_based`; **loud** if `rate_limit` moves (the module does not import), **silent** if Deleted Document starts
+  keeping copies again. Test: `tests/test_mobile_push_behaviour.py` (fake site), and on the test site one
+  registration replaced, then no Mobile Device row in Deleted Document.
+- **Also relied on (Google, not an app we change):** FCM HTTP v1 answers `UNREGISTERED` in its error details for a
+  dead phone address; only that switches a phone off.
+
 ### FRAPPE-27 Face templates rely on Frappe's encryption, field levels and permanent deletion (P95)
 
 - **What:** face templates of field workers are stored encrypted with `frappe.utils.password.encrypt` (the site's
@@ -1166,7 +1181,7 @@ Made against: 1.1.1.
 
 - **What:** after a reboot, settings held in memory went stale (JMAP 500) until
   `ReloadSettings` (P57 item 7, not built); the image's log folder did not exist, so
-  Stalwart wrote no logs (fixed by P69, MAIL-6: the tracer writes to the data volume). `dnsZoneFile` regenerates itself;
+  Stalwart wrote no logs (fixed by P69, MAIL-7: the tracer writes to the data volume). `dnsZoneFile` regenerates itself;
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
 
@@ -1176,7 +1191,44 @@ Made against: 1.1.1.
 - **Upgrade:** **re-check** the restore drill.
 - **Tests:** `tests/backup/test_backup.py`.
 
-### MAIL-6 Mail retention settings (P69)
+### MAIL-6 People use mail only through our own clients (P18; made against Stalwart 1.1.1)
+
+- **What:** `restrict_people` in `integrations/mail/stalwart_bootstrap.py` runs at every mail set-up, on both
+  tiers.
+  - **Listeners:** it destroys every IMAP, POP3 and ManageSieve listener (`x:NetworkListener`, protocol names
+    compared without case; Stalwart 1.1 writes `manageSieve`). It also destroys every SMTP listener except
+    ports 25 and 465. On test no SMTP listener is kept.
+  - **Role:** it adds denials to the `disabledPermissions` of upstream's built-in "User" role (`x:Role`), which
+    people hold: every `imap*`, `pop3*` and `sieve*` permission (ManageSieve; the JMAP filter calls `jmapSieve*`
+    stay), and `sysAppPasswordCreate`/`Update`, `sysApiKeyCreate`/`Update`, `sysPasskeyCreate`/`Update` and
+    `sysAccountPasswordUpdate`. Existing denials are kept, so mail retention's denial of permanent deletion
+    (P69, `integrations/mail/retention.py`) and this one keep each other. A first version used a role of its
+    own, which would have dropped those retention denials; it ran once on the test server and was undone there.
+    It stops when there is not exactly one built-in User role.
+  - **Credentials:** it removes every credential, app password and API key of people's accounts (`@type` User
+    with the `User` role). Service senders (`Custom` role, MAIL-2) and administrators are left alone.
+  - The running server reads listeners and role permissions only when it starts. On the test server a
+    closed listener still answered, and a person could still make an app password, until a restart. So the set-up
+    restarts Stalwart after any change; test restarts it anyway.
+  - The accepted token audiences are the webmail's client and `extra_client_ids` (the phone app's, once it
+    exists).
+  - The renderer refuses to publish ports 110, 143, 587, 993, 995 and 4190 (`production_mail_ports` and
+    `production_bindings`), and binds 465 to a private address only (`check_mail_port` in
+    `tools/prepare_runtime.py`).
+  - The webmail hides its "Security" settings page (app passwords, API keys, set-up of other mail apps):
+    `components/cloud-mail-policy.tsx`, mounted in our `app/(main)/layout.tsx`.
+- **Why:** owner, 29 November 2026: chat and mail only in the Desk and our phone app, behind passkeys.
+- **Upgrade:** **re-check.** **Silent** in three cases:
+  - upstream renames permissions or adds a protocol, so people would gain it. Compare the "User" role's
+    permission names after every upgrade;
+  - the `settings-tab-security` test id changes, so the page shows again (the server still refuses);
+  - credentials move out of `credentials`, `x:AppPassword` or `x:ApiKey`.
+
+  1.2.0 adds protocols (MAIL-1): review the role before adopting it.
+- **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
+  first run lists the closed listeners and the refused app password.
+
+### MAIL-7 Mail retention settings (P69)
 
 - **What and why:** company mail is kept on the Community edition
   (`integrations/mail/retention.py`, README "Retention"): a system Sieve script at the
@@ -1233,13 +1285,13 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
 
 ### WEBMAIL-4 Retention: texts replaced and drafts moved to Trash (P69)
 
-- **What and why:** with MAIL-6, people cannot delete mail for good.
+- **What and why:** with MAIL-7, people cannot delete mail for good.
   - `integrations/mail/locale-overrides.json`: 16 English texts that promised a
     permanent delete say that company mail is kept.
   - `integrations/mail/source-patches.json`: five exact replacements in
     `lib/jmap/client.ts`. Upstream saves each version of a draft as a new message and
     destroys the old one, and destroys the last draft after sending. Both destroys are
-    refused under MAIL-6, so every version stayed in Drafts (3 copies for one email on
+    refused under MAIL-7, so every version stayed in Drafts (3 copies for one email on
     the test site, 30 November 2026). Our helper moves the retired draft to Trash with
     its `$draft` keyword, and `retention.py drafts` (daily timer
     `deployment/mail-retention-drafts.*.example`) removes unsent drafts that sat in Trash

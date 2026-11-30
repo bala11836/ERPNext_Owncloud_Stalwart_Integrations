@@ -73,10 +73,19 @@ Webmail matches the policy:
   destroyed: the server refuses the destroy, and without this every version stayed in Drafts. Each
   replaced snippet must occur exactly once upstream, or the build fails (register WEBMAIL-4).
 
+**Only our own clients (P18).** People use mail only in the webmail and in our phone app, signed in through the sign-in service. The set-up enforces this at every run (`restrict_people`):
+
+- no IMAP, POP3 or ManageSieve service, and no SMTP except port 25 (and 465 for the sender-only service accounts);
+- the built-in User role, which people hold, is denied those protocols and the making of app passwords, API keys or a password (added to its denials, next to mail retention's);
+- people's accounts hold none.
+
+Set `extra_client_ids` in the private profile to accept the phone app's sign-ins next to the webmail's (`client_id`). The renderer refuses to publish the other mail apps' ports. The webmail hides its "Security" settings page. Register entry MAIL-6.
+
 ## Tests
 
 - `tests/test_rebuild_templates.py`
 - `tests/test_mail_retention.py` (retention tool against a fake server, webmail texts and policy)
+- `tests/test_mail_clients_only.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

@@ -49,7 +49,7 @@ class TasksActions(
     val sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit,
     /** #169 `act`: [revision] is the version the screen showed, so the server refuses an action on an older one. */
     val act: (name: String, revision: Int, action: TaskAction, input: TaskInput) -> TaskResult,
-    /** #169 `add`. The task carries its request ID; a retry sends the same one (the server does not check it yet). */
+    /** #169 `add`. The task carries its request ID; a retry sends the same one (main checks it since #202). */
     val add: (NewTask) -> TaskResult,
 )
 
@@ -58,8 +58,9 @@ class TasksActions(
  * so leaving the page or the place and coming back keeps both. A send that got no answer locks the task exactly as
  * it was sent: it can only be tried again (the same content with the same ID) or discarded, so one ID never goes
  * with two contents. A new ID is made only after the server answered: saved, or refused (then nothing was made
- * with it). In memory only. The ID is sent for the day the server checks it; #169's `add` does not yet, so the
- * page promises nothing: it says the task may already have been added and to look in Mine before trying again.
+ * with it). In memory only. Main's `add` checks the ID since #202 (the same ID again answers the first answer); the
+ * screens still run against a stand-in, so the page promises nothing yet: it says the task may already have been
+ * added and to look in Mine before trying again.
  */
 class TaskDraft(private val newId: () -> String = { UUID.randomUUID().toString() }) {
     /** What is typed on the New task page; its title and description as typed. Null: nothing typed yet. */
@@ -164,22 +165,20 @@ fun TasksScreen(
         }
     }
 
-    // The last "Try again" of an unanswered task: a second tap within this time is the same tap twice, also when no
-    // fingerprint is asked (a task for oneself, B50 off), so it is never sent twice (second review, 30 Nov).
-    var lastRetry by remember { mutableStateOf(0L) }
+    // "Try again" of an unanswered task: a second tap close to the last one, or to the lost answer, is the same tap twice,
+    // also when no fingerprint is asked (a task for oneself, B50 off), so it is never sent twice (second review, 30 Nov).
+    val gap = remember { RetryGap() }
 
     fun add(new: NewTask, again: Boolean = false) {
         // A second tap: while the fingerprint is asked, after the page was left, or on "Add" once the task is locked as sent.
         if (busy || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
-        if (again) {
-            val now = System.currentTimeMillis()
-            if (now - lastRetry < RETRY_GAP_MS) return
-            lastRetry = now
-        }
-        val missing = Tasks.missingNew(me.level, new, today)
+        if (again && gap.tooSoon()) return
+        // "Try again" sends what was sent, unchecked: a task due "today" retried after midnight is the server's to answer.
+        val missing = if (again) null else Tasks.missingNew(me.level, new, today)
         if (missing != null) { trouble = missing.sentence; return }
         trouble = null
         signed(Tasks.questionNew(new, names), small = forMe(new)) {
+            gap.mark()
             when (val answer = actions.add(new)) {
                 is TaskResult.Saved -> {
                     draft.done()
@@ -194,6 +193,7 @@ fun TasksScreen(
                 // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
                 TaskResult.NoConnection -> {
                     draft.lost(new)
+                    gap.mark()
                     trouble = null
                 }
             }
@@ -426,9 +426,9 @@ private fun AddPage(
 }
 
 /**
- * A new task sent without an answer: shown as it was sent, locked, so trying again sends exactly it with its ID. The
- * server does not check that ID yet (#169 `add`), so the page does not say that a second try is safe: it says where
- * to look first.
+ * A new task sent without an answer: shown as it was sent, locked, so trying again sends exactly it with its ID.
+ * Until the screens talk to main's `add` (which checks the ID since #202), the page does not say that a second try
+ * is safe: it says where to look first.
  */
 @Composable
 private fun UnansweredPage(sent: NewTask, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, busy: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
@@ -464,6 +464,3 @@ private fun ResultPage(title: String, result: TaskResult, stillThere: Boolean, o
     if (stillThere && !(result is TaskResult.Refused && result.refusal.code == RefusalCode.CHANGED)) OutlineButton("Back to the task", onTask)
     OutlineButton("Back to the list", onBack)
 }
-
-/** Two taps on "Try again" closer than this are one tap (a technical limit, not a setting). */
-private const val RETRY_GAP_MS = 2_000L

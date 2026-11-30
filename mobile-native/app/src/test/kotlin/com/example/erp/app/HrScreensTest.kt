@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -280,6 +281,108 @@ class HrScreensTest {
         absent("48,750.50")
     }
 
+    private val oneType = com.example.erp.core.HrFacts(
+        me = "EMP-A", types = listOf(com.example.erp.core.LeaveType("Casual Leave", java.math.BigDecimal("4.5"))),
+        requests = emptyList(), checkIns = emptyList(), holidays = emptyList(), payslips = emptyList(),
+    )
+
+    /** Two taps on Send before the screen redraws: the fingerprint is asked once, or (without it) one request goes. */
+    private fun doubleTapSend(settings: AppSettings, label: String): Pair<List<String>, List<String>> {
+        val asked = mutableListOf<String>()
+        val sent = mutableListOf<String>()
+        // Neither answers: the fingerprint question stays open, or the request stays on its way.
+        val actions = HrActions(sign = { what, _ -> asked += what }, save = { id, _, _, _, _, _ -> sent += id })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HrScreen(oneType, today, actions, onLeave = {}, draft = HrDraft(), settings = settings) } }
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        val send = reach(compose.onNode(hasText(label) and hasClickAction())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { send() } }
+        compose.waitForIdle()
+        return asked to sent
+    }
+
+    @Test
+    fun aDoubleTapOnSendWithTheFingerprintAsksOnce() {
+        val (asked, sent) = doubleTapSend(fingerprintOn, "Send with your fingerprint")
+        assertEquals(1, asked.size)
+        assertEquals(0, sent.size)
+        // Nothing is sent yet, so nothing says "Sending"; the button stays, switched off.
+        absent("Sending.")
+        compose.onNode(hasText("Send with your fingerprint") and hasClickAction()).assertIsNotEnabled()
+    }
+
+    /** Second review, 30 Nov: the first tap is answered at once and the draft moves on; the second sends nothing. */
+    @Test
+    fun aDoubleTapOnSendAnsweredAtOnceSendsOnce() {
+        val sent = mutableListOf<String>()
+        val saver = com.example.erp.core.Saver(com.example.erp.core.Tracer()) { _, _, _ -> com.example.erp.core.Reply.Answer(200) }
+        val actions = HrActions(sign = { _, done -> done(true, null) }, save = { id, action, method, args, kinds, done -> sent += id; done(saver.save(id, action, method, args, kinds)) })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HrScreen(oneType, today, actions, onLeave = {}, draft = HrDraft(), settings = AppSettings.DEFAULTS) } }
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        val send = reach(compose.onNode(hasText("Send") and hasClickAction())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { send() } }
+        compose.waitForIdle()
+        assertEquals("one leave request", 1, sent.size)
+        shown("Sent.")
+    }
+
+    /** Second review, 30 Nov: a cancelled fingerprint on "Try again" uses up no time; the next tap asks again. */
+    @Test
+    fun aCancelledFingerprintOnTryAgainLetsTheNextTapThrough() {
+        val sent = mutableListOf<String>()
+        val answers = ArrayDeque(listOf<com.example.erp.core.Reply>(com.example.erp.core.Reply.NoConnection("test"), com.example.erp.core.Reply.Answer(200)))
+        val saver = com.example.erp.core.Saver(com.example.erp.core.Tracer()) { _, _, _ -> answers.removeFirst() }
+        val asked = mutableListOf<String>()
+        val actions = HrActions(
+            sign = { what, done -> asked += what; done(fingerprintMatches, if (fingerprintMatches) null else "Not signed.") },
+            save = { id, action, method, args, kinds, done -> sent += id; done(saver.save(id, action, method, args, kinds)) },
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HrScreen(oneType, today, actions, onLeave = {}, draft = HrDraft(), settings = fingerprintOn) } }
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        tap("Send with your fingerprint")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        fingerprintMatches = false
+        tap("Try again with your fingerprint")
+        shown("Not signed.")
+        fingerprintMatches = true
+        tap("Try again with your fingerprint") // at once after the cancelled one
+        shown("Sent.")
+        assertEquals(3, asked.size)
+        assertEquals(2, sent.size)
+    }
+
+    @Test
+    fun aDoubleTapOnSendWithoutTheFingerprintSendsOnce() {
+        val (asked, sent) = doubleTapSend(AppSettings.DEFAULTS, "Send")
+        assertEquals(0, asked.size)
+        assertEquals(1, sent.size)
+    }
+
+    /** Review, 30 Nov: the second tap of a double tap on Send lands on "Try again" once the answer is lost; it sends nothing. */
+    @Test
+    fun aTapOnTryAgainRightAfterTheLostAnswerSendsNothing() {
+        val sent = mutableListOf<String>()
+        val answers = ArrayDeque(listOf<com.example.erp.core.Reply>(com.example.erp.core.Reply.NoConnection("test"), com.example.erp.core.Reply.Answer(200)))
+        val saver = com.example.erp.core.Saver(com.example.erp.core.Tracer()) { _, _, _ -> answers.removeFirst() }
+        val actions = HrActions(
+            sign = { what, done -> signed += what; done(true, null) },
+            save = { id, action, method, args, kinds, done -> sent += id; done(saver.save(id, action, method, args, kinds)) },
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HrScreen(oneType, today, actions, onLeave = {}, draft = HrDraft(), settings = fingerprintOn) } }
+        tap("Ask for leave")
+        tap("Casual Leave, 4.5 days left")
+        tap("Send with your fingerprint")
+        tap("Try again with your fingerprint") // at once: the same double tap
+        assertEquals("only the first send", 1, sent.size)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        shown("Sent.")
+        assertEquals(2, sent.size)
+        assertEquals(sent[0], sent[1])
+    }
+
     @Test
     fun aRetryKeepsItsRequestIdAlsoAfterLeavingHrAndTheNextRequestGetsANewOne() {
         val facts = com.example.erp.core.HrFacts(
@@ -319,6 +422,7 @@ class HrScreensTest {
         // The unanswered request is still there, locked, and the retry carries the same ID.
         tap("Ask for leave")
         shown("This asked for 1 day.")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
         tap("Try again with your fingerprint")
         shown("Sent.")
         tap("Back to HR")
@@ -384,6 +488,7 @@ class HrScreensTest {
         back()
         tap("Ask for leave")
         shown("This asked for 1 day.")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
         tap("Try again with your fingerprint")
         shown("Sent.")
         assertEquals(ids[0], ids[1])

@@ -236,7 +236,8 @@ class ChatTest {
         assertFalse(Chat.mayMakeTask(manager = true, sent, "nobody"))
         assertTrue(Chat.mayMakeTask(manager = true, sent, "managers"))
         assertFalse(Chat.mayMakeTask(manager = false, sent, "managers"))
-        // The server lets only managers: "everyone" is no longer a choice, and reads as "nobody" if it ever arrives.
+        // The server lets only managers: "everyone" is no longer a choice. Given here as it is, it lets no one; from the
+        // server's settings it would be refused and the default, "managers", used (AppSettings).
         assertFalse(Chat.mayMakeTask(manager = false, sent, "everyone"))
         assertFalse(Chat.mayMakeTask(manager = true, sent, "everyone"))
         assertFalse(Chat.mayMakeTask(manager = true, message("w", 5, waiting = true), "managers"))

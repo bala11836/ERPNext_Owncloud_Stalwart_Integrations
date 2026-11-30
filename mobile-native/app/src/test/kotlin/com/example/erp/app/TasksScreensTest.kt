@@ -54,6 +54,9 @@ class TasksScreensTest {
     val compose = createComposeRule()
 
     private val now = LocalDateTime.of(2026, 11, 30, 9, 15)
+
+    /** The time the screen is shown at; a test may move it on (past midnight) while the screen stays. */
+    private var shownNow by mutableStateOf(now)
     private val signed = mutableListOf<String>()
     private var fingerprintMatches = true
     private val counts = mutableListOf<Int>()
@@ -90,7 +93,7 @@ class TasksScreensTest {
         ErpTheme(Palettes.LIGHT) {
             if (here) {
                 TasksScreen(
-                    TaskPerson("worker-a", Level.MEMBER), lists, mapOf("worker-a" to "Worker A"), listOf("worker-a"), now, online = true,
+                    TaskPerson("worker-a", Level.MEMBER), lists, mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
                     TasksActions(
                         sign = { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                         act = { _, _, _, _ -> act },
@@ -419,6 +422,7 @@ class TasksScreensTest {
         compose.waitForIdle()
         tap("New task")
         shown("No answer from the server")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
         tap("Try again with your fingerprint")
         shown("Added.")
         tap("Back to the list")
@@ -554,10 +558,48 @@ class TasksScreensTest {
         shown("No answer from the server")
         val retry = reach(compose.onNode(hasText("Try again with your fingerprint") and hasClickAction()))
         val tapRetry = retry.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
         // Two taps before the screen redraws; the second answer is lost too, so the page stays and could be tapped again.
         compose.runOnUiThread { repeat(2) { tapRetry() } }
         compose.waitForIdle()
         assertEquals("the first send and one retry, never two", listOf("request-id-0", "request-id-0"), ids)
+    }
+
+    /** Review, 30 Nov: the second tap of a double tap on "Add" lands on "Try again" once the answer is lost; it sends nothing. */
+    @Test
+    fun aTapOnTryAgainRightAfterTheLostAnswerSendsNothing() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Add with your fingerprint")
+        tap("Try again with your fingerprint") // at once: the same double tap
+        assertEquals("only the first send", listOf("request-id-0"), ids)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        shown("Added.")
+        assertEquals(listOf("request-id-0", "request-id-0"), ids)
+    }
+
+    /** Owner's review, 30 Nov: a task due today, lost, and tried again after midnight goes as it was sent. */
+    @Test
+    fun aLostTaskDueTodayTriedAgainAfterMidnightIsSentAsItWas() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        repeat(8) { tap("1 day earlier") }
+        shown("30 Nov 2026")
+        tap("Add with your fingerprint")
+        shown("No answer from the server")
+        shownNow = now.plusDays(1).withHour(0).withMinute(5)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        absent("cannot be in the past")
+        shown("Added.")
+        assertEquals(listOf("request-id-0", "request-id-0"), ids)
     }
 
     /** A7: a step on someone else's task is always signed, whatever B50 says; a miss changes nothing. */

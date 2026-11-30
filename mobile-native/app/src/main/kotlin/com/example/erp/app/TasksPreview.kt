@@ -97,7 +97,7 @@ fun TasksPreviewScreen(
             val saved = TaskResult.Saved(null, "Added. It is in the list of ${Tasks.name(new.responsible, NAMES)}.")
             when {
                 !online -> TaskResult.NoConnection
-                // What the server must do too (#169 lacks it): the same request ID twice is one task, the first.
+                // As main's `add` does since #202: the same request ID twice is one task, the first.
                 new.requestId in seen -> saved
                 else -> Tasks.checkNew(me, new, assignable, now.toLocalDate())?.let { TaskResult.Refused(it) } ?: run {
                     added += 1

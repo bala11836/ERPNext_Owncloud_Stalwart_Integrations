@@ -236,7 +236,7 @@ object MyHr {
     /** The person's own requests, newest first. */
     fun mine(facts: HrFacts): List<LeaveRequest> = facts.requests.orEmpty().filter { it.employee == facts.me }.sortedByDescending { it.from }
 
-    /** What is sent to [APPLY]. [requestId] is the one ID of this request: a retry sends the same, so it is never made twice. */
+    /** What is sent to [APPLY]. [requestId] is the one ID of this request: a retry sends the same, for the server to take it once. */
     fun applyArgs(form: LeaveForm, requestId: String): Map<String, String?> = mapOf(
         "leave_type" to form.type,
         "from_date" to form.from?.toString(),

@@ -42,7 +42,8 @@ class HrActions(
     val sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit,
     /**
      * Sends through the app's one [com.example.erp.core.Saver] (with its read-back) and calls [done] with the
-     * server's answer, never before: nothing is shown as sent until then.
+     * server's answer, never before: nothing is shown as sent until then. [done] must run on the main thread: the
+     * screen's guards against a second send are plain state read there (second review, 30 Nov).
      */
     val save: (id: String, action: String, method: String, args: Map<String, String?>, kinds: Map<String, ReadBack.Kind>, done: (SaveResult) -> Unit) -> Unit,
 )
@@ -132,7 +133,7 @@ private fun stateLine(state: LeaveState) = when (state) {
  * holidays. Built in: a request that would surely be refused cannot be sent and says why; sending and cancelling
  * pass through the one Saver, signed with the fingerprint where the setting asks for it (B33, off by default: these
  * are the person's own requests, not decisions for someone else); nothing shows as sent or cancelled before the
- * server's answer, and a retry keeps the same request ID so it is never made twice; a payslip's amount shows only
+ * server's answer, and a retry keeps the same request ID, so a server that checks it takes it once; a payslip's amount shows only
  * after "Show" and is hidden again when the page is left. The leave approver's decisions are in their Inbox.
  * Whether leave is asked for here (B32), whether payslips are shown (B35) and how a check-in not yet approved is
  * counted (B30) follow [settings].
@@ -144,18 +145,25 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
     var result by remember { mutableStateOf<Pair<StatusKind, String>?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // The fingerprint question is open: nothing is sent yet, the button is switched off and a second tap asks nothing.
+    var asking by remember { mutableStateOf(false) }
     val form = draft.form ?: LeaveForm(from = today, to = today)
     val home = { view = HrView.HOME; trouble = null; openId = null }
     val request = MyHr.mine(facts).firstOrNull { it.id == openId }
     val fingerprint = settings.ownRequestFingerprint
+    val gap = remember { RetryGap() }
 
     /** The person's own request goes with the fingerprint only where the setting asks for it (B33). */
     fun signed(what: String, go: () -> Unit) {
         if (!fingerprint) return go()
-        actions.sign(what) { signed, why -> if (signed) go() else trouble = why }
+        asking = true
+        actions.sign(what) { signed, why -> asking = false; if (signed) go() else trouble = why }
     }
 
     fun send() {
+        // A second tap while it is asked or on its way, or one that comes after the page is left (the request was
+        // answered and the draft moved on); or "Try again" tapped twice, or just after the answer was lost.
+        if (asking || sending || view != HrView.FORM || (draft.unanswered && gap.tooSoon())) return
         val type = facts.types.orEmpty().firstOrNull { it.name == form.type } ?: return
         val asked = MyHr.count(form, type, facts.holidays.orEmpty().map { it.date }.toSet())
         val sent = form
@@ -163,6 +171,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
         signed("Ask for ${MyHr.days(asked)} of ${Inbox.short(type.name)}: ${MyHr.span(sent.from!!, sent.to!!)}") {
             run {
                 sending = true
+                gap.mark()
                 val id = draft.requestId
                 actions.save(id, "Leave request", MyHr.APPLY, MyHr.applyArgs(sent, id), MyHr.applyKinds) { answer ->
                     sending = false
@@ -172,7 +181,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
                         draft.sent()
                         view = HrView.RESULT
                     } else {
-                        if (answer.outcome == Outcome.NO_CONNECTION || answer.outcome == Outcome.SERVER_FAILED) draft.noAnswer() else draft.refused()
+                        if (answer.outcome == Outcome.NO_CONNECTION || answer.outcome == Outcome.SERVER_FAILED) { draft.noAnswer(); gap.mark() } else draft.refused()
                         trouble = answer.sentence
                     }
                 }
@@ -188,6 +197,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
     }
 
     fun cancel(target: LeaveRequest) {
+        if (asking || sending || view != HrView.CANCEL) return
         trouble = null
         signed("Cancel leave request: ${Inbox.short(target.type)}, ${MyHr.span(target.from, target.to)}") {
             run {
@@ -210,8 +220,8 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
     when {
         view == HrView.FORM && facts.types != null && settings.leaveApply -> {
             BackHandler(onBack = home)
-            if (draft.unanswered) UnansweredView(facts, today, form, trouble, sending, fingerprint, onBack = home, onRetry = ::send, onDiscard = ::discard)
-            else LeaveFormView(facts, today, form, trouble, sending, fingerprint, onForm = { draft.form = it }, onBack = home, onSend = ::send)
+            if (draft.unanswered) UnansweredView(facts, today, form, trouble, sending, asking, fingerprint, onBack = home, onRetry = ::send, onDiscard = ::discard)
+            else LeaveFormView(facts, today, form, trouble, sending, asking, fingerprint, onForm = { draft.form = it }, onBack = home, onSend = ::send)
         }
         view == HrView.REQUEST && request != null -> {
             BackHandler(onBack = home)
@@ -318,7 +328,7 @@ private fun HomeView(facts: HrFacts, today: LocalDate, settings: AppSettings, on
 }
 
 @Composable
-private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, fingerprint: Boolean, onForm: (LeaveForm) -> Unit, onBack: () -> Unit, onSend: () -> Unit) = HrPage {
+private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, asking: Boolean, fingerprint: Boolean, onForm: (LeaveForm) -> Unit, onBack: () -> Unit, onSend: () -> Unit) = HrPage {
     TopBar(onBack = onBack)
     Text("Ask for leave", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Eyebrow("Kind of leave")
@@ -347,14 +357,14 @@ private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tro
         // Nothing is signed that cannot be sent now.
         !facts.online -> Notice(StatusKind.NONE, "No connection: you can send it when you have signal.")
         // Send exists only when the request may be sent.
-        else -> MainButton(if (fingerprint) "Send with your fingerprint" else "Send", onSend)
+        else -> MainButton(if (fingerprint) "Send with your fingerprint" else "Send", onSend, enabled = !asking)
     }
     OutlineButton("Do not send", onBack)
 }
 
 /** After a send without an answer: the request as it was sent, unchangeable, with only "Try again" and "Discard". */
 @Composable
-private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, fingerprint: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = HrPage {
+private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, trouble: String?, sending: Boolean, asking: Boolean, fingerprint: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = HrPage {
     TopBar(onBack = onBack)
     Text("Ask for leave", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(
@@ -373,7 +383,7 @@ private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
     when {
         sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the server answers.")
         !facts.online -> Notice(StatusKind.NONE, "No connection: you can send it when you have signal.")
-        else -> MainButton(if (fingerprint) "Try again with your fingerprint" else "Try again", onRetry)
+        else -> MainButton(if (fingerprint) "Try again with your fingerprint" else "Try again", onRetry, enabled = !asking)
     }
     OutlineButton("Discard", onDiscard, danger = true)
 }

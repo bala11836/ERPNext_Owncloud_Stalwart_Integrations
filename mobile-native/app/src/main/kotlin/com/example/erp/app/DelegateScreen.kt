@@ -129,12 +129,16 @@ fun DelegationScreen(
 ) {
     var choosing by remember { mutableStateOf(false) }
     var trouble by remember { mutableStateOf<String?>(null) }
+    // A fingerprint question is open: a second tap asks and sends nothing.
+    var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<Pair<StatusKind, String>?>(null) }
     if (choosing) {
         DelegateChooser(null, facts, now, trouble, onBack = { choosing = false; trouble = null }) { choice ->
-            if (choice is DelegateChoice.All) {
+            if (choice is DelegateChoice.All && !busy) {
                 trouble = null
+                busy = true
                 sign(Delegations.questionAll(choice.to, choice.from, choice.until, now)) { signed, why ->
+                    busy = false
                     if (signed) {
                         val result = onDelegateAll(choice.to, choice.until)
                         // What is set is shown below, so a success needs one word only.

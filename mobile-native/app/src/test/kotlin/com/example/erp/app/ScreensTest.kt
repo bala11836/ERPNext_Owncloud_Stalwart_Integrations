@@ -727,6 +727,27 @@ class ScreensTest {
         assertEquals(emptyList<String>(), calls)
     }
 
+    /** Review, 30 Nov: two taps on Approve before the screen redraws ask the fingerprint once and decide once. */
+    @Test
+    fun aDoubleTapOnApproveAsksTheFingerprintOnce() {
+        val now = java.time.LocalDateTime.of(2026, 11, 28, 9, 15)
+        val item = com.example.erp.core.Item("one", com.example.erp.core.ItemKind.PAYMENT, "50,000.00 cement one", "Accounts, S. Example", now.minusHours(1), amount = "50000.00")
+        val calls = mutableListOf<String>()
+        var answer: ((Boolean, String?) -> Unit)? = null
+        val actions = InboxActions(sign = { what, done -> calls += what; answer = done }, decide = { id, _, _, _ -> calls += id; com.example.erp.core.DecisionResult.Done("Approved.") }, review = { id, _, _, _ -> calls += id; com.example.erp.core.DecisionResult.NotAllowed }, remind = { calls += "remind" },
+            delegate = { id, _, _, _ -> calls += id; com.example.erp.core.DecisionResult.NotAllowed }, delegateAll = { _, _ -> calls += "all"; com.example.erp.core.DecisionResult.NotAllowed })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { InboxScreen(listOf(item), emptyList(), emptyList(), now, online = true, actions = actions) } }
+        reach(compose.onNode(hasText("50,000.00 cement one") and hasClickAction())).performClick()
+        tap("I have looked at everything above")
+        val approve = reach(compose.onNode(hasText("Approve with your fingerprint") and hasClickAction())).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { approve() } }
+        compose.waitForIdle()
+        assertEquals("one fingerprint question", 1, calls.size)
+        compose.runOnUiThread { answer!!(true, null) }
+        compose.waitForIdle()
+        assertEquals("decided once", listOf(calls[0], "one"), calls)
+    }
+
     @Test
     fun theFullPageForSeveralWaitingThingsOnlyLeadsToTheListOrRemindsLater() {
         val taps = mutableListOf<String>()

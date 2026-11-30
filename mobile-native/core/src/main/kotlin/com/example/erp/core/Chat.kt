@@ -71,7 +71,7 @@ data class Message(
     val waiting: Boolean = false,
     /** Why the server did not take it; it stays on the phone until it is tried again or deleted. */
     val notSent: String? = null,
-    /** The phone's own ID of a message it sends, the same on every try, so the server never takes it twice. */
+    /** The phone's own ID of a message it sends, the same on every try, so a server that checks it takes it once. */
     val clientId: String? = null,
 ) {
     /** The server has it. */

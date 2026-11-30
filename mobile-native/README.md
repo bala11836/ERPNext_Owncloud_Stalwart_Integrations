@@ -104,11 +104,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   page with its state, people, what finishing needs and its history; only the actions the server's `can` list
   offers, each with what it does and whether it can be taken back, a reason or note where needed, signed with the
   fingerprint; a new task, always with a due date, today or later (the server's rule, `date_needed`), sent with a
-  request ID that a retry repeats (#169's `add` does not check it yet, so after a lost answer the page says the task
-  may already have been added and to look in Mine first); the result page, including "changed
-  since you opened it". The rules follow #169's `rules.py` row by row (73 path-table rows, one test each). **Not
-  live:** the task calls are not on main yet; the screens run against a stand-in (`TasksPreview.kt`, test builds
-  only). Missing on the server: names on tasks, finished tasks, uploading proof, a client ID on `add`.
+  request ID that a retry repeats (after a lost answer the page says the task may already have been added and to
+  look in Mine first); the result page, including "changed since you opened it". The rules follow #169's
+  `rules.py` row by row (73 path-table rows, one test each). **Not live:** the screens run against a stand-in
+  (`TasksPreview.kt`, test builds only). The task calls are on main (#202): `request_id` on `add` and `act` (the
+  same ID again answers the first answer), names next to the people, `finished()`, and a `photo` as proof on `act`.
+  Connecting the screens to them is the next piece; until then the app sends no `request_id` on `act` and keeps
+  its careful words after a lost answer.
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
   refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and

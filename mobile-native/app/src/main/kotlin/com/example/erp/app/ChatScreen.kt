@@ -52,7 +52,7 @@ class ChatActions(
     val opened: (threadId: String) -> Unit,
     /**
      * Sends into a thread, or starts a new one when [threadId] is null. [clientId] is the phone's ID of this message,
-     * the same on every try ("Try again" too), so the server never takes one message twice.
+     * the same on every try ("Try again" too), so a server that checks it takes one message once.
      */
     val send: (roomId: String, threadId: String?, text: String, clientId: String) -> SendResult,
     /** Removes the person's own message that the server did not take. */

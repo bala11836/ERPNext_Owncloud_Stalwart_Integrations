@@ -2804,8 +2804,13 @@ check themselves in keep their existing workflows.
 - **Why:** a change of mind by the admin must not need a release, and the same app must fit another company. The
   rules module is tested on the computer's Java but runs on the phone's: `LocalDate.EPOCH` passed every check and
   crashed on a phone, so a test now refuses parts of Java that Android lacks.
+- **Owner's review (30 November 2026):** the lock's defaults are the owner's numbers of 27 November (3 minutes
+  away, 5 misses, 12 hours without a connection), within the hard limits above. A new task's due date is a fixed
+  rule (today or later, the server's `check_due_for_new`), not a setting: B52 was removed. "Make a task" from a chat
+  message (B40) is `managers` or `nobody`, one task per message.
 - **Consequence:** the server parts are still open: `bootstrap.settings`, the calls to apply for and cancel leave,
-  a client ID on tasks `add`, the room flags and the manager level for chat, sign-in (P105 part 4). No new library
+  the room flags and the manager level for chat, sign-in (P105 part 4). The task calls with `request_id` are on
+  main (#202); connecting the screens to them is the next piece. No new library
   was added, so there is no new advisory check.
 - **Where:** `mobile-native/` (`core` `AppSettings`, `Tasks`, `MyHr`, `Chat`, `Lock`; `app` `AppFrame.kt`,
   `TasksScreen.kt`, `HrScreen.kt`, `ChatScreen.kt`, `SettingsPreview.kt` and their stand-ins and tests),

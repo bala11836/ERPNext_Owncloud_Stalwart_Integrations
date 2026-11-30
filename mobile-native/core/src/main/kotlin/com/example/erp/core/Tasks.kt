@@ -224,9 +224,9 @@ data class TaskInput(val reason: String? = null, val note: String? = null, val h
 /**
  * A task to add (#169 `add`). Kind and priority are left to the server's defaults (Request, Medium). The server
  * always asks for [dueDate], today or later; it is nullable here only so the rule can say that it is missing.
- * [requestId] is the one ID of this new task, and a retry after a lost answer sends the same. #169's `add` has no
- * such field and no duplicate check yet, so until it has, a retry may make a second task: the screens say that it
- * may already have been added and to look before trying again, and promise nothing more.
+ * [requestId] is the one ID of this new task, and a retry after a lost answer sends the same. Main's `add` takes it
+ * as `request_id` since #202 (the same ID again answers the first answer); until the screens are connected to it,
+ * they say that it may already have been added and to look before trying again, and promise nothing more.
  * [chatRoom] and [chatEvent] are the server's `chat_room` and `chat_event`: both set when the task is made from a
  * chat message (the room's ID and the message's), both null otherwise.
  */

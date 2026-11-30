@@ -99,6 +99,8 @@ fun InboxScreen(
     var step by rememberSaveable { mutableStateOf(Screen.LIST) }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     var trouble by remember(openId) { mutableStateOf<String?>(null) }
+    // A fingerprint question is open: a second tap on Approve, Reject or Delegate asks and decides nothing.
+    var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DecisionResult?>(null) }
     var decidedTitle by remember { mutableStateOf("") }
 
@@ -134,8 +136,11 @@ fun InboxScreen(
     }
 
     fun decide(target: Item, decision: Decision, reason: String?) {
+        if (busy) return
         trouble = null
+        busy = true
         actions.sign(Inbox.question(decision, target)) { signed, why ->
+            busy = false
             if (signed) {
                 decidedTitle = target.title
                 result = actions.decide(target.id, target.modified, decision, reason)
@@ -148,8 +153,11 @@ fun InboxScreen(
 
     // A sheet reviewed worker by worker is one signed step: the question says how many of each.
     fun review(target: Item, approve: List<String>, reject: Map<String, String>) {
+        if (busy) return
         trouble = null
+        busy = true
         actions.sign(Reviews.question(target, approve.size, reject.size)) { signed, why ->
+            busy = false
             if (signed) {
                 decidedTitle = target.title
                 result = actions.review(target.id, target.modified, approve, reject)
@@ -162,12 +170,15 @@ fun InboxScreen(
 
     // Delegating is signed like a decision: the fingerprint question says who receives what.
     fun delegate(target: Item?, choice: DelegateChoice) {
+        if (busy) return
         trouble = null
         val what = when (choice) {
             is DelegateChoice.One -> Delegations.question(choice.to, target ?: return)
             is DelegateChoice.All -> Delegations.questionAll(choice.to, choice.from, choice.until, now)
         }
+        busy = true
         actions.sign(what) { signed, why ->
+            busy = false
             if (signed) {
                 when (choice) {
                     is DelegateChoice.One -> {

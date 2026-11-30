@@ -182,7 +182,7 @@ class MainActivity : FragmentActivity() {
         asking = true
         lock.confirm(this, what) { result ->
             asking = false
-            // Five misses erase the key here too; the app is then locked and shows why.
+            // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
             if (result is LockResult.Erased) readLock()
             // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
             done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))

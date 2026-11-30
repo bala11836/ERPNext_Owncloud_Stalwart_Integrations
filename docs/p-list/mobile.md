@@ -210,6 +210,12 @@ connection, sign-in, home):**
   next connection; the 3-minute fingerprint lock covers a lost phone meanwhile.
 - **Photos offline:** see P74 (cache decision of 27 November).
 
+**Distribution and keys per platform (decided 30 November 2026)** (owner, 30 November 2026: "for android we will continue with apk install route and key will be installed within the app"; "for iOS we decided to let apple keychain to handle the keys for now"; "we're putting all apple users in a group today"; "can we let him generate multiple keys on iphone and ipad if he doesn't like to use the phone and scan for a quick look on the ipad?"; "go"): Android stays a signed APK we host, with
+the sign-in key inside the app (P82). On Apple devices, Apple Passwords holds the keys for now: every Apple user is in
+P82's Apple exception group until the Apple app exists. The Apple app, when built, creates one key per device (iPhone
+and iPad each their own, this-device-only, admin-approved), so an iPad can sign in by itself; details and the move out
+of the group in P82. Open: the same for Android tablets.
+
 ### P64 — Native app sign-in on production: latent auth-hook crash and a stale client list
 
 **App:** mobile · **Also touches:** signin, erp · **State:** in progress

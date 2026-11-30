@@ -546,3 +546,23 @@ this repository). Open before real sign-ins: the Codex security review of the QR
 November 2026). A local branch
 `p82/android-trial` (no commits, not pushed) exists in a worktree on the owner's PC; the colleague taking up P82
 picks the trial branch name.
+
+**Apple users and the Apple app (decided 30 November 2026)** (owner, 30 November 2026: "for android we will continue with apk install route and key will be installed within the app"; "for iOS we decided to let apple keychain to handle the keys for now"; "we're putting all apple users in a group today"; "can we let him generate multiple keys on iphone and ipad if he doesn't like to use the phone and scan for a quick look on the ipad?"; "go"):
+- **Android, unchanged:** the app is a signed APK we host (no store), and the key is created inside ERP Mobile in the
+  phone's secure hardware, never synced or exported.
+- **Every Apple user is in the Apple exception group from today**, until the Apple version of ERP Mobile exists. They
+  sign in with Apple Passwords (the iCloud Keychain) on their iPhone, iPad or Mac. Accepted risk, with an end date
+  (the Apple app): their keys copy to every device on their Apple ID and can be shared through it or directly from
+  the iPhone; one-phone-per-person cannot be enforced for them (the same key is on all their Apple devices); there is
+  no proof of the genuine app at sign-up. The group is no longer "kept small"; the admin adds every Apple user.
+- **The Apple app (later): one key per device.** ERP Mobile on the iPhone and on the iPad each create their own key in
+  that device's secure hardware, marked this-device-only (never in iCloud, cannot be shared or moved), locked to the
+  face or fingerprint enrolled at sign-up (`biometryCurrentSet`), with Apple App Attest at sign-up. A person may have
+  both: the iPad signs in by itself for a quick look, without the phone or a scan. Each device is approved by the
+  admin like a new phone and listed and removed on its own; sessions stay 1 phone + 1 computer + 1 tablet. The
+  family-fingerprint rule of onboarding applies to the iPad too. To confirm in a trial like the Android one (iPhones
+  accept other passkey providers since iOS 17); needs the Apple Developer account.
+- **Moving to the app:** when someone has set up the Apple app, the admin takes them out of the exception group; from
+  then their Apple Passwords key is refused and only the app's device keys work. People not yet moved sign in as
+  before. Mac sign-in then goes by QR from the iPhone, like Windows, unless the owner keeps some people in the group.
+- **Open (owner):** whether Android tablets also get their own key in the same way.

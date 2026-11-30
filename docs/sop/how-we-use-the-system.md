@@ -21,6 +21,42 @@ them. The step-by-step procedures are linked; the reasons are in `docs/decisions
   the phone; approvers confirm attendance.
 - **Anything unusual is shown to the admin**, and a key that is not used, or is misused, removes itself.
 
+## The Inbox (decided 29 November 2026; being built)
+
+One place, with one name on the Desk and in the app. **The Inbox collects all alerts and notifications, from the
+workflows and from the applications themselves.** On the Desk it is the first thing a person sees: the Desk opens
+into it. The phone app shows the same content in three places (see the end of this section) and opens on Cockpit.
+
+- **On top, three cards:** approvals waiting for you; the gist of your unread mail; chat mentions of you.
+- **Below, one list in three groups:**
+  1. **Needs my decision:** approvals; finished work that waits for your confirmation; for managers, work that has
+     no person yet.
+  2. **My work:** what a manager gave you or the system picked up for you (a service that is due, a document that
+     runs out, a filing), overdue first.
+  3. **For my information:** notices. They clear when read. The admin also finds the system's alerts here.
+- **A click on anything opens the application it belongs to.**
+- **Managers** (supervisors and above) switch between **Mine** and **Team**. Team shows the pending work of their
+  people: by project and department, per person, with turnaround times, and lets them give work, pass it on and
+  follow up. Who sees which team is in [Team tasks](team-tasks.md).
+- There is no separate alerts button, notification bell or task screen to check on the Desk.
+- **What is real and what is an example (from 29 November 2026):** approvals, your work, notices and the system's
+  alerts are real. The mail and chat cards and the dashboards show examples, marked "Example", until they are
+  connected. Do not act on an example.
+- **Clearing notices:** opening a notice marks it read and it leaves the Inbox; "Mark all as read" clears them all.
+  An alert leaves when the problem is resolved, not when it is read. Work that waits for your confirmation and,
+  for managers, work with no person yet are under "Needs my decision"; they leave when you confirm or assign
+  them.
+- **In the phone app the same content is in three places** of the bottom bar, which reads Cockpit, Tasks, Inbox,
+  Chat, More:
+  - **Cockpit** (the app opens here): your attendance with its check-in button, your own numbers, and for managers
+    the dashboards;
+  - **Tasks:** "my work", and Mine | Team for managers;
+  - **Inbox:** approvals, the mail and chat cards, and "for my information".
+- **Notices addressed to you are read in the Inbox only.** You have no personal Notices room in chat; group rooms
+  for announcements stay.
+- **Only an approval rings on the phone.** New or overdue work arrives with the normal sound; notices are silent.
+- **Company chat is not private:** messages are kept by the company and can be read by its administrators.
+
 ## Every employee with the app (decided, not built yet; today people sign in with an invited passkey)
 
 | Situation | What you do | What the system does |

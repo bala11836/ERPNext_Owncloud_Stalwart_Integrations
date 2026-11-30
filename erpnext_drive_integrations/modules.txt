@@ -2,6 +2,7 @@ Cloud Integrations
 Custom HR
 Onboarding
 Drive Store
+Team Tasks
 Mobile Push
 Notifications
 Admin Alerts

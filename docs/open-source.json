@@ -175,7 +175,7 @@
         "P126"
       ],
       "status": "evaluating",
-      "note": "fork of ownCloud Infinite Scale (January 2025), candidate for the Drive; trial on the test site (P126): our data opened in place with versions and shares, ONLYOFFICE through its WOPI bridge, authentik sign-in and clients. OpenCloud logos need written consent for commercial use, so the Unformat brand replaces them"
+      "note": "fork of ownCloud Infinite Scale (January 2025), considered for the Drive and set aside for now (owner, 30 November 2026): the Drive stays on oCIS and moves to 9.0 (P126). A short trial on the test VM (removed the same day) opened our oCIS data in place with versions, deleted items, tags and members kept; editor saving and browser sign-in were not tested. Not installed. OpenCloud logos need written consent for commercial use"
     },
     {
       "name": "authentik",

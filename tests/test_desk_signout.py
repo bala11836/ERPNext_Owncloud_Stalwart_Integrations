@@ -6,6 +6,7 @@ hides that application's sign-out item inside the Desk, and turns it into the wa
 the application is opened on its own. These tests pin both halves of that agreement, so a change to one
 side that the other no longer understands fails here.
 """
+import json
 import re
 import unittest
 from pathlib import Path
@@ -51,7 +52,15 @@ class DeskSide(unittest.TestCase):
         self.assertIn("tell(f,'signout')", DESK)
         self.assertIn("leaving.delete(e.source);if(!leaving.size)finish();", DESK)
         self.assertIn("setTimeout(finish,2500)", DESK)
-        self.assertIn("const finish=()=>location.assign('" + FINISH + "')", DESK)
+        self.assertIn("location.assign('" + FINISH + "')", DESK)
+
+    def test_the_sign_in_service_s_sign_out_page_is_never_cut_off(self):
+        # P133 (owner, 30 November 2026: "signin again didn't chk for passkey"): the logout cookie changed while the
+        # Desk was still leaving, its own guard sent it to /signed-out, and the sign-in service's sign-out page,
+        # which ends the session, never ran. The Desk marks itself as leaving; the guard and a second finish wait.
+        self.assertIn("const finish=()=>{if(window.__cloudSigningOut)return;window.__cloudSigningOut=true;"
+                      "setTimeout(()=>{window.__cloudSigningOut=false;},20000);location.assign('" + FINISH + "');};", DESK)
+        self.assertIn("if (busy || window.__cloudSigningOut || location.pathname.includes('finish_logout')) return;", ERP)
 
     def test_it_only_talks_to_its_own_application_frames(self):
         self.assertIn("if((!trusted.has(o)&&o!==location.origin)||!f.contentWindow)return false;", DESK)
@@ -108,6 +117,19 @@ class ApplicationSide(unittest.TestCase):
         for name, text in APPS.items():
             self.assertNotIn("postMessage({source:'cloud-session',type:'logout'},'*')", re.sub(r"\s+", "", text), name)
 
+
+class TestSignOutEndsOnTheLandingPage(unittest.TestCase):
+    def test_test_providers_sign_out_in_production_s_two_steps(self):
+        # P133, owner, 1 December 2026: "on the landing page". The test sign-in service ends the session, then goes to
+        # the ERP's /signed-out page (which forwards to the landing page), as production's cloud-app-logout does.
+        script = (ROOT / "integrations/authentik/configure_test_clients.py").read_text(encoding="utf-8")
+        self.assertIn("target=erp_url.rstrip('/')+'/signed-out'", script)
+        self.assertIn("for order,stage in ((0,end),(10,back)):", script)
+        self.assertIn("'mode':RedirectMode.STATIC,'target_static':target", script)
+        self.assertIn("use_test_signout_flow(prefix, profile['applications']['erpnext']['url'])", script)
+        blueprint = json.loads((ROOT / "integrations/authentik/configuration.json").read_text(encoding="utf-8"))
+        redirect = next(e for e in blueprint["entries"] if e["identifiers"].get("name") == "cloud-return-erp-login")
+        self.assertTrue(redirect["attrs"]["target_static"].endswith("/signed-out"), "production does the same")
 
 if __name__ == "__main__":
     unittest.main()

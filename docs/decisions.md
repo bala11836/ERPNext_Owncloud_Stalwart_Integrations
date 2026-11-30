@@ -6,6 +6,14 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### Team tasks: a request ID on adding and acting (P121)
+
+- **Why:** acts-21's review of the developer's app (#200): `add` had no request ID, so a retry after a lost answer
+  made a second task.
+- **What:** `add` and `act` take the app's `request_id` through the attendance calls' `request_log.once` (P103):
+  a repeat answers the first answer; the same ID with other content is refused; a refused call keeps nothing.
+  Optional, so older apps keep working.
+
 ### What the app's attendance and face screens need from the server (P122)
 
 - **Owner (30 November 2026, "yes" to the developer's request on #193):**

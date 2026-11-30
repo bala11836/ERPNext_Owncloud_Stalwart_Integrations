@@ -510,7 +510,8 @@
         "tests/test_team_tasks_inbox.py"
       ],
       "depends_on": [
-        "erp-addon-shell"
+        "erp-addon-shell",
+        "custom-hr"
       ],
       "tests": [
         "tests/test_team_tasks.py",

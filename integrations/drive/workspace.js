@@ -110,7 +110,9 @@ css.textContent='#uf-pane-search{position:relative;z-index:30;padding:8px 10px 6
 '#uf-pane-search #files-global-search,#uf-pane-search #files-global-search-bar{width:100%!important;max-width:none!important;display:flex!important;margin:0!important}'+
 '#uf-pane-search .oc-search-input{width:100%!important}'+
 '#uf-pane-search:focus-within #files-global-search{position:absolute;left:10px;top:8px;width:min(560px,calc(100vw - 24px))!important;z-index:40;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.18);background:var(--oc-role-surface,#fff)}'+
-'#uf-pane-search .oc-grid-collapse{display:flex!important}';
+'#uf-pane-search .oc-grid-collapse{display:flex!important}'+
+/* Drive's place filter ("All files") only while the search is in use: the pane is too narrow for it. */
+'#uf-pane-search:not(:focus-within) #files-global-search-filter{display:none!important}';
 (document.head||document.documentElement).append(css);
 const place=()=>{const pane=document.getElementById('web-nav-sidebar'),search=document.getElementById('files-global-search');
 if(pane&&search&&!pane.contains(search)){let box=document.getElementById('uf-pane-search');if(!box||!pane.contains(box)){box?.remove();box=document.createElement('div');box.id='uf-pane-search';const at=pane.querySelector('nav');pane.insertBefore(box,at&&at.parentElement===pane?at:pane.firstChild);}box.append(search);}

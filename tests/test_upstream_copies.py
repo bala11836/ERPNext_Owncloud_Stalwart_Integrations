@@ -72,10 +72,17 @@ def sample_source(root):
                                                         'commit': 'a' * 40})
     write(root, 'deployment/stacks/db.compose.json', {'services': {'db': {'image': 'postgres@' + sha(INDEX)}}})
     write(root, 'deployment/upstream-watch.json', {'images': {'postgres@' + sha(INDEX): '16.2'}, 'sources': {}})
-    write(root, 'deployment/face-models.json', {'model_id': 'x', 'repository': 'https://github.com/org/face',
-                                                'commit': 'f' * 40, 'files': [
+    pin = {'repository': 'https://github.com/org/face', 'commit': 'f' * 40, 'files': [
         {'path': 'models/model.onnx', 'target': 'face.onnx', 'lfs': True,
-         'sha256': hashlib.sha256(MODEL).hexdigest(), 'licence': 'Apache-2.0'}]})
+         'sha256': hashlib.sha256(MODEL).hexdigest(), 'licence': 'Apache-2.0'}]}
+    # The face-models file has two layouts (one source, or a list of sources since P95's second engine); the copy
+    # tool reads both, the watch's inventory only the one of its own version, so the sample follows the watch.
+    layout = {'model_id': 'x', 'sources': [{'name': 'A face model', 'watch': 'face', **pin}]}
+    write(root, 'deployment/face-models.json', layout)
+    try:
+        uc.upstream_watch.inventory(root, {})
+    except (KeyError, TypeError):
+        write(root, 'deployment/face-models.json', {'model_id': 'x', **pin})
 
 
 class Publishers:

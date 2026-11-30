@@ -7,7 +7,8 @@ we run, so a deleted, archived, taken-down or relicensed upstream cannot stop a 
 - every container image pinned by digest: the index and the manifest for our platform, its config and layers;
 - the source of every component pinned by commit (tarball of that commit) with its licence files;
 - the release files the ERP build downloads (frappe-bench from PyPI, Node.js, Yarn), checked against the
-  publisher's checksums.
+  publisher's checksums;
+- the face models (deployment/face-models.json), every file checked against its pinned sha256.
 
 Everything lands in a content-addressed store (`blobs/sha256/<hex>`, every byte checked against its digest) with
 `catalog.json` saying what each copy is, its licence at that version and when it was first copied. Copies are

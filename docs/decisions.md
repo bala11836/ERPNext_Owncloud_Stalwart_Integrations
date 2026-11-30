@@ -105,6 +105,18 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### Another author's work reaches main only with its own acceptance (P123)
+
+- **Decision (owner, 29 November 2026):** after a colleague's pull request reached main inside one of ours that had
+  been built on it, without its own review, no branch is built on another author's pull request before the owner
+  accepts it, a general approval is not acceptance, and every pull request names the outside work it brings.
+- **Where:** `tools/check_foreign_commits.py` lists the commits of a branch whose author is not one of ours
+  (`.github/our-authors.txt`, GitHub private addresses only) and fails until each is named on an "Accepted outside
+  work" line of the pull request; the "Offline checks" run it on every pull request; `CONTRIBUTING.md` says so to
+  contributors; `tests/test_foreign_commits.py`.
+- **Why a list of authors and not "commits of another pull request":** our own stacked pull requests (a branch on
+  another of ours) are fine; what must not slip through is someone else's work.
+
 ### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
 
 - **Decision (owner, 29 November 2026, "do now"):** four fixes to `mobile_push` found by the review of its code after

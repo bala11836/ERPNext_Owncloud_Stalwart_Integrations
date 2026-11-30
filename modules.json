@@ -658,6 +658,8 @@
         "tools/check_repository.py",
         "tools/check_client_identity.py",
         "tests/test_client_identity.py",
+        "tools/check_foreign_commits.py",
+        "tests/test_foreign_commits.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
         "tools/run_unit_tests.py",

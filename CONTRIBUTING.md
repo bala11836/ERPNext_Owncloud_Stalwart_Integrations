@@ -37,6 +37,11 @@ the result in the pull request. Production is updated from `main` only after
 the owner confirms; production reads this repository with a read-only key and
 is never updated by a merge alone.
 
+**Your commits are reviewed on their own pull request.** The pull request check lists every commit whose author
+is not one of the maintainers (`.github/our-authors.txt`) and stays red until the maintainers have reviewed that
+work and the owner has accepted it; they then write a line `Accepted outside work: <commit ids> (<who, when>)`
+into the pull request. Please do not build your branch on another person's open pull request (P123).
+
 ## Rules
 
 - **No secrets or business data in Git**: no passwords, tokens, API keys,

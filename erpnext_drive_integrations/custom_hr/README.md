@@ -40,7 +40,23 @@ Site config `cloud_features` key `custom_hr` (the former key `field` is still ho
 created on install. Permissions are enforced on the server in `custom_hr/permissions.py`, `custom_hr/access.py` and
 `custom_hr/guards.py`.
 
-### Engineer verification
+### Approve or reject; the engineer's check and "send back" are site settings (owner, 30 November 2026)
+
+- **A rejection is final.** The project manager approves or **rejects** (`review` / `review_many` with
+  `Reject`, a reason required). A rejected entry makes no HR attendance, cannot be captured or corrected again (an
+  own check-in too), and the person who recorded it is told that the day is not counted.
+- **Send back to correct (`Return`)** is the Field Site setting **"Approvers may send attendance back to correct"**
+  (`return_for_correction`), **off by default**. Off, `Return` is refused (code `return_off`); a returned own
+  check-in made before can still be corrected.
+- **The engineer's check (`Pending Verification`)** is the Field Site setting **"Engineer checks attendance before
+  the project manager"** (`engineer_verification`), **off by default**. Off, a sent entry goes straight to the
+  project manager; an engineer's own capture is still marked Verified, as before. Entries already waiting for an
+  engineer stay there until verified or returned.
+- **This changes behaviour on existing sites**: both settings are new and start off, so after the migrate a site
+  that used Return or an engineer's check must tick them to keep doing so.
+- `entry` answers `can_reject` and `can_return`; the field team page shows Reject, and Return only where allowed.
+
+### Engineer verification (where the site's `engineer_verification` is on)
 
 1. Grant the engineer **Field Attendance Verifier**. On the Field Site, add them as an enabled **Verifier** member.
 2. On each applicable **Supervisor** member row, set **Attendance Engineer** to that engineer.
@@ -148,7 +164,21 @@ November 2026 (P95).
   refused; withdrawal (`api.face_withdraw`) follows the same rule. The consent (`accepted`, `agreement_version`,
   `language` the worker read: English by default, or the translation they chose; `identity_checked`) is stored as a
   **Biometric Consent** record, with who recorded it. Only encrypted templates are kept, in **Field Face Enrolment** (site encryption key; the templates field
-  is readable by no role and keeps no version history). The photographs are not stored. A photograph that looks
+  is readable by no role and keeps no version history). The photographs are not stored. **A second registration**
+  (the worker already has a face enrolled with the current model, or HR uses the look-alike override) is kept apart
+  (`pending_templates`, encrypted the same way) and is **not used for matching** until the project manager of the
+  worker's site or an HR manager, other than the person who registered it, confirms it
+  (`api.face_registrations_pending`, `api.face_registration_decide`; owner, 30 November 2026). Meanwhile the
+  earlier templates (if any) stay in use, and team attendance of that worker is marked
+  `face_registration_unconfirmed` and always goes to the project manager. Enrolling again after a model change is
+  not a second registration.
+- **Agreement** (`api.face_agreement`, GET): the current version and the text per language for the registration
+  screen, from site config `custom_hr_face` -> `agreement` (`{"version": "...", "texts": {"English": "..."}}`; the
+  text names the company, so it lives in the deployment profile). Without it the version is the draft's
+  (`face.AGREEMENT_VERSION`) and no text is given.
+- **How the worker was chosen:** `save_capture` takes optional `chosen_by` (`matched`, `picked`, `by_hand`) and
+  `score`, kept read-only on the entry and shown in `entry` and `approvals`; the face capture queue fills them
+  itself. `bootstrap`'s `sites[]` carry `face_on` and `shift_now`. A photograph that looks
   like a photo of a photo or a screen is refused, and so is a face already enrolled as another employee (one
   person, one employee; owner and MD, 29 November 2026; `same_face` line 0.55). Only HR and the Field Attendance
   Manager are told which employee; anyone else gets a message without a name, so nobody can test photographs
@@ -244,6 +274,9 @@ November 2026 (P95).
 - `tests/test_custom_hr_face_queue.py` (offline: who the queue acts for, who decides, photographs, the web screen)
 - `tests/test_custom_hr_face_switch.py` (offline: the off switch, where it applies and where it never does)
 - `tests/test_custom_hr_face_enrolers.py` (offline: who may enrol or remove a face)
+- `tests/test_own_check_in.py` (offline: the person's own check-in)
+- `tests/test_app_screens.py` (offline: Reject, the two site settings, `chosen_by`, the second registration, the
+  agreement, `bootstrap`'s per-site fields)
 - `tests/test_mobile_contract.py` (offline: the version handshake; fails when a mobile-facing function or field
   changes without the fingerprint)
 - `tests/test_request_ids.py` (offline: a save sent twice is carried out once; an ID shows nobody what someone else

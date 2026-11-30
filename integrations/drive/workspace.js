@@ -106,16 +106,16 @@ let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimat
    its filters. And the Preferences row keeps the look of an ordinary row unless Preferences is the open page. */
 (()=>{if(window.self===window.top)return;
 const css=document.createElement('style');css.id='uf-pane-search-style';
-css.textContent='#uf-pane-search{position:relative;z-index:30;padding:8px 10px 6px;box-sizing:border-box}'+
+css.textContent='#uf-pane-search{position:relative;z-index:30;padding:8px 10px 6px;box-sizing:border-box;min-height:46px}'+
 '#uf-pane-search #files-global-search,#uf-pane-search #files-global-search-bar{width:100%!important;max-width:none!important;display:flex!important;margin:0!important}'+
 '#uf-pane-search .oc-search-input{width:100%!important}'+
-'#uf-pane-search:focus-within #files-global-search{position:absolute;left:10px;top:8px;width:min(560px,calc(100vw - 24px))!important;z-index:40;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.18);background:var(--oc-role-surface,#fff)}'+
+'#uf-pane-search:focus-within #files-global-search{position:fixed;left:var(--uf-search-left,10px);top:var(--uf-search-top,8px);width:min(560px,calc(100vw - var(--uf-search-left,10px) - 12px))!important;z-index:40;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.18);background:var(--oc-role-surface,#fff)}'+
 '#uf-pane-search .oc-grid-collapse{display:flex!important}'+
 /* Drive's place filter ("All files") only while the search is in use: the pane is too narrow for it. */
 '#uf-pane-search:not(:focus-within) #files-global-search-filter{display:none!important}';
 (document.head||document.documentElement).append(css);
 const place=()=>{const pane=document.getElementById('web-nav-sidebar'),search=document.getElementById('files-global-search');
-if(pane&&search&&!pane.contains(search)){let box=document.getElementById('uf-pane-search');if(!box||!pane.contains(box)){box?.remove();box=document.createElement('div');box.id='uf-pane-search';const at=pane.querySelector('nav');pane.insertBefore(box,at&&at.parentElement===pane?at:pane.firstChild);}box.append(search);}
+if(pane&&search&&!pane.contains(search)){let box=document.getElementById('uf-pane-search');if(!box||!pane.contains(box)){box?.remove();box=document.createElement('div');box.id='uf-pane-search';/* widened, it is placed over the page where it stood: the pane would clip it */box.addEventListener('focusin',()=>{const r=box.getBoundingClientRect();box.style.setProperty('--uf-search-left',Math.round(r.left+10)+'px');box.style.setProperty('--uf-search-top',Math.round(r.top+8)+'px');});const at=pane.querySelector('nav');pane.insertBefore(box,at&&at.parentElement===pane?at:pane.firstChild);}box.append(search);}
 const mine=document.querySelector('#web-nav-sidebar #uf-nav-preferences a');
 if(mine&&!location.pathname.startsWith('/account')&&mine.classList.contains('oc-button-primary-raw-inverse')){mine.classList.remove('active','oc-button-primary','oc-button-primary-raw-inverse');mine.classList.add('oc-button-passive','oc-button-passive-raw');mine.removeAttribute('aria-current');}};
 let waiting=false;new MutationObserver(()=>{if(!waiting){waiting=true;requestAnimationFrame(()=>{waiting=false;place();});}}).observe(document.documentElement,{childList:true,subtree:true});place();

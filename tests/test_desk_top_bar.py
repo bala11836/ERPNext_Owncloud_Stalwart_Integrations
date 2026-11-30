@@ -383,7 +383,7 @@ class InsideTheDesk(unittest.TestCase):
         # Preferences was invisible (white on white) when it was copied from the open Deleted files row.
         self.assertIn("box.id='uf-pane-search';", DRIVE)
         self.assertIn("const pane=document.getElementById('web-nav-sidebar'),search=document.getElementById('files-global-search');", DRIVE)
-        self.assertIn("#uf-pane-search:focus-within #files-global-search{position:absolute;", DRIVE)
+        self.assertIn("#uf-pane-search:focus-within #files-global-search{position:fixed;", DRIVE)
         self.assertIn("'#uf-pane-search:not(:focus-within) #files-global-search-filter{display:none!important}'", DRIVE)
         self.assertIn("a.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');a.classList.add('oc-button-passive','oc-button-passive-raw');", DRIVE)
         self.assertIn("if(mine&&!location.pathname.startsWith('/account')&&mine.classList.contains('oc-button-primary-raw-inverse'))", DRIVE)

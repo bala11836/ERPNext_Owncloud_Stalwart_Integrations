@@ -178,7 +178,338 @@ discussion that led to a decision is not repeated here.
 - **Where:** `erpnext_drive_integrations/team_tasks/` (`rules.py`, `service.py`, `api.py`, `permissions.py`),
   `tests/test_team_tasks.py`, `docs/sop/team-tasks.md`, register entry ERPNEXT-4.
 
+## 2026-11-29
+
+### Mail only in our own clients: the server refuses other mail apps (P18)
+
+- **Decision (owner, 29 November 2026):** "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys". People read and send mail only in the
+  Desk's webmail and in our phone app. Both sign in through the sign-in service with a passkey. No other mail app,
+  on any device, is allowed. This closes P18, which had been open since the move to the new mail server.
+- **How it is enforced, on the server rather than only in the screens:**
+  - no IMAP, POP3 or ManageSieve service, and none of their ports is published. People's SMTP submission port 587
+    is not published either;
+  - people's role has no IMAP, POP3 or ManageSieve rights, and people cannot make app passwords, API keys, a
+    password or the mail server's own passkeys;
+  - people hold no password, app password or API key, so the only way in is a sign-in token issued to our own
+    clients;
+  - the webmail's "Security" settings page, which offered app passwords and the set-up of other mail apps, is
+    hidden.
+- **Kept:**
+  - mail from other servers (port 25);
+  - the ERP's and the sign-in service's sender-only service accounts on port 465, bound to a private address
+    only, with their app passwords limited to their source networks;
+  - the webmail's calendars and contacts, which it reaches on the server's side.
+- **Not covered:** Drive's own desktop and phone apps (the rule names chat and mail). Chat has its own entry
+  (P73).
+- **Where:** `integrations/mail/stalwart_bootstrap.py` (`restrict_people`), `tools/prepare_runtime.py`
+  (`check_mail_port`), `integrations/mail/overlay/components/cloud-mail-policy.tsx`; register entry MAIL-6; the
+  SOP step in `docs/sop/invite-a-user.md`.
+
+## 2026-11-30
+
+### Every server checks that it still reaches the internet (P128)
+
+- **Owner (30 November 2026):** "yes, go" to a monitoring check after the test server lost its IPv4 address on
+  29 November under heavy build load (the network service timed out setting the route) and nobody noticed for 15
+  hours, because the private network still worked.
+- **What:** `host_check.py network`, every two minutes on every host: an IPv4 default route, a name lookup, a
+  connection out (the deployment's own public name by default). It mails once when this breaks and once when it is
+  back, and changes nothing; the SOP says what the administrator does.
+- **Why not repair it automatically:** re-applying a card's settings is safe on the test server, but on production a
+  network change waits for a person who sees the whole picture.
+
+### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
+
+- **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale (oCIS). The next Drive move is
+  the upgrade to **oCIS 9.0** (due 4 December 2026), planned as P126, keeping our registration workarounds (P80,
+  DRIVE-5). Neither Stalwart's own file storage nor oCIS's fork OpenCloud replaces it for now. The security fixes
+  missing from oCIS 8.2 are P127; 9.0 carries them.
+- **Why Stalwart's file storage was set aside** (checked 30 November 2026 at Stalwart 1.2.1, the JMAP FileNode
+  draft -22 and Bulwark Webmail 1.22.1):
+  - There are no **file versions**. Our recovery rule for damaged documents ("do not delete, restore a version",
+    P61) depends on them.
+  - There are **no public links** (Stalwart issue #1952, open since July 2025), so P17 has nothing to build on.
+  - There is **no sync client**: only a mapped WebDAV drive or rclone.
+  - Stalwart has no editor bridge. The only ready one is in Bulwark Webmail. It does not lock files
+    (`SupportsLocks: false`), it puts the user's own Stalwart sign-in inside the editor's access token, and no
+    proof-key check was found in it.
+  - The file standard is still an Internet-Draft, and Bulwark's own documentation calls the storage "still maturing".
+  - Our photo store and document worker rely on tags and previews, which Stalwart files do not have.
+  - Gains we would give up for now: one system fewer, content search built in, Bulwark's own attach button.
+  - **Revisit when** Stalwart files have versions and public links, the draft is a standard, and an editor bridge
+    with locks exists.
+- **Why oCIS 9.0 rather than OpenCloud:** OpenCloud has no migration that keeps our data as it is. The only
+  documented route copies personal files and drops versions, project spaces, shares, links, trash and tags. A move
+  would also redo about 80 public and 41 private files that name oCIS: the riskiest are the test-copy scrambler,
+  the Drive screen overlays (P111, P115), stored file IDs (ERP photo records, Paperless notes) and the tools that
+  use the `ocis` command. oCIS 9.0 is an upgrade in place. None of 9.0's announced breaking changes touch our
+  settings or code: the removed `owncloudsql` and `posixfs` drivers, `GRPC_MAX_CONNECTION_AGE`, the LDAP filter for
+  several instances, OIDC through the proxy settings, and fetch instead of axios in Web extensions.
+- **What we found about OpenCloud, for the record** (alternative on record; revisit if oCIS's maintenance or our
+  registration bug gets worse):
+  - It is a January 2025 fork of oCIS by the Heinlein Group. 11 of oCIS's 25 most active developers from before
+    the fork now commit there.
+  - In the last 12 months it had 49 authors and 2,241 commits; oCIS had 40 authors and 1,172 commits.
+  - It fixed the editor-registration bug (opencloud#1035) that caused three outages here; on oCIS that bug is still
+    open (#3832, our DRIVE-5 and P80).
+  - Licences: Apache-2.0 server, AGPL-3.0 web, GPL clients, no CLA. Commercial use and our own branding are
+    allowed; its logos need written consent, so the Unformat brand replaces them.
+  - Single sign-on, the API, backups and audit are in the open code. Paid plans add support, long-term-support
+    backports and production Helm charts.
+  - It is Go and TypeScript like oCIS, not PHP.
+  - It has no Matrix chat. Its unfinished groupware module is built on Stalwart over JMAP.
+  - Modules are chosen as on oCIS (`OC_RUN_SERVICES`, `OC_EXCLUDE_RUN_SERVICES`, `OC_ADD_RUN_SERVICES`), and the
+    web apps are chosen with `WEB_UI_CORE_APPS`.
+  - A short trial ran on the test VM on 30 November 2026. It ran by the agent's mistake, not the owner's
+    decision, and was removed the same day. Its stack is on the unmerged branch `p126/opencloud-trial`.
+    OpenCloud 9.1.1 opened a copy of the test Drive's oCIS data in place, with two settings:
+    `OC_METADATA_PREFIX=user.ocis.` (decomposed storage) and the ownCloud names of the user directory's
+    attributes, which OpenCloud renamed (`OC_LDAP_USER_SCHEMA_ID=ownCloudUUID` and the rest). All of the
+    following matched what is on disk:
+    - 22 spaces;
+    - files, folders and file IDs;
+    - every version (444 of 444 on the busiest file);
+    - deleted items, tags, members, and file contents by checksum.
+  - Its editor bridge registered again about 30 s after a restart of OpenCloud alone; on oCIS that restart leaves
+    office files download-only.
+  - Not tested: opening and saving in ONLYOFFICE, and sign-in through authentik in a browser.
+- **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
+  (considered, set aside for now).
+
+## 2026-11-29
+
+### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
+
+- **Decision (owner, 29 November 2026, "do now"):** four fixes to `mobile_push` found by the review of its code after
+  it reached main without its own review: trouble with the key file or with Google is logged and never stops the
+  notification service (which then mails); a bare 404 no longer switches a phone off, only Google's `UNREGISTERED`
+  does; a removed phone is deleted for good, and each person may call registration and removal 30 times an hour;
+  behaviour tests on a fake site.
+- **Why:** before, one Google outage or a rotated key left a whole batch of decisions unsent with no mail, and one
+  wrong key file (a 404 for every phone) would have switched off every phone in one run.
+- **Where:** `mobile_push/sender.py`, `rules.py`, `api.py`, `events.py`, `tests/test_mobile_push_behaviour.py`,
+  register FRAPPE-29.
+- **Also (owner, 30 November 2026, "go"):** only the service's listed extra fields go into a message, each short; a
+  daily clean-up deletes phone records switched off or not seen for 90 days; the feature switch also closes the two
+  calls.
+
+### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
+
+- **Decision (owner and MD, 29 November 2026, after the MD's phone trial):**
+  - **Who it is: AuraFace v1** (fal, `glintr100.onnx`, 512 numbers per face) replaces OpenCV Zoo's SFace. YuNet
+    still finds the face and its five points; the face is lined up to the ArcFace layout by a least-squares fit of
+    those points (`custom_hr/face_auraface.py`). The match threshold is 0.40 (site config can change it).
+  - **Live face or a print or screen: MiniFASNet** V2 and V1SE (Silent-Face weights as ONNX) run on every
+    photograph. At 0.80 or more a match may be decided automatically; between 0.30 and 0.80 a person decides; below
+    0.30 nobody is offered and enrolment refuses the photograph.
+  - **One person, one employee:** an enrolment whose face matches another enrolled employee (`same_face` line 0.55,
+    stricter than the match because it is checked against the whole company) is refused. Only HR and the Field
+    Attendance Manager are told which employee, so nobody else can test photographs against the company.
+  - **The search covers the project:** a photograph is compared with every active employee deployed on any site of
+    the site's project (MD: there is no shift muster to keep the group smaller). Who may then be recorded is still
+    decided by the capture rules, and the answer names only workers the caller may record; a face that looks like
+    another team's worker is "uncertain", and a team capture of it waits for the approvers.
+  - **The live-face score** is shown only on trial sites, so nobody can tune a photograph of a screen against it.
+  - **Trials on a test site:** site config `hr_may_capture: true` lets HR try identification by face (it records
+    nothing; team captures stay with supervisors and engineers), and `test_crowd: true` adds 3,336 synthetic strangers (ControlFace10K, CC BY 4.0,
+    numbers only, `custom_hr/test_crowd/`) to every search. The page `/face-trial` enrols a face and shows whom the
+    server recognises, without recording attendance, until the mobile app has these screens.
+- **Why:** the trial on an ordinary Android phone (docs/face-trial.md): with an uncovered face AuraFace scored the
+  right person mostly 0.42 to 0.86 and other real people at most 0.19; among 3,336 synthetic strangers the closest reached
+  0.39. SFace's closest stranger reached 0.50, above its own threshold of 0.363, so it would have taken strangers for
+  workers. MiniFASNet turned down all 10 photographs shown on a laptop screen. One face registered under a second
+  name was the gap the one-person check closes.
+- **Adoption check (AGENTS.md):**
+  - *AuraFace:* Apache-2.0 for code and weights; the model card says it was trained on "commercially and publicly
+    available data", a commercial dataset it does not name. Its `glintr100.onnx` is not a copy of InsightFace's
+    non-commercial antelopev2 file of the same name: all 40 public copies of that file on Hugging Face share one
+    checksum, which differs from AuraFace's (`a7933ea5...`); whether fal started from InsightFace's weights is not
+    published. Only that file and its licence are fetched; the other files in the AuraFace repository are
+    InsightFace's models and are not used. Pinned at commit `af6d057`; Hugging Face has no release feed, so it is
+    not in the daily watch: a new version is adopted only through a pull request.
+  - *MiniFASNet:* Apache-2.0 (Silent-Face weights by Minivision, converted by yakhyo/face-anti-spoofing, release
+    `weights` of 20 December 2025, checksums equal to GitHub's own). The training data is not published.
+  - *ControlFace10K:* CC BY 4.0 (credit shown on the trial page and in face_crowd.py); synthetic people made with
+    Stable Diffusion. Many of them are near-copies of each other, so the crowd measures the margin between real
+    faces and a large crowd, not accuracy among real staff.
+  - No new Python package: OpenCV 5.0.0.93 and numpy are already pinned in the image. Advisories (OSV, GHSA) for
+    them: none open (as recorded for the first face engine).
+- **Still before production:** the legal opinion (P95), now without SFace's training-data question but with
+  AuraFace's and MiniFASNet's unnamed training data; tuning the thresholds on consenting staff in the field.
+  Earlier SFace templates no longer match (another `model_id`): those workers enrol again.
+- **Where:** `custom_hr/face_auraface.py`, `face.py`, `face_service.py`, `face_queue.py`, `face_crowd.py`,
+  `custom_hr/test_crowd/`, `www/face_trial.*`, `public/custom_hr/face_trial.*`, `deployment/face-models.json`,
+  `tools/fetch_face_models.py`, `tools/make_face_test_crowd.py`, `docs/face-trial.md`, the face tests.
+
+### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
+
+- **Decision (owner, 29 November 2026, on the app developer's questions; the agent's recommendations, the owner's
+  "go"):**
+  1. **The selfie for one's own check-in is a setting per site** ("Own check-in without a selfie"), off by default,
+     so every site keeps the selfie until an administrator ticks it. Supervisors still photograph their workers.
+  2. **The server chooses the shift** from the time: the shift that is running, and from two hours before a shift
+     starts, that shift; between two shifts, the next one. The app shows it (`shift_now` in `bootstrap`) and sends
+     none. A shift sent by an older app is still taken.
+  3. **A returned own check-in is corrected on the same entry** (`self_correct`): a new place, a word on what was
+     corrected, a new selfie when the entry has none and the site wants one. The check-in time stays the first one;
+     what the entry said before is kept in a comment and in Frappe's versions. It goes back to the approvers.
+  4. **No location at all** (deep in a tunnel): the check-in is accepted with the mark "Checked in without a
+     location" and always goes to an approver, even at a site that needs no approval and for the site's own
+     approver. No coordinates are kept with it.
+  5. **A location the phone marks as made up is refused,** for check-in, correction and check-out, and the site's
+     approvers and the attendance managers get a note that someone tried.
+  6. **Every refusal of the own check-in carries a `code`** beside the sentence (`outside_fence`,
+     `location_inaccurate`, `location_old`, `already_checked_in`, `mock_location`, and the others in `API.md`).
+- **Why:** the owner decided twice (26 and 28 November) that place and fingerprint are enough for one's own
+  check-in, but not for every site at once; a shift chosen by the person could be the wrong one, and two clocks
+  could disagree; a returned check-in had no way back, since a second one for the same shift is refused; refusing a
+  check-in without a location punishes people for where they work, but it must not approve itself; an app that
+  drops a made-up location silently hides an attempt nobody learns of; an app should not read sentences.
+- **The note about a made-up location** is written by a background job queued at once, so it survives the
+  refusal while the call itself is undone like any refusal (its request ID too).
+- **Two hours** before a shift is the agent's number, not the owner's; it is `domain.SHIFT_LEAD`.
+- **Not in this change:** the proof that a fingerprint was used (P82); codes for the supervisors' screens (team
+  capture, transfer, review), which still refuse with a sentence and the code `refused`.
+- **Where:** `custom_hr/domain.py`, `custom_hr/service.py`, `custom_hr/api.py`, `custom_hr/API.md`, the module
+  README, `docs/sop/attendance-approval.md`; P122.
+
+### Cameras on the Desk: the ERP checks every request and forwards it to the recorder; play only (P87)
+
+- **Decision (owner, 29 November 2026):** a **Cameras** application in the Desk menu, for **administrators only for
+  now**; **play only** (nothing to download); recordings kept **as long as the recorder's storage allows**. People
+  watch from the Desk in an ordinary browser, without the private network or any app ("user will not be using
+  tailnet"); only the ERP server talks to the recorder (Frigate), which stays unpublished.
+- **How it works:**
+  - The page `/cameras` is part of the ERP. Video comes through `/cameras/stream/...` on the ERP's own address.
+  - Before each such request (every recording piece, every still and the live socket) the ERP's web server asks
+    the ERP (`cameras.api.authorize_stream`, nginx `auth_request`). The ERP checks the signed-in person's role and
+    the exact address against an allow list (`cameras/rules.py`), and answers with the one recorder address the
+    request may reach and the recorder's sign-in header. Everything else is refused: Frigate's download addresses,
+    its settings, users and notifications, any other camera.
+  - The ERP signs in to Frigate with its own `viewer` account and keeps the token until shortly before it expires
+    (Frigate has no API keys).
+  - Video does not pass through the ERP's Python workers: the web server streams it, so a viewer does not hold a
+    worker.
+  - Live view uses Frigate's restream (go2rtc) over its MSE socket; recordings play as HLS, natively on Safari and
+    iPad, with **hls.js** elsewhere (the player Frigate's own interface uses).
+- **Why this and not the alternatives:**
+  - *Frigate's own page through a proxy:* it would publish its whole interface (settings, exports, users) to
+    anyone the proxy lets in, and its camera limits for non-admin roles have an open flaw (GHSA-74x4-gw64-2mq5).
+  - *Each person a Frigate account:* a second sign-in to keep in step with ours, and the same flaw.
+  - *Video through Python:* each viewer would hold an ERP worker for as long as they watch.
+- **Accepted limits:**
+  - "Play only" means no download button and no download address; a determined person can still record their
+    screen or capture the stream. Nothing in a browser can prevent that.
+  - The recorder's certificate is its own, so it is not checked by name. The address must be a private or
+    tailnet IP, and the tailnet authenticates the machine.
+  - Live video uses the upload of the place where the recorder stands.
+  - **The ERP's `viewer` account in Frigate (owner accepted, 29 November 2026).** The Frigate trial (P46) was
+    accepted with administrator accounts only while advisories for lower roles stay open. This account is the one
+    exception: it is not camera-limited (GHSA-74x4-gw64-2mq5 concerns those), its token never reaches a browser, and
+    the ERP forwards only allowed addresses, so `/api/notifications/` (GHSA-w3c4-957q-2jw4) is out of reach.
+- **Where:** `erpnext_drive_integrations/cameras/`, `www/cameras.*`, `public/cameras/`, the `/cameras/stream/`
+  location in `deployment/erp/frappe.conf.template`, `integrations/frigate/config.yml` (restream, retention),
+  register FRIGATE-1 to FRIGATE-3 and BUILD-2, `docs/sop/cameras.md`, `tests/test_cameras.py`.
+
+### Recordings are kept until the space runs out (P87, P46)
+
+- **Decision (owner, 29 November 2026):** "as long as its allocated storage allows". The recorder's day limits are
+  only a far ceiling (3650 days); Frigate's own cleanup deletes the oldest recordings when less than about an hour
+  of space is left. On the trial that space is the recordings dataset's quota (100 GiB: about three and a half
+  days for the trial camera, measured on 29 November 2026 at about 29 GB a day: 2.3 GB an hour by day, 0.15 at
+  night). Snapshots are outside that cleanup and keep 30 days.
+- **Why:** the owner wants the longest history the disk allows, not a fixed number of days.
+- **Where:** `integrations/frigate/config.yml`, register FRIGATE-2.
+
 ## 2026-11-28
+
+### Phone alerts carry a sort and a mark, never the document or the site (P108)
+
+- **Decision (owner, 28 November 2026, on the native app's list on public PR #114):**
+  - A phone alert carries its reason, whether it needs a decision, a short code for the sort of thing (`about`:
+    `attendance`, `payment`, `purchase`, `leave`, `petty_cash`, `store`) and a **mark**. It no longer carries the
+    document type, the document ID, the site or the site's name. The removal carries the mark alone.
+  - The mark is keyed with the site's own encryption key and is different for every person, so whoever carries the
+    message cannot tell what waits, nor that two people wait for the same thing.
+  - On a locked phone the app may say the sort ("Payment waiting"), never a name or an amount.
+  - "What waits for me" also gives the things themselves, each with its mark, to the signed-in person. The phone
+    opens the right thing from that, and sets its own list right when a removal was lost.
+- **Why:** the earlier shape let Google see which document waited for whom, and a site's name. The phone needs
+  neither from the message: it asks the server as the signed-in person.
+- **Where:** `erpnext_drive_integrations/notifications/` (`rules.about`, `rules.mark`, `api.waiting`),
+  `erpnext_drive_integrations/mobile_push/rules.py` (`message`).
+
+### The owner's answers to the native app's list of server needs (P50)
+
+- **Decision (owner, 28 November 2026, public PR #114):**
+  - The app offers two decisions, Approve and Reject, and shows a returned attendance entry as "Rejected". The
+    server's own words and rules stay (`Return`, with a remark always required). For other ERPNext approvals the
+    app shows the actions each workflow has.
+  - Delegation of approvals is agreed in principle. It becomes a work item of its own, after sign-in works.
+  - Proof that a fingerprint was used is agreed for every decision, built with the phone's key (P82).
+  - The server does not pause its 4-hour reminder for a phone that runs a reminder of its own.
+  - Who sends mail alerts is decided after mail sign-in works on the test site.
+  - "Save to phone" for mail attachments can be switched on only by an admin.
+  - The site reminder on a locked phone says "your site", not the site's name.
+  - The consent text for the site reminder is written with the face agreement and reviewed with it.
+- **Why:** so the app and the server are built on the same rules while both are in progress.
+- **Where:** nothing is built by this entry; each point is built under its own work item.
+
+### The notification service: one trigger, one record per person and thing (P108)
+
+- **Decision:**
+  - Every message the business system sends to a person goes through `notifications.service.notify`. A message is
+    either **decide** (it waits for the person: the phone alerts round the clock, with a reminder every 4 hours
+    between 07:00 and 21:00) or **inform** (the read-only Notices room in chat; it never rings). Mail is the
+    fallback.
+  - One record per person and thing (`Notification Record`), without any text, kept 90 days after it is closed.
+    The database refuses a second open record, so a repeated event is sent once.
+  - When a thing leaves the state its records were made for, they are closed and the phones get a content-free
+    "remove" message. An hourly run closes what the events missed.
+  - "What waits for me" (`notifications.api.waiting`) gives numbers only: in total, per kind of thing and per site.
+  - The phone channel (`mobile_push`) keeps the phone list and the sending. Its triggers moved into the service, so
+    an event has one trigger.
+- **Why:** owner, 27 November 2026 (P108, and the answers on the app's plan): one place decides who is told what
+  and how, alerts carry no content, and the numbers the app shows come from the server.
+- **Choices (owner, 28 November 2026):** a returned attendance entry counts as "decide"; a person without a phone
+  gets one mail and no reminders; no second mail where a workflow already mails its approvers; nothing sends
+  "inform" yet (admin alerts and document notices will); the portal's older opt-in browser alerts keep their own
+  triggers for now.
+- **Where:** `erpnext_drive_integrations/notifications/`, `erpnext_drive_integrations/mobile_push/`.
+
+### Version handshake between the server and the mobile apps (P104)
+
+- **Decision:** `custom_hr.api.bootstrap` tells the apps, next to `version`, a `contract` (a 12-character
+  fingerprint of the functions they call and the fields they read) and the site's `minimum_app_version` (site
+  setting `mobile_minimum_app_version`). The fingerprint is recorded in the code and a test computes it again, so
+  a mobile-facing change cannot go unnoticed. The app shows "update needed" below the minimum; the server does not
+  refuse calls by version, and a missing or mistyped setting turns nobody away.
+- **Why:** owner, 27 November 2026 (the native app's request on public PR #114): an app that is older than the
+  server's functions should say "update needed" instead of showing strange errors.
+- **Where:** `erpnext_drive_integrations/custom_hr/contract.py`, `custom_hr/api.py` (`bootstrap`),
+  `tests/test_mobile_contract.py`.
+
+### Request IDs on every save, and decisions made on the revision the person saw (P103)
+
+- **Decision:**
+  - Every attendance save answers with the request ID the app sent. The calls that only change an entry
+    (`submit`, `self_check_out`, `verify`, `review`, `review_many`) are carried out once per ID: a repeat changes
+    nothing and gets the first answer. The ID is written down in the same transaction as the change, so a refused
+    save does not use its ID up. IDs are kept 90 days in a read-only record (`App Request`).
+  - `request_status` tells a person what happened to their own request ID. Someone else's ID and an unknown ID
+    answer the same: nothing.
+  - `verify`, `review` and `review_many` take the revision the person saw. An entry that changed since is not
+    decided; `review_many` says per entry `done`, `changed` (with who decided and when), `not_allowed` or
+    `refused` (owner, 28 November 2026, on the native app's list on public PR #114).
+  - All of it is optional for the caller, so the web page and older apps are not turned away.
+- **Why:** owner, 27 November 2026: a failed save should be pinned to one point without reading server logs, and a
+  save sent twice over a poor connection must not be carried out twice. A person must never decide something that
+  changed while their screen was open.
+- **Not in it:** ERPNext's own `apply_workflow` (other approvals) takes neither yet; that comes with the server's
+  list of waiting approvals.
+- **Where:** `erpnext_drive_integrations/custom_hr/request_log.py`, `service.py` (`check_revision`, `refusal`),
+  `api.py`, `API.md`, `tests/test_request_ids.py`.
 
 ### Team tasks are built inside ERPNext; Vikunja and Gameplan considered and set aside for now (P121)
 
@@ -598,6 +929,41 @@ discussion that led to a decision is not repeated here.
   `deployment/drift-check.service.example`, `deployment/README.md`, `docs/sop/production-release.md`,
   `tests/test_drift_mounts.py`.
 
+### The Android app is rebuilt natively; Phase 0 lays the foundation (P50)
+
+- **Decision:** the Android app is rebuilt in Kotlin with Jetpack Compose in `mobile-native/`, beside the Expo app,
+  which stays the app in use until the native one does everything it does and passes the same checks; the iPhone
+  app follows after Android. The rules live in a pure Kotlin module without Android, so they can be shared with an
+  iPhone app later without choosing a cross-platform framework now. Built in from the first day: a data-flow
+  tracker (one tracking number per action, a mark at each of eight points, a read-back comparison after every
+  save), building blocks that cannot show an action word without an action, no backup or screenshot of app data,
+  one command that runs every check, and a pinned checksum for every library.
+- **Why:** developer's decision with the owner's agreement, 26 November 2026 (confirmed by the owner on 27 November), after the P82 trial showed the
+  sign-in key, the fingerprint lock and the computer sign-in must be native code anyway. Testing the Expo app
+  showed taps that led nowhere and failures without a reason; the tracker and the building blocks make those two
+  faults visible or impossible. Crash reports will use Google's free service (developer's choice, not added yet).
+- **Dependency review:** on 26 November 2026, Kotlin 2.2.10, the Android Gradle plugin 9.2.1, Compose BOM
+  2026.09.00 (UI, Material 3, adaptive navigation suite), AndroidX Activity 1.12.4 and Biometric 1.1.0
+  (Apache-2.0) and JUnit 4.13.2 (EPL-1.0, tests) were checked in OSV: none open (the two Kotlin standard-library
+  entries were fixed before 1.6; JUnit's was fixed in 4.13.1). detekt is not added yet: its stable release does not
+  support this Kotlin version; Android lint runs with warnings as errors meanwhile. Added for the screen tests
+  (tests only, not in the app): Robolectric 4.18 (MIT, active, released 13 November 2026) and Compose's UI test
+  library; OSV, 26 November 2026: none open.
+- **Checked in CI (owner's go after review, 27 November 2026; P100):** `gradle checkAll` runs in the `native-app`
+  job of `.github/workflows/check.yml` on every push and pull request, so the app's tests, lint and checksum check
+  no longer run only on the developer's computer. Gradle is downloaded at 9.9.2 and checked against its published
+  SHA-256. GitHub Security Advisories for Gradle, checked 27 November 2026: one critical (GHSA-3cfg-jpcr-gfp3) and
+  seven high (GHSA-7f7r-77ff-fr6f, GHSA-99wf-vhq9-wm2x, GHSA-4mf6-7pm2-6wm8, GHSA-35pj-rg5r-8rpv, GHSA-gqrr-4j89-5267,
+  GHSA-pcp8-98xm-c6pr, GHSA-j5m7-59rp-24f5) affect versions before 9.9.2 (released 19 November 2026), which fixes them all; the README now asks for 9.9.2 or newer.
+  The checksum list gains the Linux and Mac copies of the Android build tool aapt2 (from Google Maven; the Windows
+  copy matched the existing entry), which a list made on Windows lacks.
+- **Review fixes (27 November 2026):** the calling layer treats a redirect as signed out (the sign-in service in
+  front sends an expired session to its login page), shows the server's refusal sentence only when it is readable
+  text (no error dump, code or page; the original stays in the test-build detail), and no longer crashes when
+  sign-out clears the tracker while a save waits.
+- **Where:** `mobile-native/` (README), `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+
 ### One build loop for every screen of the mobile app (P100)
 
 - **Decision:** every screen of ERP Mobile goes through one loop: a tap and state list (loading, empty, offline,
@@ -656,6 +1022,8 @@ discussion that led to a decision is not repeated here.
 
 ### Face engine: OpenCV Zoo's YuNet and SFace in the ERP image, pinned by commit and checksum (P95)
 
+- **Superseded on 29 November 2026:** AuraFace replaces SFace; YuNet stays (see "Face engine: AuraFace replaces
+  SFace" above).
 - **Decision:** the face engine uses YuNet (detection) and SFace fp32 (128 numbers per face) from OpenCV Zoo at
   commit `48b10fa`, fetched into the ERP add-on image with a SHA-256 check per file, and run by the OpenCV already
   in the image (5.0.0.93, pinned). It is switched on per site in site config. A photograph must hold exactly one
@@ -813,6 +1181,7 @@ discussion that led to a decision is not repeated here.
 
 ### Face model: build on SFace now; the legal opinion and the training-data question are settled before production (P95)
 
+- **Superseded on 29 November 2026:** AuraFace replaces SFace (see "Face engine: AuraFace replaces SFace" above).
 - **Decision:** the face engine uses OpenCV Zoo's SFace (fp32) with the YuNet detector, run by OpenCV on the server.
   The unanswered question of which dataset trained the published SFace weights was added to the existing upstream
   issue (opencv/opencv_zoo#313). The residual risk, and the lawyer's opinion, are settled before the app is
@@ -868,7 +1237,8 @@ discussion that led to a decision is not repeated here.
 - **Decision:** HR enrols field workers with one good phone (several angles, checked against their ID); the server
   keeps encrypted face templates, never the supervisor's phone. The supervisor photographs each worker without
   selecting them first; the phone checks liveness offline (MediaPipe head turn and blink, a photo and screen
-  check), the server matches against that site's roster (SFace). Uncertain matches are picked by the supervisor
+  check), the server matches against that site's roster (SFace; since 29 November 2026 AuraFace against the
+  project's deployed workers, with a live-face check on the server too). Uncertain matches are picked by the supervisor
   when online; offline captures are queued and the project manager clears what the server cannot match. Consent
   is a separate agreement at onboarding, with a path without a face for those who refuse. A lawyer's opinion
   under India's DPDP Act is obtained before launch; development goes ahead meanwhile with synthetic or consenting
@@ -943,6 +1313,39 @@ discussion that led to a decision is not repeated here.
   photo and document store (P74) and passkeys in the app (P82).
 - **Where:** `docs/p-list/mobile.md` (P50), `docs/p-closed.md` (P23).
 
+### Camera recording trial with Frigate on TrueNAS (P46)
+
+- **Decision:** start P46 as a trial with one camera on the local network. Use the
+  official TrueNAS catalogue app Frigate 0.18.3 (standard image, pinned by digest),
+  detection with OpenVINO on the processor, recordings in their own dataset with a
+  100 GiB quota, and only the web port with a login published, on the local and private
+  networks. Coral is dropped: Frigate 0.18.3's hardware guide no longer recommends it for
+  new installations, and the PCIe version needs a host driver that TrueNAS updates remove.
+  Hardware for more cameras and remote sites is decided after the trial.
+- **Why:** the owner asked for a proof of concept with one camera, without capacity
+  planning. The host's processor has no graphics chip, which is enough for one camera.
+- **Adoption review (26 November 2026):** MIT licence (checked at v0.18.3); actively
+  maintained (monthly releases, last 19 November 2026); fixes are published as GitHub
+  security advisories with releases. The 2026 history is heavy: several critical flaws
+  (remote code execution, some without a login, fixed in 0.18.2 and 0.18.3). Hence 0.18.3
+  as the minimum, Frigate in the daily upstream watch, no internet exposure, and administrator
+  accounts only.
+- **Open advisories (checked 27 November 2026 against Frigate's own advisory pages and the
+  source of v0.18.3):** five list no fixed version. Two are high and are closed in 0.18.3 in
+  the code, although their pages were never updated: GHSA-c4qf-xxq4-vf55 (the logs route is
+  administrator-only now) and GHSA-mgh5-cr9h-g6hr (the proxied go2rtc interface is gone).
+  Three medium ones remain: GHSA-74x4-gw64-2mq5 (recordings of other cameras for a
+  camera-limited user; still in the web server configuration), GHSA-w3c4-957q-2jw4 (a
+  signed-in user can make the server call internal addresses; not checked in the code) and
+  GHSA-4xp7-86rr-9758 (a hostile camera can crash the bundled go2rtc 1.9.14). The first two
+  need a signed-in account with lower rights, the third a hostile camera. The code was read;
+  the attacks were not tried.
+- **Owner's acceptance (27 November 2026):** the trial runs with these open, on the private
+  network, with administrator accounts only and our own camera. No camera-limited or
+  view-only accounts until GHSA-74x4-gw64-2mq5 is fixed. Production is decided after the
+  trial, including whether detection is needed at all.
+- **Where:** `integrations/frigate/`, `deployment/upstream-watch.json`. AI-assisted by Claude.
+
 ### The mail archive reader signs in with a passkey, to mail only (P69)
 
 - **Decision:** the archive is read through the dedicated `archive-reader` account in webmail, signing in with a
@@ -968,6 +1371,19 @@ against the upstream release tag. The security fix comes before the mail archive
 
 Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#fixed-in-202687);
 [advisories](https://github.com/goauthentik/authentik/security/advisories).
+
+### Mobile alerts go directly to Google FCM, data only (owner)
+
+- **Decision:** alerts to the closed app are sent by ERPNext **directly to Google's Firebase Cloud Messaging**
+  (HTTP v1), as high-priority **data-only** messages; the app writes the visible text and shows the full-page
+  ringing alert for **every approval** (owner), a normal alert when an entry is returned. Alerts only for what
+  waits for the person and what was returned to them. iPhone later, directly to Apple (APNs). This replaces the
+  earlier plan to relay through Expo's push service.
+- **Why:** the way large apps do it, one company less between ERPNext and the phone; the message carries no
+  text, names or amounts, so Google sees only a kind, a document type and ID, and a site. FCM costs nothing.
+- **How:** the service-account key is a file on each server (`mobile_push_fcm_key_file`), never in the
+  repository; one phone per person; dead push addresses are switched off on Google's 404 / `UNREGISTERED`.
+- **Where:** `erpnext_drive_integrations/mobile_push/` (server), `mobile/` (app).
 
 ## 2026-11-25
 
@@ -1831,3 +2247,109 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/config/proxy/office-acme.yml`, `tools/prepare_test_relay.py`,
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
+
+### Alerts in the native app: Google's messaging library, and every word written by the app (P50, P108)
+
+- **Decision:** The native Android app receives alerts through Firebase Cloud Messaging
+  (`firebase-messaging` 26.0.2), the messaging part only: no analytics, no crash reports,
+  no advertising ID. There is no settings file in the project and no build plug-in for it;
+  the four values the library needs are private build properties, as the server address
+  is. A signal carries a kind and short fields only. Every word an alert shows is a fixed
+  sentence in the app (`core/Alerts.kt`); nothing the app shows is ever taken from a signal, and
+  an unknown kind is dropped. The server must send data-only signals: one that carries a
+  ready-made notification text is shown by Google's library itself while the app is in
+  the background, without asking the app. The phone remembers a short fingerprint of each
+  waiting reference (at most 500) so it can count and remove, never the reference. A
+  phone without its key shows no alert. An alert decides nothing: a
+  tap opens the app, which asks for the fingerprint first. A lost key removes every alert.
+  The phone asks Google for a delivery address only when the app asks for one.
+- **Why:** An Android app that is closed can only be reached through this service; the
+  earlier app used the same service through a packaged library. Writing the words in the
+  app means a wrong or forged signal cannot put a name or an amount on a locked phone.
+  Leaving out the settings file keeps a deployment's identity out of this repository and
+  removes one build tool.
+- **Consequence:** The library makes its own connection to Google, the one exception to
+  "the app talks to one server". Google learns that the app is installed on a phone,
+  when a signal is delivered, and the signal's short fields: its kind and, for an
+  approval, a rejection or a removal, the document type and name the server puts in so the phone can count and
+  remove. Open with the owner: the server sends a keyed fingerprint instead of the name.
+  A "decided elsewhere" signal that gets lost leaves a count too high until the real
+  Inbox sets it right (not built yet). The fingerprint match is known to the phone only;
+  the server gets no proof of it (open with the owner). Phones without Google services
+  get no alerts this way. The merged app also
+  carries the library's own permissions (network state, wake lock, receiving messages).
+- **Checked:** version published 11 November 2026 (older than two weeks); all 63 resolved
+  library versions asked in OSV on 28 November 2026, none used by the app has an open
+  advisory; every one has its checksum in `gradle/verification-metadata.xml`, recorded by Gradle at
+  the first download and not compared with a second source.
+- **Where:** `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt`,
+  `AlertsScreen.kt`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### Native app: the approval's full page also while the phone is in use, by the person's own switch (P50, P108)
+
+- **Decision:** The native Android app asks for `SYSTEM_ALERT_WINDOW` ("display over other
+  apps"). It is used for one thing: when an approval rings while the phone is unlocked and
+  in use, the app opens its own full page (`RingActivity`), the same page a locked phone
+  shows. Only where the person switched it on in the phone's settings; the Alerts screen
+  says what happens without it and leads to the switch. The app draws no window over any
+  other app. Decided by the developer on 28 November 2026: both, according to the phone.
+- **Why:** Android shows an app's full page by itself only on a locked or dark phone; on a
+  phone in use it shows a banner. People who decide approvals asked for the full page in
+  both cases. On current Android an app may open a page from the background only in a few
+  cases; this switch is the one a person can give an app.
+- **Consequence:** Phones without the setting (phones with little memory) and people who
+  leave it off get the banner, which rings and carries Approve, Reject and Remind. The
+  page shows fixed words only and decides nothing. It opens only for an approval the phone
+  did not know yet or a reminder the person asked for, never during a call, at most once
+  a minute, and its buttons answer only after a moment. The store may ask for a reason
+  for this permission at release. A repository test holds that nothing is drawn over other apps.
+- **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
+  `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
+  Claude Code.
+
+### Our own copies of everything we pin, and a licence hold (P124)
+
+- **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
+  so a rebuild does not depend on the publisher still serving it ("option C"). `tools/upstream_copies.py` reads the
+  upstream watch's inventory and copies every image pinned by digest (the index and our platform's manifest, config
+  and layers), the source of every component pinned by commit with its licence files, and the release files the ERP
+  build downloads (frappe-bench, Node.js, Yarn), checking every byte against the publisher's digest or checksum. It
+  runs daily on the test VM into a content-addressed store that is synced to a versioned RustFS bucket the job
+  cannot purge, and in a GitHub Actions run of the private repository that pushes the same copies to a private
+  container registry (images keep their digest). Copies are never removed. The servers keep downloading from the
+  publishers; switching them to our copies for every deploy ("option D") is left for later, per app, because it makes
+  the copy store part of every production deploy.
+- **Decision (owner, 30 November 2026):** if an upstream changes its licence in a way that affects us, we stay on the
+  last version under a suitable licence and part ways with them. `deployment/licence-policy.json` lists the licences
+  we accept, by strength. The watch compares the licence of the version we pin with the default branch and the newest
+  release: a licence not on the list is an urgent **hold**; a stronger copyleft goes to the owner to review. A
+  recorded hold makes the tests fail if the pin moves past its last suitable version.
+- **Why:** a plain GitHub fork is manual, sits on the same platform as the original, and copies only the source,
+  while we deploy images and release files. Deleted projects, takedowns, suspended accounts, removed images (the 2025
+  Bitnami removal) and licence changes have all broken other setups. Nothing new is adopted: the copy tool uses only
+  Python's standard library and the registries' public API; the bucket upload uses the backups' pinned AWS CLI image
+  and storage hardening. Measured on 30 November 2026: the 20 digest-pinned images are 4.2 GB to download.
+- **Where:** `tools/upstream_copies.py`, `tools/upstream_watch.py`, `deployment/licence-policy.json`,
+  `deployment/upstream-copies.service.example` and `.timer.example`, their tests, `docs/sop/upstream-copies-restore.md`,
+  `docs/sop/upstream-licence-change.md`, `docs/disaster-recovery.md`. AI-assisted by Claude Code.
+
+### Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)
+
+- **Decision (owner, 30 November 2026):** Android keeps the signed APK we host, with the sign-in key created inside
+  ERP Mobile. On Apple devices, Apple Passwords holds the keys for now: every Apple user is put in the Apple exception
+  group (no longer kept small) until the Apple version of ERP Mobile exists. That app will create one key per device,
+  on the iPhone and on the iPad, each in the device's secure hardware and marked this-device-only, locked to the
+  biometrics enrolled at sign-up and checked with Apple App Attest; each device is approved by the admin, so an iPad
+  can sign in by itself without the phone. When a person has set up the app, the admin takes them out of the group
+  and their Apple Passwords key is refused.
+- **Decision (owner, 30 November 2026): two devices, tablets on request.** Each person has one phone and one
+  computer; the newest sign-in of a kind ends the older one. A tablet, Android or iPad, is enrolled only on request
+  and approved by the admin, with a key of its own that signs in that tablet only: it cannot sign in a computer by
+  QR, the phone or any other session. Until the Apple app exists, the Apple group keeps its extra tablet session,
+  because Apple Passwords keys cannot be tied to one device.
+- **Why:** no Apple app exists yet, and an Apple user outside the group could not sign in at all. Apple Passwords
+  keys copy to every device on the person's Apple ID and can be shared, so one phone per person cannot be enforced for
+  them: this is accepted until the Apple app, which keeps each key in one device as the Android app does. The group is
+  the switch that moves people off Apple Passwords one by one.
+- **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
+  configuration. AI-assisted by Claude Code.

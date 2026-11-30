@@ -158,12 +158,17 @@ profile used has no Drive project but the server runs Drive, see
     install -m 0644 /tmp/host-checks/cloud-*.service /tmp/host-checks/cloud-*.timer /etc/systemd/system/
     install -d /etc/systemd/system/docker.service.d
     install -m 0644 /tmp/host-checks/docker.service.d/10-after-tailscale.conf /etc/systemd/system/docker.service.d/
-    systemctl daemon-reload && systemctl enable cloud-boot-check.service cloud-restart-watch.timer
-    systemctl start cloud-restart-watch.timer
+    systemctl daemon-reload && systemctl enable cloud-boot-check.service cloud-restart-watch.timer cloud-network-check.timer
+    systemctl start cloud-restart-watch.timer cloud-network-check.timer
 
 `daemon-reload` does not restart Docker or any container; the Docker drop-in
 takes effect at the next Docker start. Test the boot check without rebooting
 with `python3 /opt/cloud-host-check/host_check.py boot --config /etc/cloud-host-check/config.json`.
+
+**Network check (P128), every host.** Every two minutes `host_check.py network` checks an IPv4 default route, a
+name lookup and a connection out (by default the deployment's own public name from the profile;
+`host_checks.network` may name others). It mails the admin once when this breaks and once when it is back, and
+changes nothing on the server. What to do when the mail comes: `docs/sop/admin-alerts-and-daily-checks.md`.
 
 **Editor check (P80), hosts with Drive.** The renderer adds an `editor` section
 (the Drive URL from the profile; `host_checks.editor` overrides settings or is

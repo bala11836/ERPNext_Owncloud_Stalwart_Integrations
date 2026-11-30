@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, entry_access, self_sites, supervised_users, can_verify, approval_access
-from erpnext_drive_integrations.custom_hr import service
+from erpnext_drive_integrations.custom_hr import contract, request_log, service
 
 
 def data(value):
@@ -28,9 +28,13 @@ def bootstrap():
             doc=frappe.get_doc('Field Site',name)
             check_in_sites.append(dict(name=name,label=doc.site_name,project=doc.project,latitude=doc.latitude,longitude=doc.longitude,
                 radius_m=doc.radius_m,maximum_accuracy_m=doc.maximum_accuracy_m,
+                shift_now=service.shift_now(doc),self_photo_required=not doc.get('self_photo_optional'),
                 shifts=[dict(service.shift_details(doc,s),label=label) for s,label in [(doc.day_shift,'Day'),(doc.night_shift,'Night')]]))
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=is_manager(user),
-        sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,version='0.2.0')
+        sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,version='0.2.0',
+        # The version handshake (P104): what the apps depend on, and the oldest app this site still accepts.
+        contract=contract.FINGERPRINT,
+        minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')))
 
 
 @frappe.whitelist()
@@ -74,7 +78,7 @@ def entry(name):
     require_user();doc=frappe.get_doc('Field Attendance Entry',name)
     if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     fields=['name','employee','employee_name','site','project','attendance_date','shift','attendance_status','state','work_mode','asset',
-            'remarks','review_remarks','photo','latitude','longitude','accuracy_m','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required']
+            'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required']
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
@@ -115,8 +119,8 @@ def approvals(site,shift=None):
         details=service.shift_details(location,shift);filters.update(shift=shift,attendance_date=details['attendance_date'])
     query = frappe.qb.from_(entry_table).select(
         'name', 'site', 'employee', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'state',
-        'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline',
-        'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method',
+        'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline', 'location_missing',
+        'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
     ).where(eligible)
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -135,38 +139,70 @@ def verifications(site):
         return []
     records = frappe.get_all('Field Attendance Entry', filters={
         'site': site, 'state': 'Pending Verification', 'responsible_supervisor': ['in', supervisors],
-    }, fields=['name', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'captured_by'],
+    }, fields=['name', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'captured_by', 'revision'],
         order_by='submitted_at asc', limit=200)
     return records
 
 
-@frappe.whitelist(methods=['POST'])
-def verify(name, decision, remarks=''):
-    return service.verify_entry(name, decision, remarks)
+# Request IDs (P103): every save answers with the ID the app sent. The calls that make an entry keep it on the entry;
+# the calls that only change one are carried out once per ID (request_log.once). `revision` is the revision the
+# person saw: a record that changed since is not decided.
+def with_id(result, payload):
+    return dict(result, request_id=payload.get('request_id'))
 
 
 @frappe.whitelist(methods=['POST'])
-def save_capture(payload):return service.capture(data(payload))
+def verify(name, decision, remarks='', revision=None, request_id=None):
+    return request_log.once('verify', request_id, lambda: service.verify_entry(name, decision, remarks, revision), name)
 
 
 @frappe.whitelist(methods=['POST'])
-def submit(name):return service.submit_entry(name)
+def save_capture(payload):
+    payload = data(payload)
+    return with_id(service.capture(payload), payload)
 
 
 @frappe.whitelist(methods=['POST'])
-def review(name,decision,remarks=''):return service.review_entry(name,decision,remarks)
+def submit(name, request_id=None):
+    return request_log.once('submit', request_id, lambda: service.submit_entry(name), name)
 
 
 @frappe.whitelist(methods=['POST'])
-def review_many(names,decision,remarks=''):return service.review_many(data(names),decision,remarks)
+def review(name, decision, remarks='', revision=None, request_id=None):
+    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name)
 
 
 @frappe.whitelist(methods=['POST'])
-def self_check_in(payload):return service.self_capture(data(payload))
+def review_many(names, decision, remarks='', request_id=None):
+    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks))
 
 
 @frappe.whitelist(methods=['POST'])
-def self_check_out(payload):return service.self_checkout(data(payload))
+def self_check_in(payload):
+    payload = data(payload)
+    return with_id(service.self_capture(payload), payload)
+
+
+@frappe.whitelist(methods=['POST'])
+def self_correct(payload):
+    """Put a returned own check-in right and send it again (P122)."""
+    payload = data(payload)
+    return request_log.once('self_correct', payload.get('request_id'), lambda: service.self_correct(payload),
+                            payload.get('name'))
+
+
+@frappe.whitelist(methods=['POST'])
+def self_check_out(payload):
+    payload = data(payload)
+    return request_log.once('self_check_out', payload.get('request_id'), lambda: service.self_checkout(payload),
+                            payload.get('name'))
+
+
+@frappe.whitelist(methods=['GET'])
+def request_status(request_id):
+    """What happened to one of my own request IDs (P103): the calls made with it and the entry it made."""
+    require_user()
+    return request_log.status(request_id)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -176,7 +212,7 @@ def my_attendance():
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     if not employee:return []
     return frappe.get_all('Field Attendance Entry',filters={'employee':employee,'entry_type':'Self'},
-        fields=['name','site','shift','attendance_date','state','check_in_time','check_out_time','checkout_method','captured_offline',
+        fields=['name','site','shift','attendance_date','state','check_in_time','check_out_time','checkout_method','captured_offline','location_missing','revision',
                 'review_remarks','attendance'],order_by='attendance_date desc, check_in_time desc',limit=100)
 
 
@@ -213,6 +249,8 @@ def save_site(payload):
     doc=frappe.get_doc('Field Site',p['name']) if p.get('name') else frappe.new_doc('Field Site')
     for f in ('site_name','company','project','day_shift','night_shift','latitude','longitude','radius_m','maximum_accuracy_m'):
         doc.set(f,p.get(f))
+    # Only when sent: a client that does not know the setting must not switch it off by saving the site.
+    if 'self_photo_optional' in p:doc.self_photo_optional=cint(p.get('self_photo_optional'))
     doc.enabled=1;doc.set('members',[]);doc.set('assets',[])
     for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier')))
     for asset in p.get('assets',[]):doc.append('assets',dict(asset=asset))
@@ -255,9 +293,21 @@ def face_enrol(employee,photos,consent):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_identify(site,shift,photo):
+def face_identify(site,photo,shift=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,shift,photo)
+    return face_service.identify(site,photo,shift)
+
+
+@frappe.whitelist(methods=['GET'])
+def face_sites():
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.sites_for_faces()
+
+
+@frappe.whitelist(methods=['GET'])
+def face_people(site):
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.people(site)
 
 
 @frappe.whitelist(methods=['POST'])

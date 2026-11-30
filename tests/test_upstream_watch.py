@@ -307,6 +307,10 @@ class RepositoryInventoryTests(unittest.TestCase):
         self.assertIn('tools/upstream_watch.py', service)
         self.assertIn('LoadCredential=github-token:', service)
         self.assertNotIn('push', service)
+        # The root pull must not inherit UMask=0077, or the unprivileged run cannot read what it updated.
+        pulls = [line for line in service.splitlines() if line.startswith('ExecStartPre=') and ' pull ' in line]
+        self.assertEqual(len(pulls), 1, pulls)
+        self.assertIn('umask 022 &&', pulls[0])
         self.assertRegex(timer, r'OnCalendar=\*-\*-\* \d\d:\d\d')
         self.assertIn('Persistent=true', timer)
         example = json.loads((ROOT / 'deployment/upstream-watch.example.json').read_text())

@@ -53,6 +53,7 @@ private companion.
 | B2 | Photo-store Drive account and its token renewal | operator | set-up, renewal failure | in use | — | yes |
 | B3 | Per-person storage quota and camera viewers | admin | joiner, request | designed | — | yes |
 | B4 | Lost or stolen phone (remote wipe, key removal, sessions ended) | employee, admin | loss or theft | **gap** | — | no |
+| B5 | Camera access on the Desk (admins only for now) and the ERP's account on the recorder, its password and token (P87) | owner decides; admin, operator | access change, set-up, rotation | designed | [cameras](cameras.md) | yes |
 
 ### C. Attendance and HR
 
@@ -115,6 +116,8 @@ private companion.
 | G8 | Test-site deployment | operator, developer group | each test deploy | partly | — | yes |
 | G9 | Test data refresh | owner, System Manager | on demand | in use | — | yes |
 | G10 | Production approval on GitHub and a break-glass deploy or rollback | owner | P71 | designed; break-glass a gap | — | yes |
+| G11 | An upstream changes its licence: hold at the last suitable version and part ways (P124) | operator, owner | watch finding | partly | [licence change](upstream-licence-change.md) | no |
+| G12 | Rebuild from our own copies of the upstream components; quarterly drill (P124) | operator | upstream gone, every quarter | partly | [restore from copies](upstream-copies-restore.md) | yes |
 
 ### H. Security and secrets
 

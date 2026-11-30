@@ -512,7 +512,7 @@ Made against: v16.60.2 (`2df0425`).
 
 ### FRAPPE-30 Face calls rely on the rate limiter (P125)
 
-- **What:** `face_identify` and `face_capture` (60 an hour) and `face_enrol` (20 an hour) are limited per person
+- **What:** `face_identify` and `face_capture` (120 an hour) and `face_enrol` (40 an hour) are limited per person
   with `frappe.rate_limiter.rate_limit(limit=..., seconds=3600, methods=['POST'], ip_based=False, user_based=True)`,
   under `@frappe.whitelist`. Made against Frappe 16.60.2 on 30 November 2026.
 - **How:** our code only; nothing of Frappe's is patched.

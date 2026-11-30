@@ -207,7 +207,7 @@ November 2026 (P95).
     Biometric Consent record `live_step_passed` (read-only). The server cannot see the step itself: it records what
     the app reports, so the step adds to the live-face check, it does not replace it.
   - **Rate limits per person** (`frappe.rate_limiter.rate_limit`, register FRAPPE-30): `face_identify` and
-    `face_capture` 60 calls an hour, `face_enrol` 20 an hour.
+    `face_capture` 120 calls an hour, `face_enrol` 40 an hour (owner: up to 30 workers per supervisor, 30 people per enrolment session).
   - **Genuine look-alikes (twins).** When enrolment finds the face already enrolled as another employee, HR or the
     Field Attendance Manager (who are told whom) may enrol anyway with `override_reason` (10 to 300 characters),
     after checking both identity documents ([SOP](../../docs/sop/field-face-enrolment-and-consent.md), step 5a). The

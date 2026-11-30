@@ -13,7 +13,7 @@ discussion that led to a decision is not repeated here.
     before it sends a face; the server takes the app's report as `live_step` on identification, team captures and
     enrolment, validates it strictly and records `live_step_passed`. A Field Site setting
     (`face_live_step_required`) makes it required; **off by default** so older apps keep working. No video is sent.
-  - **Rate limits** per person on identification and captures (60 an hour) and enrolment (20 an hour).
+  - **Rate limits** per person on identification and captures (120 an hour) and enrolment (40 an hour): the owner said up to 30 workers under one supervisor and up to 30 people enrolled in one go; the app waits and tries again on a 429.
   - **Look-alikes:** HR or the Field Attendance Manager may enrol a face that matches another employee with a
     reason (10 to 300 characters), recorded with who and when; everyone else keeps the nameless refusal.
 - **Why:** MiniFASNet is accepted with a recorded exception (entry below); a second, independent check on the phone

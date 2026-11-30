@@ -154,7 +154,7 @@ class UniversalSearchAndNotifications(unittest.TestCase):
 
     def test_drive_and_the_dms_answer_search_with_the_persons_own_session(self):
         self.assertIn("reply('search-results',{round,items})", DRIVE_DESK)
-        self.assertIn("fetch('/remote.php/dav/spaces/',{method:'REPORT',headers:{Authorization:'Bearer '+t", DRIVE_DESK)
+        self.assertIn("fetch('/remote.php/dav/spaces/',{method:'REPORT',headers:{...ASKED,Authorization:'Bearer '+t", DRIVE_DESK)
         self.assertIn("reply('search-results',{round,items})", DMS_DESK)
         self.assertIn("fetch('/api/documents/?page_size=8&query='+encodeURIComponent(text),{credentials:'same-origin'", DMS_DESK)
         for app in (DRIVE_DESK, DMS_DESK):
@@ -246,7 +246,12 @@ class InsideTheDesk(unittest.TestCase):
         self.assertLess(ERP.index('if (window.self !== window.top) {'), ERP.index("bar.id = 'cloud-desk-bar'"))
 
     def test_drive_blue_band_is_hidden_but_not_in_the_editors(self):   # P115 (i)
-        self.assertIn('html.uf-in-desk body:not(.uf-editor) #web-content-header{display:none!important}', DRIVE_DESK)
+        # P138: flattened and invisible, not undrawn, so Drive's search inside it can still be shown over the pane
+        self.assertIn('html.uf-in-desk body:not(.uf-editor) #web-content-header{height:0!important;min-height:0!important;'
+                      'max-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:visible!important;'
+                      'visibility:hidden!important;flex:0 0 0!important}', DRIVE_DESK)
+        self.assertIn('html.uf-in-desk.uf-search-placed body:not(.uf-editor) #files-global-search{visibility:visible!important}', DRIVE_DESK)
+        self.assertNotIn('#web-content-header{display:none', DRIVE_DESK)
 
     def test_drive_preferences_sit_beneath_deleted_files(self):         # P115 (ii)
         self.assertIn("li.id='uf-nav-preferences'", DRIVE_DESK)
@@ -422,11 +427,32 @@ class InsideTheDesk(unittest.TestCase):
         # Owner, 30 November 2026: the search box in the left pane, as wide as the pane, wider while in use; and
         # Preferences was invisible (white on white) when it was copied from the open Deleted files row.
         self.assertIn("box.id='uf-pane-search';", DRIVE)
-        self.assertIn("const pane=document.getElementById('web-nav-sidebar'),search=document.getElementById('files-global-search');", DRIVE)
-        self.assertIn("#uf-pane-search:focus-within #files-global-search{position:fixed;", DRIVE)
-        self.assertIn("'#uf-pane-search:not(:focus-within) #files-global-search-filter{display:none!important}'", DRIVE)
+        self.assertIn("'html.uf-in-desk #files-global-search:not(:focus-within) #files-global-search-filter{display:none!important}'", DRIVE)
         self.assertIn("a.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');a.classList.add('oc-button-passive','oc-button-passive-raw');", DRIVE)
         self.assertIn("if(mine&&!location.pathname.startsWith('/account')&&mine.classList.contains('oc-button-primary-raw-inverse'))", DRIVE)
+
+    def test_drives_search_is_never_moved_so_it_cannot_be_lost(self):
+        # P138, owner, 1 December 2026: moved into the pane, Drive's search left with the pane on Preferences and was
+        # never drawn again. It stays where Drive draws it and is only shown over the box at the top of the pane.
+        self.assertNotIn('box.append(search)', DRIVE)
+        self.assertIn("'html.uf-in-desk #files-global-search{position:fixed!important;left:var(--uf-search-left,10px);"
+                      "top:var(--uf-search-top,8px);width:var(--uf-search-width,210px)!important;", DRIVE)
+        self.assertIn("'html.uf-in-desk:not(.uf-search-placed) #files-global-search{display:none!important}'", DRIVE)
+        self.assertIn("root.classList.toggle('uf-search-placed',!!r);", DRIVE)
+        self.assertIn("box.querySelectorAll('#files-global-search').forEach(n=>n.remove());", DRIVE,
+                      'no dead copy of the search box in the Preferences pane')
+
+    def test_drives_page_changes_keep_the_router_s_record(self):
+        # P138: an empty history record made Drive's next own page change go to "<Drive>undefined".
+        self.assertNotIn("history.pushState({},'',path)", DRIVE)
+        self.assertIn("history.pushState({back:from,current:path,forward:null,position:step+1,replaced:false,scroll:null},'',path);", DRIVE)
+
+    def test_drive_is_asked_as_a_script_so_the_browser_never_asks_for_a_password(self):
+        # P138: with an expired sign-in, Drive answered our requests with a password challenge.
+        self.assertIn("const ASKED={'X-Requested-With':'XMLHttpRequest'};", DRIVE)
+        self.assertEqual(DRIVE.count('headers:{...ASKED,Authorization:'), 2)
+        self.assertNotIn("headers:{Authorization:", DRIVE)
+        self.assertIn("if(t&&!(user.expires_at&&user.expires_at*1000<Date.now()+5000))return t;", DRIVE)
 
     def test_drive_preferences_pane_folds_and_highlights_preferences(self):
         # owner, 29 November 2026: the copy folds where Drive's own pane does; the open entry keeps its look on hover
@@ -472,6 +498,14 @@ class InsideTheDesk(unittest.TestCase):
 
     def test_the_business_system_hides_its_own_search_notification_and_help_rows(self):
         self.assertIn("'body .body-sidebar .standard-items-band,body .body-sidebar .uf-help,'", ERP)
+
+    def test_every_business_app_has_its_own_search_above_my_settings(self):
+        # P138, owner, 1 December 2026: "search in all frappe apps ... above 'my settings'"
+        header = (ROOT / 'erpnext_drive_integrations/public/module-header-20261115.js').read_text(encoding='utf-8')
+        self.assertLess(header.index("find.className='uf-search-row'"), header.index("for(const[name,label,glyph]of USER_ROWS){"))
+        self.assertIn("find.onclick=()=>document.querySelector('.body-sidebar .navbar-modal-search-mobile')?.click();", header,
+                      "it opens the framework's own search")
+        self.assertIn("if(find)find.hidden=!own||!!own.offsetParent;", header, 'never twice, never without a search behind it')
 
 
 if __name__ == '__main__':

@@ -4,7 +4,46 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-29
+
+### Mail only in our own clients: the server refuses other mail apps (P18)
+
+- **Decision (owner, 29 November 2026):** "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys". People read and send mail only in the
+  Desk's webmail and in our phone app. Both sign in through the sign-in service with a passkey. No other mail app,
+  on any device, is allowed. This closes P18, which had been open since the move to the new mail server.
+- **How it is enforced, on the server rather than only in the screens:**
+  - no IMAP, POP3 or ManageSieve service, and none of their ports is published. People's SMTP submission port 587
+    is not published either;
+  - people's role has no IMAP, POP3 or ManageSieve rights, and people cannot make app passwords, API keys, a
+    password or the mail server's own passkeys;
+  - people hold no password, app password or API key, so the only way in is a sign-in token issued to our own
+    clients;
+  - the webmail's "Security" settings page, which offered app passwords and the set-up of other mail apps, is
+    hidden.
+- **Kept:**
+  - mail from other servers (port 25);
+  - the ERP's and the sign-in service's sender-only service accounts on port 465, bound to a private address
+    only, with their app passwords limited to their source networks;
+  - the webmail's calendars and contacts, which it reaches on the server's side.
+- **Not covered:** Drive's own desktop and phone apps (the rule names chat and mail). Chat has its own entry
+  (P73).
+- **Where:** `integrations/mail/stalwart_bootstrap.py` (`restrict_people`), `tools/prepare_runtime.py`
+  (`check_mail_port`), `integrations/mail/overlay/components/cloud-mail-policy.tsx`; register entry MAIL-6; the
+  SOP step in `docs/sop/invite-a-user.md`.
+
 ## 2026-11-30
+
+### Every server checks that it still reaches the internet (P128)
+
+- **Owner (30 November 2026):** "yes, go" to a monitoring check after the test server lost its IPv4 address on
+  29 November under heavy build load (the network service timed out setting the route) and nobody noticed for 15
+  hours, because the private network still worked.
+- **What:** `host_check.py network`, every two minutes on every host: an IPv4 default route, a name lookup, a
+  connection out (the deployment's own public name by default). It mails once when this breaks and once when it is
+  back, and changes nothing; the SOP says what the administrator does.
+- **Why not repair it automatically:** re-applying a card's settings is safe on the test server, but on production a
+  network change waits for a person who sees the whole picture.
 
 ### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
 
@@ -65,6 +104,21 @@ discussion that led to a decision is not repeated here.
   (considered, set aside for now).
 
 ## 2026-11-29
+
+### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
+
+- **Decision (owner, 29 November 2026, "do now"):** four fixes to `mobile_push` found by the review of its code after
+  it reached main without its own review: trouble with the key file or with Google is logged and never stops the
+  notification service (which then mails); a bare 404 no longer switches a phone off, only Google's `UNREGISTERED`
+  does; a removed phone is deleted for good, and each person may call registration and removal 30 times an hour;
+  behaviour tests on a fake site.
+- **Why:** before, one Google outage or a rotated key left a whole batch of decisions unsent with no mail, and one
+  wrong key file (a 404 for every phone) would have switched off every phone in one run.
+- **Where:** `mobile_push/sender.py`, `rules.py`, `api.py`, `events.py`, `tests/test_mobile_push_behaviour.py`,
+  register FRAPPE-29.
+- **Also (owner, 30 November 2026, "go"):** only the service's listed extra fields go into a message, each short; a
+  daily clean-up deletes phone records switched off or not seen for 90 days; the feature switch also closes the two
+  calls.
 
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
 

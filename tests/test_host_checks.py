@@ -453,5 +453,66 @@ class RenderTests(unittest.TestCase):
             self.assertIsNone(re.search(r'[A-Za-z0-9-]+\.(in|com|net|org)\b', text.replace('example.com', '')), path)
 
 
+class NetEnv(FakeEnv):
+    """A server whose IPv4 route, name lookups and connection out are scripted (P128)."""
+
+    def __init__(self, route=True, names=True, out=True):
+        super().__init__()
+        self.route, self.names, self.out = route, names, out
+        self.commands = []
+
+    def run(self, command, timeout=60):
+        self.commands.append(command)
+        if command[:5] == ['ip', '-4', 'route', 'show', 'default']:
+            return 0, ('default via 192.168.1.1 dev ens3 proto dhcp\n' if self.route else '')
+        if command[:2] == ['getent', 'hosts']:
+            return (0, '140.82.112.3 ' + command[2] + '\n') if self.names else (2, '')
+        return super().run(command, timeout)
+
+    def tcp(self, host, port, timeout=5):
+        return self.out
+
+
+class NetworkCheck(unittest.TestCase):
+    """P128: the test server lost its IPv4 address on 29 November 2026 and nobody noticed for 15 hours."""
+
+    def test_a_healthy_server_passes_silently(self):
+        cfg, server = config(alert=ALERT), NetEnv()
+        self.assertEqual(hc.network_check(cfg, server), 0)
+        self.assertEqual(server.mails, [])
+
+    def test_a_lost_address_mails_once_and_again_when_it_is_back(self):
+        cfg = config(alert=ALERT, host_label='test server',
+                     network={'resolve': ['erp.example.com'], 'connect': {'host': 'erp.example.com', 'port': 443}})
+        down = NetEnv(route=False, names=False, out=False)
+        self.assertEqual(hc.network_check(cfg, down), 1)
+        self.assertEqual(len(down.mails), 1)
+        subject, body = down.mails[0][1], down.mails[0][2]
+        self.assertEqual(subject, 'Network lost on test server')
+        self.assertIn('no IPv4 default route', body)
+        self.assertIn('name lookup fails: erp.example.com', body)
+        self.assertIn('no connection out to erp.example.com:443', body)
+        again = NetEnv(route=False, names=False, out=False)
+        self.assertEqual(hc.network_check(cfg, again), 1)
+        self.assertEqual(again.mails, [], 'still broken: no second mail every two minutes')
+        back = NetEnv()
+        self.assertEqual(hc.network_check(cfg, back), 0)
+        self.assertEqual([m[1] for m in back.mails], ['Network back on test server'])
+
+    def test_it_changes_nothing_on_the_server(self):
+        server = NetEnv(route=False)
+        hc.network_check(config(), server)
+        self.assertTrue(all(c[0] in ('ip', 'getent') for c in server.commands), server.commands)
+
+    def test_the_timer_runs_every_two_minutes_on_every_server(self):
+        with tempfile.TemporaryDirectory() as temp:
+            names = rh.render(RenderTests.PROFILE, temp)
+            self.assertIn('cloud-network-check.timer', names)
+            self.assertIn('OnUnitActiveSec=2min', (Path(temp) / 'cloud-network-check.timer').read_text())
+            self.assertIn('host_check.py network --config', (Path(temp) / 'cloud-network-check.service').read_text())
+            network = json.loads((Path(temp) / 'config.json').read_text())['network']
+            self.assertEqual(network, {'resolve': ['erp.example.com'], 'connect': {'host': 'erp.example.com', 'port': 443}},
+                             "the deployment's own public name, from the profile")
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

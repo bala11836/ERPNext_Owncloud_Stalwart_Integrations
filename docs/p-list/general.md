@@ -1490,7 +1490,8 @@ and Yarn; every byte checked; standard library only), the licence guard in `tool
 a recorded hold fails the tests if the pin moves past it), the test VM service and timer examples, SOPs
 `upstream-copies-restore.md` and `upstream-licence-change.md`, decision log. Private PR #117: the daily Actions run
 that pushes the copies to `ghcr.io/<owner>/upstream-copies/...` with the run's own token. Live trial from the laptop
-(7 components, 1 minute, no failures); full trial copy running on the test VM from the branch.
+(7 components, 1 minute, no failures). Actions run: 43 copied and pushed, 0 failed; re-run 43 already kept. Test VM
+trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept. Public PR #186 (checks pass).
 
 **Waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
 is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`
@@ -1500,6 +1501,10 @@ endpoint file is already there. Then the agent runs `harden_storage.py verify` a
 
 **After merge:** install `upstream-copies.service` and `.timer` on the test VM from main; remove the trial checkout
 `<server path>`; first quarterly drill with P41.
+
+**Not covered yet (next steps of this item):** our own built images (ERP, Mail; today kept only by the rule to save a
+rollback image to a file), and the other packages the ERP and Mail builds download from PyPI and npm (only
+frappe-bench, Node.js and Yarn are copied); the copy job's `status.json` into the alert inbox (with P72).
 
 **Why (owner, 26 November 2026, recorded 29 November 2026):** we run many upstream projects (56 adopted in
 `docs/open-source.json`) and carry our own changes to several of them (`docs/upstream-customizations.md`). Today

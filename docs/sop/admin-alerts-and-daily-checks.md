@@ -28,8 +28,10 @@ Every working day, first thing. Also after any release, restart or power or netw
 2. **Backups:** last night's backup finished for every part (ERP, documents, sign-in, mail, files), and the
    weekly restore drill passed. A missing result is a failure, not "probably fine".
 3. **Upstream watch digest** (new each day only when something changed): anything marked **upgrade now** goes to
-   the owner the same day, before feature work. Read the "upstream posts" page of the digest for replies to our
-   posts.
+   the owner the same day, before feature work. Anything under **Hold: stay on our version (licence)** goes to the
+   owner the same day too, and follows [licence change](upstream-licence-change.md). Read the "upstream posts" page
+   of the digest for replies to our posts. The copy job's `status.json` on the test VM (P124) is less than two days
+   old and lists no failures.
 4. **Drift check:** every production stack clean. A stack "behind" means a release missed it.
 5. **Office editor safety check:** no failed saves waiting.
 6. **Mail health:** the mail health check is green and the sender accounts work.

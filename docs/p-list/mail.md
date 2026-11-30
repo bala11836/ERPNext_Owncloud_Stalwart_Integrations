@@ -182,6 +182,13 @@ approved scope. See [migration scope](../roadmap.md#5-three-google-workspace-mai
 
 **Status:** owner request and go, 21 November 2026; paused the same day. Owner chose **Community edition only** and gave the go for an isolated test on 24 November 2026. **Isolated test passed** (results below); public branch `p69/community-retention` at `ffee5bb` (rehearsal script, CI passed, no PR yet). Not on the real test mail, not on production. Owner decided retention, access and scope on 24 November 2026 and gave the go for records, code, test-site rollout and a PR (production needs a separate go).
 
+**30 November 2026 (session acts-78):**
+- Public #69 is on the test site and up to date with main.
+- A browser check found that, with permanent delete refused, webmail left every saved version of a draft in Drafts.
+- The owner chose option A: replaced or sent drafts move to Trash, and `retention.py drafts` removes unsent drafts from Trash after a day.
+- Built as `59c7af4` and tested on the test site with webmail `mail-test:0d6913a` (receipt `p69-test-webmail-drafts-0d6913a`).
+- #69 is ready for the owner to clear. Production needs its own go, with the production-only checks listed in the PR.
+
 Configure Stalwart so that company mail is **retained** and a user cannot remove it for good: deleting in webmail,
 phone or desktop clients must not destroy the company's copy. Plan first, then test on the test site, then production.
 

@@ -1495,7 +1495,14 @@ trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept.
 `3d9dbdd`, merged with main after P95's second engine). The face models are copied too, file by file against
 their sha256; after #185 both places picked up the new pins by themselves (47 components, 4 copied, 0 failed).
 
-**Waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
+**Second place outside GitHub, done (30 November 2026):** the owner created bucket `upstream-copies` (versioning
+on), the policy `upstream-copies-writer` and the key `upstream-copies-test-vm`, and stored the key on the test VM
+with `upstream-copies-set-key`. `harden_storage.py verify`: write, versioned, delete only hides, version delete
+and versioning change refused, old version survives: protected. First sync by the service (40 minutes): bucket
+and store both 366 files, 6 757 510 040 bytes; three files downloaded back (16 bytes, 9.7 kB, 1.18 GB) match their
+sha256. From now on the daily run syncs new copies.
+
+**Was waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
 is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`
 with versioning on; create an access key for it with the policy from `harden_storage.py policy --bucket
 upstream-copies`; then on the test VM run `sudo upstream-copies-set-key` (asks for the key, never shows it). The

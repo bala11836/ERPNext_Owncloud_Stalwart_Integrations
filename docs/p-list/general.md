@@ -1505,7 +1505,7 @@ endpoint file is already there. Then the agent runs `harden_storage.py verify` a
 agreements #15 (`bfa661d`). On the test VM from main `3b806dd`: `upstream-copies.service` and `.timer` installed
 (daily about 07:15 to 07:30 IST); first run 47 components, 0 copied, 47 already kept, 0 failed; the RustFS step
 says the key is not set up. The trial checkout is removed. The Actions copy runs daily at 02:40 UTC from main.
-**Fix found on test, PR #194 (not merged):** a preview of the watch's licence check against the real repositories
+**Fix found on test, PR #194 (merged `ad8281e`, on the test VM's watch checkout the same day):** a preview of the watch's licence check against the real repositories
 showed one false urgent hold (Element Web: a sub-module's tag was taken as the newest release); with the fix, 37
 components, 0 licence findings. First quarterly drill with P41.
 

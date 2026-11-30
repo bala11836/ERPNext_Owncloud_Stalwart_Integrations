@@ -43,43 +43,50 @@ bottom left stays; the same versions appear in About.
 
 **Records:** register entries for each overlay or setting on Drive's screens, in the same pull request (see P111).
 
-### P126 — OpenCloud trial on the test site, before the next big Drive upgrade
+### P126 — Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds
 
-**App:** drive · **Also touches:** editor, signin, dms, mobile · **State:** in progress
+**App:** drive · **Also touches:** editor, dms, mobile · **State:** open
 
-**Status:** owner "go" on 30 November 2026 for the trial and its records; **nothing is switched**. The choice
-between OpenCloud and ownCloud Infinite Scale 9.0 is the owner's, after the trial.
+**Status:** decided by the owner on 30 November 2026 ("B": stay on oCIS and plan the 9.0 upgrade, keeping our
+registration workarounds). A plan only. Nothing is built or deployed; 9.0.0 is due on 4 December 2026.
 
-**Why:** ownCloud Infinite Scale 8.2 is likely to lose patches soon after 9.0 ships (due 4 December 2026), so the
-next Drive move is a big one either way: oCIS 9.0 or its fork OpenCloud. OpenCloud (Heinlein Group, January 2025
-fork, Go server, Apache-2.0; web AGPL-3.0; no CLA) has the larger active team and has fixed the editor-registration
-bug that caused three outages here (19, 20 and 25 November; oCIS #3832, our P80 and DRIVE-5). Stalwart's own file
-storage was evaluated first and set aside (no versions, no public links, no sync client, the only ONLYOFFICE bridge
-does not lock files): see the decision log of 30 November 2026.
+**Why:**
+- 8.2 is likely to lose patches soon after 9.0 ships. ownCloud says it focuses on the latest release.
+- 9.0 carries three security fixes that no 8.2 release has (P127).
+- Stalwart's file storage and the OpenCloud fork were considered and set aside (decision log, 30 November 2026).
 
-**What the trial must answer (the three deciding points):**
-1. **Our data in place:** does a copy of the test Drive data open under OpenCloud's production line with
-   `STORAGE_USERS_DRIVER=ocis` (legacy `user.ocis.` metadata) and keep spaces, shares, **versions**, trash, tags and
-   file IDs? The only documented migration (rclone, personal files) loses all of these.
-2. **ONLYOFFICE 10.0.0 through OpenCloud's WOPI bridge:** open, edit, save; our OFFICE-1 to OFFICE-7 changes; the
-   registration after a restart of OpenCloud alone (`COLLABORATION_CS3API_APP_REGISTRATION_INTERVAL`). OpenCloud
-   documents only Collabora; ONLYOFFICE is in its code and CI.
-3. **Sign-in and clients:** authentik (test sign-in server) for the web client, groups from the claim, app tokens
-   for the photo store and the document worker; WebFinger client IDs for the desktop, Android and iOS apps.
+**Correction:** on 30 November the agent read the owner's "go" as the trial of OpenCloud and ran part of one on
+the test VM. It was removed the same day. Its findings are in the decision log, and its stack is on the
+unmerged public branch `p126/opencloud-trial`.
 
-**Also measured:** memory and CPU beside the test stacks (limit set), the Graph, WebDAV, tags and thumbnail calls our
-code makes (DRIVE-7), embed mode for the mail picker, content search with Tika.
+**Plan (to be agreed with the owner before work starts):**
+1. **When 9.0.0 is out:**
+   - Read its release notes and the upgrade notes from 8.2.
+   - Check advisories (GitHub, OSV, owncloud/security-advisories), and confirm in the code that OCISDEV-1383,
+     #12572 and #12573 are in it.
+   - Pin the image by version and digest.
+   - Wait for the first patch release if 9.0.0 has open upgrade bugs.
+2. **Our settings against 9.0's breaking changes.** Checked 30 November; none apply to us:
+   - the `owncloudsql` and `posixfs` drivers (removed);
+   - `GRPC_MAX_CONNECTION_AGE`;
+   - the LDAP filter for several instances;
+   - OIDC through the proxy settings;
+   - fetch instead of axios in Web extensions.
 
-**How:** a separate trial stack on the test VM with its own name, ports, folders and a copy of the test Drive data
-(already scrambled); the test Drive, the editor and the other test stacks are not stopped, changed or restarted.
-Image pinned by version and digest after the advisory check. Removed after the trial; the result is recorded in
-the decision log and here.
+   Check again against the final notes.
+3. **On the test site, in a batch:**
+   - rollback point (data copy and the 8.2.3 image kept as a file);
+   - upgrade;
+   - every register entry DRIVE-1 to DRIVE-9 and the OFFICE entries re-applied or re-checked;
+   - the workarounds of P80 (editor registration after a restart) kept and checked;
+   - the photo store, the document worker, the mail picker, the Desk's Drive screens (P111, P115), the test-copy
+     scrambler and restore (DRIVE-6), the desktop and iPhone clients, backups.
+4. **Production** from main after the owner's look, with the drift check and a document opened after the release
+   (P81 E).
 
-**Size of a switch (if chosen):** about 80 public and 41 private files name oCIS; the riskiest are the test-copy
-scrambler (writes oCIS storage directly), the Drive screen overlays (ownCloud Web page parts; P111, P115), stored
-file and space IDs (ERP photo records, Paperless notes) and the tools that use the `ocis` command.
+**Not in this item:** 8.2.4 (P127 decides whether it goes in before 9.0).
 
-**Depends on:** the test VM being free; P127 runs alongside (security on what we run now).
+**Depends on:** 9.0.0's release; the test site free of other batches; P127.
 
 ### P127 — Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have
 

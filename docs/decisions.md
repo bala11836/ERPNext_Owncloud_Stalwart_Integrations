@@ -6,6 +6,25 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)
+
+- **Decision (owner, 30 November 2026, "review and rectify", on the first contributor pull request the check met):**
+  1. The check looks at the pull request's own head commit, not at the merge commit GitHub makes for each run. That
+     merge commit carries the contributor's name and a new id on every run, so no acceptance line could name it and
+     the check could only turn green with "all", which would also accept anything pushed later.
+  2. An "Accepted outside work" line counts only from a maintainer (`.github/maintainers.txt`, GitHub logins): in their
+     review or comment, or in the pull request's own text when a maintainer opened it. A contributor can edit the text of
+     their own pull request, so a line there proved nothing.
+  3. The check reads the reviews and comments from GitHub when it runs, so re-running the failed job after the line is
+     added turns it green; the text in the event (which a re-run does not refresh) is no longer used.
+  4. It is the job's last step and also runs after a failed step, so the repository checks and unit tests still run
+     and report while outside work waits for its acceptance (before, a red P123 skipped them).
+- **Limit:** a pull request's checks run that pull request's own copy of the workflow and the script, so a contributor
+  could change them. That is caught by the review of the diff (`.github/` and `tools/check_foreign_commits.py`), not
+  by the check itself.
+- **Where:** `tools/check_foreign_commits.py`, `.github/maintainers.txt`, `.github/workflows/check.yml`,
+  `CONTRIBUTING.md`, `tests/test_foreign_commits.py`. AI-assisted by Claude Code.
+
 ### The chat's sign-in and sign-out page is plain, not Element's photo (P129)
 
 - **Owner (30 November 2026), on the photo behind Element's sign-in box in the Desk's chat screen:** "make this

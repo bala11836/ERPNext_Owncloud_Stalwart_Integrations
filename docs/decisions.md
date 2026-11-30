@@ -4,6 +4,34 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-29
+
+### Mail only in our own clients: the server refuses other mail apps (P18)
+
+- **Decision (owner, 29 November 2026):** "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys". People read and send mail only in the
+  Desk's webmail and in our phone app. Both sign in through the sign-in service with a passkey. No other mail app,
+  on any device, is allowed. This closes P18, which had been open since the move to the new mail server.
+- **How it is enforced, on the server rather than only in the screens:**
+  - no IMAP, POP3 or ManageSieve service, and none of their ports is published. People's SMTP submission port 587
+    is not published either;
+  - people's role has no IMAP, POP3 or ManageSieve rights, and people cannot make app passwords, API keys, a
+    password or the mail server's own passkeys;
+  - people hold no password, app password or API key, so the only way in is a sign-in token issued to our own
+    clients;
+  - the webmail's "Security" settings page, which offered app passwords and the set-up of other mail apps, is
+    hidden.
+- **Kept:**
+  - mail from other servers (port 25);
+  - the ERP's and the sign-in service's sender-only service accounts on port 465, bound to a private address
+    only, with their app passwords limited to their source networks;
+  - the webmail's calendars and contacts, which it reaches on the server's side.
+- **Not covered:** Drive's own desktop and phone apps (the rule names chat and mail). Chat has its own entry
+  (P73).
+- **Where:** `integrations/mail/stalwart_bootstrap.py` (`restrict_people`), `tools/prepare_runtime.py`
+  (`check_mail_port`), `integrations/mail/overlay/components/cloud-mail-policy.tsx`; register entry MAIL-6; the
+  SOP step in `docs/sop/invite-a-user.md`.
+
 ## 2026-11-30
 
 ### Every server checks that it still reaches the internet (P128)

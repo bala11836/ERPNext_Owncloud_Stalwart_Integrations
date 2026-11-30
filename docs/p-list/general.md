@@ -1491,7 +1491,9 @@ a recorded hold fails the tests if the pin moves past it), the test VM service a
 `upstream-copies-restore.md` and `upstream-licence-change.md`, decision log. Private PR #117: the daily Actions run
 that pushes the copies to `ghcr.io/<owner>/upstream-copies/...` with the run's own token. Live trial from the laptop
 (7 components, 1 minute, no failures). Actions run: 43 copied and pushed, 0 failed; re-run 43 already kept. Test VM
-trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept. Public PR #186 (checks pass).
+trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept. Public PR #186 (checks pass on
+`3d9dbdd`, merged with main after P95's second engine). The face models are copied too, file by file against
+their sha256; after #185 both places picked up the new pins by themselves (47 components, 4 copied, 0 failed).
 
 **Waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
 is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`

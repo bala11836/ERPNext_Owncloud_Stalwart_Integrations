@@ -622,5 +622,62 @@ class AppAdditions(Service):
         self.assertEqual(SAVED, [])
 
 
+class RequestIds(AppAdditions):
+    """P121 (acts-21's review of #200): the app's request ID on add and act, as on attendance (P103)."""
+
+    def setUp(self):
+        super().setUp()
+        import sys
+        from unittest import mock
+        self.seen = {}
+
+        def once(method, request_id, action, reference=None):
+            # the contract of custom_hr.request_log.once: first answer kept; same ID, other call: refused
+            if request_id in self.seen:
+                first_method, first = self.seen[request_id]
+                if first_method != method:
+                    raise RuntimeError('This request identifier is already used.')
+                return dict(first, repeated=True)
+            result = action()
+            self.seen[request_id] = (method, result)
+            return result
+        fake_log = mock.Mock(once=once)
+        self.patches = [mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.request_log': fake_log}),
+                        mock.patch('erpnext_drive_integrations.custom_hr.request_log', fake_log, create=True)]
+        for p in self.patches:
+            p.start()
+        for name in ('savepoint', 'rollback'):
+            if not hasattr(api.frappe.db, name):
+                setattr(api.frappe.db, name, lambda *a, **k: None)
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+
+    def test_a_retry_with_the_same_id_makes_one_task(self):
+        self.as_user(HEAD)
+        first = api.add('Fix the gate', project='Site 1', department='Assets', responsible=MECH,
+                        due_date='2026-12-05', request_id='rq-0123456789abcdef')
+        again = api.add('Fix the gate', project='Site 1', department='Assets', responsible=MECH,
+                        due_date='2026-12-05', request_id='rq-0123456789abcdef')
+        self.assertEqual(again['name'], first['name'])
+        self.assertTrue(again.get('repeated'))
+        self.assertEqual(sum(1 for t in SITE.store.get('Team Task', {}).values() if t.get('title') == 'Fix the gate'), 1)
+
+    def test_the_same_id_with_other_content_is_refused(self):
+        self.as_user(HEAD)
+        api.add('Fix the gate', project='Site 1', department='Assets', responsible=MECH, due_date='2026-12-05',
+                request_id='rq-fedcba9876543210')
+        with self.assertRaises(RuntimeError):
+            api.add('Paint the gate', project='Site 1', department='Assets', responsible=MECH,
+                    due_date='2026-12-05', request_id='rq-fedcba9876543210')
+
+    def test_a_refused_add_keeps_nothing_and_answers_plainly(self):
+        self.as_user(HEAD)
+        out = api.add('No date', project='Site 1', department='Assets', responsible=MECH,
+                      request_id='rq-aaaaaaaaaaaaaaaa')
+        self.assertEqual(out['code'], 'date_needed')
+        self.assertNotIn('rq-aaaaaaaaaaaaaaaa', self.seen, 'a refused call is not kept as an answer')
+
 if __name__ == '__main__':
     unittest.main()

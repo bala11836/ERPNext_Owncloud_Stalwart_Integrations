@@ -565,4 +565,10 @@ picks the trial branch name.
 - **Moving to the app:** when someone has set up the Apple app, the admin takes them out of the exception group; from
   then their Apple Passwords key is refused and only the app's device keys work. People not yet moved sign in as
   before. Mac sign-in then goes by QR from the iPhone, like Windows, unless the owner keeps some people in the group.
-- **Open (owner):** whether Android tablets also get their own key in the same way.
+- **Tablets, Android and iPad alike** (owner, 30 November 2026: "its a 2 device policy. one phone and a desktop (latest wins)"; "we can enroll a tab on request with a dedicated key for it but the key can't be used to access other sessions"): the policy is two devices, one phone and one computer; the newest
+  sign-in of a kind ends the older one. A tablet is enrolled only on request (admin-approved, like a new phone),
+  with a key of its own made on the tablet, and that key signs in that tablet only: it cannot sign in a computer
+  (no QR sign-in from a tablet), the phone or any other session. To build: the sign-up service records the key
+  as a tablet key; the tablet app offers no computer sign-in; the sign-in service refuses a tablet key for any
+  session other than the tablet's own (to confirm on test). Until the Apple app exists, the Apple group's extra
+  tablet session stays as it is, because Apple Passwords keys cannot be tied to one device.

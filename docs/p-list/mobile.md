@@ -214,7 +214,8 @@ connection, sign-in, home):**
 the sign-in key inside the app (P82). On Apple devices, Apple Passwords holds the keys for now: every Apple user is in
 P82's Apple exception group until the Apple app exists. The Apple app, when built, creates one key per device (iPhone
 and iPad each their own, this-device-only, admin-approved), so an iPad can sign in by itself; details and the move out
-of the group in P82. Open: the same for Android tablets.
+of the group in P82. Tablets (Android and iPad): enrolled on request only, with a key of their own that signs in
+that tablet and nothing else (owner, 30 November 2026; P82); the phone-and-computer policy stays two devices.
 
 ### P64 — Native app sign-in on production: latent auth-hook crash and a stale client list
 

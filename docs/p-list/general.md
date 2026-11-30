@@ -1,6 +1,6 @@
 # General: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 1 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -91,6 +91,76 @@ logs. Production: with the next release, after the owner's go.
 
 **How it is tested:** 4 offline tests (35 in the file); on the test server the timer and a first run.
 
+### P139 — After a sign-out, Mail and chat sign in again by themselves inside the Desk
+
+**App:** general · **Also touches:** mail, chat, test-site · **State:** in progress
+
+**Why (owner, 1 December 2026, screenshots):** "mail stops here until i press that blue button"; "chat error"
+(Element's "Confirm your digital identity" after every sign-in); "go" for both.
+
+**Causes:** Mail's login page skips its automatic SSO after a sign-out (upstream #905, `consumeSignedOut`; the Desk's
+sign-out sets that flag for the tab), and its loop guard `sso_attempted` stayed set once the page had left for the
+sign-in service. Chat: an account with device-identity keys (only the owner's on test, made by an older device) gets
+Element's identity step after every new sign-in, even with encryption force-disabled.
+
+**What:** public #221 (`p139/signin-after-signout`, `db74ee7`): Mail keeps the #905 rule only outside the Desk, and its
+guard counts 30 s; chat finishes the identity step through `window.matrixChat.onCompleteSecurityE2eSetupFinished`.
+
+**How it is tested:** on test (receipts `p139-test-webmail-signin-e8100cb`, `p139-test-chat-identity-step-db74ee7`),
+headless as fake-engineer (mailbox; device-identity keys made for the check): Mail and chat open, the Desk's Sign out,
+sign in again in the same tab: Mail signs in by itself and opens the inbox inside the Desk; chat, a new device, goes
+straight to home.
+
+**State:** merged, not deployed: #221 merged on the owner's "go" (1 December 2026, merge commit `f1cae49`, head
+`6fee8d6`, checks green after one re-run of a Maven download failure); waits for the production batch (chat has no
+production stack yet, P70). Upstream post to make: the `sso_attempted` flag that never clears (Bulwark).
+
+**Depends on / with:** P133 (sign-out ends the sign-in session), P116 (Mail in the Desk), CHAT-2, CHAT-8.
+
+### P138 — Search in every business application; Drive's search stays and its pages never fail
+
+**App:** general · **Also touches:** erp, drive, test-site · **State:** in progress
+
+**Why (owner, 1 December 2026, with screenshots and a short video):** "search in all frappe apps is not added back.
+lets add this on all apps above 'my settings'"; "search is showing in drive only when it loads first time. once we
+start clicking on other left menu items, its disappears randomly. and at one point the page stops loading and shows
+error 'test-drive.example.undefined'"; "push this to production once we sort out these quirks"; "go".
+
+**Causes (reproduced in a headless browser on the test site, 1 December):**
+1. Frappe's own Search row was still hidden by `session.js` (the rule from the Desk's search box, withdrawn on 30
+   November).
+2. Drive's search element was moved into the left pane; the pane is dropped on Preferences and the element with
+   it; Drive never draws it again.
+3. The Preferences copy of the pane changed the page with an empty history record; vue-router's next change then
+   built "<Drive origin>" + "undefined" and loaded that address (Preferences, Deleted files, Spaces).
+4. The browser's "Sign in" box over Drive and Mail: our search and notification requests to Drive went without
+   `X-Requested-With`; with an expired token oCIS answers with a Basic challenge.
+
+**What:** public `p138/desk-search-drive` `f332a72`: a Search row first above My Settings that opens Frappe's own
+search; Drive's search shown over the pane, never moved; the copy keeps vue-router's record; requests say
+`X-Requested-With` and skip an expired token. Script `workspace-20261201-desk8.js`, module header v=7.
+
+**How it is tested:** unit tests; on the test site the owner's clicks repeated (14 changes, Preferences between them):
+search stays, no "undefined" address; the Search row in each business application opens Frappe's search, light
+and dark.
+
+**State:** public #220 (`f332a72`, `eea9f38`: desk8 showed the search was no longer lost but invisible, because its
+band was `display:none`; the band is now flattened, script desk9). On test: ERP `0d637e2` (receipt
+`p138-test-erp-search-row-0d637e2`), Drive script desk9 from `test/p138-desk` `7b794bd` (receipt
+`p138-test-drive-search-desk9-7b794bd`); Drive keeps oCIS 9.0.0-rc.3 (#192). Checked: the owner's clicks 14 times, search
+shown each time, no "undefined"; Search row in four business apps. Then the owner's look and merge; then the
+production batch the owner asked for.
+
+**Found along the way:** Mail stopping at "Sign in with SSO" after a sign-out became P139 (owner's "go").
+
+**Merged:** public #220 at `2d3098f` (owner: "merge #220 and #141", 1 December 2026; checks green; the tested files
+are identical to the head: ERP files to `0d637e2`, Drive files to `7b794bd`). Private #141 at `eec8ac6`. **Merged, not
+deployed:** reaches the ERP and Drive stacks with the production batch. **Open point for that batch:** the Drive part
+(desk9) was tested only on oCIS 9.0.0-rc.3; production Drive still runs the old oCIS that main pins. Either the Drive
+part waits for the 9.0 release (#192, after the final 9.0.0, from 4 December), or it is checked on the old oCIS first.
+
+**Depends on / with:** P53, P111 (the Desk), P126 (#192, Drive 9.0 on test), P133 (#211, in the same batch).
+
 ### P129 — The chat's sign-in and sign-out page is plain, not Element's photo
 
 **App:** general · **Also touches:** erp · **State:** in progress
@@ -118,6 +188,38 @@ an account that has an older device, although CHAT-8 says prompts are hidden; an
 page ("Continue to Chat in the Desk?") for several seconds before it went on by itself (CHAT-10).
 
 **Depends on / with:** P73 (chat), P111 (the Desk's look).
+
+### P133 — The Desk's sign-out ends the sign-in service's session again
+
+**App:** general · **Also touches:** erp, signin · **State:** in progress
+
+**Why (owner, 30 November 2026):** "logout landed me on example.com" and "signin again didn't chk for passkey"; then
+"go" on finding and fixing why the sign-in session survived. The example.com part was a test image built without
+the render step (acts-d1 rebuilt it, receipt `p108-test-erp-rendered-rebuild-e5f7e34`).
+
+**Cause:** `finish_logout`'s response changes the `cloud_logout_epoch` cookie while the Desk page is still on screen;
+the page's own guard (`session.js`, every 500 ms) sent it to `/signed-out`, which cancelled the sign-in service's
+sign-out page (`default-invalidation-flow`, user-logout stage) before it ran. The session stayed, so the next sign-in
+went straight in. Older than today's builds (8ffbd26 behaves the same).
+
+**What:** the Desk marks itself as leaving before it navigates to `finish_logout`; the guard waits and a second start
+does nothing (cleared after 20 s). Public #211 (`p133/signout-race`, `0b8d092`).
+
+**How it is tested:** on the test ERP (receipt `p133-test-erp-signout-daa2aa2`), the Desk's own Sign out button as a
+made-up person: the sign-in service's sign-out page runs, the session ends, the next visit to the Desk asks for the
+passkey sign-in.
+
+**Landing page (owner, 1 December 2026, "on the landing page", then "go"):** the test sign-in service had only the
+logout stage, so the browser stayed on its sign-in page, and signing in there opened its own app list. #211 `93e8259`:
+`configure_test_clients.py` makes `test-app-logout` (end the session, then the test ERP's `/signed-out`), production's
+two steps; applied on test (receipt `p133-test-identity-landing-93e8259`). Checked: sign-out ends on the test landing
+page, session ended, next visit asks for the passkey.
+
+**State:** merged, not deployed: #211 merged on the owner's "go" (1 December 2026, merge commit `c7f647b`, head
+`9d6fe07`); waits for the next production ERP batch. Production signs out through the proxy's `sign_out` path; check
+right after its release that the next sign-in asks for the passkey.
+
+**Depends on / with:** P53 (sign-out on the Desk), P108 batch (e5f7e34).
 
 ### P11 — Certificate issuance and renewal acceptance
 

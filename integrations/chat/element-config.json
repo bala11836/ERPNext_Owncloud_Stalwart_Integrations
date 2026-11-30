@@ -48,5 +48,11 @@
     "UIFeature.advancedEncryption": false,
     "UIFeature.allowCreatingPublicRooms": false,
     "UIFeature.allowCreatingPublicSpaces": false
+  },
+  "custom_translations_url": "https://chat-web.example.com/modules/cloud-desk/translations.json",
+  "oidc_static_clients": {
+    "https://chat-auth.example.com/": {
+      "client_id": "01JDESKCHATWEB000000000000"
+    }
   }
 }

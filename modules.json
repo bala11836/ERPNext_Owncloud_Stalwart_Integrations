@@ -119,6 +119,9 @@
           "license": "per upstream frappe/suite",
           "url": "https://github.com/frappe/suite"
         }
+      ],
+      "exclude": [
+        "erpnext_drive_integrations/public/app-logos/alerts.svg"
       ]
     },
     {
@@ -129,6 +132,7 @@
       "paths": [
         "tests/test_app_menu_link.py",
         "tests/test_logout_and_signin.py",
+        "tests/test_desk_signout.py",
         "tests/test_portal_deep_link.py",
         "erpnext_drive_integrations/portal/*",
         "erpnext_drive_integrations/public/session.js",
@@ -139,7 +143,8 @@
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/__init__.py",
         "tests/portal/**",
-        "tests/test_portal_menu_columns.py",
+        "tests/test_desk_top_bar.py",
+        "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],
       "exclude": [
@@ -152,9 +157,10 @@
       "tests": [
         "tests/test_app_menu_link.py",
         "tests/test_logout_and_signin.py",
+        "tests/test_desk_signout.py",
         "tests/test_portal_deep_link.py",
         "tests/portal/test_mobile.py",
-        "tests/test_portal_menu_columns.py",
+        "tests/test_desk_top_bar.py",
         "tests/test_portal_site_look.py"
       ],
       "upstream": [
@@ -189,6 +195,7 @@
         "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
+        "tests/test_app_screens.py",
         "deployment/face-models.json",
         "tools/fetch_face_models.py",
         "tools/make_face_test_crowd.py",
@@ -209,6 +216,7 @@
         "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
+        "tests/test_app_screens.py",
         "tests/test_custom_hr_face_engine.py"
       ],
       "upstream": [
@@ -284,9 +292,9 @@
       "title": "Mobile push",
       "summary": "Alerts to the mobile app while it is closed: the Mobile Device list, register / unregister calls, and data-only messages to Google FCM when something waits for a person or was returned to them.",
       "readme": "erpnext_drive_integrations/mobile_push/README.md",
-      "paths": ["erpnext_drive_integrations/mobile_push/**", "tests/test_mobile_push.py"],
+      "paths": ["erpnext_drive_integrations/mobile_push/**", "tests/test_mobile_push.py", "tests/test_mobile_push_behaviour.py"],
       "depends_on": ["erp-addon-shell"],
-      "tests": ["tests/test_mobile_push.py"],
+      "tests": ["tests/test_mobile_push.py", "tests/test_mobile_push_behaviour.py"],
       "upstream": [
         {"name": "Frappe Framework", "license": "MIT", "url": "https://github.com/frappe/frappe"},
         {"name": "Firebase Cloud Messaging HTTP v1 (Google service, no code included)", "license": "Google APIs Terms of Service", "url": "https://firebase.google.com/docs/cloud-messaging"}
@@ -337,6 +345,37 @@
       ]
     },
     {
+      "id": "admin-alerts",
+      "title": "Admin alert inbox",
+      "summary": "One inbox in ERP for every check on every server: a token-checked report endpoint, the System Alert record, the /admin-alerts page and its Desk entry, mail at once for critical alerts and a daily summary, and the sender tool the checks call (with a direct-mail fallback).",
+      "readme": "erpnext_drive_integrations/admin_alerts/README.md",
+      "paths": [
+        "erpnext_drive_integrations/admin_alerts/**",
+        "erpnext_drive_integrations/www/admin_alerts.*",
+        "erpnext_drive_integrations/public/app-logos/alerts.svg",
+        "tools/send_alert.py",
+        "tests/admin_alerts/**",
+        "tests/test_send_alert.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "deployment"
+      ],
+      "tests": [
+        "tests/admin_alerts/test_api.py",
+        "tests/admin_alerts/test_desk_entry.py",
+        "tests/test_send_alert.py"
+      ],
+      "upstream": [
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
       "id": "drive",
       "title": "Drive (ownCloud Infinite Scale) adapters",
       "summary": "Workspace adapter for the ownCloud web client (editor chrome, theme, outside-click), Mail attachment picker, Drive configuration templates and native desktop/mobile client registrations.",
@@ -378,7 +417,9 @@
         "deployment/stacks/mail.compose.json",
         "tools/prepare_mail.py",
         "tools/refresh_webmail_overlay_base.py",
-        "tests/test_webmail_overlay_base.py"
+        "tests/test_webmail_overlay_base.py",
+        "tests/test_mail_retention.py",
+        "tests/test_mail_clients_only.py"
       ],
       "depends_on": [
         "authentik-identity",
@@ -386,7 +427,9 @@
       ],
       "tests": [
         "tests/test_rebuild_templates.py",
-        "tests/test_webmail_overlay_base.py"
+        "tests/test_webmail_overlay_base.py",
+        "tests/test_mail_retention.py",
+        "tests/test_mail_clients_only.py"
       ],
       "upstream": [
         {
@@ -432,13 +475,17 @@
       "paths": [
         "integrations/chat/**",
         "deployment/stacks/chat.compose.json",
-        "tests/test_chat_stack.py"
+        "tests/test_chat_stack.py",
+        "tests/test_chat_web_module.py",
+        "tests/test_chat_mas_templates.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
-        "tests/test_chat_stack.py"
+        "tests/test_chat_stack.py",
+        "tests/test_chat_web_module.py",
+        "tests/test_chat_mas_templates.py"
       ],
       "upstream": [
         {
@@ -485,6 +532,32 @@
           "name": "Synapse",
           "license": "AGPL-3.0",
           "url": "https://github.com/element-hq/synapse"
+        }
+      ]
+    },
+    {
+      "id": "team-tasks",
+      "title": "Team tasks",
+      "summary": "Work that needs a person and a finish: the task record with its trail, six levels from the designation (top management to no login) that decide who sees and does what, the calls for the phone app, and the Desk's Inbox on the home page (decisions, my work with Mine | Team and turnaround, notices, dashboards). Steps 1 and 2 of P121: no pick-up, reminders or escalation yet.",
+      "readme": "erpnext_drive_integrations/team_tasks/README.md",
+      "paths": [
+        "erpnext_drive_integrations/team_tasks/**",
+        "erpnext_drive_integrations/public/team_tasks/**",
+        "tests/test_team_tasks.py",
+        "tests/test_team_tasks_inbox.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell"
+      ],
+      "tests": [
+        "tests/test_team_tasks.py",
+        "tests/test_team_tasks_inbox.py"
+      ],
+      "upstream": [
+        {
+          "name": "ERPNext",
+          "license": "GPL-3.0",
+          "url": "https://github.com/frappe/erpnext"
         }
       ]
     },
@@ -654,6 +727,8 @@
         "tools/check_repository.py",
         "tools/check_client_identity.py",
         "tests/test_client_identity.py",
+        "tools/check_foreign_commits.py",
+        "tests/test_foreign_commits.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
         "tools/run_unit_tests.py",

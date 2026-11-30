@@ -6,6 +6,341 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### Each application's own search again; the Desk keeps no search box (P53, P111)
+
+- **Owner (30 November 2026), after using the Desk's one-application search:** "each app uses specialized search
+  parameters ... its bad to generalize the search"; then "put back the apps's one search", and the company-wide
+  search engine stays a work item for later.
+- **What:** the Desk's search box and its list of applications go; Mail's and Chat's own search come back; Drive's
+  search moves into its left pane; the DMS and the business system keep theirs. The 29 November entry on the Desk's
+  search is replaced by this one.
+- **Also:** the rule that keeps Drive inside the Desk leaves Drive's embed mode alone, so Mail's "Files" button opens
+  Drive's file picker in its own window again (found by acts-d1).
+
+## 2026-11-29
+
+### The Desk's search runs the chosen application's own search; the strip, the phone bar and colours (P53, P111)
+
+- **Owner, after looking at the test site:** "can we give a drop down to search box for users to select in which app
+  the search should find? user can select only one app in that list and the command triggers app's native search
+  app and produce the search result as if the native search app gave the result ... its just we're moving the
+  search field out of the app to the desk and nothing changes"; then "yes, do it".
+- **What changes:** a list beside the Desk's search box names the application (by default the open one; the
+  business system is one entry for all its applications). Enter shows that application and runs its own search
+  there: the business system opens Frappe's own search screen, Drive, Mail, the DMS and Chat their own results.
+  Only that application is woken. Each application tells the Desk when it is ready (after its own sign-in); the
+  search waits for that and is sent once anyway if no word comes; the Desk says when an application did not
+  answer or the person is not signed in to it. The applications' own search boxes are hidden.
+- **Why:** the earlier design asked every application in the background and merged titles into one list; an
+  application not loaded yet lost the question and an empty answer looked like "nothing found". A search engine
+  holding a copy of all our text was considered (one list across applications) and set aside for now: one more
+  program and a copy of every document's text and permissions to keep in step. Each application keeps deciding
+  who sees what (the decision of 27 November 2026 stands).
+- **Also (owner, the same look):** arrows at the ends of the application strip when applications are cut off on a
+  narrow computer window (phones keep the swipe); Frappe 16's phone bar is not drawn inside the Desk; Insights'
+  Collapse control goes (it was not a button, so the earlier fix missed it); the test site's refresh box opens over
+  an open application; Chat gets its own colour and the DMS its own symbol (an archive box), so no two
+  applications look alike.
+- **Not covered:** one ranked list across applications (the search engine stays on record as a later step).
+
+### What the app's attendance and face screens need from the server (P122)
+
+- **Owner (30 November 2026, "yes" to the developer's request on #193):**
+  - **A rejection is final.** `review` and `review_many` take `Reject` beside `Return`, a reason on every reject; a
+    rejected entry (state `Rejected`) makes no HR attendance, cannot be captured or corrected again (own check-ins
+    too: `self_correct` refuses it with `rejected_final`; a `Returned` one can still be corrected), and the person
+    who recorded it is told "the day is not counted" (the existing Notification Log path).
+  - **Send back to correct is a site setting, off by default:** Field Site `return_for_correction`. **This changes
+    behaviour:** after the migrate, `Return` is refused (`return_off`) at every site until the admin ticks it.
+  - **The engineer's check is a site setting, off by default:** Field Site `engineer_verification`. **This changes
+    behaviour:** after the migrate, a sent entry goes straight to the project manager at every site until the
+    admin ticks it; an engineer's own capture is still marked Verified, and entries already in Pending Verification
+    stay there.
+  - `bootstrap`'s `sites[]` carry `shift_now` and `face_on` (from the site config's face switch).
+  - `save_capture` takes optional `chosen_by` (`matched`, `picked`, `by_hand`) and `score`, kept read-only on the
+    entry (`face_chosen_by`, `face_score`) and shown in `entry` and `approvals`; the face queue fills them itself.
+  - **A second face registration** (the face is already enrolled with the current model, or the look-alike
+    override) is kept apart and not used for matching until the site's project manager or an HR manager, not the
+    person who registered it, confirms it; meanwhile the worker's team entries are marked
+    `face_registration_unconfirmed` and never approve themselves. Enrolling again after a model change is not a
+    second registration (its old templates cannot be matched anyway).
+  - **The agreement** from the server: `face_agreement` answers the version and the text per language from site
+    config `custom_hr_face.agreement` (the text names the company, so it stays in the deployment profile); without
+    it, the draft's version and no text.
+- **Why:** the project manager's authority is final and every rule is read from the server, so a change of mind is a
+  setting, not an app change. Older apps keep working: every new argument is optional; an older app that offers
+  Return gets a clear refusal where the site does not allow it.
+- **Where:** `custom_hr/domain.py` (`review_decision`, `verification_needed`, `face_choice`, `may_correct`),
+  `face.py` (`agreement`, `second_registration`, `validate_confirmation`), `service.py`, `face_service.py`,
+  `face_queue.py`, `api.py`, the Field Site, Field Attendance Entry and Field Face Enrolment definitions (a migrate
+  adds the fields), `public/custom_hr/field.js` (Reject; Return only where allowed), `contract.py` (fingerprint
+  renewed), `docs/sop/attendance-approval.md`, `docs/sop/field-face-enrolment-and-consent.md`, the module README and
+  API.md, `tests/test_app_screens.py`, `custom_hr/integration_tests.py`.
+
+### A live-person step, rate limits and a look-alike override for face attendance (P125)
+
+- **Owner (30 November 2026, "go"):**
+  - **Live-person step:** the phone app asks for a random blink or head turn and checks it on the phone (MediaPipe)
+    before it sends a face; the server takes the app's report as `live_step` on identification, team captures and
+    enrolment, validates it strictly and records `live_step_passed`. A Field Site setting
+    (`face_live_step_required`) makes it required; **off by default** so older apps keep working. No video is sent.
+  - **Rate limits** per person on identification and captures (120 an hour) and enrolment (40 an hour): the owner said up to 30 workers under one supervisor and up to 30 people enrolled in one go; the app waits and tries again on a 429.
+  - **Look-alikes:** HR or the Field Attendance Manager may enrol a face that matches another employee with a
+    reason (10 to 300 characters), recorded with who and when; everyone else keeps the nameless refusal.
+- **Why:** MiniFASNet is accepted with a recorded exception (entry below); a second, independent check on the phone
+  makes a photo of a screen harder. The server cannot verify the phone's step, so it is a report, not proof: the
+  live-face check stays. Rate limits stop anyone from testing photographs against the project without bound. Twins
+  exist; refusing them for ever would leave a real worker without face attendance, and the identity documents, not
+  the face, tell them apart (SOP step 5a).
+- **Where:** `custom_hr/face.py` (`validate_live_step`, `live_step_outcome`, `validate_override_reason`),
+  `face_service.py`, `face_queue.py`, `api.py`, the Field Site, Field Face Capture and Biometric Consent
+  definitions (a migrate adds the fields), `contract.py` (fingerprint renewed, additive), register FRAPPE-30,
+  `docs/sop/field-face-enrolment-and-consent.md`, the module README, `tests/test_custom_hr_face.py`,
+  `tests/test_custom_hr_face_privacy.py`.
+
+### AuraFace and MiniFASNet accepted with a recorded exception; four follow-ups (P95, P125)
+
+- **Owner (30 November 2026):** #185 merged after its review, a licence test and a run on the test site; an
+  exception to "Choosing a tool", point 5 (actively maintained), recorded for three components: AuraFace v1 (no
+  change since August 2024), the MiniFASNet ONNX files (one maintainer) and Silent-Face (inactive since October 2023).
+- **Why the exception:** no maintained alternative that may be used commercially was found. SFace (OpenCV Zoo) has an
+  open question on its weights' licence and recognised worse in the phone trial; LibreFaceRec carries AuraFace's
+  weights; InsightFace's models need a paid licence (price on request); the free liveness models found reuse
+  MiniFASNet or are no longer maintained.
+- **Licence test (30 November 2026):** InsightFace's own `glintr100.onnx` (antelopev2, release v0.7) and AuraFace's,
+  compared layer by layer in network order: the same architecture, unrelated learned filters (cosine median 0.000,
+  maximum 0.016 over the 103 filters of 4096 values or more). The comparison found no sign that AuraFace was
+  derived from InsightFace's non-commercial model; a comparison of weights cannot prove it, so the decision rests on
+  that evidence and on fal's statement of its training data.
+- **Conditions:** reviewed before face attendance is switched on for real on production, or by 28 February 2027,
+  whichever comes first; the pins stay fixed by checksum; P125 adds a live-person step in the app (a random blink or
+  head turn, checked on the phone) that does not rely on MiniFASNet.
+- **Follow-ups (this change):** a failed live reading at enrolment is never taken as live; `hr_may_capture` and
+  `test_crowd` work only on the test deployment (`CLOUD_DEPLOYMENT_TIER=test`); the engine's Error Log row is kept;
+  `/face-trial` exists only where face attendance is on. Later: a rate limit on identification and enrolment, an HR
+  override for genuine look-alikes, floors for the live thresholds.
+
+### Team tasks for the phone app: names, finished tasks, a photo as proof, due dates (P121)
+
+- **Owner (30 November 2026):** "go" for people's names on tasks, a list of finished tasks and a photo as proof
+  when finishing; and yes to "a new task must always have a due date, not in the past".
+- **What:** every user id the task calls return (`responsible`, `assigned_by`, `completed_by`, `checked_by`, and
+  each trail step's `by`) has a display name next to it (`*_name`, `by_name`: the User's full name, else the id),
+  only on tasks the caller already sees. `team_tasks.api.finished(scope, days, start, limit)` lists finished tasks,
+  newest first, with the same slices as `mine` (`scope='mine'`: own or given) and `board` (`scope='team'`). `act`
+  with `done` takes an optional `photo` (a base64 data URL), re-encoded like the attendance photographs and kept as
+  a private File on the task; it counts as the file a task with `needs_proof = File` asks for. `add` refuses a task
+  without a due date or with one in the past (`date_needed`); tasks the module makes itself are unchanged.
+- **Why:** the phone app shows names, not addresses, and needs a history of finished work; proof photos must
+  follow the task's own permission (register FRAPPE-31). All new arguments are optional; no DocType change, so no
+  migrate.
+
+### The Desk's home in two columns (P121)
+
+- **Owner (30 November 2026):** "divide screen in 2 columns. left is for dashboard cards, each stacked vertically ...
+  right column for approvals, mail, chat, tasks"; and "font size not changing on home".
+- **What:** the dashboards on the left, one card below another; on the right the approvals, mail and chat cards,
+  then "Needs my decision", "My work" and "For my information". Below 900 px one column, the right one first. The
+  home's text sizes are relative to the Desk's base size, so A-, A and A+ change it too.
+
+## 2026-11-29
+
+### The Inbox on the Desk's home page, with headings and examples where nothing feeds it yet (P121 step 2, P53, P108)
+
+- **Decision (owner, 29 November 2026, evening: "we planned to build and bring tasks, notifications, dashboards in
+  inbox that shows on home" and "we dont have data now but pl give some place holders and headers to show how it
+  looks in future"):** the Desk's home page is the Inbox, drawn as the SOP "The Inbox" describes:
+  1. three cards: approvals waiting for me; the gist of my unread mail; my chat mentions;
+  2. **Needs my decision:** approvals, checks and returned entries; finished work waiting for my confirmation; for
+     managers, work with no person yet;
+  3. **My work:** my tasks by date and what I gave to others; supervisors and above switch **Mine | Team** (the four
+     numbers, by person, the tasks, and turnaround: in the last 30 days, how many done, the share on time and the
+     average days from given to done);
+  4. **For my information:** the system's alerts for those who may read them, then the notices; a notice clears when
+     it is read, an alert when it is resolved;
+  5. **Dashboards:** one tile each.
+- **Examples where nothing feeds a part yet:** the mail and chat cards and the dashboards show their headings and
+  example content, each marked "Example", with fixed made-up figures. An example goes when its source answers. The
+  dashboards' names come from a private site setting; the public default is a neutral list.
+- **Why:** the owner wants to see now how the home page will look; examples marked as such cannot be mistaken for
+  real figures, and real parts (approvals, tasks, notices, alerts) are real from the start.
+- **One call for the Desk, separate calls for the phone:** the Desk asks `team_tasks.inbox.home` once; the phone's
+  Inbox tab asks `team_tasks.inbox.items` (no task in it), its Tasks tab `team_tasks.api.mine` and `board`, as the
+  five-places entry below requires. A task made from a chat message (`team_tasks.api.add` with `chat_room` and
+  `chat_event`) is for managers, once per message, and links back to it.
+- **Not built yet:** follow-ups (a manager's nudge on the trail and in the person's Inbox) and "Show all" counts per
+  group on the phone; the mail and chat cards' real figures (the Desk will pass the counts its Mail and Chat
+  frames already tell it); the dashboards (P53). Pick-up, reminders and escalation stay steps 3 and 4.
+- **Where:** `erpnext_drive_integrations/team_tasks/` (`inbox.py`, `inbox_rules.py`, `README.md`),
+  `erpnext_drive_integrations/public/team_tasks/`, one line in `www/place_holder.html`; register FRAPPE-28 and
+  ERPNEXT-4.
+
+### The phone app has five places: Cockpit, Tasks, Inbox, Chat, More; the Desk keeps one Inbox (P50, P121, P108, P73)
+
+- **Decision (owner, with the app's developer, 29 November 2026):**
+  1. **The Desk keeps one Inbox** as its home, as decided in the entry below. **On the phone that one Inbox becomes
+     three places:**
+     - **Cockpit:** dashboards and analytics;
+     - **Tasks:** the work a person was given, and for managers their team's work (the "my work" and "Team" parts
+       of the Desk's Inbox, unchanged in content);
+     - **Inbox:** approvals and the rest that needs the person or informs them, as already built in the native app.
+  2. **The bottom bar, in this order: Cockpit, Tasks, Inbox, Chat, More.** The app opens on **Cockpit**.
+  3. **More** holds Work, Mail and everything else.
+- **What this replaces:** the four places (Inbox, Cockpit, Chat, More) agreed earlier the same day, and for the
+  phone only the rule of the entry below that the word "Tasks" is shown nowhere: the phone has a tab with that
+  name. The Desk is not changed.
+- **Why:** on a phone, dashboards are for looking and the Inbox is for doing; one long screen holding approvals,
+  work and charts would bury an overdue job. On the Desk there is room for all of it in one view.
+- **Agreed with it (the agent's proposals, the owner's "go", 29 November 2026; several were first proposed by the
+  app's developer):**
+  - **Check-in stays one tap from the first screen:** "My attendance" with its button is the first card of
+    Cockpit; a long press on the app's icon also offers "Check in".
+  - **Cockpit is never empty:** everyone sees their own numbers (attendance this month, leave balance, work done
+    on time); a supervisor also the site's day; managers the dashboards.
+  - **One thing appears once:** a task is shown in Tasks only, never also as a line in the Inbox. The Tasks tab
+    carries a count of new and overdue work. The switch **Mine | Team** for supervisors and above is in Tasks.
+  - **Notices and alerts are in the Inbox** ("for my information") **and nowhere else: each person's read-only
+    Notices room in chat is dropped.** This replaces the rule of 27 November 2026 that information goes to the
+    person's Notices room. Group rooms for announcements (chat spaces, P73) are a different thing and stay.
+  - **Mail** keeps its card in the Inbox; More shows the count of unread mail.
+  - **Only approvals ring.** Work given to a person, or overdue, arrives with the normal sound; notices and the
+    managers' daily summary make no sound. The server gives work and notices their own kind in the phone messages
+    so the phone can tell them apart.
+  - **"Make a task" on a chat message,** for managers: a person and a due date; the task lands in Tasks and links
+    back to the message. An incident is now a chat message, and a quiet thread is archived after 72 hours; this
+    keeps an unsolved one alive until it is done.
+  - **Staff are told that company chat is not private:** one line when chat first opens ("Company chat: messages
+    are kept by the company and can be read by its administrators"), and the same in the consent texts.
+  - **More is grouped:** Apps; Me; This phone.
+  - **The Inbox stays short for managers:** "needs my decision" first; each group shows its first five items with
+    "Show all"; "for my information" is folded when nothing is new; without a connection the last copy opens with
+    its age.
+- **Not built.** The app's part is the developer's (public pull request #114). On the server it needs: the kinds
+  for work and notices in the phone messages and notices leaving the Notices room (notification service, P108);
+  notices in the Inbox's call (P121 step 2); the chat message as the source of a task (`team_tasks`, P121).
+- **Where:** P50 (the app), P121 (tasks and the Inbox's call), P108 (notification service), P73 (chat);
+  `docs/sop/how-we-use-the-system.md` ("The Inbox").
+
+### One Inbox is the home of the Desk and the phone; no separate Tasks screen (P121, P53, P111)
+
+- **Decision (owner, 29 November 2026):**
+  1. **One name, "Inbox", on the Desk and in the phone app.** The Desk's alerts button and its notifications button
+     merge into it. The Inbox collects all alerts and notifications, from the workflows and from the applications
+     themselves.
+  2. **The Inbox is the home.** The Desk's address opens straight into it; the phone's first screen is the same.
+     There is no separate Tasks screen and the word "Tasks" is not shown: the work a person was given is one part
+     of the Inbox.
+  3. **Three cards on top:** approvals; the gist of unread mail; chat mentions. A click on anything in the Inbox
+     opens the application it belongs to.
+- **Why (owner):** three names (alerts, notifications, inbox) were confusing, and two screens that both ask for
+  the person's attention overlap: people would check both or trust neither.
+- **How it is laid out (agreed with the owner the same day):**
+  - Below the cards, one list in three groups: **needs my decision** (approvals, finished work waiting for my
+    confirmation, and for managers work that has no person yet); **my work** (given by a manager or picked up
+    automatically from the business system: overdue, today, this week, later); **for my information** (notices,
+    and system alerts for the admin).
+  - Each kind leaves the list in its own way: an approval when decided, work when finished with what it asks for,
+    a notice when read. One thing appears once: new work is a line under "my work", not also a notice about it.
+  - Mail and chat stay cards and never become lines, so unread mail cannot bury an overdue filing.
+  - **Managers** (supervisors and above) get a switch **Mine | Team** in the same screen. Team is the department
+    view of P121: projects by departments, the bars per person, **turnaround times** (days from given to done, share
+    done on time) and **follow-ups** (a manager's nudge, written on the item's trail and sent to the person's
+    Inbox). Everyone opens on Mine; a manager's Mine carries one line that leads to Team.
+  - The mail and chat cards are asked from the browser with the person's own session, as the Desk's search already
+    is; the business system holds no key to anyone's mail or chat.
+- **What this replaces:** the Tasks counter beside the notification bell and the separate board (P121 as first
+  written on 28 November); the separate bell and admin-alerts entry in the Desk's top bar (P111, P53, P72: their
+  content moves into the Inbox); the parked day-planning widgets as the home (P53). The nine dashboards stay
+  screens of their own.
+- **The top bar (owner, 29 November 2026):** the brand icon is the **Home button**: it minimises every open
+  application and shows the Inbox on the Desk. It no longer toggles full screen, and full screen is dropped:
+  "full screen not required anymore" (owner; P111, P09). **Search stays in the bar.** The bell and
+  the alerts entry leave the bar.
+- **Not changed:** the record, levels and rules built in step 1 (`Team Task`, the six levels); they are the "my
+  work" and "Team" parts of the Inbox.
+- **Where:** P121 (the build), P111 (the bar), P53, P118 to P120 (the phone's Inbox calls);
+  `docs/sop/how-we-use-the-system.md` ("The Inbox").
+
+### Team tasks: our own record; a person's level comes from the designation, set at onboarding (P121)
+
+- **Decision (owner, 29 November 2026):**
+  1. **The task is a record of our own** (`Team Task`), not ERPNext's project Task.
+  2. **A person's level is another side of the designation.** There may be many designations; each fits one of the
+     pre-defined levels of the escalation matrix, or the last one, people who have no login. It is filled in when
+     the person is onboarded, not in a table kept up afterwards.
+- **The levels:** top management; department head; project manager; site supervisor or engineer; team member; no
+  login. A designation nobody listed counts as team member.
+- **Why:** ERPNext's Task is the project's schedule: tasks added to a project change its percentage complete and
+  its costing, and only the Projects roles reach it. And who stands where in the escalation is a fact about the
+  post, so it belongs with the designation and is settled once, when the person joins.
+- **How it is built (step 1):**
+  - `Team Task Level` maps a designation to its level; `Team Task Scope` holds a person's projects and departments,
+    given at onboarding. A department head without rows heads the department of their employee record. A
+    supervisor's team is the people who report to them. Nothing is added to ERPNext's own forms.
+  - A task changes only through its actions; each is checked against the rules and written on the trail. A due
+    date is never moved by the task's own person. A finished task that asks for a second check is confirmed by
+    another person who manages it. A task is cancelled with a reason, never deleted.
+  - One set of calls for the Desk and the phone; a refusal is an answer with a code; a task changed since the
+    screen showed it is refused.
+- **The agent's defaults, taken while the owner was away (each can be changed; listed in P121):** a supervisor or
+  engineer sees the tasks of the people who report to them, not a whole site; team members do not see each other's
+  tasks; a person without an employee record counts as team member; only `Administrator` is top management
+  without a designation; rows of projects or departments count only for the three management levels; child
+  departments are not followed.
+- **Not built yet:** picking tasks up from other records and tools, reminders and escalation, the Desk board and
+  counter, the phone screen (P121, steps 2 to 6).
+- **Where:** `erpnext_drive_integrations/team_tasks/` (`rules.py`, `service.py`, `api.py`, `permissions.py`),
+  `tests/test_team_tasks.py`, `docs/sop/team-tasks.md`, register entry ERPNEXT-4.
+
+## 2026-11-29
+
+### No personal Notices room in chat; notices are in the Inbox (P73, P108, P121)
+
+- **Owner (29 November 2026, agreed with the phone app's developer):** notices ("for my information") are in the
+  Inbox only, and the Notices room in chat is dropped.
+- **What changes:** the bot no longer makes a read-only Notices room per person, and the chat module's `notify`
+  call is gone; the notification service records a notice for the Inbox instead (#151). Rooms made earlier are
+  left as they are. A group room for announcements in a space's layout (a room marked "everyone") is not affected.
+
+### Mail only in our own clients: the server refuses other mail apps (P18)
+
+- **Decision (owner, 29 November 2026):** "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys". People read and send mail only in the
+  Desk's webmail and in our phone app. Both sign in through the sign-in service with a passkey. No other mail app,
+  on any device, is allowed. This closes P18, which had been open since the move to the new mail server.
+- **How it is enforced, on the server rather than only in the screens:**
+  - no IMAP, POP3 or ManageSieve service, and none of their ports is published. People's SMTP submission port 587
+    is not published either;
+  - people's role has no IMAP, POP3 or ManageSieve rights, and people cannot make app passwords, API keys, a
+    password or the mail server's own passkeys;
+  - people hold no password, app password or API key, so the only way in is a sign-in token issued to our own
+    clients;
+  - the webmail's "Security" settings page, which offered app passwords and the set-up of other mail apps, is
+    hidden.
+- **Kept:**
+  - mail from other servers (port 25);
+  - the ERP's and the sign-in service's sender-only service accounts on port 465, bound to a private address
+    only, with their app passwords limited to their source networks;
+  - the webmail's calendars and contacts, which it reaches on the server's side.
+- **Not covered:** Drive's own desktop and phone apps (the rule names chat and mail). Chat has its own entry
+  (P73).
+- **Where:** `integrations/mail/stalwart_bootstrap.py` (`restrict_people`), `tools/prepare_runtime.py`
+  (`check_mail_port`), `integrations/mail/overlay/components/cloud-mail-policy.tsx`; register entry MAIL-6; the
+  SOP step in `docs/sop/invite-a-user.md`.
+
+## 2026-11-30
+
+### Every server checks that it still reaches the internet (P128)
+
+- **Owner (30 November 2026):** "yes, go" to a monitoring check after the test server lost its IPv4 address on
+  29 November under heavy build load (the network service timed out setting the route) and nobody noticed for 15
+  hours, because the private network still worked.
+- **What:** `host_check.py network`, every two minutes on every host: an IPv4 default route, a name lookup, a
+  connection out (the deployment's own public name by default). It mails once when this breaks and once when it is
+  back, and changes nothing; the SOP says what the administrator does.
+- **Why not repair it automatically:** re-applying a card's settings is safe on the test server, but on production a
+  network change waits for a person who sees the whole picture.
+
 ### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
 
 - **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale (oCIS). The next Drive move is
@@ -65,6 +400,33 @@ discussion that led to a decision is not repeated here.
   (considered, set aside for now).
 
 ## 2026-11-29
+
+### Another author's work reaches main only with its own acceptance (P123)
+
+- **Decision (owner, 29 November 2026):** after a colleague's pull request reached main inside one of ours that had
+  been built on it, without its own review, no branch is built on another author's pull request before the owner
+  accepts it, a general approval is not acceptance, and every pull request names the outside work it brings.
+- **Where:** `tools/check_foreign_commits.py` lists the commits of a branch whose author is not one of ours
+  (`.github/our-authors.txt`, GitHub private addresses only) and fails until each is named on an "Accepted outside
+  work" line of the pull request; the "Offline checks" run it on every pull request; `CONTRIBUTING.md` says so to
+  contributors; `tests/test_foreign_commits.py`.
+- **Why a list of authors and not "commits of another pull request":** our own stacked pull requests (a branch on
+  another of ours) are fine; what must not slip through is someone else's work.
+
+### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
+
+- **Decision (owner, 29 November 2026, "do now"):** four fixes to `mobile_push` found by the review of its code after
+  it reached main without its own review: trouble with the key file or with Google is logged and never stops the
+  notification service (which then mails); a bare 404 no longer switches a phone off, only Google's `UNREGISTERED`
+  does; a removed phone is deleted for good, and each person may call registration and removal 30 times an hour;
+  behaviour tests on a fake site.
+- **Why:** before, one Google outage or a rotated key left a whole batch of decisions unsent with no mail, and one
+  wrong key file (a 404 for every phone) would have switched off every phone in one run.
+- **Where:** `mobile_push/sender.py`, `rules.py`, `api.py`, `events.py`, `tests/test_mobile_push_behaviour.py`,
+  register FRAPPE-29.
+- **Also (owner, 30 November 2026, "go"):** only the service's listed extra fields go into a message, each short; a
+  daily clean-up deletes phone records switched off or not seen for 90 days; the feature switch also closes the two
+  calls.
 
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
 
@@ -1242,6 +1604,37 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
 
 ## 2026-11-24
 
+### Keep company mail with Stalwart Community: journal copy, no permanent deletion (P69)
+
+Every message that passes the SMTP DATA stage is copied by a system Sieve script to an archive account
+that cannot sign in. Ordinary users lose the permissions that destroy mail, so a delete only moves mail
+to Trash, which no longer empties itself. One reader account has read-only access to the archive, and
+its sign-ins form the access log. Mail is kept for at most seven years, then a scheduled purge removes it
+everywhere. Mail from before the switch-on is copied into the archive once.
+
+Why: company mail must survive a user deleting it, and the owner chose the free edition. The built-in
+deleted-items archive needs an Enterprise licence. An isolated test on Stalwart 1.1.1 confirmed every part
+of this. It also showed that the journal starts only after a restart, and that the default log folder does
+not exist in the image, so the tool restarts the server and moves the log to the data volume. Webmail texts
+that promised a permanent delete are replaced, because the server now refuses it.
+
+Lives in `integrations/mail/retention.py`, `integrations/mail/locale-overrides.json` and the webmail
+policy in `tools/prepare_runtime.py`.
+
+**Drafts (owner, 30 November 2026, option A):**
+- **Found on the test site:** webmail saves every version of a draft as a new message and destroys the
+  old one, and destroys the last draft after sending. With destroy refused, every version stayed in
+  Drafts, and people could not remove them.
+- **Chosen:** the permanent-delete ban stays. Webmail moves a replaced or sent draft to Trash instead
+  (`integrations/mail/source-patches.json`, register WEBMAIL-4). A daily job, `retention.py drafts`, removes
+  messages that are still unsent drafts and have been in Trash, and nowhere else, for a day.
+- **Why that is safe:** drafts never pass SMTP, so they were never company mail and the journal holds no
+  copy of them. A person who marks a received message as a draft and moves it to Trash loses only their
+  own copy; the archive keeps the company copy.
+- **Set aside:** giving people back permanent delete in webmail (B). It fixes drafts with no patch, but a
+  person could clear their own mailbox and restoring their mail would always go through the archive.
+  Leaving the pile-up (C) was also set aside.
+
 ### Upgrade the mail server to Stalwart 1.1.1 before mail retention (P75)
 
 Move the Stalwart pin from 1.1.0 to 1.1.1 by digest, with no configuration
@@ -2020,6 +2413,93 @@ check themselves in keep their existing workflows.
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
 
+## Sign-out moves from the applications to the Desk (P53, 27 November 2026)
+
+- **Decision:** Help, notifications, search and sign-out leave each application's own screen and
+  become one set of controls on the Desk (the portal page), at the top right, with sign-out
+  last. The bar shows on the Desk home only: while an application is open it is hidden, so it
+  never covers that application's own controls, and the person returns to the Desk home to
+  use it. This change is the first step: the bar and sign-out. The Desk asks each open
+  application for unsaved work, warns the person, tells each application to end its own
+  session, and then ends the single sign-on session. Inside the Desk every application's own
+  sign-out item is hidden. An application opened on its own (a direct link) shows "Back to
+  home" in its place, which opens the Desk.
+- **How the Desk talks to the applications:** browser messages between the Desk and the
+  application's frame, answered by our own script inside that application, with the person's
+  existing session. Each side checks the other's address. The ERP server gets no per-person
+  keys to the other applications; each application keeps deciding what the person may see.
+  The later steps (notifications, search) use the same channel.
+- **Why:** One place to sign out of everything is clearer than five, and a sign-out item in
+  one application suggested it ended only that application. Asking the applications first
+  avoids losing an open form, document or draft.
+- **Consequence:** An application whose script is older than this change does not answer and
+  is not waited for (2.5 seconds at most), so the stacks can be released one at a time. The
+  unsaved-work answer covers an edited ERP form, the Drive text editor, an edited DMS document
+  and an open mail composer; the office editor saves by itself. The application sessions
+  still end on a sign-out from the single sign-on side, the shared-browser guard and the
+  idle limit as before. Desktop and phone clients are not affected.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html`, `public/session.js`,
+  `integrations/drive/workspace.js`, `integrations/dms/cloud_session/`,
+  `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tests/test_desk_signout.py`,
+  register entries FRAPPE-4, DRIVE-1, DMS-1 and WEBMAIL-1. AI-assisted by Claude Code.
+
+### A person is named by the user in approvals and delegation (P110)
+
+### Chat: one left pane with a drop-down per space; only our two clients may sign in (P73, P18, P111, P53; 29 November 2026)
+
+- **Decision (owner, 29 November 2026):** "i need a neat simple layout in chat … merge 2 panes on left into one …
+  search in 2 places can be removed … clicking a space (project) will give a drop down of rooms (departments)";
+  people get no settings screen in chat; and "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys".
+- **Layout:** a module of Element Web's own plug-in interface, mounted into the unchanged image (no file of
+  Element's is replaced, and nothing has to be built): one left pane with the spaces as headings and their rooms in
+  drop-downs, "People" for one-to-one chats; Element's space strip, room list (with its search box, filter chips and
+  "+"), space page, settings screen and prompts are hidden; the message box says "Send a message…". Inside the
+  Desk it follows the Desk's mode and font size, runs Element's own message search for the Desk's search (P53), and
+  ends its session on the Desk's sign-out. Register entry CHAT-8.
+- **Clients:** MAS knows exactly two clients, the Desk's chat screen and our phone app; the old-style login other
+  apps use is not served; registering a new client is refused at the proxy, because MAS 1.30.0 has no setting for
+  it; signing in by a code from another device is off. Register entry CHAT-9.
+- **No consent page (decided through the main session, 29 November 2026):** MAS 1.30.0 asks for consent at every
+  sign-in and has no setting to skip it, so the stack mounts MAS's own templates with a consent page that continues
+  by itself for our two clients; the first sign-in's "import your data" page is skipped by MAS's own setting.
+  Checked against the pinned image, so an upgrade fails loudly until it is redone. Register entry CHAT-10.
+  Considered: a patched MAS image (a source patch to rebuild and publish at every upgrade); accepting the page until
+  upstream #6199 lands; not ending the chat session on the Desk's sign-out (breaks the one sign-out).
+- **Considered:** our own image of Element with patched files (more to rebuild at every upgrade, for nothing the
+  plug-in interface cannot do); only settings and styles (cannot make the drop-down); our own chat screen for the
+  browser (a whole chat program to keep while the phone app builds its own); another client such as Cinny (also two
+  panes).
+- **Where:** `integrations/chat/web-module/`, `integrations/chat/element-config.json`, `integrations/chat/configure.py`,
+  `tools/prepare_ingress.py`, `deployment/stacks/chat.compose.json`, `tests/test_chat_web_module.py`,
+  `tests/test_chat_stack.py`. AI-assisted by Claude Code.
+
+### Chat: spaces and department rooms, no encryption, other servers off; Cameras kept apart (P73, P87, P50; 29 November 2026)
+
+- **Decision (owner, 29 November 2026, answering four questions):**
+  - **Layout:** a space per office or site, a room per department inside it, each conversation a thread inside a
+    room. The company's list of spaces and rooms is private (site setting `chat_spaces`); the bot makes them.
+  - **Incidents are posted in the department's room;** there is no incidents room and no incidents button in the
+    phone app.
+  - **A thread is archived 72 hours after its last message** (owner, 29 November 2026): shown apart, back on a new
+    reply; not closed by a tick. Matrix has no archived thread; the phone app does this.
+  - **Cameras stay separate from chat:** no camera events in chat. Cameras is an application of its own (P87).
+- **No encryption at all** (owner): no room may be encrypted, enforced by the chat server (register CHAT-2).
+  Rooms encrypted before cannot be changed by Matrix; the test chat had none.
+- **Other Matrix servers** (owner): the administrator may allow or stop people chatting with people of other
+  servers; it is off. A deployment setting, `CI_CHAT_CONFIGURE_FEDERATION`. Company rooms stay on our server
+  either way.
+- **Phone app** (owner, 29 November 2026): the bottom bar was first **Inbox, Cockpit, Chat, More**, then the
+  same day **Cockpit, Tasks, Inbox, Chat, More**, opening on Cockpit. The entry "the phone app has five places"
+  (P50, P121) is the record; this entry does not repeat it.
+- **Who is in which space and room** (owner, 29 November 2026: "yes", with the designation levels of P121): a
+  site's people from the field sites they are assigned to, head-office people from their employee record, rooms
+  by department; top management in every room, a department head in their departments' rooms everywhere, a
+  project manager in every room of their projects' spaces; designations without a login in nothing. The table is
+  in `erpnext_drive_integrations/chat_rooms/README.md`.
+- **Where:** `integrations/chat/configure.py`, `erpnext_drive_integrations/chat_rooms/`, `tools/prepare_ingress.py`,
+  `tools/prepare_test_profiles.py`. AI-assisted by Claude Code.
+
 ### Alerts in the native app: Google's messaging library, and every word written by the app (P50, P108)
 
 - **Decision:** The native Android app receives alerts through Firebase Cloud Messaging
@@ -2082,6 +2562,116 @@ check themselves in keep their existing workflows.
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
 
+### One always-visible top bar on the Desk; applications only inside the Desk (P111, P112, P114, P115, P116)
+
+- **Decision (owner, 28 November 2026):** The Desk gets one always-visible top bar in place of the
+  auto-hiding menu and of the small bar at the top right (P53 step 1). From the left: the brand icon
+  (full screen), the applications in a strip that scrolls inside its own space, on the test site the
+  refresh button, then search, notifications and the person's button (a squarish button with the
+  initial) whose menu holds About, font size, mode (light, dark, automatic) and Sign out.
+- **Universal search and notifications:** one of each for all applications. The Desk asks the business
+  system directly and every other application through that application's own page, with the person's
+  own session there; an application answers with titles and paths only, and the Desk opens a path only
+  inside the application that named it. Applications not opened yet are loaded hidden at the first
+  search. A hidden application can never take the person to a sign-in page (found on the test site).
+- **About** shows our application under the name the business system installs it
+  (`erpnext_drive_integrations`, P113) with its version and the link to this repository, the installed
+  Frappe applications with versions, and the other applications with the versions we pin
+  (`tools/about_components.py` writes that list from `deployment/upstream-watch.json`; a test fails
+  when they differ). The Unformat mark in About is written into the page and not read from the assets
+  folder, so it stays whatever branding a deployment sets.
+- **Inside the Desk the applications give up their own header band** (the bar takes its place):
+  Drive's blue band (P115), the DMS's green band and logo (P114; Paperless-ngx stays named with its
+  version in its own left pane and in About; the band's Upload button is not replaced). Drive also:
+  Preferences beneath Deleted files, the "open side bar" button left of the view buttons, Spaces as
+  the first screen, and a space's top level shown like a folder (the large tile hidden, its
+  three-dots menu beside the name). The business system hides its own search, notification and help
+  rows. A help entry that is only a link to online documentation is removed.
+- **Applications are not opened on their own (P112):** the proxy sends a person's page visit to an
+  application's own address (a GET with `Sec-Fetch-Dest: document`) to the Desk, which opens the
+  application at the same place (`/place_holder#drive:/files/...`). Only listed page addresses are
+  redirected; what programs and outsiders use keeps answering (sync clients, mail programs, the phone
+  application, editor and sign-in callbacks, public share links, webmail's pop-out windows). A
+  deployment can switch the rule off (`apps_only_inside_desk`).
+- **Mail inside the Desk has one left pane (P116):** the narrow first pane is not drawn as a pane; its
+  five entries (mail, calendar, contacts, settings, add) sit in one row beneath the account name, its
+  notification, keyboard-shortcut and account buttons are hidden (the shortcuts keep working), and the
+  folder pane cannot be folded. On the calendar, contacts and settings pages, which have no folder
+  pane, the row lies across the top. Wide screens only; on a phone the webmail keeps its own layout.
+- **Not in this change:** the chat screen inside the Desk (it still opens in its own tab, because its
+  sign-in pages refuse frames); the mode inside Mail, Drive and the editor, and font size inside the
+  editor; search and notifications from Mail. "Back to home" in the applications
+  (P53) stays in the code for a deployment that switches the redirect off.
+- **Consequence:** The site settings for the Desk logo's height and position no longer change
+  anything (the logo sits in the bar). The older tests of the two-column menu are replaced by
+  `tests/test_desk_top_bar.py`. Font size uses the browser's page zoom inside each application.
+- **Where:** `erpnext_drive_integrations/www/place_holder.*`, `portal/desk.py`,
+  `portal/components.json`, `public/session.js`, `integrations/drive/workspace.js`,
+  `integrations/dms/cloud_session/`, `integrations/mail/overlay/components/cloud-session-guard.tsx`,
+  `tools/prepare_ingress.py`, `tools/about_components.py`, register entries FRAPPE-5, FRAPPE-7,
+  DRIVE-1, DMS-1, WEBMAIL-1 and PROXY-7. AI-assisted by Claude Code.
+
+### The applications' left panes inside the Desk; chat inside the Desk; one mode for all (P111, P114, P115, P116)
+
+- **Decision (owner, 28 November 2026, after a look at the test site):**
+  - **Business system (every Desk application):** My Settings, Manage Dock and Reload leave the user menu at
+    the bottom left and sit just above Edit Sidebar in its style; each runs the framework's own action. The
+    user button is not drawn when nothing else is left in its menu. Insights' left pane has no Collapse button.
+  - **Drive:** the left pane has no fold button; the Preferences page keeps a left pane (Drive draws that page
+    without one, so a copy of the pane stands beside it); the three dots of a space's top level are an element
+    of the path line itself and open Drive's own menu at that place (placed by coordinates before, they sat
+    wrong and stayed behind when the pane changed width).
+  - **DMS:** no fold button and a narrower left pane (204 px); "Manage" and "Administration" are drop-downs
+    whose entries open beneath them, "Attributes" keeps the drop-down Paperless gives it, Dashboard and
+    Documents are untouched; the last line names Paperless-ngx and its version without a link.
+- **The chat screen is an application inside the Desk** (asked for on 28 November). This reverses the choice
+  made with the chat screen (P73): it opened in its own tab and refused every frame, because its sign-in
+  passes through pages of the chat sign-in service that forbid frames. The proxy now lets the chat screen and
+  those sign-in pages be shown inside the Desk and inside no other page (`frame-ancestors` names the Desk
+  alone), and a page visit to the chat screen's own address goes to the Desk (P112).
+- **One mode for all:** the Desk's choice of light, dark or automatic now reaches Mail (its own theme
+  setting), Drive (its theme, with one reload of Drive per change and never while a file is open in an
+  editor) and the DMS, besides the bar and the business system. The Desk repeats font size and mode shortly
+  after an application loads, because some start listening a moment later.
+- **Mail answers the Desk:** search (JMAP search with the person's session; a result opens that message) and
+  the bell (the number of unread messages in the inbox).
+- **Not done then (done on 29 November 2026, see "Drive, the DMS and the editor after the owner's look"):**
+  the mode inside the office editor. Its header, strips and sheet headers were built on fixed light greys by
+  earlier decisions ("always the light theme"); a dark editor means redoing those colours. The Cameras application is not built.
+- **Where:** `public/module-header-20261115.js`, `public/session.js`, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js`,
+  `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tools/prepare_ingress.py`; register entries
+  FRAPPE-5, DRIVE-1, DMS-1, WEBMAIL-1, CHAT-7, PROXY-7. AI-assisted by Claude Code.
+
+### Drive, the DMS and the editor after the owner's look (P111, P53; 29 November 2026)
+
+- **Decision (owner, 29 November 2026, after looking at the test site):**
+  - **Drive:** on Preferences the open entry keeps Drive's own look under the mouse (its icon disappeared);
+    our copy of the left pane folds where Drive's own pane does (below 640 px); on a narrow screen the spaces
+    are compact rows (Drive's table view) instead of big tiles, while the computer keeps its view.
+  - **DMS:** Manage, Attributes and Administration are one group of three drop-downs with the same indent,
+    spacing and arrow (Attributes had a round "+"); no icons in Attributes; "Paperless-ngx v…" is plain text
+    at the foot of the pane, without the round (i) and its "check for updates" box (update checks stay off:
+    our upstream watch does that job).
+  - **The office editor follows the mode** ("apps are not respecting dark mode"). This reverses "always the
+    light theme" (P42): light keeps the agreed greys exactly; dark uses ONLYOFFICE's dark theme, with the
+    editor's own dark colours where we had fixed greys, so the strip's icons stay visible (the reason dark
+    was refused on 18 November). The document page itself may stay white, as in ONLYOFFICE's own dark theme.
+  - **Search (P53):** Drive and the DMS tell the Desk when they are ready and run their own search when the
+    Desk asks: Drive's results page, the DMS's documents list with the words as its full-text query.
+- **Where:** `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js` and
+  `middleware.py`, `integrations/onlyoffice/editor-wopi.ejs`; register entries DRIVE-1, DMS-1 and OFFICE-1.
+
+### The brand icon is the Home button; no full screen, no bell (P111, P121; 29 November 2026)
+
+- **Decision (owner, 29 November 2026):** the brand icon at the left of the Desk's bar "will act as Home button":
+  it minimises every application and shows the Desk's home. Full screen is "not required anymore", so the bar
+  has no full-screen button and the user menu none either. The house icon at the start of the application strip
+  goes, since the brand icon does its job. Search stays in the bar.
+- **The bell leaves the bar:** alerts and notifications move into one Inbox, which becomes the Desk's home (P121).
+  Until the Inbox is built the Desk still collects every application's notifications, but shows them nowhere.
+- **Where:** `www/place_holder.html`. AI-assisted by Claude Code.
+
 ### Our own copies of everything we pin, and a licence hold (P124)
 
 - **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
@@ -2128,6 +2718,62 @@ check themselves in keep their existing workflows.
   the switch that moves people off Apple Passwords one by one.
 - **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
   configuration. AI-assisted by Claude Code.
+
+### One alert inbox for the admin (P72, P53)
+
+- **Decision:** Every check on every server reports to one inbox in ERP (the System Alert record and the
+  `/admin-alerts` page) through one sender, `tools/send_alert.py`, with a token per server (source); ERP keeps
+  only each token's SHA-256 in site config. Each problem has a key, so a repeat updates one record, a passing
+  check resolves it and a new failure reopens it. Who is an admin comes from site config (`cloud_alerts.role`),
+  defaulting to System Manager, because ERP roles are not mapped from sign-in groups. The admin reaches the
+  inbox through an **Alerts** entry on the Desk with the unread count, not an inline widget, because the Desk is
+  an app-frame shell: each entry opens a page in the frame. Critical alerts are mailed at once (and their
+  resolve; at most once an hour per alert, so a flapping check cannot flood the mailbox), everything still open is summarised in one mail a day, and when ERP cannot be reached the sender
+  mails a critical alert directly through the host-check mail sender. The token travels in `X-Alert-Token`,
+  because Frappe refuses any request with an unknown two-part `Authorization` header before a guest method runs.
+  Stage 2 wires the existing checks to the sender and opens a narrow proxy route for the report method only.
+- **Why:** owner, 26 November 2026: alerts nobody watches are no alerts, and the admin is the one who acts. One
+  inbox with one record per problem avoids a mail per check run; the direct fallback covers the case where the
+  inbox itself is down.
+- **Where:** `erpnext_drive_integrations/admin_alerts/`, `erpnext_drive_integrations/www/admin_alerts.*`,
+  `erpnext_drive_integrations/www/place_holder.py`, `tools/send_alert.py`, SOP F5. AI-assisted by Claude Code.
+
+### Every check reports to the alert inbox (P72, stage 2)
+
+- **Decision:** every existing check runs through the alert sender in its systemd unit, with its own command
+  unchanged after `/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key ... --`: boot check
+  and restart watch (rendered by `tools/render_host_checks.py`), HTTPS and certificate probe, backup and
+  restore-drill monitors, drift check, editor file safety watch and upstream watch; since main was merged in
+  (30 November 2026) also the office editor check (P80) and both steps of the upstream copies job (P124). Keys and
+  severities are in the
+  module README; drift (exit 2) is a warning and a drift check that could not run is critical; an upstream
+  "upgrade now" (exit 2) is critical through a new `--critical-exit` option. `--if-configured` makes the sender
+  replace itself with the check when `/etc/cloud-alerts/config.json` is absent, so a server without the sender set
+  up runs its checks exactly as before; the sender file and the `cloud-alerts` group are still installed on every
+  server first, because the units name them. The config is 0644 without secrets; the token file is
+  0640 root:cloud-alerts, and the two units that run as a dynamic user get `SupplementaryGroups=cloud-alerts`
+  (`ProtectSystem=strict` already leaves `/etc` readable, so no `ReadOnlyPaths` is added). The backup and
+  restore-drill monitors drop `PrivateNetwork`, which would cut the sender off, and the three monitors' start
+  timeouts grow to leave room for the sender and its fallback mail.
+- **Route:** servers reach the report method over the tailnet only. Production: one POST-only router for the report
+  path on the private entry point `mailprivate` (the one the mail routes already use, bound to the tailnet
+  address), to the ERP service the other ERP exception routes use, identity and Authorization headers removed, no
+  sign-in gate, above the other ERP exception routes; the public entry point keeps the ERP behind the gate, and a
+  test fails if any route file serves the path elsewhere. Test site: its ingress has only the public entry point,
+  so the smallest change consistent with its other private-only routes (the ONLYOFFICE status pages and the mail
+  admin) is the same router limited by the existing `private-admin` allow list (tailnet range and localhost).
+  Because the test site's public names are relayed from production, the ingress now refuses a profile whose relay
+  source lies inside those private networks; otherwise every private-only test route would be public through the
+  relay.
+- **Why:** owner, 26 November 2026: alerts nobody reads are no alerts. Wrapping each unit keeps every check's own
+  behaviour and journal output, adds the inbox in one place, and needs no change to the checks themselves. The
+  dynamic-user units cannot read the root-only SMTP password of the fallback mail; giving that dedicated alert
+  account's password file to the `cloud-alerts` group is left to the owner per server.
+- **Where:** `tools/send_alert.py`, `tools/render_host_checks.py`, `integrations/monitoring/*.service`,
+  `deployment/drift-check.service.example`, `deployment/upstream-watch.service.example`,
+  `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
+  `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.
 
 ### Native app: the five places, Tasks, HR and Chat screens, and settings instead of fixed values (P50, P121, P73)
 

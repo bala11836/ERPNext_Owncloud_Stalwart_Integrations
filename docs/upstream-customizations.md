@@ -289,6 +289,13 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** static only (`tests/test_portal_deep_link.py`, `tests/test_logout_and_signin.py`).
 - **Upstream:** frappe/frappe#39831 (historical, closed; not proven to be the same
   problem).
+- **Sign-out on the Desk (P53):** inside the portal the same script removes the `logout` row
+  from `frappe.ui.Sidebar.prototype.user_menu_options()`, hides a row labelled "Logout" or
+  "Log out" in menus already drawn (also Insights' user menu), and answers the Desk's
+  unsaved-work question from `cur_frm.is_dirty()`. **Upgrade: re-check** that no sign-out
+  row shows in the Desk and Insights menus and that an edited form is reported. **Silent** if
+  `user_menu_options`, the row's `name` or `cur_frm.is_dirty` changes.
+  Test: `tests/test_desk_signout.py` (static).
 
 ### FRAPPE-5 Module header and menus drawn over the Desk sidebar
 
@@ -308,6 +315,28 @@ Made against: v16.60.2 (`2df0425`).
   **Silent:** it returns early when an internal is missing, leaving a broken or
   duplicated header.
 - **Tests:** `tests/test_app_menu_link.py` (static text checks only).
+
+- **Inside the Desk (P111):** `session.js` hides the sidebar's own search, notification and help
+  rows (`.standard-items-band`, `.navbar-modal-search-mobile`, `.sidebar-notification`, `.uf-help`)
+  and applies the Desk's font size (page zoom) and mode (`data-theme`, `data-theme-mode`).
+  **Upgrade: re-check** that the three rows are hidden inside the Desk and present outside it.
+- **Phone bar inside the Desk (owner, 29 November 2026; made against Frappe 16.60.2):** `session.js` hides
+  Frappe 16's phone tab bar (`frappe-mobile-nav.desk-mobile-nav`, shown under 768 px when the body has
+  `has-mobile-nav`) inside the Desk at every width and sets `--desk-mobile-nav-height` to 0 so pages keep no room
+  for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
+  application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
+  (the bar would show again, or a blank strip would stay).
+- **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
+  search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
+  them; nothing of ours is involved.
+- **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
+  above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
+  `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,
+  `.body-sidebar-bottom`) is hidden when no other entry is left. `session.js` hides Insights' "Collapse" control
+  on `/insights`: in Insights 3.5 it is a clickable block (`div.cursor-pointer`, its `SidebarLink`), not a button;
+  a pane folded earlier is opened once through its "Expand" before that goes too (29 November 2026). **Upgrade:
+  re-check** the three rows in each Desk application and Insights' left pane; **silent** if the framework renames
+  those entries or Insights changes the control (a row would do nothing or be hidden, the Collapse would show).
 
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
@@ -331,6 +360,12 @@ Made against: v16.60.2 (`2df0425`).
   fallback routes `/desk/setup/home`, `/desk/hr-setup`, `/desk/build`.
 - **How:** `erpnext_drive_integrations/www/place_holder.py`.
 - **Upgrade:** **re-check** every tile opens. **Silent** (missing tiles, 404s).
+
+- **The Desk's top bar (P111):** the page asks our `portal.desk.notifications` with the person's session, which
+  reads `Notification Log` (unread, for the person). About lists `frappe.get_installed_apps()` with each
+  application's `__version__` and its `app_title` hook. Search no longer calls the framework from the Desk: the
+  person picks one application and that application's own search runs in its pane (FRAPPE-5's "The Desk's search
+  in the business system"). **Upgrade: re-check** the notifications in the Inbox and About.
 
 ### FRAPPE-8 Items added to upstream sidebars at migrate
 
@@ -510,6 +545,33 @@ Made against: v16.60.2 (`2df0425`).
 - **What:** `bench uninstall-app` drops the doctypes the app owns (`docs/deployment.md`).
 - **Upgrade:** none; a standing rule.
 
+### FRAPPE-30 Face calls rely on the rate limiter (P125)
+
+- **What:** `face_identify` and `face_capture` (120 an hour) and `face_enrol` (40 an hour) are limited per person
+  with `frappe.rate_limiter.rate_limit(limit=..., seconds=3600, methods=['POST'], ip_based=False, user_based=True)`,
+  under `@frappe.whitelist`. Made against Frappe 16.60.2 on 30 November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/api.py`.
+- **Upgrade:** **re-check** that `rate_limit` keeps `user_based` and counts per user in the cache; **loud** if
+  `rate_limit` moves (the module does not import). Test: `tests/test_custom_hr_face.py` (decorators in place), and
+  on the test site the 61st identification within an hour refused.
+- **Workaround to retire:** no.
+
+### FRAPPE-29 Phone registrations: permanent deletion and the rate limiter (P123)
+
+- **What:** the phone channel (`mobile_push`) deletes a phone's record with `frappe.delete_doc(...,
+  delete_permanently=True)`, so no copy of the phone's push address goes to Deleted Document, and limits its two calls
+  with `frappe.rate_limiter.rate_limit(limit=30, seconds=3600, methods=['POST'], ip_based=False, user_based=True)`.
+  Made against Frappe 16.60.2 on 29 November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/mobile_push/api.py`, `mobile_push/events.py`.
+- **Upgrade:** **re-check** that `delete_permanently` still skips Deleted Document and that `rate_limit` keeps
+  `user_based`; **loud** if `rate_limit` moves (the module does not import), **silent** if Deleted Document starts
+  keeping copies again. Test: `tests/test_mobile_push_behaviour.py` (fake site), and on the test site one
+  registration replaced, then no Mobile Device row in Deleted Document.
+- **Also relied on (Google, not an app we change):** FCM HTTP v1 answers `UNREGISTERED` in its error details for a
+  dead phone address; only that switches a phone off.
+
 ### FRAPPE-27 Face templates rely on Frappe's encryption, field levels and permanent deletion (P95)
 
 - **What:** face templates of field workers are stored encrypted with `frappe.utils.password.encrypt` (the site's
@@ -526,6 +588,40 @@ Made against: v16.60.2 (`2df0425`).
   Manager through the form and `/api/resource` and confirm `templates` is absent; delete one and confirm no Deleted
   Document row.
 - **Workaround to retire:** no.
+
+### FRAPPE-28 The Desk's Inbox reads Workflow Action and Notification Log, and marks notices read (P121)
+
+- **What:** the Inbox on the Desk's home page (and the phone's Inbox tab) lists a person's open approvals from
+  Frappe's `Workflow Action` (`status` = `Open`, `reference_doctype`, `reference_name`, `workflow_state`), read with
+  `frappe.get_list` so Frappe's own permission condition on that DocType decides whose they are (version 16:
+  the person's roles through `Workflow Action Permitted Role`, everything for Administrator). It lists the person's
+  notifications from `Notification Log` (`for_user`, `subject`, `document_type`, `document_name`, `read`,
+  `creation`), strips markup from the subject, and sets `read` = 1 when the person reads one in the Inbox. A
+  thing's title comes from its DocType's title field (`get_meta().get_title_field()`), and everything is shown
+  only while `frappe.has_permission(doctype, 'read', name)` allows it. The Inbox's page is not a Desk form, so the
+  Inbox call hands it the session's CSRF token (`frappe.sessions.get_csrf_token`) for the one write it makes.
+- **How:** `erpnext_drive_integrations/team_tasks/inbox.py`; no hook, no override, no field added.
+- **Upgrade:** **re-check** the field names above, that `get_list` on Workflow Action still applies its condition
+  for a normal user, and that `get_csrf_token` still exists. **Silent** if Workflow Action's condition changes:
+  people would see approvals of others' roles (they still cannot act on them, ERPNext checks on the form), or none.
+  Test on the test site: a made-up approver sees their approval and another person does not; a notice read in the
+  Inbox is read in Frappe's own list too.
+- **Tests:** `tests/test_team_tasks_inbox.py` (offline; Frappe's condition itself only on the test site).
+
+### FRAPPE-31 Team task photos are private Files read through the task's permission (P121)
+
+- **What:** a photo given as proof when finishing a team task is stored with
+  `frappe.utils.file_manager.save_file(..., 'Team Task', <name>, is_private=1)` (as the attendance photographs are)
+  and its `file_url` is kept in the task's `proof_file`. We rely on Frappe serving a private file only to the
+  uploader, a System Manager, or someone who may read the document it is attached to; reading a `Team Task`
+  follows our `has_permission` (`team_tasks/permissions.py`, the slice of `rules.can_see`). Display names come from
+  `User.full_name`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`act`, `decode_photo`, `names`); no hook added.
+- **Upgrade:** **re-check** that `save_file` still exists with these arguments and that a private file's download
+  still checks the attached document's read permission. **Silent** if that check changes: a person with the link
+  but outside the slice could open the photo. Test on the test site: finish a task with a photo, then open the
+  file's link as a person who cannot see the task (refused) and as its manager (shown).
+- **Tests:** `tests/test_team_tasks.py` (offline; Frappe's file check itself only on the test site).
 
 ## ERPNext
 
@@ -554,6 +650,23 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   `contact_email`.
 - **How:** `onboarding/hooks.py`, `onboarding/client/request_response.js`.
 - **Upgrade:** **re-check** the button works.
+
+### ERPNEXT-4 Team tasks read Employee, Designation, Department and Project (P121)
+
+- **What:** our own task records rely on ERPNext's and Frappe HR's records without changing them: `Employee`
+  (`user_id`, `designation`, `department`, `reports_to`, `status` = `Active`) gives a person's level, department and
+  team; `Designation`, `Department` and `Project` are linked by name. A person's slice is also given to Frappe's own
+  lists through `permission_query_conditions` and `has_permission` on our `Team Task`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`who`, `assignable`), `permissions.py`, `hooks.py`.
+  No custom field, no override, nothing added to an upstream form.
+- **Upgrade:** **re-check** that the five Employee fields still exist with these names and that `Active` is still
+  the status of a working employee. **Silent** if one is renamed: people fall back to "Team member" and managers
+  see only their own tasks.
+- **Tests:** `tests/test_team_tasks.py` (offline, on a stand-in); the levels on the test site with the made-up
+  accounts.
+- **The Inbox (P121 step 2):** the turnaround figures read the task's own `creation` and `completed_on`; a task made
+  from a chat message keeps the room and the event in `source_key` (`chat:<room>/<event>`). Nothing upstream is
+  changed. **Upgrade: none** beyond the line above. Tests: `tests/test_team_tasks_inbox.py`.
 
 ## HRMS (Frappe HR)
 
@@ -649,13 +762,22 @@ configuration we write (`integrations/chat/configure.py`).
   account, registration and login options.
 - **Tests:** `tests/test_chat_stack.py`.
 
-### CHAT-2 No federation; rooms not encrypted by default
+### CHAT-2 Other servers only by the administrator's switch; no room ever encrypted
 
-- **What and why:** `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
-  `encryption_enabled_by_default_for_room_type: off`, so the company can keep and search rooms.
-- **How:** `integrations/chat/configure.py` (`homeserver`).
-- **Upgrade:** **re-check:** **silent** if a default changes. People can still switch encryption on in a room
-  they manage until the room rules made by the server side forbid it (P73, not built).
+- **What and why:** by default `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
+  the administrator may switch other servers on (`FEDERATION=on`: the federation listener and
+  `serve_server_wellknown`) (owner, 29 November 2026). No room is encrypted, so the company can keep and search
+  every message: `encryption_enabled_by_default_for_room_type: off`; our module `company_rules.CompanyRules`
+  (third-party rules callbacks `on_create_room`, which drops `m.room.encryption` from a new room's
+  `initial_state`, and `check_event_allowed`, which refuses an `m.room.encryption` event); and
+  `extra_well_known_client_content` with `io.element.e2ee: {default: false, force_disable: true}` so apps do not
+  offer it. The bot's rooms are made with `m.federate: false`.
+- **How:** `integrations/chat/configure.py` (`homeserver`, `COMPANY_RULES`), `PYTHONPATH=/config` on the
+  `synapse` service; the proxy sends `/.well-known/matrix/` on the chat host to Synapse.
+- **Made against:** Synapse 1.166.0 (module API: third-party rules callbacks).
+- **Upgrade:** **re-check:** on the test chat, a room asked for with encryption is made without it and switching
+  a room to encryption is answered 403; **silent** if Synapse renames or retires these callbacks (encryption would
+  be possible again) or Element stops reading `io.element.e2ee`.
 - **Tests:** `tests/test_chat_stack.py`.
 
 ### CHAT-4 The business system's bot; invitations accepted automatically
@@ -698,18 +820,99 @@ configuration we write (`integrations/chat/configure.py`).
 
 - **What and why:** the unchanged Element Web image with one configuration file that names only our chat
   server and switches off everything that calls an outside service (integration manager, calls, identity
-  server, link previews, location sharing, feedback). No file of theirs is replaced.
+  server, link previews, location sharing, feedback). No file of theirs is replaced; our module is mounted next to
+  them (CHAT-8).
 - **How:** `integrations/chat/element-config.json` (mounted as `/app/config.json`),
   `deployment/stacks/chat.compose.json` (`web`), `tools/prepare_ingress.py` (its own host, not frameable).
 - **Upgrade:** **re-check:** **silent** if a setting is renamed or a new feature that calls an outside service
   is on by default (read the release notes and `docs/config.md` of the new version; watch the browser's
   network list on the test site for addresses other than ours).
 - **Tests:** `tests/test_chat_stack.py`; live: sign in, open a room, post, sign out on the test site.
+- **Inside the Desk (P111, P112; 28 November 2026):** the proxy sends the chat screen with
+  `Content-Security-Policy: frame-ancestors 'self' https://<desk>` and without `X-Frame-Options`, and does the
+  same for the chat sign-in service's host, whose pages (Matrix Authentication Service sends
+  `X-Frame-Options: DENY` on everything) must be shown inside the Desk during sign-in. A page visit to the
+  chat screen's own address is redirected to the Desk. The Desk lists Chat where the site setting
+  `cloud_chat_web_url` names the address. **Upgrade: re-check** a first sign-in inside the Desk after an
+  upgrade of the sign-in service or the chat screen; **silent** if either starts sending its own
+  `Content-Security-Policy` (ours replaces it).
+
+### CHAT-8 Our module inside the chat screen: one left pane and the Desk's look (re-check every upgrade)
+
+- **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
+  space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
+  "People" and any other room under "Other rooms"; no filter chips, no "+", no space page, no settings screen, no
+  prompts (device verification and the like); the message box says "Send a message…" (no room is encrypted,
+  CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
+  at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
+  The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
+  session.
+- **How:** `integrations/chat/web-module/index.js` (a module of Element Web's plug-in interface, version 2; the
+  image loads every folder mounted under `/modules`), `integrations/chat/web-module/translations.json` (Element's
+  `custom_translations_url`), `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`
+  (`web`, mount `chat_web_1`). No file of Element's is replaced. The module reads Element's own objects that
+  Element publishes for debugging (`window.mxMatrixClientPeg`, `mxSettingsStore`, `mxDispatcher`), Element's
+  class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer` and the others in the module's style), Element's
+  Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
+  `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
+  `composer|placeholder_thread`.
+- **Made against:** Element Web 1.12.36 (image pinned in `deployment/stacks/chat.compose.json`), plug-in interface
+  2.5.0.
+- **Upgrade:** **re-check every Element upgrade.** **Loud:** `tests/test_chat_web_module.py` fails when the image
+  pin changes until `integrations/chat/web-module-base.json` is updated after the check; Element refuses the module
+  if its plug-in interface leaves version 1 or 2. **Silent** if a class name, a published object, the dispatcher
+  action, a setting or a translation key changes: Element's own room list, settings or wording come back, or the
+  Desk's search answers "unsupported". Check on the test site as a made-up person: the one pane and its drop-downs,
+  unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search.
+- **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
+
+### CHAT-9 Only our two clients may sign people in to chat
+
+- **What and why (owner, 29 November 2026; P18, P73):** chat is used only in the Desk's chat screen and in our
+  phone app, both behind the sign-in service's passkeys. The authentication service (MAS) knows exactly those two
+  clients; the old-style login (`/login`, the "compat" part of MAS) that other chat apps use is not served; signing
+  in by a code shown on another device is off; and MAS's registration address, through which a chat app registers
+  itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
+  1.30.0, has none), so the proxy does it.
+- **How:** `integrations/chat/configure.py` (`mas`: `clients`, the listener's resources without `compat`,
+  `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
+  `tools/prepare_ingress.py` (`chat-auth-registration`).
+- **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
+- **Upgrade:** **re-check:** **silent** if MAS adds another way for a client to appear (a new registration path or
+  a setting that turns one on). **Loud for people** if Element stops honouring `oidc_static_clients` (it would try to
+  register and be refused) or changes the address it returns to after sign-in (today its own address with
+  `?no_universal_links=true`; MAS then answers "redirect_uri is not allowed for this client"). Clients registered before this change stay in MAS's database until
+  they are removed.
+- **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
+  the Desk's chat screen signs in.
+
+### CHAT-10 Our copy of MAS's page templates: no consent page for our two clients (workaround; re-apply every upgrade)
+
+- **What and why (owner's decision through the main session, 29 November 2026; P73, P18):** people signing in to
+  chat from the Desk or from our phone app see no consent page and no "import your data" page; both clients are
+  ours. MAS 1.30.0 sends every browser sign-in to its consent page (`crates/handlers/src/oauth2/authorization`) and
+  has no setting to skip it (upstream request element-hq/matrix-authentication-service#6199, open). So the stack
+  mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
+  is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
+  sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
+  `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
+  upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
+  `deployment/stacks/chat.compose.json` (`mas`, mount `chat_mas_0` at `/cloud-templates`).
+- **Made against:** Matrix Authentication Service 1.30.0 (image pinned in `deployment/stacks/chat.compose.json`).
+- **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
+  image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
+  a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
+  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
+  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  the mount and `templates.path`.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
 
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`
-  and `refresh` go to the authentication service; `/_synapse/admin` is not routed.
+  and `refresh` go to the authentication service, which no longer serves them (CHAT-9: no old-style login), so
+  they answer "not found"; `/_synapse/admin` is not routed.
 - **How:** `tools/prepare_ingress.py` (test site). Production route file: not written yet.
 - **Upgrade:** **re-check:** **silent** if upstream adds a delegated path (sign-in from an app then fails).
 - **Tests:** `tests/test_chat_stack.py`.
@@ -954,6 +1157,56 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   if the logout element or storage key changes, logout stops passing on and the
   refresh token is not revoked.
 - **Tests:** static only (`tests/test_onlyoffice_editor.py`, `tests/test_logout_and_signin.py`).
+- **Sign-out on the Desk (P53):** inside the portal the script hides
+  `#oc-topbar-account-logout`; opened on its own it relabels that row "Back to home" and sends
+  it to the portal. It reports unsaved work from the text editor's `#app-save-action` button.
+  **Upgrade: re-check** both views and the text editor answer. **Silent** if either id changes.
+  Test: `tests/test_desk_signout.py` (static).
+
+- **Inside the Desk (P111, P115; made against ownCloud Web 12.5.0):** a second block of the same
+  script, which does nothing when Drive is not inside the Desk. It hides `#web-content-header`
+  (the blue band) except in the editors; adds a Preferences row (`#uf-nav-preferences`, a copy of
+  the "Deleted files" row of `#web-nav-sidebar nav ul`, going to `/account`); adds
+  `#uf-toggle-sidebar` before `.viewmode-switch-buttons`, which presses Drive's own
+  `#files-toggle-sidebar`; hides `.space-header` and places its `#space-context-btn` beside
+  `#files-breadcrumb li:last-child`; answers the Desk's search (WebDAV `REPORT /remote.php/dav/spaces/`
+  with `oc:search-files`, results opened as `/f/<file id>`) and notifications (OCS
+  `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
+  `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
+  Drive at `/files/spaces/projects`. The script's file name carries a date
+  (`workspace-20261130-desk7.js` in `web-with-picker.json`); change it whenever the script changes, or
+  browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
+  folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
+  (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
+- **Drive's own search in the left pane (owner, 30 November 2026; checked on oCIS 9.0.0-rc.3):** inside the Desk
+  the top header (`#web-content-header`) is hidden, so the script moves Drive's own search element
+  (`#files-global-search`) into a box at the top of `#web-nav-sidebar` (`#uf-pane-search`); it is as wide as the
+  pane and widens over the page while it has the focus. The Preferences row copied from the Deleted files row drops
+  that row's open-page classes (`oc-button-primary`, `oc-button-primary-raw-inverse`), so it is never white on white.
+  **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
+  element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
+
+- **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
+  (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
+  `/account` it shows a copy of the pane (`#uf-account-nav`, kept in `sessionStorage`); the space's menu is
+  opened from `#uf-space-menu`, a button of ours inside the path line, which places Drive's hidden
+  `#space-context-btn` at its own spot and presses it; the Desk's mode is written to `localStorage`
+  `oc_currentThemeName` ("Light Theme", "Dark Theme", or removed for automatic: the names in our
+  `theme.json`) followed by one reload. **Upgrade: re-check** all of these; **silent** if the theme key, the
+  theme names or the element names change.
+
+- **The owner's look, 29 November 2026 (P111, P53):** the copy of the pane on `/account` gets Drive's own look
+  for the open page (classes `oc-button-primary oc-button-primary-raw-inverse active` on Preferences, passive on
+  the others, `#nav-highlighter` moved under Preferences; before, the highlight stayed under the page Drive had
+  open and Preferences' icon turned white on white under the mouse) and is hidden below 640 px, where Drive
+  itself draws no pane. On a narrow screen `/files/spaces/projects` is switched from tiles to Drive's table view
+  by pressing the hidden view buttons (`.viewmode-switch-buttons`, labels "…table view" and "…tiles view"),
+  and back when the window is wide again (`sessionStorage` `uf-drive-narrow-table`). The script tells the Desk
+  `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening Drive's own results page
+  `/files/search/list?term=<text>&provider=files.sdk` (`{type: 'found', round, ok}`). It answers the editor's
+  mode question and colours its ✕, ⋮ and file menu over a dark editor (`body.uf-editor-dark`). **Upgrade:
+  re-check** the Preferences highlight, the narrow width (640 px), the view buttons and the search route;
+  **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DRIVE-2 Mail attachment picker
 
@@ -1042,7 +1295,11 @@ on the pinned image 26 November 2026).
 ### OFFICE-1 Patched WOPI start page over the image's own file (re-apply every upgrade)
 
 - **What and why:** ONLYOFFICE Community ignores the official layout options. Our
-  page carries the agreed layout, the always-light theme, private sheet views, the
+  page carries the agreed layout, the theme that follows Drive's mode (P111, 29 November 2026: it asks the
+  parent page with `{source: 'cloud-editor-ui', type: 'mode?'}` and Drive answers `{source: 'cloud-drive',
+  type: 'mode', dark}`; a change is applied through the editor frame's `Common.UI.Themes.setTheme`, which is
+  not a documented interface: **re-check** it, **silent** if it goes, the mode then changes at the next opening),
+  private sheet views, the
   view cap, the retry keeper, the AGPL "modified version" notice and the test marker
   (`integrations/onlyoffice/README.md`, `docs/decisions.md` P42).
 - **How:** `integrations/onlyoffice/editor-wopi.ejs` (and the unmodified
@@ -1131,8 +1388,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1. Mail retention (P69) is on draft PR #69 and is not on `main`;
-it adds its entries when it merges.
+Made against: 1.1.1.
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -1167,7 +1423,7 @@ it adds its entries when it merges.
 
 - **What:** after a reboot, settings held in memory went stale (JMAP 500) until
   `ReloadSettings` (P57 item 7, not built); the image's log folder did not exist, so
-  Stalwart wrote no logs (fix on the P69 branch). `dnsZoneFile` regenerates itself;
+  Stalwart wrote no logs (fixed by P69, MAIL-7: the tracer writes to the data volume). `dnsZoneFile` regenerates itself;
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
 
@@ -1176,6 +1432,61 @@ it adds its entries when it merges.
 - **What:** stopped and copied for backup and export; not scrambled on test.
 - **Upgrade:** **re-check** the restore drill.
 - **Tests:** `tests/backup/test_backup.py`.
+
+### MAIL-6 People use mail only through our own clients (P18; made against Stalwart 1.1.1)
+
+- **What:** `restrict_people` in `integrations/mail/stalwart_bootstrap.py` runs at every mail set-up, on both
+  tiers.
+  - **Listeners:** it destroys every IMAP, POP3 and ManageSieve listener (`x:NetworkListener`, protocol names
+    compared without case; Stalwart 1.1 writes `manageSieve`). It also destroys every SMTP listener except
+    ports 25 and 465. On test no SMTP listener is kept.
+  - **Role:** it adds denials to the `disabledPermissions` of upstream's built-in "User" role (`x:Role`), which
+    people hold: every `imap*`, `pop3*` and `sieve*` permission (ManageSieve; the JMAP filter calls `jmapSieve*`
+    stay), and `sysAppPasswordCreate`/`Update`, `sysApiKeyCreate`/`Update`, `sysPasskeyCreate`/`Update` and
+    `sysAccountPasswordUpdate`. Existing denials are kept, so mail retention's denial of permanent deletion
+    (P69, `integrations/mail/retention.py`) and this one keep each other. A first version used a role of its
+    own, which would have dropped those retention denials; it ran once on the test server and was undone there.
+    It stops when there is not exactly one built-in User role.
+  - **Credentials:** it removes every credential, app password and API key of people's accounts (`@type` User
+    with the `User` role). Service senders (`Custom` role, MAIL-2) and administrators are left alone.
+  - The running server reads listeners and role permissions only when it starts. On the test server a
+    closed listener still answered, and a person could still make an app password, until a restart. So the set-up
+    restarts Stalwart after any change; test restarts it anyway.
+  - The accepted token audiences are the webmail's client and `extra_client_ids` (the phone app's, once it
+    exists).
+  - The renderer refuses to publish ports 110, 143, 587, 993, 995 and 4190 (`production_mail_ports` and
+    `production_bindings`), and binds 465 to a private address only (`check_mail_port` in
+    `tools/prepare_runtime.py`).
+  - The webmail hides its "Security" settings page (app passwords, API keys, set-up of other mail apps):
+    `components/cloud-mail-policy.tsx`, mounted in our `app/(main)/layout.tsx`.
+- **Why:** owner, 29 November 2026: chat and mail only in the Desk and our phone app, behind passkeys.
+- **Upgrade:** **re-check.** **Silent** in three cases:
+  - upstream renames permissions or adds a protocol, so people would gain it. Compare the "User" role's
+    permission names after every upgrade;
+  - the `settings-tab-security` test id changes, so the page shows again (the server still refuses);
+  - credentials move out of `credentials`, `x:AppPassword` or `x:ApiKey`.
+
+  1.2.0 adds protocols (MAIL-1): review the role before adopting it.
+- **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
+  first run lists the closed listeners and the refused app password.
+
+### MAIL-7 Mail retention settings (P69)
+
+- **What and why:** company mail is kept on the Community edition
+  (`integrations/mail/retention.py`, README "Retention"): a system Sieve script at the
+  SMTP DATA stage copies every message to an archive account; the built-in User and
+  Group roles lose `imapDelete`, `imapExpunge`, `jmapEmailDestroy`, `jmapMailboxDestroy`
+  and `pop3Dele`; `DataRetention.expungeTrashAfter` is switched off; the log tracer moves
+  to `/var/lib/stalwart/logs/`. Settings made through the admin JMAP API, recorded in a
+  receipt first. P18 adds its own denials to the same User role.
+- **Relies on:** the DATA stage seeing inbound, authenticated and JMAP submissions (proved
+  on 1.1.0 and 1.1.1); the permission names; `Email/query` with `inMailbox`,
+  `hasKeyword` and `before` for the `drafts` clean-up (WEBMAIL-4).
+- **Upgrade:** **re-check** on the test site with `retention.py status` and the
+  end-to-end checks in PR #69: a journal copy for each path, a refused permanent delete,
+  the reader's read-only access, the log on the data volume. **Silent** if a new
+  protocol or permission can destroy mail (1.2.0 adds protocols, see MAIL-1).
+- **Tests:** `tests/test_mail_retention.py` (fake server).
 
 ## Bulwark webmail
 
@@ -1198,6 +1509,44 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   pinned commit on 26 November 2026.
 - **Tests:** `tests/test_webmail_overlay_base.py`; constants in
   `tests/test_logout_and_signin.py`, `tests/test_rebuild_templates.py`.
+- **Sign-out on the Desk (P53):** our added `components/cloud-session-guard.tsx` hides every
+  control whose label is "Sign out", "Sign out of ..." or "Logout" inside the portal (account
+  menu, navigation rail, settings row, command palette), and turns it into "Back to home"
+  when the webmail is opened on its own. The match is on the English labels
+  (`locales/en/common.json`: `sign_out`, `sign_out_of`, `sign_out_all`, `logout`); "Sign out
+  now" in the idle-limit dialog is left alone. It reports an open composer
+  (`data-testid="email-composer"`) as unsaved work and signs out with the store's
+  `logoutAll()`. **Upgrade: re-check** the labels, the test id and each place a sign-out
+  control appears. **Silent** if a label changes. No replaced file is added for this.
+  Test: `tests/test_desk_signout.py` (static).
+
+- **Inside the Desk (P111, P116; made against Bulwark Webmail 1.21.2):** our own component
+  `components/cloud-session-guard.tsx` (not an upstream file) restyles upstream's layout from the
+  outside when the webmail is inside the Desk and the window is at least 1024 px wide. It finds the
+  navigation rail through `[data-tour="nav-mail"]` and `[data-tour="nav-settings"]`, the folder pane
+  through `[data-tour="sidebar"]`, marks them with classes of ours (`uf-rail`, `uf-rail-inner`,
+  `uf-pane-row`, `uf-collapse`, `uf-lane-hide`) and lays the rail out as a row beneath the account
+  name, or across the top on pages without a folder pane; the fold button is the header row's
+  button without a text. It also applies the Desk's font size as page zoom. **Upgrade: re-check**
+  the mail, calendar, contacts and settings pages inside the Desk after every webmail upgrade.
+  **Silent** if upstream renames the `data-tour` marks or restructures the rail (the two panes
+  would simply show as upstream draws them). Test: `tests/test_desk_top_bar.py` (static).
+- **Owner's changes inside the Desk (P116, P53; 29 November 2026; made against 1.21.2):**
+  - Each run of the layout script decides afresh which elements carry our marks and removes them
+    from every other element. Below 1024 px no lane marks are kept, because upstream's compact
+    (600 to 1023 px) and phone (under 600 px, `PHONE_BELOW` in `hooks/use-media-query.ts`)
+    layouts draw other elements where the rail was. A pane folded while narrow is opened again
+    each time the window is wide. A class or variable is written only when it changes.
+  - The rail's "add an application" button (`uf-lane-add`) is hidden.
+  - The account menu, which upstream portals to `body` and places at the account button's bottom
+    (`components/layout/account-switcher.tsx`, found through the button's `aria-controls`), gets a
+    44 px top margin so that it opens below our row of entries.
+  - Mail's own search, its filters and the "/" shortcut are left as upstream draws them (owner, 30 November 2026;
+    they were hidden from 29 November while the Desk had a search box).
+  - **Desk messages:** `ready` (on load and after sign-in).
+  - **Upgrade: re-check** narrowing and widening and the account menu. **Silent** if upstream renames the
+    switcher's `aria-controls` (the menu covers the row again). Test:
+    `tests/test_desk_top_bar.py` (static).
 
 ### WEBMAIL-2 Admin policy and blocked admin routes
 
@@ -1214,6 +1563,30 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   `env_file`; Mail framing was lost once when they were carried over the wrong way.
 - **Upgrade:** **re-check** webmail opens inside the portal.
 
+### WEBMAIL-4 Retention: texts replaced and drafts moved to Trash (P69)
+
+- **What and why:** with MAIL-7, people cannot delete mail for good.
+  - `integrations/mail/locale-overrides.json`: 16 English texts that promised a
+    permanent delete say that company mail is kept.
+  - `integrations/mail/source-patches.json`: five exact replacements in
+    `lib/jmap/client.ts`. Upstream saves each version of a draft as a new message and
+    destroys the old one, and destroys the last draft after sending. Both destroys are
+    refused under MAIL-7, so every version stayed in Drafts (3 copies for one email on
+    the test site, 30 November 2026). Our helper moves the retired draft to Trash with
+    its `$draft` keyword, and `retention.py drafts` (daily timer
+    `deployment/mail-retention-drafts.*.example`) removes unsent drafts that sat in Trash
+    for a day. A draft saved on the device while offline keeps upstream's destroy.
+- **How:** `tools/prepare_mail.py` applies both after the overlay (WEBMAIL-1). Each
+  replaced text and code snippet must occur exactly once in the pinned upstream file, or
+  the build fails. **Loud.**
+- **Upgrade:** **re-apply**: when the build stops, read upstream's change and rewrite the
+  entry. Then **re-check** on the test site: the Trash, "Delete forever" and "Empty
+  Trash" texts, and that composing and sending an email leaves no copy in Drafts.
+- **Retire when:** upstream offers a setting to move drafts to Trash instead of
+  destroying them, or Stalwart Community gains a per-folder destroy right (then Drafts
+  alone can allow it).
+- **Tests:** `tests/test_mail_retention.py`.
+
 ## Paperless-ngx (documents)
 
 Made against: 3.4.2.
@@ -1228,6 +1601,40 @@ Made against: 3.4.2.
 - **Upgrade:** **re-check** sign-in and logout. **Silent** if Paperless or Django builds
   the middleware earlier or changes how pages are served.
 - **Tests:** static (`tests/test_rebuild_templates.py`, `tests/test_logout_and_signin.py`).
+- **Sign-out on the Desk (P53):** inside the portal `session.js` hides the link or form that
+  points at `accounts/logout/`; opened on its own it relabels it "Back to home" and sends it
+  to the portal. It reports unsaved work from `pngx-document-detail form.ng-dirty`.
+  **Upgrade: re-check** both views and the edited-document answer. **Silent** if the logout
+  address or the component name changes. Test: `tests/test_desk_signout.py` (static).
+
+- **Inside the Desk (P111, P114; made against Paperless-ngx 3.4.2):** a second block of
+  `session.js`, which does nothing when the DMS is not inside the Desk. It hides
+  `pngx-app-frame>nav.navbar` (the green band with the logo, search, Upload, the bell and the user
+  menu), removes the 64 px the left pane and the page keep free for it, hides the left pane's link
+  to `docs.paperless-ngx.com`, adds a small menu button on narrow screens that presses the hidden
+  `.navbar-toggler`, answers the Desk's search with `GET /api/documents/?query=` (API version 9,
+  the person's session) and opens `/documents/<id>/details`; sets `data-bs-theme` for the mode. The
+  name "Paperless-ngx" with its version stays in the left pane's footer and is in the Desk's About.
+  The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:
+  re-check** the dashboard, a document and the phone width. **Silent** if the element names change.
+  Test: `tests/test_desk_top_bar.py` (static).
+
+- **Left menu (owner, 28 November 2026):** a third block of `session.js` hides `.sidebar-slim-toggler`,
+  sets the pane to 204 px (`#sidebarMenu`, `main.col-sidebar-expanded`), turns each `h6.sidebar-heading`
+  into a drop-down for the list after it (the row holding `.attributes-row` and the version line always
+  stay), removes the link from the "Paperless-ngx v…" line, and puts the Desk's mode back into
+  `data-bs-theme` whenever Paperless rewrites it. **Upgrade: re-check** the menu on the dashboard and on an
+  administration page, and the mode.
+
+- **The owner's look, 29 November 2026 (P111, P53):** in the same third block, `.attributes-row` is drawn like
+  the two headings (its icon and `.attributes-expand-btn` hidden, an arrow of ours, the whole row presses the
+  hidden button; the submenu's icons hidden); groups lose their extra margins; the version line
+  (`li.uf-version`) is hidden and its text ("Paperless-ngx v…") is written as plain text into `#uf-dms-version`
+  at the foot of `.sidebar-sticky`, so `.version-check` (the round (i) and its update box) is gone. The second
+  block tells the Desk `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening
+  `/documents?query=<text>`. **Upgrade: re-check** the Attributes row, the foot of the pane and the search;
+  **silent** if `.attributes-row`, `.attributes-submenu`, `.attributes-expand-btn` or the query parameter
+  change. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DMS-2 Set-up through the Django shell
 
@@ -1336,6 +1743,22 @@ Made against: 3.4.2.
 - **Tests:** `tests/test_rebuild_templates.py::test_every_certificate_name_answers_its_http_challenge`,
   `test_test_relay_terminates_and_forwards_only_test_hosts`,
   `test_tls_resolver_flags_are_added_once_and_keep_the_rest`.
+
+### PROXY-7 Alert report route on the private entry point only (P72 stage 2)
+
+- **What and why:** servers report to the ERP alert inbox over the tailnet. One POST-only router for
+  `/api/method/erpnext_drive_integrations.admin_alerts.api.report` on the private entry point (`mailprivate`),
+  without the sign-in gate, identity and Authorization headers removed; the method checks its own per-server
+  token. The public entry point keeps the ERP behind the gate. The test ingress serves the same router on its one
+  entry point limited to `private-admin` (tailnet range and localhost).
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`.
+- **Relies on:** the private entry point being bound to the tailnet address only, and Traefik's `ipAllowList`
+  matching the connection's source address (no `ipStrategy`) on the test host.
+- **Upgrade:** **re-check** on a Traefik or Coolify upgrade: a server's report over the tailnet succeeds and the
+  same POST on the public address gets the sign-in gate. **Re-apply** (reinstall the file) if Coolify resets the
+  proxy's dynamic configuration.
+- **Tests:** `tests/test_rebuild_templates.py::test_alert_report_route_is_private_entry_point_only`,
+  `test_test_ingress_limits_the_alert_report_route_to_private_networks`.
 
 ## Coolify
 
@@ -1527,3 +1950,22 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   (comment), shridarpatil/frappe_whatsapp#257 (comment on the open signature-check
   fix), goauthentik/authentik#16049 and #14304 (comments), #28187 and #28188 (new
   requests), and a private report to frappe_docker (Origin overwrite).
+
+### PROXY-7 A person's page visit to an application's own address goes to the Desk (P112)
+
+- **What and why:** applications are used inside the Desk only. For Drive, the DMS, Mail and the
+  business system's own pages, a router with a higher priority than the application's matches
+  `Method(GET) && Header(Sec-Fetch-Dest, document)` on a list of page addresses and answers with a
+  redirect to `https://<desk>/place_holder#<application>:<path>` (`redirectRegex`,
+  `noop@internal`). Inside the Desk a browser sends `Sec-Fetch-Dest: iframe`, so the frames are not
+  touched; programs send no such header.
+- **How:** `tools/prepare_ingress.py` (`desk_only`), profile key `apps_only_inside_desk`
+  (default on).
+- **Relies on:** Traefik v3's `Header` and `PathRegexp` matchers; browsers sending
+  `Sec-Fetch-Dest` (all current ones do); each application's page addresses as listed there
+  (ownCloud Web 12.5.0, Paperless-ngx 3.4.2, Bulwark Webmail 1.21.2, Frappe 16).
+- **Upgrade:** **re-check** after an upgrade of any of the four applications: a new page address
+  that is not listed opens on its own (the rule fails open); an address that became an interface
+  for programs must be taken off the list. Check a public share link, a sync client and webmail's
+  pop-out window.
+- **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).

@@ -5,6 +5,7 @@ Publish only to the administrator-selected proxy directory. The proxy must join
 the workspace network. The test ERP can use a dedicated test identity service.
 """
 import argparse
+import ipaddress
 import json
 from pathlib import Path
 import re
@@ -62,8 +63,14 @@ def prepare(source, profile):
     middlewares['alt-svc-clear']={'headers':{'customResponseHeaders':{'Alt-Svc':'clear'}}}
     middlewares['dms-frame']={'headers':{'customResponseHeaders':{'X-Frame-Options':'',
         'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
-    middlewares['private-admin']={'ipAllowList':{'sourceRange':profile.get('admin_networks',
-                                                        ['100.64.0.0/10','127.0.0.1/32'])}}
+    admin_networks=profile.get('admin_networks',['100.64.0.0/10','127.0.0.1/32'])
+    # The relay's source on this host (it forwards public visitors) must never count as private, or every
+    # private-only route below would be public through the relay (P72 stage 2).
+    for relay in profile.get('proxy_protocol_trusted_ips') or []:
+        address=ipaddress.ip_network(relay if '/' in relay else relay+('/128' if ':' in relay else '/32'))
+        if any(address.overlaps(ipaddress.ip_network(n)) for n in admin_networks):
+            raise ValueError('The relay source '+relay+' lies in admin_networks')
+    middlewares['private-admin']={'ipAllowList':{'sourceRange':admin_networks}}
     route('erp',hosts['erp'],'erp',middleware=['identity-clean','sso-auth'])
     if profile.get('website_front_page'):
         # P47: the company front page answers the exact front path of the host and
@@ -102,25 +109,67 @@ def prepare(source, profile):
           '(Path(`/api/admin/policy`) && Method(`GET`))')
     route('dms',hosts['dms'],'dms',middleware=['dms-frame'])
     # Chat (P73), only where the profile names its two hosts. The sign-in service (MAS) answers its own host and
-    # the three client paths Synapse delegates to it; everything else on the chat host is Synapse. No frame
-    # middleware: nothing here is shown inside the portal.
+    # the three client paths Synapse delegates to it; everything else on the chat host is Synapse.
+    # P111/P112 (owner, 28 November 2026): the chat screen is used inside the Desk. Its sign-in passes through
+    # pages of the chat sign-in service, which forbids every frame; here they may be shown inside the Desk, and
+    # nowhere else.
+    in_desk={'headers':{'customResponseHeaders':{'X-Frame-Options':'',
+        'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
     if 'chat' in hosts and 'chat-auth' in hosts:
         service('chat','http://chat-synapse:8008')
         service('chat-auth','http://chat-mas:8080')
         route('chat',hosts['chat'],'chat',
-              path='(PathPrefix(`/_matrix`) || PathPrefix(`/_synapse/client`) || PathPrefix(`/_synapse/mas`))')
+              # also the two discovery files: chat apps read there that rooms are never encrypted, and other
+              # servers find this one there once the administrator lets people chat with other servers
+              path='(PathPrefix(`/_matrix`) || PathPrefix(`/_synapse/client`) || PathPrefix(`/_synapse/mas`)'
+                   ' || PathPrefix(`/.well-known/matrix/`))')
         route('chat-delegated',hosts['chat'],'chat-auth',300,
               'PathRegexp(`^/_matrix/client/[^/]+/(login|logout|refresh)$`)')
-        route('chat-auth',hosts['chat-auth'],'chat-auth')
+        middlewares['chat-auth-frame']=in_desk
+        route('chat-auth',hosts['chat-auth'],'chat-auth',middleware=['chat-auth-frame'])
+        # P18, P73: only the Desk's chat screen and our phone app may sign people in. The authentication service
+        # knows both already, so no other chat app may register itself: its registration address answers 403 to
+        # everyone (nobody connects from the proxy's own address).
+        middlewares['chat-auth-closed']={'ipAllowList':{'sourceRange':['127.0.0.1/32']}}
+        route('chat-auth-registration',hosts['chat-auth'],'chat-auth',300,'PathPrefix(`/oauth2/registration`)',
+              middleware=['chat-auth-closed'])
     # The browser's chat screen (Element Web) has a name of its own, never the chat server's: files people
-    # upload are served from the server's name and must not share an origin with the screen. It opens in its
-    # own tab and may not be shown inside another page.
+    # upload are served from the server's name and must not share an origin with the screen. It may be shown
+    # inside the Desk and inside no other page.
     if 'chat-web' in hosts and 'chat' in hosts:
         service('chat-web','http://chat-web:8080')
-        middlewares['chat-web']={'headers':{'customResponseHeaders':{'X-Frame-Options':'SAMEORIGIN',
+        middlewares['chat-web']={'headers':{'customResponseHeaders':{'X-Frame-Options':'',
             'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-            'Content-Security-Policy':"frame-ancestors 'self'"}}}
+            'Content-Security-Policy':"frame-ancestors 'self' https://"+hosts['erp']}}}
         route('chat-web',hosts['chat-web'],'chat-web',middleware=['chat-web'])
+    # P112: an application is not opened on its own. A person's page visit to an application's own address
+    # (a browser says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the
+    # Desk, which opens that application at the same place ("#drive:/files/..."). Only the listed page
+    # addresses are redirected. Everything a program uses keeps answering as before: sync clients, mail
+    # programs, the phone application, the editor's callbacks, sign-in callbacks, public share links, webmail's
+    # pop-out windows, and the applications' own files.
+    if profile.get('apps_only_inside_desk',True):
+        visit='Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`)'
+        def desk_only(name,host,label,pages,unless=None):
+            middlewares['desk-only-'+name]={'redirectRegex':{'regex':'^https://'+re.escape(host)+'(/.*)?$',
+                'replacement':'https://'+hosts['erp']+'/place_holder#'+label+':${1}','permanent':False}}
+            route('desk-only-'+name,host,'noop@internal',350,'('+visit+' && ('+' || '.join(pages)+')'+(' && !'+unless if unless else '')+')',
+                  middleware=['desk-only-'+name])
+        desk_only('drive',hosts['drive'],'drive',['Path(`/`)','PathPrefix(`/files/spaces`)','PathPrefix(`/files/shares`)',
+            'PathPrefix(`/files/trash`)','PathPrefix(`/files/search`)','PathPrefix(`/files/favorites`)','PathPrefix(`/f/`)',
+            'Path(`/account`)','PathPrefix(`/external-onlyoffice/`)','PathPrefix(`/text-editor/`)'],
+            # Mail's "Files" button opens Drive in embed mode as a window of its own, to pick a file (DRIVE-2);
+            # that window must stay Drive (found by acts-d1, 30 November 2026).
+            unless='Query(`embed`, `true`)')
+        desk_only('dms',hosts['dms'],'dms',['Path(`/`)','PathRegexp(`^/(dashboard|documents|view|tags|correspondents|'
+            'documenttypes|storagepaths|customfields|savedviews|sharelinks|workflows|mail|trash|settings|config|'
+            'usersgroups|tasks|logs)(/|$)`)'])
+        desk_only('mail',hosts['mail'],'mail',['Path(`/`)','PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|'
+            'contacts|settings)(/|$)`)'])
+        # The chat screen keeps its place after "#", which a server never sees: its own address opens the Desk's chat.
+        if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['Path(`/`)'])
+        # The business system's own pages, opened on their own, open inside the Desk too ("#open:/desk/...").
+        desk_only('erp',hosts['erp'],'open',['PathRegexp(`^/(desk|insights)(/|$)`)'])
     middlewares['office-home']={'redirectRegex':{'regex':'^https://'+re.escape(hosts['office'])+'/?$',
         'replacement':'https://'+hosts['drive']+'/files/spaces/personal','permanent':False}}
     route('office-home',hosts['office'],'noop@internal',1000,'Path(`/`)',middleware=['office-home'])
@@ -155,6 +204,17 @@ def prepare(source, profile):
             if profile.get('relay_target'):value['middlewares']=value.get('middlewares',[])+['alt-svc-clear']
             routers[key]=value
         middlewares.update(native.get('middlewares',{}))
+    # P72 stage 2: servers report to the ERP alert inbox. Production serves the route on its private (tailnet-only)
+    # entry point; the test ingress has only the public one, so it uses production's route (same rule and header
+    # cleaning) limited to the private networks, as every other private-only route here (private-admin).
+    report=replace(yaml.safe_load((source/'deployment/config/proxy/cloud-alert-report.yaml').read_text())['http'])
+    for key,value in report['routers'].items():
+        value.update({'entryPoints':['https'],'priority':50000+value['priority'],'service':'erp',
+            'tls':{'certResolver':profile.get('cert_resolver','letsencrypt')}})
+        value['middlewares']=value.get('middlewares',[])+['private-admin']
+        if profile.get('relay_target'):value['middlewares']+=['alt-svc-clear']
+        routers[key]=value
+    middlewares.update(report.get('middlewares',{}))
     if not profile.get('existing_sso',True):route('sso',hosts['sso'],'sso')
     # Prefix every local reference, allowing this file alongside other projects.
     result={'http':{'routers':{},'services':{},'middlewares':{}}}

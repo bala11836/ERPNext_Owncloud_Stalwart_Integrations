@@ -24,13 +24,79 @@ Stalwart Mail Server and Bulwark Webmail at the commit in `integrations/mail/ups
 
 Run `tools/prepare_mail.py` to apply the overlay to the pinned Bulwark commit and build it; the modified source is shipped with the build as the AGPL requires. The overlay replaces whole upstream files, so `overlay_base` in `upstream.json` records the upstream checksum of each file it replaces at that commit: the build stops when the clone differs, and the tests fail when the commit changes without it (P91). To move to a new Bulwark commit, run `tools/refresh_webmail_overlay_base.py --checkout <clone at the new commit>`: it lists the files to merge (old upstream, new upstream, ours); after merging, run it again with `--write` (register entries WEBMAIL-1 to -3 in `docs/upstream-customizations.md`). The ERP mailbox administration DocType can be reused without the webmail overlay.
 
+## Inside the Desk
+
+When the webmail is shown inside the Desk, our component `components/cloud-session-guard.tsx`:
+
+- **Wide windows (1024 px and over):** one left pane. Mail, calendar, contacts and settings sit as a row beneath the account name, and the account menu opens below that row. Upstream's "add an application" button is hidden.
+- **Narrower windows:** the webmail keeps its own compact or phone layout. Widening the window again restores the single pane.
+- **Search:** Mail's own search box, its filters and the "/" shortcut work as upstream draws them (owner, 30 November 2026: "put back the apps's one search"; the Desk has no search box any more).
+  - Mail tells the Desk `ready` when it loads and again after it signs in.
+
+The register entry WEBMAIL-1 in `docs/upstream-customizations.md` lists what upstream code this relies on.
+
 ## Configuration
 
 Webmail OIDC settings are rendered by the runtime renderer into the mail stack; Stalwart is initialised with `integrations/mail/stalwart_bootstrap.py`. Credentials stay in Stalwart's native store.
 
+## Mail retention (P69)
+
+Company mail is kept and users cannot delete it for good. This uses Stalwart Community only; the
+Enterprise "deleted items" archive is not used. `integrations/mail/retention.py` runs on the mail host
+with a private profile and does the following:
+
+- **Journal copy:** a system Sieve script copies every message that passes the SMTP DATA stage to an
+  archive account. That covers inbound mail, authenticated submission and webmail (JMAP) submission.
+  The archive account has no sign-in and may only receive mail.
+- **No permanent deletion:** the built-in User and Group roles lose IMAP `EXPUNGE`/`DELETE`, JMAP
+  destroy and POP3 `DELE`, and Trash and Junk are no longer emptied automatically. A delete only moves
+  mail to Trash. The administrator role is unchanged, because the purge needs it.
+- **Read access:** one reader account gets read-only access to the archive Inbox. Its sign-ins
+  (`auth.success` with the account name) are the access log. The log tracer is moved to
+  `/var/lib/stalwart/logs/` on the data volume, as plain text, so the log is kept and backed up. The
+  default `/var/log/stalwart/` does not exist in the image, so nothing was logged before.
+- **Restart:** Stalwart applies a changed DATA stage and tracer only after a restart. `apply`
+  restarts the container and then verifies every setting.
+- **Backfill:** `backfill` copies mail received before the journal started into the archive once
+  (resumable and idempotent).
+- **Purge:** `purge` counts mail older than `retention_days` (default seven years) in every account,
+  the archive included. `purge --apply` removes it; see `deployment/mail-retention-purge.*.example`
+  for a daily timer, to be enabled only after a counting run has been reviewed.
+- **Drafts:** `drafts` counts unsent drafts (keyword `$draft`, in Trash and no other folder,
+  saved more than `draft_grace_hours` ago, default 24) in every account but the archive.
+  `drafts --apply` removes them; `deployment/mail-retention-drafts.*.example` runs it daily.
+  Webmail saves each version of a draft as a new message and moves the replaced one to Trash
+  (below). These versions never passed SMTP, so the journal holds no copy and they are not
+  company mail. A person who moves an unfinished draft to Trash has a day to restore it.
+- **Status:** `status` lists any setting that is not in place and the stored sizes in bytes.
+- **Rollback:** `apply` writes the settings it replaces to a receipt first; `rollback` restores them
+  and switches the journal off. It keeps the archive, its mail and the reader's access.
+
+Webmail matches the policy:
+
+- `tools/prepare_runtime.py` locks the delete action to "move to Trash" and hides the Enterprise-only
+  "Recover deleted items" page.
+- `tools/prepare_mail.py` replaces the English texts that promise a permanent delete with
+  `integrations/mail/locale-overrides.json`. It changes only those texts in place and fails the build
+  if upstream changed one of them.
+- `tools/prepare_mail.py` also applies `integrations/mail/source-patches.json` to the JMAP client.
+  When a draft is saved again or sent, the replaced draft moves to Trash instead of being
+  destroyed: the server refuses the destroy, and without this every version stayed in Drafts. Each
+  replaced snippet must occur exactly once upstream, or the build fails (register WEBMAIL-4).
+
+**Only our own clients (P18).** People use mail only in the webmail and in our phone app, signed in through the sign-in service. The set-up enforces this at every run (`restrict_people`):
+
+- no IMAP, POP3 or ManageSieve service, and no SMTP except port 25 (and 465 for the sender-only service accounts);
+- the built-in User role, which people hold, is denied those protocols and the making of app passwords, API keys or a password (added to its denials, next to mail retention's);
+- people's accounts hold none.
+
+Set `extra_client_ids` in the private profile to accept the phone app's sign-ins next to the webmail's (`client_id`). The renderer refuses to publish the other mail apps' ports. The webmail hides its "Security" settings page. Register entry MAIL-6.
+
 ## Tests
 
 - `tests/test_rebuild_templates.py`
+- `tests/test_mail_retention.py` (retention tool against a fake server, webmail texts and policy)
+- `tests/test_mail_clients_only.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

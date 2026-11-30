@@ -1,0 +1,10 @@
+{
+  "_comment": "Alert sender config (P72 stage 2), installed as /etc/cloud-alerts/config.json (0644 root:root) on each server; tools/send_alert.py reads it. No token here: token_file names the 0640 root:cloud-alerts file that holds it, and ERP's site config keeps only its SHA-256 (cloud_alerts.sources). url is the ERP report method; address is production's tailnet address, where the private entry point answers (the route deployment/config/proxy/cloud-alert-report.yaml); the certificate is still checked for the URL's host name. fallback_mail is the host-check config whose alert section mails critical alerts directly when ERP cannot be reached (it needs read access to that sender's password file). Sample values only.",
+  "url": "https://erp.example.com/api/method/erpnext_drive_integrations.admin_alerts.api.report",
+  "source": "web-1",
+  "token_file": "/etc/cloud-alerts/token",
+  "host": "web-1",
+  "address": "100.64.0.10",
+  "timeout": 10,
+  "fallback_mail": "/etc/cloud-host-check/config.json"
+}

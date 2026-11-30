@@ -94,7 +94,14 @@ def _recognise(doc, photo, user):
     return result['decision'], result['employee'], candidates, note
 
 
-def _record(doc, employee, work_mode='Not applicable', asset=None, remarks=''):
+def _choice(doc, employee, matched=False):
+    """How the worker was chosen, for the entry (owner, 30 November 2026): `matched` by the server, `picked` by the
+    project manager from the offered workers, or `by_hand`; with the face score where the worker was offered."""
+    scores = {c['employee']: c['score'] for c in json.loads(doc.candidates or '[]')}
+    return ('matched' if matched else 'picked' if employee in scores else 'by_hand'), scores.get(employee)
+
+
+def _record(doc, employee, work_mode='Not applicable', asset=None, remarks='', matched=False):
     """Record and submit the capture for `employee` in the capturing supervisor's name. Raises on any rule."""
     file = _photo_file(doc)
     if not file:
@@ -104,6 +111,7 @@ def _record(doc, employee, work_mode='Not applicable', asset=None, remarks=''):
     data = dict(site=doc.site, shift=doc.shift, employee=employee, request_id=doc.capture_id, capture_id=doc.capture_id,
                 attendance_status='Present', work_mode=work_mode or 'Not applicable', asset=asset or None,
                 remarks=remarks or '')
+    data['chosen_by'], data['score'] = _choice(doc, employee, matched)
     entry = service.capture(data, actor=doc.captured_by, evidence=evidence)
     service.submit_entry(entry['name'], actor=doc.captured_by)
     return entry['name']
@@ -123,6 +131,7 @@ def add(payload):
         if known.captured_by != user:
             frappe.throw('This capture identifier is already used.', frappe.PermissionError)
         return _summary(frappe.get_doc(QUEUE, known.name))
+    passed = face_service.live_step_passed(site.name, payload.get('live_step'))
     photo = service.decode_photo(payload.get('photo'))
     lat, lon, accuracy = service.fail_rule(
         domain.validate_location, payload.get('latitude'), payload.get('longitude'), payload.get('accuracy_m'),
@@ -132,7 +141,7 @@ def add(payload):
     doc = frappe.get_doc(dict(doctype=QUEUE, state='Needs review', site=site.name, shift=details['name'],
                               attendance_date=details['attendance_date'], captured_by=user, captured_at=captured_at,
                               capture_id=capture_id, latitude=lat, longitude=lon, accuracy_m=accuracy,
-                              gps_captured_at=gps_time))
+                              gps_captured_at=gps_time, live_step_passed=passed))
     service.mark_offline(doc, payload)
     _save(doc)
     from frappe.utils.file_manager import save_file
@@ -144,7 +153,7 @@ def add(payload):
     if matched:
         frappe.db.savepoint('face_queue_record')
         try:
-            doc.entry = _record(doc, matched)
+            doc.entry = _record(doc, matched, matched=True)
             doc.state, doc.employee = 'Matched', matched
             _drop_photo(doc)
         except (frappe.ValidationError, frappe.PermissionError) as error:

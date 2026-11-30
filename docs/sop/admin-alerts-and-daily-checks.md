@@ -2,7 +2,7 @@
 
 **Status:** partly in use. The checks exist and write their results on the servers; **delivery to the admin (mail,
 phone, the Desk widget) is decided but not built** (P72, P53), so today someone has to look · **Owner of this SOP:**
-admin · **Last reviewed:** 26 November 2026
+admin · **Last reviewed:** 29 November 2026
 
 ## Purpose
 
@@ -10,6 +10,16 @@ The system checks itself (sites reachable, backups made, restore drills, stacks 
 advisories, replies to our upstream posts), but a result nobody reads protects nothing. The owner decided on 26
 November 2026 that the **admin** receives the alerts and that the sign-in admin also sees alerts and exceptions in a
 widget on their Desk. Until that delivery exists, this SOP is the daily look.
+
+**Alert inbox, stage 1 (built 27 November 2026, live only once released):** the inbox in ERP (page
+`/admin-alerts`), the mail for critical alerts and the daily summary.
+
+**Stage 2 (built 29 November 2026, live only once released and installed on each server):** the boot check,
+restart watch, HTTPS and certificate probe, backup and restore-drill monitors, drift check, editor file safety
+watch and upstream watch report to the inbox (keys and severities in the module README,
+`erpnext_drive_integrations/admin_alerts/README.md`). A server reports only once the operator has installed the
+sender's token and config there. Once a check reports there, its step below becomes "look at the inbox"; until
+then do the steps as written. The inbox does not replace step 3's reading of the digest or step 6.
 
 ## Who
 
@@ -62,9 +72,30 @@ rules).
 - **An "upgrade now" finding:** the owner decides; the fix follows branch, test, merge, production like any
   change.
 - **A check itself did not run:** that is a finding too (a timer stopped, a server was down).
+- **A server stops reporting, or a mail says "ERP unreachable":** the operator reads the check unit's journal; one
+  `send_alert:` line says why (token refused, inbox unreachable). A refused token means the server's token and the
+  hash in the site config differ: make a new token as in the module README, never copy one between servers.
 - **Nobody can look on a given day:** say so to the owner beforehand; the look is not optional.
 
 ## Private companion
 
 Where each result is read (addresses, server paths, the monitoring page), who the operator is, and where the daily
 line is written are in the private operations repository.
+
+## "Network lost on <server>" (P128)
+
+**Who:** the administrator. **When:** the mail arrives (the server's network check runs every two minutes and
+mails once when it breaks, once when it is back).
+
+1. Sign in to the server over the private network (the tailnet usually still works when the internet does not).
+2. Look: `ip -4 -br addr` (does the main network card still have its address?), `ip route show default`,
+   `networkctl status`.
+3. If the card lost its address or its route (on the test server on 29 November 2026, the network service timed
+   out under heavy load and marked the card failed): `sudo networkctl reconfigure <card>` re-applies its settings;
+   nothing is changed. Then check again that a name resolves and the internet answers.
+4. If the card has its address and the route but nothing answers: the router or the provider; note the time and
+   tell the owner.
+5. **Record** a live-change receipt in the private records (what was found, what was run, the time), and avoid
+   several image builds at once on that server for the rest of the day.
+6. **If it goes wrong:** if `reconfigure` does not bring the address back, do not reboot a production server
+   without the owner's go; on the test server a reboot is acceptable after the running builds finished.

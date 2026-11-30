@@ -73,6 +73,17 @@ class PromotionPlanTests(unittest.TestCase):
         self.assertTrue(any('authentik' in s for s in result['live']))
         self.assertEqual(len(result['not_covered']), 2)
 
+    def test_alert_inbox_wiring_reaches_the_servers_and_the_proxy(self):
+        # P72 stage 2: the sender config example and the check units reach every server that runs them; the
+        # report route is a production proxy file the test site cannot cover.
+        for path in ('deployment/cloud-alerts.example.json', 'integrations/monitoring/cloud-https-monitor.service',
+                     'deployment/drift-check.service.example', 'deployment/upstream-watch.service.example',
+                     'integrations/onlyoffice/editor-safety.service.example', 'tools/render_host_checks.py'):
+            self.assertEqual(sorted(pp.plan([path], RULES)['stacks']), ['host'], path)
+        route = pp.plan(['deployment/config/proxy/cloud-alert-report.yaml'], RULES)
+        self.assertEqual(sorted(route['stacks']), ['proxy'])
+        self.assertTrue(route['not_covered'])
+
     def test_documentation_reaches_no_stack(self):
         result = pp.plan(['integrations/website/README.md', 'docs/decisions.md', 'tests/test_website.py'], RULES)
         self.assertEqual(result['stacks'], {})

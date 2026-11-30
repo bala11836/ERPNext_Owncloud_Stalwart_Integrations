@@ -37,6 +37,60 @@ CAROL = unit(0, 0, 1, 0)
 ALICE_TWIN = unit(0.97, 0.24, 0, 0)  # very close to ALICE
 
 
+class LiveStepReport(unittest.TestCase):
+    """P125: the app's report of the live-person step, validated strictly."""
+
+    def test_valid_reports(self):
+        self.assertIsNone(face.validate_live_step(None))
+        self.assertEqual(face.validate_live_step({'challenge': ['blink'], 'passed': True}), (('blink',), True))
+        self.assertEqual(face.validate_live_step('{"challenge": ["turn_left", "turn_right", "blink"], "passed": false}'),
+                         (('turn_left', 'turn_right', 'blink'), False))
+
+    def test_invalid_reports_are_refused(self):
+        for bad in ({'challenge': [], 'passed': True}, {'challenge': ['blink'] * 4, 'passed': True},
+                    {'challenge': ['smile'], 'passed': True}, {'challenge': ['blink'], 'passed': 'true'},
+                    {'challenge': ['blink'], 'passed': 1}, {'challenge': 'blink', 'passed': True},
+                    {'challenge': ['blink'], 'passed': True, 'video': 'x'}, '{not json', ['blink'], {'passed': True}):
+            with self.assertRaises(RuleError, msg=repr(bad)):
+                face.validate_live_step(bad)
+
+    def test_required_only_where_the_site_says(self):
+        self.assertEqual(face.live_step_outcome(None, False), 0)
+        self.assertEqual(face.live_step_outcome({'challenge': ['blink'], 'passed': False}, False), 0)
+        self.assertEqual(face.live_step_outcome({'challenge': ['blink'], 'passed': True}, True), 1)
+        with self.assertRaisesRegex(RuleError, 'asks for the live-person step'):
+            face.live_step_outcome(None, True)
+        with self.assertRaisesRegex(RuleError, 'not passed'):
+            face.live_step_outcome({'challenge': ['blink'], 'passed': False}, True)
+
+    def test_override_reason(self):
+        self.assertIsNone(face.validate_override_reason(None))
+        self.assertIsNone(face.validate_override_reason('  '))
+        self.assertEqual(face.validate_override_reason('  Identical twin brother  '), 'Identical twin brother')
+        for bad in ('short', 'x' * 301):
+            with self.assertRaises(RuleError):
+                face.validate_override_reason(bad)
+
+    def test_new_fields_are_read_only_and_the_site_switch_is_off_by_default(self):
+        def fields(name):
+            return {f['fieldname']: f for f in json.loads((HR / 'doctype' / name / f'{name}.json').read_text(
+                encoding='utf-8'))['fields']}
+        switch = fields('field_site')['face_live_step_required']
+        self.assertEqual((switch['fieldtype'], switch['default']), ('Check', '0'))
+        self.assertEqual(fields('field_face_capture')['live_step_passed']['read_only'], 1)
+        consent = fields('biometric_consent')
+        for name in ('live_step_passed', 'look_alike_of', 'look_alike_reason', 'look_alike_override_by',
+                     'look_alike_override_at'):
+            self.assertEqual(consent[name]['read_only'], 1, name)
+
+    def test_face_calls_are_rate_limited_per_person_inside_the_whitelist(self):
+        api = (HR / 'api.py').read_text(encoding='utf-8')
+        for name, limit in (('face_identify', 120), ('face_capture', 120), ('face_enrol', 40)):  # the owner's "30"
+            self.assertRegex(api, r"@frappe\.whitelist\(methods=\['POST'\]\)\n@rate_limit\(limit=" + str(limit)
+                             + r", seconds=60 \* 60, methods=\['POST'\], ip_based=False, user_based=True\)\ndef "
+                             + name + r'\(', name)
+
+
 class Settings(unittest.TestCase):
     def test_defaults_are_auraface_s_from_the_trial_and_overrides(self):
         rules = face.settings()
@@ -204,15 +258,28 @@ class CrowdFile(unittest.TestCase):
     """The synthetic test crowd: only when switched on exactly, only for its own model, and the repository's file
     holds numbers of the pinned model (no pictures)."""
 
-    def test_off_unless_exactly_true(self):
+    def test_off_unless_exactly_true_and_only_on_the_test_deployment(self):
+        import os
+        from unittest import mock
         from erpnext_drive_integrations.custom_hr import face_crowd
-        for config in (None, {}, {'test_crowd': 'true'}, {'test_crowd': 1}):
-            self.assertFalse(face_crowd.enabled(config), config)
-            self.assertIsNone(face_crowd.closest([1.0, 0.0], 'm', config))
-        self.assertTrue(face_crowd.enabled({'test_crowd': True}))
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'test'}):
+            for config in (None, {}, {'test_crowd': 'true'}, {'test_crowd': 1}):
+                self.assertFalse(face_crowd.enabled(config), config)
+                self.assertIsNone(face_crowd.closest([1.0, 0.0], 'm', config))
+            self.assertTrue(face_crowd.enabled({'test_crowd': True}))
+        # P95 follow-up: production never meets the strangers, whatever its site config says
+        for tier in ('production', ''):
+            with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': tier}):
+                self.assertFalse(face_crowd.enabled({'test_crowd': True}), tier)
 
     @unittest.skipUnless(_numpy(), 'needs numpy')
     def test_closest_stranger_and_another_model_ignored(self):
+        import os
+        from unittest import mock
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'test'}):  # the crowd exists only on test
+            self._closest_stranger_and_another_model_ignored()
+
+    def _closest_stranger_and_another_model_ignored(self):
         import tempfile
         numpy = _numpy()
         from erpnext_drive_integrations.custom_hr import face_crowd
@@ -239,7 +306,9 @@ class Service(unittest.TestCase):
     source = (HR / 'face_service.py').read_text(encoding='utf-8')
 
     def test_enrolment_refuses_prints_and_a_face_already_enrolled_as_someone_else(self):
-        self.assertIn("live < limits['live_floor']", self.source)
+        # a failed reading (NaN) is never taken as live: `not (live >= floor)`, not `live < floor`
+        self.assertIn("live is not None and not (live >= limits['live_floor'])", self.source)
+        self.assertNotIn("live < limits['live_floor']", self.source)
         self.assertIn('face.same_face_elsewhere(templates, others, limits)', self.source)
         self.assertIn('enrolled_templates(str(model.model_id), exclude=worker.name)', self.source)
 

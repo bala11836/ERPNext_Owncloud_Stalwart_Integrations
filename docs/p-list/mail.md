@@ -51,7 +51,24 @@ seven years.
 
 **App:** mail · **Also touches:** none · **State:** open
 
-**Status:** discussion required; the previous “suite-only” wording is not a selected policy for the new stack.
+**Status:** **decided by the owner, 29 November 2026, about 18:40 IST:** "we dont allow using chat and email on other devices. its only our mobile app and desktop portal both access is controlled by passkeys" ... "if you're not sure, now is the time to change the rules everywhere to enforce this policy". Until now
+this item was still open (the agent had recommended refusing other mail apps, P50's mail entry); the policy is now
+the owner's rule, and enforcement is built after the owner's "done".
+- **The rule:** a person reads and sends mail only in the Desk (the webmail inside it) and in our phone app. Both are
+  reached only through the sign-in service with a passkey (P08, P82). No other mail app on any device: not the external mail provider,
+  Outlook, Apple Mail or Thunderbird.
+- **Enforced on the server, not only hidden:**
+  - IMAP, POP3 and mail submission (ports 587 and 465) closed for people; ManageSieve closed; calendar and contacts
+    for other apps (CalDAV, CardDAV) closed too (agent's reading: they are part of mail).
+  - JMAP, the interface the webmail and our app use, accepts only the sign-in service's tokens issued to those two
+    clients; no passwords and no app passwords for people.
+  - Kept: receiving mail from the internet (port 25), and the sender-only service accounts of the ERP and the
+    sign-in service (MAIL-2), which are not people.
+  - Exactly how Stalwart refuses each one is checked on the test server first (listeners, its sign-in settings).
+- **Tested:** on the test site, a normal mail app (IMAP, submission) and a JMAP call with a password are refused;
+  the Desk's webmail and the app's JMAP sign-in still work; the ERP's and the sign-in service's mail is still sent.
+- Drive's own desktop and phone apps are not covered by this rule (chat and mail only); the owner says if they
+  should be.
 
 Discuss portal/webmail versus native Mail clients and required JMAP/IMAP/POP/submission/DAV access. Preserve current authenticated public Mail/private administration, SMTP reception, ERP/authentik SMTP sending and required integrations while deciding. Do not disable endpoints or alter exposure from this note. See [access-policy discussion](../roadmap.md#access-policy-requiring-discussion).
 
@@ -353,3 +370,18 @@ universal bell (P111). The keyboard shortcuts keep working; only the button that
 fixed pane cannot stay open: its behaviour there is designed with P111's narrow-screen layout.
 
 **Records:** register entry for the overlay on the webmail's screens, in the same pull request (see P111).
+
+**Owner's look at the test site (29 November 2026, two screenshots): four changes.** Accepted and reviewed, not
+started (owner: "dont start until i send last msg and say done").
+1. **The account menu covers the row of icons beneath the account name.** It opens in its usual place, over the
+   row our overlay draws there. Fix: when it opens from the account name, it starts below the row.
+2. **The "+" goes.** It is the webmail's own "add an application" button; hidden like the other unused icons.
+3. **Narrowing the window and widening it again leaves Mail jumbled** (only the list's search line is drawn).
+   Likely cause, from the code: below 1024 px the webmail folds the folder pane; our overlay reopens a folded pane
+   only once per visit and hides the fold button, so nothing brings it back. Fix: reopen it whenever the window
+   is wide again and measure the row again. To be reproduced in a browser first.
+4. **Mail's own search goes** ("search is not required in app. it should work in universal search reliably"):
+   the search box, its filter button and the "/" shortcut are hidden; the select-all box and the menu stay
+   (agent's choice). The Desk's search finds mail reliably (P53, amended the same day).
+- **Tested:** on the test site, the menu opened, the "+" gone, the window narrowed and widened several times with
+  and without the pane open; the search with test mails (P53's four cases).

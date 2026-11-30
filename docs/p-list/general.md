@@ -10,6 +10,80 @@ Platform, infrastructure, release process, backups, network and security items t
 
 Part of the P list: back to the [index and priority order](../p-list.md). Items are numbered across the whole project; a new item goes into the list of the app it belongs to (or `general`), and `python3 tools/p_index.py` refreshes the index.
 
+### P123 — No pull request carries another author's unaccepted work into main
+
+**App:** general · **Also touches:** none · **State:** open
+
+**Why (incident, 29 November 2026):** a colleague's pull request (#82) reached main without its own review or the
+owner's acceptance. On 28 November an agent session took the owner's "ya all good" as agreement to build the
+notification service (#151) on top of #82, updated #82's branch with main and started #151 from it; #151 said so in its
+description, but no review of #82 and no acceptance was recorded. On 29 November #151 was merged under the owner's go
+for that session's own pull requests, which carried #82's code into main; GitHub marked #82 merged. No session flagged
+it before the merge (this session answered "the order is fine" without checking what #151 contained). Main is not on
+production. Owner, 29 November: "how did this happen? how do avoid it in future? what will you do to address?", then
+"yes, all three" to: the incident record, the rule change, the merge check.
+
+**What:**
+1. **The rule** (working agreements, all projects): no branch of ours is built on another author's pull request until
+   the owner has accepted that pull request, recorded in the private records; if our work needs part of it first, the
+   reviewed part is taken as our own commit, crediting the author. A general approval ("looks good") is not the
+   acceptance of someone else's code.
+2. **The check** (public repository): every pull request lists commits that belong to another open or closed pull
+   request, or whose author is not ours, and the check fails until the owner's acceptance is named; before any merge
+   the agent runs the same list.
+3. **The review of #82's code** as it is now in main, with one recommendation to the owner (keep, keep with fixes, or
+   take it out of main before the release).
+
+**How it is tested:** the check on a branch built on another pull request fails, and passes on a branch of our own;
+the merge procedure's list shows the same.
+
+**Review of #82 (29 November 2026, an independent reviewer, read only, on main 23df463):** keep, with fixes before
+the release. No security hole: a person can only register or remove their own phone, Guest can call neither
+endpoint, the Google key file is never logged or returned, the message carries no names, document IDs or sites.
+Nothing calls the registration yet (dormant until the native app does). Tests pass (10 and 35). Findings:
+1. (high) a failure at Google (outage, rotated key, timeout) raises inside the notification service's job: the batch
+   stays unsent with no mail fallback and no retry; catch, log, return the count, test it;
+2. (medium) any 404 switches a phone off: a wrong key or project would switch off every phone in one run; only
+   Google's "UNREGISTERED" should;
+3. (medium-low, to verify) deleted device records probably keep their tokens in Deleted Document; delete
+   permanently and limit the rate of the two calls;
+4. the message's extra fields are filtered by a deny-list: make it an allow-list with a length cap;
+5. no clean-up of old device rows; re-registering re-enables a phone an admin switched off; a leaver SOP line;
+6. the calls answer while the feature is switched off;
+7. a phone's token moved to another person by someone who has it (accepted by design, to write down);
+8. the tests are mostly text searches: behaviour tests needed;
+9. no register entry for the module's reliance on Google's rules and the User hook.
+Also found: our merge commits carry the personal surname as author name (known, open with the owner).
+
+**State:** rule change (working-agreements #14) and check (public draft #182) waiting for the owner's merge. Fixes
+1 to 4 (owner: "do now") in public draft #183, on the test site in ERP 04fd3d9 (receipt
+`p123-test-erp-mobile-push-fixes-04fd3d9`); the smaller findings 4 to 9 are left for later.
+
+### P128 — Every server checks that it still reaches the internet
+
+**App:** general · **Also touches:** test-site · **State:** in progress
+
+**Why (owner, 30 November 2026, "yes, go"):** on 29 November at 19:33 IST the test server lost its IPv4 address under
+heavy build load (systemd-networkd timed out setting the route and marked ens3 failed); the tailnet still worked, so
+nobody noticed for about 15 hours, until a build could not reach GitHub (receipt
+`test-vm-network-reconfigured-20261130`).
+
+**What:** `host_check.py network` every two minutes on every host (IPv4 default route, a name lookup, a connection
+out to the deployment's own public name); one mail when it breaks, one when it is back; changes nothing. SOP for
+the administrator. Public draft #190 (`p128/network-check`).
+
+**State:** installed and running on the test server (first run passed; backup of the tool and config in
+`<server path>`). The test server has no host-check mail sender, so there it only
+logs. Production: with the next release, after the owner's go.
+- **Open, to do with the next production release (owner, 30 November 2026: "leave it for now but remember to have
+  a check on this again properly"):** the owner said yes to a mail sender for the test server's checks. It needs a
+  separate SMTP-only account on production mail (like `smtp-host-alerts`, allowed only from the test server's
+  tailnet address), its password written by the server straight into a root-only file on the test server, then the
+  `alert` section in the test host-check config and one test alert. A first read-only look on production was stopped
+  (too slow: it searched whole folders); next time look only where the mail admin profile is known to be.
+
+**How it is tested:** 4 offline tests (35 in the file); on the test server the timer and a first run.
+
 ### P11 — Certificate issuance and renewal acceptance
 
 **App:** general · **Also touches:** none · **State:** in progress
@@ -912,6 +986,47 @@ one ERP site) cannot do.
 **To decide when taken up:** the goal (between tenants only, or the default chat), the server software, encryption
 policy for company rooms, calls, bridges, where it runs, and the effect on mobile plans.
 
+**Owner's look at the chat screen in the Desk (29 November 2026, about 18:10 IST, screenshot of the KHAM space):**
+"i need a neat simple layout in chat / how can you merge 2 panes on left into one? / search in 2 places can be
+removed / i prefer the drop down menu system we deployed in erpnext clicking a space (project) will give a drop
+down of rooms (departments)". Accepted, not started.
+- **Today:** Element Web as published (only its settings file is ours): a narrow strip of spaces, a second pane
+  with a search box, filter chips (Unread, People, Rooms, Mentions) and the space's room list, and a space home page
+  with its own search.
+- **Agent's proposal: our overlay on Element Web**, built into our own image like the webmail's (P116), with a
+  register entry (re-apply at every Element upgrade):
+  - **one left pane:** every space the person is in, as a heading; clicking it opens a drop-down of its rooms, as
+    in the ERP's sidebar; the open room is marked; unread counts on the room and, closed, on the space;
+  - direct chats with people under a last heading, "People";
+  - **no search boxes** (the room list's and the space page's): the Desk's search with Chat chosen runs Element's
+    own message search (P53);
+  - no filter chips, no "+" to make spaces or rooms (the bot makes them, P73), no space home page: a space opens
+    its drop-down, a room opens its messages on the right;
+  - threads, files, reactions and the rest of the message screen stay Element's.
+- **Considered and set aside:** settings and styles only (cannot make the drop-down); our own chat screen for the
+  browser (a whole chat program to build and keep, while the phone app is building its own); another client such
+  as Cinny (also two panes; a second program to learn).
+- The phone app (P50) shows the same structure natively; the developer is told when this is decided.
+- **Tested** on the test site as a made-up account in two spaces: every room reachable from its drop-down,
+  unread counts right, a room message and a thread, no search boxes; narrow and wide windows, light and dark.
+**Owner (29 November 2026, about 18:40 IST, screenshot of Element's settings): "our users need access to all these
+settings?"** and the rule for chat and mail: "we dont allow using chat and email on other devices. its only our mobile app and desktop portal both access is controlled by passkeys" ... "if you're not sure, now is the time to change the rules everywhere to enforce this policy". Accepted, not started.
+- **Settings:** people get no Settings screen in the Desk's chat. Each page is covered elsewhere:
+  - Account (name, picture, "Manage account", "Remove this device"): the name comes from the employee record through
+    the sign-in service; signing out is the Desk's;
+  - Appearance: the Desk's mode and font size (P111);
+  - Notifications: the Desk's Inbox and the phone (P108); muting a room stays in the room's own menu;
+  - Devices, Security & Privacy, Encryption (nothing is encrypted), Keyboard, Sidebar, Labs, Help & About: hidden.
+  - Administrators manage chat on the server and through the bot, not in this screen.
+- **Only the Desk and our phone app may use chat, enforced on the server:** the chat sign-in service (MAS) accepts
+  exactly two registered clients, the Desk's chat screen and our app; other Matrix apps (Element X, FluffyChat and
+  the like) register themselves when they sign in, and that is switched off; there is no password sign-in; both
+  clients sign in through the sign-in service with a passkey (CHAT-1, P82). Tested on the test site: another
+  Matrix app's sign-in is refused, the Desk's chat and the app's sign-in work.
+- **Agent's addition, for the owner to keep or drop:** the message box says "Send a message…" instead of Element's
+  "Send an unencrypted message…" (no room is encrypted, P73), and Chat follows the Desk's dark mode (P111).
+
+
 ### P85 — Unformat brand public as the default; client brands supplied privately
 
 **App:** general · **Also touches:** portal, mobile, erp, signin · **State:** in progress
@@ -1495,7 +1610,14 @@ trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept.
 `3d9dbdd`, merged with main after P95's second engine). The face models are copied too, file by file against
 their sha256; after #185 both places picked up the new pins by themselves (47 components, 4 copied, 0 failed).
 
-**Waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
+**Second place outside GitHub, done (30 November 2026):** the owner created bucket `upstream-copies` (versioning
+on), the policy `upstream-copies-writer` and the key `upstream-copies-test-vm`, and stored the key on the test VM
+with `upstream-copies-set-key`. `harden_storage.py verify`: write, versioned, delete only hides, version delete
+and versioning change refused, old version survives: protected. First sync by the service (40 minutes): bucket
+and store both 366 files, 6 757 510 040 bytes; three files downloaded back (16 bytes, 9.7 kB, 1.18 GB) match their
+sha256. From now on the daily run syncs new copies.
+
+**Was waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
 is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`
 with versioning on; create an access key for it with the policy from `harden_storage.py policy --bucket
 upstream-copies`; then on the test VM run `sudo upstream-copies-set-key` (asks for the key, never shows it). The

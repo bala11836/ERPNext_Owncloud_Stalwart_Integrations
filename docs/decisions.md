@@ -19,6 +19,14 @@ discussion that led to a decision is not repeated here.
   leave behind. The module's style covers both, needs no new file and is checked with the module at every Element
   upgrade (register CHAT-8).
 
+### Team tasks: a request ID on adding and acting (P121)
+
+- **Why:** acts-21's review of the developer's app (#200): `add` had no request ID, so a retry after a lost answer
+  made a second task.
+- **What:** `add` and `act` take the app's `request_id` through the attendance calls' `request_log.once` (P103):
+  a repeat answers the first answer; the same ID with other content is refused; a refused call keeps nothing.
+  Optional, so older apps keep working.
+
 ### Each application's own search again; the Desk keeps no search box (P53, P111)
 
 - **Owner (30 November 2026), after using the Desk's one-application search:** "each app uses specialized search

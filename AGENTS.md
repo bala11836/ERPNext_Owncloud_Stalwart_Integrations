@@ -148,7 +148,7 @@ private companion) with why, the P item, the register entry and a log of every c
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
 
 <!-- owner-working-agreements:start -->
-<!-- Generated from the owner's working agreements (8231a5e 2026-11-30); do not edit. -->
+<!-- Generated from the owner's working agreements (0ed21b8 2026-11-30); do not edit. -->
 
 ## The owner's working agreements (public copy)
 
@@ -203,18 +203,6 @@ the owner's private operations. A project's own rules above add what is specific
     above: tell the owner at once, open a private work item, stop the cause, and let the
     owner decide whether the history is rewritten. Stopping the cause does not remove what
     is already published.
-
-Use one stable set of local folders per project on each computer, shared by all agents.
-Keep the public and private checkouts together and record their names and paths in the
-project's entry instructions. A change of agent must not create a new clone or a new
-project folder. Inspect existing checkouts, remotes, branches and uncommitted work before
-adopting or moving them; preserve work and never overwrite it to make copies match.
-Use separate Git worktrees and branches if agents need to edit concurrently; do not let
-multiple agents edit the same checkout at the same time.
-
-Repository names are project-specific. Rename a repository only with the owner's
-authorisation, and reconcile GitHub, local folder names, remotes and active documentation
-together. Keep historical release and handover records accurate to their original dates.
 
 ### How we work
 - **No change of any kind until the owner says "go".** This covers code edits, commits,
@@ -283,6 +271,18 @@ together. Keep historical release and handover records accurate to their origina
   incoming PR, the owner's agent reviews the full diff, checks overlap, consequences and
   test evidence, and gives the owner a short recommendation before acceptance. If the
   exception is granted, record the decision and reason in the private project records.
+- **Another author's work reaches main only with its own acceptance** (owner, 29 November 2026, after a colleague's
+  pull request reached main inside one of ours without its own review):
+  - **I never build a branch on another author's pull request** (a colleague's, a contributor's or an upstream
+    one) until the owner has accepted that pull request, and the acceptance is recorded in the private records. If
+    my work needs part of it first, I take only the part I have reviewed, as my own commit, crediting the author.
+  - **A general approval is not acceptance.** "Looks good", "all good" or a yes to a plan does not accept someone
+    else's code. Acceptance names the pull request, after my review and recommendation to the owner.
+  - **Before every merge,** I list the commits the pull request brings that are not ours or that belong to another
+    pull request, and I name them to the owner. A project's pull request check fails when it finds such commits
+    without a recorded acceptance.
+  - **If it happens anyway,** treat it as an incident: tell the owner at once, record it, review what came in, and
+    let the owner decide whether it stays or is taken out before the next release.
 
 ### Release rule
 - Code -> repository -> test environment -> production, always, so every deployment can be

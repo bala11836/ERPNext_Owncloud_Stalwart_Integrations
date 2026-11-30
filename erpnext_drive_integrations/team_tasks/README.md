@@ -62,6 +62,11 @@ A person at one of the three management levels who was given both projects and d
 - `public/team_tasks/inbox.js` and `inbox.css`: the Desk's home view filled with the Inbox. Text only, never markup; a click asks the Desk to open the thing (`ph:open` event) and falls back to `?open=<path>`; colours from the Desk's variables, so light and dark follow it. `www/place_holder.html` loads the script with one line.
 - DocTypes: `Team Task` with its `Team Task Step` rows (the trail); `Team Task Level` (designation → level); `Team Task Scope` with `Team Task Scope Item` rows (a person's projects and departments).
 
+**Request IDs (30 November 2026):** `add` and `act` take an optional `request_id`, as the attendance calls do (P103,
+`custom_hr/request_log.py`). The same ID sent again answers the first answer and changes nothing, so the phone's
+retry after a lost answer never makes a second task; the same ID with other content is refused ("This request
+identifier is already used."); a refused call keeps nothing. Without an ID the calls work as before.
+
 ## Requirements
 
 Frappe and ERPNext as for the rest of this app. It reads ERPNext's `Employee` (user, designation, department, reports to, status), `Designation`, `Department` and `Project`. The Inbox also reads Frappe's `Workflow Action` and `Notification Log`, and, when installed, the notification service's `Notification Record` (P108) and the admin alert inbox's `System Alert` (P72). No other module of this repository is needed.

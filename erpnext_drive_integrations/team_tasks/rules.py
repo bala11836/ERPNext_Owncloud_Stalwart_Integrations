@@ -108,7 +108,7 @@ def manages(who, task):
 
 def may_assign_to(who, task, to_user, assignable):
     """A manager gives a task to any person in `assignable` (the people with a login); a supervisor to their team or
-    themselves; anyone to themselves when the task is theirs to take (their own, or unassigned in their slice)."""
+    themselves; anyone else only to themselves, and only a task they gave themselves (`assigned_by` is them)."""
     if to_user not in assignable:
         return False
     if who['level'] in MANAGERS and manages(who, task):

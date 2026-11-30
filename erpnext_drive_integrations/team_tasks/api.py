@@ -147,34 +147,68 @@ def chat_source(me, room, event):
     return {'app': 'chat', 'key': 'chat:' + room + '/' + event}
 
 
+class _Refused(Exception):
+    def __init__(self, error):
+        super().__init__(str(error))
+        self.error = error
+
+
+def _once(method, request_id, values, run):
+    """The app's request ID (P103, as for attendance): the same ID sent again answers the first answer and changes
+    nothing, so a retry after a lost answer never makes a second task; the same ID with other content is refused.
+    A refused call keeps nothing, so the ID can be sent again once the person corrected what was wrong."""
+    if not request_id:
+        try:
+            return run()
+        except _Refused as refused:
+            return _refused(refused.error)
+    import hashlib
+    import json
+    from erpnext_drive_integrations.custom_hr import request_log
+    content = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:20]
+    frappe.db.savepoint('team_task_request')
+    try:
+        return request_log.once(method + ':' + content, request_id, run)
+    except _Refused as refused:
+        frappe.db.rollback(save_point='team_task_request')
+        return _refused(refused.error)
+
+
 @frappe.whitelist(methods=['POST'])
 def add(title, description=None, kind=None, priority=None, due_date=None, project=None, department=None,
-        responsible=None, needs_proof=None, needs_check=None, chat_room=None, chat_event=None):
+        responsible=None, needs_proof=None, needs_check=None, chat_room=None, chat_event=None, request_id=None):
     """Add a task: for myself, or for someone I may give tasks to. Managers may leave it unassigned. With
     `chat_room` and `chat_event` a manager makes the task from that chat message; the task links back to it. The
     due date is required and may not be in the past (today is allowed)."""
     me = _me()
-    try:
-        source = chat_source(me, chat_room, chat_event) if (chat_room or chat_event) else None
-        name = service.add({'title': title, 'description': description, 'kind': kind, 'priority': priority,
-                            'due_date': due_date, 'project': project, 'department': department,
-                            'responsible': responsible, 'needs_proof': needs_proof, 'needs_check': needs_check},
-                           source=source, due_needed=True)
-    except rules.RuleError as error:
-        return _refused(error)
-    return {'ok': True, 'name': name}
+    values = {'title': title, 'description': description, 'kind': kind, 'priority': priority,
+              'due_date': due_date, 'project': project, 'department': department,
+              'responsible': responsible, 'needs_proof': needs_proof, 'needs_check': needs_check}
+
+    def run():
+        try:
+            source = chat_source(me, chat_room, chat_event) if (chat_room or chat_event) else None
+            return {'ok': True, 'name': service.add(values, source=source, due_needed=True)}
+        except rules.RuleError as error:
+            raise _Refused(error)
+    return _once('team_tasks.add', request_id, dict(values, chat_room=chat_room, chat_event=chat_event), run)
 
 
 @frappe.whitelist(methods=['POST'])
 def act(name, action, reason=None, note=None, proof_file=None, to_user=None, due_date=None, revision=None,
-        photo=None):
+        photo=None, request_id=None):
     """Take one action on a task: start, wait, done, confirm, reopen, cancel, assign, move_due. Send the `revision`
     the screen showed: a task that changed since is refused with `changed`. With `done`, `photo` (a base64 data URL
     of a JPEG, PNG or WebP picture) is the proof: re-encoded and kept as a private file on the task."""
     me = _me()
-    try:
-        after = service.act(name, action, reason=reason, note=note, proof_file=proof_file, to_user=to_user,
-                            due_date=due_date, revision=revision, photo=photo)
-    except rules.RuleError as error:
-        return _refused(error)
-    return {'ok': True, 'task': _named([_out(after, service.today(), me, service.assignable())])[0]}
+
+    def run():
+        try:
+            after = service.act(name, action, reason=reason, note=note, proof_file=proof_file, to_user=to_user,
+                                due_date=due_date, revision=revision, photo=photo)
+        except rules.RuleError as error:
+            raise _Refused(error)
+        return {'ok': True, 'task': _named([_out(after, service.today(), me, service.assignable())])[0]}
+    content = {'name': name, 'action': action, 'reason': reason, 'note': note, 'proof_file': proof_file,
+               'to_user': to_user, 'due_date': due_date, 'revision': revision, 'photo': bool(photo)}
+    return _once('team_tasks.act', request_id, content, run)

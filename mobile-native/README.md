@@ -107,8 +107,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   request ID that a retry repeats (after a lost answer the page says the task may already have been added and to
   look in Mine first); the result page, including "changed since you opened it". The rules follow #169's
   `rules.py` row by row (73 path-table rows, one test each). **Not live:** the screens run against a stand-in
-  (`TasksPreview.kt`, test builds only). The task calls are on main (#202): `request_id` on `add` and `act` (the
-  same ID again answers the first answer), names next to the people, `finished()`, and a `photo` as proof on `act`.
+  (`TasksPreview.kt`, test builds only). The task calls are on main: names next to the people, `finished()` and a
+  `photo` as proof on `act` (#198), and `request_id` on `add` and `act` (#202: the same ID again after a call that
+  was carried out answers its first answer; a refused call keeps nothing; the same ID with other content is refused).
   Connecting the screens to them is the next piece; until then the app sends no `request_id` on `act` and keeps
   its careful words after a lost answer.
 

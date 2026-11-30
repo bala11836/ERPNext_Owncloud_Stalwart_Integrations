@@ -57,6 +57,9 @@ class TasksScreensTest {
 
     /** The time the screen is shown at; a test may move it on (past midnight) while the screen stays. */
     private var shownNow by mutableStateOf(now)
+
+    /** Every new task the screen sent, as it was sent. */
+    private val sentTasks = mutableListOf<com.example.erp.core.NewTask>()
     private val signed = mutableListOf<String>()
     private var fingerprintMatches = true
     private val counts = mutableListOf<Int>()
@@ -97,7 +100,7 @@ class TasksScreensTest {
                     TasksActions(
                         sign = { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                         act = { _, _, _, _ -> act },
-                        add = { ids += it.requestId; answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.") },
+                        add = { ids += it.requestId; sentTasks += it; answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.") },
                     ),
                     draft,
                     smallStepsSigned,
@@ -409,7 +412,8 @@ class TasksScreensTest {
         tap("New task")
         tap("Add with your fingerprint") // online, but the answer is lost
         shown("No answer from the server, so this task may already have been added.")
-        // #169's `add` does not check the request ID yet: no promise that a retry is safe, only where to look first.
+        // Main checks the request ID since #202, but the screens still run against a stand-in: no promise yet that a
+        // retry is safe, only where to look first.
         shown("Look in Mine before you try again: if it is there, discard this one.")
         absent("not added twice")
         shown("Sweep the store room")
@@ -600,6 +604,10 @@ class TasksScreensTest {
         absent("cannot be in the past")
         shown("Added.")
         assertEquals(listOf("request-id-0", "request-id-0"), ids)
+        // Exactly what was sent the first time, still due on 30 November.
+        assertEquals(2, sentTasks.size)
+        assertEquals(sentTasks[0], sentTasks[1])
+        assertEquals(java.time.LocalDate.of(2026, 11, 30), sentTasks[1].dueDate)
     }
 
     /** A7: a step on someone else's task is always signed, whatever B50 says; a miss changes nothing. */

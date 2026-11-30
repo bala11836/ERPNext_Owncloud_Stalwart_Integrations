@@ -350,7 +350,7 @@ class ScreensTest {
         tap("Open with fingerprint") // the stand-in answers with a miss
         shown("3 tries left")
         tap("Open with fingerprint") // and then with the last one
-        shown("not recognised 5 times in a row")
+        shown("not recognised too many times in a row")
         compose.onNodeWithText("Situation: ${Situation.GONE.label}").performClick() // round to "new here"
         repeat(Situation.UNLOCK.ordinal) { compose.onNodeWithText("Situation:", substring = true).performClick() }
         // From waiting, a confirmed cancel leads back to the start.
@@ -383,7 +383,7 @@ class ScreensTest {
         shown("No key was made.")
         assertEquals(0, compose.onAllNodesWithText("Make my key").fetchSemanticsNodes().size)
         go(Situation.GONE)
-        shown("not recognised 5 times in a row")
+        shown("not recognised too many times in a row")
         tap("Request a new key")
         shown("Your phone becomes your key.")
     }

@@ -59,8 +59,36 @@ the About page shows the backend version only: P126, change-remove-web-version-f
   three security fixes are in rc.3.
 - **rc.3 lacks two dependency updates** (crewjam/saml, gobwas/ws) that are on stable-9.0 for 9.0.0, so rc.3 is
   for the test site only.
-- **Not on the test site yet:** the test Drive holds system32-7c's batch, which is waiting for the owner's look.
-- After that look, step 3 below. On 4 December, steps 1 and 3 again with 9.0.0.
+- **On the test site since 30 November, 12:09 IST**, at the owner's choice, inside system32-7c's waiting batch:
+  - combination `test/desk-top-bar` at `72b240b` (system32-7c's `5ad7bf3` plus #192's commit);
+  - Drive and its bridge on 9.0.0-rc.3; receipt `p126-test-drive-ocis-9-rc3-72b240b`.
+- **Passed:**
+  - Drive healthy, with no errors in its log.
+  - The P80 editor check. A restart of oCIS alone still loses the editor registration (the bug is not fixed in
+    9.0), and `editor-restart` repairs it.
+  - The photo store's calls (spaces, listing, photos and 256 px previews), with a temporary token.
+  - Tags and file IDs.
+  - In a headless browser as the made-up account: Drive inside the Desk with the batch's script, then a new
+    document opened, edited and saved in ONLYOFFICE, with a version recorded.
+- **Found, existing before 9.0 (not fixed):** the test ERP's saved Drive tokens are refused: the photo store's
+  since 29 November 19:55 and the document worker's since 27 November 19:20, both on 8.2.3.
+- **Later the same day (owner "ya go"), passed:**
+  - the test-copy scrubber on a copy of the 9.0 data, which a throwaway 9.0 Drive then opened;
+  - a Drive backup into the trial store, restored with 4,082 of 4,082 stored files, and opened by a throwaway
+    9.0 Drive;
+  - the document worker's Drive-side writes (tags, folder, shortcut).
+- **Mail "Files" picker:** 9.0's embed message is the same as 8.2.3's, but the picker does not work end to end,
+  for two reasons that are not from 9.0:
+  1. the batch's proxy rule redirects the picker's Drive window into the Desk. system32-7c will exempt embed
+     mode on #166 when the owner lets new work start;
+  2. `mail-picker.js` (DRIVE-2) loses its one-time code to a timing gap in Drive's start-up. The proposed fix,
+     waiting for the owner: also read the code from `window.name`, which the attach button already sets to
+     `office-file-picker-<nonce>`.
+- **Not checked:**
+  - the desktop client: installing it on the laptop was blocked by the session's permission check;
+  - the iPhone client: it needs the owner's phone;
+  - the worker's Paperless round trip: its saved token is refused, and renewing it is the owner's decision.
+- **Remaining:** on 4 December, steps 1 and 3 again with the final 9.0.0, then production with the batch.
 - Also in 9.0, for the upgrade: ownCloud added a command to remove trash-bin access from existing space viewers
   (stable-9.0 #13591, after rc.3). Look at whether we run it.
 

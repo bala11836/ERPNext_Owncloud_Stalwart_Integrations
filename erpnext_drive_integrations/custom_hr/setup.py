@@ -25,6 +25,8 @@ def install():
     },update=True)
     integrate_hr_navigation()
     one_attendance_path()
+    from erpnext_drive_integrations.custom_hr import face_settings
+    face_settings.materialise()  # P135: the face limits in force, shown on the settings screen
     frappe.clear_cache()
 
 

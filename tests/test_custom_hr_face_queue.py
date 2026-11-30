@@ -103,7 +103,7 @@ class WhoDecides(unittest.TestCase):
 
     def test_functions_exist_and_writes_are_post_only(self):
         by_name = {name: args for args, name in
-                   re.findall(r'@frappe\.whitelist\(([^\n]*)\)\n(?:@rate_limit[^\n]*\n)?def (face_capture|face_queue_\w+)\(', API)}
+                   re.findall(r'@frappe\.whitelist\(([^\n]*)\)\n(?:@(?:rate_limit|face_settings\.limited)[^\n]*\n)?def (face_capture|face_queue_\w+)\(', API)}
         self.assertEqual(set(by_name), {'face_capture', 'face_queue_pending', 'face_queue_mine', 'face_queue_resolve',
                                         'face_queue_reject'})
         for name in ('face_capture', 'face_queue_resolve', 'face_queue_reject'):
@@ -128,7 +128,8 @@ class Photographs(unittest.TestCase):
         self.assertIn("pluck='name'", function(QUEUE, '_photo_names'))
 
     def test_photograph_is_private_and_removed_once_recorded(self):
-        self.assertIn('is_private=1', function(QUEUE, 'add'))
+        self.assertIn('keep_photo(doc, photo)', function(QUEUE, 'add'))
+        self.assertIn('is_private=1', function(QUEUE, 'keep_photo'))
         for name in ('add', 'resolve', 'purge_rejected'):
             self.assertIn('_drop_photo(doc)', function(QUEUE, name), name)
         self.assertNotIn('_drop_photo', function(QUEUE, 'reject'), 'a rejected capture keeps its evidence for a while')

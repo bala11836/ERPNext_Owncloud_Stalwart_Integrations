@@ -67,6 +67,19 @@ def _summary(doc):
             'entry': doc.entry, 'note': doc.note}
 
 
+def keep_photo(doc, photo):
+    """The queue's private copy of the photograph (the queue and the sync, P135)."""
+    from frappe.utils.file_manager import save_file
+    doc.photo = save_file(f'face-{doc.name}.jpg', photo, QUEUE, doc.name, is_private=1).file_url
+
+
+def tell_approvers(doc, user):
+    for approver in set(frappe.get_all('Field Site Member', filters={'parent': doc.site, 'team_role': 'Approver',
+                                                                     'enabled': 1}, pluck='user')):
+        if approver != user:
+            service.notify(approver, 'A face capture needs your review', doc)
+
+
 def _recognise(doc, photo, user):
     """(decision, employee, candidates, note). Never raises: a capture that cannot be recognised waits for a person."""
     from erpnext_drive_integrations.custom_hr import face_service
@@ -101,8 +114,9 @@ def _choice(doc, employee, matched=False):
     return ('matched' if matched else 'picked' if employee in scores else 'by_hand'), scores.get(employee)
 
 
-def _record(doc, employee, work_mode='Not applicable', asset=None, remarks='', matched=False):
-    """Record and submit the capture for `employee` in the capturing supervisor's name. Raises on any rule."""
+def _record(doc, employee, work_mode='Not applicable', asset=None, remarks='', matched=False, choice=None):
+    """Record and submit the capture for `employee` in the capturing supervisor's name. Raises on any rule.
+    `choice` is (chosen_by, score) when the caller knows it (a synced capture, P135)."""
     file = _photo_file(doc)
     if not file:
         frappe.throw('The photograph of this capture is no longer available.')
@@ -111,7 +125,7 @@ def _record(doc, employee, work_mode='Not applicable', asset=None, remarks='', m
     data = dict(site=doc.site, shift=doc.shift, employee=employee, request_id=doc.capture_id, capture_id=doc.capture_id,
                 attendance_status='Present', work_mode=work_mode or 'Not applicable', asset=asset or None,
                 remarks=remarks or '')
-    data['chosen_by'], data['score'] = _choice(doc, employee, matched)
+    data['chosen_by'], data['score'] = choice or _choice(doc, employee, matched)
     entry = service.capture(data, actor=doc.captured_by, evidence=evidence)
     service.submit_entry(entry['name'], actor=doc.captured_by)
     return entry['name']
@@ -144,8 +158,7 @@ def add(payload):
                               gps_captured_at=gps_time, live_step_passed=passed))
     service.mark_offline(doc, payload)
     _save(doc)
-    from frappe.utils.file_manager import save_file
-    doc.photo = save_file(f'face-{doc.name}.jpg', photo, QUEUE, doc.name, is_private=1).file_url
+    keep_photo(doc, photo)
 
     doc.decision, matched, candidates, doc.note = _recognise(doc, photo, user)
     doc.candidates = json.dumps(candidates)
@@ -163,16 +176,15 @@ def add(payload):
             doc.note = rules.join_notes(doc.note, f'Recognised, but not recorded: {error}')
         _save(doc)
     if doc.state == 'Needs review':
-        for approver in set(frappe.get_all('Field Site Member', filters={'parent': doc.site, 'team_role': 'Approver',
-                                                                         'enabled': 1}, pluck='user')):
-            if approver != user:
-                service.notify(approver, 'A face capture needs your review', doc)
+        tell_approvers(doc, user)
     return _summary(doc)
 
 
 def _rows(filters, limit):
     fields = ['name', 'state', 'site', 'shift', 'attendance_date', 'captured_by', 'captured_at', 'captured_offline',
-              'accuracy_m', 'photo', 'decision', 'candidates', 'note', 'employee', 'entry', 'remarks']
+              'accuracy_m', 'photo', 'decision', 'candidates', 'note', 'employee', 'entry', 'remarks',
+              # A capture synced from a field attendance phone (P135): what the phone said and why it is here.
+              'source', 'claimed_employee', 'phone_how', 'phone_score', 'server_score', 'result', 'reason', 'hr_told']
     rows = frappe.get_all(QUEUE, filters=filters, fields=fields, order_by='captured_at asc', limit=limit)
     for row in rows:
         row.candidates = json.loads(row.candidates or '[]')

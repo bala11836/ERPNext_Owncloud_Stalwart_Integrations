@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
     patched = ('require_enabled', 'require_user', 'require_face_taker', 'engine', 'rules', 'recognise', 'recordable',
                'config', 'is_hr', 'is_manager', 'roster_for', 'site_access', 'supervised_users',
                'live_step_required', 'worker_site', 'enrolled_templates', 'require_enroller', 'end_consent', 'save_doc',
-               'read', 'now_datetime', 'notify_confirmers')
+               'read', 'now_datetime', 'notify_confirmers', 'deleted_before', 'blocked_faces', 'changed', 'clear_count')
 
     def setUp(self):
         self.saved = {n: getattr(face_service, n) for n in self.patched}
@@ -71,6 +71,8 @@ class Base(unittest.TestCase):
         face_service.require_user = lambda: self.user
         face_service.require_face_taker = lambda site, user: None
         face_service.engine = lambda: types.SimpleNamespace(model_id='m')
+        self.cleared = []
+        face_service.clear_count = self.cleared.append  # P135: a recognition clears the failed attempts
         face_service.rules = lambda: {}
         face_service.config = lambda: self.conf
         face_service.is_hr = lambda user: user == 'hr'
@@ -286,7 +288,12 @@ class LookAlike(Base):
         face_service.rules = lambda: face.settings({'minimum_angles': 1})
         face_service.enrolled_templates = lambda model_id, exclude=None: {'EMP-TWIN': [[1.0, 0.0]]}
         self.told = []
-        face_service.notify_confirmers = lambda employee, user: self.told.append((employee, user))
+        face_service.notify_confirmers = lambda employee, user, kind=None: self.told.append((employee, user))
+        # P135: no earlier deletion, no blocked face, and the version log of the phones' download.
+        face_service.deleted_before = lambda employee: None
+        face_service.blocked_faces = lambda model_id: {}
+        self.changes = []
+        face_service.changed = lambda employee, action='Changed': self.changes.append((employee, action))
 
     def tearDown(self):
         for n, v in self.saved_doc.items():
@@ -335,6 +342,7 @@ class LookAlike(Base):
         self.assertTrue(self.enrolment['templates'])
         self.assertEqual(self.enrolment['pending_templates'], '')
         self.assertEqual(self.told, [])
+        self.assertEqual(self.changes, [('EMP-NEW', 'Changed')], 'a new version of the phones’ face download')
 
     def test_anyone_else_gets_the_nameless_refusal_even_with_a_reason(self):
         with self.assertRaises(Exception) as refused:

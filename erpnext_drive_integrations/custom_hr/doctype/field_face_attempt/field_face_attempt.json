@@ -1,0 +1,137 @@
+{
+  "doctype": "DocType",
+  "name": "Field Face Attempt",
+  "module": "Custom HR",
+  "engine": "InnoDB",
+  "autoname": "hash",
+  "track_changes": 0,
+  "description": "A failed face check or a picked name of one worker (P135), from the phone or online; the rule of three failed attempts and the pick block count these. Written only by the face service.",
+  "field_order": [
+    "employee",
+    "kind",
+    "at",
+    "counts_as_failure",
+    "outcome",
+    "score",
+    "source",
+    "recorded_by",
+    "site",
+    "attempt_id",
+    "capture",
+    "probe"
+  ],
+  "fields": [
+    {
+      "fieldname": "employee",
+      "label": "Employee",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Employee",
+      "reqd": 1,
+      "in_list_view": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "kind",
+      "label": "Kind",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "failed_check\npick",
+      "reqd": 1,
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "at",
+      "label": "At",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "reqd": 1,
+      "in_list_view": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "counts_as_failure",
+      "label": "Counts as a failed attempt",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "default": "0"
+    },
+    {
+      "fieldname": "outcome",
+      "label": "Outcome",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "score",
+      "label": "Score",
+      "fieldtype": "Float",
+      "read_only": 1,
+      "precision": "4"
+    },
+    {
+      "fieldname": "source",
+      "label": "Source",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Online\nPhone sync"
+    },
+    {
+      "fieldname": "recorded_by",
+      "label": "Recorded by",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "User"
+    },
+    {
+      "fieldname": "site",
+      "label": "Site",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Field Site"
+    },
+    {
+      "fieldname": "attempt_id",
+      "label": "Attempt ID",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "unique": 1
+    },
+    {
+      "fieldname": "capture",
+      "label": "Capture",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Field Face Capture"
+    },
+    {
+      "fieldname": "probe",
+      "label": "Encrypted face numbers of the photo",
+      "fieldtype": "Long Text",
+      "permlevel": 1,
+      "hidden": 1,
+      "read_only": 1,
+      "print_hide": 1,
+      "report_hide": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "HR Manager",
+      "read": 1,
+      "report": 1
+    },
+    {
+      "role": "Field Attendance Manager",
+      "read": 1,
+      "report": 1
+    },
+    {
+      "role": "System Manager",
+      "read": 1,
+      "report": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC"
+}

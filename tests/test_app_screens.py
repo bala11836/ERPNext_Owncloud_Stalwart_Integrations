@@ -133,7 +133,7 @@ class ChosenBy(unittest.TestCase):
 
     def test_the_queue_says_matched_picked_or_by_hand(self):
         record = body(QUEUE, '_record')
-        self.assertIn("data['chosen_by'], data['score'] = _choice(doc, employee, matched)", record)
+        self.assertIn("data['chosen_by'], data['score'] = choice or _choice(doc, employee, matched)", record)
         self.assertIn('_record(doc, matched, matched=True)', body(QUEUE, 'add'))
 
 
@@ -162,7 +162,7 @@ class SecondRegistration(unittest.TestCase):
             self.assertIn(name, order)
         enrol = body(FACE, 'enrol')
         self.assertIn("pending_templates=encrypt(json.dumps(templates))", enrol)
-        self.assertLess(enrol.index('if second:'), enrol.index("templates=encrypt(json.dumps(templates)), **NOTHING_PENDING"))
+        self.assertLess(enrol.index('if second:'), enrol.index("templates=encrypt(json.dumps(templates)), **afresh(),"))
         self.assertNotIn('pending_templates', body(FACE, 'templates_of'), 'matching reads only confirmed templates')
         self.assertIn('if not row.templates:', body(FACE, 'templates_of'))
 

@@ -1,0 +1,461 @@
+"""Field attendance phones and the face part (P135; MD's decisions, confirmed by the owner on 30 November 2026).
+
+* **Who gets the face part:** the people who register faces or take field attendance: HR, the Field Attendance
+  Manager, and the supervisors, engineers and project managers of an enabled site. It is taken away when that ends:
+  at the phone's next contact the answer says `wipe`, and a daily sweep marks it on the phone's record.
+* **Only attested phones:** the app makes a key pair in the phone's secure hardware with a one-time challenge from
+  the server (`challenge`, kept 10 minutes, used once) and sends the key's certificate chain (`register`).
+  `attestation.verify` checks the chain to Google's roots, the locked bootloader, the maker's system, our app's
+  package and signing certificate (both from private site config `custom_hr_face` -> `attestation`), and Google's
+  revocation list (fetched daily, the last good copy kept). The key must also be able to open what the server seals
+  to it (face_crypto.key_can_receive). A refused phone gets no face data, and the refusal is kept on its record.
+* **The face download** (`download`): the face numbers of every registered, active worker, sealed to that phone's
+  attested key (face_crypto.py), with a version number and only the changes since the phone's version (deletions
+  first), in pages. Every answer to a phone also carries `phone`: whether it keeps the face part, whether it must
+  wipe, and the two time limits.
+* **The add-on files** (`addon_manifest`, `addon_file`): the face part's files and the optional voice file, read-only,
+  from the site's private folder `face-addon/` (see the README); no file is in this repository.
+"""
+import hashlib
+import json
+import os
+import re
+import secrets
+
+import frappe
+from frappe.utils import now_datetime
+
+from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service
+from erpnext_drive_integrations.custom_hr.access import (APPROVER, MANAGER, SUPERVISOR, VERIFIER, is_manager,
+                                                         require_user, site_ids)
+
+PHONE = 'Field Face Phone'
+CHANGE = 'Field Face Change'
+DEVICE_ID = re.compile(r'[A-Za-z0-9_-]{16,80}')
+CHALLENGE_SECONDS = 600
+MAX_CHAIN = 10
+MAX_CERT_BYTES = 16384
+PAGE = 200
+STATUS_URL = 'https://android.googleapis.com/attestation/status'
+STATUS_FILE = 'attestation-status.json'
+ADDON_FOLDER = 'face-addon'
+ADDON_KINDS = ('face', 'voice')
+refuse = face_service.refuse
+
+
+# ---------- who may have the face part ----------
+
+def needs_face_part(user):
+    """HR, the Field Attendance Manager, or an enabled member of an enabled site as supervisor, engineer or project
+    manager: the people who register faces or take field attendance."""
+    roles = set(frappe.get_roles(user))
+    if is_manager(user) or MANAGER in roles or face_service.HR_ROLES & roles:
+        return True
+    if not ({SUPERVISOR, VERIFIER, APPROVER} & roles):
+        return False
+    return bool(site_ids(user))
+
+
+def _attestation_config():
+    conf = face_service.config().get('attestation') or {}
+    digests = conf.get('signing_cert_sha256') or []
+    if isinstance(digests, str):
+        digests = [digests]
+    package = str(conf.get('package') or '').strip()
+    if not package or not digests:
+        refuse('Field attendance phones cannot be checked yet: the app’s identity is not configured on this site.',
+               'attestation_not_configured')
+    patch = conf.get('minimum_patch_level')
+    return {'package': package, 'signing_cert_sha256': set(digests),
+            'minimum_security': conf.get('minimum_security') or 'TrustedEnvironment',
+            'minimum_patch_level': int(patch) if patch else None}
+
+
+def _device_id(device_id):
+    if not isinstance(device_id, str) or not DEVICE_ID.fullmatch(device_id):
+        refuse('The phone’s install identifier is not valid.', 'phone_not_registered')
+    return device_id
+
+
+def _challenge_key(user, device_id):
+    return f'custom_hr:face-challenge:{hashlib.sha256(f"{user}|{device_id}".encode()).hexdigest()}'
+
+
+def challenge(device_id):
+    """A one-time challenge for the attestation key, valid CHALLENGE_SECONDS and used once."""
+    face_service.require_enabled()
+    user = require_user()
+    device_id = _device_id(device_id)
+    if not needs_face_part(user):
+        refuse('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
+    value = secrets.token_bytes(32)
+    frappe.cache.set_value(_challenge_key(user, device_id), face_crypto.b64(value), expires_in_sec=CHALLENGE_SECONDS)
+    return {'challenge': face_crypto.b64(value), 'expires_in_s': CHALLENGE_SECONDS}
+
+
+def _take_challenge(user, device_id):
+    key = _challenge_key(user, device_id)
+    value = frappe.cache.get_value(key)
+    frappe.cache.delete_value(key)  # used once, whatever the outcome
+    if not value:
+        refuse('The check expired. Start the phone check again.', 'challenge_expired')
+    return face_crypto.unb64(value)
+
+
+def _chain(chain):
+    if isinstance(chain, str):
+        try:
+            chain = json.loads(chain)
+        except ValueError:
+            chain = None
+    if not isinstance(chain, list) or not 1 <= len(chain) <= MAX_CHAIN:
+        refuse('Send the key’s certificate chain, leaf first.', 'phone_not_attested')
+    out = []
+    for item in chain:
+        try:
+            raw = face_crypto.unb64(item) if isinstance(item, str) else None
+        except ValueError:
+            raw = None
+        if not raw or len(raw) > MAX_CERT_BYTES:
+            refuse('A certificate of the chain is not valid.', 'phone_not_attested')
+        out.append(raw)
+    return out
+
+
+def revoked_serials():
+    """Google's revocation list, from the last good daily download (None when there never was one)."""
+    path = frappe.get_site_path('private', STATUS_FILE)
+    try:
+        with open(path, encoding='utf-8') as handle:
+            stored = json.load(handle)
+        return set(stored.get('serials') or [])
+    except (OSError, ValueError):
+        return None
+
+
+def refresh_revocations():
+    """Daily: fetch Google's attestation status list; keep the last good copy when the fetch fails (its age is in the
+    file). A deployment may point `custom_hr_face` -> `attestation` -> `status_url` elsewhere (a mirror)."""
+    from erpnext_drive_integrations.custom_hr import attestation
+    url = (face_service.config().get('attestation') or {}).get('status_url') or STATUS_URL
+    try:
+        import requests
+        response = requests.get(url, timeout=30)
+        response.raise_for_status()
+        serials = attestation.revocation_serials(response.json())
+    except Exception:
+        frappe.log_error(title='Attestation revocation list not refreshed')
+        return False
+    path = frappe.get_site_path('private', STATUS_FILE)
+    with open(path + '.tmp', 'w', encoding='utf-8') as handle:
+        json.dump({'fetched_at': str(now_datetime()), 'url': url, 'serials': sorted(serials)}, handle)
+    os.replace(path + '.tmp', path)
+    return True
+
+
+def revocation_age():
+    path = frappe.get_site_path('private', STATUS_FILE)
+    try:
+        with open(path, encoding='utf-8') as handle:
+            return json.load(handle).get('fetched_at')
+    except (OSError, ValueError):
+        return None
+
+
+def _phone(user, device_id):
+    name = frappe.db.get_value(PHONE, {'user': user, 'device_id': device_id}, 'name')
+    return frappe.get_doc(PHONE, name) if name else None
+
+
+def _save(doc):
+    doc.flags.field_service = True
+    return doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
+
+
+def register(device_id, chain):
+    """Register this phone for the face part with its key's attestation chain (leaf first, Base64 DER each)."""
+    face_service.require_enabled()
+    user = require_user()
+    device_id = _device_id(device_id)
+    if not needs_face_part(user):
+        refuse('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
+    certificates = _chain(chain)
+    value = _take_challenge(user, device_id)
+    config = _attestation_config()
+    from erpnext_drive_integrations.custom_hr import attestation
+    try:
+        verdict = attestation.verify(certificates, challenge=value, revoked=revoked_serials(), **config)
+    except ValueError:  # a mistake in the configuration, not a phone to refuse
+        frappe.log_error(title='Face phone attestation: configuration refused')
+        refuse('Field attendance phones cannot be checked: the app’s identity is configured wrongly on this site.',
+               'attestation_not_configured')
+    doc = _phone(user, device_id) or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
+    doc.update(dict(attestation_code=verdict.code, security_level=verdict.security_level,
+                    verified_boot_state=verdict.verified_boot_state, device_locked=1 if verdict.device_locked else 0,
+                    os_patch_level=verdict.os_patch_level, package=verdict.package, attested_at=now_datetime(),
+                    last_contact=now_datetime()))
+    receivable, why = (face_crypto.key_can_receive(certificates[0]) if verdict.ok else (False, None))
+    kind = None
+    if verdict.ok and receivable:
+        try:
+            kind = face_crypto.key_kind(verdict.public_key_der)
+        except face_crypto.KeyUnsupported as error:
+            receivable, why = False, str(error)
+    if not (verdict.ok and receivable):
+        doc.update(dict(state='Refused', face_granted=0, public_key='', key_kind=None, key_sha256=None,
+                        attestation_code=verdict.code if not verdict.ok else 'key_unsupported'))
+        _save(doc)
+        frappe.db.commit()  # the refusal stays on the phone's record for the admin, although the call fails
+        frappe.local.response['attestation_code'] = doc.attestation_code
+        if verdict.ok:
+            refuse(f'This phone’s key cannot receive face data ({why}). Update the app.', 'phone_key_unsupported')
+        refuse('This phone did not pass the hardware check (a locked, unmodified phone running our app is needed). '
+               'It gets no face data.', 'phone_not_attested')
+    doc.update(dict(state='Active', face_granted=1, public_key=face_crypto.b64(verdict.public_key_der), key_kind=kind,
+                    key_sha256=hashlib.sha256(verdict.public_key_der).hexdigest(), revoked_at=None, revoked_by=None,
+                    revoked_reason=None))
+    _save(doc)
+    return {'phone': doc.name, **answer_state(doc)}
+
+
+def answer_state(doc, limits=None):
+    limits = limits or face_service.all_rules()
+    granted = doc.state == 'Active' and bool(doc.face_granted)
+    return {'phone_state': face_offline.phone_state(granted, doc.state == 'Revoked', doc.last_contact, now_datetime(),
+                                                    limits), 'limits': face_offline.phone_limits(limits)}
+
+
+def contact(device_id, user=None, sync=False):
+    """The phone of this person, on any contact: last contact noted; the face part taken away when the role ended.
+    Returns the phone record (possibly not allowed any more: see `allowed`)."""
+    user = user or require_user()
+    device_id = _device_id(device_id)
+    doc = _phone(user, device_id)
+    if not doc:
+        refuse('Register this phone for face attendance first.', 'phone_not_registered')
+    values = {'last_contact': now_datetime()}
+    if sync:
+        values['last_sync'] = now_datetime()
+    if doc.state == 'Active' and doc.face_granted and not needs_face_part(user):
+        values.update(face_granted=0, revoked_at=now_datetime(), revoked_reason='The role no longer uses face attendance.')
+    frappe.db.set_value(PHONE, doc.name, values, update_modified=False)
+    doc.update(values)
+    return doc
+
+
+def allowed(doc):
+    return doc.state == 'Active' and bool(doc.face_granted)
+
+
+def require_allowed(doc):
+    if doc.state == 'Revoked':
+        refuse('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
+               frappe.PermissionError)
+    if doc.state != 'Active':
+        refuse('This phone did not pass the hardware check. It gets no face data.', 'phone_not_attested',
+               frappe.PermissionError)
+    if not doc.face_granted:
+        refuse('Your role no longer uses face attendance. The phone deletes its face data now.',
+               'face_part_not_granted', frappe.PermissionError)
+
+
+def status(device_id):
+    """What the phone should do now (keep, stop marking, wipe), on its every contact. Works while face attendance
+    is switched off too, so a phone can always learn that it must wipe."""
+    doc = contact(device_id)
+    return answer_state(doc)
+
+
+def revoke(name, reason):
+    """Take the face part away from one phone (a lost or stolen phone; HR, the Field Attendance Manager or a System
+    Manager). The phone wipes at its next contact and after the days without contact in any case."""
+    user = require_user()
+    if not (is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
+        refuse('Only HR or the Field Attendance Manager can remove a phone’s face part.', 'not_allowed',
+               frappe.PermissionError)
+    reason = str(reason or '').strip()
+    if not 3 <= len(reason) <= 300:
+        refuse('Say why the phone’s face part is removed (3 to 300 characters).', 'refused')
+    doc = frappe.get_doc(PHONE, name)
+    doc.update(dict(state='Revoked', face_granted=0, revoked_at=now_datetime(), revoked_by=user, revoked_reason=reason))
+    _save(doc)
+    return {'phone': doc.name, 'state': doc.state}
+
+
+def sweep():
+    """Daily: phones whose person no longer needs the face part lose it (the phone wipes at its next contact)."""
+    for row in frappe.get_all(PHONE, filters={'state': 'Active', 'face_granted': 1}, fields=['name', 'user'],
+                              limit=5000):
+        enabled = frappe.db.get_value('User', row.user, 'enabled')
+        if not enabled or not needs_face_part(row.user):
+            frappe.db.set_value(PHONE, row.name, {'face_granted': 0, 'revoked_at': now_datetime(),
+                                                  'revoked_reason': 'The role no longer uses face attendance.'},
+                                update_modified=False)
+
+
+# ---------- the face download ----------
+
+CHANGES_KEPT_DAYS = 180
+
+
+def prune_changes():
+    """Daily: versions older than 180 days are removed; a phone that holds an older version gets everything again
+    (`full`), so nothing it should delete is missed."""
+    from frappe.utils import add_days
+    frappe.db.delete(CHANGE, {'changed_at': ['<', add_days(now_datetime(), -CHANGES_KEPT_DAYS)]})
+
+
+def current_version():
+    return int(frappe.db.sql('SELECT IFNULL(MAX(name), 0) FROM `tabField Face Change`')[0][0] or 0)
+
+
+def oldest_version():
+    return int(frappe.db.sql('SELECT IFNULL(MIN(name), 0) FROM `tabField Face Change`')[0][0] or 0)
+
+
+def _number(value, what):
+    if value in (None, ''):
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        refuse(f'The {what} is not valid.', 'refused')
+    if number < 0:
+        refuse(f'The {what} is not valid.', 'refused')
+    return number
+
+
+def download(device_id, since=None, after=None, version=None):
+    """One page of the face download for this phone. First page: `since` = the version the phone holds (none or 0 for
+    everything). Next pages: the same `since`, `version` from the first answer and `after` = its `next`."""
+    face_service.require_enabled()
+    user = require_user()
+    doc = contact(device_id, user)
+    limits = face_service.all_rules()
+    state = answer_state(doc, limits)
+    if not allowed(doc):
+        return {**state, 'envelope': None}  # nothing for a phone that must wipe
+    since, version = _number(since, 'version the phone holds'), _number(version, 'download version')
+    after = str(after or '') or None
+    current = current_version()
+    target = version if (version is not None and after) else current
+    if target > current:
+        refuse('The download version is not valid. Start the download again.', 'refused')
+    full = not since or since > current or since < oldest_version() - 1
+    model_id = str(face_service.engine().model_id)
+    deletions = []
+    if full:
+        filters = {'model_id': model_id, 'templates': ['is', 'set']}
+        if after:
+            filters['name'] = ['>', after]
+        page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc', limit=PAGE)
+    else:
+        touched = sorted(set(frappe.get_all(CHANGE, filters={'name': ['between', [since + 1, target]]},
+                                            pluck='employee', limit=100000)))
+        live = set(face_service.active_templates(model_id, employees=touched)) if touched else set()
+        if not after:
+            deletions = [e for e in touched if e not in live]  # deletions first, on the first page
+        page = [e for e in sorted(live) if not after or e > after][:PAGE]
+    following = page[-1] if len(page) == PAGE else None
+    workers = face_service.active_templates(model_id, employees=page) if page else {}
+    names = sorted(workers)
+    payload = {'version': target, 'since': since, 'full': full, 'model_id': model_id, 'deletions': deletions,
+               'workers': [{'employee': e, 'employee_name': workers[e]['employee_name'],
+                            'registration': [face_crypto.pack_template(t) for t in workers[e]['registration']],
+                            'adaptive': [face_crypto.pack_template(t) for t in workers[e]['adaptive']]}
+                           for e in names],
+               'standing': standing_list(limits) if not after else None, 'after': after, 'next': following}
+    aad = f'{face_crypto.FORMAT}|{doc.name}|{target}|{after or ""}'.encode()
+    try:
+        envelope = face_crypto.seal(json.dumps(payload, separators=(',', ':')).encode(),
+                                    face_crypto.unb64(doc.public_key), aad)
+    except face_crypto.KeyUnsupported:
+        refuse('This phone’s key cannot receive face data. Register the phone again.', 'phone_key_unsupported')
+    if not after:
+        frappe.db.set_value(PHONE, doc.name, 'face_version', since or 0, update_modified=False)
+    return {**state, 'version': target, 'full': full, 'next': following, 'model_id': model_id, 'envelope': envelope,
+            'workers': len(names), 'deletions': len(deletions)}
+
+
+def standing_list(limits):
+    """Where each worker with failed attempts, a request or a pick block stands, for the phone's list ("Must
+    re-register", the greyed button, the pick block)."""
+    from erpnext_drive_integrations.custom_hr import face_attempts
+    out = []
+    for employee in face_attempts.recent_workers(limits):
+        item = face_attempts.standing(employee, limits)
+        if item['attempts'] or item['pick_blocked'] or item['reregistration_requested'] or item['picks']:
+            out.append(item)
+    return out
+
+
+# ---------- the add-on files and the voice file ----------
+
+def _addon_root():
+    """The site's private folder `face-addon/` (`sites/<site>/private/face-addon`). A deployment mounts the files
+    there read-only, or places them there; nginx serves them by X-Accel-Redirect after the check below."""
+    return frappe.get_site_path('private', ADDON_FOLDER)
+
+
+def _sha256(path):
+    stat = os.stat(path)
+    key = f'custom_hr:face-addon:{hashlib.sha256(path.encode()).hexdigest()}:{stat.st_size}:{stat.st_mtime_ns}'
+    cached = frappe.cache.get_value(key)
+    if cached:
+        return cached
+    digest = hashlib.sha256()
+    with open(path, 'rb') as handle:
+        for block in iter(lambda: handle.read(1 << 20), b''):
+            digest.update(block)
+    value = digest.hexdigest()
+    frappe.cache.set_value(key, value, expires_in_sec=30 * 24 * 3600)
+    return value
+
+
+def manifest_entries(root, read_json=None):
+    """The files listed in `manifest.json` that exist, with their size and SHA-256 (checked against the listed one
+    when it is given; a file that does not match is left out and logged)."""
+    try:
+        with open(os.path.join(root, 'manifest.json'), encoding='utf-8') as handle:
+            listed = (read_json or json.load)(handle)
+    except (OSError, ValueError):
+        return []
+    entries = []
+    for item in (listed.get('files') if isinstance(listed, dict) else None) or []:
+        name = str(item.get('name') or '') if isinstance(item, dict) else ''
+        kind = item.get('kind') if isinstance(item, dict) else None
+        if not re.fullmatch(r'[A-Za-z0-9._-]{1,120}', name) or name == 'manifest.json' or kind not in ADDON_KINDS:
+            continue
+        path = os.path.join(root, name)
+        if not os.path.isfile(path):
+            continue
+        digest = _sha256(path)
+        expected = str(item.get('sha256') or '').lower()
+        if expected and expected != digest:
+            frappe.log_error(title='Face add-on file does not match its checksum', message=name)
+            continue
+        entries.append({'name': name, 'kind': kind, 'version': str(item.get('version') or ''),
+                        'size': os.path.getsize(path), 'sha256': digest,
+                        'required': bool(item.get('required', kind == 'face'))})
+    return entries
+
+
+def may_have(user, kind):
+    """The voice file is for anyone signed in; the face part's files only for the people who need the face part."""
+    return kind == 'voice' or needs_face_part(user)
+
+
+def addon_manifest():
+    user = require_user()
+    entries = [e for e in manifest_entries(_addon_root()) if may_have(user, e['kind'])]
+    return {'files': entries, 'face_part': needs_face_part(user)}
+
+
+def addon_file(name):
+    """One add-on file, read-only, for whoever may have it (a range request continues a broken download)."""
+    user = require_user()
+    entry = next((e for e in manifest_entries(_addon_root()) if e['name'] == name), None)
+    if not entry or not may_have(user, entry['kind']):
+        refuse('This file is not available.', 'file_not_found', frappe.DoesNotExistError)
+    from frappe.utils.response import send_private_file
+    return send_private_file(f'{ADDON_FOLDER}/{entry["name"]}')

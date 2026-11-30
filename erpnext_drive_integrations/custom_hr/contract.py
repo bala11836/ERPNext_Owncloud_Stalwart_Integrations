@@ -21,11 +21,11 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parents[1]
 # The modules whose whitelisted functions the mobile apps call, and the records whose fields they read.
-MODULES = ('custom_hr/api.py', 'drive_store/api.py')
+MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py')
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',
            'custom_hr/doctype/field_face_capture/field_face_capture.json',
            'drive_store/doctype/drive_photo/drive_photo.json')
-FINGERPRINT = 'f995b4c4351c'  # renewed with P122 (owner, 30 November 2026: Reject beside Return, Return and the engineer's check as site settings off by default, sites[] shift_now and face_on, optional chosen_by and score on save_capture, the second-registration confirmation, face_agreement; additive: new arguments are optional, and an older app's Return gets a clear refusal where a site leaves return_for_correction off)
+FINGERPRINT = '38bdea3924ca'  # renewed with P135 (owner, 30 November 2026: on-phone face attendance; the face_api.py calls for phones, download, sync, re-registration and add-on files; optional employee and attempt_id on face_identify; face_withdraw takes only the codes employment_ended or wrong_face, plus optional remarks; Field Face Capture fields of a synced capture; the hourly limits as settings. Older apps: every earlier call works as before, except face_withdraw with a free-text reason, which is now refused with the code deletion_reason)
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,4}')
 NO_MINIMUM = '0.0.0'
 

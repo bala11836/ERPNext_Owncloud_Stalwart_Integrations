@@ -1,8 +1,7 @@
 import frappe
-from frappe.rate_limiter import rate_limit
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, entry_access, self_sites, supervised_users, can_verify, approval_access
-from erpnext_drive_integrations.custom_hr import contract, request_log, service
+from erpnext_drive_integrations.custom_hr import contract, face_settings, request_log, service
 
 
 def data(value):
@@ -296,20 +295,21 @@ def my_records():
     return frappe.get_all('Field Attendance Entry',filters={'captured_by':user,'site':['in',sites]},fields=['name','employee','employee_name','site','shift','attendance_date','state','review_remarks'],order_by='modified desc',limit=100)
 
 
-# Face attendance for field teams (P95). Templates never leave the server; see face_service.py.
-# Rate limits per person (P125): a face search is a lookup against the project, so nobody may run it without bound.
+# Face attendance for field teams (P95). Templates leave the server only sealed to an attested phone (P135,
+# face_phone.py); see face_service.py. Rate limits per person (P125): a face search is a lookup against the project,
+# so nobody may run it without bound; the numbers are admin settings since P135 (Field Face Settings, face_settings.py).
 @frappe.whitelist(methods=['POST'])
-@rate_limit(limit=40, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
+@face_settings.limited('enrol_per_hour')
 def face_enrol(employee,photos,consent,live_step=None,override_reason=None):
     from erpnext_drive_integrations.custom_hr import face_service
     return face_service.enrol(employee,data(photos),data(consent),live_step,override_reason)
 
 
 @frappe.whitelist(methods=['POST'])
-@rate_limit(limit=120, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
-def face_identify(site,photo,shift=None,live_step=None):
+@face_settings.limited('identify_per_hour')
+def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,photo,shift,live_step)
+    return face_service.identify(site,photo,shift,live_step,employee,attempt_id)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -343,14 +343,14 @@ def face_registration_decide(employee,decision,reason=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_withdraw(employee,reason):
+def face_withdraw(employee,reason,remarks=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.withdraw(employee,reason)
+    return face_service.withdraw(employee,reason,remarks)
 
 
 # Face capture queue (P95): team photographs sent without choosing the worker; see face_queue.py.
 @frappe.whitelist(methods=['POST'])
-@rate_limit(limit=120, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
+@face_settings.limited('capture_per_hour')
 def face_capture(payload):
     from erpnext_drive_integrations.custom_hr import face_queue
     return face_queue.add(data(payload))

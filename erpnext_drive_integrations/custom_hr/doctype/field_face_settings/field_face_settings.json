@@ -1,0 +1,239 @@
+{
+  "doctype": "DocType",
+  "name": "Field Face Settings",
+  "module": "Custom HR",
+  "issingle": 1,
+  "track_changes": 1,
+  "description": "The limits of face attendance (P135): each with a default and an allowed range checked on save. Security numbers can be changed only by a System Manager. Every change is kept in the version history.",
+  "field_order": [
+    "section_1",
+    "match_line",
+    "match_margin",
+    "resembles_floor",
+    "adaptive_templates",
+    "section_2",
+    "reregistration_attempts",
+    "reregistration_days",
+    "reregistration_min_hours",
+    "attempt_window_minutes",
+    "picks_before_block",
+    "failed_checks_mark_by_hand",
+    "failed_checks_minutes",
+    "section_3",
+    "supervisor_watch_percent",
+    "section_4",
+    "days_without_sync_stop",
+    "days_without_contact_wipe",
+    "section_5",
+    "identify_per_hour",
+    "capture_per_hour",
+    "enrol_per_hour"
+  ],
+  "fields": [
+    {
+      "fieldname": "section_1",
+      "label": "Matching (security numbers: System Manager only)",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "match_line",
+      "label": "Match line (phone and server)",
+      "fieldtype": "Float",
+      "reqd": 1,
+      "default": "0.42",
+      "description": "Default 0.42; allowed 0.38 to 0.7. The score a face needs to be recognised, on the phone and on the server.",
+      "precision": "2",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "match_margin",
+      "label": "Margin over the next worker",
+      "fieldtype": "Float",
+      "reqd": 1,
+      "default": "0.05",
+      "description": "Default 0.05; allowed 0.02 to 0.2. How far the best worker must lead the next one; two look-alikes are never decided alone.",
+      "precision": "2",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "resembles_floor",
+      "label": "\"Resembles\" floor for a picked name",
+      "fieldtype": "Float",
+      "reqd": 1,
+      "default": "0.3",
+      "description": "Default 0.3; allowed 0.2 to 0.4. A picked name whose photo scores from here up to the match line is accepted and counted as a failed attempt; below it the entry goes to the project manager.",
+      "precision": "2",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "adaptive_templates",
+      "label": "Self-update templates per worker",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "3",
+      "description": "Default 3; allowed 0 to 10. Strong, live matches the server confirmed, added to the worker's face; 0 switches the self-update off.",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "section_2",
+      "label": "Failed attempts and re-registration",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "reregistration_attempts",
+      "label": "Failed attempts that open re-registration",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "3",
+      "description": "Default 3; allowed 2 to 10. Failed attendance attempts within the days below."
+    },
+    {
+      "fieldname": "reregistration_days",
+      "label": "Days the failed attempts are counted over",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "7",
+      "description": "Default 7; allowed 1 to 30. The window for the attempts above."
+    },
+    {
+      "fieldname": "reregistration_min_hours",
+      "label": "Hours between the first and the last attempt",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "1",
+      "description": "Default 1; allowed 0 to 48. So one bad morning does not open re-registration."
+    },
+    {
+      "fieldname": "attempt_window_minutes",
+      "label": "Minutes in which tries count as one attempt",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "10",
+      "description": "Default 10; allowed 1 to 120. Tries soon after each other are one attempt."
+    },
+    {
+      "fieldname": "picks_before_block",
+      "label": "Picked names before picking that worker is blocked",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "5",
+      "description": "Default 5; allowed 1 to 20. Until the worker is registered again; then only marking by hand, to the project manager."
+    },
+    {
+      "fieldname": "failed_checks_mark_by_hand",
+      "label": "Failed checks before \"mark by hand\"",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "5",
+      "description": "Default 5; allowed 2 to 20. Failed face checks of one worker within the minutes below."
+    },
+    {
+      "fieldname": "failed_checks_minutes",
+      "label": "Minutes for the failed checks above",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "10",
+      "description": "Default 10; allowed 1 to 60. The window for \"mark by hand\"."
+    },
+    {
+      "fieldname": "section_3",
+      "label": "Supervisor watch",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "supervisor_watch_percent",
+      "label": "Supervisor watch: picked names, % of the team in a week",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "10",
+      "description": "Default 10; allowed 1 to 100. Above it HR, the project manager and the admin are alerted."
+    },
+    {
+      "fieldname": "section_4",
+      "label": "Field attendance phones (security numbers: System Manager only)",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "days_without_sync_stop",
+      "label": "Days without a sync before face marking stops",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "3",
+      "description": "Default 3; allowed 1 to 14. On the phone, until it syncs again.",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "days_without_contact_wipe",
+      "label": "Days without server contact before the phone wipes face data",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "7",
+      "description": "Default 7; allowed 1 to 30. The phone deletes the face numbers and waiting photos.",
+      "permlevel": 1
+    },
+    {
+      "fieldname": "section_5",
+      "label": "Hourly limits per person",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "identify_per_hour",
+      "label": "Face checks an hour per person",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "120",
+      "description": "Default 120; allowed 10 to 600. Face_identify."
+    },
+    {
+      "fieldname": "capture_per_hour",
+      "label": "Offline captures an hour per person",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "120",
+      "description": "Default 120; allowed 10 to 600. Face_capture and face_sync."
+    },
+    {
+      "fieldname": "enrol_per_hour",
+      "label": "Registrations an hour per person",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "40",
+      "description": "Default 40; allowed 5 to 200. Face_enrol."
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1
+    },
+    {
+      "role": "System Manager",
+      "permlevel": 1,
+      "read": 1,
+      "write": 1
+    },
+    {
+      "role": "HR Manager",
+      "read": 1,
+      "write": 1
+    },
+    {
+      "role": "HR Manager",
+      "permlevel": 1,
+      "read": 1
+    },
+    {
+      "role": "Field Attendance Manager",
+      "read": 1,
+      "write": 1
+    },
+    {
+      "role": "Field Attendance Manager",
+      "permlevel": 1,
+      "read": 1
+    }
+  ],
+  "sort_field": "modified",
+  "sort_order": "DESC"
+}

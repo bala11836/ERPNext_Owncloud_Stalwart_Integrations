@@ -30,7 +30,16 @@
     "entry",
     "resolved_by",
     "resolved_at",
-    "remarks"
+    "remarks",
+    "source",
+    "face_phone",
+    "claimed_employee",
+    "phone_how",
+    "phone_score",
+    "server_score",
+    "result",
+    "reason",
+    "hr_told"
   ],
   "fields": [
     {
@@ -198,6 +207,67 @@
       "label": "Reason or remarks",
       "fieldtype": "Small Text",
       "read_only": 1
+    },
+    {
+      "fieldname": "source",
+      "label": "Came from",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Face capture\nPhone sync",
+      "default": "Face capture"
+    },
+    {
+      "fieldname": "face_phone",
+      "label": "Field attendance phone",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Field Face Phone"
+    },
+    {
+      "fieldname": "claimed_employee",
+      "label": "Worker the phone named",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Employee"
+    },
+    {
+      "fieldname": "phone_how",
+      "label": "How the phone chose the worker",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "phone_score",
+      "label": "Phone score",
+      "fieldtype": "Float",
+      "read_only": 1,
+      "precision": "4"
+    },
+    {
+      "fieldname": "server_score",
+      "label": "Server score",
+      "fieldtype": "Float",
+      "read_only": 1,
+      "precision": "4"
+    },
+    {
+      "fieldname": "result",
+      "label": "Phone and server",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "reason",
+      "label": "Why it is here",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "hr_told",
+      "label": "HR told",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "default": "0"
     }
   ],
   "permissions": [

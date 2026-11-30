@@ -634,7 +634,9 @@ Made against: v16.60.2 (`2df0425`).
 - **What:** `portal/native_app.py` makes or puts back one `OAuth Client` from the site config `cloud_native_app`:
   named by its `client_id`, `token_endpoint_auth_method` "None" (public; Frappe's `OAuthClient.validate` still
   writes a random client secret, which is never used), grant "Authorization Code", response "Code", scopes
-  `all openid`, `skip_authorization` 1, one redirect URI `https://<host_name><link_path>`. We rely on Frappe
+  `all openid`, `software_id` `erpnext_drive_integrations.native_app` (how we find the clients we made),
+  `skip_authorization` 1, one redirect URI `https://<host_name><link_path>`; or, when native sign-in is off or P38
+  blocks the app, P38's blocked state (`urn:blocked:` redirect URIs, `skip_authorization` 0). We rely on Frappe
   16.60.2's provider: `authorize` skips the consent page when `skip_authorization` is ticked;
   `validate_redirect_uri` compares the exact URI; `validate_code` checks PKCE S256; `validate_client_id` needs one
   of the client's `allowed_roles` (Frappe adds "Desk User" when empty); `validate_bearer_token` checks expiry,

@@ -30,15 +30,22 @@ fingerprint looks exactly the same.
    `site_settings`, `cloud_native_app` together with `cloud_native_mobile_enabled: true`. The values: `client_id`,
    `package` (the app ID), `fingerprints` (a list), and `link_path` only when the build uses another path than
    `/app/signed-in`.
-4. Deploy (the migrate makes or puts back the OAuth client; on the test site the bootstrap does too).
+   While the app is still under test (P38), add `under_test: true` on production: the client is then made but
+   kept blocked there (an `urn:blocked:` return link and the consent page), and the test site opens it after every
+   refresh. Remove it when the owner releases the app to production.
+4. Deploy (the migrate makes or puts back the OAuth client; on the test site the bootstrap does too). The client is
+   usable only while `cloud_native_mobile_enabled` is true and P38 does not block the app; otherwise the migrate
+   blocks it. To take the app off a site, remove `cloud_native_app` (or switch native sign-in off) and deploy: the
+   client is blocked, not left usable. A block you set by hand with another `urn:blocked:` return link is kept.
 5. Give the app build the same `client_id` (`erpClientId`) and `link_path` (`erpAppLinkPath`); its server is the
    site's own host.
 
 ## Checks
 - `https://<site host>/.well-known/assetlinks.json` opens without signing in, as JSON, and names the app ID and every
   fingerprint; any other `/.well-known/` path is not opened by it.
-- In the Desk, OAuth Client `<client_id>`: Authorization Code, scopes `all openid`, Skip Authorization ticked, token
-  endpoint authentication "None", one redirect URI `https://<site host><link_path>`.
+- In the Desk, OAuth Client `<client_id>`: Authorization Code, scopes `all openid`, token endpoint authentication
+  "None"; where the app is live, Skip Authorization ticked and one redirect URI `https://<site host><link_path>`;
+  where it is under test or native sign-in is off, an `urn:blocked:` redirect URI and Skip Authorization unticked.
 - On a phone with the build: signing in returns to the app (not to a browser page), `bootstrap` answers, and an
   account without access gets the "may not use the app" message.
 - Optionally Google's checker:

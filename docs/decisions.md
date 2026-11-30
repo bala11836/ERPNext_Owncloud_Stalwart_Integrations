@@ -2869,6 +2869,12 @@ check themselves in keep their existing workflows.
      Code, scopes `all openid`, no consent page, one redirect URI `https://<the site's host><link_path>`. Its ID
      counts as one of `cloud_native_mobile_clients`, so `portal/mobile.py` binds its tokens to the browser's sign-in
      session and requires PKCE S256 as for every native client. The return link's host is always the site's own.
+     **Usable only when its tokens are accepted** (review of #217, 1 December 2026): the working return link and no
+     consent page only while `cloud_native_mobile_enabled` is on and P38 does not block the app. Otherwise the migrate
+     puts it into P38's blocked state (an `urn:blocked:` return link, consent page on): with native sign-in off, with
+     `under_test` on production (P38; a marked test copy opens it after every refresh), or when someone blocked it by
+     hand (kept). A client this module made that the profile no longer names is blocked the same way. Why: the
+     earlier version undid P38's block of an app under test and could leave a live client whose tokens nobody binds.
   2. **`/.well-known/assetlinks.json`** answers the app ID and its signing-key fingerprints to anyone, GET only, and
      404 without them. Frappe 16 answers every `/.well-known/` path itself, so the proxy lets exactly that path and
      method past the sign-in gate and rewrites it to our function; nothing broader is opened.
@@ -2895,7 +2901,12 @@ check themselves in keep their existing workflows.
      phone key is removed after 7 days, so the age is only a backstop (also for an authentik session that just runs
      out, which the ERP never hears of); 30 days is a browser sign-in about once a month, which suits sites without
      signal. It applies to every approved native client. Sign-ins made before this change count from their latest
-     token's time (never earlier than the real sign-in).
+     token's time (never earlier than the real sign-in). **The age counts from the passkey** (review of #217): from
+     the browser session's own sign-in (`sessions.created`), not from the app's authorization, which "Skip
+     Authorization" makes silent and would otherwise give a fresh 30 days without a passkey. A browser session older
+     than the age gives no code: it is ended on this site and the person is sent to the passkey first. The refresh
+     check covers `/api/method/`, `/api/v1/method/` and `/api/v2/method/`. The app must not rely on the `id_token`:
+     Frappe signs it with HS256 using the client secret, which a public app does not have.
 - **Why:** without the client and the link file the app cannot finish signing in; without the 403 the app cannot
   tell "not allowed" from "server unreachable"; the photo requirement is the admin's choice per site; the one-shift
   fault would have stopped every sign-in at such a site. The client is code, not a hand-made record, so a refresh

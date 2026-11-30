@@ -17,7 +17,10 @@ the same pull request.
   `my_records`, `entry`), saves as POST. The proxy lets such a request in only after `portal.mobile.check_access`
   has checked the token (see the portal README). A sign-in older than the owner's maximum age (Native Sign-in
   Settings, 30 days by default) ends: its refresh at `frappe.integrations.oauth2.get_token` answers **401 with the
-  code `sign_in_expired`**, its tokens are revoked, and the person signs in again in the browser.
+  code `sign_in_expired`**, its tokens are revoked, and the person signs in again in the browser. The age counts
+  from the passkey sign-in of the browser session, not from the app's authorization.
+- **Do not rely on the id_token.** Frappe signs it with HS256 using the client's secret, which a public app never
+  has, so the app cannot verify it. Who is signed in comes from `bootstrap`, read with the access token.
 - **Answer:** Frappe wraps every answer as `{"message": <answer>}`. The tables below show `<answer>`.
 - **Lists and objects as arguments** (`payload`, `names`, `photos`, `consent`) may be sent as JSON or as a JSON string.
 - **Times** are strings on the server's clock, `YYYY-MM-DD HH:MM:SS` (some with fractions of a second).

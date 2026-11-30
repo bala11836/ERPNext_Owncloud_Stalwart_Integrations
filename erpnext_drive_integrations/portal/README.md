@@ -48,11 +48,20 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 | `fingerprints` | for the link file | SHA-256 fingerprint(s) of the app's signing certificate(s), `AA:BB:...` (32 pairs). Never in this repository; see `docs/sop/native-app-link.md` |
 | `link_path` | no | The return link's path (`erpAppLinkPath`), default `/app/signed-in`. Its host is always the site's own `host_name` |
 | `app_name` | no | The client's name in the Desk, default `Unformat app` |
+| `under_test` | no | `true` on production while the app is under test (P38): the client stays blocked there; a marked test copy opens it |
 
 - **The OAuth client is made by code**, after every migrate and every test-copy bootstrap (`ensure_client`): named
-  `client_id`, public (`token_endpoint_auth_method` None), Authorization Code, scopes `all openid`, "Skip
-  Authorization" on, one redirect URI. A client changed by hand is put back at the next migrate. A wrong value stops
-  the migrate with the reason; without the key nothing is made.
+  `client_id`, public (`token_endpoint_auth_method` None), Authorization Code, scopes `all openid`, marked
+  `software_id` `erpnext_drive_integrations.native_app`. A client changed by hand is put back at the next migrate.
+  A wrong value stops the migrate with the reason; without the key nothing is made.
+- **Usable only when its tokens are accepted** (review of #217): the working redirect URI and "Skip Authorization"
+  only while `cloud_native_mobile_enabled` is on and P38 does not block the app. Otherwise the client is put into
+  P38's blocked state: only an `urn:blocked:` redirect URI (no browser can be sent there) and the consent page on
+  (`urn:blocked:native-sign-in-off`, or `urn:blocked:production-test-only-app` for `under_test`). P38 never blocks on
+  a marked test copy (`CLOUD_DEPLOYMENT_TIER` test and `cloud_test_copy`), so a refresh from production opens it
+  there. A block made by hand with any other `urn:blocked:` URI is kept, not undone. A client this module made that
+  the profile no longer names (the key removed, or another `client_id`) is blocked the same way: no usable client is
+  left outside `mobile.clients()`.
 - **Its tokens are accepted** by `portal/mobile.py` like those of `cloud_native_mobile_clients` (the master switch
   `cloud_native_mobile_enabled` stays needed), bound to the browser's sign-in session and PKCE S256.
 - **`/.well-known/assetlinks.json`** answers the Digital Asset Links statement (`handle_all_urls` for `package` and
@@ -67,15 +76,25 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   `WebApplicationServer` made without `token_expires_in`, so every access token lasts one hour (3600 s), and a
   refresh token is kept until it is revoked; we do not patch Frappe. Ours ends a native sign-in (any approved
   native client) at the first of:
-  - **its maximum age** (owner, 1 December 2026): counted from the sign-in in the browser, carried from token to
-    token, never restarted by a refresh. Past it, `mobile.refuse_expired_refresh` (before_request on the token
-    endpoint) refuses the refresh with **401 and the code `sign_in_expired`** and revokes that token pair at once;
-    the app's calls with a token of that sign-in are refused, and the minutely cleanup revokes every other token
-    of it. The person signs in again through the browser and authentik;
+  - **its maximum age** (owner, 1 December 2026): counted from the **passkey sign-in of the browser session** the
+    app was authorized from (`sessions.created` in the registry; never later than the authorization), carried from
+    token to token, restarted neither by a refresh nor by a new authorization from the same browser session (with
+    "Skip Authorization" that would be silent). Past it, `mobile.refuse_expired_refresh` (before_request on the token
+    endpoint, in every form Frappe accepts: `/api/method/`, `/api/v1/method/`, `/api/v2/method/`) refuses the refresh
+    with **401 and the code `sign_in_expired`** and revokes that token pair at once; the app's calls with a token of
+    that sign-in are refused, and the minutely cleanup revokes every other token of it. A browser session that is
+    itself older than the maximum age gives no code: `mobile.renew_stale_browser_sign_in` ends it on this site and
+    opens the authorization again, so authentik asks for the passkey first (and `code_created` refuses with
+    `sign_in_expired` if that step is skipped). The registry's `signed_in` columns are added at the migrate;
+    two workers adding one at once is not an error;
   - sign-out of the browser sign-in it came from (the ERP's sign-out, or authentik's back-channel logout);
   - the account being disabled.
 
   An authentik session that only runs out is not reported to the ERP; the maximum age is the backstop for that.
+- **For the app's developer: do not rely on the id_token.** Frappe signs the `id_token` with HS256 using the
+  client's secret, which Frappe generates for every client and a public app never has. The app cannot verify it, so
+  it must not trust anything in it; it reads who is signed in from `bootstrap` (or `openid_profile`) with its
+  access token.
 
 ### Settings (Desk, System Manager only)
 

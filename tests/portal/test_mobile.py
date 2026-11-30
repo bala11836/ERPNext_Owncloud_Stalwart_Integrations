@@ -4,6 +4,7 @@ No Frappe or live data needed: a small fake `frappe` module, a temp SQLite regis
 Run:  uv run --no-project --with pyjwt python test_mobile.py
 """
 import datetime
+import sqlite3
 import pathlib
 import sys
 import tempfile
@@ -70,6 +71,8 @@ sys.path.insert(0, str(APP))
 from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
 
 SECOND, HOV, OTHER = 'second-client', 'onboarding-client', 'other-client'
+TOKEN_PATH = '/api/method/frappe.integrations.oauth2.get_token'
+AUTHORIZE_PATH = '/api/method/frappe.integrations.oauth2.authorize'
 
 
 class TestIdentityOrigin(unittest.TestCase):
@@ -315,7 +318,7 @@ class MaximumSignInAge(unittest.TestCase):
 
     def refresh(self, refresh='rt-1', access='at-2', new_refresh='rt-2'):
         """The app's refresh: the before_request check first, then Frappe inserts the new token."""
-        frappe.request = Bag(path=mobile.TOKEN_PATH, method='POST')
+        frappe.request = Bag(path=TOKEN_PATH, method='POST')
         frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
         frappe.local.response = {}
         mobile.refuse_expired_refresh()
@@ -377,8 +380,8 @@ class MaximumSignInAge(unittest.TestCase):
         self.sign_in(HOV)
         self.age(5)
         for request, form in ((Bag(path='/api/method/x', method='POST'), Bag(grant_type='refresh_token', refresh_token='rt-1')),
-                              (Bag(path=mobile.TOKEN_PATH, method='POST'), Bag(grant_type='authorization_code', code='c')),
-                              (Bag(path=mobile.TOKEN_PATH, method='POST'), Bag(grant_type='refresh_token', refresh_token='unknown'))):
+                              (Bag(path=TOKEN_PATH, method='POST'), Bag(grant_type='authorization_code', code='c')),
+                              (Bag(path=TOKEN_PATH, method='POST'), Bag(grant_type='refresh_token', refresh_token='unknown'))):
             frappe.request, frappe.form_dict = request, form
             mobile.refuse_expired_refresh()
         self.assertEqual(frappe.db.tokens['at-1']['status'], 'Active')
@@ -436,6 +439,111 @@ class MaximumSignInAge(unittest.TestCase):
             row = db.execute('SELECT * FROM mobile_tokens WHERE hash=?', (mobile.digest('old'),)).fetchone()
         self.assertIsNone(row['signed_in'])
         self.assertEqual(mobile.signed_in_at(row), 123)
+
+
+class AgeFromThePasskey(unittest.TestCase):
+    """Review of #217: the age counts from the browser's passkey sign-in, not from the app's authorization (which
+    "Skip Authorization" makes silent); a too old browser sign-in gives no code; the registry's new columns cannot
+    fail a request; every /api/ form of the token endpoint is checked."""
+    for _name in ('setUp', 'tearDown', 'add_browser', 'authorize', 'exchange', 'store_token', 'call_api', 'sign_in',
+                  'assertRefused'):
+        locals()[_name] = getattr(MobileBindingTests, _name)
+    del _name
+    setting = MaximumSignInAge.setting
+    signed_in = MaximumSignInAge.signed_in
+
+    def age_browser_session(self, days):
+        with sso.registry() as db:
+            db.execute('UPDATE sessions SET created=created-?', (int(days * mobile.DAY),))
+            return db.execute('SELECT created FROM sessions').fetchone()[0]
+
+    def test_a_fresh_authorization_does_not_restart_the_age(self):
+        self.setting(30)
+        passkey = self.age_browser_session(20)
+        self.sign_in(HOV)  # authorized now, silently, from a 20-day-old browser sign-in
+        self.assertEqual(self.signed_in('at-1'), passkey, 'counted from the passkey, not from the authorization')
+        with sso.registry() as db:
+            self.assertEqual(db.execute('SELECT signed_in FROM mobile_codes').fetchone()[0], passkey)
+
+    def test_a_browser_sign_in_older_than_the_age_gives_no_code(self):
+        self.setting(7)
+        self.age_browser_session(8)
+        frappe.local.response = {}
+        self.assertRefused(self.authorize, HOV)
+        self.assertEqual(frappe.local.response['code'], 'sign_in_expired')
+        with sso.registry() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM mobile_codes').fetchone())
+
+    def test_a_stale_browser_sign_in_is_sent_to_the_passkey_before_the_code(self):
+        self.setting(7)
+        self.age_browser_session(8)
+        logged_out = []
+        frappe.local.login_manager = Bag(logout=lambda: logged_out.append(frappe.flags.cloud_local_clear))
+        frappe.flags = Bag()
+        frappe.db.commits = 0
+        frappe.session = Bag(user='user-a', sid='sid-a')
+        frappe.form_dict = Bag(client_id=HOV, response_type='code')
+        url = 'https://erp.example.com' + AUTHORIZE_PATH + '?client_id=' + HOV
+
+        class Redirected(Exception):
+            pass
+        with mock.patch.object(sso, 'redirect', side_effect=Redirected) as redirect:
+            for path in (AUTHORIZE_PATH, '/api/v2/method/frappe.integrations.oauth2.authorize'):
+                frappe.request = Bag(path=path, method='GET', url=url)
+                with self.assertRaises(Redirected):
+                    mobile.renew_stale_browser_sign_in()
+            redirect.assert_called_with(url)
+        self.assertEqual(logged_out, [True, True], 'this site only: the other apps keep their sign-in')
+        self.assertEqual(frappe.db.commits, 2)
+        # A fresh browser sign-in, another client or another call: nothing happens.
+        with sso.registry() as db:
+            db.execute('UPDATE sessions SET created=?', (int(time.time()),))
+        for request, form in ((Bag(path=AUTHORIZE_PATH, method='GET', url=url), Bag(client_id=HOV)),
+                              (Bag(path=AUTHORIZE_PATH, method='GET', url=url), Bag(client_id=OTHER)),
+                              (Bag(path='/api/method/x', method='GET', url=url), Bag(client_id=HOV))):
+            frappe.request, frappe.form_dict = request, form
+            mobile.renew_stale_browser_sign_in()
+        self.age_browser_session(8)
+        frappe.request, frappe.form_dict = Bag(path=AUTHORIZE_PATH, method='GET', url=url), Bag(client_id=OTHER)
+        mobile.renew_stale_browser_sign_in()
+        self.assertEqual(len(logged_out), 2)
+
+    def test_every_form_of_the_token_address_is_checked(self):
+        self.assertEqual(mobile.method_path('/api/method/a.b'), 'a.b')
+        self.assertEqual(mobile.method_path('/api/v1/method/a.b'), 'a.b')
+        self.assertEqual(mobile.method_path('/api/v2/method/a.b/'), 'a.b')
+        self.assertIsNone(mobile.method_path('/api/resource/User'))
+        self.assertIsNone(mobile.method_path('/x/api/method/a.b'))
+        self.setting(30)
+        for number, path in enumerate(('/api/v1/method/frappe.integrations.oauth2.get_token',
+                                       '/api/v2/method/frappe.integrations.oauth2.get_token',
+                                       TOKEN_PATH + '/')):
+            access, refresh = f'at-v{number}', f'rt-v{number}'
+            self.authorize(HOV, code=f'code-{number}')
+            self.exchange(HOV, code=f'code-{number}', access=access, refresh=refresh)
+            with sso.registry() as db:
+                db.execute('UPDATE mobile_tokens SET signed_in=signed_in-? WHERE hash=?',
+                           (31 * mobile.DAY, mobile.digest(access)))
+            frappe.request = Bag(path=path, method='POST')
+            frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
+            frappe.local.response = {}
+            with self.assertRaises(frappe.AuthenticationError, msg=path):
+                mobile.refuse_expired_refresh()
+            self.assertEqual(frappe.local.response['code'], 'sign_in_expired')
+            self.assertEqual(frappe.db.tokens[access]['status'], 'Revoked', path)
+
+    def test_two_workers_adding_a_column_at_once_do_not_fail(self):
+        with sso.registry() as db:
+            mobile.add_column(db, 'mobile_tokens', 'signed_in INTEGER')  # the column is already there
+            mobile.add_column(db, 'mobile_codes', 'signed_in INTEGER')
+            with self.assertRaises(sqlite3.OperationalError):
+                mobile.add_column(db, 'no_such_table', 'x INTEGER')  # any other error still shows
+        mobile.init_state()
+        mobile.init_state()
+        from erpnext_drive_integrations.portal import hooks
+        self.assertIn('erpnext_drive_integrations.portal.mobile.init_state', hooks.after_migrate,
+                      'the columns are added at the migrate, before any request needs them')
+        self.assertIn('erpnext_drive_integrations.portal.mobile.renew_stale_browser_sign_in', hooks.before_request)
 
 
 if __name__ == '__main__':

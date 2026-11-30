@@ -14,14 +14,19 @@ Everything comes from the private deployment profile, as the site config key `cl
                   by colons. Without one, `/.well-known/assetlinks.json` answers 404.
     link_path     the return link's path (`erpAppLinkPath`), default `/app/signed-in`.
     app_name      the client's name in the Desk, default `Unformat app`.
+    under_test    true on production while the app is under test (P38): the client stays blocked there; a marked
+                  test copy opens it.
 
 Nothing here is a setting for the admin panel: these are details of one deployment and its app build.
 `ensure_client` (after every migrate and every test-copy bootstrap) makes the client exactly as described; a client
-changed by hand is put back. Without `cloud_native_app` nothing is made or changed. portal/mobile.py accepts the
-client's tokens (with `cloud_native_mobile_enabled` on), bound to the browser's sign-in session as for every native
-client.
+changed by hand is put back. It is usable (the working return link, no consent page) only while native sign-in is on
+(`cloud_native_mobile_enabled`, so portal/mobile.py accepts its tokens) and P38 does not block the app; otherwise it
+is put into P38's blocked state (an unusable `urn:blocked:` return link, consent page on). A client this module made
+is blocked the same way when `cloud_native_app` is removed or names another client: no usable client is ever left
+outside `mobile.clients()`.
 """
 import json
+import os
 import re
 from urllib.parse import urlsplit
 
@@ -33,6 +38,10 @@ DEFAULT_APP_NAME = 'Unformat app'
 SCOPES = 'all openid'
 ASSETLINKS_PATH = '/.well-known/assetlinks.json'
 ASSETLINKS_METHOD = 'erpnext_drive_integrations.portal.native_app.assetlinks'
+SOFTWARE_ID = 'erpnext_drive_integrations.native_app'  # marks the OAuth clients this module makes
+BLOCKED_PREFIX = 'urn:blocked:'
+BLOCKED_OFF = 'urn:blocked:native-sign-in-off'  # ours: native sign-in off, or the client no longer configured
+BLOCKED_P38 = 'urn:blocked:production-test-only-app'  # P38: the app is under test, blocked on production
 
 CLIENT_ID = re.compile(r'[a-z0-9]{8,40}')
 PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+')
@@ -52,7 +61,7 @@ def read(value):
         return None
     if not isinstance(value, dict):
         raise ConfigError(CONFIG_KEY + ' must be an object')
-    unknown = set(value) - {'client_id', 'package', 'fingerprints', 'link_path', 'app_name'}
+    unknown = set(value) - {'client_id', 'package', 'fingerprints', 'link_path', 'app_name', 'under_test'}
     if unknown:
         raise ConfigError(CONFIG_KEY + ' has unknown keys: ' + ', '.join(sorted(unknown)))
     client_id = str(value.get('client_id') or '')
@@ -75,8 +84,11 @@ def read(value):
     app_name = str(value.get('app_name') or DEFAULT_APP_NAME)
     if not APP_NAME.fullmatch(app_name):
         raise ConfigError('app_name: 1 to 60 letters, digits, spaces, dots, dashes or underscores')
+    under_test = value.get('under_test', False)
+    if not isinstance(under_test, bool):
+        raise ConfigError('under_test must be true or false')
     return {'client_id': client_id, 'package': package, 'fingerprints': list(dict.fromkeys(prints)),
-            'link_path': link_path, 'app_name': app_name}
+            'link_path': link_path, 'app_name': app_name, 'under_test': under_test}
 
 
 def redirect_uri(app, host_name):
@@ -89,13 +101,45 @@ def redirect_uri(app, host_name):
     return 'https://' + host + app['link_path']
 
 
+def fixed_values(app_name):
+    """What the client always is: public (no secret at the token endpoint; PKCE S256 is enforced by
+    portal/mobile.py), Authorization Code, scopes `all openid`, marked as made here."""
+    return {'app_name': app_name, 'scopes': SCOPES, 'grant_type': 'Authorization Code', 'response_type': 'Code',
+            'token_endpoint_auth_method': 'None', 'software_id': SOFTWARE_ID}
+
+
 def client_values(app, host_name):
-    """The OAuth Client as the app needs it: public (no secret at the token endpoint; PKCE S256 is enforced by
-    portal/mobile.py), Authorization Code, scopes `all openid`, no consent page, one redirect URI."""
+    """The usable client: no consent page, one redirect URI, the app's return link."""
     uri = redirect_uri(app, host_name)
-    return {'app_name': app['app_name'], 'scopes': SCOPES, 'grant_type': 'Authorization Code', 'response_type': 'Code',
-            'token_endpoint_auth_method': 'None', 'skip_authorization': 1, 'redirect_uris': uri,
-            'default_redirect_uri': uri}
+    return {**fixed_values(app['app_name']), 'skip_authorization': 1, 'redirect_uris': uri, 'default_redirect_uri': uri}
+
+
+def blocked_values(app_name, uris):
+    """P38's blocked state: only `urn:blocked:` return links (no browser can be sent there) and the consent page."""
+    uris = [u for u in uris if u.startswith(BLOCKED_PREFIX)] or [BLOCKED_OFF]
+    return {**fixed_values(app_name), 'skip_authorization': 0, 'redirect_uris': ' '.join(uris),
+            'default_redirect_uri': uris[0]}
+
+
+def test_copy():
+    """A marked test copy, as P38's restore checks it (operations/bootstrap.restore_test_oauth_clients)."""
+    return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
+
+
+def hand_blocked(doc):
+    """The client's return links are all `urn:blocked:` and not only the two this module writes: someone blocked it
+    by hand (P38). Our own blocks follow the profile, so removing `under_test` opens the client again."""
+    uris = str(doc.get('redirect_uris') or '').split() if doc else []
+    return (bool(uris) and all(u.startswith(BLOCKED_PREFIX) for u in uris)
+            and any(u not in (BLOCKED_OFF, BLOCKED_P38) for u in uris))
+
+
+def blocked_by_p38(app, doc):
+    """Does P38 block the app here? Never on a marked test copy (P38 opens an app under test there). Elsewhere:
+    when the profile says `under_test`, or when the client was blocked by hand (the block is kept, not undone)."""
+    if test_copy():
+        return False
+    return app['under_test'] or hand_blocked(doc)
 
 
 def statements(app):
@@ -120,26 +164,45 @@ def client_id():
     return app['client_id'] if app else None
 
 
-def ensure_client():
-    """Make or put back the app's OAuth client (after_migrate and the test-copy bootstrap). Idempotent; returns
-    `created`, `updated`, `unchanged`, or None when the site has no app."""
-    app = read(frappe.conf.get(CONFIG_KEY))
-    if not app:
-        return None
-    values = client_values(app, frappe.conf.get('host_name'))
-    if not frappe.db.exists('OAuth Client', app['client_id']):
-        doc = frappe.get_doc({'doctype': 'OAuth Client', **values})
-        doc.insert(ignore_permissions=True, set_name=app['client_id'])
-        frappe.db.commit()
+def _write(name, values):
+    """Make or put back one OAuth client: `created`, `updated` or `unchanged`."""
+    if not frappe.db.exists('OAuth Client', name):
+        frappe.get_doc({'doctype': 'OAuth Client', **values}).insert(ignore_permissions=True, set_name=name)
         return 'created'
-    doc = frappe.get_doc('OAuth Client', app['client_id'])
+    doc = frappe.get_doc('OAuth Client', name)
     changed = {k: v for k, v in values.items() if str(doc.get(k) or '') != str(v)}
     if not changed:
         return 'unchanged'
     doc.update(changed)
     doc.save(ignore_permissions=True)
-    frappe.db.commit()
     return 'updated'
+
+
+def ensure_client():
+    """Make or put back the app's OAuth client (after_migrate and the test-copy bootstrap), usable or blocked as the
+    module docstring says, and block every other client this module made. Idempotent. Returns the configured
+    client's `(created|updated|unchanged, usable|blocked)`, or None when the site names no app."""
+    from . import mobile
+    app = read(frappe.conf.get(CONFIG_KEY))
+    made = set(frappe.get_all('OAuth Client', filters={'software_id': SOFTWARE_ID}, pluck='name'))
+    result = None
+    if app:
+        name = app['client_id']
+        doc = frappe.get_doc('OAuth Client', name) if frappe.db.exists('OAuth Client', name) else None
+        if not mobile.enabled():
+            values = blocked_values(app['app_name'], [BLOCKED_OFF])
+        elif blocked_by_p38(app, doc):
+            kept = str(doc.get('redirect_uris') or '').split() if hand_blocked(doc) else []
+            values = blocked_values(app['app_name'], kept or [BLOCKED_P38])
+        else:
+            values = client_values(app, frappe.conf.get('host_name'))
+        result = (_write(name, values), 'usable' if values['skip_authorization'] else 'blocked')
+        made.discard(name)
+    for name in sorted(made):  # the profile no longer names it: blocked, never left usable
+        old = frappe.get_doc('OAuth Client', name)
+        _write(name, blocked_values(old.get('app_name') or DEFAULT_APP_NAME, [BLOCKED_OFF]))
+    frappe.db.commit()
+    return result
 
 
 @frappe.whitelist(allow_guest=True, methods=['GET'])

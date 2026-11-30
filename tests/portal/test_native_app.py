@@ -7,6 +7,7 @@ itself does with the client (PKCE, the token's hour) is checked on the test site
 """
 import ast
 import json
+import os
 import pathlib
 import sys
 import types
@@ -95,6 +96,8 @@ class Site:
                 return Doc(doctype_or_values)
             return Doc(cls.records[name], name=name)
         frappe.get_doc = get_doc
+        frappe.get_all = lambda doctype, filters=None, pluck=None: [
+            n for n, r in cls.records.items() if all(r.get(k) == v for k, v in (filters or {}).items())]
 
 
 class Description(unittest.TestCase):
@@ -130,17 +133,25 @@ class Description(unittest.TestCase):
                 native_app.read(value)
 
 
+LIVE = 'https://erp.example.com/app/signed-in'
+ON = {'cloud_native_mobile_enabled': 1, 'host_name': 'https://erp.example.com'}
+
+
 class Client(unittest.TestCase):
     def setUp(self):
-        Site.reset({native_app.CONFIG_KEY: APP, 'host_name': 'https://erp.example.com'})
+        Site.reset(dict(ON, **{native_app.CONFIG_KEY: APP}))
+        os.environ.pop('CLOUD_DEPLOYMENT_TIER', None)
+
+    def state(self, name='nativeapp01'):
+        record = Site.records[name]
+        return record['redirect_uris'], record['skip_authorization']
 
     def test_a_public_pkce_client_without_a_consent_page(self):
         values = native_app.client_values(native_app.read(APP), 'https://erp.example.com')
         self.assertEqual(values, {
             'app_name': 'Unformat app', 'scopes': 'all openid', 'grant_type': 'Authorization Code',
-            'response_type': 'Code', 'token_endpoint_auth_method': 'None', 'skip_authorization': 1,
-            'redirect_uris': 'https://erp.example.com/app/signed-in',
-            'default_redirect_uri': 'https://erp.example.com/app/signed-in'})
+            'response_type': 'Code', 'token_endpoint_auth_method': 'None', 'software_id': native_app.SOFTWARE_ID,
+            'skip_authorization': 1, 'redirect_uris': LIVE, 'default_redirect_uri': LIVE})
 
     def test_the_return_link_is_on_the_sites_own_https_host(self):
         app = native_app.read(dict(APP, link_path='/m/back'))
@@ -150,28 +161,75 @@ class Client(unittest.TestCase):
                 native_app.redirect_uri(app, wrong)
 
     def test_made_once_then_left_alone(self):
-        self.assertEqual(native_app.ensure_client(), 'created')
+        self.assertEqual(native_app.ensure_client(), ('created', 'usable'))
         self.assertEqual(Site.writes, [('insert', 'nativeapp01')], 'named by the profile, so the app build knows it')
         self.assertEqual(Site.records['nativeapp01']['token_endpoint_auth_method'], 'None')
-        self.assertEqual(native_app.ensure_client(), 'unchanged')
+        self.assertEqual(native_app.ensure_client(), ('unchanged', 'usable'))
         self.assertEqual(len(Site.writes), 1)
 
     def test_a_client_changed_by_hand_is_put_back(self):
         native_app.ensure_client()
         Site.records['nativeapp01'].update({'skip_authorization': 0, 'redirect_uris': 'https://elsewhere.example/x',
                                             'token_endpoint_auth_method': 'Client Secret Basic'})
-        self.assertEqual(native_app.ensure_client(), 'updated')
+        self.assertEqual(native_app.ensure_client(), ('updated', 'usable'))
         record = Site.records['nativeapp01']
         self.assertEqual((record['skip_authorization'], record['redirect_uris'], record['token_endpoint_auth_method']),
-                         (1, 'https://erp.example.com/app/signed-in', 'None'))
+                         (1, LIVE, 'None'))
 
     def test_without_the_app_nothing_is_made_and_a_wrong_profile_stops_the_migrate(self):
-        Site.reset({'host_name': 'https://erp.example.com'})
+        Site.reset(ON)
         self.assertIsNone(native_app.ensure_client())
         self.assertEqual(Site.writes, [])
-        Site.reset({native_app.CONFIG_KEY: {'client_id': 'x'}, 'host_name': 'https://erp.example.com'})
+        Site.reset(dict(ON, **{native_app.CONFIG_KEY: {'client_id': 'x'}}))
         with self.assertRaises(native_app.ConfigError):
             native_app.ensure_client()
+        Site.reset(dict(ON, **{native_app.CONFIG_KEY: dict(APP, under_test='yes')}))
+        with self.assertRaises(native_app.ConfigError):
+            native_app.ensure_client()
+
+    def test_blocked_while_native_sign_in_is_off(self):
+        # Review of #217: a usable client outside mobile.clients() would sign in with tokens nobody binds.
+        Site.reset({native_app.CONFIG_KEY: APP, 'host_name': 'https://erp.example.com'})
+        self.assertEqual(native_app.ensure_client(), ('created', 'blocked'))
+        self.assertEqual(self.state(), (native_app.BLOCKED_OFF, 0))
+        frappe.conf['cloud_native_mobile_enabled'] = 1
+        self.assertEqual(native_app.ensure_client(), ('updated', 'usable'))
+        self.assertEqual(self.state(), (LIVE, 1))
+
+    def test_p38_keeps_an_app_under_test_blocked_on_production(self):
+        Site.reset(dict(ON, **{native_app.CONFIG_KEY: dict(APP, under_test=True)}))
+        self.assertEqual(native_app.ensure_client(), ('created', 'blocked'))
+        self.assertEqual(self.state(), (native_app.BLOCKED_P38, 0))
+        frappe.conf[native_app.CONFIG_KEY] = APP  # no longer under test: opened again
+        self.assertEqual(native_app.ensure_client(), ('updated', 'usable'))
+
+    def test_a_block_made_by_hand_on_production_is_kept(self):
+        native_app.ensure_client()
+        Site.records['nativeapp01'].update({'redirect_uris': 'urn:blocked:held-by-the-owner',
+                                            'default_redirect_uri': 'urn:blocked:held-by-the-owner'})
+        self.assertEqual(native_app.ensure_client(), ('updated', 'blocked'))
+        self.assertEqual(self.state(), ('urn:blocked:held-by-the-owner', 0), 'P38 is not undone by the migrate')
+
+    def test_a_marked_test_copy_opens_an_app_under_test(self):
+        Site.reset(dict(ON, cloud_test_copy=True, **{native_app.CONFIG_KEY: dict(APP, under_test=True)}))
+        os.environ['CLOUD_DEPLOYMENT_TIER'] = 'test'
+        try:
+            Site.records['nativeapp01'] = Doc(native_app.blocked_values('Unformat app', [native_app.BLOCKED_P38]),
+                                              name='nativeapp01')  # as copied from production by the refresh
+            self.assertEqual(native_app.ensure_client(), ('updated', 'usable'))
+            self.assertEqual(self.state(), (LIVE, 1))
+        finally:
+            os.environ.pop('CLOUD_DEPLOYMENT_TIER', None)
+
+    def test_a_client_the_profile_no_longer_names_is_blocked_not_left_live(self):
+        native_app.ensure_client()
+        frappe.conf.pop(native_app.CONFIG_KEY)
+        self.assertIsNone(native_app.ensure_client())
+        self.assertEqual(self.state(), (native_app.BLOCKED_OFF, 0))
+        frappe.conf[native_app.CONFIG_KEY] = dict(APP, client_id='nativeapp02')  # another client named
+        native_app.ensure_client()
+        self.assertEqual(self.state('nativeapp02'), (LIVE, 1))
+        self.assertEqual(self.state('nativeapp01'), (native_app.BLOCKED_OFF, 0))
 
     def test_runs_after_every_migrate_and_every_test_copy_bootstrap(self):
         from erpnext_drive_integrations.portal import hooks

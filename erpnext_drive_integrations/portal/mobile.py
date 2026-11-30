@@ -4,8 +4,8 @@ Traefik's native-client route is forward-authenticated here; a Bearer header alo
 never grants access. Frappe still validates token expiry/scopes/user and resource
 permissions. Store only token/code digests in the private session registry.
 
-Approved native clients (site config): the list `cloud_native_mobile_clients`; master switch
-`cloud_native_mobile_enabled`. Any other OAuth client is ignored here. The switch was called
+Approved native clients (site config): the list `cloud_native_mobile_clients`, plus our native app's own client
+`cloud_native_app.client_id` (native_app.py, P134); master switch `cloud_native_mobile_enabled`. Any other OAuth client is ignored here. The switch was called
 `cloud_raven_mobile_enabled` while Raven's phone app was the first client (Raven was removed in P108): that
 name is still read when the new one is absent, so a site keeps working until its config is renamed.
 """
@@ -22,7 +22,9 @@ def clients():
     if not enabled():return frozenset()
     ids=frappe.conf.get('cloud_native_mobile_clients') or []
     if isinstance(ids,str):ids=[ids]
-    return frozenset(str(i) for i in ids if i)
+    # Our native app's own client, made by native_app.ensure_client from the profile (P134), counts as listed here.
+    from . import native_app
+    return frozenset([str(i) for i in ids if i]+[i for i in [native_app.client_id()] if i])
 
 def digest(value):return hashlib.sha256(str(value).encode()).hexdigest()
 

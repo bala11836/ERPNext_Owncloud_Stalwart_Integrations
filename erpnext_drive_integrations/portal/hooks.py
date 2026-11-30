@@ -19,7 +19,8 @@ after_request = ['erpnext_drive_integrations.portal.sso.after_request']
 boot_session = []
 
 doc_events = {"User": {"validate": "erpnext_drive_integrations.portal.combined.new_central_user"}}
-after_migrate = "erpnext_drive_integrations.portal.combined.configure"
+after_migrate = ["erpnext_drive_integrations.portal.combined.configure",
+                 "erpnext_drive_integrations.portal.native_app.ensure_client"]  # P134: the native app's OAuth client
 
 before_migrate = "erpnext_drive_integrations.portal.combined.prepare"
 fixtures = [{"dt": "Role", "filters": [["name", "=", "Mailbox Administrator"]]}]

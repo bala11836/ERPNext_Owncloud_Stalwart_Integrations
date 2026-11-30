@@ -32,11 +32,51 @@ Reusable for any Frappe 16 site behind an authentik forward-auth proxy: keep `po
 
 ## Configuration
 
-Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_issuer`, `cloud_combined_site`, `cloud_dashboard_host`, `cloud_default_app`, `cloud_cookie_host_only`, `cloud_native_mobile_clients`, `cloud_native_mobile_enabled` (the old name `cloud_raven_mobile_enabled` is still read when the new one is absent), `cloud_push_enabled`, `push_relay_server_url`, `host_name`. A site's own portal look (unset = production's page): `cloud_portal_hide_entity_name` (no company name beside the logo), `cloud_portal_logo_height` (40 to 100 px), `cloud_portal_logo_position` (`{"top": px, "left": px}`, 0 to 80), `cloud_portal_clean_root_address` (show `/` instead of `/place_holder` where the host serves the portal at its root). Asset URLs are versioned by the runtime renderer.
+Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_issuer`, `cloud_combined_site`, `cloud_dashboard_host`, `cloud_default_app`, `cloud_cookie_host_only`, `cloud_native_mobile_clients`, `cloud_native_app` (our native app's client and link file, P134; below), `cloud_native_mobile_enabled` (the old name `cloud_raven_mobile_enabled` is still read when the new one is absent), `cloud_push_enabled`, `push_relay_server_url`, `host_name`. A site's own portal look (unset = production's page): `cloud_portal_hide_entity_name` (no company name beside the logo), `cloud_portal_logo_height` (40 to 100 px), `cloud_portal_logo_position` (`{"top": px, "left": px}`, 0 to 80), `cloud_portal_clean_root_address` (show `/` instead of `/place_holder` where the host serves the portal at its root). Asset URLs are versioned by the runtime renderer.
+
+### Our native app's sign-in (P134)
+
+The native Android app signs in in the phone's browser with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
+`get_token`, `revoke_token`; PKCE S256, a public client without a secret) and comes back through the https App Link
+`https://<this site's host><link_path>`. `portal/native_app.py` does the server's part from the site config key
+**`cloud_native_app`** (set from the private deployment profile; on the test site the profile's `native_app`):
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `client_id` | yes | The OAuth client's ID, 8 to 40 small letters or digits. Not a secret; the app build carries the same (`erpClientId`) |
+| `package` | for the link file | The Android app ID (`erpAppId`) |
+| `fingerprints` | for the link file | SHA-256 fingerprint(s) of the app's signing certificate(s), `AA:BB:...` (32 pairs). Never in this repository; see `docs/sop/native-app-link.md` |
+| `link_path` | no | The return link's path (`erpAppLinkPath`), default `/app/signed-in`. Its host is always the site's own `host_name` |
+| `app_name` | no | The client's name in the Desk, default `Unformat app` |
+
+- **The OAuth client is made by code**, after every migrate and every test-copy bootstrap (`ensure_client`): named
+  `client_id`, public (`token_endpoint_auth_method` None), Authorization Code, scopes `all openid`, "Skip
+  Authorization" on, one redirect URI. A client changed by hand is put back at the next migrate. A wrong value stops
+  the migrate with the reason; without the key nothing is made.
+- **Its tokens are accepted** by `portal/mobile.py` like those of `cloud_native_mobile_clients` (the master switch
+  `cloud_native_mobile_enabled` stays needed), bound to the browser's sign-in session and PKCE S256.
+- **`/.well-known/assetlinks.json`** answers the Digital Asset Links statement (`handle_all_urls` for `package` and
+  `fingerprints`) to anyone, GET only; without a package and a fingerprint it answers 404. Frappe answers every
+  `/.well-known/` path itself, so the proxy route `cloud-native-app-links` (`cloud-native-clients.yaml`) takes exactly
+  that path and method past the sign-in gate, removes the identity headers and rewrites it to
+  `/api/method/erpnext_drive_integrations.portal.native_app.assetlinks`. Nothing broader is opened.
+- **The app's calls with its token** reach `/api/method/...` by GET and POST through the existing Bearer route: the
+  route needs the Bearer header, and every request is checked first by `portal.mobile.check_access` (forward auth).
+  There is no open `/api/`. The app's sign-out (`revoke_token`) carries its token, so it takes the same route.
+- **How long a sign-in lasts is not a setting of Frappe 16.60.2:** its OAuth server is oauthlib's
+  `WebApplicationServer` made without `token_expires_in`, so every access token lasts one hour (3600 s), and a
+  refresh token is kept until it is revoked; neither OAuth Provider Settings nor a hook changes that, and we do not
+  patch Frappe. What ends a native sign-in sooner is ours: `portal/mobile.py` refuses a refresh, and its minutely
+  cleanup revokes the token, as soon as the browser sign-in it came from is signed out (the ERP's sign-out, or
+  authentik's back-channel logout) or the account is disabled. An authentik session that only runs out is not
+  reported to the ERP, so the app's refresh keeps working until one of those happens. A maximum age of a native
+  sign-in, as an admin setting, would need our own check in `portal/mobile.py`; it is not built (register
+  FRAPPE-32).
 
 ## Tests
 
 - `tests/portal/test_mobile.py`
+- `tests/portal/test_native_app.py` (P134: the client, the link file, the token list, the proxy route)
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

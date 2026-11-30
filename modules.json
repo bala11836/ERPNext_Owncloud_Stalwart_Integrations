@@ -160,6 +160,7 @@
         "tests/test_desk_signout.py",
         "tests/test_portal_deep_link.py",
         "tests/portal/test_mobile.py",
+        "tests/portal/test_native_app.py",
         "tests/test_desk_top_bar.py",
         "tests/test_portal_site_look.py"
       ],
@@ -195,6 +196,7 @@
         "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
+        "tests/test_native_bootstrap.py",
         "tests/test_app_screens.py",
         "deployment/face-models.json",
         "tools/fetch_face_models.py",
@@ -216,6 +218,7 @@
         "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
+        "tests/test_native_bootstrap.py",
         "tests/test_app_screens.py",
         "tests/test_custom_hr_face_engine.py"
       ],

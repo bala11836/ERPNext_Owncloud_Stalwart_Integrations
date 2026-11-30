@@ -267,6 +267,24 @@ November 2026 (P95).
   `face_identify` when online or `face_capture` when offline), and the live-person step on the phone (the server
   part is built, P125).
 
+### Phone hardware check (attestation) (P135, in progress)
+
+`custom_hr/attestation.py` checks, on the server, that a phone asking for face data is a genuine Android phone,
+locked and running an unmodified system, with our app signed by our key. The app makes a key pair in the phone's
+secure hardware (TEE or StrongBox) with a one-time challenge from the server and sends the key's certificate chain;
+`verify(chain_der, challenge=, package=, signing_cert_sha256=, now=, revoked=, minimum_security=,
+minimum_patch_level=)` returns a `Verdict` (`ok`, a stable `code`, and the device details), and on success the key's
+`public_key_der`, which the caller encrypts to. It checks the chain's order, signatures and dates, that it ends at a
+pinned Google hardware attestation root (`GOOGLE_ROOTS`, matched by public key, with the source and fetch date in
+the code), the revocation list, that only the key's own certificate carries the key description, the challenge
+(constant-time), the security level (TrustedEnvironment or StrongBox; Software fails), a locked bootloader and
+Verified boot (both from the hardware-enforced list), the app's package and signing certificate digest, and
+optionally the OS patch level (YYYYMM). Every failure code is listed at the top of the module.
+`revocation_serials(status_json)` reads Google's status list (https://android.googleapis.com/attestation/status);
+fetching it, keeping the challenge one-time and choosing the package, digests and minimum levels are the caller's.
+Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. Attestation versions 3 (Keymaster
+4, Android 9) to 400 (KeyMint 4); older versions are refused. Not yet wired into the face functions.
+
 ## Tests
 
 - `tests/test_custom_hr.py` (offline)
@@ -283,6 +301,8 @@ November 2026 (P95).
   did; a decision is made on the revision the person saw)
 - `erpnext_drive_integrations/custom_hr/face_queue_integration_tests.py` (needs a live test site; rollback only)
 - `tests/test_custom_hr_face_engine.py` (model pins and fetch; the live engine part runs in the ERP image)
+- `tests/test_attestation.py` (offline: synthetic chains under a test root reach every failure code; a real chain
+  from Google's sample library, `tests/attestation/`, Apache-2.0, checks the pinned roots and the reader)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
 
@@ -299,6 +319,8 @@ Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP
   (licence files copied with the models into `/opt/face-models`)
 - ControlFace10K synthetic faces (CC BY 4.0, by HuMInGameLab), as numbers in the test crowd —
   https://huggingface.co/datasets/HuMInGameLab/ControlFace10K
+- Android key attestation sample library (Apache-2.0), one certificate chain as a test fixture —
+  https://github.com/google/android-key-attestation
 
 Upstream licenses are as published by each project; verify them at the pinned version before redistributing (LICENSES.md). This module's own code: open-source license not yet chosen by the owner (P35).
 

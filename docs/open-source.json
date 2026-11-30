@@ -737,6 +737,18 @@
       "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0)"
     },
     {
+      "name": "Android key attestation sample library",
+      "repo": "https://github.com/google/android-key-attestation",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "custom-hr (P135)"
+      ],
+      "status": "borrowed",
+      "note": "one real attestation certificate chain from its test resources (commit f9846cd, algorithm_EC_SecurityLevel_TEE), copied unchanged with its licence note into tests/attestation/ as a test fixture; no code copied",
+      "not_watched": "archived by Google; a fixed test sample, used only by tests/test_attestation.py",
+      "credit": "Android key attestation sample library by The Android Open Source Project (Apache-2.0)"
+    },
+    {
       "name": "Silent-Face-Anti-Spoofing",
       "repo": "https://github.com/minivision-ai/Silent-Face-Anti-Spoofing",
       "licence": "Apache-2.0",

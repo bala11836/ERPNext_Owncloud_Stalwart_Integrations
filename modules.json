@@ -200,7 +200,9 @@
         "tools/fetch_face_models.py",
         "tools/make_face_test_crowd.py",
         "docs/face-trial.md",
-        "tests/test_custom_hr_face_engine.py"
+        "tests/test_custom_hr_face_engine.py",
+        "tests/test_attestation.py",
+        "tests/attestation/**"
       ],
       "depends_on": [
         "erp-addon-shell"
@@ -217,7 +219,8 @@
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
         "tests/test_app_screens.py",
-        "tests/test_custom_hr_face_engine.py"
+        "tests/test_custom_hr_face_engine.py",
+        "tests/test_attestation.py"
       ],
       "upstream": [
         {
@@ -254,6 +257,11 @@
           "name": "ControlFace10K (synthetic faces, numbers only)",
           "license": "CC BY 4.0",
           "url": "https://huggingface.co/datasets/HuMInGameLab/ControlFace10K"
+        },
+        {
+          "name": "Android key attestation sample library (test chain only)",
+          "license": "Apache-2.0",
+          "url": "https://github.com/google/android-key-attestation"
         }
       ]
     },

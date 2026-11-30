@@ -4,6 +4,16 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### The Desk's home in two columns (P121)
+
+- **Owner (30 November 2026):** "divide screen in 2 columns. left is for dashboard cards, each stacked vertically ...
+  right column for approvals, mail, chat, tasks"; and "font size not changing on home".
+- **What:** the dashboards on the left, one card below another; on the right the approvals, mail and chat cards,
+  then "Needs my decision", "My work" and "For my information". Below 900 px one column, the right one first. The
+  home's text sizes are relative to the Desk's base size, so A-, A and A+ change it too.
+
 ## 2026-11-29
 
 ### The Inbox on the Desk's home page, with headings and examples where nothing feeds it yet (P121 step 2, P53, P108)

@@ -566,3 +566,23 @@ two phones: delegate one item and everything, decide as the receiver, end it ear
 **Owner's input needed:** the app's signing certificate SHA-256 (from the MD, privately) for the app-link file.
 
 **Related:** P105, P82, P50, P135, P136; public #212.
+
+### P137 — The native app's release signing key: held by the company, backed up, and named in production's app-link file
+
+**App:** mobile · **Also touches:** portal, signin · **State:** open (owner: "we'll clear this up later", 30 November 2026)
+
+**Why:** the test build is signed with the automatic developer test key on the colleague's PC. Whoever holds the signing key controls every future update of the app on every phone. A lost key means every phone must uninstall and reinstall. So the APK shared with all the roles needs a dedicated release key. The test build stays for the five test phones only, and is not shared on WhatsApp with all the roles until this is settled.
+
+**Owner's decision needed:**
+- **(recommended)** the company's key, held by the owner: made once on the owner's laptop, its file and passwords in the owner's password manager, a second offline copy; the colleague sends the unsigned release build and it is signed there;
+- or the colleague makes and keeps the key, with the same backups.
+
+**What then:**
+- make the key and record its SHA-256 fingerprint in the private records (never in the public repository: the app ID and the fingerprints are private);
+- production's `assetlinks.json` names only the release fingerprint; the test site names the test key (P134);
+- an SOP for signing a release and for the key's backup and recovery check, at the quarterly recovery check;
+- decide whether to enable APK Signature Scheme v3 key rotation, so a future key change does not force reinstalls.
+
+**Test key on record (private):** the test build's app ID and fingerprint were given by the colleague on 30 November 2026 and are kept for the test site's settings (P134); read from the test build and the Samsung, both match.
+
+**Related:** P134, P82, P105.

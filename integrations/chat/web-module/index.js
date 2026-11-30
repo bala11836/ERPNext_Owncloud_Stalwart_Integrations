@@ -4,9 +4,11 @@
 // 18-load-element-modules.sh adds it to config.json's "modules"). This one:
 //   * draws one left pane: each space the person is in is a heading that opens a drop-down of its rooms, one-to-one
 //     chats under "People", and any other room under "Other rooms"; Element's space strip, room list (with its
-//     search box, filter chips and "+"), home page buttons, settings, search dialog and prompts are hidden;
-//   * answers the Desk (only when the Desk frames it): "ready", the Desk's mode and font size ("look"), the Desk's
-//     search with Chat chosen ("find": Element's own message search over all rooms), "unsaved?" and "signout".
+//     filter chips and "+"), home page buttons, settings and prompts are hidden. Element's own search stays (owner,
+//     30 November 2026: "put back the apps's one search"): a "Search" button at the top of the pane opens Element's
+//     search window, Ctrl+K does the same, and a room's own message search is shown;
+//   * answers the Desk (only when the Desk frames it): "ready", the Desk's mode and font size ("look"), "unsaved?"
+//     and "signout".
 // It changes no file of Element's. It reads Element's own objects (window.mxMatrixClientPeg, mxSettingsStore,
 // mxDispatcher), which Element publishes for debugging: an upgrade is checked against this file (CHAT-5).
 const DESK = 'https://erp.example.com';
@@ -14,8 +16,11 @@ const FRAMED = window.self !== window.top;
 const OPEN_KEY = 'uf-chat-open-spaces';
 const STYLE = `
 .mx_SpacePanel,.mx_LeftPanel_roomListContainer>:not(#uf-chat-pane),.mx_ToastContainer,
-.mx_HomePage_default_buttons,.mx_HomePage_default_wrapper>*,.mx_RoomSummaryCard_search,
-.mx_UserSettingsDialog,.mx_SpotlightDialog_wrapper,.mx_SpaceCreateMenu_wrapper{display:none!important}
+.mx_HomePage_default_buttons,.mx_HomePage_default_wrapper>*,
+.mx_UserSettingsDialog,.mx_SpaceCreateMenu_wrapper{display:none!important}
+#uf-chat-pane .uf-search{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 10px;padding:7px 10px;border:1px solid var(--cpd-color-border-interactive-secondary);border-radius:8px;background:var(--cpd-color-bg-canvas-default);color:var(--cpd-color-text-secondary);font:var(--cpd-font-body-md-regular);cursor:pointer;text-align:left}
+#uf-chat-pane .uf-search span{flex:1 1 auto}
+#uf-chat-pane .uf-search kbd{font:inherit;font-size:12px;opacity:.8}
 .mx_LeftPanel_roomListContainer{display:flex;flex-direction:column}
 .mx_HomePage_default_wrapper::after{content:"Choose a room on the left.";color:var(--cpd-color-text-secondary);font:var(--cpd-font-body-lg-regular)}
 #uf-chat-pane{flex:1 1 auto;overflow-y:auto;padding:12px 8px 16px;box-sizing:border-box;font:var(--cpd-font-body-md-regular);color:var(--cpd-color-text-primary)}
@@ -145,6 +150,18 @@ function group(key, name, items, current, open, total) {
     return element('section', { class: 'uf-space' }, [head, list]);
 }
 
+/** Element's own search window (rooms, people and messages), as Ctrl+K opens it. */
+function searchButton() {
+    const button = element('button', { type: 'button', class: 'uf-search', 'aria-label': 'Search' },
+        [element('span', { text: 'Search' }), element('kbd', { text: /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K' })]);
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: !/Mac/.test(navigator.platform),
+            metaKey: /Mac/.test(navigator.platform), bubbles: true }));
+    });
+    return button;
+}
+
 let pane = null;
 let queued = false;
 function render() {
@@ -165,7 +182,7 @@ function render() {
     if (people.length) sections.push(group('people', 'People', people, current, open, people.reduce((s, r) => s + unread(r).total, 0)));
     if (other.length) sections.push(group('other', 'Other rooms', other, current, open, other.reduce((s, r) => s + unread(r).total, 0)));
     if (!sections.length) sections.push(element('p', { class: 'uf-empty', text: 'You are not in any room yet.' }));
-    pane.replaceChildren(...sections);
+    pane.replaceChildren(searchButton(), ...sections);
     // A space has no page of its own here: opening one shows the home view and its drop-down instead.
     const shown = current && cli.getRoom(current);
     if (shown && shown.isSpaceRoom()) location.hash = '#/home';
@@ -198,17 +215,17 @@ function onPaneClick(event) {
     }
 }
 
-/** Element's own settings, search dialog and "create" dialogs are not for people here: close them if opened. */
+/** Element's own settings and "create" dialogs are not for people here: close them if opened. */
 function closeUnwanted() {
-    for (const dialog of document.querySelectorAll('.mx_UserSettingsDialog,.mx_SpotlightDialog,.mx_CreateRoomDialog,.mx_SpaceCreateMenu')) {
+    for (const dialog of document.querySelectorAll('.mx_UserSettingsDialog,.mx_CreateRoomDialog,.mx_SpaceCreateMenu')) {
         const cancel = dialog.querySelector('.mx_Dialog_cancelButton');
         if (cancel) cancel.click();
         else dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
     }
 }
 window.addEventListener('keydown', (event) => {
-    // Ctrl+K (search) and Ctrl+, (settings) do nothing here.
-    if ((event.ctrlKey || event.metaKey) && ['k', 'K', ','].includes(event.key)) {
+    // Ctrl+, (settings) does nothing here; Ctrl+K opens Element's own search.
+    if ((event.ctrlKey || event.metaKey) && event.key === ',') {
         event.preventDefault();
         event.stopImmediatePropagation();
     }
@@ -234,47 +251,12 @@ function applyLook() {
     }
 }
 
-/** The Desk's search with Chat chosen: Element's own message search, over all rooms, on its own results screen. */
-async function find(text, round) {
-    const reply = (ok, reason) => tell({ type: 'found', round, ok, ...(reason ? { reason } : {}) });
-    const cli = client();
-    if (!cli || !cli.getUserId()) return reply(false, 'signed-out');
-    if (!window.mxDispatcher) return reply(false, 'unsupported');
-    await until(() => cli.isInitialSyncComplete && cli.isInitialSyncComplete(), 15000);
-    let roomId = currentRoomId(cli);
-    if (!roomId || !cli.getRoom(roomId) || cli.getRoom(roomId).isSpaceRoom()) {
-        const { spaces, people, other } = model(cli);
-        const first = [...spaces.flatMap((space) => space.items), ...people, ...other]
-            .find((room) => room.getMyMembership() === 'join');
-        if (!first) return reply(false, 'unsupported');
-        roomId = first.roomId;
-        location.hash = '#/room/' + encodeURIComponent(roomId);
-        await until(() => currentRoomId(cli) === roomId && document.querySelector('.mx_RoomView_body'), 8000);
-    }
-    window.mxDispatcher.dispatch({ action: 'focus_search' });
-    const input = await until(() => document.querySelector('input[name=room_message_search]'), 6000);
-    if (!input) return reply(false, 'unsupported');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    // The results start in the open room. The panel above them has two controls: one with words ("Search all
-    // rooms", in the person's language) that widens them to all rooms, and the cancel button, which has no words.
-    const widen = await until(() => {
-        const panel = document.querySelector('.mx_RoomSearchAuxPanel');
-        return panel && [...panel.querySelectorAll('button,a,[role=button]')].find((control) => (control.textContent || '').trim());
-    }, 8000);
-    if (!widen) return reply(false, 'unsupported');
-    widen.click();
-    reply(true);
-}
-
 function onMessage(event) {
     if (!FRAMED || event.origin !== DESK || event.source !== window.parent || !event.data || event.data.source !== 'cloud-desk') return;
     const data = event.data;
     if (data.type === 'look') {
         wantedLook = { font: data.font, theme: data.theme };
         applyLook();
-    } else if (data.type === 'find' && typeof data.text === 'string' && data.text.trim()) {
-        find(data.text.trim(), data.round).catch(() => tell({ type: 'found', round: data.round, ok: false, reason: 'unsupported' }));
     } else if (data.type === 'unsaved?') {
         const draft = [...document.querySelectorAll('.mx_BasicMessageComposer_input')].some((box) => (box.textContent || '').trim());
         tell({ type: 'unsaved', value: draft });

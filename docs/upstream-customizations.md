@@ -709,22 +709,23 @@ configuration we write (`integrations/chat/configure.py`).
   network list on the test site for addresses other than ours).
 - **Tests:** `tests/test_chat_stack.py`; live: sign in, open a room, post, sign out on the test site.
 
-### CHAT-8 Our module inside the chat screen: one left pane, the Desk's search and look (re-check every upgrade)
+### CHAT-8 Our module inside the chat screen: one left pane and the Desk's look (re-check every upgrade)
 
 - **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
   space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
-  "People" and any other room under "Other rooms"; no search box in the room list or on a space's page, no filter
-  chips, no "+", no space page, no settings screen, no prompts (device verification and the like); the message box
-  says "Send a message…" (no room is encrypted, CHAT-2). The Desk's mode and font size become Element's own
-  settings on the device; the Desk's search with Chat chosen runs Element's own message search over all rooms;
-  the Desk's sign-out ends the chat session.
+  "People" and any other room under "Other rooms"; no filter chips, no "+", no space page, no settings screen, no
+  prompts (device verification and the like); the message box says "Send a message…" (no room is encrypted,
+  CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
+  at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
+  The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
+  session.
 - **How:** `integrations/chat/web-module/index.js` (a module of Element Web's plug-in interface, version 2; the
   image loads every folder mounted under `/modules`), `integrations/chat/web-module/translations.json` (Element's
   `custom_translations_url`), `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`
   (`web`, mount `chat_web_1`). No file of Element's is replaced. The module reads Element's own objects that
   Element publishes for debugging (`window.mxMatrixClientPeg`, `mxSettingsStore`, `mxDispatcher`), Element's
-  class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer`, `mx_RoomSearchAuxPanel` and the others in
-  the module's style), the dispatcher action `focus_search`, the settings `baseFontSizeV2`, `theme` and
+  class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer` and the others in the module's style), Element's
+  Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
   `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
   `composer|placeholder_thread`.
 - **Made against:** Element Web 1.12.36 (image pinned in `deployment/stacks/chat.compose.json`), plug-in interface

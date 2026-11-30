@@ -37,33 +37,32 @@ class Module(unittest.TestCase):
                          'the module talks to nothing else')
 
     def test_the_desk_s_messages(self):
-        for kind in ("data.type === 'look'", "data.type === 'find'", "data.type === 'unsaved?'", "data.type === 'signout'"):
+        for kind in ("data.type === 'look'", "data.type === 'unsaved?'", "data.type === 'signout'"):
             self.assertIn(kind, MODULE)
-        for reply in ("type: 'ready', signedIn: false", "type: 'ready', signedIn: true", "type: 'found', round, ok",
+        self.assertNotIn("data.type === 'find'", MODULE, 'the Desk has no search box any more (owner, 30 November 2026)')
+        for reply in ("type: 'ready', signedIn: false", "type: 'ready', signedIn: true",
                       "type: 'unsaved', value: draft", "type: 'logout'"):
             self.assertIn(reply, MODULE)
-        for reason in ("'signed-out'", "'unsupported'"):
-            self.assertIn(reason, MODULE)
         # the mode and size are Element's own settings on this device, never a page zoom
         self.assertIn("store.setValue('baseFontSizeV2', null, 'device', Math.round(16 * font))", MODULE)
         self.assertIn("store.setValue('use_system_theme', null, 'device', true)", MODULE)
         self.assertNotIn('zoom', MODULE)
 
-    def test_the_search_is_element_s_own_over_all_rooms(self):
-        self.assertIn("window.mxDispatcher.dispatch({ action: 'focus_search' })", MODULE)
-        self.assertIn("input[name=room_message_search]", MODULE)
-        self.assertIn("document.querySelector('.mx_RoomSearchAuxPanel')", MODULE)
-        self.assertIn("find((control) => (control.textContent || '').trim())", MODULE,
-                      'the control with words widens to all rooms; the cancel button has none')
+    def test_element_s_own_search_is_back(self):
+        # owner, 30 November 2026: "put back the apps's one search"
+        self.assertIn("pane.replaceChildren(searchButton(), ...sections);", MODULE)
+        self.assertIn("new KeyboardEvent('keydown', { key: 'k', code: 'KeyK'", MODULE, 'the button opens what Ctrl+K opens')
+        self.assertIn("event.key === ',')", MODULE, 'only Ctrl+, (settings) is stopped')
+        hidden = re.search(r'const STYLE = `\n(.*?)\{display:none!important\}', MODULE, re.S).group(1)
+        for shown in ('.mx_SpotlightDialog_wrapper', '.mx_RoomSummaryCard_search'):
+            self.assertNotIn(shown, hidden, shown)
 
     def test_one_left_pane_and_nothing_people_should_not_use(self):
         hidden = re.search(r'const STYLE = `\n(.*?)\{display:none!important\}', MODULE, re.S).group(1)
         for selector in ('.mx_SpacePanel', '.mx_LeftPanel_roomListContainer>:not(#uf-chat-pane)', '.mx_ToastContainer',
-                         '.mx_HomePage_default_buttons', '.mx_RoomSummaryCard_search', '.mx_UserSettingsDialog',
-                         '.mx_SpotlightDialog_wrapper', '.mx_SpaceCreateMenu_wrapper'):
+                         '.mx_HomePage_default_buttons', '.mx_UserSettingsDialog', '.mx_SpaceCreateMenu_wrapper'):
             self.assertIn(selector, hidden)
-        self.assertIn("['k', 'K', ','].includes(event.key)", MODULE, 'Ctrl+K and Ctrl+, do nothing')
-        self.assertIn("'.mx_UserSettingsDialog,.mx_SpotlightDialog,.mx_CreateRoomDialog,.mx_SpaceCreateMenu'", MODULE)
+        self.assertIn("'.mx_UserSettingsDialog,.mx_CreateRoomDialog,.mx_SpaceCreateMenu'", MODULE)
         for heading in ("'People'", "'Other rooms'"):
             self.assertIn(heading, MODULE)
 

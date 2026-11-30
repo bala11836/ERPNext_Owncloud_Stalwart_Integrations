@@ -72,18 +72,151 @@ class MobileNativeTests(unittest.TestCase):
     def test_the_bar_is_the_five_agreed_places_and_unfinished_ones_stay_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         block = frame.split('enum class Place')[1].split('\n}')[0]
+        # The owner's bar of 29 November 2026, in the owner's order.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\("(\w+)"', block, re.M),
-                         [('TODAY', 'Today'), ('INBOX', 'Inbox'), ('CHAT', 'Chat'), ('MAIL', 'Mail'), ('MORE', 'More')])
+                         [('COCKPIT', 'Cockpit'), ('TASKS', 'Tasks'), ('INBOX', 'Inbox'), ('CHAT', 'Chat'), ('MORE', 'More')])
         # Only More is finished; the others exist in test builds only until their real screens do.
-        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true\)', block, re.M), ['TODAY', 'INBOX', 'CHAT', 'MAIL'])
+        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'TASKS', 'INBOX', 'CHAT'])
         self.assertNotIn('ComingScreen', frame)
-        # Everything behind More has a screen.
-        tools = re.findall(r'^    ([A-Z]+)\("', frame.split('enum class Tool')[1].split('\n}')[0], re.M)
-        self.assertEqual(tools, ['ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'DELEGATION', 'WELCOME'])
-        # What runs against a stand-in is in test builds only.
-        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true\)', frame.split('enum class Tool')[1].split('\n}')[0], re.M), ['DELEGATION', 'WELCOME'])
+        # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
+        # place that this build does not show falls back to the same first one.
+        self.assertIn('var chosen by rememberSaveable { mutableStateOf(places.first()) }', frame)
+        self.assertIn('val place = chosen.takeIf { it in places } ?: places.first()', frame)
+        # Everything behind More has a screen. Mail and HR live there, under "Work".
+        tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
+        tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
+        self.assertEqual(tools, ['MAIL', 'HR', 'ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        # What runs against a stand-in is in test builds only: Mail, HR, Delegation, Welcome and the Settings preview.
+        test_tools = re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', tool_block, re.M)
+        self.assertEqual(test_tools, ['MAIL', 'HR', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        # More's three groups; the "Test builds only" group holds nothing a real build shows.
+        self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
+        groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
+        self.assertEqual(groups, {'MAIL': 'WORK', 'HR': 'WORK', 'ALERTS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP',
+                                  'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
+        for tool, group in groups.items():
+            if group == 'TEST':
+                self.assertIn(tool, test_tools)
+        # Mail and HR bring their own way back, so they are drawn before the others; every other tool has its branch.
+        self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
+        self.assertIn('mail = { leave -> MailPreviewScreen(', frame)
+        self.assertIn('if (tool == Tool.HR) {\n        HrPreviewScreen(', frame)
         for tool in tools:
-            self.assertRegex(frame, rf'Tool\.{tool} -> \w+Screen\(')
+            if tool not in ('MAIL', 'HR'):
+                self.assertRegex(frame, rf'Tool\.{tool} -> \w+Screen\(')
+        # A module the server switches off only hides; every module name is one the settings know, and More has none,
+        # so it always stays.
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        known = re.findall(r'"(\w+)"', settings.split('val MODULE_NAMES = listOf(')[1].split(')')[0])
+        modules = dict(re.findall(r'^    ([A-Z]+)\([^\n]*module = "(\w+)"', block + tool_block, re.M))
+        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'MAIL': 'mail', 'HR': 'hr'})
+        self.assertLessEqual(set(modules.values()), set(known))
+        self.assertIn('MORE("More", "More", R.drawable.ic_more),', block)
+
+    def test_tasks_hr_and_the_settings_preview_are_stand_ins_for_test_builds_only(self):
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, testOnly = true, module = "tasks"\)')
+        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, testOnly = true, module = "hr"\)')
+        self.assertRegex(frame, r'SETTINGS\("Settings preview", "[^"]+", R\.drawable\.ic_display, Group\.TEST, testOnly = true\)')
+        # The stand-ins keep everything in memory: no storage, no network, no safe.
+        for name in ('TasksPreview.kt', 'SettingsPreview.kt'):
+            self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8'), r'Safe|SharedPreferences|HttpTransport|Saver|File\(', name)
+        # HR's stand-in sends through the real calling layer, but only to its own pretend server.
+        hr = (KOTLIN / 'HrPreview.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(hr, r'Safe|SharedPreferences|HttpTransport|File\(')
+        self.assertEqual(re.findall(r'\bSaver\(([^\n]*)\) \}', hr), ['Tracer(), standInServer(signal)'])
+        # A changed setting is one the rules allow (within its limits), and only the test-only preview changes any.
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertIn('setting.read(value)?.let { AppSettings(values + (setting.key to it), sources + (setting.key to SettingSource.THIS_PHONE)) }', settings)
+        self.assertIn('class AppSettings private constructor(', settings)
+        self.assertEqual(frame.count('onSettings = changeSettings'), 1)
+        self.assertIn('Tool.SETTINGS -> SettingsPreviewScreen(settings, state.settingProblems, onSettings)', frame)
+
+    def test_no_made_up_count_reaches_a_real_build(self):
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        counts = frame.split('val counts = remember {')[1].split('\n    }')[0]
+        # A real build starts with no numbers at all; the stand-ins' numbers come only after that question.
+        self.assertLess(counts.index('if (!state.testBuild) mutableStateMapOf()'), counts.index('else mutableStateMapOf('))
+        # Every made-up number in the frame is behind the test-build question.
+        made_up = [line.strip() for line in frame.splitlines() if re.search(r'standIn\w+\(', line) and not line.strip().startswith(('//', '*'))]
+        self.assertEqual(len(made_up), 2)
+        self.assertTrue(made_up[0].startswith('else mutableStateMapOf('), made_up[0])
+        self.assertIn('{ if (state.testBuild) counts[Place.TASKS] = standInTasksWaiting(', made_up[1])
+        # Any other number comes from a screen that only a test build shows.
+        for place, owner in (('TASKS', 'TasksPreviewScreen('), ('INBOX', 'InboxPreviewScreen('), ('CHAT', 'ChatPreviewScreen('), ('MORE', 'MailPreviewScreen(')):
+            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line]
+            self.assertEqual(len(lines), 1, place)
+            self.assertIn(owner, lines[0])
+        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 5)
+
+    def test_approvals_stay_signed_whatever_the_settings_say(self):
+        # Two settings may switch the fingerprint off: for a person's own request (B33) and for small task steps (B50).
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertEqual(sorted(set(re.findall(r'YesNo\("(\w*fingerprint\w*)"', settings))), ['own_request_fingerprint', 'tasks_small_step_fingerprint'])
+        kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
+        readers = sorted(name for name, text in kotlin.items() if re.search(r'ownRequestFingerprint|tasksSmallStepFingerprint|OWN_REQUEST_FINGERPRINT|TASKS_SMALL_STEP_FINGERPRINT', text))
+        self.assertEqual(readers, ['HrScreen.kt', 'TasksScreen.kt'])
+        # The Inbox (approve, reject, attendance sheets, delegation) reads no setting but the reminder's hours, and
+        # asks for the fingerprint without any condition.
+        inbox = kotlin['InboxScreen.kt']
+        self.assertEqual(sorted(set(re.findall(r'settings\.\w+|AppSettings\.\w+\.\w+', inbox))), ['AppSettings.DEFAULTS.remindHours'])
+        self.assertNotIn('settings:', inbox)
+        self.assertEqual(inbox.count('actions.sign('), 3)
+        for part in ('fun decide(', 'fun review(', 'fun delegate('):
+            body = inbox.split(part)[1].split('\n    }\n')[0]
+            self.assertNotRegex(body, r'settings|[Ff]ingerprint|signs\(|go\(\)', part)
+        for name in ('ReviewScreen.kt', 'DelegateScreen.kt'):
+            self.assertNotRegex(kotlin[name], r'settings\.|AppSettings\.\w+\.(?!remindHours)', name)
+        # In Tasks only a small step (start or waiting on the person's own task, a new task for oneself) may go
+        # unsigned; every other step, and every one on someone else's task, is signed whatever the setting says.
+        tasks = kotlin['TasksScreen.kt']
+        self.assertIn('val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }', tasks)
+        signed = tasks.split('fun signed(what: String, small: Boolean, go: () -> Unit) {')[1].split('\n    }\n')[0]
+        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }'))
+        # A second tap while the fingerprint is asked asks nothing more.
+        self.assertLess(signed.index('if (busy) return'), signed.index('if (!signs(small)) return go()'))
+        self.assertEqual(tasks.count('actions.sign('), 1)
+        self.assertIn('val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }', tasks)
+        self.assertIn('private val SMALL_STEPS = setOf(TaskAction.START, TaskAction.WAIT)', tasks)
+        self.assertIn('val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }', tasks)
+        self.assertEqual(re.findall(r'small = ([^)]+\))', tasks), ['smallStep(target, chosen)', 'forMe(new)'])
+        # The kinds of small step are named in that one rule only, and what a button says is what will happen.
+        self.assertEqual(tasks.count('SMALL_STEPS'), 2)
+        self.assertEqual(re.findall(r'\bsigns\((\w+\([^)]*\))\)', tasks), ['smallStep(task, chosen)', 'forMe(unanswered)', 'forMe(it)'])
+        # A task made from a chat message is for someone else: always signed.
+        chat = kotlin['ChatScreen.kt']
+        self.assertEqual(chat.count('actions.sign('), 1)
+        self.assertIn('actions.sign(Tasks.questionNew(new, people)) { signed, why ->', chat)
+        # And it exists only while the tasks module is on: switched off, nobody makes a task from a message.
+        self.assertIn('val makeTask = if ("tasks" in settings.modules) settings.chatMakeTask else "nobody"', chat)
+        self.assertEqual(re.findall(r'Chat\.mayMakeTask\(manager, \w+, (\w+(?:\.\w+)*)\)', chat), ['makeTask'])
+        # One rule for both the page and the button; a message a task was made from offers no second (one task per message).
+        self.assertIn('val mayTask = { message: Message -> Chat.mayMakeTask(manager, message, makeTask) && !drafts.made(message.id) }', chat)
+        self.assertIn('thread?.messages?.firstOrNull { it.id == taskFor && mayTask(it) }', chat)
+        self.assertIn('ThreadView(room, thread, now, hours, mayTask, ', chat)
+        self.assertEqual(chat.count('settings.chatMakeTask'), 1)
+        # Only managers make a task from a message (#169 `chat_source`): the setting can only switch that off.
+        self.assertIn('val CHAT_MAKE_TASK = OneOf("chat_make_task", "B40", "\\"Make a task\\" from a message", "managers", listOf("nobody", "managers"))', settings)
+        # A new task's due date is the server's rule (always one, today or later), not a setting.
+        self.assertNotIn('tasks_due', settings)
+        self.assertIn('onTask = if (mayMakeTask(message)) ({ onTask(message.id) }) else null,', chat)
+        # Both are off by default, and HR's covers only the person's own leave request and its cancelling.
+        self.assertIn('YesNo("own_request_fingerprint", "B33", "Fingerprint to send or cancel one\'s own request", false)', settings)
+        self.assertRegex(settings, r'YesNo\("tasks_small_step_fingerprint", "B50", "[^"]+", false\)')
+        hr = kotlin['HrScreen.kt']
+        self.assertEqual(re.findall(r'^        signed\("(\w+ \w+)', hr, re.M), ['Ask for', 'Cancel leave'])
+        self.assertNotRegex(hr, r'[Aa]pprove with|actions\.(decide|review|delegate)')
+
+    def test_the_rules_are_checked_against_the_phones_java(self):
+        # The rules module is tested on the PC's Java but runs on the phone's; this test keeps out what Android lacks.
+        test = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/AndroidJavaTest.kt').read_text(encoding='utf-8')
+        self.assertIn('class AndroidJavaTest {', test)
+        self.assertIn('@Test\n    fun theRulesUseOnlyPartsOfJavaThatAndroidHas()', test)
+        self.assertIn('File("src/main/kotlin").walk()', test)
+        self.assertIn('"LocalDate.EPOCH"', test)
+        self.assertIn('assertEquals(emptyList<String>(), found)', test)
+        self.assertIn('assertEquals("rules files were read", true, sources.size > 5)', test)
+        self.assertIn('":core:test"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'), 'the check command runs it')
 
     def test_delegation_is_signed_and_keeps_to_its_rules(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Delegation.kt').read_text(encoding='utf-8')
@@ -140,9 +273,11 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'WELCOME\("Welcome preview", "[^"]+", R\.drawable\.ic_key, testOnly = true\)')
-        self.assertIn('Place.entries.filter { !it.testOnly || state.testBuild }', frame)
-        self.assertIn('Tool.entries.filter { !it.testOnly || state.testBuild }', frame)
+        self.assertRegex(frame, r'WELCOME\("Welcome preview", "[^"]+", R\.drawable\.ic_key, Group\.TEST, testOnly = true\)')
+        # A test-only place or tool needs a test build; the modules setting can only take away, never add.
+        self.assertIn('Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) }', frame)
+        self.assertIn('Tool.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) }', frame)
+        self.assertEqual(frame.count('.entries.filter {'), 2)
         # The first screen is decided in the rules module, never by the person, and a key on the phone wins.
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8')
         self.assertIn('key == KeyState.PRESENT -> Welcome.Unlock', rules.split('fun welcomeFor(')[1].split('\n')[1])
@@ -163,7 +298,8 @@ class MobileNativeTests(unittest.TestCase):
         kotlin = ''.join(p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt'))
         self.assertNotRegex(kotlin, r'DEVICE_CREDENTIAL|BIOMETRIC_WEAK|setDeviceCredentialAllowed')
         # A miss is written before anything else happens, and the fifth erases.
-        count = lock.split('fun countMiss(): Boolean {')[1].split('lateinit var prompt')[0]
+        count = lock.split('internal fun countMiss(): Boolean {')[1].split('\n    }\n')[0]
+        self.assertEqual(lock.count('putInt(MISSES,'), 1)
         self.assertLess(count.index('prefs.edit(commit = true) { putInt(MISSES, now) }'), count.index('erase(KeyLoss.MISSES)'))
         self.assertIn('countMiss()', lock.split('override fun onAuthenticationFailed()')[1].split('override fun')[0])
         self.assertIn('countMiss()', lock.split('override fun onAuthenticationError(')[1].split('when (errorCode)')[0])
@@ -180,9 +316,43 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val testBuild = BuildConfig.DEBUG', main)
         self.assertIn('check(BuildConfig.DEBUG || view.key != KeyState.NONE)', main)
         self.assertIn('Session.left()', main.split('override fun onStop()')[1].split('}')[0])
+        # The numbers are settings: 5 misses, 3 minutes away and 12 hours (one site shift) without a connection by
+        # default, the owner's numbers of 27 November 2026. A setting
+        # is used only within hard limits that are logic (3 to 10 misses, at most 30 minutes, at most 24 hours), so
+        # no server and no test build can make the lock looser than them.
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lock.kt').read_text(encoding='utf-8')
-        self.assertIn('const val MAX_MISSES = 5', rules)
-        self.assertIn('const val AWAY_MS = 5 * 60 * 1000L', rules)
+        for limit in ('const val FEWEST_MISSES = 3', 'const val MOST_MISSES = 10', 'const val FEWEST_AWAY_MINUTES = 1', 'const val MOST_AWAY_MINUTES = 30',
+                      'const val FEWEST_OFFLINE_HOURS = 1', 'const val MOST_OFFLINE_HOURS = 24'):
+            self.assertIn(limit, rules)
+        # The rules bring every number into the hard limits themselves, whatever a caller passes.
+        self.assertIn('private fun missLimit(max: Int) = max.coerceIn(FEWEST_MISSES, MOST_MISSES)', rules)
+        self.assertIn('fun erases(misses: Int, max: Int = AppSettings.DEFAULTS.lockMisses): Boolean = misses >= missLimit(max)', rules)
+        self.assertIn('fun triesLeft(misses: Int, max: Int = AppSettings.DEFAULTS.lockMisses): Int = missLimit(max).let { (it - misses).coerceIn(0, it) }', rules)
+        self.assertIn('fun awayMs(minutes: Int = AppSettings.DEFAULTS.lockAwayMinutes): Long = minutes.coerceIn(FEWEST_AWAY_MINUTES, MOST_AWAY_MINUTES) * 60_000L', rules)
+        self.assertIn('leftAt != null && (now < leftAt || now - leftAt >= awayMs.coerceIn(FEWEST_AWAY_MINUTES * 60_000L, MOST_AWAY_MINUTES * 60_000L))', rules)
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertIn('Whole("lock_misses", "B45", "Misses before the key is erased", 5, LockRules.FEWEST_MISSES, LockRules.MOST_MISSES, "misses", toNearestLimit = true)', settings)
+        self.assertIn('Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 3, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)', settings)
+        self.assertIn('Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 12, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)', settings)
+        # A number outside its limits is never used as sent: a lock number becomes the nearest limit (never looser
+        # than the hard limits, never looser than asked), any other the default; on the phone nothing changes.
+        self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
+        self.assertIn('fun nearest(raw: Any): Int? = whole(raw)?.takeIf { toNearestLimit && it !in min..max }?.coerceIn(min.toLong(), max.toLong())?.toInt()', settings)
+        self.assertIn('val toNearestLimit: Boolean = false)', settings)
+        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours'])
+        parse = settings.split('fun parse(')[1]
+        self.assertLess(parse.index('if (value == null && nearest != null) {'), parse.index('values[setting.key] = nearest'))
+        self.assertEqual(re.findall(r'values\[setting\.key\] = (\w+)', parse), ['nearest', 'value'])
+        self.assertIn('require(default in min..max)', settings)
+        self.assertIn('val value = setting.read(raw)', settings)
+        self.assertIn('setting.read(value)?.let { AppSettings(', settings)
+        self.assertIn('class AppSettings private constructor(', settings)
+        # The lock uses exactly these: the miss that reaches the set number erases, and the set minutes away lock.
+        self.assertLess(count.index('val erases = LockRules.erases(now, SettingsInUse.now.lockMisses)'), count.index('if (erases) erase(KeyLoss.MISSES)'))
+        self.assertEqual(lock.count('LockRules.awayMs(SettingsInUse.now.lockAwayMinutes)'), 2)
+        self.assertIn('if (LockRules.mustLock(leftAt, SystemClock.elapsedRealtime(), LockRules.awayMs(SettingsInUse.now.lockAwayMinutes))) lock()', lock)
+        # The settings in use start as the defaults and are only ever a value the rules built.
+        self.assertIn('var now: AppSettings = AppSettings.DEFAULTS', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
 
     def test_the_safe_stores_nothing_in_the_clear_and_goes_with_the_key(self):
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
@@ -218,22 +388,42 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_chat_stand_in_stays_out_of_the_real_app_and_sends_nothing(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'CHAT\("Chat", "Chat", R\.drawable\.ic_chat, testOnly = true\)')
+        self.assertRegex(frame, r'CHAT\("Chat", "Chat", R\.drawable\.ic_chat, testOnly = true, module = "chat"\)')
         # The stand-in keeps everything in memory: no storage, no network, no safe.
         preview = (KOTLIN / 'ChatPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
         screen = (KOTLIN / 'ChatScreen.kt').read_text(encoding='utf-8')
-        # People are told that company rooms are kept, and every chat button needs its action.
-        self.assertIn('if (room.company) Text("Company room. Messages here are kept by the company."', screen)
+        # People are told that the company keeps and can read every message: on the list, in a room, in a
+        # conversation and where a new one is written.
+        self.assertIn('const val CHAT_NOT_PRIVATE = "Company chat is not private: the company keeps every message and can read it."', screen)
+        self.assertEqual(screen.count('Muted(CHAT_NOT_PRIVATE)'), 4)
+        # Every chat button needs its action: the five that change something have no default.
         actions = screen.split('class ChatActions(')[1].split('\n)')[0]
-        self.assertEqual(actions.count('->'), 3)
-        self.assertNotIn('= {', actions)
+        fields = re.findall(r'^    val (\w+): ([^\n]+),$', actions, re.M)
+        self.assertEqual([name for name, _ in fields], ['opened', 'send', 'delete', 'sign', 'makeTask', 'newId', 'startDirect'])
+        self.assertEqual([name for name, kind in fields if ' = ' in kind], ['newId', 'startDirect'])
+        # The two with a default are no button without an action: an ID maker, and the one-to-one chat, whose button
+        # exists only when its action was given and the setting (off by default) allows it.
+        self.assertIn('val newId: () -> String = { UUID.randomUUID().toString() },', actions)
+        self.assertIn('val startDirect: ((user: String) -> String?)? = null,', actions)
+        self.assertIn('val direct = actions.startDirect.takeIf { settings.chatOneToOne }', screen)
+        self.assertIn('onDirect = if (direct != null) ({ taskNote = null; choosing = true }) else null,', screen)
+        self.assertEqual(screen.count('actions.startDirect'), 1)
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertIn('YesNo("chat_one_to_one", "B36", "One-to-one chats", false)', settings)
+        # How long chat stays on the phone is a setting: 7 days by default, never more than 30; conversations are
+        # archived after 72 hours by default (1 to 720).
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Chat.kt').read_text(encoding='utf-8')
-        self.assertIn('const val KEEP_DAYS = 7L', rules)
+        self.assertIn('Whole("chat_keep_days", "B39", "Chat kept on the phone", 7, 1, 30, "days")', settings)
+        self.assertIn('Whole("chat_archive_hours", "B39", "Conversations archived after", 72, 1, 720, "hours")', settings)
+        self.assertIn('fun kept(thread: ChatThread, now: LocalDateTime, days: Int = AppSettings.DEFAULTS.chatKeepDays): ChatThread? {', rules)
+        self.assertIn('val edge = now.minusDays(days.toLong())', rules)
+        self.assertIn('hours: Int = AppSettings.DEFAULTS.chatArchiveHours): Boolean = !thread.last.at.plusHours(hours.toLong()).isAfter(now)', rules)
 
     def test_the_mail_stand_in_stays_out_of_the_real_app_and_the_protections_are_built_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'MAIL\("Mail", "Mail", R\.drawable\.ic_mail, testOnly = true\)')
+        self.assertRegex(frame, r'MAIL\("Mail", "[^"]+", R\.drawable\.ic_mail, Group\.WORK, testOnly = true, module = "mail"\)')
+        self.assertNotIn('MAIL', frame.split('enum class Place')[1].split('\n}')[0])
         preview = (KOTLIN / 'MailPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(|UriHandler|Intent')
         screen = (KOTLIN / 'MailScreen.kt').read_text(encoding='utf-8')
@@ -243,8 +433,23 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('It leads to $host.', asked)
         self.assertIn('onOpenLink(link)', asked)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(')
-        # No "save to phone": the owner's decision is a setting that is off.
-        self.assertNotRegex(screen, r'[Ss]ave to (the )?phone"\s*,')
+        # "Save to the phone" is the owner's setting, and it is off: the one button exists only where the setting
+        # allows it and an action was given; otherwise the person is told it is switched off.
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertIn('YesNo("mail_save_attachments", "B41", "Save mail attachments to the phone", false)', settings)
+        self.assertIn('saveAttachments: Boolean = AppSettings.DEFAULTS.mailSaveAttachments,', screen)
+        self.assertIn('val save: ((file: String) -> Unit)? = null,', screen)
+        self.assertEqual(len(re.findall(r'[Ss]ave to (?:the )?phone"\s*,', screen)), 1)
+        saving = [line.strip() for line in screen.split('val save = actions.save.takeIf { saveAttachments }')[1].split('\n')[1:3]]
+        self.assertEqual(saving, ['if (save == null) Notice(StatusKind.INFO, "Attachments open here, inside the app. Saving to the phone is switched off.")',
+                                  'else OutlineButton("Save to the phone", { save(file) })'])
+        self.assertEqual(screen.count('actions.save'), 1)
+        # The only one who gives that action is the test-only stand-in, and it saves nothing.
+        kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
+        self.assertEqual(sorted(name for name, text in kotlin.items() if re.search(r'(?<!class )MailActions\(', text)), ['MailPreview.kt'])
+        self.assertIn('save = { file -> note = "Stand-in: $file would be saved to the phone." },', preview)
+        # Whose mail is "outside" comes from the settings; with none set, every address is outside (the careful way).
+        self.assertIn('Texts("mail_company_domains", "B42", "Company mail domains", emptyList(), lower = true, valid = ::domain, what = "domains")', settings)
         self.assertIn('This mail goes outside the company', screen)
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Mail.kt').read_text(encoding='utf-8')
         self.assertIn('RECEIVED("Received")', rules)
@@ -276,14 +481,20 @@ class MobileNativeTests(unittest.TestCase):
         preview = (KOTLIN / 'TodayPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'TODAY\("Today", "Today", R\.drawable\.ic_today, testOnly = true\)')
+        # Today's stand-in is what Cockpit shows until sign-in exists.
+        self.assertRegex(frame, r'COCKPIT\("Cockpit", "Cockpit", R\.drawable\.ic_cockpit, testOnly = true, module = "cockpit"\)')
         screen = (KOTLIN / 'TodayScreen.kt').read_text(encoding='utf-8')
         # A card is a button only when it has somewhere to lead.
         self.assertIn('onClick = if (lead != null) ({ onOpen(lead) }) else null', screen)
+        # And its place must be one this build shows: a card for a module that is off is no button.
+        self.assertIn('val lead = card.lead?.takeIf { it in open }', screen)
+        self.assertIn('val leads = setOfNotNull(Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools })', frame)
+        self.assertIn('Place.COCKPIT -> TodayPreviewScreen(open = leads, onOpen = {', frame)
+        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'INBOX\("Inbox", "Inbox", R\.drawable\.ic_inbox, testOnly = true\)')
+        self.assertRegex(frame, r'INBOX\("Inbox", "Inbox", R\.drawable\.ic_inbox, testOnly = true, module = "inbox"\)')
         # The frame cannot be built without the fingerprint question: it has no default.
         self.assertIn('    sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,', frame)
         self.assertIn('    alertActions: AlertActions,', frame)
@@ -312,7 +523,13 @@ class MobileNativeTests(unittest.TestCase):
         # Two decisions and no final one. No "decide later": who does not decide delegates or is reminded.
         self.assertIn('enum class Decision(val done: String) { APPROVED("Approved"), REJECTED("Rejected") }', rules)
         self.assertNotRegex(rules + screen, r'Hold\b|Decide later|ON_HOLD')
-        self.assertIn('OutlineButton("Remind me in 2 hours", onRemind)', screen)
+        # The reminder's words are the rules' own; its hours are a setting (2 by default, 1 to 24), not a choice.
+        self.assertIn('OutlineButton(Alerts.remindLabel(remindHours), onRemind)', screen)
+        alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        self.assertIn('fun remindLabel(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind me in ${hours(hours)}"', alerts)
+        self.assertIn('private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"', alerts)
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
         preview = (KOTLIN / 'InboxPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
 
@@ -326,10 +543,20 @@ class MobileNativeTests(unittest.TestCase):
         # No second line of text, no ready-made notification from the signal, nothing but the short fields.
         self.assertNotRegex(center, r'setContentText|setStyle|setSubText|message\.notification')
         # No choice on a ringing alert decides: each opens the app (and its lock) or only stops the ringing for now.
-        self.assertEqual(re.findall(r'\.addAction\(0, "([\w ]+)", (\w+)\(', center),
-                         [('Stop', 'tap'), ('Open', 'open'), ('Approve', 'open'), ('Reject', 'open'), ('Remind in 2 hours', 'tap'), ('Open', 'open'), ('Remind in 2 hours', 'tap')])
-        # The reminder is fixed at 2 hours (2 minutes in test builds), has no chooser, and asks for nothing exact.
-        self.assertIn('val REMIND_MS = if (BuildConfig.DEBUG) 2 * 60_000L else 2 * 60 * 60_000L', center)
+        remind = 'Alerts.remindShort(SettingsInUse.now.remindHours)'
+        self.assertEqual(re.findall(r'\.addAction\(0, ("[\w ]+"|[\w.]+\([\w.]*\)), (\w+)\(', center),
+                         [('"Stop"', 'tap'), ('"Open"', 'open'), ('"Approve"', 'open'), ('"Reject"', 'open'), (remind, 'tap'), ('"Open"', 'open'), (remind, 'tap')])
+        self.assertEqual(center.count('.addAction('), 7)
+        # The reminder's button is the rules' own sentence with the set hours: "Remind in 2 hours" by default.
+        self.assertIn('fun remindShort(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind in ${hours(hours)}"', rules)
+        self.assertIn('private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"', rules)
+        # The reminder's hours are a setting (2 by default, never outside 1 to 24; minutes in test builds). It has no
+        # chooser, and asks for nothing exact.
+        self.assertIn('fun remindMs(hours: Int = SettingsInUse.now.remindHours): Long = if (BuildConfig.DEBUG) hours * 60_000L else hours * 60 * 60_000L', center)
+        settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
+        self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
+        self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
+        self.assertEqual(re.findall(r'remindMs\(([^)]*)\)', center.split('fun remindMs(')[1]), ['', ''])
         self.assertNotRegex(center, r'setExact|setAlarmClock|SCHEDULE_EXACT_ALARM')
         self.assertIn('.setFullScreenIntent(page, true)', center)
         # "Over other apps" is used for one thing: opening the app's own full page for a ringing alert, where the
@@ -365,7 +592,13 @@ class MobileNativeTests(unittest.TestCase):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         self.assertIn('AlertCenter.clear(app)', lock.split('private fun erase(')[1].split('\n    }')[0])
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertIn('if (goTo in places) {', frame)
+        self.assertIn('if (goTo in places && (goTool == null || goTool in tools)) {', frame)
+        # Mail lives under More: a mail alert names More and its Mail screen, and only these fixed places are named.
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL }', main)
+        self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null)', main))), ['Place.CHAT', 'Place.INBOX', 'Place.MORE', 'null'])
+        self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null)', main))), ['Tool.MAIL', 'null'])
+        self.assertIn('place == Place.MORE && tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8') + (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('implementation("com.google.firebase:firebase-messaging:26.0.2")', build)

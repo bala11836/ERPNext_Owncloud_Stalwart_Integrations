@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -9,8 +10,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.Alerts
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Entry
 import com.example.erp.core.Inbox
 import com.example.erp.core.Item
@@ -33,6 +37,7 @@ fun ReviewPart(
     onReview: (approve: List<String>, reject: Map<String, String>) -> Unit,
     onDelegate: (() -> Unit)?,
     onRemind: () -> Unit,
+    remindHours: Int = AppSettings.DEFAULTS.remindHours,
 ) {
     val entries = Reviews.entries(item)
     // In memory only, and only for the version of the sheet and of its workers that is on the screen.
@@ -106,7 +111,7 @@ fun ReviewPart(
         }
     }
     if (onDelegate != null) OutlineButton("Delegate", onDelegate)
-    OutlineButton("Remind me in 2 hours", onRemind)
+    OutlineButton(Alerts.remindLabel(remindHours), onRemind)
 }
 
 @Composable
@@ -123,10 +128,15 @@ private fun WorkerCard(
     onNote: (String) -> Unit,
     onPhoto: () -> Unit,
 ) = Panel {
-    Text(entry.name, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-    Text(entry.text, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+    // The name, what was recorded and the way to the photo share one row, so a long sheet stays short.
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(entry.name, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            Text(entry.text, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+        }
+        SmallAction(if (photoOpen) "Hide photo" else "Photo", onPhoto, says = if (photoOpen) "Hide the photo of ${entry.name}" else "Show the photo of ${entry.name}")
+    }
     if (entry.unusual != null) Status(StatusKind.WARN, entry.unusual!!)
-    OutlineButton(if (photoOpen) "Hide the photo of ${entry.name}" else "Show the photo of ${entry.name}", onPhoto)
     // ponytail: the made-up data has no photos; the real one is loaded from the server and shown here, large.
     if (photoOpen) Notice(StatusKind.NONE, "No photo in the made-up data. The real photo shows here, large.")
     val notMine = entry.notMine

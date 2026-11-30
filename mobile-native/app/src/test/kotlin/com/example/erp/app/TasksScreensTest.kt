@@ -1,0 +1,629 @@
+package com.example.erp.app
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import com.example.erp.core.AppSettings
+import com.example.erp.core.LockRules
+import com.example.erp.core.Palette
+import com.example.erp.core.Palettes
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.erp.core.Level
+import com.example.erp.core.TaskAction
+import com.example.erp.core.TaskLists
+import com.example.erp.core.TaskPerson
+import com.example.erp.core.TaskResult
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Tasks against its stand-in: every look, phone and tablet width, double font; every task, every action and the
+ * new-task page open and lead back; and what each person may do, signed with the fingerprint.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class TasksScreensTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val now = LocalDateTime.of(2026, 11, 30, 9, 15)
+
+    /** The time the screen is shown at; a test may move it on (past midnight) while the screen stays. */
+    private var shownNow by mutableStateOf(now)
+
+    /** Every new task the screen sent, as it was sent. */
+    private val sentTasks = mutableListOf<com.example.erp.core.NewTask>()
+    private val signed = mutableListOf<String>()
+    private var fingerprintMatches = true
+    private val counts = mutableListOf<Int>()
+
+    /** Each test has its own draft; the stand-in's file-level one would carry a draft from one test into the next. */
+    private val standInDraft = TaskDraft()
+
+    /** These tests follow the signed path: the fingerprint on small steps switched on (B50; off by default). */
+    private val smallStepsSigned = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.TASKS_SMALL_STEP_FINGERPRINT, true)!!
+
+    private fun show(palette: Palette = Palettes.LIGHT, settings: com.example.erp.core.AppSettings = smallStepsSigned) = compose.setContent {
+        ErpTheme(palette) {
+            TasksPreviewScreen(
+                settings = settings,
+                sign = { what, done -> signed += what; done(fingerprintMatches, if (fingerprintMatches) null else LockRules.missWords(1)) },
+                onCount = { counts += it },
+                now = now,
+                draft = standInDraft,
+            )
+        }
+    }
+
+    /** The request IDs a pretend server received for new tasks, and its answers in order (then "Saved"). */
+    private val ids = mutableListOf<String>()
+    private val answers = ArrayDeque<TaskResult>()
+    private var here by mutableStateOf(true)
+
+    /** With [holdFingerprint], the fingerprint question stays open until the test answers it through [held]. */
+    private var holdFingerprint = false
+    private var held: ((Boolean, String?) -> Unit)? = null
+
+    /** Tasks against a pretend server that is online but can lose answers; [here] false plays "in another place". */
+    private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection) = compose.setContent {
+        ErpTheme(Palettes.LIGHT) {
+            if (here) {
+                TasksScreen(
+                    TaskPerson("worker-a", Level.MEMBER), lists, mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
+                    TasksActions(
+                        sign = { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
+                        act = { _, _, _, _ -> act },
+                        add = { ids += it.requestId; sentTasks += it; answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.") },
+                    ),
+                    draft,
+                    smallStepsSigned,
+                )
+            } else {
+                Text("Another place")
+            }
+        }
+    }
+
+    private fun sequenced(): TaskDraft {
+        var next = 0
+        return TaskDraft { "request-id-${next++}" }
+    }
+
+    private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
+    private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
+    private fun buttons(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().size
+    private fun type(label: String, text: String) = reach(compose.onNode(hasSetTextAction() and hasText(label))).performTextInput(text)
+    private fun back() = reach(compose.onNodeWithContentDescription("Back")).performClick()
+    private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
+
+    /** Everything that can be tapped is at least 48 dp tall, and no text reaches past the screen's side. */
+    private fun checkLayout(where: String) {
+        val root = compose.onRoot().fetchSemanticsNode()
+        val min = with(root.layoutInfo.density) { 48.dp.toPx() }
+        val tappable = SemanticsMatcher("can be tapped") { it.config.getOrNull(SemanticsActions.OnClick) != null }
+        for (node in compose.onAllNodes(tappable).fetchSemanticsNodes()) {
+            assertTrue("$where: a tap target is only ${node.size.height} px tall (needs $min)", node.size.height >= min - 1)
+        }
+        val text = SemanticsMatcher("has text") { it.config.getOrNull(SemanticsProperties.Text) != null }
+        for (node in compose.onAllNodes(text).fetchSemanticsNodes()) {
+            val words = node.config[SemanticsProperties.Text].joinToString()
+            assertTrue("$where: \"$words\" has no size", node.size.width > 0 && node.size.height > 0)
+            assertTrue("$where: \"$words\" runs off the side", node.boundsInRoot.left >= -1 && node.boundsInRoot.right <= root.size.width + 1)
+        }
+    }
+
+    /** Opens a task, every action it offers and leads back from each, then back to the list. */
+    private fun everyAction(title: String, where: String) {
+        tap(title)
+        heading(title)
+        checkLayout("$where / $title")
+        for (action in TaskAction.entries) {
+            if (buttons(action.label) == 0) continue
+            tap(action.label)
+            shown("${action.label} with your fingerprint")
+            checkLayout("$where / $title / ${action.label}")
+            tap("Back to the task")
+            heading(title)
+        }
+        back()
+        heading("Tasks")
+    }
+
+    private fun walk(palette: Palette) {
+        show(palette)
+        val name = palette.name
+        heading("Tasks")
+        checkLayout("$name / mine")
+        for (title in listOf("Order safety helmets", "Fix the site office door", "Clear the drain at the Site A gate", "Send the cement stock count", "Photograph the column shuttering")) {
+            everyAction(title, "$name / mine")
+        }
+        tap("Team")
+        checkLayout("$name / team")
+        for (title in listOf("Renew the generator service contract", "File the monthly safety report", "Order safety helmets")) everyAction(title, "$name / team")
+        tap("Mine")
+        tap("New task")
+        heading("New task")
+        checkLayout("$name / new task")
+        tap("Do not add")
+        heading("Tasks")
+        // The other people of the stand-in, ending with the one who has nothing, and back to the first.
+        for (person in listOf("Worker A", "Department head D", "Engineer E", "Supervisor B")) {
+            tap("Person: ", substring = true)
+            shown("Person: $person")
+            heading("Tasks")
+            checkLayout("$name / as $person")
+        }
+        // The result of an action and both ways back, as the department head.
+        tap("Person: Supervisor B (stand-in)")
+        tap("Person: Worker A (stand-in)")
+        tap("Team")
+        tap("Check the fire extinguishers")
+        tap("Give to a person")
+        tap("Worker A")
+        tap("Give to a person with your fingerprint")
+        shown("Given to Worker A.")
+        checkLayout("$name / result")
+        tap("Back to the task")
+        heading("Check the fire extinguishers")
+        back()
+        heading("Tasks")
+        tap("Signal: on (stand-in)")
+        shown("No connection. This is the last copy.")
+        checkLayout("$name / no connection")
+    }
+
+    private fun tap(label: String, substring: Boolean) = reach(compose.onNode(hasText(label, substring = substring) and hasClickAction())).performClick()
+
+    @Test fun everyLinkLight() = walk(Palettes.LIGHT)
+
+    @Test fun everyLinkDark() = walk(Palettes.DARK)
+
+    @Test fun everyLinkOutdoor() = walk(Palettes.OUTDOOR)
+
+    @Test @Config(qualifiers = "w1100dp-h800dp") fun everyLinkOnATablet() = walk(Palettes.LIGHT)
+
+    @Test @Config(fontScale = 2.0f) fun everyLinkAtDoubleFontSize() = walk(Palettes.LIGHT)
+
+    @Test @Config(fontScale = 2.0f) fun everyLinkOutdoorAtDoubleFontSize() = walk(Palettes.OUTDOOR)
+
+    @Test
+    fun finishingAsksForTheNoteFirstAndTheFingerprintSaysWhatIsSigned() {
+        show()
+        tap("Send the cement stock count")
+        tap("Mark as done")
+        tap("Mark as done with your fingerprint")
+        shown("Finishing this task needs a note of what was done.")
+        assertEquals("nothing incomplete is signed", emptyList<String>(), signed)
+        type("What was done (needed)", "Counted 420 bags")
+        tap("Mark as done with your fingerprint")
+        assertEquals(listOf("Mark as done: Send the cement stock count"), signed)
+        shown("Saved. The task is now Done.")
+        tap("Back to the list")
+        absent("Send the cement stock count")
+    }
+
+    @Test
+    fun aFingerprintThatDoesNotMatchChangesNothing() {
+        show()
+        tap("Order safety helmets")
+        tap("Start")
+        fingerprintMatches = false
+        tap("Start with your fingerprint")
+        shown("Not signed. 4 tries left.")
+        shown("Start with your fingerprint")
+        back()
+        heading("Order safety helmets")
+        // Nothing reached the task: it is still Open, nothing was started on its history, and Start is still offered.
+        heading("Open")
+        absent("Started")
+        assertEquals(1, buttons("Start"))
+    }
+
+    @Test
+    fun withoutAConnectionNothingCanBeChangedOrAdded() {
+        show()
+        tap("Signal: on (stand-in)")
+        shown("No connection. This is the last copy. Changing a task needs a connection.")
+        assertEquals(0, buttons("New task"))
+        tap("Order safety helmets")
+        shown("Needs a connection. Nothing can be changed now.")
+        for (action in TaskAction.entries) assertEquals(action.label, 0, buttons(action.label))
+    }
+
+    @Test
+    fun aTaskChangedSinceItWasOpenedIsRefusedAndLookedAtAgain() {
+        show()
+        tap("Person: Supervisor B (stand-in)")
+        tap("Renew the generator service contract")
+        tap("Start")
+        tap("Start with your fingerprint")
+        // A retry after a lost answer lands here too, so the words never say that nothing was saved.
+        shown("This task changed since you opened it; your own step may already have been saved. Look at it again.")
+        absent("Nothing was changed")
+        assertEquals(0, buttons("Back to the task"))
+        tap("Look at it again")
+        shown("Due date moved")
+        shown("The supplier asked for two more days")
+        tap("Start")
+        tap("Start with your fingerprint")
+        shown("Saved. The task is now In progress.")
+        assertEquals(2, signed.size)
+    }
+
+    @Test
+    fun theResponsiblePersonWorksTheTaskButCannotMoveItsDateGiveItAwayOrCancelIt() {
+        show()
+        tap("Person: Supervisor B (stand-in)")
+        shown("Person: Worker A")
+        assertEquals("a team member has no Team view", 0, buttons("Team"))
+        shown("OVERDUE (1)")
+        tap("Clear the drain at the Site A gate")
+        shown("2 days late")
+        for (allowed in listOf("Start", "Set to waiting", "Mark as done")) assertEquals(allowed, 1, buttons(allowed))
+        for (refused in listOf("Move the due date", "Give to a person", "Cancel the task", "Confirm it is done", "Reopen")) assertEquals(refused, 0, buttons(refused))
+        back()
+        // A task that needs a file says so and is finished on the web.
+        tap("Photograph the column shuttering")
+        shown("Adding one is not in the app yet; finish it on the web.")
+        assertEquals(0, buttons("Mark as done"))
+    }
+
+    @Test
+    fun anotherPersonConfirmsWhatWasFinishedAndTheNumberFollows() {
+        show()
+        compose.waitForIdle()
+        assertEquals(2, counts.last())
+        assertEquals(2, standInTasksWaiting(now))
+        shown("TO CONFIRM (1)")
+        tap("Fix the site office door")
+        shown("Worker C: New hinges fitted")
+        tap("Confirm it is done")
+        shown("This cannot be taken back here")
+        tap("Confirm it is done with your fingerprint")
+        assertEquals(listOf("Confirm it is done: Fix the site office door"), signed)
+        shown("Confirmed.")
+        tap("Back to the list")
+        absent("Fix the site office door")
+        compose.waitForIdle()
+        assertEquals(1, counts.last())
+    }
+
+    @Test
+    fun cancellingNeedsAReasonAndSaysTheTaskIsKept() {
+        show()
+        tap("Team")
+        tap("Clear the drain at the Site A gate")
+        tap("Cancel the task")
+        shown("It is kept, never deleted")
+        tap("Cancel the task with your fingerprint")
+        shown("Please give the reason.")
+        assertEquals(emptyList<String>(), signed)
+        type("Reason (needed)", "Cleared by the plumber already")
+        tap("Cancel the task with your fingerprint")
+        assertEquals(listOf("Cancel the task: Clear the drain at the Site A gate"), signed)
+        shown("Saved. The task is now Cancelled.")
+    }
+
+    @Test
+    fun aManagerGivesATaskWithoutAPersonAndMovesADueDateWithAReason() {
+        show()
+        tap("Person: Supervisor B (stand-in)")
+        tap("Person: Worker A (stand-in)")
+        shown("Person: Department head D")
+        tap("Team")
+        shown("As department head you see the tasks of your departments, in every project")
+        tap("Check the fire extinguishers")
+        shown("No person yet")
+        tap("Give to a person")
+        tap("Give to a person with your fingerprint")
+        shown("Choose the person first.")
+        tap("Worker A")
+        tap("Give to a person with your fingerprint")
+        shown("Given to Worker A.")
+        tap("Back to the list")
+        tap("File the monthly safety report")
+        tap("Move the due date")
+        tap("1 day later")
+        tap("1 day later")
+        type("Reason (needed)", "The auditor comes later")
+        tap("Move the due date with your fingerprint")
+        assertEquals(listOf("Give to Worker A: Check the fire extinguishers", "Move the due date to 2 Dec 2026: File the monthly safety report"), signed)
+        shown("The due date is now 2 Dec 2026.")
+        tap("Back to the task")
+        shown("Due date moved from 25 Nov 2026 to 2 Dec 2026 by Department head D")
+        shown("The auditor comes later")
+    }
+
+    @Test
+    fun aNewTaskNeedsATitleIsSignedAndLandsWithItsPerson() {
+        show()
+        tap("New task")
+        tap("Add with your fingerprint")
+        shown("A task needs a title.")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Worker A")
+        tap("Add with your fingerprint")
+        assertEquals(listOf("Add a task for Worker A: Sweep the store room"), signed)
+        shown("Added. It is in the list of Worker A.")
+        tap("Back to the list")
+        shown("GIVEN BY YOU (4)")
+        shown("Sweep the store room")
+    }
+
+    @Test
+    fun someoneWithNothingToDoIsToldWhatAppearsHereAndCanAddATask() {
+        show()
+        for (person in listOf("Supervisor B", "Worker A", "Department head D")) tap("Person: $person (stand-in)")
+        shown("Nothing is given to you now. Work given to you appears here, overdue first.")
+        tap("New task")
+        heading("New task")
+        // A team member gives tasks only to themselves and never leaves one without a person.
+        shown("You")
+        absent("No person yet")
+        absent("Worker A")
+        // Their own task can be "given" only to themselves, who have it already: the page says there is nobody else.
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Add with your fingerprint")
+        tap("Back to the list")
+        tap("Sweep the store room")
+        tap("Give to a person")
+        shown("There is nobody else you may give this task to.")
+        assertEquals("nothing to choose, nothing to sign", 0, buttons("Give to a person with your fingerprint"))
+    }
+
+    @Test
+    fun aNewTaskWhoseAnswerWasLostIsLockedKeptWhileAwayAndTriedAgainAsTheSameRequest() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        // Leaving the page before sending keeps what was typed and its ID.
+        tap("Do not add")
+        tap("New task")
+        tap("Add with your fingerprint") // online, but the answer is lost
+        shown("No answer from the server, so this task may already have been added.")
+        // Main checks the request ID since #202, but the screens still run against a stand-in: no promise yet that a
+        // retry is safe, only where to look first.
+        shown("Look in Mine before you try again: if it is there, discard this one.")
+        absent("not added twice")
+        shown("Sweep the store room")
+        assertEquals("the sent task cannot be changed", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        assertEquals(0, buttons("Add with your fingerprint"))
+        // Away in another place and back: still the same locked task.
+        here = false
+        compose.waitForIdle()
+        here = true
+        compose.waitForIdle()
+        tap("New task")
+        shown("No answer from the server")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        shown("Added.")
+        tap("Back to the list")
+        // The next task is a new, empty one with a new ID.
+        tap("New task")
+        absent("Sweep the store room")
+        type("What is to be done (needed)", "Order helmets")
+        tap("Add with your fingerprint")
+        assertEquals(listOf("request-id-0", "request-id-0", "request-id-1"), ids)
+        assertEquals(listOf("Add a task for Worker A: Sweep the store room", "Add a task for Worker A: Sweep the store room", "Add a task for Worker A: Order helmets"), signed)
+    }
+
+    @Test
+    fun aLostNewTaskCanBeDiscardedWithAWarningAndTheNextOneIsANewRequest() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Add with your fingerprint")
+        shown("The first try may already have added it: look in your list before you add it again.")
+        tap("Discard")
+        heading("Tasks")
+        tap("New task")
+        absent("Sweep the store room")
+        type("What is to be done (needed)", "Order helmets")
+        tap("Add with your fingerprint")
+        assertEquals(listOf("request-id-0", "request-id-1"), ids)
+    }
+
+    @Test
+    fun withoutAConnectionTheNewTaskPageKeepsWhatWasTypedAndOffersNoAdd() {
+        show()
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Signal: on (stand-in)")
+        shown("No connection: you can add it when you have signal.")
+        assertEquals(0, buttons("Add with your fingerprint"))
+        tap("Signal: off (stand-in)")
+        shown("Sweep the store room")
+        tap("Add with your fingerprint")
+        shown("Added. It is in the list of Supervisor B.")
+    }
+
+    @Test
+    fun anActionWithoutAnAnswerSaysItMayHaveBeenSaved() {
+        val task = com.example.erp.core.TeamTask("TASK-1", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null))
+        tap("Clear the drain")
+        tap("Start")
+        tap("Start with your fingerprint")
+        shown("No connection, so it may not have been saved. Look at the task again when you have signal.")
+        absent("Nothing was changed")
+    }
+
+    @Test
+    fun byDefaultASmallStepIsNotSignedButATaskForSomeoneElseIs() {
+        show(settings = AppSettings.DEFAULTS)
+        tap("Order safety helmets")
+        tap("Start")
+        absent("Start with your fingerprint")
+        tap("Start")
+        assertEquals("a small step needs no fingerprint by default (B50)", emptyList<String>(), signed)
+        tap("Back to the list")
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Worker A")
+        tap("Add with your fingerprint")
+        assertEquals(listOf("Add a task for Worker A: Sweep the store room"), signed)
+    }
+
+    @Test
+    fun theNumberOnTheBarCountsWhatTheSettingSays() {
+        assertEquals(2, standInTasksWaiting(now))
+        assertEquals(1, standInTasksWaiting(now, listOf("to_confirm")))
+        assertEquals(0, standInTasksWaiting(now, emptyList()))
+    }
+
+    @Test
+    fun aNewTaskAlwaysHasADueDateNeverBeforeToday() {
+        show()
+        tap("New task")
+        absent("No due date")
+        repeat(8) { tap("1 day earlier") }
+        shown("30 Nov 2026")
+        absent("29 Nov 2026")
+    }
+
+    /** The buttons are the server's `can` list, even where the app's own rules would offer more (#169 `can`). */
+    @Test
+    fun theButtonsAreOnlyWhatTheServerSaysCanBeDone() {
+        val me = TaskPerson("worker-a", Level.MEMBER)
+        val task = com.example.erp.core.TeamTask("TASK-1", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+        val byTheRules = com.example.erp.core.Tasks.allowed(me, task, setOf("worker-a"))
+        assertTrue("the app's rules offer more than the server: $byTheRules", byTheRules.containsAll(listOf(TaskAction.START, TaskAction.WAIT, TaskAction.DONE)))
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null))
+        tap("Clear the drain")
+        assertEquals(1, buttons(TaskAction.START.label))
+        for (action in TaskAction.entries - TaskAction.START) assertEquals(action.label, 0, buttons(action.label))
+    }
+
+    /** A second tap while the fingerprint is asked asks nothing more and adds nothing more; the button says so. */
+    @Test
+    fun aSecondTapOnAddWhileTheFingerprintIsAskedDoesNothing() {
+        holdFingerprint = true
+        direct(sequenced())
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        val add = reach(compose.onNode(hasText("Add with your fingerprint") and hasClickAction()))
+        // Two quick taps before the screen redraws, as a person's thumb does.
+        val tapAdd = add.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { tapAdd() } }
+        // Redrawn: the same words, switched off, and a later tap does nothing either.
+        add.assertIsNotEnabled()
+        compose.runOnUiThread { tapAdd() }
+        assertEquals("one question", 1, signed.size)
+        assertEquals(emptyList<String>(), ids)
+        compose.runOnUiThread { held!!(true, null) }
+        shown("Added.")
+        assertEquals("one task", 1, ids.size)
+    }
+
+    /** Second review, 30 Nov: two quick taps on "Try again" send once, also when the fingerprint answers at once. */
+    @Test
+    fun twoQuickTapsOnTryAgainSendTheLostTaskOnce() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Add with your fingerprint") // the answer is lost: locked
+        shown("No answer from the server")
+        val retry = reach(compose.onNode(hasText("Try again with your fingerprint") and hasClickAction()))
+        val tapRetry = retry.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        // Two taps before the screen redraws; the second answer is lost too, so the page stays and could be tapped again.
+        compose.runOnUiThread { repeat(2) { tapRetry() } }
+        compose.waitForIdle()
+        assertEquals("the first send and one retry, never two", listOf("request-id-0", "request-id-0"), ids)
+    }
+
+    /** Review, 30 Nov: the second tap of a double tap on "Add" lands on "Try again" once the answer is lost; it sends nothing. */
+    @Test
+    fun aTapOnTryAgainRightAfterTheLostAnswerSendsNothing() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Add with your fingerprint")
+        tap("Try again with your fingerprint") // at once: the same double tap
+        assertEquals("only the first send", listOf("request-id-0"), ids)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        shown("Added.")
+        assertEquals(listOf("request-id-0", "request-id-0"), ids)
+    }
+
+    /** Owner's review, 30 Nov: a task due today, lost, and tried again after midnight goes as it was sent. */
+    @Test
+    fun aLostTaskDueTodayTriedAgainAfterMidnightIsSentAsItWas() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        repeat(8) { tap("1 day earlier") }
+        shown("30 Nov 2026")
+        tap("Add with your fingerprint")
+        shown("No answer from the server")
+        shownNow = now.plusDays(1).withHour(0).withMinute(5)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        absent("cannot be in the past")
+        shown("Added.")
+        assertEquals(listOf("request-id-0", "request-id-0"), ids)
+        // Exactly what was sent the first time, still due on 30 November.
+        assertEquals(2, sentTasks.size)
+        assertEquals(sentTasks[0], sentTasks[1])
+        assertEquals(java.time.LocalDate.of(2026, 11, 30), sentTasks[1].dueDate)
+    }
+
+    /** A7: a step on someone else's task is always signed, whatever B50 says; a miss changes nothing. */
+    @Test
+    fun aSupervisorsStartOnAWorkersTaskIsAlwaysSigned() {
+        show(settings = AppSettings.DEFAULTS)
+        tap("Team")
+        tap("Clear the drain at the Site A gate")
+        tap("Start")
+        fingerprintMatches = false
+        tap("Start with your fingerprint")
+        assertEquals(listOf("Start: Clear the drain at the Site A gate"), signed)
+        shown("Not signed. 4 tries left.")
+        back()
+        heading("Clear the drain at the Site A gate")
+        absent("Started")
+        assertEquals(1, buttons("Start"))
+    }
+}

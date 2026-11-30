@@ -58,6 +58,8 @@ data class Item(
     val fromId: String? = null,
     /** An attendance sheet's workers, each reviewed on its own (see [Reviews]). Empty for everything else. */
     val entries: List<Entry> = emptyList(),
+    /** The server's mark of this waiting thing, as in its alert: how an alert finds the thing it is about. */
+    val mark: String? = null,
 )
 
 /** Something I decided, for "Decided by me". [since] says what became of it afterwards. */

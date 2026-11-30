@@ -51,13 +51,13 @@ private fun icon(kind: CardKind) = when (kind) {
  * @param who the person's name and site, shown under the date.
  */
 @Composable
-fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit) {
+fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet()) {
     val cards = Today.cards(facts, now)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Today", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                Text("Cockpit", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                 Text("${Format.date(now.toLocalDate())} · $who", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 val (tone, line) = Today.status(facts, now)
                 Status(kind(tone), line)
@@ -69,19 +69,20 @@ fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lea
                 Row(horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
                     for (half in 0..1) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            cards.filterIndexed { index, _ -> index % 2 == half }.forEach { TodayCard(it, onOpen) }
+                            cards.filterIndexed { index, _ -> index % 2 == half }.forEach { TodayCard(it, onOpen, open) }
                         }
                     }
                 }
             } else {
-                for (card in cards) TodayCard(card, onOpen)
+                for (card in cards) TodayCard(card, onOpen, open)
             }
         }
     }
 }
 
 @Composable
-private fun TodayCard(card: Card, onOpen: (Lead) -> Unit) {
-    val lead = card.lead
+private fun TodayCard(card: Card, onOpen: (Lead) -> Unit, open: Set<Lead>) {
+    // A card is a button only when its place is shown: a module that is off (B43) leads nowhere.
+    val lead = card.lead?.takeIf { it in open }
     RowCard(icon(card.kind), card.title, card.line, pill = kind(card.tone) to card.word, onClick = if (lead != null) ({ onOpen(lead) }) else null)
 }

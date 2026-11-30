@@ -196,4 +196,29 @@ class HttpTransportTest {
         }
         assertThrows(IllegalArgumentException::class.java) { transport.call("frappe.ping", emptyMap(), "short") }
     }
+
+    /** The trap of org.json: a null is JSONObject.NULL and a list a JSONArray; both must arrive as plain values. */
+    @Test
+    fun bootstrapSettingsFromJsonReachTheRulesAsPlainValues() {
+        val json = org.json.JSONObject(
+            """{"chat_one_to_one": 1, "remind_hours": 4, "lock_misses": null, "modules": ["inbox", "chat"],
+               "mail_company_domains": ["Example.com"], "chat_archive_hours": 24.0, "lock_away_minutes": 60}""",
+        )
+        val map = settingsMap(json)
+        assertEquals(null, map["lock_misses"])
+        assertEquals(listOf("inbox", "chat"), map["modules"])
+        val parsed = com.example.erp.core.AppSettings.parse(map)
+        val settings = parsed.settings
+        assertEquals(true, settings.chatOneToOne)
+        assertEquals(4, settings.remindHours)
+        assertEquals("an empty field is the default, not a problem", 5, settings.lockMisses)
+        assertEquals(listOf("inbox", "chat"), settings.modules)
+        assertEquals(listOf("example.com"), settings.mailCompanyDomains)
+        assertEquals(24, settings.chatArchiveHours)
+        assertEquals(30, settings.lockAwayMinutes)
+        assertEquals(1, parsed.problems.size)
+        // Without the conversion the same JSON would be read wrongly: the list as the wrong type.
+        val raw = json.keys().asSequence().associateWith { json.opt(it) }
+        assertEquals(com.example.erp.core.AppSettings.MODULES.default, com.example.erp.core.AppSettings.parse(raw).settings.modules)
+    }
 }

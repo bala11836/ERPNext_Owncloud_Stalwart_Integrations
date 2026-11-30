@@ -74,6 +74,7 @@
 |---|---|---|---|---|
 | eKYC India | to verify | P03 | — | official source staged, app not installed (P03); record its repository and licence when adopted |
 | [frappe_whatsapp](https://github.com/shridarpatil/frappe_whatsapp) | to verify (GitHub reports no standard licence) | P04 | — | planned under P04, not installed |
+| [OpenCloud](https://github.com/opencloud-eu/opencloud) | Apache-2.0 (server, reva); AGPL-3.0 (web, web-extensions); GPL-2.0 (desktop, Android); GPL-3.0 (iOS); no CLA | P126 | — | fork of ownCloud Infinite Scale (January 2025), candidate for the Drive; trial on the test site (P126): our data opened in place with versions and shares, ONLYOFFICE through its WOPI bridge, authentik sign-in and clients. OpenCloud logos need written consent for commercial use, so the Unformat brand replaces them |
 | [Headscale](https://github.com/juanfont/headscale) | BSD-3-Clause | P29, P82 | — | planned own mesh server (P29); also the later complement for computer binding (P82) |
 | [MediaPipe (Face Landmarker)](https://github.com/google-ai-edge/mediapipe) | Apache-2.0 (code and model) | P95 | — | chosen for liveness on the phone; adoption check 26 November 2026 |
 | [Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing) | Apache-2.0 | P95 | — | unmaintained since 2020; one liveness signal only |

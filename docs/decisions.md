@@ -4,6 +4,53 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### Drive: Stalwart's file storage set aside; OpenCloud tried on the test site before the next big Drive move (P126, P127)
+
+- **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale for now. Stalwart's own file
+  storage does not replace it. Its fork **OpenCloud** is tried on the test site (P126) before we commit to the
+  next big Drive upgrade, which comes either way: oCIS 8.2 is likely to lose patches soon after 9.0 ships (due
+  4 December 2026). The security fixes missing from oCIS 8.2 are handled as P127.
+- **Why Stalwart's file storage was set aside** (checked 30 November 2026 at Stalwart 1.2.1, the JMAP FileNode
+  draft -22 and Bulwark Webmail 1.22.1):
+  - There are no **file versions**. Our recovery rule for damaged documents ("do not delete, restore a version",
+    P61) depends on them.
+  - There are **no public links** (Stalwart issue #1952, open since July 2025), so P17 has nothing to build on.
+  - There is **no sync client**: only a mapped WebDAV drive or rclone.
+  - Stalwart has no editor bridge. The only ready one is in Bulwark Webmail. It does not lock files
+    (`SupportsLocks: false`), it puts the user's own Stalwart sign-in inside the editor's access token, and no
+    proof-key check was found in it.
+  - The file standard is still an Internet-Draft, and Bulwark's own documentation calls the storage "still maturing".
+  - Our photo store and document worker rely on tags and previews, which Stalwart files do not have.
+  - Gains we would give up for now: one system fewer, content search built in, Bulwark's own attach button.
+  - **Revisit when** Stalwart files have versions and public links, the draft is a standard, and an editor bridge
+    with locks exists.
+- **Why OpenCloud is worth a trial:**
+  - It is a January 2025 fork of oCIS by the Heinlein Group. 11 of oCIS's 25 most active developers from before
+    the fork now commit there.
+  - In the last 12 months it had 49 authors and 2,241 commits; oCIS had 40 authors and 1,172 commits.
+  - It fixed the editor-registration bug (opencloud#1035) that caused three outages here; on oCIS that bug is still
+    open (#3832, our DRIVE-5 and P80).
+  - Licences: Apache-2.0 server, AGPL-3.0 web, GPL clients, no CLA. Commercial use and our own branding are
+    allowed; its logos need written consent, so the Unformat brand replaces them.
+  - Single sign-on, the API, backups and audit are in the open code. Paid plans add support, long-term-support
+    backports and production Helm charts.
+  - It is Go and TypeScript like oCIS, not PHP.
+  - It has no Matrix chat. Its unfinished groupware module is built on Stalwart over JMAP.
+  - Modules are chosen as on oCIS (`OC_RUN_SERVICES`, `OC_EXCLUDE_RUN_SERVICES`, `OC_ADD_RUN_SERVICES`), and the
+    web apps are chosen with `WEB_UI_CORE_APPS`.
+- **What the trial must settle before any switch:**
+  - Whether our data opens in place with versions, shares and file IDs kept. The only documented migration copies
+    personal files only.
+  - Whether ONLYOFFICE 10 works through OpenCloud's bridge. OpenCloud documents only Collabora; ONLYOFFICE is in
+    its code and CI.
+  - Whether authentik and the clients work (new client IDs, and an Android app).
+  - The cost of a switch: about 80 public and 41 private files name oCIS, the riskiest being the test-copy
+    scrambler, the Drive screen overlays, stored file IDs and the `ocis` command.
+- **Alternative on record:** stay on oCIS and upgrade to 9.0, keeping our registration workarounds.
+- **Where:** P126 and P127 in the work list; OpenCloud in `docs/open-source.json` (evaluating).
+
 ## 2026-11-29
 
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)

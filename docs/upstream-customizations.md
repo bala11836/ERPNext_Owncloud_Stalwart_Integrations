@@ -641,7 +641,10 @@ Made against: v16.60.2 (`2df0425`).
   revocation and that the user is enabled. Lifetimes are not configurable: `get_oauth_server()` makes oauthlib's
   `WebApplicationServer(validator)` without `token_expires_in`, so an access token lasts 3600 s, and a refresh
   token lives until revoked (`validate_refresh_token` checks only its status). Our binding (FRAPPE-11) ends it
-  earlier.
+  earlier, at the latest at the owner's maximum age (Native Sign-in Settings): a `before_request` hook on
+  `/api/method/frappe.integrations.oauth2.get_token` reads `grant_type` and `refresh_token` from
+  `frappe.form_dict`, and revokes an over-age pair by setting `OAuth Bearer Token.status` to Revoked (filtered by
+  `refresh_token`) before oauthlib runs.
 - **How:** `erpnext_drive_integrations/portal/native_app.py` (`ensure_client`, run by `portal/hooks.py`
   `after_migrate` and by `operations/bootstrap.py`), `portal/mobile.py` (`clients`).
 - **Upgrade:** **re-check** the OAuth Client fields (`token_endpoint_auth_method` options, `skip_authorization`,

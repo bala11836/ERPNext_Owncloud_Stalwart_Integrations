@@ -2884,14 +2884,24 @@ check themselves in keep their existing workflows.
      sign-in. Now only the site's shifts are listed and `shift_now` is null for a site without one; a shift that is
      not the site's (also none) is refused with `not_a_site_shift`.
   7. **The sign-in's length is not a Frappe setting:** access tokens last one hour (oauthlib's default, not
-     configurable in Frappe 16.60.2), refresh tokens until revoked; ours end when the browser sign-in is signed out
-     or the account disabled. Documented, not patched; a maximum age as an admin setting would be our own check and
-     is not built.
+     configurable in Frappe 16.60.2), refresh tokens until revoked. Documented, not patched. Ours end when the
+     browser sign-in is signed out or the account disabled, and (owner's "go", 1 December 2026) **at the latest at
+     the maximum age of a native sign-in**: counted from the sign-in in the browser, not from the last refresh; an
+     owner's setting (Native Sign-in Settings, System Manager only, changes kept in its versions), **30 days by
+     default, 1 to 90**, checked on save and read at every check, so a change applies to existing sign-ins. Past
+     it a refresh is refused with 401 and the code `sign_in_expired`, that token pair is revoked and committed
+     before the refusal, and the minutely cleanup revokes the sign-in's other tokens; the app signs in again
+     through the browser and authentik. Why 30 days: the app asks for the fingerprint at every opening and an unused
+     phone key is removed after 7 days, so the age is only a backstop (also for an authentik session that just runs
+     out, which the ERP never hears of); 30 days is a browser sign-in about once a month, which suits sites without
+     signal. It applies to every approved native client. Sign-ins made before this change count from their latest
+     token's time (never earlier than the real sign-in).
 - **Why:** without the client and the link file the app cannot finish signing in; without the 403 the app cannot
   tell "not allowed" from "server unreachable"; the photo requirement is the admin's choice per site; the one-shift
   fault would have stopped every sign-in at such a site. The client is code, not a hand-made record, so a refresh
   of the test copy or a rebuild gives the same client.
 - **Where:** `portal/native_app.py`, `portal/mobile.py`, `portal/hooks.py`, `operations/bootstrap.py`,
+  `mobile_push/doctype/native_sign_in_settings` (the maximum age), `tests/portal/test_mobile.py`,
   `deployment/config/proxy/cloud-native-clients.yaml`, `tools/prepare_test_profiles.py`,
   `deployment/test-runtime.example.json`, `custom_hr/api.py`, `custom_hr/service.py`, `custom_hr/domain.py`, the
   Field Site, `custom_hr/contract.py` (fingerprint renewed; additive), `tests/portal/test_native_app.py`,

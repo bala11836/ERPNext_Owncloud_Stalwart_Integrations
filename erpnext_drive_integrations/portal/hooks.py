@@ -4,7 +4,8 @@ app_publisher = "Cloud"
 app_description = "Approved SSO and shared-browser logout"
 app_email = "postmaster@example.com"
 app_license = "MIT"
-before_request = ["erpnext_drive_integrations.portal.guard.refuse_rpc_cmd", "erpnext_drive_integrations.portal.sso.before_request"]
+before_request = ["erpnext_drive_integrations.portal.guard.refuse_rpc_cmd", "erpnext_drive_integrations.portal.sso.before_request",
+                  "erpnext_drive_integrations.portal.mobile.refuse_expired_refresh"]  # P134: maximum sign-in age
 on_login = "erpnext_drive_integrations.portal.sso.on_login"
 on_session_creation = "erpnext_drive_integrations.portal.sso.on_session_creation"
 on_logout = ["erpnext_drive_integrations.portal.push.on_logout", "erpnext_drive_integrations.portal.sso.on_logout"]

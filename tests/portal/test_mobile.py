@@ -45,7 +45,15 @@ class FakeDB:
         return Bag({f: token[f] for f in fields}) if as_dict else token[fields]
 
     def set_value(self, doctype, name, field, value, update_modified=True):
+        if isinstance(name, dict):  # filters, as Frappe takes them
+            for token in self.tokens.values():
+                if all(token.get(k) == v for k, v in name.items()):
+                    token[field] = value
+            return
         self.tokens[name][field] = value
+
+    def commit(self):
+        self.commits = getattr(self, 'commits', 0) + 1
 
 
 def get_all(doctype, filters, pluck):
@@ -130,10 +138,10 @@ class MobileBindingTests(unittest.TestCase):
         """The app swaps the code for tokens; Frappe inserts the OAuth Bearer Token."""
         frappe.form_dict = Bag(grant_type='authorization_code', code=code)
         mobile.token_created(Bag(client=client, user='user-a', access_token=access, refresh_token=refresh))
-        self.store_token(access, client)
+        self.store_token(access, client, refresh=refresh)
 
-    def store_token(self, access, client, minutes=60):
-        frappe.db.tokens[access] = Bag(user='user-a', client=client, status='Active',
+    def store_token(self, access, client, minutes=60, refresh=None):
+        frappe.db.tokens[access] = Bag(user='user-a', client=client, status='Active', refresh_token=refresh,
                                        expiration_time=datetime.datetime.now() + datetime.timedelta(minutes=minutes))
 
     def call_api(self, access='at-1'):
@@ -286,6 +294,148 @@ class MobileBindingTests(unittest.TestCase):
             # native Bearer request fail with ImportError (500) once native sign-in was on.
             mobile.validate()
             checked.assert_called_once()
+
+
+class MaximumSignInAge(unittest.TestCase):
+    """P134 (owner, 1 December 2026): a native sign-in ends when it is older than the owner's maximum age, counted
+    from the sign-in in the browser, not from the last refresh; the refresh is refused and the pair revoked."""
+    for _name in ('setUp', 'tearDown', 'add_browser', 'authorize', 'exchange', 'store_token', 'call_api', 'sign_in',
+                  'assertRefused'):
+        locals()[_name] = getattr(MobileBindingTests, _name)
+    del _name
+
+    def setting(self, days):
+        frappe.get_cached_doc = lambda doctype: Bag(max_sign_in_days=days) if doctype == mobile.SIGN_IN_SETTINGS \
+            else (_ for _ in ()).throw(AssertionError(doctype))
+
+    def age(self, days):
+        """Move the sign-in `days` into the past (every token of it carries the sign-in's time)."""
+        with sso.registry() as db:
+            db.execute('UPDATE mobile_tokens SET signed_in=signed_in-?', (int(days * mobile.DAY),))
+
+    def refresh(self, refresh='rt-1', access='at-2', new_refresh='rt-2'):
+        """The app's refresh: the before_request check first, then Frappe inserts the new token."""
+        frappe.request = Bag(path=mobile.TOKEN_PATH, method='POST')
+        frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
+        frappe.local.response = {}
+        mobile.refuse_expired_refresh()
+        mobile.token_created(Bag(client=HOV, user='user-a', access_token=access, refresh_token=new_refresh))
+        self.store_token(access, HOV, refresh=new_refresh)
+
+    def signed_in(self, access):
+        with sso.registry() as db:
+            return db.execute('SELECT signed_in FROM mobile_tokens WHERE hash=?', (mobile.digest(access),)).fetchone()[0]
+
+    def test_within_the_age_a_refresh_works_and_keeps_the_time_of_the_sign_in(self):
+        self.setting(30)
+        self.sign_in(HOV)
+        first = self.signed_in('at-1')
+        self.age(29)
+        self.refresh()
+        self.assertEqual(self.signed_in('at-2'), first - 29 * mobile.DAY, 'counted from the sign-in, not the refresh')
+        self.refresh('rt-2', 'at-3', 'rt-3')
+        self.assertEqual(self.signed_in('at-3'), first - 29 * mobile.DAY)
+        self.assertEqual(self.call_api('at-3'), {'authorized': True})
+
+    def test_past_the_age_the_refresh_is_refused_with_a_code_and_the_pair_revoked(self):
+        self.setting(30)
+        self.sign_in(HOV)
+        self.age(31)
+        frappe.db.commits = 0
+        with self.assertRaises(frappe.AuthenticationError) as refused:
+            self.refresh()
+        self.assertEqual(frappe.local.response['code'], 'sign_in_expired')
+        self.assertIn('older than 30 days', str(refused.exception))
+        self.assertEqual(frappe.db.tokens['at-1']['status'], 'Revoked', 'revoked on the server, not left to expire')
+        self.assertEqual(frappe.db.commits, 1, 'kept although the request is refused')
+        self.assertNotIn('at-2', frappe.db.tokens, 'no new token')
+        self.assertRefused(self.call_api, 'at-1')
+
+    def test_without_the_before_request_check_the_token_hook_still_refuses(self):
+        self.setting(30)
+        self.sign_in(HOV)
+        self.age(31)
+        frappe.form_dict = Bag(grant_type='refresh_token', refresh_token='rt-1')
+        self.assertRefused(mobile.token_created, Bag(client=HOV, user='user-a', access_token='at-2', refresh_token='rt-2'))
+
+    def test_a_change_of_the_setting_applies_to_existing_sign_ins(self):
+        self.setting(30)
+        self.sign_in(HOV)
+        self.store_token('at-other', SECOND)  # not bound to this sign-in: left alone
+        self.age(10)
+        self.assertEqual(self.call_api(), {'authorized': True})
+        self.setting(7)
+        self.assertRefused(self.call_api)
+        mobile.cleanup()
+        self.assertEqual(frappe.db.tokens['at-1']['status'], 'Revoked', 'every token of that sign-in, within a minute')
+        self.assertEqual(frappe.db.tokens['at-other']['status'], 'Active')
+        self.setting(90)
+        self.assertEqual(mobile.max_sign_in_days(), 90)
+
+    def test_other_requests_and_other_grants_are_not_touched(self):
+        self.setting(1)
+        self.sign_in(HOV)
+        self.age(5)
+        for request, form in ((Bag(path='/api/method/x', method='POST'), Bag(grant_type='refresh_token', refresh_token='rt-1')),
+                              (Bag(path=mobile.TOKEN_PATH, method='POST'), Bag(grant_type='authorization_code', code='c')),
+                              (Bag(path=mobile.TOKEN_PATH, method='POST'), Bag(grant_type='refresh_token', refresh_token='unknown'))):
+            frappe.request, frappe.form_dict = request, form
+            mobile.refuse_expired_refresh()
+        self.assertEqual(frappe.db.tokens['at-1']['status'], 'Active')
+
+    def test_the_default_and_a_bad_stored_value(self):
+        frappe.get_cached_doc = lambda doctype: (_ for _ in ()).throw(Exception('no such record type yet'))
+        self.assertEqual(mobile.max_sign_in_days(), 30)
+        logged = []
+        frappe.log_error = lambda message, title=None: logged.append(message)
+        for stored in (None, 0, 500):
+            self.setting(stored)
+            self.assertEqual(mobile.max_sign_in_days(), 30)
+        self.assertEqual(len(logged), 1, 'an out-of-range value is logged, never used')
+
+    def test_the_range_is_refused_on_save(self):
+        document = types.ModuleType('frappe.model.document')
+        document.Document = type('Document', (), {})
+        model = types.ModuleType('frappe.model')
+        sys.modules.update({'frappe.model': model, 'frappe.model.document': document})
+        frappe.throw = lambda message, exc=None: (_ for _ in ()).throw(ValueError(message))
+        from erpnext_drive_integrations.mobile_push.doctype.native_sign_in_settings import native_sign_in_settings
+        settings = native_sign_in_settings.NativeSigninSettings()
+        for wrong in (0, 91, -1, 'x', '', 1.5, True, None):
+            settings.max_sign_in_days = wrong
+            with self.assertRaises(ValueError, msg=wrong):
+                settings.validate()
+        for right, kept in ((1, 1), (90, 90), ('45', 45), (30.0, 30)):
+            settings.max_sign_in_days = right
+            settings.validate()
+            self.assertEqual(settings.max_sign_in_days, kept)
+
+    def test_the_setting_is_the_owners_logged_and_30_days_by_default(self):
+        import json
+        path = pathlib.Path(__file__).resolve().parents[2] / 'erpnext_drive_integrations/mobile_push/doctype/native_sign_in_settings/native_sign_in_settings.json'
+        definition = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual((definition['name'], definition['issingle'], definition['track_changes']),
+                         (mobile.SIGN_IN_SETTINGS, 1, 1))
+        self.assertEqual([p['role'] for p in definition['permissions']], ['System Manager'])
+        field, = definition['fields']
+        self.assertEqual((field['fieldname'], field['fieldtype'], field['default']), ('max_sign_in_days', 'Int', '30'))
+        self.assertEqual((mobile.SIGN_IN_DAYS_DEFAULT, mobile.SIGN_IN_DAYS_MIN, mobile.SIGN_IN_DAYS_MAX), (30, 1, 90))
+        from erpnext_drive_integrations.portal import hooks
+        self.assertIn('erpnext_drive_integrations.portal.mobile.refuse_expired_refresh', hooks.before_request)
+
+    def test_a_registry_from_before_gets_the_column_and_its_rows_count_from_their_own_time(self):
+        with sso.registry() as db:
+            db.execute('DROP TABLE mobile_tokens')
+            db.execute('''CREATE TABLE mobile_tokens (hash TEXT PRIMARY KEY, refresh_hash TEXT, site TEXT NOT NULL,
+                client TEXT NOT NULL, user TEXT NOT NULL, browser TEXT NOT NULL, oidc_sid TEXT NOT NULL,
+                created INTEGER NOT NULL)''')
+            db.execute('INSERT INTO mobile_tokens VALUES(?,?,?,?,?,?,?,?)',
+                       (mobile.digest('old'), None, 'erp.internal', HOV, 'user-a', 'browser-a', 'oidc-browser-a', 123))
+        mobile.init_state()
+        with sso.registry() as db:
+            row = db.execute('SELECT * FROM mobile_tokens WHERE hash=?', (mobile.digest('old'),)).fetchone()
+        self.assertIsNone(row['signed_in'])
+        self.assertEqual(mobile.signed_in_at(row), 123)
 
 
 if __name__ == '__main__':

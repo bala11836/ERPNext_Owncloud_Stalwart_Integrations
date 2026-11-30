@@ -63,15 +63,29 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 - **The app's calls with its token** reach `/api/method/...` by GET and POST through the existing Bearer route: the
   route needs the Bearer header, and every request is checked first by `portal.mobile.check_access` (forward auth).
   There is no open `/api/`. The app's sign-out (`revoke_token`) carries its token, so it takes the same route.
-- **How long a sign-in lasts is not a setting of Frappe 16.60.2:** its OAuth server is oauthlib's
+- **How long a sign-in lasts.** Frappe 16.60.2 has no setting for it: its OAuth server is oauthlib's
   `WebApplicationServer` made without `token_expires_in`, so every access token lasts one hour (3600 s), and a
-  refresh token is kept until it is revoked; neither OAuth Provider Settings nor a hook changes that, and we do not
-  patch Frappe. What ends a native sign-in sooner is ours: `portal/mobile.py` refuses a refresh, and its minutely
-  cleanup revokes the token, as soon as the browser sign-in it came from is signed out (the ERP's sign-out, or
-  authentik's back-channel logout) or the account is disabled. An authentik session that only runs out is not
-  reported to the ERP, so the app's refresh keeps working until one of those happens. A maximum age of a native
-  sign-in, as an admin setting, would need our own check in `portal/mobile.py`; it is not built (register
-  FRAPPE-32).
+  refresh token is kept until it is revoked; we do not patch Frappe. Ours ends a native sign-in (any approved
+  native client) at the first of:
+  - **its maximum age** (owner, 1 December 2026): counted from the sign-in in the browser, carried from token to
+    token, never restarted by a refresh. Past it, `mobile.refuse_expired_refresh` (before_request on the token
+    endpoint) refuses the refresh with **401 and the code `sign_in_expired`** and revokes that token pair at once;
+    the app's calls with a token of that sign-in are refused, and the minutely cleanup revokes every other token
+    of it. The person signs in again through the browser and authentik;
+  - sign-out of the browser sign-in it came from (the ERP's sign-out, or authentik's back-channel logout);
+  - the account being disabled.
+
+  An authentik session that only runs out is not reported to the ERP; the maximum age is the backstop for that.
+
+### Settings (Desk, System Manager only)
+
+| Setting | Where | Default | Range | What it does |
+|---|---|---|---|---|
+| Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in through the browser about once a month, which suits sites without signal |
+
+The record type lives in the Mobile Push module (`mobile_push/doctype/native_sign_in_settings`, a Frappe module
+folder); its default and range are kept in one place, `portal/mobile.py`, which also uses the default before the
+record is first saved and logs and ignores a stored value outside the range.
 
 ## Tests
 

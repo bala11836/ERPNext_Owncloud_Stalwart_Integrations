@@ -8,11 +8,53 @@ Approved native clients (site config): the list `cloud_native_mobile_clients`, p
 `cloud_native_app.client_id` (native_app.py, P134); master switch `cloud_native_mobile_enabled`. Any other OAuth client is ignored here. The switch was called
 `cloud_raven_mobile_enabled` while Raven's phone app was the first client (Raven was removed in P108): that
 name is still read when the new one is absent, so a site keeps working until its config is renamed.
+
+A native sign-in ends at the latest when it is older than the maximum age (P134; owner, 1 December 2026): counted
+from the sign-in in the browser, not from the last refresh, set by the owner in "Native Sign-in Settings" (System
+Manager only; 30 days by default, 1 to 90). Past it, a refresh is refused with the code `sign_in_expired` and that
+token pair is revoked at once; the minutely cleanup revokes every other token of that sign-in; the app signs in
+again through the browser and authentik. Sign-out and a disabled account end it earlier, as before.
 """
 import hashlib
 import time
 import frappe
 from . import sso
+
+SIGN_IN_SETTINGS='Native Sign-in Settings'
+SIGN_IN_DAYS_DEFAULT,SIGN_IN_DAYS_MIN,SIGN_IN_DAYS_MAX=30,1,90
+DAY=24*60*60
+TOKEN_PATH='/api/method/frappe.integrations.oauth2.get_token'
+
+def checked_days(value):
+    """The maximum age of a native sign-in in whole days, 1 to 90; anything else is refused (ValueError)."""
+    if isinstance(value,bool) or isinstance(value,float) and not value.is_integer():
+        raise ValueError('The maximum age of a phone sign-in is a whole number of days.')
+    try:days=int(str(value).strip()) if not isinstance(value,(int,float)) else int(value)
+    except (TypeError,ValueError):raise ValueError('The maximum age of a phone sign-in is a whole number of days.')
+    if not SIGN_IN_DAYS_MIN<=days<=SIGN_IN_DAYS_MAX:
+        raise ValueError(f'The maximum age of a phone sign-in must be {SIGN_IN_DAYS_MIN} to {SIGN_IN_DAYS_MAX} days.')
+    return days
+
+def max_sign_in_days():
+    """The owner's setting, read on every check, so a change applies to the sign-ins that exist. Before the settings
+    are saved (or if a stored value is somehow out of range) the default applies; a setting never stops sign-in."""
+    try:value=frappe.get_cached_doc(SIGN_IN_SETTINGS).get('max_sign_in_days')
+    except Exception:  # noqa: BLE001 - the record type may not exist before the migrate
+        return SIGN_IN_DAYS_DEFAULT
+    if not value:return SIGN_IN_DAYS_DEFAULT
+    try:return checked_days(value)
+    except ValueError as error:
+        frappe.log_error(f'{SIGN_IN_SETTINGS} ignored: {error}',SIGN_IN_SETTINGS)
+        return SIGN_IN_DAYS_DEFAULT
+
+def signed_in_at(binding):
+    """When the person signed in in the browser: kept on every token row and carried over at each refresh. A row
+    written before P134 has only its own time, which is then used (later than the sign-in, never earlier)."""
+    keys=binding.keys()
+    return binding['signed_in'] if 'signed_in' in keys and binding['signed_in'] else binding['created']
+
+def too_old(binding,now=None):
+    return (now or time.time())-signed_in_at(binding)>max_sign_in_days()*DAY
 
 def enabled():
     value=frappe.conf.get('cloud_native_mobile_enabled')
@@ -40,9 +82,13 @@ def init_state():
             user TEXT NOT NULL, browser TEXT NOT NULL, oidc_sid TEXT NOT NULL, created INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS mobile_refresh ON mobile_tokens(refresh_hash);
         ''')
+        # P134: the time of the sign-in itself, carried from token to token (an older registry gets the column).
+        if 'signed_in' not in [row[1] for row in db.execute('PRAGMA table_info(mobile_tokens)')]:
+            db.execute('ALTER TABLE mobile_tokens ADD COLUMN signed_in INTEGER')
 
 def active(binding):
     if not binding or binding['site']!=frappe.local.site or binding['client'] not in clients():return False
+    if too_old(binding):return False
     if not frappe.db.get_value('User',binding['user'],'enabled'):return False
     with sso.registry() as db:
         browser=db.execute('SELECT user,revoked FROM browsers WHERE id=?',(binding['browser'],)).fetchone()
@@ -80,9 +126,28 @@ def token_created(doc,method=None):
     if not active(binding) or binding['user']!=doc.user or binding['client']!=doc.client:
         raise frappe.AuthenticationError('Mobile authorization has expired or was signed out; start again')
     with sso.registry() as db:
-        db.execute('INSERT OR REPLACE INTO mobile_tokens VALUES(?,?,?,?,?,?,?,?)',
+        db.execute('''INSERT OR REPLACE INTO mobile_tokens
+            (hash,refresh_hash,site,client,user,browser,oidc_sid,created,signed_in) VALUES(?,?,?,?,?,?,?,?,?)''',
             (digest(doc.access_token),digest(doc.refresh_token) if doc.refresh_token else None,frappe.local.site,
-             doc.client,doc.user,binding['browser'],binding['oidc_sid'],int(time.time())))
+             doc.client,doc.user,binding['browser'],binding['oidc_sid'],int(time.time()),int(signed_in_at(binding))))
+
+def refuse_expired_refresh():
+    """before_request, on the token endpoint only: a refresh of a native sign-in older than the maximum age is refused
+    with the code `sign_in_expired` (401), and its token pair is revoked and committed before the refusal, so the
+    revocation stays although the request fails. Other grants and other OAuth clients are not touched."""
+    if frappe.request.path!=TOKEN_PATH or frappe.request.method!='POST':return
+    form=frappe.form_dict
+    if form.get('grant_type')!='refresh_token' or not form.get('refresh_token') or not clients():return
+    init_state()
+    with sso.registry() as db:
+        row=db.execute('SELECT * FROM mobile_tokens WHERE refresh_hash=? AND site=?',
+            (digest(form['refresh_token']),frappe.local.site)).fetchone()
+    if not row or row['client'] not in clients() or not too_old(row):return
+    frappe.db.set_value('OAuth Bearer Token',{'refresh_token':form['refresh_token'],'client':row['client']},
+                        'status','Revoked',update_modified=False)
+    frappe.db.commit()
+    frappe.local.response['code']='sign_in_expired'
+    raise frappe.AuthenticationError(f'This sign-in on the phone is older than {max_sign_in_days()} days. Sign in again.')
 
 def checked_token():
     if not clients():raise frappe.AuthenticationError('Native mobile access is not enabled')

@@ -18,6 +18,14 @@ discussion that led to a decision is not repeated here.
 - **Why:** moving an element that Drive draws let Drive lose it; an empty page record made Drive build an address
   ending in "undefined".
 
+### Sign-out ends on the landing page on the test site too (P133)
+
+- **Owner (1 December 2026):** after the sign-out fix the browser stayed on the sign-in service's login page; "on the
+  landing page". Signing in there opened the sign-in service's own app list instead of the Desk.
+- **What:** test providers sign out through a test flow with production's two steps (end the session, then the ERP's
+  `/signed-out`, which forwards to the landing page), made by `configure_test_clients.py`. Production is unchanged.
+- **Why:** the isolated test sign-in service had only the first step, so it had nowhere to send the browser.
+
 ## 2026-11-30
 
 ### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)

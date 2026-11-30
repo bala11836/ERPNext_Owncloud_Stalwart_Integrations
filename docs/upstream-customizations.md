@@ -1102,8 +1102,14 @@ every authentik upgrade.**
 
 - **What:** `integrations/authentik/configure_test_clients.py` imports
   `authentik.blueprints.v1.common.get_attrs`, provider serializers and `Outpost`.
-- **Upgrade:** **re-check.** Loud (ImportError).
-- **Tests:** `tests/test_test_oauth_clients.py`.
+- **Test sign-out flow (P133, 1 December 2026; made against authentik 2026.8.7):** the same script makes
+  `test-app-logout` (a user-logout stage, then a static redirect stage to the test ERP's `/signed-out`) through
+  `Flow`, `FlowStageBinding`, `UserLogoutStage` and `RedirectStage`, and sets it as every test provider's
+  `invalidation_flow`, as production's `cloud-app-logout` is set in `configuration.json`. A rebuilt test sign-in
+  service gets it by running the script again.
+- **Upgrade:** **re-check.** Loud (ImportError) for the imports; for the sign-out flow, sign out from the Desk on the
+  test site and check it ends on the landing page.
+- **Tests:** `tests/test_test_oauth_clients.py`, `tests/test_desk_signout.py`.
 
 ### AUTHENTIK-11 Settings that pin or override upstream defaults
 

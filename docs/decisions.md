@@ -6,6 +6,15 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)
+
+- **Owner (1 December 2026):** "mail stops here until i press that blue button"; "chat error" (Element's "Confirm your
+  digital identity"); "go".
+- **What:** inside the Desk, Mail skips upstream's "show the login page after a sign-out" rule, and its loop guard
+  counts 30 seconds instead of staying set; chat finishes Element's identity step as its close button does.
+- **Why:** the Desk's sign-out now ends the sign-in service's session (P133), so the reason for Mail's rule does not
+  apply there; no chat room is encrypted (CHAT-2), so the identity step protects nothing.
+
 ### Search in every business application; Drive's search and page changes that stay (P138)
 
 - **Owner (1 December 2026):** "search in all frappe apps is not added back. lets add this on all apps above 'my

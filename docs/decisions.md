@@ -1296,6 +1296,37 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
 
 ## 2026-11-24
 
+### Keep company mail with Stalwart Community: journal copy, no permanent deletion (P69)
+
+Every message that passes the SMTP DATA stage is copied by a system Sieve script to an archive account
+that cannot sign in. Ordinary users lose the permissions that destroy mail, so a delete only moves mail
+to Trash, which no longer empties itself. One reader account has read-only access to the archive, and
+its sign-ins form the access log. Mail is kept for at most seven years, then a scheduled purge removes it
+everywhere. Mail from before the switch-on is copied into the archive once.
+
+Why: company mail must survive a user deleting it, and the owner chose the free edition. The built-in
+deleted-items archive needs an Enterprise licence. An isolated test on Stalwart 1.1.1 confirmed every part
+of this. It also showed that the journal starts only after a restart, and that the default log folder does
+not exist in the image, so the tool restarts the server and moves the log to the data volume. Webmail texts
+that promised a permanent delete are replaced, because the server now refuses it.
+
+Lives in `integrations/mail/retention.py`, `integrations/mail/locale-overrides.json` and the webmail
+policy in `tools/prepare_runtime.py`.
+
+**Drafts (owner, 30 November 2026, option A):**
+- **Found on the test site:** webmail saves every version of a draft as a new message and destroys the
+  old one, and destroys the last draft after sending. With destroy refused, every version stayed in
+  Drafts, and people could not remove them.
+- **Chosen:** the permanent-delete ban stays. Webmail moves a replaced or sent draft to Trash instead
+  (`integrations/mail/source-patches.json`, register WEBMAIL-4). A daily job, `retention.py drafts`, removes
+  messages that are still unsent drafts and have been in Trash, and nowhere else, for a day.
+- **Why that is safe:** drafts never pass SMTP, so they were never company mail and the journal holds no
+  copy of them. A person who marks a received message as a draft and moves it to Trash loses only their
+  own copy; the archive keeps the company copy.
+- **Set aside:** giving people back permanent delete in webmail (B). It fixes drafts with no patch, but a
+  person could clear their own mailbox and restoring their mail would always go through the archive.
+  Leaving the pile-up (C) was also set aside.
+
 ### Upgrade the mail server to Stalwart 1.1.1 before mail retention (P75)
 
 Move the Stalwart pin from 1.1.0 to 1.1.1 by digest, with no configuration

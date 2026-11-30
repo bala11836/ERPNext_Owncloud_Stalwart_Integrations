@@ -177,7 +177,8 @@ class MainActivity : FragmentActivity() {
 
     /** One decision, signed: the fingerprint question shows what is signed. Nothing is signed while another question is open. */
     private fun sign(what: String, done: (Boolean, String?) -> Unit) {
-        if (asking) return
+        // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
+        if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
         asking = true
         lock.confirm(this, what) { result ->
             asking = false

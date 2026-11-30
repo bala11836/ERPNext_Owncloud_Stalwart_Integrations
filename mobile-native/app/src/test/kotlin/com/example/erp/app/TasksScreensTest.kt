@@ -541,6 +541,25 @@ class TasksScreensTest {
         assertEquals("one task", 1, ids.size)
     }
 
+    /** Second review, 30 Nov: two quick taps on "Try again" send once, also when the fingerprint answers at once. */
+    @Test
+    fun twoQuickTapsOnTryAgainSendTheLostTaskOnce() {
+        val draft = sequenced()
+        answers += TaskResult.NoConnection
+        answers += TaskResult.NoConnection
+        direct(draft)
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Add with your fingerprint") // the answer is lost: locked
+        shown("No answer from the server")
+        val retry = reach(compose.onNode(hasText("Try again with your fingerprint") and hasClickAction()))
+        val tapRetry = retry.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        // Two taps before the screen redraws; the second answer is lost too, so the page stays and could be tapped again.
+        compose.runOnUiThread { repeat(2) { tapRetry() } }
+        compose.waitForIdle()
+        assertEquals("the first send and one retry, never two", listOf("request-id-0", "request-id-0"), ids)
+    }
+
     /** A7: a step on someone else's task is always signed, whatever B50 says; a miss changes nothing. */
     @Test
     fun aSupervisorsStartOnAWorkersTaskIsAlwaysSigned() {

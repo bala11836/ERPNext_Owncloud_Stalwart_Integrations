@@ -359,7 +359,7 @@ private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
     Text("Ask for leave", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(
         StatusKind.WARN,
-        "This request was sent, but no answer came, so it may already have arrived. Try again sends exactly the same request and cannot make it twice. " +
+        "This request was sent, but no answer came, so it may already have arrived. Try again sends exactly the same request; look in My requests first: if it is there, discard this one. " +
             "Discard forgets it on this phone only: the first request may still exist, so check My requests.",
     )
     val type = facts.types.orEmpty().firstOrNull { it.name == form.type }

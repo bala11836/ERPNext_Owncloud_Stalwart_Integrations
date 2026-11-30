@@ -164,9 +164,18 @@ fun TasksScreen(
         }
     }
 
+    // The last "Try again" of an unanswered task: a second tap within this time is the same tap twice, also when no
+    // fingerprint is asked (a task for oneself, B50 off), so it is never sent twice (second review, 30 Nov).
+    var lastRetry by remember { mutableStateOf(0L) }
+
     fun add(new: NewTask, again: Boolean = false) {
         // A second tap: while the fingerprint is asked, after the page was left, or on "Add" once the task is locked as sent.
         if (busy || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
+        if (again) {
+            val now = System.currentTimeMillis()
+            if (now - lastRetry < RETRY_GAP_MS) return
+            lastRetry = now
+        }
         val missing = Tasks.missingNew(me.level, new, today)
         if (missing != null) { trouble = missing.sentence; return }
         trouble = null
@@ -455,3 +464,6 @@ private fun ResultPage(title: String, result: TaskResult, stillThere: Boolean, o
     if (stillThere && !(result is TaskResult.Refused && result.refusal.code == RefusalCode.CHANGED)) OutlineButton("Back to the task", onTask)
     OutlineButton("Back to the list", onBack)
 }
+
+/** Two taps on "Try again" closer than this are one tap (a technical limit, not a setting). */
+private const val RETRY_GAP_MS = 2_000L

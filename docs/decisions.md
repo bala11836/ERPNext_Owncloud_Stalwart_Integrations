@@ -2892,3 +2892,18 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/` (`core` `AppSettings`, `Tasks`, `MyHr`, `Chat`, `Lock`; `app` `AppFrame.kt`,
   `TasksScreen.kt`, `HrScreen.kt`, `ChatScreen.kt`, `SettingsPreview.kt` and their stand-ins and tests),
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+
+### The restore drill waits for the real database server (P132)
+
+- **Decision (owner's go, 30 November 2026):** the drill's throwaway database counts as ready only when it answers
+  over TCP on its own loopback, because the official PostgreSQL and MariaDB images first run a setup server that
+  answers on the Unix socket only and is then stopped. An import that is cut off anyway is tried once more in a fresh
+  container. The report keeps the import tool's error lines (values in quotes or after "=" masked, DETAIL lines with
+  row values left out, at most 20) and records a failed import with its exit code, so the drill report says why
+  instead of ending in a traceback.
+- **Why:** the drill of 29 November 2026 failed: the identity database's throwaway container lived three seconds and
+  psql exited 2 (connection lost). The same backup, and the latest, restore cleanly (230 tables, three tries each,
+  checked on the test VM with the read-only key on 30 November). The drill had answered "ready" from the setup
+  server, and discarded psql's error output, so the cause was not visible.
+- **Where:** `integrations/backup/restore_drill.py`, `tests/backup/test_backup.py`, the backup README. AI-assisted by
+  Claude Code.

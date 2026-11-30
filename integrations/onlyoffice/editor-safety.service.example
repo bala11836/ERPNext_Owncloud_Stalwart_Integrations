@@ -6,6 +6,10 @@ Requires=docker.service
 [Service]
 Type=oneshot
 # Root: it uses docker exec in the editor container. It never deletes a document.
-ExecStart=/usr/bin/python3 /opt/cloud-integrations/repository/tools/editor_safety.py --config /etc/cloud-editor-safety/config.json watch
+# P72 stage 2: the check runs through the alert sender (erpnext_drive_integrations/admin_alerts/README.md,
+# "Installing the sender"), which reports it to the ERP alert inbox; without /etc/cloud-alerts/config.json
+# it just runs the check.
+# Every non-zero exit is critical: 2 (an alarm: failed saves, parked edits, disk or cache) and 1 (a check failed).
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key editor-safety --title "Editor file safety needs attention" --severity critical -- /usr/bin/python3 /opt/cloud-integrations/repository/tools/editor_safety.py --config /etc/cloud-editor-safety/config.json watch
 UMask=0077
 TimeoutStartSec=600

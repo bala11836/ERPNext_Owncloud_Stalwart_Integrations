@@ -289,6 +289,13 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** static only (`tests/test_portal_deep_link.py`, `tests/test_logout_and_signin.py`).
 - **Upstream:** frappe/frappe#39831 (historical, closed; not proven to be the same
   problem).
+- **Sign-out on the Desk (P53):** inside the portal the same script removes the `logout` row
+  from `frappe.ui.Sidebar.prototype.user_menu_options()`, hides a row labelled "Logout" or
+  "Log out" in menus already drawn (also Insights' user menu), and answers the Desk's
+  unsaved-work question from `cur_frm.is_dirty()`. **Upgrade: re-check** that no sign-out
+  row shows in the Desk and Insights menus and that an edited form is reported. **Silent** if
+  `user_menu_options`, the row's `name` or `cur_frm.is_dirty` changes.
+  Test: `tests/test_desk_signout.py` (static).
 
 ### FRAPPE-5 Module header and menus drawn over the Desk sidebar
 
@@ -308,6 +315,28 @@ Made against: v16.60.2 (`2df0425`).
   **Silent:** it returns early when an internal is missing, leaving a broken or
   duplicated header.
 - **Tests:** `tests/test_app_menu_link.py` (static text checks only).
+
+- **Inside the Desk (P111):** `session.js` hides the sidebar's own search, notification and help
+  rows (`.standard-items-band`, `.navbar-modal-search-mobile`, `.sidebar-notification`, `.uf-help`)
+  and applies the Desk's font size (page zoom) and mode (`data-theme`, `data-theme-mode`).
+  **Upgrade: re-check** that the three rows are hidden inside the Desk and present outside it.
+- **Phone bar inside the Desk (owner, 29 November 2026; made against Frappe 16.60.2):** `session.js` hides
+  Frappe 16's phone tab bar (`frappe-mobile-nav.desk-mobile-nav`, shown under 768 px when the body has
+  `has-mobile-nav`) inside the Desk at every width and sets `--desk-mobile-nav-height` to 0 so pages keep no room
+  for it. Opened on its own, the business system keeps it. **Upgrade: re-check** a narrow window in each Desk
+  application, inside the Desk and outside it; **silent** if the element, the class or the variable is renamed
+  (the bar would show again, or a blank strip would stay).
+- **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
+  search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
+  them; nothing of ours is involved.
+- **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
+  above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
+  `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,
+  `.body-sidebar-bottom`) is hidden when no other entry is left. `session.js` hides Insights' "Collapse" control
+  on `/insights`: in Insights 3.5 it is a clickable block (`div.cursor-pointer`, its `SidebarLink`), not a button;
+  a pane folded earlier is opened once through its "Expand" before that goes too (29 November 2026). **Upgrade:
+  re-check** the three rows in each Desk application and Insights' left pane; **silent** if the framework renames
+  those entries or Insights changes the control (a row would do nothing or be hidden, the Collapse would show).
 
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
@@ -331,6 +360,12 @@ Made against: v16.60.2 (`2df0425`).
   fallback routes `/desk/setup/home`, `/desk/hr-setup`, `/desk/build`.
 - **How:** `erpnext_drive_integrations/www/place_holder.py`.
 - **Upgrade:** **re-check** every tile opens. **Silent** (missing tiles, 404s).
+
+- **The Desk's top bar (P111):** the page asks our `portal.desk.notifications` with the person's session, which
+  reads `Notification Log` (unread, for the person). About lists `frappe.get_installed_apps()` with each
+  application's `__version__` and its `app_title` hook. Search no longer calls the framework from the Desk: the
+  person picks one application and that application's own search runs in its pane (FRAPPE-5's "The Desk's search
+  in the business system"). **Upgrade: re-check** the notifications in the Inbox and About.
 
 ### FRAPPE-8 Items added to upstream sidebars at migrate
 
@@ -793,6 +828,14 @@ configuration we write (`integrations/chat/configure.py`).
   is on by default (read the release notes and `docs/config.md` of the new version; watch the browser's
   network list on the test site for addresses other than ours).
 - **Tests:** `tests/test_chat_stack.py`; live: sign in, open a room, post, sign out on the test site.
+- **Inside the Desk (P111, P112; 28 November 2026):** the proxy sends the chat screen with
+  `Content-Security-Policy: frame-ancestors 'self' https://<desk>` and without `X-Frame-Options`, and does the
+  same for the chat sign-in service's host, whose pages (Matrix Authentication Service sends
+  `X-Frame-Options: DENY` on everything) must be shown inside the Desk during sign-in. A page visit to the
+  chat screen's own address is redirected to the Desk. The Desk lists Chat where the site setting
+  `cloud_chat_web_url` names the address. **Upgrade: re-check** a first sign-in inside the Desk after an
+  upgrade of the sign-in service or the chat screen; **silent** if either starts sending its own
+  `Content-Security-Policy` (ours replaces it).
 
 ### CHAT-8 Our module inside the chat screen: one left pane and the Desk's look (re-check every upgrade)
 
@@ -1114,6 +1157,56 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   if the logout element or storage key changes, logout stops passing on and the
   refresh token is not revoked.
 - **Tests:** static only (`tests/test_onlyoffice_editor.py`, `tests/test_logout_and_signin.py`).
+- **Sign-out on the Desk (P53):** inside the portal the script hides
+  `#oc-topbar-account-logout`; opened on its own it relabels that row "Back to home" and sends
+  it to the portal. It reports unsaved work from the text editor's `#app-save-action` button.
+  **Upgrade: re-check** both views and the text editor answer. **Silent** if either id changes.
+  Test: `tests/test_desk_signout.py` (static).
+
+- **Inside the Desk (P111, P115; made against ownCloud Web 12.5.0):** a second block of the same
+  script, which does nothing when Drive is not inside the Desk. It hides `#web-content-header`
+  (the blue band) except in the editors; adds a Preferences row (`#uf-nav-preferences`, a copy of
+  the "Deleted files" row of `#web-nav-sidebar nav ul`, going to `/account`); adds
+  `#uf-toggle-sidebar` before `.viewmode-switch-buttons`, which presses Drive's own
+  `#files-toggle-sidebar`; hides `.space-header` and places its `#space-context-btn` beside
+  `#files-breadcrumb li:last-child`; answers the Desk's search (WebDAV `REPORT /remote.php/dav/spaces/`
+  with `oc:search-files`, results opened as `/f/<file id>`) and notifications (OCS
+  `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
+  `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
+  Drive at `/files/spaces/projects`. The script's file name carries a date
+  (`workspace-20261130-desk7.js` in `web-with-picker.json`); change it whenever the script changes, or
+  browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
+  folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
+  (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
+- **Drive's own search in the left pane (owner, 30 November 2026; checked on oCIS 9.0.0-rc.3):** inside the Desk
+  the top header (`#web-content-header`) is hidden, so the script moves Drive's own search element
+  (`#files-global-search`) into a box at the top of `#web-nav-sidebar` (`#uf-pane-search`); it is as wide as the
+  pane and widens over the page while it has the focus. The Preferences row copied from the Deleted files row drops
+  that row's open-page classes (`oc-button-primary`, `oc-button-primary-raw-inverse`), so it is never white on white.
+  **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
+  element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
+
+- **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
+  (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
+  `/account` it shows a copy of the pane (`#uf-account-nav`, kept in `sessionStorage`); the space's menu is
+  opened from `#uf-space-menu`, a button of ours inside the path line, which places Drive's hidden
+  `#space-context-btn` at its own spot and presses it; the Desk's mode is written to `localStorage`
+  `oc_currentThemeName` ("Light Theme", "Dark Theme", or removed for automatic: the names in our
+  `theme.json`) followed by one reload. **Upgrade: re-check** all of these; **silent** if the theme key, the
+  theme names or the element names change.
+
+- **The owner's look, 29 November 2026 (P111, P53):** the copy of the pane on `/account` gets Drive's own look
+  for the open page (classes `oc-button-primary oc-button-primary-raw-inverse active` on Preferences, passive on
+  the others, `#nav-highlighter` moved under Preferences; before, the highlight stayed under the page Drive had
+  open and Preferences' icon turned white on white under the mouse) and is hidden below 640 px, where Drive
+  itself draws no pane. On a narrow screen `/files/spaces/projects` is switched from tiles to Drive's table view
+  by pressing the hidden view buttons (`.viewmode-switch-buttons`, labels "…table view" and "…tiles view"),
+  and back when the window is wide again (`sessionStorage` `uf-drive-narrow-table`). The script tells the Desk
+  `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening Drive's own results page
+  `/files/search/list?term=<text>&provider=files.sdk` (`{type: 'found', round, ok}`). It answers the editor's
+  mode question and colours its ✕, ⋮ and file menu over a dark editor (`body.uf-editor-dark`). **Upgrade:
+  re-check** the Preferences highlight, the narrow width (640 px), the view buttons and the search route;
+  **silent** if any of them changes. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DRIVE-2 Mail attachment picker
 
@@ -1202,7 +1295,11 @@ on the pinned image 26 November 2026).
 ### OFFICE-1 Patched WOPI start page over the image's own file (re-apply every upgrade)
 
 - **What and why:** ONLYOFFICE Community ignores the official layout options. Our
-  page carries the agreed layout, the always-light theme, private sheet views, the
+  page carries the agreed layout, the theme that follows Drive's mode (P111, 29 November 2026: it asks the
+  parent page with `{source: 'cloud-editor-ui', type: 'mode?'}` and Drive answers `{source: 'cloud-drive',
+  type: 'mode', dark}`; a change is applied through the editor frame's `Common.UI.Themes.setTheme`, which is
+  not a documented interface: **re-check** it, **silent** if it goes, the mode then changes at the next opening),
+  private sheet views, the
   view cap, the retry keeper, the AGPL "modified version" notice and the test marker
   (`integrations/onlyoffice/README.md`, `docs/decisions.md` P42).
 - **How:** `integrations/onlyoffice/editor-wopi.ejs` (and the unmodified
@@ -1412,6 +1509,44 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   pinned commit on 26 November 2026.
 - **Tests:** `tests/test_webmail_overlay_base.py`; constants in
   `tests/test_logout_and_signin.py`, `tests/test_rebuild_templates.py`.
+- **Sign-out on the Desk (P53):** our added `components/cloud-session-guard.tsx` hides every
+  control whose label is "Sign out", "Sign out of ..." or "Logout" inside the portal (account
+  menu, navigation rail, settings row, command palette), and turns it into "Back to home"
+  when the webmail is opened on its own. The match is on the English labels
+  (`locales/en/common.json`: `sign_out`, `sign_out_of`, `sign_out_all`, `logout`); "Sign out
+  now" in the idle-limit dialog is left alone. It reports an open composer
+  (`data-testid="email-composer"`) as unsaved work and signs out with the store's
+  `logoutAll()`. **Upgrade: re-check** the labels, the test id and each place a sign-out
+  control appears. **Silent** if a label changes. No replaced file is added for this.
+  Test: `tests/test_desk_signout.py` (static).
+
+- **Inside the Desk (P111, P116; made against Bulwark Webmail 1.21.2):** our own component
+  `components/cloud-session-guard.tsx` (not an upstream file) restyles upstream's layout from the
+  outside when the webmail is inside the Desk and the window is at least 1024 px wide. It finds the
+  navigation rail through `[data-tour="nav-mail"]` and `[data-tour="nav-settings"]`, the folder pane
+  through `[data-tour="sidebar"]`, marks them with classes of ours (`uf-rail`, `uf-rail-inner`,
+  `uf-pane-row`, `uf-collapse`, `uf-lane-hide`) and lays the rail out as a row beneath the account
+  name, or across the top on pages without a folder pane; the fold button is the header row's
+  button without a text. It also applies the Desk's font size as page zoom. **Upgrade: re-check**
+  the mail, calendar, contacts and settings pages inside the Desk after every webmail upgrade.
+  **Silent** if upstream renames the `data-tour` marks or restructures the rail (the two panes
+  would simply show as upstream draws them). Test: `tests/test_desk_top_bar.py` (static).
+- **Owner's changes inside the Desk (P116, P53; 29 November 2026; made against 1.21.2):**
+  - Each run of the layout script decides afresh which elements carry our marks and removes them
+    from every other element. Below 1024 px no lane marks are kept, because upstream's compact
+    (600 to 1023 px) and phone (under 600 px, `PHONE_BELOW` in `hooks/use-media-query.ts`)
+    layouts draw other elements where the rail was. A pane folded while narrow is opened again
+    each time the window is wide. A class or variable is written only when it changes.
+  - The rail's "add an application" button (`uf-lane-add`) is hidden.
+  - The account menu, which upstream portals to `body` and places at the account button's bottom
+    (`components/layout/account-switcher.tsx`, found through the button's `aria-controls`), gets a
+    44 px top margin so that it opens below our row of entries.
+  - Mail's own search, its filters and the "/" shortcut are left as upstream draws them (owner, 30 November 2026;
+    they were hidden from 29 November while the Desk had a search box).
+  - **Desk messages:** `ready` (on load and after sign-in).
+  - **Upgrade: re-check** narrowing and widening and the account menu. **Silent** if upstream renames the
+    switcher's `aria-controls` (the menu covers the row again). Test:
+    `tests/test_desk_top_bar.py` (static).
 
 ### WEBMAIL-2 Admin policy and blocked admin routes
 
@@ -1466,6 +1601,40 @@ Made against: 3.4.2.
 - **Upgrade:** **re-check** sign-in and logout. **Silent** if Paperless or Django builds
   the middleware earlier or changes how pages are served.
 - **Tests:** static (`tests/test_rebuild_templates.py`, `tests/test_logout_and_signin.py`).
+- **Sign-out on the Desk (P53):** inside the portal `session.js` hides the link or form that
+  points at `accounts/logout/`; opened on its own it relabels it "Back to home" and sends it
+  to the portal. It reports unsaved work from `pngx-document-detail form.ng-dirty`.
+  **Upgrade: re-check** both views and the edited-document answer. **Silent** if the logout
+  address or the component name changes. Test: `tests/test_desk_signout.py` (static).
+
+- **Inside the Desk (P111, P114; made against Paperless-ngx 3.4.2):** a second block of
+  `session.js`, which does nothing when the DMS is not inside the Desk. It hides
+  `pngx-app-frame>nav.navbar` (the green band with the logo, search, Upload, the bell and the user
+  menu), removes the 64 px the left pane and the page keep free for it, hides the left pane's link
+  to `docs.paperless-ngx.com`, adds a small menu button on narrow screens that presses the hidden
+  `.navbar-toggler`, answers the Desk's search with `GET /api/documents/?query=` (API version 9,
+  the person's session) and opens `/documents/<id>/details`; sets `data-bs-theme` for the mode. The
+  name "Paperless-ngx" with its version stays in the left pane's footer and is in the Desk's About.
+  The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:
+  re-check** the dashboard, a document and the phone width. **Silent** if the element names change.
+  Test: `tests/test_desk_top_bar.py` (static).
+
+- **Left menu (owner, 28 November 2026):** a third block of `session.js` hides `.sidebar-slim-toggler`,
+  sets the pane to 204 px (`#sidebarMenu`, `main.col-sidebar-expanded`), turns each `h6.sidebar-heading`
+  into a drop-down for the list after it (the row holding `.attributes-row` and the version line always
+  stay), removes the link from the "Paperless-ngx v…" line, and puts the Desk's mode back into
+  `data-bs-theme` whenever Paperless rewrites it. **Upgrade: re-check** the menu on the dashboard and on an
+  administration page, and the mode.
+
+- **The owner's look, 29 November 2026 (P111, P53):** in the same third block, `.attributes-row` is drawn like
+  the two headings (its icon and `.attributes-expand-btn` hidden, an arrow of ours, the whole row presses the
+  hidden button; the submenu's icons hidden); groups lose their extra margins; the version line
+  (`li.uf-version`) is hidden and its text ("Paperless-ngx v…") is written as plain text into `#uf-dms-version`
+  at the foot of `.sidebar-sticky`, so `.version-check` (the round (i) and its update box) is gone. The second
+  block tells the Desk `{type: 'ready', signedIn}` and answers `{type: 'find', text, round}` by opening
+  `/documents?query=<text>`. **Upgrade: re-check** the Attributes row, the foot of the pane and the search;
+  **silent** if `.attributes-row`, `.attributes-submenu`, `.attributes-expand-btn` or the query parameter
+  change. Test: `tests/test_desk_top_bar.py` (static).
 
 ### DMS-2 Set-up through the Django shell
 
@@ -1574,6 +1743,22 @@ Made against: 3.4.2.
 - **Tests:** `tests/test_rebuild_templates.py::test_every_certificate_name_answers_its_http_challenge`,
   `test_test_relay_terminates_and_forwards_only_test_hosts`,
   `test_tls_resolver_flags_are_added_once_and_keep_the_rest`.
+
+### PROXY-7 Alert report route on the private entry point only (P72 stage 2)
+
+- **What and why:** servers report to the ERP alert inbox over the tailnet. One POST-only router for
+  `/api/method/erpnext_drive_integrations.admin_alerts.api.report` on the private entry point (`mailprivate`),
+  without the sign-in gate, identity and Authorization headers removed; the method checks its own per-server
+  token. The public entry point keeps the ERP behind the gate. The test ingress serves the same router on its one
+  entry point limited to `private-admin` (tailnet range and localhost).
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`.
+- **Relies on:** the private entry point being bound to the tailnet address only, and Traefik's `ipAllowList`
+  matching the connection's source address (no `ipStrategy`) on the test host.
+- **Upgrade:** **re-check** on a Traefik or Coolify upgrade: a server's report over the tailnet succeeds and the
+  same POST on the public address gets the sign-in gate. **Re-apply** (reinstall the file) if Coolify resets the
+  proxy's dynamic configuration.
+- **Tests:** `tests/test_rebuild_templates.py::test_alert_report_route_is_private_entry_point_only`,
+  `test_test_ingress_limits_the_alert_report_route_to_private_networks`.
 
 ## Coolify
 
@@ -1765,3 +1950,22 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   (comment), shridarpatil/frappe_whatsapp#257 (comment on the open signature-check
   fix), goauthentik/authentik#16049 and #14304 (comments), #28187 and #28188 (new
   requests), and a private report to frappe_docker (Origin overwrite).
+
+### PROXY-7 A person's page visit to an application's own address goes to the Desk (P112)
+
+- **What and why:** applications are used inside the Desk only. For Drive, the DMS, Mail and the
+  business system's own pages, a router with a higher priority than the application's matches
+  `Method(GET) && Header(Sec-Fetch-Dest, document)` on a list of page addresses and answers with a
+  redirect to `https://<desk>/place_holder#<application>:<path>` (`redirectRegex`,
+  `noop@internal`). Inside the Desk a browser sends `Sec-Fetch-Dest: iframe`, so the frames are not
+  touched; programs send no such header.
+- **How:** `tools/prepare_ingress.py` (`desk_only`), profile key `apps_only_inside_desk`
+  (default on).
+- **Relies on:** Traefik v3's `Header` and `PathRegexp` matchers; browsers sending
+  `Sec-Fetch-Dest` (all current ones do); each application's page addresses as listed there
+  (ownCloud Web 12.5.0, Paperless-ngx 3.4.2, Bulwark Webmail 1.21.2, Frappe 16).
+- **Upgrade:** **re-check** after an upgrade of any of the four applications: a new page address
+  that is not listed opens on its own (the rule fails open); an address that became an interface
+  for programs must be taken off the list. Check a public share link, a sync client and webmail's
+  pop-out window.
+- **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).

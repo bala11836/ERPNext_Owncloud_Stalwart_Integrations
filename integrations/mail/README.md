@@ -24,6 +24,17 @@ Stalwart Mail Server and Bulwark Webmail at the commit in `integrations/mail/ups
 
 Run `tools/prepare_mail.py` to apply the overlay to the pinned Bulwark commit and build it; the modified source is shipped with the build as the AGPL requires. The overlay replaces whole upstream files, so `overlay_base` in `upstream.json` records the upstream checksum of each file it replaces at that commit: the build stops when the clone differs, and the tests fail when the commit changes without it (P91). To move to a new Bulwark commit, run `tools/refresh_webmail_overlay_base.py --checkout <clone at the new commit>`: it lists the files to merge (old upstream, new upstream, ours); after merging, run it again with `--write` (register entries WEBMAIL-1 to -3 in `docs/upstream-customizations.md`). The ERP mailbox administration DocType can be reused without the webmail overlay.
 
+## Inside the Desk
+
+When the webmail is shown inside the Desk, our component `components/cloud-session-guard.tsx`:
+
+- **Wide windows (1024 px and over):** one left pane. Mail, calendar, contacts and settings sit as a row beneath the account name, and the account menu opens below that row. Upstream's "add an application" button is hidden.
+- **Narrower windows:** the webmail keeps its own compact or phone layout. Widening the window again restores the single pane.
+- **Search:** Mail's own search box, its filters and the "/" shortcut work as upstream draws them (owner, 30 November 2026: "put back the apps's one search"; the Desk has no search box any more).
+  - Mail tells the Desk `ready` when it loads and again after it signs in.
+
+The register entry WEBMAIL-1 in `docs/upstream-customizations.md` lists what upstream code this relies on.
+
 ## Configuration
 
 Webmail OIDC settings are rendered by the runtime renderer into the mail stack; Stalwart is initialised with `integrations/mail/stalwart_bootstrap.py`. Credentials stay in Stalwart's native store.

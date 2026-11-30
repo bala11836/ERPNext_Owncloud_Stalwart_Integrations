@@ -156,11 +156,11 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 32 | 32 |
+| General | [pending/general.md](p-list/general.md) | 34 | 34 |
 | DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
 | Drive | [pending/drive.md](p-list/drive.md) | 4 | 4 |
 | Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
-| ERP | [pending/erp.md](p-list/erp.md) | 20 | 20 |
+| ERP | [pending/erp.md](p-list/erp.md) | 21 | 21 |
 | Mail | [pending/mail.md](p-list/mail.md) | 6 | 6 |
 | Mobile | [pending/mobile.md](p-list/mobile.md) | 10 | 10 |
 | Portal (eZone) | [pending/portal.md](p-list/portal.md) | 5 | 5 |
@@ -267,7 +267,10 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P120 | "Decided by me" and "sent by me" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
 | P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** in progress | in progress |
 | P122 | The person's own check-in on the phone: shift, selfie, no location, made-up location, correction, refusal codes | [ERP](p-list/erp.md) | mobile · **State:** in progress | in progress |
+| P123 | No pull request carries another author's unaccepted work into main | [General](p-list/general.md) | none · **State:** open | open |
 | P124 | Our own copies of every upstream app we run | [General](p-list/general.md) | test-site, erp, mail, drive, editor, dms, signin · **State:** in progress | in progress |
+| P125 | A live-person step in the app before a face is sent (blink or turn on request) | [ERP](p-list/erp.md) | erp · **State:** open | open |
 | P126 | Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds | [Drive](p-list/drive.md) | editor, dms, mobile · **State:** in progress | in progress |
 | P127 | Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have | [Drive](p-list/drive.md) | editor · **State:** in progress | in progress |
+| P128 | Every server checks that it still reaches the internet | [General](p-list/general.md) | test-site · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

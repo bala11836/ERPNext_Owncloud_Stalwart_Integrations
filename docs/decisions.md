@@ -14,6 +14,43 @@ discussion that led to a decision is not repeated here.
   a repeat answers the first answer; the same ID with other content is refused; a refused call keeps nothing.
   Optional, so older apps keep working.
 
+### Each application's own search again; the Desk keeps no search box (P53, P111)
+
+- **Owner (30 November 2026), after using the Desk's one-application search:** "each app uses specialized search
+  parameters ... its bad to generalize the search"; then "put back the apps's one search", and the company-wide
+  search engine stays a work item for later.
+- **What:** the Desk's search box and its list of applications go; Mail's and Chat's own search come back; Drive's
+  search moves into its left pane; the DMS and the business system keep theirs. The 29 November entry on the Desk's
+  search is replaced by this one.
+- **Also:** the rule that keeps Drive inside the Desk leaves Drive's embed mode alone, so Mail's "Files" button opens
+  Drive's file picker in its own window again (found by acts-d1).
+
+## 2026-11-29
+
+### The Desk's search runs the chosen application's own search; the strip, the phone bar and colours (P53, P111)
+
+- **Owner, after looking at the test site:** "can we give a drop down to search box for users to select in which app
+  the search should find? user can select only one app in that list and the command triggers app's native search
+  app and produce the search result as if the native search app gave the result ... its just we're moving the
+  search field out of the app to the desk and nothing changes"; then "yes, do it".
+- **What changes:** a list beside the Desk's search box names the application (by default the open one; the
+  business system is one entry for all its applications). Enter shows that application and runs its own search
+  there: the business system opens Frappe's own search screen, Drive, Mail, the DMS and Chat their own results.
+  Only that application is woken. Each application tells the Desk when it is ready (after its own sign-in); the
+  search waits for that and is sent once anyway if no word comes; the Desk says when an application did not
+  answer or the person is not signed in to it. The applications' own search boxes are hidden.
+- **Why:** the earlier design asked every application in the background and merged titles into one list; an
+  application not loaded yet lost the question and an empty answer looked like "nothing found". A search engine
+  holding a copy of all our text was considered (one list across applications) and set aside for now: one more
+  program and a copy of every document's text and permissions to keep in step. Each application keeps deciding
+  who sees what (the decision of 27 November 2026 stands).
+- **Also (owner, the same look):** arrows at the ends of the application strip when applications are cut off on a
+  narrow computer window (phones keep the swipe); Frappe 16's phone bar is not drawn inside the Desk; Insights'
+  Collapse control goes (it was not a button, so the earlier fix missed it); the test site's refresh box opens over
+  an open application; Chat gets its own colour and the DMS its own symbol (an archive box), so no two
+  applications look alike.
+- **Not covered:** one ranked list across applications (the search engine stays on record as a later step).
+
 ### What the app's attendance and face screens need from the server (P122)
 
 - **Owner (30 November 2026, "yes" to the developer's request on #193):**
@@ -2384,6 +2421,38 @@ check themselves in keep their existing workflows.
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
 
+## Sign-out moves from the applications to the Desk (P53, 27 November 2026)
+
+- **Decision:** Help, notifications, search and sign-out leave each application's own screen and
+  become one set of controls on the Desk (the portal page), at the top right, with sign-out
+  last. The bar shows on the Desk home only: while an application is open it is hidden, so it
+  never covers that application's own controls, and the person returns to the Desk home to
+  use it. This change is the first step: the bar and sign-out. The Desk asks each open
+  application for unsaved work, warns the person, tells each application to end its own
+  session, and then ends the single sign-on session. Inside the Desk every application's own
+  sign-out item is hidden. An application opened on its own (a direct link) shows "Back to
+  home" in its place, which opens the Desk.
+- **How the Desk talks to the applications:** browser messages between the Desk and the
+  application's frame, answered by our own script inside that application, with the person's
+  existing session. Each side checks the other's address. The ERP server gets no per-person
+  keys to the other applications; each application keeps deciding what the person may see.
+  The later steps (notifications, search) use the same channel.
+- **Why:** One place to sign out of everything is clearer than five, and a sign-out item in
+  one application suggested it ended only that application. Asking the applications first
+  avoids losing an open form, document or draft.
+- **Consequence:** An application whose script is older than this change does not answer and
+  is not waited for (2.5 seconds at most), so the stacks can be released one at a time. The
+  unsaved-work answer covers an edited ERP form, the Drive text editor, an edited DMS document
+  and an open mail composer; the office editor saves by itself. The application sessions
+  still end on a sign-out from the single sign-on side, the shared-browser guard and the
+  idle limit as before. Desktop and phone clients are not affected.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html`, `public/session.js`,
+  `integrations/drive/workspace.js`, `integrations/dms/cloud_session/`,
+  `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tests/test_desk_signout.py`,
+  register entries FRAPPE-4, DRIVE-1, DMS-1 and WEBMAIL-1. AI-assisted by Claude Code.
+
+### A person is named by the user in approvals and delegation (P110)
+
 ### Chat: one left pane with a drop-down per space; only our two clients may sign in (P73, P18, P111, P53; 29 November 2026)
 
 - **Decision (owner, 29 November 2026):** "i need a neat simple layout in chat … merge 2 panes on left into one …
@@ -2498,6 +2567,116 @@ check themselves in keep their existing workflows.
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
 
+### One always-visible top bar on the Desk; applications only inside the Desk (P111, P112, P114, P115, P116)
+
+- **Decision (owner, 28 November 2026):** The Desk gets one always-visible top bar in place of the
+  auto-hiding menu and of the small bar at the top right (P53 step 1). From the left: the brand icon
+  (full screen), the applications in a strip that scrolls inside its own space, on the test site the
+  refresh button, then search, notifications and the person's button (a squarish button with the
+  initial) whose menu holds About, font size, mode (light, dark, automatic) and Sign out.
+- **Universal search and notifications:** one of each for all applications. The Desk asks the business
+  system directly and every other application through that application's own page, with the person's
+  own session there; an application answers with titles and paths only, and the Desk opens a path only
+  inside the application that named it. Applications not opened yet are loaded hidden at the first
+  search. A hidden application can never take the person to a sign-in page (found on the test site).
+- **About** shows our application under the name the business system installs it
+  (`erpnext_drive_integrations`, P113) with its version and the link to this repository, the installed
+  Frappe applications with versions, and the other applications with the versions we pin
+  (`tools/about_components.py` writes that list from `deployment/upstream-watch.json`; a test fails
+  when they differ). The Unformat mark in About is written into the page and not read from the assets
+  folder, so it stays whatever branding a deployment sets.
+- **Inside the Desk the applications give up their own header band** (the bar takes its place):
+  Drive's blue band (P115), the DMS's green band and logo (P114; Paperless-ngx stays named with its
+  version in its own left pane and in About; the band's Upload button is not replaced). Drive also:
+  Preferences beneath Deleted files, the "open side bar" button left of the view buttons, Spaces as
+  the first screen, and a space's top level shown like a folder (the large tile hidden, its
+  three-dots menu beside the name). The business system hides its own search, notification and help
+  rows. A help entry that is only a link to online documentation is removed.
+- **Applications are not opened on their own (P112):** the proxy sends a person's page visit to an
+  application's own address (a GET with `Sec-Fetch-Dest: document`) to the Desk, which opens the
+  application at the same place (`/place_holder#drive:/files/...`). Only listed page addresses are
+  redirected; what programs and outsiders use keeps answering (sync clients, mail programs, the phone
+  application, editor and sign-in callbacks, public share links, webmail's pop-out windows). A
+  deployment can switch the rule off (`apps_only_inside_desk`).
+- **Mail inside the Desk has one left pane (P116):** the narrow first pane is not drawn as a pane; its
+  five entries (mail, calendar, contacts, settings, add) sit in one row beneath the account name, its
+  notification, keyboard-shortcut and account buttons are hidden (the shortcuts keep working), and the
+  folder pane cannot be folded. On the calendar, contacts and settings pages, which have no folder
+  pane, the row lies across the top. Wide screens only; on a phone the webmail keeps its own layout.
+- **Not in this change:** the chat screen inside the Desk (it still opens in its own tab, because its
+  sign-in pages refuse frames); the mode inside Mail, Drive and the editor, and font size inside the
+  editor; search and notifications from Mail. "Back to home" in the applications
+  (P53) stays in the code for a deployment that switches the redirect off.
+- **Consequence:** The site settings for the Desk logo's height and position no longer change
+  anything (the logo sits in the bar). The older tests of the two-column menu are replaced by
+  `tests/test_desk_top_bar.py`. Font size uses the browser's page zoom inside each application.
+- **Where:** `erpnext_drive_integrations/www/place_holder.*`, `portal/desk.py`,
+  `portal/components.json`, `public/session.js`, `integrations/drive/workspace.js`,
+  `integrations/dms/cloud_session/`, `integrations/mail/overlay/components/cloud-session-guard.tsx`,
+  `tools/prepare_ingress.py`, `tools/about_components.py`, register entries FRAPPE-5, FRAPPE-7,
+  DRIVE-1, DMS-1, WEBMAIL-1 and PROXY-7. AI-assisted by Claude Code.
+
+### The applications' left panes inside the Desk; chat inside the Desk; one mode for all (P111, P114, P115, P116)
+
+- **Decision (owner, 28 November 2026, after a look at the test site):**
+  - **Business system (every Desk application):** My Settings, Manage Dock and Reload leave the user menu at
+    the bottom left and sit just above Edit Sidebar in its style; each runs the framework's own action. The
+    user button is not drawn when nothing else is left in its menu. Insights' left pane has no Collapse button.
+  - **Drive:** the left pane has no fold button; the Preferences page keeps a left pane (Drive draws that page
+    without one, so a copy of the pane stands beside it); the three dots of a space's top level are an element
+    of the path line itself and open Drive's own menu at that place (placed by coordinates before, they sat
+    wrong and stayed behind when the pane changed width).
+  - **DMS:** no fold button and a narrower left pane (204 px); "Manage" and "Administration" are drop-downs
+    whose entries open beneath them, "Attributes" keeps the drop-down Paperless gives it, Dashboard and
+    Documents are untouched; the last line names Paperless-ngx and its version without a link.
+- **The chat screen is an application inside the Desk** (asked for on 28 November). This reverses the choice
+  made with the chat screen (P73): it opened in its own tab and refused every frame, because its sign-in
+  passes through pages of the chat sign-in service that forbid frames. The proxy now lets the chat screen and
+  those sign-in pages be shown inside the Desk and inside no other page (`frame-ancestors` names the Desk
+  alone), and a page visit to the chat screen's own address goes to the Desk (P112).
+- **One mode for all:** the Desk's choice of light, dark or automatic now reaches Mail (its own theme
+  setting), Drive (its theme, with one reload of Drive per change and never while a file is open in an
+  editor) and the DMS, besides the bar and the business system. The Desk repeats font size and mode shortly
+  after an application loads, because some start listening a moment later.
+- **Mail answers the Desk:** search (JMAP search with the person's session; a result opens that message) and
+  the bell (the number of unread messages in the inbox).
+- **Not done then (done on 29 November 2026, see "Drive, the DMS and the editor after the owner's look"):**
+  the mode inside the office editor. Its header, strips and sheet headers were built on fixed light greys by
+  earlier decisions ("always the light theme"); a dark editor means redoing those colours. The Cameras application is not built.
+- **Where:** `public/module-header-20261115.js`, `public/session.js`, `www/place_holder.*`,
+  `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js`,
+  `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tools/prepare_ingress.py`; register entries
+  FRAPPE-5, DRIVE-1, DMS-1, WEBMAIL-1, CHAT-7, PROXY-7. AI-assisted by Claude Code.
+
+### Drive, the DMS and the editor after the owner's look (P111, P53; 29 November 2026)
+
+- **Decision (owner, 29 November 2026, after looking at the test site):**
+  - **Drive:** on Preferences the open entry keeps Drive's own look under the mouse (its icon disappeared);
+    our copy of the left pane folds where Drive's own pane does (below 640 px); on a narrow screen the spaces
+    are compact rows (Drive's table view) instead of big tiles, while the computer keeps its view.
+  - **DMS:** Manage, Attributes and Administration are one group of three drop-downs with the same indent,
+    spacing and arrow (Attributes had a round "+"); no icons in Attributes; "Paperless-ngx v…" is plain text
+    at the foot of the pane, without the round (i) and its "check for updates" box (update checks stay off:
+    our upstream watch does that job).
+  - **The office editor follows the mode** ("apps are not respecting dark mode"). This reverses "always the
+    light theme" (P42): light keeps the agreed greys exactly; dark uses ONLYOFFICE's dark theme, with the
+    editor's own dark colours where we had fixed greys, so the strip's icons stay visible (the reason dark
+    was refused on 18 November). The document page itself may stay white, as in ONLYOFFICE's own dark theme.
+  - **Search (P53):** Drive and the DMS tell the Desk when they are ready and run their own search when the
+    Desk asks: Drive's results page, the DMS's documents list with the words as its full-text query.
+- **Where:** `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js` and
+  `middleware.py`, `integrations/onlyoffice/editor-wopi.ejs`; register entries DRIVE-1, DMS-1 and OFFICE-1.
+
+### The brand icon is the Home button; no full screen, no bell (P111, P121; 29 November 2026)
+
+- **Decision (owner, 29 November 2026):** the brand icon at the left of the Desk's bar "will act as Home button":
+  it minimises every application and shows the Desk's home. Full screen is "not required anymore", so the bar
+  has no full-screen button and the user menu none either. The house icon at the start of the application strip
+  goes, since the brand icon does its job. Search stays in the bar.
+- **The bell leaves the bar:** alerts and notifications move into one Inbox, which becomes the Desk's home (P121).
+  Until the Inbox is built the Desk still collects every application's notifications, but shows them nowhere.
+- **Where:** `www/place_holder.html`. AI-assisted by Claude Code.
+
 ### Our own copies of everything we pin, and a licence hold (P124)
 
 - **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
@@ -2544,3 +2723,59 @@ check themselves in keep their existing workflows.
   the switch that moves people off Apple Passwords one by one.
 - **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
   configuration. AI-assisted by Claude Code.
+
+### One alert inbox for the admin (P72, P53)
+
+- **Decision:** Every check on every server reports to one inbox in ERP (the System Alert record and the
+  `/admin-alerts` page) through one sender, `tools/send_alert.py`, with a token per server (source); ERP keeps
+  only each token's SHA-256 in site config. Each problem has a key, so a repeat updates one record, a passing
+  check resolves it and a new failure reopens it. Who is an admin comes from site config (`cloud_alerts.role`),
+  defaulting to System Manager, because ERP roles are not mapped from sign-in groups. The admin reaches the
+  inbox through an **Alerts** entry on the Desk with the unread count, not an inline widget, because the Desk is
+  an app-frame shell: each entry opens a page in the frame. Critical alerts are mailed at once (and their
+  resolve; at most once an hour per alert, so a flapping check cannot flood the mailbox), everything still open is summarised in one mail a day, and when ERP cannot be reached the sender
+  mails a critical alert directly through the host-check mail sender. The token travels in `X-Alert-Token`,
+  because Frappe refuses any request with an unknown two-part `Authorization` header before a guest method runs.
+  Stage 2 wires the existing checks to the sender and opens a narrow proxy route for the report method only.
+- **Why:** owner, 26 November 2026: alerts nobody watches are no alerts, and the admin is the one who acts. One
+  inbox with one record per problem avoids a mail per check run; the direct fallback covers the case where the
+  inbox itself is down.
+- **Where:** `erpnext_drive_integrations/admin_alerts/`, `erpnext_drive_integrations/www/admin_alerts.*`,
+  `erpnext_drive_integrations/www/place_holder.py`, `tools/send_alert.py`, SOP F5. AI-assisted by Claude Code.
+
+### Every check reports to the alert inbox (P72, stage 2)
+
+- **Decision:** every existing check runs through the alert sender in its systemd unit, with its own command
+  unchanged after `/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key ... --`: boot check
+  and restart watch (rendered by `tools/render_host_checks.py`), HTTPS and certificate probe, backup and
+  restore-drill monitors, drift check, editor file safety watch and upstream watch; since main was merged in
+  (30 November 2026) also the office editor check (P80) and both steps of the upstream copies job (P124). Keys and
+  severities are in the
+  module README; drift (exit 2) is a warning and a drift check that could not run is critical; an upstream
+  "upgrade now" (exit 2) is critical through a new `--critical-exit` option. `--if-configured` makes the sender
+  replace itself with the check when `/etc/cloud-alerts/config.json` is absent, so a server without the sender set
+  up runs its checks exactly as before; the sender file and the `cloud-alerts` group are still installed on every
+  server first, because the units name them. The config is 0644 without secrets; the token file is
+  0640 root:cloud-alerts, and the two units that run as a dynamic user get `SupplementaryGroups=cloud-alerts`
+  (`ProtectSystem=strict` already leaves `/etc` readable, so no `ReadOnlyPaths` is added). The backup and
+  restore-drill monitors drop `PrivateNetwork`, which would cut the sender off, and the three monitors' start
+  timeouts grow to leave room for the sender and its fallback mail.
+- **Route:** servers reach the report method over the tailnet only. Production: one POST-only router for the report
+  path on the private entry point `mailprivate` (the one the mail routes already use, bound to the tailnet
+  address), to the ERP service the other ERP exception routes use, identity and Authorization headers removed, no
+  sign-in gate, above the other ERP exception routes; the public entry point keeps the ERP behind the gate, and a
+  test fails if any route file serves the path elsewhere. Test site: its ingress has only the public entry point,
+  so the smallest change consistent with its other private-only routes (the ONLYOFFICE status pages and the mail
+  admin) is the same router limited by the existing `private-admin` allow list (tailnet range and localhost).
+  Because the test site's public names are relayed from production, the ingress now refuses a profile whose relay
+  source lies inside those private networks; otherwise every private-only test route would be public through the
+  relay.
+- **Why:** owner, 26 November 2026: alerts nobody reads are no alerts. Wrapping each unit keeps every check's own
+  behaviour and journal output, adds the inbox in one place, and needs no change to the checks themselves. The
+  dynamic-user units cannot read the root-only SMTP password of the fallback mail; giving that dedicated alert
+  account's password file to the `cloud-alerts` group is left to the owner per server.
+- **Where:** `tools/send_alert.py`, `tools/render_host_checks.py`, `integrations/monitoring/*.service`,
+  `deployment/drift-check.service.example`, `deployment/upstream-watch.service.example`,
+  `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
+  `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.

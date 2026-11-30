@@ -10,6 +10,10 @@ Type=oneshot
 # instead of running unknown code. Everything on main is merged by the owner.
 ExecStartPre=/usr/bin/git -C /opt/cloud-drift-check/repository fetch --quiet origin
 ExecStartPre=/usr/bin/git -C /opt/cloud-drift-check/repository checkout --quiet --detach origin/main
-ExecStart=/usr/bin/python3 /opt/cloud-drift-check/repository/tools/drift_check.py --config /etc/cloud-drift-check/config.json
+# P72 stage 2: the check runs through the alert sender (erpnext_drive_integrations/admin_alerts/README.md,
+# "Installing the sender"), which reports it to the ERP alert inbox; without /etc/cloud-alerts/config.json
+# it just runs the check.
+# Exit 2 (drift) is a warning; 1 (a check could not run) is critical.
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key drift --title "Drift check: a stack is not in step with main" --severity critical --warn-exit 2 -- /usr/bin/python3 /opt/cloud-drift-check/repository/tools/drift_check.py --config /etc/cloud-drift-check/config.json
 UMask=0077
 TimeoutStartSec=600

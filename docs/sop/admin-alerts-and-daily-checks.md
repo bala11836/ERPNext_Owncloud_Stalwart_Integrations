@@ -2,7 +2,7 @@
 
 **Status:** partly in use. The checks exist and write their results on the servers; **delivery to the admin (mail,
 phone, the Desk widget) is decided but not built** (P72, P53), so today someone has to look · **Owner of this SOP:**
-admin · **Last reviewed:** 26 November 2026
+admin · **Last reviewed:** 29 November 2026
 
 ## Purpose
 
@@ -10,6 +10,16 @@ The system checks itself (sites reachable, backups made, restore drills, stacks 
 advisories, replies to our upstream posts), but a result nobody reads protects nothing. The owner decided on 26
 November 2026 that the **admin** receives the alerts and that the sign-in admin also sees alerts and exceptions in a
 widget on their Desk. Until that delivery exists, this SOP is the daily look.
+
+**Alert inbox, stage 1 (built 27 November 2026, live only once released):** the inbox in ERP (page
+`/admin-alerts`), the mail for critical alerts and the daily summary.
+
+**Stage 2 (built 29 November 2026, live only once released and installed on each server):** the boot check,
+restart watch, HTTPS and certificate probe, backup and restore-drill monitors, drift check, editor file safety
+watch and upstream watch report to the inbox (keys and severities in the module README,
+`erpnext_drive_integrations/admin_alerts/README.md`). A server reports only once the operator has installed the
+sender's token and config there. Once a check reports there, its step below becomes "look at the inbox"; until
+then do the steps as written. The inbox does not replace step 3's reading of the digest or step 6.
 
 ## Who
 
@@ -62,6 +72,9 @@ rules).
 - **An "upgrade now" finding:** the owner decides; the fix follows branch, test, merge, production like any
   change.
 - **A check itself did not run:** that is a finding too (a timer stopped, a server was down).
+- **A server stops reporting, or a mail says "ERP unreachable":** the operator reads the check unit's journal; one
+  `send_alert:` line says why (token refused, inbox unreachable). A refused token means the server's token and the
+  hash in the site config differ: make a new token as in the module README, never copy one between servers.
 - **Nobody can look on a given day:** say so to the owner beforehand; the look is not optional.
 
 ## Private companion

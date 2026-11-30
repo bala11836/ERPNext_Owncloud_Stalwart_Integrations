@@ -131,6 +131,13 @@ def advise(severity, exploited, exposure, affected):
     return 'schedule', unsure + where
 
 
+def release_tag(tag):
+    """A tag of the app itself (1.2.3, v1.2.3, version/1.2.3, release-1.2.3), not of a part of a monorepo
+    (module/banner/v2.2.0, @scope/pkg@1.0.0)."""
+    prefix = re.match(r'\D*', tag).group().lower().rstrip('/-_.')
+    return prefix in ('', 'v', 'version', 'release', 'rel')
+
+
 def licence_rank(policy, spdx):
     """Position of a licence in the policy's groups (0 permissive ... 3 network copyleft); None = not suitable."""
     for rank, group in enumerate((policy.get('suitable') or {}).values()):
@@ -292,8 +299,9 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
                     if not PRE.search(n)]
         tags = [t for t in tags if t[0]]
         newer = [t for t in tags if t[0] > ours]
-        if newer:
-            newest['tag'] = max(newer)[1]
+        own = [t for t in newer if release_tag(t[1])]
+        if own:  # the licence check reads the app's own newest release, not a sub-module's tag
+            newest['tag'] = max(own)[1]
         same = [t for t in newer if line(t[0]) == line(ours)]
         if same:
             top = max(same)

@@ -218,7 +218,10 @@ the restart.
 `editor-safety.service.example` and `editor-safety.timer.example` to `/etc/systemd/system/`
 (without `.example`; the service expects the repository checkout in
 `/opt/cloud-integrations/repository`); `systemctl enable --now editor-safety.timer`. Make
-sure the recovery folder is inside the backed-up area or copied there.
+sure the recovery folder is inside the backed-up area or copied there. The service runs
+the watch through the alert sender (P72 stage 2), so an alarm or a failed watch reaches the
+admin's alert inbox (key `editor-safety`, critical); install the alert sender in `/opt/cloud-alerts` and the `cloud-alerts` group (`erpnext_drive_integrations/admin_alerts/README.md`, "Installing the sender") first. Without
+`/etc/cloud-alerts/config.json` the watch runs exactly as before.
 
 ### A file will not open: do not delete it
 

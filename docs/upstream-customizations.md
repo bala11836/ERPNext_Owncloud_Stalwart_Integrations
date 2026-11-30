@@ -1744,6 +1744,22 @@ Made against: 3.4.2.
   `test_test_relay_terminates_and_forwards_only_test_hosts`,
   `test_tls_resolver_flags_are_added_once_and_keep_the_rest`.
 
+### PROXY-7 Alert report route on the private entry point only (P72 stage 2)
+
+- **What and why:** servers report to the ERP alert inbox over the tailnet. One POST-only router for
+  `/api/method/erpnext_drive_integrations.admin_alerts.api.report` on the private entry point (`mailprivate`),
+  without the sign-in gate, identity and Authorization headers removed; the method checks its own per-server
+  token. The public entry point keeps the ERP behind the gate. The test ingress serves the same router on its one
+  entry point limited to `private-admin` (tailnet range and localhost).
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`.
+- **Relies on:** the private entry point being bound to the tailnet address only, and Traefik's `ipAllowList`
+  matching the connection's source address (no `ipStrategy`) on the test host.
+- **Upgrade:** **re-check** on a Traefik or Coolify upgrade: a server's report over the tailnet succeeds and the
+  same POST on the public address gets the sign-in gate. **Re-apply** (reinstall the file) if Coolify resets the
+  proxy's dynamic configuration.
+- **Tests:** `tests/test_rebuild_templates.py::test_alert_report_route_is_private_entry_point_only`,
+  `test_test_ingress_limits_the_alert_report_route_to_private_networks`.
+
 ## Coolify
 
 ### COOLIFY-1 Services registered through Coolify's internals

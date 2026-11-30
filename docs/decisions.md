@@ -2715,3 +2715,59 @@ check themselves in keep their existing workflows.
   the switch that moves people off Apple Passwords one by one.
 - **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
   configuration. AI-assisted by Claude Code.
+
+### One alert inbox for the admin (P72, P53)
+
+- **Decision:** Every check on every server reports to one inbox in ERP (the System Alert record and the
+  `/admin-alerts` page) through one sender, `tools/send_alert.py`, with a token per server (source); ERP keeps
+  only each token's SHA-256 in site config. Each problem has a key, so a repeat updates one record, a passing
+  check resolves it and a new failure reopens it. Who is an admin comes from site config (`cloud_alerts.role`),
+  defaulting to System Manager, because ERP roles are not mapped from sign-in groups. The admin reaches the
+  inbox through an **Alerts** entry on the Desk with the unread count, not an inline widget, because the Desk is
+  an app-frame shell: each entry opens a page in the frame. Critical alerts are mailed at once (and their
+  resolve; at most once an hour per alert, so a flapping check cannot flood the mailbox), everything still open is summarised in one mail a day, and when ERP cannot be reached the sender
+  mails a critical alert directly through the host-check mail sender. The token travels in `X-Alert-Token`,
+  because Frappe refuses any request with an unknown two-part `Authorization` header before a guest method runs.
+  Stage 2 wires the existing checks to the sender and opens a narrow proxy route for the report method only.
+- **Why:** owner, 26 November 2026: alerts nobody watches are no alerts, and the admin is the one who acts. One
+  inbox with one record per problem avoids a mail per check run; the direct fallback covers the case where the
+  inbox itself is down.
+- **Where:** `erpnext_drive_integrations/admin_alerts/`, `erpnext_drive_integrations/www/admin_alerts.*`,
+  `erpnext_drive_integrations/www/place_holder.py`, `tools/send_alert.py`, SOP F5. AI-assisted by Claude Code.
+
+### Every check reports to the alert inbox (P72, stage 2)
+
+- **Decision:** every existing check runs through the alert sender in its systemd unit, with its own command
+  unchanged after `/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key ... --`: boot check
+  and restart watch (rendered by `tools/render_host_checks.py`), HTTPS and certificate probe, backup and
+  restore-drill monitors, drift check, editor file safety watch and upstream watch; since main was merged in
+  (30 November 2026) also the office editor check (P80) and both steps of the upstream copies job (P124). Keys and
+  severities are in the
+  module README; drift (exit 2) is a warning and a drift check that could not run is critical; an upstream
+  "upgrade now" (exit 2) is critical through a new `--critical-exit` option. `--if-configured` makes the sender
+  replace itself with the check when `/etc/cloud-alerts/config.json` is absent, so a server without the sender set
+  up runs its checks exactly as before; the sender file and the `cloud-alerts` group are still installed on every
+  server first, because the units name them. The config is 0644 without secrets; the token file is
+  0640 root:cloud-alerts, and the two units that run as a dynamic user get `SupplementaryGroups=cloud-alerts`
+  (`ProtectSystem=strict` already leaves `/etc` readable, so no `ReadOnlyPaths` is added). The backup and
+  restore-drill monitors drop `PrivateNetwork`, which would cut the sender off, and the three monitors' start
+  timeouts grow to leave room for the sender and its fallback mail.
+- **Route:** servers reach the report method over the tailnet only. Production: one POST-only router for the report
+  path on the private entry point `mailprivate` (the one the mail routes already use, bound to the tailnet
+  address), to the ERP service the other ERP exception routes use, identity and Authorization headers removed, no
+  sign-in gate, above the other ERP exception routes; the public entry point keeps the ERP behind the gate, and a
+  test fails if any route file serves the path elsewhere. Test site: its ingress has only the public entry point,
+  so the smallest change consistent with its other private-only routes (the ONLYOFFICE status pages and the mail
+  admin) is the same router limited by the existing `private-admin` allow list (tailnet range and localhost).
+  Because the test site's public names are relayed from production, the ingress now refuses a profile whose relay
+  source lies inside those private networks; otherwise every private-only test route would be public through the
+  relay.
+- **Why:** owner, 26 November 2026: alerts nobody reads are no alerts. Wrapping each unit keeps every check's own
+  behaviour and journal output, adds the inbox in one place, and needs no change to the checks themselves. The
+  dynamic-user units cannot read the root-only SMTP password of the fallback mail; giving that dedicated alert
+  account's password file to the `cloud-alerts` group is left to the owner per server.
+- **Where:** `tools/send_alert.py`, `tools/render_host_checks.py`, `integrations/monitoring/*.service`,
+  `deployment/drift-check.service.example`, `deployment/upstream-watch.service.example`,
+  `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
+  `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
+  `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.

@@ -419,6 +419,81 @@ public PR #101 (`p95/pm-queue`).
 
 **Status:** in progress.
 
+**#185 (the colleague's AuraFace engine, 30 November 2026): accepted by the owner, with a recorded exception.**
+- **Owner:** "my colleague added some PRs. clear them so he doesn't wait for me ... any conflict, discuss with me";
+  after the review and the licence test, "go" to: record the exception, merge #185, the agent's four fixes, the
+  blink-or-turn check as P125, a draft quote request to InsightFace.
+- **Review (independent reviewer, read only):** careful code (access, names, photos not stored, off unless a site
+  switches it on); blocking was the licence evidence and three "Choosing a tool" musts.
+- **Licence test (test server, 30 November 2026):** InsightFace's own `glintr100.onnx` (official antelopev2 pack,
+  GitHub release v0.7) and AuraFace's, compared layer by layer in network order: same architecture, unrelated learned
+  filters (103 filters of 4096 values or more: cosine median 0.000, maximum 0.016; a fine-tune keeps far more).
+  AuraFace is not derived from InsightFace's non-commercial model. Files deleted afterwards.
+- **Exception accepted by the owner** (Choosing a tool, "Actively maintained"): AuraFace v1 unchanged since August
+  2024; the MiniFASNet ONNX files kept by one person; Silent-Face inactive since October 2023. No maintained free
+  alternative was found (SFace has an open weights-licence question and recognised worse in the trial; LibreFaceRec
+  is AuraFace's weights; InsightFace's models need a paid licence, price on request). Conditions: **review before
+  face attendance is switched on for real on production, or by 28 February 2027, whichever is first**; the pins stay
+  fixed by checksum and watched; P125 adds a liveness step that does not rely on MiniFASNet.
+- **On the test site before the merge:** test ERP `1b29967` (combination with #185 applied): 92 suites; face queue
+  live checks 37/37 and custom_hr 94/94 (rolled back); the engine loads with the pinned models and refuses a blank
+  photo; `hr_may_capture` and `test_crowd` off.
+- **Agent's follow-ups (owner: "Me"):** a failed live reading at enrolment must not count as live; the test-only
+  switches refused in code on production; the engine's error log kept (`defer_insert`); `/face-trial` only where face
+  attendance is on. Smaller, later: a rate limit on identification and enrolment, an HR override for genuine
+  look-alikes, the live thresholds' floor.
+- **Quote request to InsightFace:** drafted for the owner to send (`docs/drafts/insightface-quote-request.md`).
+
+### P125 — A live-person step in the app before a face is sent (blink or turn on request)
+
+**App:** mobile · **Also touches:** erp · **State:** open
+
+**Why (owner, 30 November 2026, "go"):** the server's check for a printed photo or a screen (MiniFASNet) is not
+maintained upstream (P95's recorded exception). A random small action the person does in front of the camera cannot be
+done by a photograph or a recording made earlier, and does not rely on that model.
+
+**What:**
+- **App (the colleague):** at a face check-in and at enrolment, the app asks for one or two random actions (blink;
+  turn the head left or right) and confirms them live with Google MediaPipe's face landmarks (Apache-2.0, maintained,
+  on the phone; nothing extra leaves the phone), then takes the photograph within the same few seconds. It sends the
+  photograph with the challenge it asked and that it was passed.
+- **Server (the agent):** a site setting makes the step required; a face check-in or enrolment from a site that
+  requires it is refused without a passed step; the record keeps that the step was passed (not the video). The
+  server's own check stays as a second line.
+- **Records:** decision log, register (MediaPipe on the phone), the open-source list, SOP for a person who cannot do
+  the action (an injury): the supervisor records attendance by hand, as today.
+
+**How it is tested:** on the test site with a made-up account: a printed photo and a phone screen fail the step; a
+real person passes; a check-in without the step is refused where required and accepted where not.
+
+**Depends on:** P95 (#185), P50 (the native app's camera screens).
+
+**Owner, 30 November 2026: yes to the developer's eight server requests for the app's attendance and face screens**
+(posted on public #193; the owner answered them 1 to 8 in this order, all yes or ok):
+1. a rejection is final: `review` and `review_many` get a final Reject beside Return, with a reason; the person who
+   recorded the entry is told the day does not count; "send back to correct" becomes a site setting, off;
+2. own check-in: whether it needs approval stays a site setting; a rejection there is final too (replaces
+   `self_correct` for rejected entries; Returned stays correctable);
+3. no separate engineer check: Pending Verification becomes a site setting, off;
+4. `bootstrap`'s `sites[]` carry `shift_now`, as `check_in_sites[]` do;
+5. `save_capture` carries how the worker was chosen (matched, picked from the offered, chosen by hand) and the score,
+   shown to the project manager;
+6. a second registration of an existing person is confirmed by the project manager or the HR manager before use;
+   that day's attendance goes to the project manager, marked;
+7. `bootstrap` says per site whether face attendance is on;
+8. the consent agreement's current version and text per language from the server.
+Built in public draft #197 (`p122/app-screens`, a3e5474, on #193); the app's screens are the developer's.
+- **Owner, 30 November 2026, "all 4 are ok for me"** to the helper's choices: (1) a second registration is confirmed
+  by the site's project manager or the HR Manager role, never by the person who registered it or the worker; (2)
+  enrolling again after a face model change is not a second registration; (3) every entry made while the new
+  registration waits is marked and goes to the project manager; (4) how a wrong rejection is put right stays open
+  in the SOP for now (no reopen path built).
+
+**Owner, 30 November 2026 (to acts-d1, recorded here at its request):** "30": up to 30 workers under one supervisor
+and up to 30 people enrolled in one go. acts-d1's suggestion on public #193 from that: face capture and
+identification limited to 120 an hour per person (not 60), enrolment to 40 an hour (not 20), and the app backing off
+on a 429 answer. To be applied with the next change to #193 (not started; the owner's "done" first).
+
 ### P103 — Request ID on every app action, and "what happened to my request"
 
 **App:** erp · **Also touches:** mobile · **State:** open
@@ -863,6 +938,23 @@ Step 1 depends on none of them.
 can be finished without what its kind asks for; each of the five levels sees its slice, proved by a test per level;
 the Desk counter, the board and the phone agree; an overdue task is escalated on the set day; the SOPs and the
 register entries are in the same pull requests as the behaviour.
+
+**Owner, 29 November 2026, about 18:00 IST:** "we planned to build and bring tasks, notifications, dashboards in
+inbox that shows on home. i suppose you'll start building it after we're done discussing. right" and "we dont have
+data now but pl give some place holders and headers to show how it looks in future". This confirms the hand-over
+of step 2 to session system32-7c; building starts after the owner's "done".
+- The Desk's one Inbox on the home page shows, in groups with headers: approvals and alerts, tasks (Mine | Team for
+  supervisors and above), notices ("for my information"), and the dashboards.
+- Where there is no data yet, each group shows its header and placeholder cards marked "Example" with made-up
+  figures, so nobody takes them for real numbers; the dashboards use the owner's nine names (P53) as placeholders.
+  A placeholder goes as soon as its real source exists.
+
+**Owner, 30 November 2026, on the developer's questions about the phone's Tasks tab: "yes"** to all four
+recommendations: (1) no fingerprint to start a task, set it to waiting or add one for oneself; fingerprint for
+confirm, cancel, give to someone else and moving a date; (2) the Tasks tab's number = my overdue + due today +
+waiting for my confirmation; (3) overdue by the server's date; (4) a new task always has a due date, not in the past
+(the server will require it). **"go"** to the server items the app lacks: people's names on tasks, a list of finished
+tasks, a photo as proof (built now); applying for and cancelling leave (after the owner's four HR answers).
 
 **Related:** P53, P111, P108, P118, P119, P120, P110, P50, P72, P74, P103, P104, P105.
 

@@ -17,7 +17,9 @@ bodies. A successful status shows that the monitored route answered.
 ## Requirements
 
 Python 3 with its standard library, trusted CA certificates, outbound HTTPS
-and systemd for scheduled runs.
+and systemd for scheduled runs. The units as shipped also need the alert sender
+(`tools/send_alert.py`, module `admin-alerts`) in `/opt/cloud-alerts`; to reuse the
+probes without it, drop the sender prefix from `ExecStart`.
 
 ## Reuse
 
@@ -25,6 +27,14 @@ Install `https_probe.py` in `/opt/cloud-monitoring`, the unit files in the
 systemd unit directory and a host-specific `targets.json` in
 `/etc/cloud-monitoring`. The config must be readable by the dynamic service
 user. Keep credentials out of the URLs and the target labels.
+
+The three units run their probe through the ERP alert sender (P72 stage 2), so a probe failure now reaches the
+admin's alert inbox: `https-probe` (critical, the DOWN lines name the failing site or certificate), `backup`
+(critical) and `restore-drill` (warning); a probe passing again resolves it. Install the sender in
+`/opt/cloud-alerts` and the `cloud-alerts` group first (`erpnext_drive_integrations/admin_alerts/README.md`,
+"Installing the sender"); without `/etc/cloud-alerts/config.json` the probes run exactly as before. The HTTPS
+unit's dynamic user reads the sender token through `SupplementaryGroups=cloud-alerts`; the two report monitors
+need the network for the sender, so they no longer use `PrivateNetwork`.
 
 ## Configuration
 
@@ -52,13 +62,13 @@ Check locally with `python3 https_probe.py targets.json`. Exit status 1
 means at least one probe failed, and status 2 means the configuration is
 invalid. Enable the timer with `systemctl enable --now cloud-https-monitor.timer`.
 Read the checks through `journalctl -u cloud-https-monitor.service`.
-This module provides probe results for an operator or notification integration.
+This module provides probe results for an operator or notification integration; here the alert inbox.
 
 ## Licenses
 
 The module uses the repository license and ships no external dependencies.
 
-AI-assisted development by Codex.
+AI-assisted development by Codex; the alert-sender wiring (P72) by Claude Code.
 
 ## Metrics and logs
 

@@ -38,8 +38,9 @@ discussion that led to a decision is not repeated here.
   MiniFASNet or are no longer maintained.
 - **Licence test (30 November 2026):** InsightFace's own `glintr100.onnx` (antelopev2, release v0.7) and AuraFace's,
   compared layer by layer in network order: the same architecture, unrelated learned filters (cosine median 0.000,
-  maximum 0.016 over the 103 filters of 4096 values or more). AuraFace is not derived from InsightFace's
-  non-commercial model.
+  maximum 0.016 over the 103 filters of 4096 values or more). The comparison found no sign that AuraFace was
+  derived from InsightFace's non-commercial model; a comparison of weights cannot prove it, so the decision rests on
+  that evidence and on fal's statement of its training data.
 - **Conditions:** reviewed before face attendance is switched on for real on production, or by 28 February 2027,
   whichever comes first; the pins stay fixed by checksum; P125 adds a live-person step in the app (a random blink or
   head turn, checked on the phone) that does not rely on MiniFASNet.

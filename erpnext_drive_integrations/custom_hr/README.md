@@ -194,7 +194,8 @@ November 2026 (P95).
   (`crowd` in the answer). Both work only on the test deployment (`CLOUD_DEPLOYMENT_TIER=test`, set by the
   deployment from its profile): on production they are ignored, whatever the site config says.
 - **Since 30 November 2026** (follow-ups to #185): a failed live-face reading (no number) at enrolment is refused like
-  a print; the engine's failure in identification leaves its Error Log row (written after the rolled-back request);
+  a print; the engine's failure in identification leaves its Error Log row (written after the rolled-back request; on a
+  site whose deferred inserts stay queued, as on the test site (P66), the row may appear late or not at all);
   `/face-trial` exists only where face attendance is switched on.
 - **Since 30 November 2026 (P125):**
   - **Live-person step.** Before a face is sent, the phone app asks for a random blink or head turn (1 to 3 of

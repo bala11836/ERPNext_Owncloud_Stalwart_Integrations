@@ -83,6 +83,178 @@ discussion that led to a decision is not repeated here.
   `/face-trial` exists only where face attendance is on. Later: a rate limit on identification and enrolment, an HR
   override for genuine look-alikes, floors for the live thresholds.
 
+### Team tasks for the phone app: names, finished tasks, a photo as proof, due dates (P121)
+
+- **Owner (30 November 2026):** "go" for people's names on tasks, a list of finished tasks and a photo as proof
+  when finishing; and yes to "a new task must always have a due date, not in the past".
+- **What:** every user id the task calls return (`responsible`, `assigned_by`, `completed_by`, `checked_by`, and
+  each trail step's `by`) has a display name next to it (`*_name`, `by_name`: the User's full name, else the id),
+  only on tasks the caller already sees. `team_tasks.api.finished(scope, days, start, limit)` lists finished tasks,
+  newest first, with the same slices as `mine` (`scope='mine'`: own or given) and `board` (`scope='team'`). `act`
+  with `done` takes an optional `photo` (a base64 data URL), re-encoded like the attendance photographs and kept as
+  a private File on the task; it counts as the file a task with `needs_proof = File` asks for. `add` refuses a task
+  without a due date or with one in the past (`date_needed`); tasks the module makes itself are unchanged.
+- **Why:** the phone app shows names, not addresses, and needs a history of finished work; proof photos must
+  follow the task's own permission (register FRAPPE-31). All new arguments are optional; no DocType change, so no
+  migrate.
+
+### The Desk's home in two columns (P121)
+
+- **Owner (30 November 2026):** "divide screen in 2 columns. left is for dashboard cards, each stacked vertically ...
+  right column for approvals, mail, chat, tasks"; and "font size not changing on home".
+- **What:** the dashboards on the left, one card below another; on the right the approvals, mail and chat cards,
+  then "Needs my decision", "My work" and "For my information". Below 900 px one column, the right one first. The
+  home's text sizes are relative to the Desk's base size, so A-, A and A+ change it too.
+
+## 2026-11-29
+
+### The Inbox on the Desk's home page, with headings and examples where nothing feeds it yet (P121 step 2, P53, P108)
+
+- **Decision (owner, 29 November 2026, evening: "we planned to build and bring tasks, notifications, dashboards in
+  inbox that shows on home" and "we dont have data now but pl give some place holders and headers to show how it
+  looks in future"):** the Desk's home page is the Inbox, drawn as the SOP "The Inbox" describes:
+  1. three cards: approvals waiting for me; the gist of my unread mail; my chat mentions;
+  2. **Needs my decision:** approvals, checks and returned entries; finished work waiting for my confirmation; for
+     managers, work with no person yet;
+  3. **My work:** my tasks by date and what I gave to others; supervisors and above switch **Mine | Team** (the four
+     numbers, by person, the tasks, and turnaround: in the last 30 days, how many done, the share on time and the
+     average days from given to done);
+  4. **For my information:** the system's alerts for those who may read them, then the notices; a notice clears when
+     it is read, an alert when it is resolved;
+  5. **Dashboards:** one tile each.
+- **Examples where nothing feeds a part yet:** the mail and chat cards and the dashboards show their headings and
+  example content, each marked "Example", with fixed made-up figures. An example goes when its source answers. The
+  dashboards' names come from a private site setting; the public default is a neutral list.
+- **Why:** the owner wants to see now how the home page will look; examples marked as such cannot be mistaken for
+  real figures, and real parts (approvals, tasks, notices, alerts) are real from the start.
+- **One call for the Desk, separate calls for the phone:** the Desk asks `team_tasks.inbox.home` once; the phone's
+  Inbox tab asks `team_tasks.inbox.items` (no task in it), its Tasks tab `team_tasks.api.mine` and `board`, as the
+  five-places entry below requires. A task made from a chat message (`team_tasks.api.add` with `chat_room` and
+  `chat_event`) is for managers, once per message, and links back to it.
+- **Not built yet:** follow-ups (a manager's nudge on the trail and in the person's Inbox) and "Show all" counts per
+  group on the phone; the mail and chat cards' real figures (the Desk will pass the counts its Mail and Chat
+  frames already tell it); the dashboards (P53). Pick-up, reminders and escalation stay steps 3 and 4.
+- **Where:** `erpnext_drive_integrations/team_tasks/` (`inbox.py`, `inbox_rules.py`, `README.md`),
+  `erpnext_drive_integrations/public/team_tasks/`, one line in `www/place_holder.html`; register FRAPPE-28 and
+  ERPNEXT-4.
+
+### The phone app has five places: Cockpit, Tasks, Inbox, Chat, More; the Desk keeps one Inbox (P50, P121, P108, P73)
+
+- **Decision (owner, with the app's developer, 29 November 2026):**
+  1. **The Desk keeps one Inbox** as its home, as decided in the entry below. **On the phone that one Inbox becomes
+     three places:**
+     - **Cockpit:** dashboards and analytics;
+     - **Tasks:** the work a person was given, and for managers their team's work (the "my work" and "Team" parts
+       of the Desk's Inbox, unchanged in content);
+     - **Inbox:** approvals and the rest that needs the person or informs them, as already built in the native app.
+  2. **The bottom bar, in this order: Cockpit, Tasks, Inbox, Chat, More.** The app opens on **Cockpit**.
+  3. **More** holds Work, Mail and everything else.
+- **What this replaces:** the four places (Inbox, Cockpit, Chat, More) agreed earlier the same day, and for the
+  phone only the rule of the entry below that the word "Tasks" is shown nowhere: the phone has a tab with that
+  name. The Desk is not changed.
+- **Why:** on a phone, dashboards are for looking and the Inbox is for doing; one long screen holding approvals,
+  work and charts would bury an overdue job. On the Desk there is room for all of it in one view.
+- **Agreed with it (the agent's proposals, the owner's "go", 29 November 2026; several were first proposed by the
+  app's developer):**
+  - **Check-in stays one tap from the first screen:** "My attendance" with its button is the first card of
+    Cockpit; a long press on the app's icon also offers "Check in".
+  - **Cockpit is never empty:** everyone sees their own numbers (attendance this month, leave balance, work done
+    on time); a supervisor also the site's day; managers the dashboards.
+  - **One thing appears once:** a task is shown in Tasks only, never also as a line in the Inbox. The Tasks tab
+    carries a count of new and overdue work. The switch **Mine | Team** for supervisors and above is in Tasks.
+  - **Notices and alerts are in the Inbox** ("for my information") **and nowhere else: each person's read-only
+    Notices room in chat is dropped.** This replaces the rule of 27 November 2026 that information goes to the
+    person's Notices room. Group rooms for announcements (chat spaces, P73) are a different thing and stay.
+  - **Mail** keeps its card in the Inbox; More shows the count of unread mail.
+  - **Only approvals ring.** Work given to a person, or overdue, arrives with the normal sound; notices and the
+    managers' daily summary make no sound. The server gives work and notices their own kind in the phone messages
+    so the phone can tell them apart.
+  - **"Make a task" on a chat message,** for managers: a person and a due date; the task lands in Tasks and links
+    back to the message. An incident is now a chat message, and a quiet thread is archived after 72 hours; this
+    keeps an unsolved one alive until it is done.
+  - **Staff are told that company chat is not private:** one line when chat first opens ("Company chat: messages
+    are kept by the company and can be read by its administrators"), and the same in the consent texts.
+  - **More is grouped:** Apps; Me; This phone.
+  - **The Inbox stays short for managers:** "needs my decision" first; each group shows its first five items with
+    "Show all"; "for my information" is folded when nothing is new; without a connection the last copy opens with
+    its age.
+- **Not built.** The app's part is the developer's (public pull request #114). On the server it needs: the kinds
+  for work and notices in the phone messages and notices leaving the Notices room (notification service, P108);
+  notices in the Inbox's call (P121 step 2); the chat message as the source of a task (`team_tasks`, P121).
+- **Where:** P50 (the app), P121 (tasks and the Inbox's call), P108 (notification service), P73 (chat);
+  `docs/sop/how-we-use-the-system.md` ("The Inbox").
+
+### One Inbox is the home of the Desk and the phone; no separate Tasks screen (P121, P53, P111)
+
+- **Decision (owner, 29 November 2026):**
+  1. **One name, "Inbox", on the Desk and in the phone app.** The Desk's alerts button and its notifications button
+     merge into it. The Inbox collects all alerts and notifications, from the workflows and from the applications
+     themselves.
+  2. **The Inbox is the home.** The Desk's address opens straight into it; the phone's first screen is the same.
+     There is no separate Tasks screen and the word "Tasks" is not shown: the work a person was given is one part
+     of the Inbox.
+  3. **Three cards on top:** approvals; the gist of unread mail; chat mentions. A click on anything in the Inbox
+     opens the application it belongs to.
+- **Why (owner):** three names (alerts, notifications, inbox) were confusing, and two screens that both ask for
+  the person's attention overlap: people would check both or trust neither.
+- **How it is laid out (agreed with the owner the same day):**
+  - Below the cards, one list in three groups: **needs my decision** (approvals, finished work waiting for my
+    confirmation, and for managers work that has no person yet); **my work** (given by a manager or picked up
+    automatically from the business system: overdue, today, this week, later); **for my information** (notices,
+    and system alerts for the admin).
+  - Each kind leaves the list in its own way: an approval when decided, work when finished with what it asks for,
+    a notice when read. One thing appears once: new work is a line under "my work", not also a notice about it.
+  - Mail and chat stay cards and never become lines, so unread mail cannot bury an overdue filing.
+  - **Managers** (supervisors and above) get a switch **Mine | Team** in the same screen. Team is the department
+    view of P121: projects by departments, the bars per person, **turnaround times** (days from given to done, share
+    done on time) and **follow-ups** (a manager's nudge, written on the item's trail and sent to the person's
+    Inbox). Everyone opens on Mine; a manager's Mine carries one line that leads to Team.
+  - The mail and chat cards are asked from the browser with the person's own session, as the Desk's search already
+    is; the business system holds no key to anyone's mail or chat.
+- **What this replaces:** the Tasks counter beside the notification bell and the separate board (P121 as first
+  written on 28 November); the separate bell and admin-alerts entry in the Desk's top bar (P111, P53, P72: their
+  content moves into the Inbox); the parked day-planning widgets as the home (P53). The nine dashboards stay
+  screens of their own.
+- **The top bar (owner, 29 November 2026):** the brand icon is the **Home button**: it minimises every open
+  application and shows the Inbox on the Desk. It no longer toggles full screen, and full screen is dropped:
+  "full screen not required anymore" (owner; P111, P09). **Search stays in the bar.** The bell and
+  the alerts entry leave the bar.
+- **Not changed:** the record, levels and rules built in step 1 (`Team Task`, the six levels); they are the "my
+  work" and "Team" parts of the Inbox.
+- **Where:** P121 (the build), P111 (the bar), P53, P118 to P120 (the phone's Inbox calls);
+  `docs/sop/how-we-use-the-system.md` ("The Inbox").
+
+### Team tasks: our own record; a person's level comes from the designation, set at onboarding (P121)
+
+- **Decision (owner, 29 November 2026):**
+  1. **The task is a record of our own** (`Team Task`), not ERPNext's project Task.
+  2. **A person's level is another side of the designation.** There may be many designations; each fits one of the
+     pre-defined levels of the escalation matrix, or the last one, people who have no login. It is filled in when
+     the person is onboarded, not in a table kept up afterwards.
+- **The levels:** top management; department head; project manager; site supervisor or engineer; team member; no
+  login. A designation nobody listed counts as team member.
+- **Why:** ERPNext's Task is the project's schedule: tasks added to a project change its percentage complete and
+  its costing, and only the Projects roles reach it. And who stands where in the escalation is a fact about the
+  post, so it belongs with the designation and is settled once, when the person joins.
+- **How it is built (step 1):**
+  - `Team Task Level` maps a designation to its level; `Team Task Scope` holds a person's projects and departments,
+    given at onboarding. A department head without rows heads the department of their employee record. A
+    supervisor's team is the people who report to them. Nothing is added to ERPNext's own forms.
+  - A task changes only through its actions; each is checked against the rules and written on the trail. A due
+    date is never moved by the task's own person. A finished task that asks for a second check is confirmed by
+    another person who manages it. A task is cancelled with a reason, never deleted.
+  - One set of calls for the Desk and the phone; a refusal is an answer with a code; a task changed since the
+    screen showed it is refused.
+- **The agent's defaults, taken while the owner was away (each can be changed; listed in P121):** a supervisor or
+  engineer sees the tasks of the people who report to them, not a whole site; team members do not see each other's
+  tasks; a person without an employee record counts as team member; only `Administrator` is top management
+  without a designation; rows of projects or departments count only for the three management levels; child
+  departments are not followed.
+- **Not built yet:** picking tasks up from other records and tools, reminders and escalation, the Desk board and
+  counter, the phone screen (P121, steps 2 to 6).
+- **Where:** `erpnext_drive_integrations/team_tasks/` (`rules.py`, `service.py`, `api.py`, `permissions.py`),
+  `tests/test_team_tasks.py`, `docs/sop/team-tasks.md`, register entry ERPNEXT-4.
+
 ## 2026-11-29
 
 ### Mail only in our own clients: the server refuses other mail apps (P18)
@@ -183,6 +355,18 @@ discussion that led to a decision is not repeated here.
   (considered, set aside for now).
 
 ## 2026-11-29
+
+### Another author's work reaches main only with its own acceptance (P123)
+
+- **Decision (owner, 29 November 2026):** after a colleague's pull request reached main inside one of ours that had
+  been built on it, without its own review, no branch is built on another author's pull request before the owner
+  accepts it, a general approval is not acceptance, and every pull request names the outside work it brings.
+- **Where:** `tools/check_foreign_commits.py` lists the commits of a branch whose author is not one of ours
+  (`.github/our-authors.txt`, GitHub private addresses only) and fails until each is named on an "Accepted outside
+  work" line of the pull request; the "Offline checks" run it on every pull request; `CONTRIBUTING.md` says so to
+  contributors; `tests/test_foreign_commits.py`.
+- **Why a list of authors and not "commits of another pull request":** our own stacked pull requests (a branch on
+  another of ours) are fine; what must not slip through is someone else's work.
 
 ### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
 
@@ -1374,6 +1558,37 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
 - **Where:** [`integrations/authentik/first-admin/`](../integrations/authentik/first-admin/README.md).
 
 ## 2026-11-24
+
+### Keep company mail with Stalwart Community: journal copy, no permanent deletion (P69)
+
+Every message that passes the SMTP DATA stage is copied by a system Sieve script to an archive account
+that cannot sign in. Ordinary users lose the permissions that destroy mail, so a delete only moves mail
+to Trash, which no longer empties itself. One reader account has read-only access to the archive, and
+its sign-ins form the access log. Mail is kept for at most seven years, then a scheduled purge removes it
+everywhere. Mail from before the switch-on is copied into the archive once.
+
+Why: company mail must survive a user deleting it, and the owner chose the free edition. The built-in
+deleted-items archive needs an Enterprise licence. An isolated test on Stalwart 1.1.1 confirmed every part
+of this. It also showed that the journal starts only after a restart, and that the default log folder does
+not exist in the image, so the tool restarts the server and moves the log to the data volume. Webmail texts
+that promised a permanent delete are replaced, because the server now refuses it.
+
+Lives in `integrations/mail/retention.py`, `integrations/mail/locale-overrides.json` and the webmail
+policy in `tools/prepare_runtime.py`.
+
+**Drafts (owner, 30 November 2026, option A):**
+- **Found on the test site:** webmail saves every version of a draft as a new message and destroys the
+  old one, and destroys the last draft after sending. With destroy refused, every version stayed in
+  Drafts, and people could not remove them.
+- **Chosen:** the permanent-delete ban stays. Webmail moves a replaced or sent draft to Trash instead
+  (`integrations/mail/source-patches.json`, register WEBMAIL-4). A daily job, `retention.py drafts`, removes
+  messages that are still unsent drafts and have been in Trash, and nowhere else, for a day.
+- **Why that is safe:** drafts never pass SMTP, so they were never company mail and the journal holds no
+  copy of them. A person who marks a received message as a draft and moves it to Trash loses only their
+  own copy; the archive keeps the company copy.
+- **Set aside:** giving people back permanent delete in webmail (B). It fixes drafts with no patch, but a
+  person could clear their own mailbox and restoring their mail would always go through the archive.
+  Leaving the pile-up (C) was also set aside.
 
 ### Upgrade the mail server to Stalwart 1.1.1 before mail retention (P75)
 

@@ -554,6 +554,40 @@ Made against: v16.60.2 (`2df0425`).
   Document row.
 - **Workaround to retire:** no.
 
+### FRAPPE-28 The Desk's Inbox reads Workflow Action and Notification Log, and marks notices read (P121)
+
+- **What:** the Inbox on the Desk's home page (and the phone's Inbox tab) lists a person's open approvals from
+  Frappe's `Workflow Action` (`status` = `Open`, `reference_doctype`, `reference_name`, `workflow_state`), read with
+  `frappe.get_list` so Frappe's own permission condition on that DocType decides whose they are (version 16:
+  the person's roles through `Workflow Action Permitted Role`, everything for Administrator). It lists the person's
+  notifications from `Notification Log` (`for_user`, `subject`, `document_type`, `document_name`, `read`,
+  `creation`), strips markup from the subject, and sets `read` = 1 when the person reads one in the Inbox. A
+  thing's title comes from its DocType's title field (`get_meta().get_title_field()`), and everything is shown
+  only while `frappe.has_permission(doctype, 'read', name)` allows it. The Inbox's page is not a Desk form, so the
+  Inbox call hands it the session's CSRF token (`frappe.sessions.get_csrf_token`) for the one write it makes.
+- **How:** `erpnext_drive_integrations/team_tasks/inbox.py`; no hook, no override, no field added.
+- **Upgrade:** **re-check** the field names above, that `get_list` on Workflow Action still applies its condition
+  for a normal user, and that `get_csrf_token` still exists. **Silent** if Workflow Action's condition changes:
+  people would see approvals of others' roles (they still cannot act on them, ERPNext checks on the form), or none.
+  Test on the test site: a made-up approver sees their approval and another person does not; a notice read in the
+  Inbox is read in Frappe's own list too.
+- **Tests:** `tests/test_team_tasks_inbox.py` (offline; Frappe's condition itself only on the test site).
+
+### FRAPPE-31 Team task photos are private Files read through the task's permission (P121)
+
+- **What:** a photo given as proof when finishing a team task is stored with
+  `frappe.utils.file_manager.save_file(..., 'Team Task', <name>, is_private=1)` (as the attendance photographs are)
+  and its `file_url` is kept in the task's `proof_file`. We rely on Frappe serving a private file only to the
+  uploader, a System Manager, or someone who may read the document it is attached to; reading a `Team Task`
+  follows our `has_permission` (`team_tasks/permissions.py`, the slice of `rules.can_see`). Display names come from
+  `User.full_name`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`act`, `decode_photo`, `names`); no hook added.
+- **Upgrade:** **re-check** that `save_file` still exists with these arguments and that a private file's download
+  still checks the attached document's read permission. **Silent** if that check changes: a person with the link
+  but outside the slice could open the photo. Test on the test site: finish a task with a photo, then open the
+  file's link as a person who cannot see the task (refused) and as its manager (shown).
+- **Tests:** `tests/test_team_tasks.py` (offline; Frappe's file check itself only on the test site).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -581,6 +615,23 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   `contact_email`.
 - **How:** `onboarding/hooks.py`, `onboarding/client/request_response.js`.
 - **Upgrade:** **re-check** the button works.
+
+### ERPNEXT-4 Team tasks read Employee, Designation, Department and Project (P121)
+
+- **What:** our own task records rely on ERPNext's and Frappe HR's records without changing them: `Employee`
+  (`user_id`, `designation`, `department`, `reports_to`, `status` = `Active`) gives a person's level, department and
+  team; `Designation`, `Department` and `Project` are linked by name. A person's slice is also given to Frappe's own
+  lists through `permission_query_conditions` and `has_permission` on our `Team Task`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`who`, `assignable`), `permissions.py`, `hooks.py`.
+  No custom field, no override, nothing added to an upstream form.
+- **Upgrade:** **re-check** that the five Employee fields still exist with these names and that `Active` is still
+  the status of a working employee. **Silent** if one is renamed: people fall back to "Team member" and managers
+  see only their own tasks.
+- **Tests:** `tests/test_team_tasks.py` (offline, on a stand-in); the levels on the test site with the made-up
+  accounts.
+- **The Inbox (P121 step 2):** the turnaround figures read the task's own `creation` and `completed_on`; a task made
+  from a chat message keeps the room and the event in `source_key` (`chat:<room>/<event>`). Nothing upstream is
+  changed. **Upgrade: none** beyond the line above. Tests: `tests/test_team_tasks_inbox.py`.
 
 ## HRMS (Frappe HR)
 
@@ -1158,8 +1209,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1. Mail retention (P69) is on draft PR #69 and is not on `main`;
-it adds its entries when it merges.
+Made against: 1.1.1.
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -1194,7 +1244,7 @@ it adds its entries when it merges.
 
 - **What:** after a reboot, settings held in memory went stale (JMAP 500) until
   `ReloadSettings` (P57 item 7, not built); the image's log folder did not exist, so
-  Stalwart wrote no logs (fix on the P69 branch). `dnsZoneFile` regenerates itself;
+  Stalwart wrote no logs (fixed by P69, MAIL-7: the tracer writes to the data volume). `dnsZoneFile` regenerates itself;
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
 
@@ -1241,6 +1291,24 @@ it adds its entries when it merges.
 - **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
   first run lists the closed listeners and the refused app password.
 
+### MAIL-7 Mail retention settings (P69)
+
+- **What and why:** company mail is kept on the Community edition
+  (`integrations/mail/retention.py`, README "Retention"): a system Sieve script at the
+  SMTP DATA stage copies every message to an archive account; the built-in User and
+  Group roles lose `imapDelete`, `imapExpunge`, `jmapEmailDestroy`, `jmapMailboxDestroy`
+  and `pop3Dele`; `DataRetention.expungeTrashAfter` is switched off; the log tracer moves
+  to `/var/lib/stalwart/logs/`. Settings made through the admin JMAP API, recorded in a
+  receipt first. P18 adds its own denials to the same User role.
+- **Relies on:** the DATA stage seeing inbound, authenticated and JMAP submissions (proved
+  on 1.1.0 and 1.1.1); the permission names; `Email/query` with `inMailbox`,
+  `hasKeyword` and `before` for the `drafts` clean-up (WEBMAIL-4).
+- **Upgrade:** **re-check** on the test site with `retention.py status` and the
+  end-to-end checks in PR #69: a journal copy for each path, a refused permanent delete,
+  the reader's read-only access, the log on the data volume. **Silent** if a new
+  protocol or permission can destroy mail (1.2.0 adds protocols, see MAIL-1).
+- **Tests:** `tests/test_mail_retention.py` (fake server).
+
 ## Bulwark webmail
 
 Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
@@ -1277,6 +1345,30 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
 - **What:** frame ancestors and the parent origin are set in `environment`, not
   `env_file`; Mail framing was lost once when they were carried over the wrong way.
 - **Upgrade:** **re-check** webmail opens inside the portal.
+
+### WEBMAIL-4 Retention: texts replaced and drafts moved to Trash (P69)
+
+- **What and why:** with MAIL-7, people cannot delete mail for good.
+  - `integrations/mail/locale-overrides.json`: 16 English texts that promised a
+    permanent delete say that company mail is kept.
+  - `integrations/mail/source-patches.json`: five exact replacements in
+    `lib/jmap/client.ts`. Upstream saves each version of a draft as a new message and
+    destroys the old one, and destroys the last draft after sending. Both destroys are
+    refused under MAIL-7, so every version stayed in Drafts (3 copies for one email on
+    the test site, 30 November 2026). Our helper moves the retired draft to Trash with
+    its `$draft` keyword, and `retention.py drafts` (daily timer
+    `deployment/mail-retention-drafts.*.example`) removes unsent drafts that sat in Trash
+    for a day. A draft saved on the device while offline keeps upstream's destroy.
+- **How:** `tools/prepare_mail.py` applies both after the overlay (WEBMAIL-1). Each
+  replaced text and code snippet must occur exactly once in the pinned upstream file, or
+  the build fails. **Loud.**
+- **Upgrade:** **re-apply**: when the build stops, read upstream's change and rewrite the
+  entry. Then **re-check** on the test site: the Trash, "Delete forever" and "Empty
+  Trash" texts, and that composing and sending an email leaves no copy in Drafts.
+- **Retire when:** upstream offers a setting to move drafts to Trash instead of
+  destroying them, or Stalwart Community gains a per-folder destroy right (then Drafts
+  alone can allow it).
+- **Tests:** `tests/test_mail_retention.py`.
 
 ## Paperless-ngx (documents)
 

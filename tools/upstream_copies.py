@@ -282,8 +282,31 @@ def platform_child(index, platform):
     raise RuntimeError('no %s manifest in the index' % platform)
 
 
+def face_model_sources(source):
+    """The face models (P95), pinned file by file with a checksum: [(name, repository, commit, files)], where each
+    file is {name, url, sha256, licence}. Reads the single-source layout and the multi-source one."""
+    path = Path(source) / 'deployment/face-models.json'
+    if not path.is_file():
+        return []
+    pins = json.loads(path.read_text())
+    out = []
+    for pin in pins.get('sources') or [pins]:
+        repository, commit = pin['repository'].rstrip('/'), pin['commit']
+        files = []
+        for f in pin.get('files') or []:
+            url = f.get('url')
+            if not url:  # files named by their path in a GitHub repository; large ones are in Git LFS
+                repo = repository.removeprefix('https://github.com/')
+                host = 'https://media.githubusercontent.com/media/' if f.get('lfs') else 'https://raw.githubusercontent.com/'
+                url = host + repo + '/' + commit + '/' + f['path']
+            files.append({'name': f.get('target') or url.rsplit('/', 1)[-1], 'url': url, 'sha256': f['sha256'],
+                          'licence': f.get('licence')})
+        out.append((pin.get('name') or repository, repository, commit, files))
+    return out
+
+
 def plan(source):
-    """What to copy, from the watch's inventory plus the build lock's release files."""
+    """What to copy, from the watch's inventory plus the build lock's release files and the face models."""
     items, _ = upstream_watch.inventory(source, {})
     build = json.loads((Path(source) / 'deployment/build-lock.json').read_text())
     out = []
@@ -304,6 +327,11 @@ def plan(source):
     if build.get('yarn_version'):
         out.append({'id': 'file:npm/yarn@' + build['yarn_version'], 'kind': 'npm', 'key': 'yarn',
                     'version': build['yarn_version'], 'package': 'yarn'})
+    for name, repository, commit, files in face_model_sources(source):
+        if files:
+            out.append({'id': 'models:%s@%s' % (repository, commit), 'kind': 'models',
+                        'key': 'face-models-' + repository.rsplit('/', 1)[-1], 'version': commit[:12],
+                        'origin': repository, 'files': files, 'name': name})
     return out
 
 
@@ -465,6 +493,21 @@ class Copier:
         return {'origin': dist['tarball'], 'files': [{'name': dist['tarball'].rsplit('/', 1)[-1], 'digest': digest}],
                 'licence': {'spdx': meta.get('license') or 'not stated'}, 'blobs': [digest],
                 'size': self.store.path(digest).stat().st_size}
+
+    def copy_models(self, item):
+        files, blobs = [], []
+        for f in item['files']:
+            status, _, body = request('GET', f['url'])
+            if status != 200:
+                body.close()
+                raise RuntimeError('HTTP %d for %s' % (status, f['url']))
+            digest = self.store.put_stream(body, 'sha256:' + f['sha256'])
+            files.append({'name': f['name'], 'digest': digest})
+            blobs.append(digest)
+        licences = sorted({str(f['licence']) for f in item['files'] if f.get('licence')})
+        return {'origin': item['origin'] + ' @ ' + item['version'], 'files': files,
+                'licence': {'spdx': ' / '.join(licences) or 'not stated'}, 'blobs': blobs,
+                'size': sum(self.store.path(d).stat().st_size for d in blobs)}
 
     # --- the second copy in a registry ----------------------------------------------------------------------
 

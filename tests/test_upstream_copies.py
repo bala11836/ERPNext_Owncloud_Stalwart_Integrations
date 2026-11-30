@@ -40,6 +40,7 @@ COMMIT = 'c' * 40
 NODE = b'node binary'
 WHEEL = b'bench wheel'
 YARN = b'yarn tarball'
+MODEL = b'onnx model weights'
 
 
 def source_tarball():
@@ -71,6 +72,10 @@ def sample_source(root):
                                                         'commit': 'a' * 40})
     write(root, 'deployment/stacks/db.compose.json', {'services': {'db': {'image': 'postgres@' + sha(INDEX)}}})
     write(root, 'deployment/upstream-watch.json', {'images': {'postgres@' + sha(INDEX): '16.2'}, 'sources': {}})
+    write(root, 'deployment/face-models.json', {'model_id': 'x', 'repository': 'https://github.com/org/face',
+                                                'commit': 'f' * 40, 'files': [
+        {'path': 'models/model.onnx', 'target': 'face.onnx', 'lfs': True,
+         'sha256': hashlib.sha256(MODEL).hexdigest(), 'licence': 'Apache-2.0'}]})
 
 
 class Publishers:
@@ -80,6 +85,7 @@ class Publishers:
         self.requests, self.pushed_blobs, self.pushed_manifests = [], {}, {}
         self.uploads = 0
         self.tampered = None
+        self.tampered_model = None
 
     def __call__(self, method, url, headers=None, data=None):
         headers = headers or {}
@@ -103,6 +109,9 @@ class Publishers:
             return self.ok(json.dumps({'info': {'license_expression': 'GPL-3.0-only'}, 'urls': [
                 {'url': 'https://files.example/bench.whl', 'filename': 'frappe_bench-5.0.0-py3-none-any.whl',
                  'digests': {'sha256': hashlib.sha256(WHEEL).hexdigest()}}]}).encode())
+        if parts.netloc == 'media.githubusercontent.com':
+            assert parts.path == '/media/org/face/' + 'f' * 40 + '/models/model.onnx', parts.path
+            return self.ok(self.tampered_model or MODEL)
         if parts.netloc == 'files.example':
             return self.ok(WHEEL)
         if parts.netloc == 'nodejs.org':
@@ -191,14 +200,14 @@ class CopyTests(unittest.TestCase):
     def run_copy(self, **kwargs):
         lines = []
         code = uc.run(self.source, self.store, today='2026-11-30', log=lines.append,
-                      only=kwargs.pop('only', {'app', 'postgres', 'frappe-bench', 'node', 'yarn'}), **kwargs)
+                      only=kwargs.pop('only', {'app', 'postgres', 'frappe-bench', 'node', 'yarn', 'face-models-face'}), **kwargs)
         return code, lines, json.loads((self.store / 'catalog.json').read_text())
 
     def test_plan_covers_images_sources_and_release_files(self):
         kinds = {(i['kind'], i['key']) for i in uc.plan(self.source)}
         self.assertTrue({('image', 'postgres'), ('source', 'app'), ('source', 'bulwark-webmail'),
                          ('source', 'frappe_docker'), ('source', 'ocis-konnectd'), ('pypi', 'frappe-bench'),
-                         ('node', 'node'), ('npm', 'yarn')} <= kinds, kinds)
+                         ('node', 'node'), ('npm', 'yarn'), ('models', 'face-models-face')} <= kinds, kinds)
 
     def test_copies_are_complete_checked_and_licensed(self):
         code, lines, catalog = self.run_copy()
@@ -215,16 +224,18 @@ class CopyTests(unittest.TestCase):
         self.assertEqual(copies['file:pypi/frappe-bench@5.0.0']['licence']['spdx'], 'GPL-3.0-only')
         self.assertEqual(copies['file:nodejs@24.1.0']['files'][0]['name'], 'node-v24.1.0-linux-x64.tar.xz')
         self.assertEqual(copies['file:npm/yarn@1.22.22']['licence']['spdx'], 'BSD-2-Clause')
+        model = copies['models:https://github.com/org/face@' + 'f' * 40]
+        self.assertEqual((model['files'][0]['name'], model['licence']['spdx']), ('face.onnx', 'Apache-2.0'))
         self.assertTrue(all(e['first_copied'] == '2026-11-30' for e in copies.values()))
         status = json.loads((self.store / 'status.json').read_text())
-        self.assertEqual((len(status['copied']), status['failed']), (5, []))
+        self.assertEqual((len(status['copied']), status['failed']), (6, []))
 
     def test_second_run_downloads_nothing(self):
         self.run_copy()
         before = len(self.fake.requests)
         code, lines, _ = self.run_copy()
         self.assertEqual((code, len(self.fake.requests) - before), (0, 0))
-        self.assertIn('0 copied, 5 already kept', lines[-1])
+        self.assertIn('0 copied, 6 already kept', lines[-1])
 
     def test_a_wrong_checksum_is_refused_and_reported(self):
         self.fake.tampered = b'tampered on the way'
@@ -255,7 +266,7 @@ class CopyTests(unittest.TestCase):
         code, lines, catalog = self.run_copy(**push)
         layer_gets = [r for r in self.fake.requests[before:] if r[1] in ('storage.example', 'codeload.github.com')]
         self.assertEqual((code, layer_gets), (0, []))
-        self.assertIn('5 already kept', lines[-1])
+        self.assertIn('6 already kept', lines[-1])
         self.assertIn('source:example/app@' + COMMIT, catalog['copies'])  # catalog read back from the registry
 
     def test_store_inside_the_checkout_is_refused_by_the_command(self):
@@ -266,13 +277,40 @@ class CopyTests(unittest.TestCase):
         self.assertEqual(uc.slug('ghcr.io/goauthentik/server'), 'ghcr.io-goauthentik-server')
 
 
+class FaceModelTests(unittest.TestCase):
+    def test_single_source_layout_builds_the_github_addresses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(Path(tmp), 'deployment/face-models.json', {
+                'repository': 'https://github.com/opencv/opencv_zoo', 'commit': 'a' * 40, 'files': [
+                    {'path': 'models/m.onnx', 'target': 'm.onnx', 'sha256': 'b' * 64, 'lfs': True, 'licence': 'MIT'},
+                    {'path': 'LICENSE', 'target': 'LICENSE', 'sha256': 'c' * 64, 'lfs': False}]})
+            (_, _, _, files), = uc.face_model_sources(tmp)
+        self.assertEqual([f['url'] for f in files], [
+            'https://media.githubusercontent.com/media/opencv/opencv_zoo/' + 'a' * 40 + '/models/m.onnx',
+            'https://raw.githubusercontent.com/opencv/opencv_zoo/' + 'a' * 40 + '/LICENSE'])
+
+    def test_a_model_with_the_wrong_checksum_is_refused(self):
+        real, fake = uc.transport, Publishers()
+        fake.tampered_model = b'other weights'
+        uc.transport = fake
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                sample_source(Path(tmp) / 'source')
+                code = uc.run(Path(tmp) / 'source', Path(tmp) / 'store', only={'face-models-face'}, log=lambda _: None)
+                status = json.loads((Path(tmp) / 'store' / 'status.json').read_text())
+        finally:
+            uc.transport = real
+        self.assertEqual(code, 1)
+        self.assertIn('digest mismatch', status['failed'][0]['error'])
+
+
 class RepositoryPlanTests(unittest.TestCase):
     def test_every_pinned_image_and_commit_is_in_the_plan(self):
         planned = uc.plan(ROOT)
         images = {i['ref'] for i in planned if i['kind'] == 'image'}
         self.assertGreaterEqual(len(images), 15)
         self.assertTrue(any(i['kind'] == 'source' and i['key'] == 'frappe' for i in planned))
-        self.assertEqual({i['kind'] for i in planned}, {'image', 'source', 'pypi', 'node', 'npm'})
+        self.assertEqual({i['kind'] for i in planned}, {'image', 'source', 'pypi', 'node', 'npm', 'models'})
         self.assertEqual(len({i['id'] for i in planned}), len(planned))
 
 

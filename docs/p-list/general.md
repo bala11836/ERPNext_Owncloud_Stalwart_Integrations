@@ -58,6 +58,13 @@ Also found: our merge commits carry the personal surname as author name (known, 
 **State:** rule change (working-agreements #14) and check (public draft #182) waiting for the owner's merge. Fixes
 1 to 4 (owner: "do now") in public draft #183, on the test site in ERP 04fd3d9 (receipt
 `p123-test-erp-mobile-push-fixes-04fd3d9`); the smaller findings 4 to 9 are left for later.
+On 30 November (owner: "review and rectify") the check's first contributor pull request (#200) showed three faults:
+it counted GitHub's per-run merge commit (a new id every run, so only "all" could pass), it trusted the pull request's
+description (the contributor can edit it), and a red P123 skipped the unit tests. Fixed in public #207 (branch
+`p123/check-merge-ref`, `7b01431`, both checks passed, P123 step clean on its own run): head commit only, acceptance
+read only from a maintainer's review or comment (`.github/maintainers.txt`), step last and after failures. Waiting
+for the owner's merge; no stack is reached. **Merged** (owner's go) at `3ec5b7b`, 30 November 14:30 UTC; main's CI
+passed on it. CI only: nothing to deploy.
 
 ### P128 — Every server checks that it still reaches the internet
 
@@ -1788,3 +1795,22 @@ update; checks after: the RustFS console, `harden_storage.py verify` on both buc
 VM, the upstream-copies sync, the NAS reachable over the tailnet. TrueNAS 27.0, when released: a separate step with a
 boot environment as the way back, decided by the owner.
 
+### P132 — The restore drill waits for the real database server, keeps its errors, retries once
+
+**App:** general · **Also touches:** test-site · **State:** in progress (public #209 open)
+
+**Why (owner's go, 30 November 2026):** the weekly drill failed on 29 November. The identity import lost its connection after 3 seconds. The backups are fine: the same dumps restore cleanly by hand. The cause is the official Postgres and MariaDB images' setup server, which answers the socket-only readiness probe and then stops.
+
+**What:** readiness is probed over TCP on the container's loopback; a cut-off import is retried once in a fresh container; up to 20 masked error lines are kept; a failed import is recorded instead of a traceback.
+
+**Tested:**
+- unit tests: 17 pass on the test VM;
+- a live readiness check with the drill's images: Postgres about 2 s, MariaDB about 10 s, ready only after setup;
+- the full drill from the branch (30 November, 14:53 to 15:50 UTC): passed, with every database on the first attempt and no errors (identity 230, ERP 1,092, DMS 75 tables; 82,098 files).
+
+**Next:**
+- remove a stray test file from the branch;
+- the owner merges;
+- copy `restore_drill.py` from main to the test VM's installed copy and remove the test files there.
+
+**Related:** P58, P124.

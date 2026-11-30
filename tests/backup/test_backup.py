@@ -139,6 +139,102 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(db[db.index('--network') + 1], 'none')
 
 
+
+class DrillImportTests(unittest.TestCase):
+    """P132: the drill waits for the real server, keeps the import's error lines, tries a cut-off import once more in
+    a fresh container, and records a failed import in its report instead of stopping with a traceback."""
+
+    def test_ready_means_the_real_server_answers_over_tcp(self):
+        for kind, tool in (('postgres', 'pg_isready'), ('mariadb', 'mariadb')):
+            calls = []
+
+            def run(argv, **kw):
+                calls.append(argv)
+                return types.SimpleNamespace(returncode=0 if len(calls) == 3 else 1)
+            restore_drill.wait_ready(kind, 'db', 'pw', run=run, sleep=lambda s: None)
+            self.assertEqual(len(calls), 3)
+            self.assertIn(tool, calls[0])
+            self.assertEqual(calls[0][calls[0].index('-h') + 1], '127.0.0.1', kind)  # not the setup server's socket
+        with self.assertRaises(RuntimeError):
+            restore_drill.wait_ready('postgres', 'db', 'pw', run=lambda a, **k: types.SimpleNamespace(returncode=2),
+                                     sleep=lambda s: None)
+
+    def test_error_lines_are_kept_with_values_masked(self):
+        stderr = ('psql:<stdin>:12: ERROR:  duplicate key value violates unique constraint "users_email_key"\n'
+                  'DETAIL:  Key (email)=(someone@example.com) already exists.\n'
+                  "ERROR: invalid input 'secret text' for (email)=(a@b.c)\n"
+                  'server closed the connection unexpectedly\n' + 'ERROR: x\n' * 30).encode()
+        lines = restore_drill.error_lines(stderr)
+        self.assertEqual(len(lines), 20)
+        self.assertTrue(lines[0].startswith('psql:<stdin>:12: ERROR:'))
+        text = '\n'.join(lines)
+        self.assertNotIn('someone@example.com', text)  # DETAIL lines with row values are not kept
+        self.assertNotIn('secret text', text)
+        self.assertNotIn('a@b.c', text)
+        self.assertIn('server closed the connection unexpectedly', text)
+
+    def test_the_container_is_removed_even_when_the_import_is_cut_off(self):
+        calls = []
+
+        def run(argv, **kw):
+            calls.append(argv)
+            if 'psql' in argv:
+                return types.SimpleNamespace(returncode=2, stderr=b'psql: error: server closed the connection unexpectedly')
+            return types.SimpleNamespace(returncode=0, stderr=b'')
+        with tempfile.TemporaryDirectory() as tmp:
+            dump = Path(tmp) / 'identity.sql'
+            dump.write_text('select 1;')
+            code, errors, tables = restore_drill.import_dump('postgres', 'postgres@sha256:' + 'c' * 64, 'drill-x', dump,
+                                                             run=run, ready=lambda *a: None)
+        self.assertEqual((code, tables), (2, None))
+        self.assertEqual(errors, ['psql: error: server closed the connection unexpectedly'])
+        self.assertEqual(calls[-1][:3], ['docker', 'rm', '-f'])
+
+    def run_drill(self, outcomes):
+        """A drill with one dump and the given import outcomes, one per attempt."""
+        tmp = Path(self.tmp.name)
+        scratch = tmp / 'scratch'
+        p = dict(profile(self.tmp.name), tier='test', scratch=str(scratch),
+                 database_kinds={'identity': 'postgres'}, images={'postgres': 'postgres@sha256:' + 'c' * 64},
+                 minimum_tables={'identity': 100})
+        attempts = list(outcomes)
+        real_run, real_import = restore_drill.subprocess.run, restore_drill.import_dump
+
+        def fake_run(argv, **kw):  # the restic restore: put one dump where the drill reads it
+            dumps = scratch / 'backup' / 'staging' / 'databases'
+            dumps.mkdir(parents=True, exist_ok=True)
+            (dumps / 'identity.sql').write_text('select 1;')
+            return types.SimpleNamespace(returncode=0)
+        restore_drill.subprocess.run = fake_run
+        restore_drill.import_dump = lambda kind, image, name, dump: attempts.pop(0)
+        try:
+            return restore_drill.drill(p)
+        finally:
+            restore_drill.subprocess.run, restore_drill.import_dump = real_run, real_import
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_cut_off_import_is_tried_once_more(self):
+        report = self.run_drill([(2, ['psql: error: server closed the connection unexpectedly'], None), (0, [], 230)])
+        entry = report['databases']['identity']
+        self.assertEqual((report['result'], entry['attempts'], entry['tables']), ('passed', 2, 230))
+        self.assertEqual(entry['errors'], ['psql: error: server closed the connection unexpectedly'])
+
+    def test_two_failed_imports_are_a_failed_drill_with_the_reason(self):
+        report = self.run_drill([(2, ['psql: error: a'], None), (2, ['psql: error: b'], None)])
+        self.assertEqual(report['result'], 'failed')
+        self.assertEqual(report['import_failed'], {'identity': 2})
+        self.assertEqual(report['databases']['identity']['errors'], ['psql: error: b'])
+        self.assertIn('finished_at', report)
+
+    def test_too_few_tables_still_fails(self):
+        report = self.run_drill([(0, [], 3)])
+        self.assertEqual((report['result'], report['too_few_tables']), ('failed', {'identity': 3}))
+
 class SnapshotGuardTests(unittest.TestCase):
     """The guard removes only its own oldest snapshots and keeps at least 7."""
     def test_guard_prunes_only_its_own_snapshots(self):

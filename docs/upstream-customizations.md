@@ -997,10 +997,17 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
   `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261129-desk4.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261130-desk5.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
+- **Drive's own search in the left pane (owner, 30 November 2026; checked on oCIS 9.0.0-rc.3):** inside the Desk
+  the top header (`#web-content-header`) is hidden, so the script moves Drive's own search element
+  (`#files-global-search`) into a box at the top of `#web-nav-sidebar` (`#uf-pane-search`); it is as wide as the
+  pane and widens over the page while it has the focus. The Preferences row copied from the Deleted files row drops
+  that row's open-page classes (`oc-button-primary`, `oc-button-primary-raw-inverse`), so it is never white on white.
+  **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
+  element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
 
 - **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
   (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on

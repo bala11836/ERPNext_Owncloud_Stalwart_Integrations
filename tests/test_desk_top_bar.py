@@ -378,6 +378,15 @@ class InsideTheDesk(unittest.TestCase):
             self.assertIn("reply('ready',{signedIn", script)
             self.assertIn("if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);", script)
 
+    def test_drives_own_search_sits_in_the_left_pane_and_preferences_never_hides(self):
+        # Owner, 30 November 2026: the search box in the left pane, as wide as the pane, wider while in use; and
+        # Preferences was invisible (white on white) when it was copied from the open Deleted files row.
+        self.assertIn("box.id='uf-pane-search';", DRIVE)
+        self.assertIn("const pane=document.getElementById('web-nav-sidebar'),search=document.getElementById('files-global-search');", DRIVE)
+        self.assertIn("#uf-pane-search:focus-within #files-global-search{position:absolute;", DRIVE)
+        self.assertIn("a.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');a.classList.add('oc-button-passive','oc-button-passive-raw');", DRIVE)
+        self.assertIn("if(mine&&!location.pathname.startsWith('/account')&&mine.classList.contains('oc-button-primary-raw-inverse'))", DRIVE)
+
     def test_drive_preferences_pane_folds_and_highlights_preferences(self):
         # owner, 29 November 2026: the copy folds where Drive's own pane does; the open entry keeps its look on hover
         self.assertIn('@media(max-width:639.98px){#uf-account-nav{display:none!important}', DRIVE_DESK)

@@ -368,13 +368,17 @@
       "paths": [
         "integrations/chat/**",
         "deployment/stacks/chat.compose.json",
-        "tests/test_chat_stack.py"
+        "tests/test_chat_stack.py",
+        "tests/test_chat_web_module.py",
+        "tests/test_chat_mas_templates.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
-        "tests/test_chat_stack.py"
+        "tests/test_chat_stack.py",
+        "tests/test_chat_web_module.py",
+        "tests/test_chat_mas_templates.py"
       ],
       "upstream": [
         {

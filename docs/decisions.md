@@ -85,6 +85,120 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### Mail only in our own clients: the server refuses other mail apps (P18)
+
+- **Decision (owner, 29 November 2026):** "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys". People read and send mail only in the
+  Desk's webmail and in our phone app. Both sign in through the sign-in service with a passkey. No other mail app,
+  on any device, is allowed. This closes P18, which had been open since the move to the new mail server.
+- **How it is enforced, on the server rather than only in the screens:**
+  - no IMAP, POP3 or ManageSieve service, and none of their ports is published. People's SMTP submission port 587
+    is not published either;
+  - people's role has no IMAP, POP3 or ManageSieve rights, and people cannot make app passwords, API keys, a
+    password or the mail server's own passkeys;
+  - people hold no password, app password or API key, so the only way in is a sign-in token issued to our own
+    clients;
+  - the webmail's "Security" settings page, which offered app passwords and the set-up of other mail apps, is
+    hidden.
+- **Kept:**
+  - mail from other servers (port 25);
+  - the ERP's and the sign-in service's sender-only service accounts on port 465, bound to a private address
+    only, with their app passwords limited to their source networks;
+  - the webmail's calendars and contacts, which it reaches on the server's side.
+- **Not covered:** Drive's own desktop and phone apps (the rule names chat and mail). Chat has its own entry
+  (P73).
+- **Where:** `integrations/mail/stalwart_bootstrap.py` (`restrict_people`), `tools/prepare_runtime.py`
+  (`check_mail_port`), `integrations/mail/overlay/components/cloud-mail-policy.tsx`; register entry MAIL-6; the
+  SOP step in `docs/sop/invite-a-user.md`.
+
+## 2026-11-30
+
+### Every server checks that it still reaches the internet (P128)
+
+- **Owner (30 November 2026):** "yes, go" to a monitoring check after the test server lost its IPv4 address on
+  29 November under heavy build load (the network service timed out setting the route) and nobody noticed for 15
+  hours, because the private network still worked.
+- **What:** `host_check.py network`, every two minutes on every host: an IPv4 default route, a name lookup, a
+  connection out (the deployment's own public name by default). It mails once when this breaks and once when it is
+  back, and changes nothing; the SOP says what the administrator does.
+- **Why not repair it automatically:** re-applying a card's settings is safe on the test server, but on production a
+  network change waits for a person who sees the whole picture.
+
+### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
+
+- **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale (oCIS). The next Drive move is
+  the upgrade to **oCIS 9.0** (due 4 December 2026), planned as P126, keeping our registration workarounds (P80,
+  DRIVE-5). Neither Stalwart's own file storage nor oCIS's fork OpenCloud replaces it for now. The security fixes
+  missing from oCIS 8.2 are P127; 9.0 carries them.
+- **Why Stalwart's file storage was set aside** (checked 30 November 2026 at Stalwart 1.2.1, the JMAP FileNode
+  draft -22 and Bulwark Webmail 1.22.1):
+  - There are no **file versions**. Our recovery rule for damaged documents ("do not delete, restore a version",
+    P61) depends on them.
+  - There are **no public links** (Stalwart issue #1952, open since July 2025), so P17 has nothing to build on.
+  - There is **no sync client**: only a mapped WebDAV drive or rclone.
+  - Stalwart has no editor bridge. The only ready one is in Bulwark Webmail. It does not lock files
+    (`SupportsLocks: false`), it puts the user's own Stalwart sign-in inside the editor's access token, and no
+    proof-key check was found in it.
+  - The file standard is still an Internet-Draft, and Bulwark's own documentation calls the storage "still maturing".
+  - Our photo store and document worker rely on tags and previews, which Stalwart files do not have.
+  - Gains we would give up for now: one system fewer, content search built in, Bulwark's own attach button.
+  - **Revisit when** Stalwart files have versions and public links, the draft is a standard, and an editor bridge
+    with locks exists.
+- **Why oCIS 9.0 rather than OpenCloud:** OpenCloud has no migration that keeps our data as it is. The only
+  documented route copies personal files and drops versions, project spaces, shares, links, trash and tags. A move
+  would also redo about 80 public and 41 private files that name oCIS: the riskiest are the test-copy scrambler,
+  the Drive screen overlays (P111, P115), stored file IDs (ERP photo records, Paperless notes) and the tools that
+  use the `ocis` command. oCIS 9.0 is an upgrade in place. None of 9.0's announced breaking changes touch our
+  settings or code: the removed `owncloudsql` and `posixfs` drivers, `GRPC_MAX_CONNECTION_AGE`, the LDAP filter for
+  several instances, OIDC through the proxy settings, and fetch instead of axios in Web extensions.
+- **What we found about OpenCloud, for the record** (alternative on record; revisit if oCIS's maintenance or our
+  registration bug gets worse):
+  - It is a January 2025 fork of oCIS by the Heinlein Group. 11 of oCIS's 25 most active developers from before
+    the fork now commit there.
+  - In the last 12 months it had 49 authors and 2,241 commits; oCIS had 40 authors and 1,172 commits.
+  - It fixed the editor-registration bug (opencloud#1035) that caused three outages here; on oCIS that bug is still
+    open (#3832, our DRIVE-5 and P80).
+  - Licences: Apache-2.0 server, AGPL-3.0 web, GPL clients, no CLA. Commercial use and our own branding are
+    allowed; its logos need written consent, so the Unformat brand replaces them.
+  - Single sign-on, the API, backups and audit are in the open code. Paid plans add support, long-term-support
+    backports and production Helm charts.
+  - It is Go and TypeScript like oCIS, not PHP.
+  - It has no Matrix chat. Its unfinished groupware module is built on Stalwart over JMAP.
+  - Modules are chosen as on oCIS (`OC_RUN_SERVICES`, `OC_EXCLUDE_RUN_SERVICES`, `OC_ADD_RUN_SERVICES`), and the
+    web apps are chosen with `WEB_UI_CORE_APPS`.
+  - A short trial ran on the test VM on 30 November 2026. It ran by the agent's mistake, not the owner's
+    decision, and was removed the same day. Its stack is on the unmerged branch `p126/opencloud-trial`.
+    OpenCloud 9.1.1 opened a copy of the test Drive's oCIS data in place, with two settings:
+    `OC_METADATA_PREFIX=user.ocis.` (decomposed storage) and the ownCloud names of the user directory's
+    attributes, which OpenCloud renamed (`OC_LDAP_USER_SCHEMA_ID=ownCloudUUID` and the rest). All of the
+    following matched what is on disk:
+    - 22 spaces;
+    - files, folders and file IDs;
+    - every version (444 of 444 on the busiest file);
+    - deleted items, tags, members, and file contents by checksum.
+  - Its editor bridge registered again about 30 s after a restart of OpenCloud alone; on oCIS that restart leaves
+    office files download-only.
+  - Not tested: opening and saving in ONLYOFFICE, and sign-in through authentik in a browser.
+- **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
+  (considered, set aside for now).
+
+## 2026-11-29
+
+### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
+
+- **Decision (owner, 29 November 2026, "do now"):** four fixes to `mobile_push` found by the review of its code after
+  it reached main without its own review: trouble with the key file or with Google is logged and never stops the
+  notification service (which then mails); a bare 404 no longer switches a phone off, only Google's `UNREGISTERED`
+  does; a removed phone is deleted for good, and each person may call registration and removal 30 times an hour;
+  behaviour tests on a fake site.
+- **Why:** before, one Google outage or a rotated key left a whole batch of decisions unsent with no mail, and one
+  wrong key file (a 404 for every phone) would have switched off every phone in one run.
+- **Where:** `mobile_push/sender.py`, `rules.py`, `api.py`, `events.py`, `tests/test_mobile_push_behaviour.py`,
+  register FRAPPE-29.
+- **Also (owner, 30 November 2026, "go"):** only the service's listed extra fields go into a message, each short; a
+  daily clean-up deletes phone records switched off or not seen for 90 days; the feature switch also closes the two
+  calls.
+
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
 
 - **Decision (owner and MD, 29 November 2026, after the MD's phone trial):**
@@ -2097,3 +2211,50 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+
+### Our own copies of everything we pin, and a licence hold (P124)
+
+- **Decision (owner, 30 November 2026):** we keep our own copy of exactly what we run from every upstream project,
+  so a rebuild does not depend on the publisher still serving it ("option C"). `tools/upstream_copies.py` reads the
+  upstream watch's inventory and copies every image pinned by digest (the index and our platform's manifest, config
+  and layers), the source of every component pinned by commit with its licence files, and the release files the ERP
+  build downloads (frappe-bench, Node.js, Yarn), checking every byte against the publisher's digest or checksum. It
+  runs daily on the test VM into a content-addressed store that is synced to a versioned RustFS bucket the job
+  cannot purge, and in a GitHub Actions run of the private repository that pushes the same copies to a private
+  container registry (images keep their digest). Copies are never removed. The servers keep downloading from the
+  publishers; switching them to our copies for every deploy ("option D") is left for later, per app, because it makes
+  the copy store part of every production deploy.
+- **Decision (owner, 30 November 2026):** if an upstream changes its licence in a way that affects us, we stay on the
+  last version under a suitable licence and part ways with them. `deployment/licence-policy.json` lists the licences
+  we accept, by strength. The watch compares the licence of the version we pin with the default branch and the newest
+  release: a licence not on the list is an urgent **hold**; a stronger copyleft goes to the owner to review. A
+  recorded hold makes the tests fail if the pin moves past its last suitable version.
+- **Why:** a plain GitHub fork is manual, sits on the same platform as the original, and copies only the source,
+  while we deploy images and release files. Deleted projects, takedowns, suspended accounts, removed images (the 2025
+  Bitnami removal) and licence changes have all broken other setups. Nothing new is adopted: the copy tool uses only
+  Python's standard library and the registries' public API; the bucket upload uses the backups' pinned AWS CLI image
+  and storage hardening. Measured on 30 November 2026: the 20 digest-pinned images are 4.2 GB to download.
+- **Where:** `tools/upstream_copies.py`, `tools/upstream_watch.py`, `deployment/licence-policy.json`,
+  `deployment/upstream-copies.service.example` and `.timer.example`, their tests, `docs/sop/upstream-copies-restore.md`,
+  `docs/sop/upstream-licence-change.md`, `docs/disaster-recovery.md`. AI-assisted by Claude Code.
+
+### Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)
+
+- **Decision (owner, 30 November 2026):** Android keeps the signed APK we host, with the sign-in key created inside
+  ERP Mobile. On Apple devices, Apple Passwords holds the keys for now: every Apple user is put in the Apple exception
+  group (no longer kept small) until the Apple version of ERP Mobile exists. That app will create one key per device,
+  on the iPhone and on the iPad, each in the device's secure hardware and marked this-device-only, locked to the
+  biometrics enrolled at sign-up and checked with Apple App Attest; each device is approved by the admin, so an iPad
+  can sign in by itself without the phone. When a person has set up the app, the admin takes them out of the group
+  and their Apple Passwords key is refused.
+- **Decision (owner, 30 November 2026): two devices, tablets on request.** Each person has one phone and one
+  computer; the newest sign-in of a kind ends the older one. A tablet, Android or iPad, is enrolled only on request
+  and approved by the admin, with a key of its own that signs in that tablet only: it cannot sign in a computer by
+  QR, the phone or any other session. Until the Apple app exists, the Apple group keeps its extra tablet session,
+  because Apple Passwords keys cannot be tied to one device.
+- **Why:** no Apple app exists yet, and an Apple user outside the group could not sign in at all. Apple Passwords
+  keys copy to every device on the person's Apple ID and can be shared, so one phone per person cannot be enforced for
+  them: this is accepted until the Apple app, which keeps each key in one device as the Android app does. The group is
+  the switch that moves people off Apple Passwords one by one.
+- **Where:** `docs/sop/how-we-use-the-system.md`; the work items P82 and P50. Nothing changes in the sign-in
+  configuration. AI-assisted by Claude Code.

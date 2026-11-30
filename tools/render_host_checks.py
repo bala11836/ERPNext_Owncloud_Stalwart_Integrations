@@ -7,6 +7,7 @@ with an optional "host_checks" section) and writes into an output directory:
   cloud-boot-check.service         runs the boot check after Docker and Tailscale
   cloud-restart-watch.service/.timer   crash-loop watch every five minutes
   cloud-editor-check.service/.timer    (P80, hosts with Drive) editor registered, every five minutes
+  cloud-network-check.service/.timer   (P128) the server still reaches the internet, every two minutes
   docker.service.d/10-after-tailscale.conf   Docker starts after Tailscale
 Nothing is installed; docs/production-moves.md lists the copy commands.
 No host name, address or tenant detail lives in Git: they come from the profile.
@@ -91,7 +92,24 @@ def build_config(profile):
     for check in config['tcp']:
         if not re.fullmatch(r'[0-9.]+', str(check.get('host', ''))) or not str(check.get('port', '')).isdigit():
             raise ValueError('Invalid tcp check')
+    config['network'] = network_config(options, checks)
     return config
+
+
+def network_config(options, checks):
+    """P128: what the network check looks up and connects to. By default the deployment's own public name (the
+    first HTTPS check): reaching it means the server gets out to the internet and back. `host_checks.network` may
+    name others (`resolve`: names, `connect`: {host, port})."""
+    wanted = options.get('network') or {}
+    first = checks[0]['url'].split('/')[2] if checks else ''
+    resolve = list(wanted.get('resolve') or ([first] if first else []))
+    connect = dict(wanted.get('connect') or ({'host': first, 'port': 443} if first else {}))
+    for name in resolve + ([connect['host']] if connect.get('host') else []):
+        if not re.fullmatch(r'[A-Za-z0-9.-]+', str(name)):
+            raise ValueError('Invalid network check name')
+    if connect and not str(connect.get('port', 443)).isdigit():
+        raise ValueError('Invalid network check port')
+    return {'resolve': resolve, 'connect': connect}
 
 
 def alert_config(alert):
@@ -180,6 +198,27 @@ AccuracySec=30s
 WantedBy=timers.target
 """
 
+NETWORK_SERVICE = """[Unit]
+Description=The server still reaches the internet (P128)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {install}/host_check.py network --config {config}
+TimeoutStartSec=60
+"""
+
+NETWORK_TIMER = """[Unit]
+Description=Internet reachability check every two minutes (P128)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=20s
+
+[Install]
+WantedBy=timers.target
+"""
+
 DOCKER_DROPIN = """[Unit]
 Wants=tailscaled.service
 After=tailscaled.service network-online.target
@@ -200,6 +239,8 @@ def render(profile, output):
              'cloud-boot-check.service': BOOT_SERVICE.format(**fill),
              'cloud-restart-watch.service': WATCH_SERVICE.format(**fill),
              'cloud-restart-watch.timer': WATCH_TIMER,
+             'cloud-network-check.service': NETWORK_SERVICE.format(**fill),
+             'cloud-network-check.timer': NETWORK_TIMER,
              'docker.service.d/10-after-tailscale.conf': DOCKER_DROPIN.format(**fill)}
     if config.get('editor'):
         files['cloud-editor-check.service'] = EDITOR_SERVICE.format(**fill)

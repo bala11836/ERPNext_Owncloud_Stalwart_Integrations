@@ -216,6 +216,14 @@ separate go.
 
 ### P82 — ERP Mobile holds the passkeys; one phone and one computer session per user
 
+**Owner, 29 November 2026:** chat and mail are used only in the Desk and in our phone app, both behind passkeys; no
+other device or app (P18 for mail, P73 for chat; enforced on the servers).
+
+**Owner, 30 November 2026:** the Android app's ID (package name) is **`in.unformat.erp`**, and **the owner holds the
+app's signing key** (the release key is made and kept by the owner; the developer gets only the fingerprint, which is
+not secret). The fingerprint (SHA-256 of the signing certificate) and the ID go into `assetlinks.json` on the sign-in
+host and the native client registration (`cloud_native_mobile_clients`).
+
 **App:** signin · **Also touches:** mobile, portal, erp, test-site · **State:** open
 
 **Why:** passkeys in Apple Passwords, Google Password Manager or Bitwarden travel with the

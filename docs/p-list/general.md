@@ -84,6 +84,34 @@ logs. Production: with the next release, after the owner's go.
 
 **How it is tested:** 4 offline tests (35 in the file); on the test server the timer and a first run.
 
+### P129 — The chat's sign-in and sign-out page is plain, not Element's photo
+
+**App:** general · **Also touches:** erp · **State:** in progress
+
+**Why (owner, 30 November 2026):** on the lake photo behind Element's sign-in box in the Desk's chat screen, seen at
+sign-in and sign-out: "make this white background"; then "go" on the agent's proposal.
+
+**What:** our chat module's style (register CHAT-8) gives Element's sign-in page the page colour (white in light
+mode, the dark canvas in dark mode), removes the blurred copy of the photo and the footer's dark band, and shows the
+footer in grey; Element's Blog, Mastodon and GitHub links are emptied (`branding.auth_footer_links`), its own
+"Powered by Matrix" stays. Public #203 (`p129/chat-white-signin`, tested `3cfed38`, head `0180998`).
+
+**How it is tested:** chat suites offline; on the test chat (receipt `p129-test-chat-white-signin-3cfed38`): the
+settings and module are served with the change; inside the Desk as a made-up person, the sign-in and sign-out steps
+are white, and a copy of Element's sign-in page with the photo set as Element sets it is white in light mode and the
+dark canvas in dark mode. Not seen: Element's real "Confirm your digital identity" box (needs an account with an
+older device).
+
+**State:** merged, not deployed: the owner said "go" on 30 November 2026 and #203 was merged at 14:06 UTC (merge
+commit `4b71692`). The test chat runs the same chat files (`3cfed38`). Production has no chat stack yet (P70); this
+goes with the chat stack's first production release.
+
+**Noticed, not part of this item (for the owner):** the "Confirm your digital identity" box itself still shows for
+an account that has an older device, although CHAT-8 says prompts are hidden; and a fresh browser saw MAS's consent
+page ("Continue to Chat in the Desk?") for several seconds before it went on by itself (CHAT-10).
+
+**Depends on / with:** P73 (chat), P111 (the Desk's look).
+
 ### P11 — Certificate issuance and renewal acceptance
 
 **App:** general · **Also touches:** none · **State:** in progress
@@ -730,6 +758,14 @@ fixed by a working rule (never print values; recursive redaction; key names or s
 ### P72 — Monitoring and alerting: know when something breaks (on the TrueNAS, watched from outside)
 
 **App:** general · **Also touches:** erp, drive, mail, dms, signin, editor, test-site · **State:** open
+
+**30 November 2026 (session acts-78): public #134 (stages 1 and 2) ready for the owner.**
+- Main was merged in, and the office editor check (P80) and both upstream-copies steps (P124) now report too.
+- On the test site: the sender, the test route and the test ERP's source (receipt `p72-test-alert-sender-d5979c3`).
+  Alerts open, repeat, resolve and reopen through the route. The public address is refused. The real restore-drill
+  check opened a real alert.
+- The unit files go onto the servers from main after the merge.
+- Not covered by P72: a check that never runs (missed check-in, heartbeat). Owner to decide on a follow-up.
 
 **Status as of 24 November 2026:** production and the TrueNAS test VM check each other every minute.
 The test VM checks the production Grafana HTTPS endpoint independently, and the VPS checks the
@@ -1484,6 +1520,19 @@ record of finished ones, and reach server alerts and logs.
 
 **App:** erp · **Also touches:** raven, mail, mobile, portal, signin, general · **State:** open
 
+**30 November 2026, evening (session acts-d1, owner "pr#181"): #181 merged at `48c4330`; merged, not deployed.**
+- Its settings commit `2774a1a` named the page Notification Settings, which is Frappe's own DocType: on the test
+  site the migrate replaced Frappe's and broke clearing the cache. Rolled back and the database restored at once.
+- Fixed in `1b2b2d3`: the page is **Notification Service Settings**. Retested on the test ERP (`e5f7e34`, the
+  batch plus the fix): migrate passed, live checks 11 of 11 (receipt `p108-test-erp-settings-name-e5f7e34`).
+- Waits for the batch: the owner's look at the test site, then production with `bench migrate`.
+
+**30 November 2026 (session acts-78): public #181 (notice mail) ready for the owner.**
+- Main was merged in (`f365f93`).
+- On the test ERP build `9c1b0aa` (with migrate), the real hourly job, run by hand in a transaction that was rolled
+  back, passed 7 of 7 with made-up notices.
+- Not covered on test: the scheduler (off on test) and real mail (muted).
+
 **Owner, 27 November 2026, evening: all at once and now.** Production is not in real use yet, so there are no live
 chats to move. Raven's removal with the notification service (P108), Matrix chat (P73) and the light mail client
 (P109) start now, in parallel. The agent had recommended deciding all together but building the app parts after
@@ -1570,6 +1619,8 @@ approvals ring.** For the notification service (public draft #151), not built:
 - the chat rooms module no longer needs to make the Notices rooms; what happens to rooms already made on the test
   chat is to be decided when this is built. **#171 `8596e18`:** no new ones are made and nothing posts to them;
   the rooms already made are left as they are (owner to decide whether they are removed).
+
+**Merged, not deployed (29 November 2026, owner's "go"):** public #151 at `6da424a` (16:05 UTC; tested head `aa5eb1d`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
 
 **Related:** P73 (Matrix), P04 (WhatsApp), P109 (mail in the app), P22, P72, P107, P50.
 
@@ -1686,3 +1737,54 @@ the pinned digest or tag.
 
 **Depends on / with:** P62 (upstream watch), P41 (quarterly recovery check), P40 (backups), the register of our
 changes to upstream apps, and `docs/open-source.json` as the list of what to copy.
+
+### P130 — Every upstream finding gets a decision; the watch reads what the NAS really runs
+
+**App:** general · **Also touches:** test-site · **State:** in progress
+
+**Why (owner, 30 November 2026, with a screenshot of the NAS's apps):** "why aren't we tracking these updates? we've a
+policy for this to track and evaluate all the updates". The NAS showed updates for RustFS and Tailscale. The watch
+had listed RustFS 1.0.7 and seven advisories since 26 November under "Schedule", and nobody decided them; it was silent
+on Tailscale because its profile said 1.104.7 while the NAS ran v1.104.2 (before the fixes of TS-2026-014 to 017).
+Only "upgrade now" was raised at session start; 68 findings were open. TrueNAS itself and restic were not checked.
+
+**What (owner's "go", 30 November 2026, on a to d):**
+- a. The watch reads the NAS's own version, update state and apps over TrueNAS's API (read-only key, pinned
+  certificate) instead of hand-typed versions; TrueNAS's offered updates become findings.
+- b. Every finding that asks for action gets a written decision in the public `docs/upstream-findings.json` within
+  `decide_within_days` (profile setting, 7 by default); overdue ones alert. Also proposed for every project (working
+  agreements).
+- c. Advisories with bare pre-release labels ("alpha.79") are read correctly.
+- d. Evaluate now: RustFS, Tailscale, Frigate, TrueNAS (decisions recorded; upgrades in P131).
+
+**Built:** public branch `p130/findings-decisions` (`fb9496c`), PR to follow; 45 unit tests. Live: from the test
+VM, the client reached the NAS's websocket API over TLS with the certificate pinned (fingerprint recorded on the test
+VM); a made-up key and a wrong pin are refused. Dry run of the branch against the real watch state: 62 open (the six
+old RustFS advisories now read as not affected), 40 without a decision, 0 overdue; decisions shown beside their
+findings.
+
+**Open:**
+- **The read-only TrueNAS key.** Creating the NAS user (Read-Only Administrator role, password login off) was refused
+  by this session's permission check; the owner creates it, or allows the agent to: user `upstream-watch`, role
+  Read-Only Administrator, then an API key for it, stored on the test VM as
+  `<server path>` (root-only). Then the profile gets the `truenas` block.
+- After merge: install the watch's unit from main (`ImportCredential`), add the profile block, run once.
+- The 40 findings without a decision need one by 7 December 2026 (the week started on 30 November).
+- restic's version is still not checked (it runs on the production and test hosts, not on the NAS).
+
+
+### P131 — The NAS apps upgraded as one batch: RustFS 1.0.7, Tailscale v1.104.7; TrueNAS 27.0 when released
+
+**App:** general · **Also touches:** test-site · **State:** open
+
+**Why (P130's decisions of 30 November 2026):** RustFS 1.0.4 to 1.0.7 (stability fixes in the store that holds the
+backups and the upstream copies; its old advisories do not affect 1.0.4); Tailscale on the NAS v1.104.2 to v1.104.7
+(security fixes TS-2026-014 to 017, fixed in 1.104.4; not reachable as configured, since the app has no SSH or serve
+switch on); the NAS runs TrueNAS 27.0.0-RC.1 (early-adopter train) while 27.0 is announced for early December.
+
+**Plan (owner's go needed for the upgrade itself):** one quiet moment outside the nightly backup (01:35 UTC) and the
+copy run (about 07:15 IST); ZFS snapshots of the apps' datasets first; RustFS then Tailscale through the TrueNAS app
+update; checks after: the RustFS console, `harden_storage.py verify` on both buckets, a restic `check` from the test
+VM, the upstream-copies sync, the NAS reachable over the tailnet. TrueNAS 27.0, when released: a separate step with a
+boot environment as the way back, decided by the owner.
+

@@ -6,6 +6,38 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)
+
+- **Decision (owner, 30 November 2026, "review and rectify", on the first contributor pull request the check met):**
+  1. The check looks at the pull request's own head commit, not at the merge commit GitHub makes for each run. That
+     merge commit carries the contributor's name and a new id on every run, so no acceptance line could name it and
+     the check could only turn green with "all", which would also accept anything pushed later.
+  2. An "Accepted outside work" line counts only from a maintainer (`.github/maintainers.txt`, GitHub logins): in their
+     review or comment, or in the pull request's own text when a maintainer opened it. A contributor can edit the text of
+     their own pull request, so a line there proved nothing.
+  3. The check reads the reviews and comments from GitHub when it runs, so re-running the failed job after the line is
+     added turns it green; the text in the event (which a re-run does not refresh) is no longer used.
+  4. It is the job's last step and also runs after a failed step, so the repository checks and unit tests still run
+     and report while outside work waits for its acceptance (before, a red P123 skipped them).
+- **Limit:** a pull request's checks run that pull request's own copy of the workflow and the script, so a contributor
+  could change them. That is caught by the review of the diff (`.github/` and `tools/check_foreign_commits.py`), not
+  by the check itself.
+- **Where:** `tools/check_foreign_commits.py`, `.github/maintainers.txt`, `.github/workflows/check.yml`,
+  `CONTRIBUTING.md`, `tests/test_foreign_commits.py`. AI-assisted by Claude Code.
+
+### The chat's sign-in and sign-out page is plain, not Element's photo (P129)
+
+- **Owner (30 November 2026), on the photo behind Element's sign-in box in the Desk's chat screen:** "make this
+  white background".
+- **What:** our chat module's style gives that page the page colour (white in light mode, the dark canvas in dark
+  mode, so a dark Desk is not lit up white), removes the blurred copy of the photo and the dark band under the
+  footer, and shows the footer in grey. Element's Blog, Mastodon and GitHub links are emptied in its configuration;
+  Element always adds "Powered by Matrix", which stays.
+- **Why the module and not only Element's setting:** Element 1.12.36 takes one image for the page
+  (`branding.welcome_background_url`), but its footer keeps a dark band and white links, which a white image would
+  leave behind. The module's style covers both, needs no new file and is checked with the module at every Element
+  upgrade (register CHAT-8).
+
 ### Team tasks: a request ID on adding and acting (P121)
 
 - **Why:** acts-21's review of the developer's app (#200): `add` had no request ID, so a retry after a lost answer
@@ -483,6 +515,30 @@ discussion that led to a decision is not repeated here.
 - **Where:** `custom_hr/face_auraface.py`, `face.py`, `face_service.py`, `face_queue.py`, `face_crowd.py`,
   `custom_hr/test_crowd/`, `www/face_trial.*`, `public/custom_hr/face_trial.*`, `deployment/face-models.json`,
   `tools/fetch_face_models.py`, `tools/make_face_test_crowd.py`, `docs/face-trial.md`, the face tests.
+
+### A notice not read in the Inbox is mailed once, after 4 hours (P108)
+
+- **Decision (owner, 29 November 2026, evening):** notices also go by mail to people who do not open the Inbox. A
+  notice still unread 4 hours after it came is mailed once: one mail per person for all of theirs, with each
+  notice's sentence and link, only between 07:00 and 21:00. Notices older than 2 days are not mailed. This
+  completes the decision of the same day that notices are read in the Inbox (each person's Notices room in chat
+  is dropped; the rooms already made are removed, see P73).
+- **Why:** a person who does not open the Inbox would otherwise never learn of a notice. Waiting 4 hours (the
+  rhythm of the decision reminders) keeps mail away from people who do read the Inbox; one mail per person and
+  the 2-day limit keep it from piling up.
+- **The agent's numbers:** 4 hours, 07:00 to 21:00, 2 days; the owner may change them.
+- **Where:** `erpnext_drive_integrations/notifications/` (`rules.notice_mail_due`, `rules.notices_to_mail`,
+  `service.mail_notices`, the record's `mailed_at`), `tests/test_notifications.py`,
+  `tests/test_notification_service.py`.
+
+**Settings, not code (30 November 2026).** Under the owner's rule of the same day (operational choices are admin
+settings with a default and checked limits), the times of the notification service are now a page on the desk,
+**Notification Service Settings**: the day window (07:00 to 21:00), the reminder interval (4 hours), notice mail on
+or off, its delay (4 hours) and cut-off (2 days), and how long closed records are kept (90 days). The numbers above
+are the defaults. (It was first called "Notification Settings", which is Frappe's own page for each person's
+notification choices; on the test site the migrate replaced Frappe's and broke clearing the cache, so it was
+renamed before merge.) A stored value outside its limits is refused on save and, if it reaches the service anyway, is logged and
+replaced by its default, so the service never stops over a setting.
 
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 
@@ -2782,6 +2838,27 @@ check themselves in keep their existing workflows.
   `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
   `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
   `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.
+
+### Every upstream finding gets a decision; the watch reads what the NAS really runs (P130)
+
+- **Decision (owner, 30 November 2026):** every finding of the upstream watch that asks for action (hold, upgrade
+  now, schedule) gets a written decision in `docs/upstream-findings.json` within `decide_within_days` (a profile
+  setting, 7 by default, 1 to 30): not affected, false positive, upgrade (with its P item), wait (with a P item and an
+  until date), or a risk accepted by the owner in writing. The digest shows the decision beside the finding; one
+  still without a decision after the set days is an `ALERT` line and a warning in the alert inbox. The watch reads the
+  TrueNAS server's own version and update state and every app's installed and latest version over its API
+  (`tools/truenas_versions.py`, JSON-RPC over a websocket, a read-only key, the certificate pinned), and uses them
+  instead of the versions typed into its profile; the updates TrueNAS offers become findings too. Advisories that name
+  bare pre-release labels ("alpha.79") are completed from the project's tags before they are compared.
+- **Why:** on 30 November 2026 the NAS showed updates for RustFS and Tailscale. The watch had reported RustFS's
+  1.0.7 and seven advisories since 26 November, under "Schedule", and nobody had decided them; it was silent on
+  Tailscale because its profile said 1.104.7 while the NAS ran 1.104.2 (before the fixes of TS-2026-014 to 017).
+  Only "upgrade now" was raised at session start; the rest piled up (68 open). The seven RustFS advisories were
+  fixed in 1.0.0 pre-releases: not affected once the labels are read.
+- **Where:** `tools/upstream_watch.py`, `tools/truenas_versions.py`, `docs/upstream-findings.json`,
+  `deployment/upstream-watch.service.example` and `.example.json`, `tests/test_findings_decisions.py`,
+  `docs/sop/upstream-findings-decisions.md`. Nothing new is adopted: Python's standard library and TrueNAS's own
+  API. AI-assisted by Claude Code.
 
 ### Native app: the five places, Tasks, HR and Chat screens, and settings instead of fixed values (P50, P121, P73)
 

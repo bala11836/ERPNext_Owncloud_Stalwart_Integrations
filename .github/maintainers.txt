@@ -1,0 +1,4 @@
+# GitHub logins whose acceptance counts (P123): an "Accepted outside work" line is read from these people's
+# reviews and comments on a pull request, and from a pull request's own text only when one of them opened it.
+# The person who opened a pull request can edit its text, so a contributor's own description never counts.
+rdavuluri44

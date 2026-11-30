@@ -7,6 +7,9 @@
 //     filter chips and "+"), home page buttons, settings and prompts are hidden. Element's own search stays (owner,
 //     30 November 2026: "put back the apps's one search"): a "Search" button at the top of the pane opens Element's
 //     search window, Ctrl+K does the same, and a room's own message search is shown;
+//   * gives the sign-in and sign-out page a plain page background instead of Element's photo (owner, 30 November
+//     2026: "make this white background"; P129): white in light mode, the dark canvas in dark mode, and the footer
+//     ("Powered by Matrix" only; the other links are emptied in config.json) in grey on it;
 //   * answers the Desk (only when the Desk frames it): "ready", the Desk's mode and font size ("look"), "unsaved?"
 //     and "signout".
 // It changes no file of Element's. It reads Element's own objects (window.mxMatrixClientPeg, mxSettingsStore,
@@ -23,6 +26,10 @@ const STYLE = `
 #uf-chat-pane .uf-search kbd{font:inherit;font-size:12px;opacity:.8}
 .mx_LeftPanel_roomListContainer{display:flex;flex-direction:column}
 .mx_HomePage_default_wrapper::after{content:"Choose a room on the left.";color:var(--cpd-color-text-secondary);font:var(--cpd-font-body-lg-regular)}
+.mx_AuthPage{background:var(--cpd-color-bg-canvas-default)!important}
+.mx_AuthPage_modalBlur{display:none!important}
+.mx_AuthFooter{background:none!important;opacity:1}
+.mx_AuthFooter a:link,.mx_AuthFooter a:visited,.mx_AuthFooter a:hover{color:var(--cpd-color-text-secondary)!important}
 #uf-chat-pane{flex:1 1 auto;overflow-y:auto;padding:12px 8px 16px;box-sizing:border-box;font:var(--cpd-font-body-md-regular);color:var(--cpd-color-text-primary)}
 #uf-chat-pane .uf-head{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;margin:2px 0 0;border:0;border-radius:8px;background:none;color:inherit;font:var(--cpd-font-body-md-semibold);text-align:left;cursor:pointer}
 #uf-chat-pane .uf-head:hover,#uf-chat-pane .uf-room:hover{background:var(--cpd-color-bg-subtle-secondary)}

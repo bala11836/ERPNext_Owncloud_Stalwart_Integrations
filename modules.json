@@ -750,6 +750,8 @@
         "tools/upstream_watch.py",
         "tests/test_upstream_watch.py",
         "tools/upstream_copies.py",
+        "tools/truenas_versions.py",
+        "tests/test_findings_decisions.py",
         "tests/test_upstream_copies.py",
         "tests/test_licence_policy.py",
         "tools/open_source.py",
@@ -792,6 +794,7 @@
         "tests/test_upstream_watch.py",
         "tests/test_upstream_copies.py",
         "tests/test_licence_policy.py",
+        "tests/test_findings_decisions.py",
         "tests/test_open_source.py",
         "tests/test_upstream_posts.py"
       ],

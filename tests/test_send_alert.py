@@ -225,7 +225,8 @@ UNITS = {
     'deployment/upstream-watch.service.example': (
         '/usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_watch.py --source /opt/upstream-watch/repository '
         '--profile /etc/upstream-watch/profile.json --output /var/lib/upstream-watch '
-        '--github-token-file ${CREDENTIALS_DIRECTORY}/github-token', 'upstream-watch', 'warning', [], [2]),
+        '--github-token-file ${CREDENTIALS_DIRECTORY}/github-token '
+        '--truenas-key-file ${CREDENTIALS_DIRECTORY}/upstream-watch.truenas-api-key', 'upstream-watch', 'warning', [], [2]),
 }
 
 

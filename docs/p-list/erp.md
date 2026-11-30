@@ -522,6 +522,8 @@ check of the revision the person saw on verify, approve and return. Not merged, 
 **Still open here:** nothing for attendance. The request ID and the version check for other ERPNext approvals
 (`apply_workflow`) moved to P118, because they need a call of our own in front of ERPNext's.
 
+**Merged, not deployed (29 November 2026, owner's "go"):** public #161 at `118500e` (16:01 UTC; tested head `dc89b44`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
+
 **Related:** P50 (native app), P104 (version handshake), P105 (five-phone test round), P118.
 
 ### P104 — Version handshake between the server and the mobile apps
@@ -542,6 +544,8 @@ below the minimum shows "update needed" on the test site.
 `bootstrap`, a test that fails when a mobile-facing function or field changes without the fingerprint) and on the
 test site since 28 November (same receipt as P103). Not merged, not on production. Whichever of #151, #156 and #161
 merges later renews the fingerprint and adds the two new modules the apps call.
+
+**Merged, not deployed (29 November 2026, owner's "go"):** public #156 at `923c044` (16:03 UTC; tested head `9913f61`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
 
 **Related:** P50, P103, P105.
 
@@ -984,5 +988,7 @@ be working on mobile app". Answers posted on #114 (issuecomment-7253057017).
 **Not done:** no phone has used it; the supervisors' screens still refuse with the code `refused`; codes for team
 capture, transfer and review are a later step. When #173 and #156 are both merged, the app-contract fingerprint must
 be renewed in whichever merges second (done in the test combination: `fd6d98812d72`).
+
+**Merged, not deployed (29 November 2026, owner's "go"):** public #173 at `19e3f95` (16:07 UTC; tested head `f5508e3`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
 
 **Related:** P50, P103, P104, P82, P105.

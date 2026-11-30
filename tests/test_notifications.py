@@ -44,6 +44,20 @@ class Channels(unittest.TestCase):
     def test_mail_is_the_fallback(self):
         self.assertEqual(rules.channels(rules.DECIDE, has_phone=False), ['mail'])
 
+    def test_a_notice_is_mailed_once_unread_after_four_hours_in_day_hours(self):
+        due = rules.notice_mail_due
+        self.assertFalse(due(at(27, 12, 59), at(27, 9)))
+        self.assertTrue(due(at(27, 13), at(27, 9)))
+        self.assertFalse(due(at(27, 13), at(27, 9), read_at=at(27, 10)), 'read in the Inbox')
+        self.assertFalse(due(at(27, 13), at(27, 9), mailed_at=at(27, 13)), 'mailed once')
+        self.assertFalse(due(at(27, 21), at(27, 9)), 'never from 21:00')
+        self.assertFalse(due(at(29, 9, 1), at(27, 9)), 'not when older than two days')
+        rows = [dict(user='a@x', waiting_since=at(27, 9, 30), name='2'), dict(user='a@x', waiting_since=at(27, 9),
+                                                                             name='1'),
+                dict(user='b@x', waiting_since=at(27, 12), name='3')]
+        self.assertEqual({u: [r['name'] for r in rs] for u, rs in rules.notices_to_mail(at(27, 14), rows).items()},
+                         {'a@x': ['1', '2']}, 'per person, oldest first; b@x has waited only 2 hours')
+
     def test_an_unknown_kind_is_refused(self):
         with self.assertRaises(rules.RuleError):
             rules.channels('urgent', True)
@@ -141,6 +155,53 @@ class Marks(unittest.TestCase):
              'docname': 'L-2', 'site': None, 'waiting_since': '2026-11-28 09:00:00',
              'deadline': '2026-11-29 18:00:00'}])
         self.assertEqual(rules.waiting_items([], None), [])
+
+
+class Timings(unittest.TestCase):
+    """The service's operational choices are admin settings with defaults and limits (working agreements, 30 November
+    2026)."""
+
+    def test_empty_settings_are_the_defaults(self):
+        self.assertEqual(rules.timing({}), rules.DEFAULT)
+        self.assertEqual(rules.timing({'reminder_hours': None, 'day_start': ''}), rules.DEFAULT)
+        self.assertEqual((rules.DEFAULT.day_start, rules.DEFAULT.day_end, rules.DEFAULT.reminder_hours),
+                         (datetime.time(7), datetime.time(21), 4))
+        self.assertEqual((rules.DEFAULT.notice_mail_after_hours, rules.DEFAULT.notice_mail_within_days,
+                          rules.DEFAULT.keep_days, rules.DEFAULT.notice_mail), (4, 2, 90, True))
+
+    def test_values_outside_their_limits_are_refused_with_a_sentence(self):
+        for values in ({'reminder_hours': 0}, {'reminder_hours': 25}, {'notice_mail_after_hours': 49},
+                       {'notice_mail_within_days': 15}, {'keep_days': 29}, {'reminder_hours': 'often'},
+                       {'day_start': '25:00'}, {'day_start': '09:00', 'day_end': '13:00'},
+                       {'day_start': '21:00', 'day_end': '07:00'},
+                       {'notice_mail_after_hours': 48, 'notice_mail_within_days': 2}):
+            with self.assertRaises(rules.RuleError, msg=values) as caught:
+                rules.timing(values)
+            self.assertTrue(str(caught.exception).endswith('.'))
+
+    def test_frappe_time_fields_and_text_are_read(self):
+        t = rules.timing({'day_start': datetime.timedelta(hours=6, minutes=30), 'day_end': '22:00:00',
+                          'notice_mail': 0, 'keep_days': '120'})
+        self.assertEqual((t.day_start, t.day_end, t.notice_mail, t.keep_days),
+                         (datetime.time(6, 30), datetime.time(22), False, 120))
+        self.assertEqual(rules.timing({'day_end': '00:00'}).day_end, datetime.time(0, 0))   # until midnight
+
+    def test_the_settings_change_what_is_sent(self):
+        t = rules.timing({'day_start': '06:00', 'day_end': '23:00', 'reminder_hours': 2,
+                          'notice_mail_after_hours': 1, 'notice_mail_within_days': 1})
+        start = datetime.datetime(2026, 11, 27, 6, 0)
+        self.assertEqual(rules.next_reminder(start, t=t), datetime.datetime(2026, 11, 27, 8, 0))
+        self.assertTrue(rules.reminder_due(datetime.datetime(2026, 11, 27, 22, 30), start,
+                                           datetime.datetime(2026, 11, 27, 20, 30), t))
+        self.assertFalse(rules.reminder_due(datetime.datetime(2026, 11, 27, 22, 30), start,
+                                            datetime.datetime(2026, 11, 27, 20, 30)))     # the default day ends at 21:00
+        made = datetime.datetime(2026, 11, 27, 9, 0)
+        self.assertTrue(rules.notice_mail_due(datetime.datetime(2026, 11, 27, 10, 0), made, t=t))
+        self.assertFalse(rules.notice_mail_due(datetime.datetime(2026, 11, 28, 10, 0), made, t=t))   # older than 1 day
+        off = rules.timing({'notice_mail': False})
+        self.assertFalse(rules.notice_mail_due(datetime.datetime(2026, 11, 27, 14, 0), made, t=off))
+        self.assertTrue(rules.expired(datetime.datetime(2026, 12, 31), datetime.datetime(2026, 11, 27),
+                                      rules.timing({'keep_days': 30})))
 
 
 if __name__ == '__main__':

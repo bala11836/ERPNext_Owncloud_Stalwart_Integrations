@@ -63,6 +63,7 @@ def matches(row, filters):
         if isinstance(want, list):
             op, value = want
             if not {'is': lambda: have is not None, '<': lambda: have is not None and have < value,
+                    '>=': lambda: have is not None and have >= value,
                     'in': lambda: have in value}[op]():
                 return False
         elif have != want:
@@ -337,6 +338,82 @@ class Information(unittest.TestCase):
         self.assertEqual(len(site.pushes), 1)
 
 
+class NoticeMail(unittest.TestCase):
+    """A notice not read in the Inbox is mailed once after 4 hours, between 07:00 and 21:00 (owner, 29 November 2026)."""
+
+    def notice(self, site, name='LAP-1', text='Your leave was approved.', user='a@x'):
+        made = service.notify([user], rules.INFORM, 'Leave Application', name, state='Approved', text=text)
+        site.commit()
+        return made[0]
+
+    def test_an_unread_notice_is_mailed_once_after_four_hours(self):
+        site = Site(now=at(27, 9))
+        name = self.notice(site)
+        site.now = at(27, 12, 59)
+        self.assertEqual((service.mail_notices(), site.mails), (0, []), 'not before 4 hours')
+        site.now = at(27, 13)
+        self.assertEqual(service.mail_notices(), 1)
+        mail = site.mails[0]
+        self.assertEqual((mail['recipients'], mail['subject']), (['a@x'], 'Notices you have not read yet'))
+        self.assertIn('Your leave was approved.', mail['message'])
+        self.assertIn('https://erp.example/desk/Leave Application/LAP-1', mail['message'])
+        self.assertEqual(site.records[name].mailed_at, site.now)
+        site.now = at(27, 18)
+        self.assertEqual((service.mail_notices(), len(site.mails)), (0, 1), 'mailed once')
+
+    def test_a_read_notice_is_not_mailed(self):
+        site = Site(now=at(27, 9))
+        name = self.notice(site)
+        site.records[name]['read_at'] = at(27, 10)
+        site.now = at(27, 14)
+        self.assertEqual((service.mail_notices(), site.mails), (0, []))
+
+    def test_one_mail_per_person_for_all_their_notices_and_the_text_made_safe(self):
+        site = Site(now=at(27, 8))
+        self.notice(site, 'LAP-1', 'First.')
+        self.notice(site, 'LAP-2', 'Returned <b>today</b>')
+        self.notice(site, 'LAP-3', 'For someone else.', user='b@x')
+        site.now = at(27, 13)
+        self.assertEqual(service.mail_notices(), 2)
+        mine = [m for m in site.mails if m['recipients'] == ['a@x']]
+        self.assertEqual(len(mine), 1)
+        self.assertLess(mine[0]['message'].index('First.'), mine[0]['message'].index('Returned &lt;b>today'))
+        self.assertNotIn('For someone else.', mine[0]['message'])
+
+    def test_never_at_night_and_waits_for_the_morning(self):
+        site = Site(now=at(27, 18))
+        self.notice(site)
+        site.now = at(27, 22)
+        self.assertEqual(service.mail_notices(), 0, 'not after 21:00')
+        site.now = at(28, 6, 59)
+        self.assertEqual(service.mail_notices(), 0, 'not before 07:00')
+        site.now = at(28, 7)
+        self.assertEqual(service.mail_notices(), 1)
+
+    def test_notices_older_than_two_days_are_not_mailed(self):
+        site = Site(now=at(25, 9))
+        self.notice(site)
+        site.now = at(27, 10)
+        self.assertEqual((service.mail_notices(), site.mails), (0, []), 'no pile of old notices at once')
+
+    def test_decisions_and_work_are_never_in_this_mail(self):
+        site = Site(now=at(27, 8))
+        decide(site, ['a@x'])
+        service.notify(['a@x'], rules.WORK, 'Team Task', 'TT-1', reason='given', state='Open')
+        site.commit()
+        before = len(site.mails)
+        site.now = at(27, 13)
+        self.assertEqual((service.mail_notices(), len(site.mails)), (0, before))
+
+    def test_a_person_without_an_address_is_skipped_and_nothing_is_marked(self):
+        site = Site(now=at(27, 8))
+        name = self.notice(site)
+        fake.db.get_value = lambda doctype, *a, **k: None if doctype == 'User' else site.get_value(doctype, *a, **k)
+        site.now = at(27, 13)
+        self.assertEqual((service.mail_notices(), site.mails), (0, []))
+        self.assertIsNone(site.records[name].get('mailed_at'))
+
+
 class Decided(unittest.TestCase):
     def test_a_decided_thing_is_closed_and_removed_from_the_phones(self):
         site = Site(phones={'pm@x', 'actor@x'})
@@ -601,6 +678,7 @@ class Surface(unittest.TestCase):
         self.assertEqual(hooks.doc_events['*'], {'on_update': [base + 'events.on_document_update'],
                                                  'on_trash': [base + 'events.on_document_trash']})
         self.assertIn(base + 'service.remind', hooks.scheduler_events['hourly'])
+        self.assertIn(base + 'service.mail_notices', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.purge', hooks.scheduler_events['daily'])
 
     def test_logs_and_the_removal_signal_carry_no_content(self):
@@ -610,6 +688,67 @@ class Surface(unittest.TestCase):
             self.assertNotIn('user', line)
         self.assertIn('sender.send(phones, rules.REMOVE, marks=', source)
         self.assertNotIn('site_label', source, 'a site\'s name never goes to a phone')
+
+
+class Settings(unittest.TestCase):
+    """Notification Service Settings: the admin's values are used; a missing or bad one never stops the service."""
+
+    def settings(self, **values):
+        logged = []
+        fake.get_cached_doc = lambda doctype: types.SimpleNamespace(get=values.get) if doctype == 'Notification Service Settings'             else (_ for _ in ()).throw(AssertionError(doctype))
+        fake.log_error = lambda *a: logged.append(a)
+        self.addCleanup(lambda: delattr(fake, 'get_cached_doc'))
+        return logged
+
+    def notice(self, site):
+        made = service.notify(['a@x'], rules.INFORM, 'Leave Application', 'LAP-9', state='Approved', text='Approved.')
+        site.commit()
+        return made[0]
+
+    def test_the_admin_chooses_when_notices_are_mailed(self):
+        site = Site(now=at(27, 9))
+        self.settings(notice_mail=1, notice_mail_after_hours=1)
+        self.notice(site)
+        site.now = at(27, 10)
+        self.assertEqual(service.mail_notices(), 1)
+
+    def test_notice_mail_switched_off_sends_nothing(self):
+        site = Site(now=at(27, 9))
+        self.settings(notice_mail=0)
+        self.notice(site)
+        site.now = at(27, 14)
+        self.assertEqual((service.mail_notices(), site.mails), (0, []))
+
+    def test_a_bad_stored_value_is_logged_and_the_defaults_apply(self):
+        Site()
+        logged = self.settings(reminder_hours=0)
+        self.assertEqual(service.timing(), rules.DEFAULT)
+        self.assertEqual(len(logged), 1)
+
+    def test_without_the_settings_record_the_defaults_apply(self):
+        Site()
+        fake.get_cached_doc = lambda doctype: (_ for _ in ()).throw(LookupError(doctype))
+        self.addCleanup(lambda: delattr(fake, 'get_cached_doc'))
+        self.assertEqual(service.timing(), rules.DEFAULT)
+
+    def test_the_settings_page_checks_the_limits_on_save(self):
+        import json
+        path = ROOT / 'erpnext_drive_integrations/notifications/doctype/notification_service_settings/notification_service_settings.json'
+        doctype = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual((doctype['issingle'], doctype['track_changes']), (1, 1))
+        names = {f['fieldname'] for f in doctype['fields']}
+        self.assertTrue(set(service.SETTING_FIELDS) <= names)
+        defaults = {f['fieldname']: f.get('default') for f in doctype['fields']}
+        self.assertEqual(rules.timing({k: defaults[k] for k in service.SETTING_FIELDS}), rules.DEFAULT)
+
+    def test_the_settings_page_does_not_take_a_frappe_name(self):
+        # Frappe has its own "Notification Settings" (each person's notification choices). A DocType of ours with
+        # that name replaced Frappe's on migrate and broke clearing the cache (test site, 30 November 2026).
+        import json
+        path = ROOT / 'erpnext_drive_integrations/notifications/doctype/notification_service_settings/notification_service_settings.json'
+        doctype = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(doctype['name'], 'Notification Service Settings')
+        self.assertEqual(service.SETTINGS, doctype['name'])
 
 
 if __name__ == '__main__':

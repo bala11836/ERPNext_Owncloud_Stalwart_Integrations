@@ -156,7 +156,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 34 | 34 |
+| General | [pending/general.md](p-list/general.md) | 37 | 37 |
 | DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
 | Drive | [pending/drive.md](p-list/drive.md) | 4 | 4 |
 | Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
@@ -273,4 +273,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P126 | Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds | [Drive](p-list/drive.md) | editor, dms, mobile · **State:** in progress | in progress |
 | P127 | Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have | [Drive](p-list/drive.md) | editor · **State:** in progress | in progress |
 | P128 | Every server checks that it still reaches the internet | [General](p-list/general.md) | test-site · **State:** in progress | in progress |
+| P129 | The chat's sign-in and sign-out page is plain, not Element's photo | [General](p-list/general.md) | erp · **State:** in progress | in progress |
+| P130 | Every upstream finding gets a decision; the watch reads what the NAS really runs | [General](p-list/general.md) | test-site · **State:** in progress | in progress |
+| P131 | The NAS apps upgraded as one batch: RustFS 1.0.7, Tailscale v1.104.7; TrueNAS 27.0 when released | [General](p-list/general.md) | test-site · **State:** open | open |
 <!-- APP-INDEX-END -->

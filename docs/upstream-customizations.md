@@ -727,13 +727,22 @@ configuration we write (`integrations/chat/configure.py`).
   account, registration and login options.
 - **Tests:** `tests/test_chat_stack.py`.
 
-### CHAT-2 No federation; rooms not encrypted by default
+### CHAT-2 Other servers only by the administrator's switch; no room ever encrypted
 
-- **What and why:** `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
-  `encryption_enabled_by_default_for_room_type: off`, so the company can keep and search rooms.
-- **How:** `integrations/chat/configure.py` (`homeserver`).
-- **Upgrade:** **re-check:** **silent** if a default changes. People can still switch encryption on in a room
-  they manage until the room rules made by the server side forbid it (P73, not built).
+- **What and why:** by default `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
+  the administrator may switch other servers on (`FEDERATION=on`: the federation listener and
+  `serve_server_wellknown`) (owner, 29 November 2026). No room is encrypted, so the company can keep and search
+  every message: `encryption_enabled_by_default_for_room_type: off`; our module `company_rules.CompanyRules`
+  (third-party rules callbacks `on_create_room`, which drops `m.room.encryption` from a new room's
+  `initial_state`, and `check_event_allowed`, which refuses an `m.room.encryption` event); and
+  `extra_well_known_client_content` with `io.element.e2ee: {default: false, force_disable: true}` so apps do not
+  offer it. The bot's rooms are made with `m.federate: false`.
+- **How:** `integrations/chat/configure.py` (`homeserver`, `COMPANY_RULES`), `PYTHONPATH=/config` on the
+  `synapse` service; the proxy sends `/.well-known/matrix/` on the chat host to Synapse.
+- **Made against:** Synapse 1.166.0 (module API: third-party rules callbacks).
+- **Upgrade:** **re-check:** on the test chat, a room asked for with encryption is made without it and switching
+  a room to encryption is answered 403; **silent** if Synapse renames or retires these callbacks (encryption would
+  be possible again) or Element stops reading `io.element.e2ee`.
 - **Tests:** `tests/test_chat_stack.py`.
 
 ### CHAT-4 The business system's bot; invitations accepted automatically
@@ -776,7 +785,8 @@ configuration we write (`integrations/chat/configure.py`).
 
 - **What and why:** the unchanged Element Web image with one configuration file that names only our chat
   server and switches off everything that calls an outside service (integration manager, calls, identity
-  server, link previews, location sharing, feedback). No file of theirs is replaced.
+  server, link previews, location sharing, feedback). No file of theirs is replaced; our module is mounted next to
+  them (CHAT-8).
 - **How:** `integrations/chat/element-config.json` (mounted as `/app/config.json`),
   `deployment/stacks/chat.compose.json` (`web`), `tools/prepare_ingress.py` (its own host, not frameable).
 - **Upgrade:** **re-check:** **silent** if a setting is renamed or a new feature that calls an outside service
@@ -784,10 +794,82 @@ configuration we write (`integrations/chat/configure.py`).
   network list on the test site for addresses other than ours).
 - **Tests:** `tests/test_chat_stack.py`; live: sign in, open a room, post, sign out on the test site.
 
+### CHAT-8 Our module inside the chat screen: one left pane and the Desk's look (re-check every upgrade)
+
+- **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
+  space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
+  "People" and any other room under "Other rooms"; no filter chips, no "+", no space page, no settings screen, no
+  prompts (device verification and the like); the message box says "Send a message…" (no room is encrypted,
+  CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
+  at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
+  The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
+  session.
+- **How:** `integrations/chat/web-module/index.js` (a module of Element Web's plug-in interface, version 2; the
+  image loads every folder mounted under `/modules`), `integrations/chat/web-module/translations.json` (Element's
+  `custom_translations_url`), `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`
+  (`web`, mount `chat_web_1`). No file of Element's is replaced. The module reads Element's own objects that
+  Element publishes for debugging (`window.mxMatrixClientPeg`, `mxSettingsStore`, `mxDispatcher`), Element's
+  class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer` and the others in the module's style), Element's
+  Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
+  `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
+  `composer|placeholder_thread`.
+- **Made against:** Element Web 1.12.36 (image pinned in `deployment/stacks/chat.compose.json`), plug-in interface
+  2.5.0.
+- **Upgrade:** **re-check every Element upgrade.** **Loud:** `tests/test_chat_web_module.py` fails when the image
+  pin changes until `integrations/chat/web-module-base.json` is updated after the check; Element refuses the module
+  if its plug-in interface leaves version 1 or 2. **Silent** if a class name, a published object, the dispatcher
+  action, a setting or a translation key changes: Element's own room list, settings or wording come back, or the
+  Desk's search answers "unsupported". Check on the test site as a made-up person: the one pane and its drop-downs,
+  unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search.
+- **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
+
+### CHAT-9 Only our two clients may sign people in to chat
+
+- **What and why (owner, 29 November 2026; P18, P73):** chat is used only in the Desk's chat screen and in our
+  phone app, both behind the sign-in service's passkeys. The authentication service (MAS) knows exactly those two
+  clients; the old-style login (`/login`, the "compat" part of MAS) that other chat apps use is not served; signing
+  in by a code shown on another device is off; and MAS's registration address, through which a chat app registers
+  itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
+  1.30.0, has none), so the proxy does it.
+- **How:** `integrations/chat/configure.py` (`mas`: `clients`, the listener's resources without `compat`,
+  `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
+  `tools/prepare_ingress.py` (`chat-auth-registration`).
+- **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
+- **Upgrade:** **re-check:** **silent** if MAS adds another way for a client to appear (a new registration path or
+  a setting that turns one on). **Loud for people** if Element stops honouring `oidc_static_clients` (it would try to
+  register and be refused) or changes the address it returns to after sign-in (today its own address with
+  `?no_universal_links=true`; MAS then answers "redirect_uri is not allowed for this client"). Clients registered before this change stay in MAS's database until
+  they are removed.
+- **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
+  the Desk's chat screen signs in.
+
+### CHAT-10 Our copy of MAS's page templates: no consent page for our two clients (workaround; re-apply every upgrade)
+
+- **What and why (owner's decision through the main session, 29 November 2026; P73, P18):** people signing in to
+  chat from the Desk or from our phone app see no consent page and no "import your data" page; both clients are
+  ours. MAS 1.30.0 sends every browser sign-in to its consent page (`crates/handlers/src/oauth2/authorization`) and
+  has no setting to skip it (upstream request element-hq/matrix-authentication-service#6199, open). So the stack
+  mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
+  is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
+  sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
+  `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
+  upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
+  `deployment/stacks/chat.compose.json` (`mas`, mount `chat_mas_0` at `/cloud-templates`).
+- **Made against:** Matrix Authentication Service 1.30.0 (image pinned in `deployment/stacks/chat.compose.json`).
+- **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
+  image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
+  a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
+  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
+  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  the mount and `templates.path`.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`
-  and `refresh` go to the authentication service; `/_synapse/admin` is not routed.
+  and `refresh` go to the authentication service, which no longer serves them (CHAT-9: no old-style login), so
+  they answer "not found"; `/_synapse/admin` is not routed.
 - **How:** `tools/prepare_ingress.py` (test site). Production route file: not written yet.
 - **Upgrade:** **re-check:** **silent** if upstream adds a delegated path (sign-in from an app then fails).
 - **Tests:** `tests/test_chat_stack.py`.

@@ -257,6 +257,14 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-29
 
+### No personal Notices room in chat; notices are in the Inbox (P73, P108, P121)
+
+- **Owner (29 November 2026, agreed with the phone app's developer):** notices ("for my information") are in the
+  Inbox only, and the Notices room in chat is dropped.
+- **What changes:** the bot no longer makes a read-only Notices room per person, and the chat module's `notify`
+  call is gone; the notification service records a notice for the Inbox instead (#151). Rooms made earlier are
+  left as they are. A group room for announcements in a space's layout (a room marked "everyone") is not affected.
+
 ### Mail only in our own clients: the server refuses other mail apps (P18)
 
 - **Decision (owner, 29 November 2026):** "we dont allow using chat and email on other devices. its only our
@@ -2367,6 +2375,61 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/config/proxy/office-acme.yml`, `tools/prepare_test_relay.py`,
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
+
+### Chat: one left pane with a drop-down per space; only our two clients may sign in (P73, P18, P111, P53; 29 November 2026)
+
+- **Decision (owner, 29 November 2026):** "i need a neat simple layout in chat … merge 2 panes on left into one …
+  search in 2 places can be removed … clicking a space (project) will give a drop down of rooms (departments)";
+  people get no settings screen in chat; and "we dont allow using chat and email on other devices. its only our
+  mobile app and desktop portal both access is controlled by passkeys".
+- **Layout:** a module of Element Web's own plug-in interface, mounted into the unchanged image (no file of
+  Element's is replaced, and nothing has to be built): one left pane with the spaces as headings and their rooms in
+  drop-downs, "People" for one-to-one chats; Element's space strip, room list (with its search box, filter chips and
+  "+"), space page, settings screen and prompts are hidden; the message box says "Send a message…". Inside the
+  Desk it follows the Desk's mode and font size, runs Element's own message search for the Desk's search (P53), and
+  ends its session on the Desk's sign-out. Register entry CHAT-8.
+- **Clients:** MAS knows exactly two clients, the Desk's chat screen and our phone app; the old-style login other
+  apps use is not served; registering a new client is refused at the proxy, because MAS 1.30.0 has no setting for
+  it; signing in by a code from another device is off. Register entry CHAT-9.
+- **No consent page (decided through the main session, 29 November 2026):** MAS 1.30.0 asks for consent at every
+  sign-in and has no setting to skip it, so the stack mounts MAS's own templates with a consent page that continues
+  by itself for our two clients; the first sign-in's "import your data" page is skipped by MAS's own setting.
+  Checked against the pinned image, so an upgrade fails loudly until it is redone. Register entry CHAT-10.
+  Considered: a patched MAS image (a source patch to rebuild and publish at every upgrade); accepting the page until
+  upstream #6199 lands; not ending the chat session on the Desk's sign-out (breaks the one sign-out).
+- **Considered:** our own image of Element with patched files (more to rebuild at every upgrade, for nothing the
+  plug-in interface cannot do); only settings and styles (cannot make the drop-down); our own chat screen for the
+  browser (a whole chat program to keep while the phone app builds its own); another client such as Cinny (also two
+  panes).
+- **Where:** `integrations/chat/web-module/`, `integrations/chat/element-config.json`, `integrations/chat/configure.py`,
+  `tools/prepare_ingress.py`, `deployment/stacks/chat.compose.json`, `tests/test_chat_web_module.py`,
+  `tests/test_chat_stack.py`. AI-assisted by Claude Code.
+
+### Chat: spaces and department rooms, no encryption, other servers off; Cameras kept apart (P73, P87, P50; 29 November 2026)
+
+- **Decision (owner, 29 November 2026, answering four questions):**
+  - **Layout:** a space per office or site, a room per department inside it, each conversation a thread inside a
+    room. The company's list of spaces and rooms is private (site setting `chat_spaces`); the bot makes them.
+  - **Incidents are posted in the department's room;** there is no incidents room and no incidents button in the
+    phone app.
+  - **A thread is archived 72 hours after its last message** (owner, 29 November 2026): shown apart, back on a new
+    reply; not closed by a tick. Matrix has no archived thread; the phone app does this.
+  - **Cameras stay separate from chat:** no camera events in chat. Cameras is an application of its own (P87).
+- **No encryption at all** (owner): no room may be encrypted, enforced by the chat server (register CHAT-2).
+  Rooms encrypted before cannot be changed by Matrix; the test chat had none.
+- **Other Matrix servers** (owner): the administrator may allow or stop people chatting with people of other
+  servers; it is off. A deployment setting, `CI_CHAT_CONFIGURE_FEDERATION`. Company rooms stay on our server
+  either way.
+- **Phone app** (owner, 29 November 2026): the bottom bar was first **Inbox, Cockpit, Chat, More**, then the
+  same day **Cockpit, Tasks, Inbox, Chat, More**, opening on Cockpit. The entry "the phone app has five places"
+  (P50, P121) is the record; this entry does not repeat it.
+- **Who is in which space and room** (owner, 29 November 2026: "yes", with the designation levels of P121): a
+  site's people from the field sites they are assigned to, head-office people from their employee record, rooms
+  by department; top management in every room, a department head in their departments' rooms everywhere, a
+  project manager in every room of their projects' spaces; designations without a login in nothing. The table is
+  in `erpnext_drive_integrations/chat_rooms/README.md`.
+- **Where:** `integrations/chat/configure.py`, `erpnext_drive_integrations/chat_rooms/`, `tools/prepare_ingress.py`,
+  `tools/prepare_test_profiles.py`. AI-assisted by Claude Code.
 
 ### Alerts in the native app: Google's messaging library, and every word written by the app (P50, P108)
 

@@ -561,7 +561,7 @@ Made against: v16.60.2 (`2df0425`).
   Inbox is read in Frappe's own list too.
 - **Tests:** `tests/test_team_tasks_inbox.py` (offline; Frappe's condition itself only on the test site).
 
-### FRAPPE-29 Team task photos are private Files read through the task's permission (P121)
+### FRAPPE-31 Team task photos are private Files read through the task's permission (P121)
 
 - **What:** a photo given as proof when finishing a team task is stored with
   `frappe.utils.file_manager.save_file(..., 'Team Task', <name>, is_private=1)` (as the attendance photographs are)

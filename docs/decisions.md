@@ -18,7 +18,7 @@ discussion that led to a decision is not repeated here.
   a private File on the task; it counts as the file a task with `needs_proof = File` asks for. `add` refuses a task
   without a due date or with one in the past (`date_needed`); tasks the module makes itself are unchanged.
 - **Why:** the phone app shows names, not addresses, and needs a history of finished work; proof photos must
-  follow the task's own permission (register FRAPPE-29). All new arguments are optional; no DocType change, so no
+  follow the task's own permission (register FRAPPE-31). All new arguments are optional; no DocType change, so no
   migrate.
 
 ### The Desk's home in two columns (P121)

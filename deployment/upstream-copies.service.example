@@ -12,9 +12,10 @@ ExecStartPre=+/bin/sh -c 'umask 022 && exec /usr/bin/git -C /opt/upstream-watch/
 #    in status.json and must not stop step 2 from uploading what did copy.
 ExecStart=-/usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_copies.py --source /opt/upstream-watch/repository --store /var/lib/upstream-copies --github-token-file ${CREDENTIALS_DIRECTORY}/github-token
 # 2. Second place outside GitHub: sync the store to the protected RustFS bucket (versioned; this key cannot delete
-#    versions, integrations/backup/harden_storage.py). storage.env (root-only, 0600) holds AWS_ACCESS_KEY_ID,
-#    AWS_SECRET_ACCESS_KEY and AWS_ENDPOINT_URL; without it this step only says so. Same pinned AWS CLI as the backups.
-ExecStart=+/bin/sh -c 'if [ ! -s /etc/upstream-copies/storage.env ]; then echo "upstream-copies: no /etc/upstream-copies/storage.env, RustFS copy not set up"; exit 0; fi; exec /usr/bin/docker run --rm --network host --env-file /etc/upstream-copies/storage.env -e AWS_DEFAULT_REGION=us-east-1 -v /var/lib/private/upstream-copies:/store:ro amazon/aws-cli@sha256:6977c83ae3dc99f28fcf8276b9ea5eec33833cd5be40574b34112e98113ec7a2 s3 sync /store s3://upstream-copies --exclude "tmp/*" --only-show-errors'
+#    versions, integrations/backup/harden_storage.py). Root-only files (0600): endpoint.env holds AWS_ENDPOINT_URL,
+#    storage.env the bucket key (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY); without the key this step only says so.
+#    Same pinned AWS CLI as the backups.
+ExecStart=+/bin/sh -c 'if [ ! -s /etc/upstream-copies/storage.env ]; then echo "upstream-copies: no /etc/upstream-copies/storage.env, RustFS copy not set up"; exit 0; fi; exec /usr/bin/docker run --rm --network host --env-file /etc/upstream-copies/endpoint.env --env-file /etc/upstream-copies/storage.env -e AWS_DEFAULT_REGION=us-east-1 -v /var/lib/private/upstream-copies:/store:ro amazon/aws-cli@sha256:6977c83ae3dc99f28fcf8276b9ea5eec33833cd5be40574b34112e98113ec7a2 s3 sync /store s3://upstream-copies --exclude "tmp/*" --only-show-errors'
 # Read-only GitHub token for licence lookups (the watch's; root-only file, 0600).
 LoadCredential=github-token:/etc/upstream-watch/github-token
 DynamicUser=yes

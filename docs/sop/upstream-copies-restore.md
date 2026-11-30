@@ -73,5 +73,5 @@ The drill's date, the three components, and the outcome: in the private release 
 
 ## Private companion
 
-The RustFS address and the bucket's key are on the test VM (`/etc/upstream-copies/storage.env`, root only) and in
+The RustFS address and the bucket's key are on the test VM (two root-only files in `/etc/upstream-copies/`) and in
 the owner's password manager; host names are in the private runbook.

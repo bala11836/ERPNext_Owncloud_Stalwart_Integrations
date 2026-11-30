@@ -112,11 +112,20 @@ def prepare(source, profile):
         service('chat','http://chat-synapse:8008')
         service('chat-auth','http://chat-mas:8080')
         route('chat',hosts['chat'],'chat',
-              path='(PathPrefix(`/_matrix`) || PathPrefix(`/_synapse/client`) || PathPrefix(`/_synapse/mas`))')
+              # also the two discovery files: chat apps read there that rooms are never encrypted, and other
+              # servers find this one there once the administrator lets people chat with other servers
+              path='(PathPrefix(`/_matrix`) || PathPrefix(`/_synapse/client`) || PathPrefix(`/_synapse/mas`)'
+                   ' || PathPrefix(`/.well-known/matrix/`))')
         route('chat-delegated',hosts['chat'],'chat-auth',300,
               'PathRegexp(`^/_matrix/client/[^/]+/(login|logout|refresh)$`)')
         middlewares['chat-auth-frame']=in_desk
         route('chat-auth',hosts['chat-auth'],'chat-auth',middleware=['chat-auth-frame'])
+        # P18, P73: only the Desk's chat screen and our phone app may sign people in. The authentication service
+        # knows both already, so no other chat app may register itself: its registration address answers 403 to
+        # everyone (nobody connects from the proxy's own address).
+        middlewares['chat-auth-closed']={'ipAllowList':{'sourceRange':['127.0.0.1/32']}}
+        route('chat-auth-registration',hosts['chat-auth'],'chat-auth',300,'PathPrefix(`/oauth2/registration`)',
+              middleware=['chat-auth-closed'])
     # The browser's chat screen (Element Web) has a name of its own, never the chat server's: files people
     # upload are served from the server's name and must not share an origin with the screen. It may be shown
     # inside the Desk and inside no other page.

@@ -192,6 +192,7 @@
         "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
+        "tests/test_app_screens.py",
         "deployment/face-models.json",
         "tools/fetch_face_models.py",
         "tools/make_face_test_crowd.py",
@@ -212,6 +213,7 @@
         "tests/test_mobile_contract.py",
         "tests/test_request_ids.py",
         "tests/test_own_check_in.py",
+        "tests/test_app_screens.py",
         "tests/test_custom_hr_face_engine.py"
       ],
       "upstream": [
@@ -382,6 +384,7 @@
         "tools/prepare_mail.py",
         "tools/refresh_webmail_overlay_base.py",
         "tests/test_webmail_overlay_base.py",
+        "tests/test_mail_retention.py",
         "tests/test_mail_clients_only.py"
       ],
       "depends_on": [
@@ -391,6 +394,7 @@
       "tests": [
         "tests/test_rebuild_templates.py",
         "tests/test_webmail_overlay_base.py",
+        "tests/test_mail_retention.py",
         "tests/test_mail_clients_only.py"
       ],
       "upstream": [
@@ -437,13 +441,17 @@
       "paths": [
         "integrations/chat/**",
         "deployment/stacks/chat.compose.json",
-        "tests/test_chat_stack.py"
+        "tests/test_chat_stack.py",
+        "tests/test_chat_web_module.py",
+        "tests/test_chat_mas_templates.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
-        "tests/test_chat_stack.py"
+        "tests/test_chat_stack.py",
+        "tests/test_chat_web_module.py",
+        "tests/test_chat_mas_templates.py"
       ],
       "upstream": [
         {
@@ -490,6 +498,32 @@
           "name": "Synapse",
           "license": "AGPL-3.0",
           "url": "https://github.com/element-hq/synapse"
+        }
+      ]
+    },
+    {
+      "id": "team-tasks",
+      "title": "Team tasks",
+      "summary": "Work that needs a person and a finish: the task record with its trail, six levels from the designation (top management to no login) that decide who sees and does what, the calls for the phone app, and the Desk's Inbox on the home page (decisions, my work with Mine | Team and turnaround, notices, dashboards). Steps 1 and 2 of P121: no pick-up, reminders or escalation yet.",
+      "readme": "erpnext_drive_integrations/team_tasks/README.md",
+      "paths": [
+        "erpnext_drive_integrations/team_tasks/**",
+        "erpnext_drive_integrations/public/team_tasks/**",
+        "tests/test_team_tasks.py",
+        "tests/test_team_tasks_inbox.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell"
+      ],
+      "tests": [
+        "tests/test_team_tasks.py",
+        "tests/test_team_tasks_inbox.py"
+      ],
+      "upstream": [
+        {
+          "name": "ERPNext",
+          "license": "GPL-3.0",
+          "url": "https://github.com/frappe/erpnext"
         }
       ]
     },
@@ -659,6 +693,8 @@
         "tools/check_repository.py",
         "tools/check_client_identity.py",
         "tests/test_client_identity.py",
+        "tools/check_foreign_commits.py",
+        "tests/test_foreign_commits.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
         "tools/run_unit_tests.py",

@@ -243,5 +243,19 @@
     "path": "chat_web_0",
     "target": "/app/config.json",
     "source_kind": "file"
+  },
+  {
+    "stack": "chat",
+    "service": "web",
+    "path": "chat_web_1",
+    "target": "/modules/cloud-desk",
+    "source_kind": "directory"
+  },
+  {
+    "stack": "chat",
+    "service": "mas",
+    "path": "chat_mas_0",
+    "target": "/cloud-templates",
+    "source_kind": "directory"
   }
 ]

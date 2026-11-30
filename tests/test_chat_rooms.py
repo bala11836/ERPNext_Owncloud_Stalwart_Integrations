@@ -58,23 +58,19 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.rooms['team-north-yard-phase-2-lata.p']['members'], ['lata.p', 'meena.s'],
                          'another team: no engineer assigned, and not the first team\'s engineer')
 
-    def test_notices_room_is_one_person_and_read_only(self):
-        notices = self.rooms['notices-asha.k']
-        self.assertEqual(notices['members'], ['asha.k'])
-        self.assertGreater(notices['levels']['events_default'], notices['levels']['users_default'],
-                           'a member cannot write there')
+    def test_no_notices_room_any_more_and_members_write_in_site_rooms(self):
+        # Owner, 29 November 2026: notices are in the Inbox only; the per-person Notices room is not made.
+        self.assertFalse([alias for alias in self.rooms if alias.startswith('notices-')])
         self.assertEqual(self.rooms['site-north-yard-phase-2']['levels']['events_default'], 0, 'members write in a site room')
         for room in self.rooms.values():
             self.assertNotIn('users', room['levels'], 'the creator is not listed: the room rules give it every right')
             self.assertEqual((room['levels']['invite'], room['levels']['kick'], room['levels']['state_default']),
                              (100, 100, 100), 'only the bot invites, removes and changes the room')
-        self.assertNotIn('notices-None', self.rooms)
 
     def test_a_disabled_site_keeps_its_rooms_and_loses_its_people(self):
         rooms = rules.wanted_rooms([dict(SITE, enabled=False)], NAMES)
         self.assertEqual(rooms['site-north-yard-phase-2']['members'], [])
         self.assertEqual(rooms['team-north-yard-phase-2-asha.k']['members'], [])
-        self.assertEqual(rooms['notices-asha.k']['members'], ['asha.k'], 'the person keeps their notices')
         self.assertEqual(rules.missing_people([dict(SITE, enabled=False)], NAMES), [])
 
     def test_membership_changes_never_touch_the_bot_or_another_server(self):
@@ -134,6 +130,7 @@ class Client(unittest.TestCase):
         self.assertEqual(bot.create_room('site-x', 'X', 'topic', rules.MEMBER_LEVELS, ['@a.b:' + SERVER]), '!new:' + SERVER)
         created = self.wire.sent[0][3]
         self.assertEqual((created['room_alias_name'], created['preset'], created['invite']), ('site-x', 'private_chat', ['@a.b:' + SERVER]))
+        self.assertEqual(created['creation_content'], {'m.federate': False}, 'company rooms never leave this server')
         self.assertNotIn('users', created['power_level_content_override'])
         self.assertEqual(bot.members('!new:' + SERVER), ['@a.b:' + SERVER, '@c.d:' + SERVER], 'joined and invited, not left')
         bot.post('!new:' + SERVER, 'approval/42 done', 'Decided.', notice=True)
@@ -154,6 +151,116 @@ class Client(unittest.TestCase):
         for url, server, token in (('', SERVER, 't'), ('http://x', '', 't'), ('http://x', SERVER, '')):
             with self.assertRaises(ChatError):
                 Bot(url, server, token)
+
+
+LAYOUT = [{'space': 'Head Office', 'rooms': ['Accounts', 'HR & Payroll']},
+          {'space': 'North Yard', 'rooms': ['Plan', 'Stores']}]
+
+
+class Spaces(unittest.TestCase):
+    def test_a_space_per_office_or_site_and_a_room_per_department(self):
+        spaces = rules.wanted_spaces(LAYOUT)
+        self.assertEqual([s['alias'] for s in spaces], ['space-head-office', 'space-north-yard'])
+        self.assertEqual([(r['alias'], r['name']) for r in spaces[0]['rooms']],
+                         [('room-head-office-accounts', 'Accounts'), ('room-head-office-hr-payroll', 'HR & Payroll')])
+        self.assertEqual(spaces[1]['rooms'][0]['alias'], 'room-north-yard-plan', 'the same room name in another space')
+        self.assertEqual(rules.department_topic('North Yard'), 'North Yard. Messages here are kept by the company.')
+
+    def test_a_wrong_layout_is_refused(self):
+        for layout in ({'space': 'x'}, [{'space': '', 'rooms': []}], [{'space': 'A', 'rooms': 'B'}],
+                       [{'space': 'A', 'rooms': []}, {'space': 'a', 'rooms': []}],
+                       [{'space': 'A', 'rooms': ['Plan', 'plan']}], [{'space': 'A', 'rooms': ['--']}]):
+            with self.assertRaises(rules.RuleError, msg=str(layout)):
+                rules.wanted_spaces(layout)
+
+    def test_the_bot_makes_a_space_and_a_room_only_its_members_may_join(self):
+        wire = Wire([(200, {'room_id': '!s:' + SERVER}), (200, {'room_id': '!r:' + SERVER}),
+                     (200, [{'type': 'm.space.child', 'state_key': '!r:' + SERVER, 'content': {'via': [SERVER]}},
+                            {'type': 'm.space.child', 'state_key': '!gone:' + SERVER, 'content': {}},
+                            {'type': 'm.room.name', 'state_key': '', 'content': {'name': 'x'}}]),
+                     (200, {})])
+        bot = Bot('http://chat-synapse:8008', SERVER, 'placeholder-token', send=wire)
+        self.assertEqual(bot.create_space('space-x', 'X', rules.SPACE_TOPIC, rules.MEMBER_LEVELS), '!s:' + SERVER)
+        space = wire.sent[0][3]
+        self.assertEqual(space['creation_content'], {'m.federate': False, 'type': 'm.space'})
+        self.assertNotIn('invite', space)
+        self.assertEqual(bot.create_child('room-x-a', 'A', 't', rules.MEMBER_LEVELS, '!s:' + SERVER), '!r:' + SERVER)
+        state = {e['type']: e for e in wire.sent[1][3]['initial_state']}
+        self.assertEqual(state['m.room.join_rules']['content'],
+                         {'join_rule': 'restricted', 'allow': [{'type': 'm.room_membership', 'room_id': '!s:' + SERVER}]})
+        self.assertEqual(state['m.space.parent']['state_key'], '!s:' + SERVER)
+        self.assertNotIn('m.room.encryption', state)
+        self.assertEqual(bot.children('!s:' + SERVER), {'!r:' + SERVER}, 'a removed link has no "via"')
+        bot.add_child('!s:' + SERVER, '!r:' + SERVER)
+        method, url, _, body = wire.sent[3]
+        self.assertEqual((method, body), ('PUT', {'via': [SERVER]}))
+        self.assertTrue(url.endswith('/state/m.space.child/%21r%3Achat.example.net'), url)
+
+
+class Membership(unittest.TestCase):
+    """Owner, 29 November 2026: a site's people from the field site, head office from the employee record, rooms by
+    department, widened by the level of the designation (P121)."""
+    LAYOUT = [{'space': 'HO', 'head_office': True, 'rooms': ['Accounts', {'name': 'HR-PR', 'departments': ['Human Resources']},
+                                                              {'name': 'Notices', 'everyone': True}]},
+              {'space': 'North', 'rooms': ['Plan', 'Stores', {'name': 'HR-PR', 'departments': ['Human Resources']}]},
+              {'space': 'South', 'sites': ['South Yard'], 'rooms': ['Plan', 'Stores']}]
+    SITES = [{'name': 'NORTH', 'label': 'North', 'enabled': True, 'project': 'PRJ-N',
+              'members': [{'user': 'sup', 'enabled': True}, {'user': 'old', 'enabled': False}]},
+             {'name': 'S-1', 'label': 'South Yard', 'enabled': True, 'project': 'PRJ-S',
+              'members': [{'user': 'store', 'enabled': True}]}]
+    DEPARTMENTS = [{'name': 'Accounts - XY', 'label': 'Accounts'}, {'name': 'Plan - XY', 'label': 'Plan'},
+                   {'name': 'Stores - XY', 'label': 'Stores'}, {'name': 'Human Resources - XY', 'label': 'Human Resources'}]
+
+    def members(self, *people):
+        rows = [dict({'projects': set(), 'departments': set(), 'department': None, 'level': 'member'}, **p) for p in people]
+        return rules.space_members(rules.wanted_spaces(self.LAYOUT), rows, self.SITES, self.DEPARTMENTS)
+
+    def where(self, result, name):
+        return sorted(alias for alias, names in result.items() if name in names)
+
+    def test_a_site_person_is_in_their_site_and_their_department_room(self):
+        got = self.members({'user': 'sup', 'chat_name': 'asha.k', 'department': 'Plan - XY'},
+                           {'user': 'store', 'chat_name': 'ravi.m', 'department': 'Stores - XY'})
+        self.assertEqual(self.where(got, 'asha.k'), ['room-ho-notices', 'room-north-plan', 'space-ho', 'space-north'],
+                         'the notices room holds everyone')
+        self.assertEqual(self.where(got, 'ravi.m'), ['room-ho-notices', 'room-south-stores', 'space-ho', 'space-south'],
+                         'a space names its site by the site name')
+
+    def test_head_office_people_are_those_on_no_site(self):
+        got = self.members({'user': 'acc', 'chat_name': 'meena.s', 'department': 'Accounts - XY'},
+                           {'user': 'hr', 'chat_name': 'john.d', 'department': 'Human Resources - XY'},
+                           {'user': 'old', 'chat_name': 'lata.p', 'department': 'Plan - XY'})
+        self.assertEqual(self.where(got, 'meena.s'), ['room-ho-accounts', 'room-ho-notices', 'space-ho'])
+        self.assertEqual(self.where(got, 'john.d'), ['room-ho-hr-pr', 'room-ho-notices', 'space-ho'],
+                         'a room may name its departments')
+        self.assertEqual(self.where(got, 'lata.p'), ['room-ho-notices', 'space-ho'],
+                         'a disabled site row does not count; no Plan room at HO')
+
+    def test_the_level_widens_it(self):
+        got = self.members({'user': 'boss', 'chat_name': 'raj.d', 'level': 'top'},
+                           {'user': 'hrhead', 'chat_name': 'uma.r', 'level': 'head', 'departments': {'Human Resources - XY'},
+                            'department': 'Human Resources - XY'},
+                           {'user': 'pm', 'chat_name': 'vik.s', 'level': 'pm', 'projects': {'PRJ-S'}, 'department': 'Accounts - XY'},
+                           {'user': 'member', 'chat_name': 'ann.k', 'level': 'member', 'projects': {'PRJ-N'}, 'department': 'Accounts - XY'},
+                           {'user': 'ghost', 'chat_name': 'no.l', 'level': 'none', 'department': 'Accounts - XY'})
+        rooms = sorted(a for a in got if a.startswith('room-'))
+        self.assertEqual([a for a in self.where(got, 'raj.d') if a.startswith('room-')], rooms, 'top management: everything')
+        self.assertEqual(self.where(got, 'uma.r'), ['room-ho-hr-pr', 'room-ho-notices', 'room-north-hr-pr', 'space-ho',
+                                                    'space-north'],
+                         'a department head: their department in every space')
+        self.assertEqual(self.where(got, 'vik.s'), ['room-ho-accounts', 'room-ho-notices', 'room-south-plan',
+                                                    'room-south-stores',
+                                                    'space-ho', 'space-south'], 'a project manager: every room of their projects')
+        self.assertEqual(self.where(got, 'ann.k'), ['room-ho-accounts', 'room-ho-notices', 'space-ho'],
+                         'projects count only for managers')
+        self.assertEqual(self.where(got, 'no.l'), [], 'no login: nothing')
+
+    def test_people_without_a_chat_name_and_wrong_layouts(self):
+        got = self.members({'user': 'x', 'chat_name': None, 'level': 'top'})
+        self.assertFalse(any(got.values()))
+        for layout in ([{'space': 'A', 'rooms': [], 'sites': 'S'}], [{'space': 'A', 'rooms': [{'name': 'B', 'departments': ['']}]}]):
+            with self.assertRaises(rules.RuleError):
+                rules.wanted_spaces(layout)
 
 
 class MemoryChat:
@@ -196,6 +303,24 @@ class MemoryChat:
     def rename(self, room_id, name):
         self.rooms[room_id[1:]]['name'] = name
 
+    def create_space(self, alias, name, topic, levels):
+        self.rooms[alias] = {'name': name, 'topic': topic, 'levels': dict(levels), 'members': {self.user_id},
+                             'space': True, 'children': set()}
+        return '!' + alias
+
+    def create_child(self, alias, name, topic, levels, space_id):
+        if alias in self.fail:
+            raise ChatError('The chat server answered 500 (no code).', 500)
+        self.rooms[alias] = {'name': name, 'topic': topic, 'levels': dict(levels), 'members': {self.user_id},
+                             'parent': space_id}
+        return '!' + alias
+
+    def children(self, space_id):
+        return set(self.rooms[space_id[1:]]['children'])
+
+    def add_child(self, space_id, room_id):
+        self.rooms[space_id[1:]]['children'].add(room_id)
+
 
 class Applying(unittest.TestCase):
     def setUp(self):
@@ -227,12 +352,10 @@ class Applying(unittest.TestCase):
         first = sync.apply(self.chat, wanted)
         self.assertEqual(first['not_signed_in_yet'], 1)
         self.assertEqual(self.people('site-north-yard-phase-2'), ['asha.k', 'lata.p', 'meena.s'], 'no early invitation')
-        self.assertNotIn('notices-ravi.m', self.chat.rooms)
         self.chat.no_account = set()
         later = sync.apply(self.chat, wanted)
         self.assertEqual(self.people('site-north-yard-phase-2'), ['asha.k', 'lata.p', 'meena.s', 'ravi.m'])
         self.assertEqual(self.people('team-north-yard-phase-2-asha.k'), ['asha.k', 'meena.s', 'ravi.m'])
-        self.assertIn('notices-ravi.m', self.chat.rooms)
         self.assertEqual(later['not_signed_in_yet'], 0)
 
     def test_a_pending_invitation_is_made_again_or_withdrawn(self):
@@ -267,7 +390,6 @@ class Applying(unittest.TestCase):
         sync.apply(self.chat, rules.wanted_rooms([SITE], NAMES))
         sync.apply(self.chat, rules.wanted_rooms([dict(SITE, enabled=False)], NAMES))
         self.assertEqual(self.people('site-north-yard-phase-2'), [])
-        self.assertEqual(self.people('notices-asha.k'), ['asha.k'])
 
     def test_one_failing_room_is_logged_without_stopping_the_rest(self):
         self.chat.fail.add('site-north-yard-phase-2')
@@ -276,6 +398,62 @@ class Applying(unittest.TestCase):
         self.assertIn('team-north-yard-phase-2-asha.k', self.chat.rooms)
         self.assertEqual(self.logged[0][0], 'Chat room not updated')
         self.assertIn('site-north-yard-phase-2', self.logged[0][1])
+
+    def test_spaces_and_their_rooms_are_made_once_and_listed_in_their_space(self):
+        spaces = rules.wanted_spaces(LAYOUT)
+        first = sync.apply_spaces(self.chat, spaces)
+        self.assertEqual(first, {'spaces_created': 2, 'rooms_created': 4, 'linked': 4, 'renamed': 0, 'invited': 0,
+                                 'removed': 0, 'failed': 0, 'not_signed_in_yet': 0})
+        self.assertEqual(self.chat.children('!space-head-office'),
+                         {'!room-head-office-accounts', '!room-head-office-hr-payroll'})
+        self.assertEqual(self.chat.rooms['room-north-yard-plan']['parent'], '!space-north-yard')
+        self.assertEqual(self.people('room-north-yard-plan'), [], 'nobody is put in by this step')
+        self.assertEqual(sync.apply_spaces(self.chat, spaces),
+                         {'spaces_created': 0, 'rooms_created': 0, 'linked': 0, 'renamed': 0, 'invited': 0,
+                          'removed': 0, 'failed': 0, 'not_signed_in_yet': 0})
+        self.chat.rooms['room-north-yard-plan']['name'] = 'old'
+        self.chat.rooms['space-north-yard']['children'].clear()
+        again = sync.apply_spaces(self.chat, spaces)
+        self.assertEqual((again['renamed'], again['linked']), (1, 2), 'a lost link or name is put back')
+
+    def test_people_are_put_into_spaces_and_rooms_and_taken_out_again(self):
+        spaces = rules.wanted_spaces(LAYOUT)
+        members = {'space-north-yard': ['asha.k', 'ravi.m'], 'room-north-yard-plan': ['asha.k', 'ravi.m'],
+                   'room-north-yard-stores': ['asha.k']}
+        self.chat.no_account.add('ravi.m')
+        done = sync.apply_spaces(self.chat, spaces, members)
+        self.assertEqual((done['invited'], done['not_signed_in_yet']), (3, 1))
+        self.assertEqual(self.people('room-north-yard-stores'), ['asha.k'])
+        self.assertEqual(self.people('space-head-office'), [])
+        self.chat.no_account.clear()
+        members['room-north-yard-stores'] = []
+        again = sync.apply_spaces(self.chat, spaces, members)
+        self.assertEqual((again['invited'], again['removed']), (2, 1))
+        self.assertEqual(self.people('room-north-yard-plan'), ['asha.k', 'ravi.m'])
+        self.assertEqual(self.people('room-north-yard-stores'), [])
+
+    def test_one_failing_space_room_is_logged_without_stopping_the_rest(self):
+        self.chat.fail.add('room-head-office-accounts')
+        done = sync.apply_spaces(self.chat, rules.wanted_spaces(LAYOUT))
+        self.assertEqual((done['failed'], done['rooms_created']), (1, 3))
+        self.assertEqual(self.logged[0][0], 'Chat room not updated')
+        self.assertNotIn('token', self.logged[0][1])
+
+    def test_spaces_need_the_connection_and_the_layout(self):
+        saved = dict(FRAPPE.conf)
+        try:
+            FRAPPE.conf.clear()
+            FRAPPE.conf['chat_spaces'] = LAYOUT
+            self.assertIsNone(sync.sync_spaces(), 'no connection')
+            FRAPPE.conf['chat_rooms'] = {'url': 'http://chat-synapse:8008', 'server_name': SERVER, 'token': 't'}
+            FRAPPE.conf['chat_spaces'] = [{'space': 'A'}]
+            self.assertEqual(sync.sync_spaces(), {'failed': 1})
+            self.assertEqual(self.logged[-1][0], 'Chat spaces not updated')
+            FRAPPE.conf.pop('chat_spaces')
+            self.assertIsNone(sync.sync_spaces(), 'no layout')
+        finally:
+            FRAPPE.conf.clear()
+            FRAPPE.conf.update(saved)
 
     def test_nothing_runs_without_the_private_setting(self):
         saved = dict(FRAPPE.conf)
@@ -301,9 +479,12 @@ class Wiring(unittest.TestCase):
 
     def test_the_chat_server_lets_the_bot_own_these_addresses(self):
         configure = (ROOT / 'integrations/chat/configure.py').read_text(encoding='utf-8')
-        self.assertIn("'#(site|team|notices)-.*:'", configure)
-        for alias in (rules.site_alias('x'), rules.team_alias('x', 'a.b'), rules.notices_alias('a.b')):
-            self.assertRegex(alias, r'^(site|team|notices)-')
+        self.assertIn("'#(site|team|notices|space|room)-.*:'", configure)
+        for alias in (rules.site_alias('x'), rules.team_alias('x', 'a.b'), rules.notices_alias('a.b'),
+                      rules.space_alias('x'), rules.department_alias('x', 'y')):
+            self.assertRegex(alias, r'^(site|team|notices|space|room)-')
+        self.assertIn('chat_spaces', (ROOT / 'tools/prepare_test_profiles.py').read_text(encoding='utf-8'),
+                      'the test site keeps its spaces when it is rebuilt')
 
 
 if __name__ == '__main__':

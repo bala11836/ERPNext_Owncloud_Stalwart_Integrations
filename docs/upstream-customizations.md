@@ -545,6 +545,18 @@ Made against: v16.60.2 (`2df0425`).
 - **What:** `bench uninstall-app` drops the doctypes the app owns (`docs/deployment.md`).
 - **Upgrade:** none; a standing rule.
 
+### FRAPPE-30 Face calls rely on the rate limiter (P125)
+
+- **What:** `face_identify` and `face_capture` (120 an hour) and `face_enrol` (40 an hour) are limited per person
+  with `frappe.rate_limiter.rate_limit(limit=..., seconds=3600, methods=['POST'], ip_based=False, user_based=True)`,
+  under `@frappe.whitelist`. Made against Frappe 16.60.2 on 30 November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/api.py`.
+- **Upgrade:** **re-check** that `rate_limit` keeps `user_based` and counts per user in the cache; **loud** if
+  `rate_limit` moves (the module does not import). Test: `tests/test_custom_hr_face.py` (decorators in place), and
+  on the test site the 61st identification within an hour refused.
+- **Workaround to retire:** no.
+
 ### FRAPPE-29 Phone registrations: permanent deletion and the rate limiter (P123)
 
 - **What:** the phone channel (`mobile_push`) deletes a phone's record with `frappe.delete_doc(...,
@@ -577,6 +589,40 @@ Made against: v16.60.2 (`2df0425`).
   Document row.
 - **Workaround to retire:** no.
 
+### FRAPPE-28 The Desk's Inbox reads Workflow Action and Notification Log, and marks notices read (P121)
+
+- **What:** the Inbox on the Desk's home page (and the phone's Inbox tab) lists a person's open approvals from
+  Frappe's `Workflow Action` (`status` = `Open`, `reference_doctype`, `reference_name`, `workflow_state`), read with
+  `frappe.get_list` so Frappe's own permission condition on that DocType decides whose they are (version 16:
+  the person's roles through `Workflow Action Permitted Role`, everything for Administrator). It lists the person's
+  notifications from `Notification Log` (`for_user`, `subject`, `document_type`, `document_name`, `read`,
+  `creation`), strips markup from the subject, and sets `read` = 1 when the person reads one in the Inbox. A
+  thing's title comes from its DocType's title field (`get_meta().get_title_field()`), and everything is shown
+  only while `frappe.has_permission(doctype, 'read', name)` allows it. The Inbox's page is not a Desk form, so the
+  Inbox call hands it the session's CSRF token (`frappe.sessions.get_csrf_token`) for the one write it makes.
+- **How:** `erpnext_drive_integrations/team_tasks/inbox.py`; no hook, no override, no field added.
+- **Upgrade:** **re-check** the field names above, that `get_list` on Workflow Action still applies its condition
+  for a normal user, and that `get_csrf_token` still exists. **Silent** if Workflow Action's condition changes:
+  people would see approvals of others' roles (they still cannot act on them, ERPNext checks on the form), or none.
+  Test on the test site: a made-up approver sees their approval and another person does not; a notice read in the
+  Inbox is read in Frappe's own list too.
+- **Tests:** `tests/test_team_tasks_inbox.py` (offline; Frappe's condition itself only on the test site).
+
+### FRAPPE-31 Team task photos are private Files read through the task's permission (P121)
+
+- **What:** a photo given as proof when finishing a team task is stored with
+  `frappe.utils.file_manager.save_file(..., 'Team Task', <name>, is_private=1)` (as the attendance photographs are)
+  and its `file_url` is kept in the task's `proof_file`. We rely on Frappe serving a private file only to the
+  uploader, a System Manager, or someone who may read the document it is attached to; reading a `Team Task`
+  follows our `has_permission` (`team_tasks/permissions.py`, the slice of `rules.can_see`). Display names come from
+  `User.full_name`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`act`, `decode_photo`, `names`); no hook added.
+- **Upgrade:** **re-check** that `save_file` still exists with these arguments and that a private file's download
+  still checks the attached document's read permission. **Silent** if that check changes: a person with the link
+  but outside the slice could open the photo. Test on the test site: finish a task with a photo, then open the
+  file's link as a person who cannot see the task (refused) and as its manager (shown).
+- **Tests:** `tests/test_team_tasks.py` (offline; Frappe's file check itself only on the test site).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -604,6 +650,23 @@ Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
   `contact_email`.
 - **How:** `onboarding/hooks.py`, `onboarding/client/request_response.js`.
 - **Upgrade:** **re-check** the button works.
+
+### ERPNEXT-4 Team tasks read Employee, Designation, Department and Project (P121)
+
+- **What:** our own task records rely on ERPNext's and Frappe HR's records without changing them: `Employee`
+  (`user_id`, `designation`, `department`, `reports_to`, `status` = `Active`) gives a person's level, department and
+  team; `Designation`, `Department` and `Project` are linked by name. A person's slice is also given to Frappe's own
+  lists through `permission_query_conditions` and `has_permission` on our `Team Task`.
+- **How:** `erpnext_drive_integrations/team_tasks/service.py` (`who`, `assignable`), `permissions.py`, `hooks.py`.
+  No custom field, no override, nothing added to an upstream form.
+- **Upgrade:** **re-check** that the five Employee fields still exist with these names and that `Active` is still
+  the status of a working employee. **Silent** if one is renamed: people fall back to "Team member" and managers
+  see only their own tasks.
+- **Tests:** `tests/test_team_tasks.py` (offline, on a stand-in); the levels on the test site with the made-up
+  accounts.
+- **The Inbox (P121 step 2):** the turnaround figures read the task's own `creation` and `completed_on`; a task made
+  from a chat message keeps the room and the event in `source_key` (`chat:<room>/<event>`). Nothing upstream is
+  changed. **Upgrade: none** beyond the line above. Tests: `tests/test_team_tasks_inbox.py`.
 
 ## HRMS (Frappe HR)
 
@@ -699,13 +762,22 @@ configuration we write (`integrations/chat/configure.py`).
   account, registration and login options.
 - **Tests:** `tests/test_chat_stack.py`.
 
-### CHAT-2 No federation; rooms not encrypted by default
+### CHAT-2 Other servers only by the administrator's switch; no room ever encrypted
 
-- **What and why:** `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
-  `encryption_enabled_by_default_for_room_type: off`, so the company can keep and search rooms.
-- **How:** `integrations/chat/configure.py` (`homeserver`).
-- **Upgrade:** **re-check:** **silent** if a default changes. People can still switch encryption on in a room
-  they manage until the room rules made by the server side forbid it (P73, not built).
+- **What and why:** by default `federation_domain_whitelist: []`, no trusted key servers, no federation listener;
+  the administrator may switch other servers on (`FEDERATION=on`: the federation listener and
+  `serve_server_wellknown`) (owner, 29 November 2026). No room is encrypted, so the company can keep and search
+  every message: `encryption_enabled_by_default_for_room_type: off`; our module `company_rules.CompanyRules`
+  (third-party rules callbacks `on_create_room`, which drops `m.room.encryption` from a new room's
+  `initial_state`, and `check_event_allowed`, which refuses an `m.room.encryption` event); and
+  `extra_well_known_client_content` with `io.element.e2ee: {default: false, force_disable: true}` so apps do not
+  offer it. The bot's rooms are made with `m.federate: false`.
+- **How:** `integrations/chat/configure.py` (`homeserver`, `COMPANY_RULES`), `PYTHONPATH=/config` on the
+  `synapse` service; the proxy sends `/.well-known/matrix/` on the chat host to Synapse.
+- **Made against:** Synapse 1.166.0 (module API: third-party rules callbacks).
+- **Upgrade:** **re-check:** on the test chat, a room asked for with encryption is made without it and switching
+  a room to encryption is answered 403; **silent** if Synapse renames or retires these callbacks (encryption would
+  be possible again) or Element stops reading `io.element.e2ee`.
 - **Tests:** `tests/test_chat_stack.py`.
 
 ### CHAT-4 The business system's bot; invitations accepted automatically
@@ -748,7 +820,8 @@ configuration we write (`integrations/chat/configure.py`).
 
 - **What and why:** the unchanged Element Web image with one configuration file that names only our chat
   server and switches off everything that calls an outside service (integration manager, calls, identity
-  server, link previews, location sharing, feedback). No file of theirs is replaced.
+  server, link previews, location sharing, feedback). No file of theirs is replaced; our module is mounted next to
+  them (CHAT-8).
 - **How:** `integrations/chat/element-config.json` (mounted as `/app/config.json`),
   `deployment/stacks/chat.compose.json` (`web`), `tools/prepare_ingress.py` (its own host, not frameable).
 - **Upgrade:** **re-check:** **silent** if a setting is renamed or a new feature that calls an outside service
@@ -764,10 +837,82 @@ configuration we write (`integrations/chat/configure.py`).
   upgrade of the sign-in service or the chat screen; **silent** if either starts sending its own
   `Content-Security-Policy` (ours replaces it).
 
+### CHAT-8 Our module inside the chat screen: one left pane and the Desk's look (re-check every upgrade)
+
+- **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
+  space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
+  "People" and any other room under "Other rooms"; no filter chips, no "+", no space page, no settings screen, no
+  prompts (device verification and the like); the message box says "Send a message…" (no room is encrypted,
+  CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
+  at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
+  The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
+  session.
+- **How:** `integrations/chat/web-module/index.js` (a module of Element Web's plug-in interface, version 2; the
+  image loads every folder mounted under `/modules`), `integrations/chat/web-module/translations.json` (Element's
+  `custom_translations_url`), `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`
+  (`web`, mount `chat_web_1`). No file of Element's is replaced. The module reads Element's own objects that
+  Element publishes for debugging (`window.mxMatrixClientPeg`, `mxSettingsStore`, `mxDispatcher`), Element's
+  class names (`mx_SpacePanel`, `mx_LeftPanel_roomListContainer` and the others in the module's style), Element's
+  Ctrl+K shortcut for its search window, the settings `baseFontSizeV2`, `theme` and
+  `use_system_theme`, and the translation keys `composer|placeholder`, `composer|placeholder_reply`,
+  `composer|placeholder_thread`.
+- **Made against:** Element Web 1.12.36 (image pinned in `deployment/stacks/chat.compose.json`), plug-in interface
+  2.5.0.
+- **Upgrade:** **re-check every Element upgrade.** **Loud:** `tests/test_chat_web_module.py` fails when the image
+  pin changes until `integrations/chat/web-module-base.json` is updated after the check; Element refuses the module
+  if its plug-in interface leaves version 1 or 2. **Silent** if a class name, a published object, the dispatcher
+  action, a setting or a translation key changes: Element's own room list, settings or wording come back, or the
+  Desk's search answers "unsupported". Check on the test site as a made-up person: the one pane and its drop-downs,
+  unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search.
+- **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
+
+### CHAT-9 Only our two clients may sign people in to chat
+
+- **What and why (owner, 29 November 2026; P18, P73):** chat is used only in the Desk's chat screen and in our
+  phone app, both behind the sign-in service's passkeys. The authentication service (MAS) knows exactly those two
+  clients; the old-style login (`/login`, the "compat" part of MAS) that other chat apps use is not served; signing
+  in by a code shown on another device is off; and MAS's registration address, through which a chat app registers
+  itself, answers 403 at the proxy. MAS has no setting that closes registration itself (its policy, version
+  1.30.0, has none), so the proxy does it.
+- **How:** `integrations/chat/configure.py` (`mas`: `clients`, the listener's resources without `compat`,
+  `oauth.device_code_grant_enabled`), `integrations/chat/element-config.json` (`oidc_static_clients`),
+  `tools/prepare_ingress.py` (`chat-auth-registration`).
+- **Made against:** Matrix Authentication Service 1.30.0, Element Web 1.12.36.
+- **Upgrade:** **re-check:** **silent** if MAS adds another way for a client to appear (a new registration path or
+  a setting that turns one on). **Loud for people** if Element stops honouring `oidc_static_clients` (it would try to
+  register and be refused) or changes the address it returns to after sign-in (today its own address with
+  `?no_universal_links=true`; MAS then answers "redirect_uri is not allowed for this client"). Clients registered before this change stay in MAS's database until
+  they are removed.
+- **Tests:** `tests/test_chat_stack.py`; live: a registration request is refused, the old-style login is not found,
+  the Desk's chat screen signs in.
+
+### CHAT-10 Our copy of MAS's page templates: no consent page for our two clients (workaround; re-apply every upgrade)
+
+- **What and why (owner's decision through the main session, 29 November 2026; P73, P18):** people signing in to
+  chat from the Desk or from our phone app see no consent page and no "import your data" page; both clients are
+  ours. MAS 1.30.0 sends every browser sign-in to its consent page (`crates/handlers/src/oauth2/authorization`) and
+  has no setting to skip it (upstream request element-hq/matrix-authentication-service#6199, open). So the stack
+  mounts MAS's own templates with one change: `pages/consent.html` submits its own Continue form when the client
+  is one of our two (`DESK_CLIENT_ID`, `APP_CLIENT_ID`); for any other client the page is unchanged. The first
+  sign-in's "import your data" page goes through MAS's own setting `claims_imports.skip_confirmation`.
+- **How:** `integrations/chat/mas-templates/` (the image's 49 template files, identical to the v1.30.0 release's
+  `templates/`, plus our change), `integrations/chat/mas-templates-base.json` (the image, and the checksum of every
+  upstream file), `integrations/chat/configure.py` (`templates.path`, `skip_confirmation`),
+  `deployment/stacks/chat.compose.json` (`mas`, mount `chat_mas_0` at `/cloud-templates`).
+- **Made against:** Matrix Authentication Service 1.30.0 (image pinned in `deployment/stacks/chat.compose.json`).
+- **Upgrade:** **re-apply every MAS upgrade.** **Loud:** `tests/test_chat_mas_templates.py` fails when the MAS
+  image pin changes, and when any copied file differs from the recorded upstream checksum; MAS refuses to start if
+  a template it needs is missing. To redo: copy `/usr/local/share/mas-cli/templates` from the new image, make the
+  same change in `pages/consent.html`, update the base record. **Silent** if MAS renames the consent form or the
+  client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
+  the mount and `templates.path`.
+- **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`
-  and `refresh` go to the authentication service; `/_synapse/admin` is not routed.
+  and `refresh` go to the authentication service, which no longer serves them (CHAT-9: no old-style login), so
+  they answer "not found"; `/_synapse/admin` is not routed.
 - **How:** `tools/prepare_ingress.py` (test site). Production route file: not written yet.
 - **Upgrade:** **re-check:** **silent** if upstream adds a delegated path (sign-in from an app then fails).
 - **Tests:** `tests/test_chat_stack.py`.
@@ -1243,8 +1388,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1. Mail retention (P69) is on draft PR #69 and is not on `main`;
-it adds its entries when it merges.
+Made against: 1.1.1.
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -1279,7 +1423,7 @@ it adds its entries when it merges.
 
 - **What:** after a reboot, settings held in memory went stale (JMAP 500) until
   `ReloadSettings` (P57 item 7, not built); the image's log folder did not exist, so
-  Stalwart wrote no logs (fix on the P69 branch). `dnsZoneFile` regenerates itself;
+  Stalwart wrote no logs (fixed by P69, MAIL-7: the tracer writes to the data volume). `dnsZoneFile` regenerates itself;
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
 
@@ -1325,6 +1469,24 @@ it adds its entries when it merges.
   1.2.0 adds protocols (MAIL-1): review the role before adopting it.
 - **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
   first run lists the closed listeners and the refused app password.
+
+### MAIL-7 Mail retention settings (P69)
+
+- **What and why:** company mail is kept on the Community edition
+  (`integrations/mail/retention.py`, README "Retention"): a system Sieve script at the
+  SMTP DATA stage copies every message to an archive account; the built-in User and
+  Group roles lose `imapDelete`, `imapExpunge`, `jmapEmailDestroy`, `jmapMailboxDestroy`
+  and `pop3Dele`; `DataRetention.expungeTrashAfter` is switched off; the log tracer moves
+  to `/var/lib/stalwart/logs/`. Settings made through the admin JMAP API, recorded in a
+  receipt first. P18 adds its own denials to the same User role.
+- **Relies on:** the DATA stage seeing inbound, authenticated and JMAP submissions (proved
+  on 1.1.0 and 1.1.1); the permission names; `Email/query` with `inMailbox`,
+  `hasKeyword` and `before` for the `drafts` clean-up (WEBMAIL-4).
+- **Upgrade:** **re-check** on the test site with `retention.py status` and the
+  end-to-end checks in PR #69: a journal copy for each path, a refused permanent delete,
+  the reader's read-only access, the log on the data volume. **Silent** if a new
+  protocol or permission can destroy mail (1.2.0 adds protocols, see MAIL-1).
+- **Tests:** `tests/test_mail_retention.py` (fake server).
 
 ## Bulwark webmail
 
@@ -1400,6 +1562,30 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
 - **What:** frame ancestors and the parent origin are set in `environment`, not
   `env_file`; Mail framing was lost once when they were carried over the wrong way.
 - **Upgrade:** **re-check** webmail opens inside the portal.
+
+### WEBMAIL-4 Retention: texts replaced and drafts moved to Trash (P69)
+
+- **What and why:** with MAIL-7, people cannot delete mail for good.
+  - `integrations/mail/locale-overrides.json`: 16 English texts that promised a
+    permanent delete say that company mail is kept.
+  - `integrations/mail/source-patches.json`: five exact replacements in
+    `lib/jmap/client.ts`. Upstream saves each version of a draft as a new message and
+    destroys the old one, and destroys the last draft after sending. Both destroys are
+    refused under MAIL-7, so every version stayed in Drafts (3 copies for one email on
+    the test site, 30 November 2026). Our helper moves the retired draft to Trash with
+    its `$draft` keyword, and `retention.py drafts` (daily timer
+    `deployment/mail-retention-drafts.*.example`) removes unsent drafts that sat in Trash
+    for a day. A draft saved on the device while offline keeps upstream's destroy.
+- **How:** `tools/prepare_mail.py` applies both after the overlay (WEBMAIL-1). Each
+  replaced text and code snippet must occur exactly once in the pinned upstream file, or
+  the build fails. **Loud.**
+- **Upgrade:** **re-apply**: when the build stops, read upstream's change and rewrite the
+  entry. Then **re-check** on the test site: the Trash, "Delete forever" and "Empty
+  Trash" texts, and that composing and sending an email leaves no copy in Drafts.
+- **Retire when:** upstream offers a setting to move drafts to Trash instead of
+  destroying them, or Stalwart Community gains a per-folder destroy right (then Drafts
+  alone can allow it).
+- **Tests:** `tests/test_mail_retention.py`.
 
 ## Paperless-ngx (documents)
 

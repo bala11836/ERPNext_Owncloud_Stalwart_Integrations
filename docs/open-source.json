@@ -961,7 +961,8 @@
       "status": "adopted",
       "watch": [
         "ghcr.io/element-hq/matrix-authentication-service"
-      ]
+      ],
+      "note": "its page templates are copied, with their headers, into integrations/chat/mas-templates; one page changed (register CHAT-10)"
     },
     {
       "name": "matrix-rust-sdk",

@@ -60,8 +60,10 @@ class Rules(unittest.TestCase):
         self.assertEqual(bare['data'], {'v': '2', 'kind': 'reminder', 'count': '2', 'oldest_hours': '5'})
         self.assertEqual(bare['android']['collapse_key'], 'reminder:')
 
-    def test_dead_address_only_on_404_or_unregistered(self):
-        self.assertTrue(rules.dead_token(404, None))
+    def test_dead_address_only_on_googles_unregistered(self):
+        # P123 review: a bare 404 is also what a wrong project in the key file answers, for every phone
+        self.assertFalse(rules.dead_token(404, None), 'a bare 404 switches nothing off')
+        self.assertTrue(rules.dead_token(404, {'error': {'details': [{'errorCode': 'UNREGISTERED'}]}}))
         self.assertTrue(rules.dead_token(400, {'error': {'details': [{'errorCode': 'UNREGISTERED'}]}}))
         self.assertFalse(rules.dead_token(400, {'error': {'status': 'INVALID_ARGUMENT'}}), 'a bad message switches nothing off')
         for status in (401, 403, 429, 500, 503):
@@ -78,7 +80,8 @@ class Surface(unittest.TestCase):
 
     def test_calls_are_post_only_and_for_the_signed_in_person(self):
         for name in ('register_device', 'unregister_device'):
-            self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*def " + name + r'\(', name)
+            self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*@rate_limit\([^)]*user_based=True\)\s*def "
+                             + name + r'\(', name)
         self.assertNotIn('user=None', self.API, 'nobody registers a phone for someone else')
         self.assertIn("filters={'user': user, 'token_hash'", self.API, 'sign-out removes only the own record')
         self.assertIn("platform != 'android' or not rules.valid_token(token)", self.API)
@@ -102,6 +105,32 @@ class Surface(unittest.TestCase):
     def test_hooks_are_composed(self):
         self.assertIn('erpnext_drive_integrations.mobile_push.events.on_user_update', hooks.doc_events['User']['on_update'])
 
+
+class FollowUps(unittest.TestCase):
+    """P123 review, 30 November 2026: only listed extra fields, each short; old phones cleaned up."""
+
+    def test_only_the_services_listed_fields_and_short(self):
+        data = rules.message(TOKEN, 'approval', 'payment', MARK, extra={
+            'needs': 'decide', 'sound': 'ring', 'count': 3, 'oldest_hours': 5, 'amount': '12,000', 'name': 'Asha',
+            'google.c.a.e': '1', 'from': 'x'})['message']['data']
+        self.assertEqual(set(data) - {'v', 'kind', 'about', 'mark'}, {'needs', 'sound', 'count', 'oldest_hours'})
+        long = rules.message(TOKEN, 'approval', extra={'needs': 'x' * 500})['message']['data']['needs']
+        self.assertEqual(len(long), rules.EXTRA_LENGTH)
+
+    def test_switched_off_or_long_unseen_phones_are_cleaned_up(self):
+        import datetime
+        now = datetime.datetime(2026, 11, 30, 12)
+        rows = [{'name': 'on-recent', 'enabled': 1, 'last_seen': now - datetime.timedelta(days=3)},
+                {'name': 'off', 'enabled': 0, 'last_seen': now},
+                {'name': 'on-old', 'enabled': 1, 'last_seen': now - datetime.timedelta(days=120)},
+                {'name': 'on-never', 'enabled': 1, 'last_seen': None}]
+        self.assertEqual(rules.stale(rows, now), ['off', 'on-old'])
+
+    def test_the_clean_up_runs_daily_and_the_switch_closes_the_calls(self):
+        from erpnext_drive_integrations.mobile_push import hooks as push_hooks
+        self.assertIn('erpnext_drive_integrations.mobile_push.events.clean_up', push_hooks.scheduler_events['daily'])
+        api = (PUSH / 'api.py').read_text(encoding='utf-8')
+        self.assertIn("(frappe.conf.get('cloud_features') or {}).get('mobile_push') is False", api)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

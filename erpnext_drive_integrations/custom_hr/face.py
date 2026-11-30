@@ -261,7 +261,7 @@ def validate_override_reason(reason):
 # version and its text per language come from the server, so a phone never shows an old one. The text is the
 # deployment's (site config `custom_hr_face` -> `agreement`), because it names the company; the version below is the
 # draft in docs/sop/face-attendance-agreement.md, used until the site config names one.
-AGREEMENT_VERSION = '2026-11-draft-2'
+AGREEMENT_VERSION = '2026-11-3'
 AGREEMENT_LANGUAGE = 'English'  # the English text governs where a translation differs (owner, 27 November 2026)
 
 

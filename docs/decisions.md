@@ -4,7 +4,62 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-11-30
+
+### Team tasks for the phone app: names, finished tasks, a photo as proof, due dates (P121)
+
+- **Owner (30 November 2026):** "go" for people's names on tasks, a list of finished tasks and a photo as proof
+  when finishing; and yes to "a new task must always have a due date, not in the past".
+- **What:** every user id the task calls return (`responsible`, `assigned_by`, `completed_by`, `checked_by`, and
+  each trail step's `by`) has a display name next to it (`*_name`, `by_name`: the User's full name, else the id),
+  only on tasks the caller already sees. `team_tasks.api.finished(scope, days, start, limit)` lists finished tasks,
+  newest first, with the same slices as `mine` (`scope='mine'`: own or given) and `board` (`scope='team'`). `act`
+  with `done` takes an optional `photo` (a base64 data URL), re-encoded like the attendance photographs and kept as
+  a private File on the task; it counts as the file a task with `needs_proof = File` asks for. `add` refuses a task
+  without a due date or with one in the past (`date_needed`); tasks the module makes itself are unchanged.
+- **Why:** the phone app shows names, not addresses, and needs a history of finished work; proof photos must
+  follow the task's own permission (register FRAPPE-29). All new arguments are optional; no DocType change, so no
+  migrate.
+
+### The Desk's home in two columns (P121)
+
+- **Owner (30 November 2026):** "divide screen in 2 columns. left is for dashboard cards, each stacked vertically ...
+  right column for approvals, mail, chat, tasks"; and "font size not changing on home".
+- **What:** the dashboards on the left, one card below another; on the right the approvals, mail and chat cards,
+  then "Needs my decision", "My work" and "For my information". Below 900 px one column, the right one first. The
+  home's text sizes are relative to the Desk's base size, so A-, A and A+ change it too.
+
 ## 2026-11-29
+
+### The Inbox on the Desk's home page, with headings and examples where nothing feeds it yet (P121 step 2, P53, P108)
+
+- **Decision (owner, 29 November 2026, evening: "we planned to build and bring tasks, notifications, dashboards in
+  inbox that shows on home" and "we dont have data now but pl give some place holders and headers to show how it
+  looks in future"):** the Desk's home page is the Inbox, drawn as the SOP "The Inbox" describes:
+  1. three cards: approvals waiting for me; the gist of my unread mail; my chat mentions;
+  2. **Needs my decision:** approvals, checks and returned entries; finished work waiting for my confirmation; for
+     managers, work with no person yet;
+  3. **My work:** my tasks by date and what I gave to others; supervisors and above switch **Mine | Team** (the four
+     numbers, by person, the tasks, and turnaround: in the last 30 days, how many done, the share on time and the
+     average days from given to done);
+  4. **For my information:** the system's alerts for those who may read them, then the notices; a notice clears when
+     it is read, an alert when it is resolved;
+  5. **Dashboards:** one tile each.
+- **Examples where nothing feeds a part yet:** the mail and chat cards and the dashboards show their headings and
+  example content, each marked "Example", with fixed made-up figures. An example goes when its source answers. The
+  dashboards' names come from a private site setting; the public default is a neutral list.
+- **Why:** the owner wants to see now how the home page will look; examples marked as such cannot be mistaken for
+  real figures, and real parts (approvals, tasks, notices, alerts) are real from the start.
+- **One call for the Desk, separate calls for the phone:** the Desk asks `team_tasks.inbox.home` once; the phone's
+  Inbox tab asks `team_tasks.inbox.items` (no task in it), its Tasks tab `team_tasks.api.mine` and `board`, as the
+  five-places entry below requires. A task made from a chat message (`team_tasks.api.add` with `chat_room` and
+  `chat_event`) is for managers, once per message, and links back to it.
+- **Not built yet:** follow-ups (a manager's nudge on the trail and in the person's Inbox) and "Show all" counts per
+  group on the phone; the mail and chat cards' real figures (the Desk will pass the counts its Mail and Chat
+  frames already tell it); the dashboards (P53). Pick-up, reminders and escalation stay steps 3 and 4.
+- **Where:** `erpnext_drive_integrations/team_tasks/` (`inbox.py`, `inbox_rules.py`, `README.md`),
+  `erpnext_drive_integrations/public/team_tasks/`, one line in `www/place_holder.html`; register FRAPPE-28 and
+  ERPNEXT-4.
 
 ### The phone app has five places: Cockpit, Tasks, Inbox, Chat, More; the Desk keeps one Inbox (P50, P121, P108, P73)
 

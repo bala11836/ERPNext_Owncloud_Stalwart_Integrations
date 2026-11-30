@@ -32,7 +32,7 @@ private object Cast {
     val newDate = TaskInput(reason = "Supplier is late", dueDate = LocalDate.of(2026, 12, 10))
 }
 
-/** One test per row of the path table (R01 to R69), each named by its row. */
+/** One test per row of the path table (R01 to R73), each named by its row. */
 @RunWith(Parameterized::class)
 class TasksPathTest(private val row: String, private val run: () -> Any?, private val expected: Any?) {
     @Test
@@ -42,7 +42,9 @@ class TasksPathTest(private val row: String, private val run: () -> Any?, privat
         private fun act(who: TaskPerson, task: TeamTask, action: TaskAction, input: TaskInput = TaskInput(), revision: Int? = null): Any =
             Tasks.check(who, task, action, input, revision, Cast.assignable)?.code ?: Tasks.next(action, task)
 
-        private fun add(who: TaskPerson, task: NewTask): Any = Tasks.checkNew(who, task, Cast.assignable)?.code ?: "ok"
+        private val today = LocalDate.of(2026, 11, 30)
+
+        private fun add(who: TaskPerson, task: NewTask): Any = Tasks.checkNew(who, task, Cast.assignable, today)?.code ?: "ok"
 
         private fun r(row: String, expected: Any?, run: () -> Any?) = arrayOf(row, run, expected)
 
@@ -123,6 +125,11 @@ class TasksPathTest(private val row: String, private val run: () -> Any?, privat
                 r("R66 without a person it needs a place", RefusalCode.PLACE_NEEDED) { add(D, new.copy(responsible = null)) },
                 r("R67 a task needs a title", RefusalCode.TITLE_NEEDED) { add(D, new.copy(title = "  ")) },
                 r("R68 no login adds nothing", x) { add(N, new.copy(responsible = "n")) },
+                // The server always asks for a due date, today or later (#169 `check_due_for_new`), after its other checks.
+                r("R70 a new task needs a due date", RefusalCode.DATE_NEEDED) { add(O, new.copy(dueDate = null)) },
+                r("R71 a new task's due date cannot be in the past", RefusalCode.DATE_NEEDED) { add(O, new.copy(dueDate = today.minusDays(1))) },
+                r("R72 a new task may be due today", "ok") { add(O, new.copy(dueDate = today)) },
+                r("R73 the due date is checked last", RefusalCode.TITLE_NEEDED) { add(D, new.copy(title = "  ", dueDate = null)) },
             )
         }
     }
@@ -224,9 +231,26 @@ class TasksTest {
         assertEquals(RefusalCode.NOT_ALLOWED, Tasks.missing(TaskAction.ASSIGN, task, TaskInput())?.code)
         assertEquals(RefusalCode.DATE_NEEDED, Tasks.missing(TaskAction.MOVE_DUE, task, Cast.reason)?.code)
         assertNull(Tasks.missing(TaskAction.START, task, TaskInput()))
-        assertEquals(RefusalCode.TITLE_NEEDED, Tasks.missingNew(Level.MEMBER, NewTask("", today, "a", requestId = "r1"))?.code)
-        assertEquals(RefusalCode.PLACE_NEEDED, Tasks.missingNew(Level.SUPERVISOR, NewTask("Helmets", today, null, requestId = "r1"))?.code)
-        assertNull(Tasks.missingNew(Level.SUPERVISOR, NewTask("Helmets", today, null, department = "Civil", requestId = "r1")))
+        assertEquals(RefusalCode.TITLE_NEEDED, Tasks.missingNew(Level.MEMBER, NewTask("", today, "a", requestId = "r1"), today)?.code)
+        assertEquals(RefusalCode.PLACE_NEEDED, Tasks.missingNew(Level.SUPERVISOR, NewTask("Helmets", today, null, requestId = "r1"), today)?.code)
+        assertNull(Tasks.missingNew(Level.SUPERVISOR, NewTask("Helmets", today, null, department = "Civil", requestId = "r1"), today))
+    }
+
+    @Test
+    fun aNewTaskAlwaysHasADueDateTodayOrLaterAndTheSentenceSaysWhichIsWrong() {
+        val new = NewTask("Helmets", today, "a", requestId = "r1")
+        assertNull(Tasks.dueForNew(today, today))
+        assertNull(Tasks.dueForNew(today.plusDays(400), today))
+        assertEquals(Refusal(RefusalCode.DATE_NEEDED, "Please give the due date."), Tasks.dueForNew(null, today))
+        assertEquals(Refusal(RefusalCode.DATE_NEEDED, "The due date cannot be in the past."), Tasks.dueForNew(today.minusDays(1), today))
+        // Said before the fingerprint too, and by the same clock: yesterday's "today" is in the past tomorrow.
+        assertEquals("Please give the due date.", Tasks.missingNew(Level.MEMBER, new.copy(dueDate = null), today)?.sentence)
+        assertEquals("The due date cannot be in the past.", Tasks.missingNew(Level.MEMBER, new, today.plusDays(1))?.sentence)
+        assertEquals("The due date cannot be in the past.", Tasks.checkNew(Cast.A, new, Cast.assignable, today.plusDays(1))?.sentence)
+        // The server's code, whichever case it meant, and a moved date that is missing.
+        assertEquals("Please give the due date. A new task's due date cannot be in the past.", Tasks.refusal("date_needed").sentence)
+        assertEquals("Please give the new due date.", Tasks.missing(TaskAction.MOVE_DUE, Cast.task, Cast.reason)?.sentence)
+        assertEquals("Please give the new due date.", Tasks.check(Cast.C, Cast.task, TaskAction.MOVE_DUE, Cast.reason)?.sentence)
     }
 
     @Test

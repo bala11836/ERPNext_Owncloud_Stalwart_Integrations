@@ -6,7 +6,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -59,10 +64,20 @@ class ChatScreensTest {
     /** What the fingerprint question was asked to sign, in order; and whether the pretend finger matches. */
     private val signed = mutableListOf<String>()
     private var fingerprintMatches = true
-    private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. Nothing was signed.") }
+    private var holdFingerprint: (((Boolean, String?) -> Unit) -> Unit)? = null
+    private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done ->
+        signed += what
+        holdFingerprint?.invoke(done) ?: done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. Nothing was signed.")
+    }
+
+    /** Each test has its own "Make a task" drafts; the stand-in's file-level ones would carry a task from one test into the next. */
+    private val drafts = ChatTaskDrafts()
+
+    /** False plays "in another place": Chat is left altogether. */
+    private var here by mutableStateOf(true)
 
     private fun show(palette: Palette = Palettes.LIGHT, open: String? = null) {
-        compose.setContent { ErpTheme(palette) { ChatPreviewScreen(now, open, onOpened = { opened += 1 }, onCount = { count = it }, sign = sign) } }
+        compose.setContent { ErpTheme(palette) { ChatPreviewScreen(now, open, onOpened = { opened += 1 }, onCount = { count = it }, sign = sign, drafts = drafts) } }
     }
 
     private fun backs() = compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().size
@@ -245,7 +260,7 @@ class ChatScreensTest {
         show()
         tap("Head office")
         tap("Notices-Announcements")
-        shown("Announcements are posted here by those the company allows. You can read them.")
+        shown("You can read the announcements. The server has not let you post in this room.")
         assertEquals(0, nodes("Start a new conversation"))
         tap("The office is closed on Friday", substring = true)
         shown("You can read this conversation.")
@@ -330,19 +345,23 @@ class ChatScreensTest {
     }
 
     /** ChatScreen with the test's own answers, to play what the stand-in never says (a refusal, a lost answer). */
-    private fun showScreen(sendAnswers: MutableList<SendResult>, taskAnswers: MutableList<TaskResult>, calls: MutableList<String>) {
+    private fun showScreen(sendAnswers: MutableList<SendResult>, taskAnswers: MutableList<TaskResult>, calls: MutableList<String>, more: List<Message> = emptyList()) {
         var n = 0
-        val thread = ChatThread("t", listOf(Message("m", "Engineer", false, "Pour on Friday?", now.minusMinutes(5))))
+        val thread = ChatThread("t", listOf(Message("m", "Engineer", false, "Pour on Friday?", now.minusMinutes(5))) + more)
         val spaces = listOf(Space("p1", "Project 1", listOf(Room("r", "Site A", RoomKind.DEPARTMENT, member = true, mayPost = true, threads = listOf(thread)))))
         val actions = ChatActions(
             opened = {},
             send = { _, _, text, clientId -> calls += "send $text $clientId"; sendAnswers.removeAt(0) },
             delete = {},
             sign = sign,
-            makeTask = { messageId, task -> calls += "task $messageId ${task.requestId} ${task.responsible} ${task.dueDate}"; taskAnswers.removeAt(0) },
+            makeTask = { task -> calls += "task ${task.chatRoom} ${task.chatEvent} ${task.requestId} ${task.responsible} ${task.dueDate}"; taskAnswers.removeAt(0) },
             newId = { n += 1; "id$n" },
         )
-        compose.setContent { ErpTheme(Palettes.LIGHT) { ChatScreen(spaces, now, online = true, manager = true, people = standInTaskPeople, actions = actions, asked = "r") } }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                if (here) ChatScreen(spaces, now, online = true, manager = true, people = standInTaskPeople, actions = actions, asked = "r", drafts = drafts) else Text("Another place")
+            }
+        }
         tap("Pour on Friday?")
     }
 
@@ -410,7 +429,7 @@ class ChatScreensTest {
     @Test
     fun aTaskIsSignedAndKeepsItsRequestIdUntilSaved() {
         val calls = mutableListOf<String>()
-        val answers = mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made: a task for Engineer."), TaskResult.Saved(null, "Made again."))
+        val answers = mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made: a task for Engineer."))
         showScreen(mutableListOf(), answers, calls)
         tapFirst("Make a task")
         // Nobody is chosen for the person, not even the message's writer; nothing incomplete is signed.
@@ -429,27 +448,113 @@ class ChatScreensTest {
         shown("Not recognised. Nothing was signed.")
         assertEquals(listOf("Add a task for Engineer: Pour on Friday?"), signed)
         assertEquals(emptyList<String>(), calls)
-        // Signed, but the answer was lost: the page stays, and trying again is the same request.
+        // Signed, but the answer was lost: the page is locked as sent, and says only what may have happened.
         fingerprintMatches = true
         tap("Make the task with your fingerprint")
-        shown("it goes as the same request")
-        tap("Make the task with your fingerprint")
+        shown("No answer from the server, so this task may already have been made. Look in Tasks before you try again")
+        absent("same request")
+        tap("Try again with your fingerprint")
         shown("Made: a task for Engineer.")
         assertEquals(2, calls.size)
         assertEquals(calls[0], calls[1])
+        // The room and the message go with it (the server's `chat_room` and `chat_event`).
+        assertEquals("task r m", calls[0].split(' ').take(3).joinToString(" "))
         assertTrue(calls[0].endsWith("engineer@example.com ${now.toLocalDate().plusDays(1)}"))
-        // A new task from the same message is a new request.
+        // The server makes one task per message: this one offers no second, and says a task exists.
+        assertEquals(0, nodes("Make a task"))
+        shown("A task was made from this message.")
+    }
+
+    @Test
+    fun aTaskWhoseAnswerWasLostIsLockedAndKeptWhileAway() {
+        val calls = mutableListOf<String>()
+        showScreen(mutableListOf(), mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made.")), calls)
+        tapFirst("Make a task")
+        tap("Site supervisor")
+        tap("1 day later")
+        tap("Make the task with your fingerprint")
+        shown("may already have been made")
+        // Locked: who and when are shown, not chosen.
+        assertEquals(0, nodes("Engineer"))
+        assertEquals(0, nodes("1 day later"))
+        assertEquals(0, nodes("Make the task with your fingerprint"))
+        shown("Site supervisor")
+        // Back to the conversation, and away from Chat altogether: still the same locked task.
+        back()
+        here = false
+        compose.waitForIdle()
+        here = true
+        compose.waitForIdle()
+        tap("Pour on Friday?")
+        tapFirst("Make a task")
+        shown("may already have been made")
+        tap("Try again with your fingerprint")
+        assertEquals(listOf(calls[0], calls[0]), calls)
+        assertTrue(calls[0].endsWith("supervisor@example.com ${now.toLocalDate().plusDays(8)}"))
+    }
+
+    @Test
+    fun aLostTaskCanBeDiscardedAndTheNextOneIsANewRequest() {
+        val calls = mutableListOf<String>()
+        showScreen(mutableListOf(), mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made.")), calls)
         tapFirst("Make a task")
         tap("Engineer")
         tap("Make the task with your fingerprint")
-        assertTrue(calls[2].split(' ')[2] != calls[0].split(' ')[2])
+        shown("The first try may already have made it: look in Tasks before you make it again.")
+        tap("Discard")
+        heading("Pour on Friday?")
+        tapFirst("Make a task")
+        tap("Make the task with your fingerprint")
+        shown("Choose who does it.")
+        tap("Engineer")
+        tap("Make the task with your fingerprint")
+        assertEquals(2, calls.size)
+        // "task <room> <message> <request ID> <who> <date>": a new request ID.
+        assertTrue(calls[0].split(' ')[3] != calls[1].split(' ')[3])
+    }
+
+    /** Taps before the screen redraws, as a quick thumb does: the button's own action, twice in one go. */
+    private fun twice(label: String) {
+        val action = reach(compose.onNode(hasText(label) and hasClickAction())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { action() } }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aSecondTapOnSendOrTryAgainSendsNothingMore() {
+        val calls = mutableListOf<String>()
+        val notSent = Message("c-1", "You", mine = true, text = "Can we meet?", at = now.minusMinutes(2), notSent = "the chat server did not take it.", clientId = "c-1")
+        showScreen(mutableListOf(SendResult.Accepted("t"), SendResult.Accepted("t")), mutableListOf(), calls, listOf(notSent))
+        reach(compose.onNode(hasSetTextAction())).performTextInput("On my way")
+        twice("Send")
+        assertEquals(listOf("send On my way"), calls.map { it.substringBeforeLast(' ') })
+        twice("Try again")
+        assertEquals(listOf("send On my way", "send Can we meet? c-1"), listOf(calls[0].substringBeforeLast(' '), calls[1]))
+        assertEquals(2, calls.size)
+    }
+
+    @Test
+    fun aSecondTapWhileTheFingerprintIsAskedMakesNoSecondTask() {
+        val calls = mutableListOf<String>()
+        var answer: ((Boolean, String?) -> Unit)? = null
+        holdFingerprint = { answer = it }
+        showScreen(mutableListOf(), mutableListOf(TaskResult.Saved(null, "Made.")), calls)
+        tapFirst("Make a task")
+        tap("Engineer")
+        twice("Make the task with your fingerprint")
+        // The same words, switched off, while the question is open.
+        compose.onNode(hasText("Make the task with your fingerprint") and hasClickAction()).assertIsNotEnabled()
+        assertEquals(1, signed.size)
+        compose.runOnUiThread { answer!!(true, null) }
+        shown("Made.")
+        assertEquals(1, calls.size)
     }
 
     /** The titles of everything that can be tapped, top to bottom. */
     private fun titles() = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text }
 
     private fun showWith(settings: AppSettings) {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { ChatPreviewScreen(now, onCount = { count = it }, sign = sign, settings = settings) } }
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ChatPreviewScreen(now, onCount = { count = it }, sign = sign, settings = settings, drafts = drafts) } }
     }
 
     @Test

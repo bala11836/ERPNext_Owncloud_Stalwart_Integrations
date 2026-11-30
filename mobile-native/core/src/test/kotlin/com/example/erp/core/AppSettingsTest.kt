@@ -52,7 +52,7 @@ class AppSettingsTest {
     @Test
     fun p02MissingKey() {
         val parsed = parse(AppSettings.REMIND_HOURS.key to 4)
-        assertEquals(5, parsed.settings.lockAwayMinutes)
+        assertEquals(3, parsed.settings.lockAwayMinutes)
         assertEquals(SettingSource.DEFAULT, parsed.settings.source(AppSettings.LOCK_AWAY_MINUTES))
         assertEquals(emptyList<String>(), parsed.problems)
     }
@@ -91,7 +91,7 @@ class AppSettingsTest {
     @Test
     fun p08WholeAsDecimal() {
         assertEquals(6 to false, one(AppSettings.LOCK_AWAY_MINUTES, 6.0))
-        assertEquals(5 to true, one(AppSettings.LOCK_AWAY_MINUTES, 5.5))
+        assertEquals(3 to true, one(AppSettings.LOCK_AWAY_MINUTES, 5.5))
     }
 
     @Test
@@ -126,11 +126,12 @@ class AppSettingsTest {
     }
 
     @Test
-    fun p14OneOfValid() = assertEquals("everyone" to false, one(AppSettings.CHAT_MAKE_TASK, "  everyone "))
+    fun p14OneOfValid() = assertEquals("nobody" to false, one(AppSettings.CHAT_MAKE_TASK, "  nobody "))
 
     @Test
     fun p15OneOfUnknown() {
-        for (raw in listOf<Any>("Everyone", "admins", "", 2)) assertEquals("$raw", "managers" to true, one(AppSettings.CHAT_MAKE_TASK, raw))
+        // "everyone" is not a choice: the server lets only managers make a task from a message (#169).
+        for (raw in listOf<Any>("Managers", "everyone", "admins", "", 2)) assertEquals("$raw", "managers" to true, one(AppSettings.CHAT_MAKE_TASK, raw))
     }
 
     @Test
@@ -179,7 +180,7 @@ class AppSettingsTest {
         assertEquals(3 to false, one(AppSettings.LOCK_MISSES, 3))
         assertEquals(1 to false, one(AppSettings.OFFLINE_LOCK_HOURS, 1))
         assertEquals(5 to true, one(AppSettings.LOCK_MISSES, "50"))
-        assertEquals(5 to true, one(AppSettings.LOCK_AWAY_MINUTES, 60.5))
+        assertEquals(3 to true, one(AppSettings.LOCK_AWAY_MINUTES, 60.5))
         // Only the lock does this: other numbers out of range are the default.
         assertEquals(72 to true, one(AppSettings.CHAT_ARCHIVE_HOURS, 9999))
         // The test-build preview cannot go past the limits either.
@@ -206,7 +207,9 @@ class AppSettingsTest {
         assertEquals("Not signed. 1 try left. After 5 misses in a row the key is erased.", LockRules.missWords(4))
         assertEquals("Not signed. 1 try left. After 3 misses in a row the key is erased.", LockRules.missWords(2, 3))
         assertTrue(LockRules.erases(3, 3))
-        assertEquals(5 * 60_000L, LockRules.awayMs())
+        assertEquals(3 * 60_000L, LockRules.awayMs())
+        // The owner's numbers of 27 November 2026: 3 minutes away, 5 misses, 12 hours (one site shift) without a connection.
+        assertEquals(listOf(3, 5, 12), listOf(d.lockAwayMinutes, d.lockMisses, d.offlineLockHours))
     }
 
     @Test
@@ -272,7 +275,7 @@ class AppSettingsTest {
     fun b39ChatKeepDays() = whole(AppSettings.CHAT_KEEP_DAYS, 3)
 
     @Test
-    fun b40ChatMakeTask() = fiveWays(AppSettings.CHAT_MAKE_TASK, "everyone" to "everyone", listOf("nobody" to "nobody"), listOf("admins"), true)
+    fun b40ChatMakeTask() = fiveWays(AppSettings.CHAT_MAKE_TASK, "nobody" to "nobody", listOf(" managers " to "managers"), listOf("everyone", "admins"), true)
 
     @Test
     fun b41MailSaveAttachments() = yesNo(AppSettings.MAIL_SAVE_ATTACHMENTS)
@@ -310,11 +313,9 @@ class AppSettingsTest {
     @Test
     fun b51TasksCount() = fiveWays(AppSettings.TASKS_COUNT, listOf("overdue") to listOf("overdue"), listOf(emptyList<String>() to emptyList()), listOf(listOf("late")), "overdue")
 
+    /** A new task's due date is the server's rule, not a setting (B52 was removed). */
     @Test
-    fun b52TasksDueNeeded() = yesNo(AppSettings.TASKS_DUE_NEEDED)
-
-    @Test
-    fun b52TasksDueNotPast() = yesNo(AppSettings.TASKS_DUE_NOT_PAST)
+    fun theDueDateOfANewTaskIsNotASetting() = assertEquals(emptyList<String>(), AppSettings.ALL.map { it.key }.filter { "due" in it })
 
     @Test
     fun p26ValuesNotConvertedFromJson() {
@@ -326,7 +327,7 @@ class AppSettingsTest {
         assertEquals(3, parsed.problems.size)
     }
 
-    /** Each setting by its server name: B38 has three and B52 two, and each needs its own test. */
+    /** Each setting by its server name: B38 has three, and each needs its own test. */
     @Test
     fun everySettingHasItsOwnTest() {
         val tested = AppSettingsTest::class.java.declaredMethods.map { it.name }.toSet()

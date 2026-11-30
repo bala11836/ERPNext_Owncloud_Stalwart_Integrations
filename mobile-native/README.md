@@ -65,7 +65,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   holding the data key (in memory only, overwritten when dropped) is what "open" means, and the safe (below) is
   locked with it. Rules (the numbers are settings with these defaults, see Settings): 5 misses in a row erase the key (each miss is written at once, so closing the app does
   not give tries back; the miss that makes the phone lock its own sensor counts too); a fingerprint added to the phone destroys it (the chip does this); away from the app for
-  5 minutes, or the app's process ended, and the fingerprint is asked again. The real "Welcome back", "Make your
+  3 minutes, or the app's process ended, and the fingerprint is asked again. The real "Welcome back", "Make your
   key" and "Your key is gone" screens are in use. **Stand-in until sign-in exists:** a phone without a key goes
   straight to "Make your key" as if approved; the key protects nothing but the app's own screens yet.
 
@@ -90,8 +90,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the department rooms of a space, then conversations (open first; archived after 72 hours without a message, by
   the clock; a reply brings one back), then a conversation's messages with the writing line. Spaces and rooms come
   from the server in its order; rooms the person is not in, and spaces left empty, are never shown. Writing only
-  where the server lets the person post (the announcements room is read-only unless it says so); "Make a task" on a
-  message for managers by default (a setting; the server reports who is one), behind a confirm page. One line says that company chat is not
+  where the server lets the person post (`mayPost` per room; in the announcements room every member may post unless
+  the server says otherwise); "Make a task" on a message for managers only (the server's rule; a setting can only
+  switch it off), behind a confirm page; the task carries the room and the message (`chat_room`, `chat_event`), the
+  server makes one task per message, and after a lost answer the page is locked as sent ("Try again" or "Discard"). One line says that company chat is not
   private. A message written without a connection waits, marked in words. The 7-day keep is a rule in `core` (`Chat.kept`), used once messages are stored on the phone. Phone: one
   view at a time; tablet: lists and conversation side by side. **Not live:** no chat library, chat server or
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
@@ -101,8 +103,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   today, this week, later, to confirm, given by me) and Team (for supervisors and above, overdue first); a task's
   page with its state, people, what finishing needs and its history; only the actions the server's `can` list
   offers, each with what it does and whether it can be taken back, a reason or note where needed, signed with the
-  fingerprint; a new task, kept as one request (the same request ID on a retry); the result page, including "changed
-  since you opened it". The rules follow #169's `rules.py` row by row (69 path-table rows, one test each). **Not
+  fingerprint; a new task, always with a due date, today or later (the server's rule, `date_needed`), sent with a
+  request ID that a retry repeats (#169's `add` does not check it yet, so after a lost answer the page says the task
+  may already have been added and to look in Mine first); the result page, including "changed
+  since you opened it". The rules follow #169's `rules.py` row by row (73 path-table rows, one test each). **Not
   live:** the task calls are not on main yet; the screens run against a stand-in (`TasksPreview.kt`, test builds
   only). Missing on the server: names on tasks, finished tasks, uploading proof, a client ID on `add`.
 
@@ -197,7 +201,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Remind me in 2 hours" has no chooser (the hours are a setting, 2 by default), rings at every hour of the day and repeats until nothing waits;
   it is kept by the phone's alarm service and set again after a restart (permission `RECEIVE_BOOT_COMPLETED`). Rejected items and chat messages use the normal sound, mail and notices
   none; each kind has the phone's own switch. An alert
-  decides nothing: a tap opens the app behind its fingerprint lock (asked again after 5 minutes away) and shows the place. A lost key
+  decides nothing: a tap opens the app behind its fingerprint lock (asked again after 3 minutes away, by default) and shows the place. A lost key
   removes every alert, and a phone without its key shows none. The Alerts screen (under More) says whether alerts can show and what fixes it, and has
   "Test my alerts" for every person. Signals arrive through Google's messaging library (the messaging part only;
   its four values are private build properties, there is no settings file and no build plug-in). **Not live:**
@@ -211,8 +215,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
 Every operational choice is a setting, not a fixed value in the app (settings register of 30 November 2026, Part
 B): for example how long a chat stays open, who may make a task from a message, one-to-one chats, the pinned rooms,
 the company's mail domains, whether attachments may be saved, whether leave is asked for in the app, payslips, the
-fingerprint on one's own requests and on small task steps, the modules shown, the lock's minutes, misses and
-offline hours, and the reminder's hours. Only the logic decided with the owner (Part A) is fixed.
+fingerprint on one's own requests and on small task steps, the modules shown, the lock's minutes (3), misses (5)
+and offline hours (12, one site shift; not used yet), and the reminder's hours. Only the logic decided with the
+owner (Part A) is fixed, and what the server refuses otherwise: a new task's due date (always one, today or later)
+and who makes a task from a chat message (managers only) are not settings.
+
+**The fingerprint is checked on the phone only.** `act` and `add` carry no proof of it, so until the server can
+check it, a signed step means the phone asked for the fingerprint, nothing more.
 
 - **The server decides:** `bootstrap` → `settings`, one object of plain values (yes or no, whole numbers, words,
   lists), turned into plain values by `settingsMap` (a JSON null becomes "not set", a JSON list a list). The app
@@ -292,7 +301,7 @@ screen opened by another app can lock the app early, and a stored data key that 
 match has no way out except clearing the app's data.
 Checked by hand by the developer on 27 November 2026 (same phone): a key is made and opens the app; a test note
 stays in the safe across a full close and reopen; five wrong fingers count the tries down, end in "Your key is
-gone", and the safe is empty after a new key; the fingerprint is asked again after more than 5 minutes away and
+gone", and the safe is empty after a new key; the fingerprint is asked again after more than 5 minutes away (the default then) and
 not before; "Try the connection" without a server address stops at the network point. The same checks were repeated by the developer on a
 second phone (Samsung, Android 13) the same day. Not reported yet: a fingerprint added in the phone's Settings.
 The connection tests run on the computer's own HTTP client; the phone's differs in details and has not met a real

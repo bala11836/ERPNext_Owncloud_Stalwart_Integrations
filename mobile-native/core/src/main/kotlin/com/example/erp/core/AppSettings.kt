@@ -60,19 +60,21 @@ package com.example.erp.core
  * | B38 | chat_own_site_first              | yes                | no          | 0               | 2             | "no"       |
  * | B39 | chat_archive_hours               | 72                 | 24          | 1, 720          | 0, 721        | "72"       |
  * | B39 | chat_keep_days                   | 7                  | 3           | 1, 30           | 0, 31         | "7"        |
- * | B40 | chat_make_task                   | managers           | everyone    | nobody          | admins        | true       |
+ * | B40 | chat_make_task                   | managers           | nobody      | " managers "    | everyone      | true       |
  * | B41 | mail_save_attachments            | no                 | yes         | 1               | 2             | "yes"      |
  * | B42 | mail_company_domains             | none (all outside) | [example.com]| []             | [not a domain]| "x.com"    |
  * | B43 | modules                          | the six built ones | [chat]      | []              | [games]       | "chat"     |
- * | B44 | lock_away_minutes                | 5                  | 2           | 1, 30           | 0 → 1, 31 → 30 | "5"       |
+ * | B44 | lock_away_minutes                | 3                  | 2           | 1, 30           | 0 → 1, 31 → 30 | "3"       |
  * | B45 | lock_misses                      | 5                  | 4           | 3, 10           | 2 → 3, 11 → 10 | "5"       |
- * | B46 | offline_lock_hours               | 8                  | 4           | 1, 24           | 0 → 1, 25 → 24 | "8"       |
+ * | B46 | offline_lock_hours               | 12                 | 4           | 1, 24           | 0 → 1, 25 → 24 | "12"      |
  * | B47 | remind_hours                     | 2                  | 4           | 1, 24           | 0, 25         | "2"        |
  * | B49 | language                         | en                 | en          | " en "          | hi            | 1          |
  * | B50 | tasks_small_step_fingerprint     | no                 | yes         | 1               | 2             | "yes"      |
  * | B51 | tasks_count                      | overdue, today, to_confirm | [overdue] | []        | [late]        | "overdue"  |
- * | B52 | tasks_due_needed                 | yes                | no          | 0               | 2             | "no"       |
- * | B52 | tasks_due_not_past               | yes                | no          | 0               | 2             | "no"       |
+ *
+ * Not settings, because the server decides them and refuses anything else: a new task always has a due date, today
+ * or later (owner, 30 November 2026; #169 `check_due_for_new`), and only managers make a task from a chat message
+ * (#169 `chat_source`), so B40 can only switch that off.
  */
 
 /** One setting: its server name, its number in the register, what it is in words, its default and its limits. */
@@ -220,8 +222,6 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val language: String get() = this[LANGUAGE]
     val tasksSmallStepFingerprint: Boolean get() = this[TASKS_SMALL_STEP_FINGERPRINT]
     val tasksCount: List<String> get() = this[TASKS_COUNT]
-    val tasksDueNeeded: Boolean get() = this[TASKS_DUE_NEEDED]
-    val tasksDueNotPast: Boolean get() = this[TASKS_DUE_NOT_PAST]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -236,13 +236,13 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val CHAT_ONE_TO_ONE = YesNo("chat_one_to_one", "B36", "One-to-one chats", false)
 
         /** The server says per room who may post (`Room.mayPost`); the app keeps only the default, to show it. */
-        val CHAT_ANNOUNCEMENT_POSTERS = Texts("chat_announcement_posters", "B37", "Who may post in the announcements room (the server decides per room)", listOf("HR User", "Management"), what = "roles")
+        val CHAT_ANNOUNCEMENT_POSTERS = Texts("chat_announcement_posters", "B37", "Who may post in the announcements room (the server decides per room: every member, unless it says otherwise)", listOf("HR User", "Management"), what = "roles")
         val CHAT_PIN_ANNOUNCEMENTS = YesNo("chat_pin_announcements", "B38", "The announcements room is pinned", true)
         val CHAT_PINNED_ROOMS = Texts("chat_pinned_rooms", "B38", "Other pinned rooms", emptyList(), what = "room IDs")
         val CHAT_OWN_SITE_FIRST = YesNo("chat_own_site_first", "B38", "The person's own site first", true)
         val CHAT_ARCHIVE_HOURS = Whole("chat_archive_hours", "B39", "Conversations archived after", 72, 1, 720, "hours")
         val CHAT_KEEP_DAYS = Whole("chat_keep_days", "B39", "Chat kept on the phone", 7, 1, 30, "days")
-        val CHAT_MAKE_TASK = OneOf("chat_make_task", "B40", "\"Make a task\" from a message", "managers", listOf("nobody", "managers", "everyone"))
+        val CHAT_MAKE_TASK = OneOf("chat_make_task", "B40", "\"Make a task\" from a message", "managers", listOf("nobody", "managers"))
         val MAIL_SAVE_ATTACHMENTS = YesNo("mail_save_attachments", "B41", "Save mail attachments to the phone", false)
 
         /** Empty until the server says: then every mail is "Outside", the careful way round. */
@@ -251,23 +251,21 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         /** The modules a phone may show (A12: More and its own screens always stay). Drive is not built yet. */
         val MODULE_NAMES = listOf("cockpit", "tasks", "inbox", "chat", "mail", "hr", "drive")
         val MODULES = Texts("modules", "B43", "Modules on", listOf("cockpit", "tasks", "inbox", "chat", "mail", "hr"), options = MODULE_NAMES)
-        val LOCK_AWAY_MINUTES = Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 5, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)
+        val LOCK_AWAY_MINUTES = Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 3, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)
         val LOCK_MISSES = Whole("lock_misses", "B45", "Misses before the key is erased", 5, LockRules.FEWEST_MISSES, LockRules.MOST_MISSES, "misses", toNearestLimit = true)
-        val OFFLINE_LOCK_HOURS = Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 8, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)
+        val OFFLINE_LOCK_HOURS = Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 12, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)
         val REMIND_HOURS = Whole("remind_hours", "B47", "\"Remind me later\" for approvals", 2, 1, 24, "hours")
         val LANGUAGE = OneOf("language", "B49", "Language", "en", listOf("en"))
         val TASKS_SMALL_STEP_FINGERPRINT = YesNo("tasks_small_step_fingerprint", "B50", "Tasks: fingerprint on small steps (start, waiting, a task for oneself)", false)
         val TASK_COUNT_PARTS = listOf("overdue", "today", "to_confirm")
         val TASKS_COUNT = Texts("tasks_count", "B51", "Tasks: what the number on the bar counts", TASK_COUNT_PARTS, options = TASK_COUNT_PARTS)
-        val TASKS_DUE_NEEDED = YesNo("tasks_due_needed", "B52", "A new task needs a due date", true)
-        val TASKS_DUE_NOT_PAST = YesNo("tasks_due_not_past", "B52", "A new task's due date is not in the past", true)
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
             MAIL_SAVE_ATTACHMENTS, MAIL_COMPANY_DOMAINS,
             MODULES, LOCK_AWAY_MINUTES, LOCK_MISSES, OFFLINE_LOCK_HOURS, REMIND_HOURS, LANGUAGE,
-            TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT, TASKS_DUE_NEEDED, TASKS_DUE_NOT_PAST,
+            TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

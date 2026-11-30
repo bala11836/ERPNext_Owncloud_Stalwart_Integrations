@@ -1138,7 +1138,8 @@ class ScreensTest {
         for (setting in AppSettings.ALL) shown(setting.title)
         // The stand-in server sent the mail domains; everything else is the default.
         shown("Now: example.com. From: server.")
-        shown("Now: 5 minutes. From: default.")
+        shown("Now: 3 minutes. From: default.")
+        shown("Now: 12 hours. From: default.")
         // One-to-one chats on: Chat offers a new chat with a colleague.
         tap(AppSettings.CHAT_ONE_TO_ONE.title)
         shown("B36. Now: yes. From: changed on this phone (test build).")

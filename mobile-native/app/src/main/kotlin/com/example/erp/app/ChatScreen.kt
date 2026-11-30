@@ -21,6 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,6 +42,7 @@ import com.example.erp.core.SendResult
 import com.example.erp.core.Space
 import com.example.erp.core.TaskResult
 import com.example.erp.core.Tasks
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
@@ -56,8 +59,12 @@ class ChatActions(
     val delete: (clientId: String) -> Unit,
     /** Asks for the fingerprint, showing what is signed; [done] gets true only after a real match. */
     val sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit,
-    /** Makes a task from a message (managers only). The task's request ID stays the same on a retry. */
-    val makeTask: (messageId: String, task: NewTask) -> TaskResult,
+    /**
+     * #169 `add` from a message (managers only): the task carries the room and the message (`chat_room`,
+     * `chat_event`), so the server checks the person, makes one task per message and links it back. A retry after a
+     * lost answer sends exactly the same task with the same request ID.
+     */
+    val makeTask: (task: NewTask) -> TaskResult,
     val newId: () -> String = { UUID.randomUUID().toString() },
     /**
      * Opens the one-to-one chat with a colleague (the server finds or makes it) and gives its room, or null when it
@@ -65,6 +72,44 @@ class ChatActions(
      */
     val startDirect: ((user: String) -> String?)? = null,
 )
+
+/**
+ * "Make a task", per message, held outside the chat screens by whoever shows them (like Tasks' [TaskDraft]), so
+ * leaving the page, the conversation or Chat keeps it. Who and by when as chosen; a task sent without an answer is
+ * locked as sent: it can only be tried again (the same task, the same request ID) or discarded, so one ID never goes
+ * with two contents; a new ID is made only for a new send after the server answered. And the messages a task was
+ * made from: the server makes one task per message, so they offer no second one. In memory only.
+ */
+class ChatTaskDrafts {
+    data class Draft(val who: String? = null, val due: LocalDate? = null, val unanswered: NewTask? = null)
+
+    private val drafts = mutableStateMapOf<String, Draft>()
+    private val made = mutableStateListOf<String>()
+
+    fun of(messageId: String): Draft = drafts[messageId] ?: Draft()
+
+    fun edit(messageId: String, change: (Draft) -> Draft) {
+        drafts[messageId] = change(of(messageId))
+    }
+
+    /** No answer: it may exist on the server already. */
+    fun lost(messageId: String, sent: NewTask) = edit(messageId) { it.copy(unanswered = sent) }
+
+    /** The server answered without making it: who and when stay, the next send is a new request. */
+    fun refused(messageId: String) = edit(messageId) { it.copy(unanswered = null) }
+
+    /** Discarded by the person: dropped from this phone only. */
+    fun discard(messageId: String) {
+        drafts.remove(messageId)
+    }
+
+    fun saved(messageId: String) {
+        drafts.remove(messageId)
+        made += messageId
+    }
+
+    fun made(messageId: String): Boolean = messageId in made
+}
 
 /** The one line that company chat is not private (owner, 29 November 2026). */
 const val CHAT_NOT_PRIVATE = "Company chat is not private: the company keeps every message and can read it."
@@ -74,12 +119,13 @@ const val CHAT_NOT_PRIVATE = "Company chat is not private: the company keeps eve
  * Phone: one at a time. Tablet (wide): the lists on the left, the conversation on the right. Spaces, rooms and who
  * is in them are the server's; the app makes none. [people] are those the server says a task may be given to
  * (user to name); [colleagues] those a one-to-one chat may be started with. How long a conversation stays open, who may
- * make a task, the pinned rooms and the order of spaces follow [settings] (B36-B40, B52).
+ * make a task, the pinned rooms and the order of spaces follow [settings] (B36-B40). [drafts] holds "Make a task"
+ * per message, so leaving Chat keeps it.
  */
 @Composable
 fun ChatScreen(
     spaces: List<Space>, now: LocalDateTime, online: Boolean, manager: Boolean, people: Map<String, String>, actions: ChatActions, asked: String? = null, onOpened: () -> Unit = {},
-    settings: AppSettings = AppSettings.DEFAULTS, colleagues: Map<String, String> = emptyMap(),
+    settings: AppSettings = AppSettings.DEFAULTS, colleagues: Map<String, String> = emptyMap(), drafts: ChatTaskDrafts = remember { ChatTaskDrafts() },
 ) {
     val shown = Chat.shown(spaces, settings.chatOwnSiteFirst)
     val hours = settings.chatArchiveHours
@@ -97,7 +143,9 @@ fun ChatScreen(
     val space = shown.firstOrNull { it.id == spaceId }
     val room = space?.rooms?.firstOrNull { it.id == roomId }
     val thread = room?.threads?.firstOrNull { it.id == threadId }
-    val task = thread?.messages?.firstOrNull { it.id == taskFor && Chat.mayMakeTask(manager, it, makeTask) }
+    // A message a task was made from offers no second one: the server makes one task per message.
+    val mayTask = { message: Message -> Chat.mayMakeTask(manager, message, makeTask) && !drafts.made(message.id) }
+    val task = thread?.messages?.firstOrNull { it.id == taskFor && mayTask(it) }
 
     val toRoom: () -> Unit = { threadId = null; writingNew = false; taskFor = null; taskNote = null }
     val toSpace: () -> Unit = { toRoom(); roomId = null }
@@ -152,8 +200,8 @@ fun ChatScreen(
         val detail = @Composable {
             if (room != null) {
                 when {
-                    task != null -> TaskPage(task, people, now, online, settings, actions, onBack = if (wide) null else ({ taskFor = null }), onCancel = { taskFor = null }) { taskNote = it; taskFor = null }
-                    thread != null -> ThreadView(room, thread, now, hours, { Chat.mayMakeTask(manager, it, makeTask) }, taskNote, actions, onBack = if (wide) null else toRoom, onTask = { taskFor = it })
+                    task != null -> TaskPage(room.id, task, people, now, online, actions, drafts, onBack = if (wide) null else ({ taskFor = null }), onCancel = { taskFor = null }) { taskNote = it; taskFor = null }
+                    thread != null -> ThreadView(room, thread, now, hours, mayTask, drafts::made, taskNote, actions, onBack = if (wide) null else toRoom, onTask = { taskFor = it })
                     writingNew -> NewThread(room, actions.newId, onBack = if (wide) null else toRoom) { text, clientId ->
                         actions.send(room.id, null, text, clientId).also { result -> Chat.threadOf(result)?.let(openThread) }
                     }
@@ -245,7 +293,7 @@ private fun ThreadList(spaceName: String, room: Room, now: LocalDateTime, hours:
         Eyebrow(spaceName)
         Heading(room.name)
         if (onNew != null) MainButton("Start a new conversation", onNew)
-        else Notice(StatusKind.NONE, if (room.kind == RoomKind.ANNOUNCEMENTS) "Announcements are posted here by those the company allows. You can read them." else "You can read this room. The company decides who writes in it.")
+        else Notice(StatusKind.NONE, if (room.kind == RoomKind.ANNOUNCEMENTS) "You can read the announcements. The server has not let you post in this room." else "You can read this room. The company decides who writes in it.")
         if (open.isEmpty() && archived.isEmpty()) Muted("No conversations yet.")
         for (thread in open) ThreadCard(thread, now, thread.id == selected, archived = false) { onOpen(thread.id) }
         if (archived.isNotEmpty()) {
@@ -265,13 +313,16 @@ private fun ThreadCard(thread: ChatThread, now: LocalDateTime, selected: Boolean
 /**
  * The writing line. What is typed is in memory only, so it is never handed to the state Android keeps outside the
  * app. It is cleared only when the message was taken or waits for signal; refused, it stays with the reason. The
- * client ID belongs to the text: trying the same text again is the same message, changed text is a new one.
+ * client ID belongs to the text: trying the same text again is the same message, changed text is a new one. A tap
+ * sends what is typed now, never what the button showed: a second tap before the redraw finds the text gone (sent)
+ * or the same text with the same ID (refused), and a tap while a send is on its way does nothing.
  */
 @Composable
 private fun Writing(key: String, label: String, newId: () -> String, onSend: (text: String, clientId: String) -> SendResult) {
     var draft by remember(key) { mutableStateOf("") }
     var clientId by remember(key) { mutableStateOf(newId()) }
     var refused by remember(key) { mutableStateOf<String?>(null) }
+    var busy by remember(key) { mutableStateOf(false) }
     OutlinedTextField(
         draft,
         {
@@ -290,10 +341,13 @@ private fun Writing(key: String, label: String, newId: () -> String, onSend: (te
     )
     if (draft.length >= Chat.MAX_LENGTH) Muted("A message holds ${Chat.MAX_LENGTH} characters at most. Send this one and go on in the next.")
     refused?.let { Status(StatusKind.BAD, "Not sent: $it") }
-    val text = Chat.cleaned(draft)
-    if (text != null) {
-        MainButton(label, {
+    if (Chat.cleaned(draft) != null) {
+        MainButton(label, send@{
+            val text = Chat.cleaned(draft)
+            if (busy || text == null) return@send
+            busy = true
             val result = onSend(text, clientId)
+            busy = false
             if (result is SendResult.NotSent) {
                 refused = result.why
             } else {
@@ -301,7 +355,7 @@ private fun Writing(key: String, label: String, newId: () -> String, onSend: (te
                 refused = null
                 clientId = newId()
             }
-        })
+        }, enabled = !busy)
     }
 }
 
@@ -318,9 +372,24 @@ private fun NewThread(room: Room, newId: () -> String, onBack: (() -> Unit)?, on
 }
 
 @Composable
-private fun ThreadView(room: Room, thread: ChatThread, now: LocalDateTime, hours: Int, mayMakeTask: (Message) -> Boolean, note: String?, actions: ChatActions, onBack: (() -> Unit)?, onTask: (String) -> Unit) {
+private fun ThreadView(
+    room: Room, thread: ChatThread, now: LocalDateTime, hours: Int, mayMakeTask: (Message) -> Boolean, taskMade: (String) -> Boolean, note: String?, actions: ChatActions,
+    onBack: (() -> Unit)?, onTask: (String) -> Unit,
+) {
     val messagesScroll = rememberScrollState()
     val pageScroll = rememberScrollState()
+    // "Try again" sent since the conversation last changed: a second tap before the redraw sends nothing. Refused
+    // again, it is said and may be tried once more.
+    val tried = remember(thread.messages) { mutableStateListOf<String>() }
+    var retryNote by remember(thread.id) { mutableStateOf<String?>(null) }
+    fun retry(message: Message) {
+        val id = message.clientId ?: message.id
+        if (id in tried) return
+        tried += id
+        val result = actions.send(room.id, thread.id, message.text, id)
+        retryNote = (result as? SendResult.NotSent)?.let { "Not sent: ${it.why}" }
+        if (result is SendResult.NotSent) tried -= id
+    }
     // The newest message is in view when the conversation opens and after each new one.
     LaunchedEffect(thread.id, thread.messages.size) {
         messagesScroll.scrollTo(messagesScroll.maxValue)
@@ -338,12 +407,14 @@ private fun ThreadView(room: Room, thread: ChatThread, now: LocalDateTime, hours
             Muted(CHAT_NOT_PRIVATE)
             if (Chat.archived(thread, now, hours)) Notice(StatusKind.INFO, "Archived: quiet for ${quiet(hours)}. A new message brings it back.")
             note?.let { Notice(StatusKind.INFO, it) }
+            retryNote?.let { Notice(StatusKind.WARN, it) }
             Column(if (tight) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().verticalScroll(messagesScroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (message in thread.messages) {
                     MessageRow(
-                        message, now,
+                        message, now, taskMade(message.id),
                         onTask = if (mayMakeTask(message)) ({ onTask(message.id) }) else null,
-                        onRetry = if (Chat.mayRetry(message)) ({ actions.send(room.id, thread.id, message.text, message.clientId ?: message.id) }) else null,
+                        onRetry = if (Chat.mayRetry(message)) ({ retry(message) }) else null,
+                        retrying = (message.clientId ?: message.id) in tried,
                         onDelete = if (Chat.mayRetry(message)) ({ actions.delete(message.clientId ?: message.id) }) else null,
                     )
                 }
@@ -356,35 +427,51 @@ private fun ThreadView(room: Room, thread: ChatThread, now: LocalDateTime, hours
 
 /**
  * "Make a task" from a message: who does it (the server's list; nobody is chosen for the person, not even the
- * message's writer) and by when (never in the past), then signed with the fingerprint. The page keeps one request ID
- * until the server says "Saved", so trying again after a lost answer is the same request.
+ * message's writer) and by when (always a date, never before today: the server's rule), then signed with the
+ * fingerprint. Who, when and a task sent without an answer live in [drafts], per message, so leaving the page keeps
+ * them. After a lost answer the page is locked as sent: "Try again" (the same task, the same request ID) or
+ * "Discard"; who and when cannot change. A tap while the fingerprint is asked does nothing.
  */
 @Composable
-private fun TaskPage(message: Message, people: Map<String, String>, now: LocalDateTime, online: Boolean, settings: AppSettings, actions: ChatActions, onBack: (() -> Unit)?, onCancel: () -> Unit, onMade: (String) -> Unit) {
+private fun TaskPage(
+    roomId: String, message: Message, people: Map<String, String>, now: LocalDateTime, online: Boolean, actions: ChatActions, drafts: ChatTaskDrafts,
+    onBack: (() -> Unit)?, onCancel: () -> Unit, onMade: (String) -> Unit,
+) {
     val today = now.toLocalDate()
-    var who by rememberSaveable(message.id) { mutableStateOf<String?>(null) }
-    var due by remember(message.id) { mutableStateOf(today.plusDays(Tasks.SOON_DAYS)) }
-    // Whether a task needs a due date, and whether it may lie in the past, are settings (B52).
-    var noDue by remember(message.id) { mutableStateOf(false) }
-    val chosenDue = due.takeIf { !noDue || settings.tasksDueNeeded }
-    var requestId by rememberSaveable(message.id) { mutableStateOf(actions.newId()) }
+    val draft = drafts.of(message.id)
+    val due = draft.due ?: today.plusDays(Tasks.SOON_DAYS)
     var trouble by remember(message.id) { mutableStateOf<String?>(null) }
-    val make: () -> Unit = {
-        val person = who
-        trouble = Chat.missingTask(person, chosenDue, today, settings.tasksDueNeeded, settings.tasksDueNotPast)
-        if (trouble == null && person != null) {
-            val new = Chat.taskFrom(message, person, chosenDue, requestId)
-            actions.sign(Tasks.questionNew(new, people)) { signed, why ->
-                if (!signed) {
-                    trouble = why ?: "Not signed. No task was made."
-                } else {
-                    when (val answer = actions.makeTask(message.id, new)) {
-                        is TaskResult.Saved -> {
-                            requestId = actions.newId()
-                            onMade(answer.sentence)
-                        }
-                        is TaskResult.Refused -> trouble = answer.refusal.sentence + " No task was made."
-                        TaskResult.NoConnection -> trouble = "No connection, so it may not have been made. Try again when you have signal: it goes as the same request."
+    var busy by remember(message.id) { mutableStateOf(false) }
+    // [again]: "Try again" on the locked page. A tap reads the draft as it is now, never as the button showed it.
+    fun make(again: Boolean) {
+        val current = drafts.of(message.id)
+        if (busy || drafts.made(message.id) || (current.unanswered != null) != again) return
+        val new = current.unanswered ?: run {
+            val chosenDue = current.due ?: due
+            trouble = Chat.missingTask(current.who, chosenDue, today)
+            val person = current.who
+            if (trouble != null || person == null) return
+            Chat.taskFrom(roomId, message, person, chosenDue, actions.newId())
+        }
+        busy = true
+        actions.sign(Tasks.questionNew(new, people)) { signed, why ->
+            busy = false
+            if (!signed) {
+                trouble = why ?: "Not signed. No task was made."
+            } else {
+                when (val answer = actions.makeTask(new)) {
+                    is TaskResult.Saved -> {
+                        drafts.saved(message.id)
+                        onMade(answer.sentence)
+                    }
+                    is TaskResult.Refused -> {
+                        drafts.refused(message.id)
+                        trouble = answer.refusal.sentence + " No task was made."
+                    }
+                    // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
+                    TaskResult.NoConnection -> {
+                        drafts.lost(message.id, new)
+                        trouble = null
                     }
                 }
             }
@@ -397,16 +484,29 @@ private fun TaskPage(message: Message, people: Map<String, String>, now: LocalDa
             Text("${name(message)} · ${Format.dateTime(message.at, now)}", style = MaterialTheme.typography.titleMedium)
             Text(message.text, style = MaterialTheme.typography.bodyLarge)
         }
-        Notice(StatusKind.INFO, "This creates a task in Tasks with this message as its source.")
-        Eyebrow("Who does it")
-        if (people.isEmpty()) Notice(StatusKind.INFO, "There is nobody you may give a task to.")
-        for ((user, person) in people) Choice(person, who == user, { who = user })
-        if (!settings.tasksDueNeeded) SwitchRow("No due date", "The task has no date by which it is due.", noDue, { noDue = it })
-        if (chosenDue != null) Stepper("Due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today) || !settings.tasksDueNotPast) due = due.minusDays(1) }, { due = due.plusDays(1) })
-        trouble?.let { Notice(StatusKind.WARN, it) }
-        if (online) MainButton("Make the task with your fingerprint", make)
-        else Notice(StatusKind.NONE, "Needs a connection. No task is made now.")
-        OutlineButton("Do not make a task", onCancel)
+        val sent = draft.unanswered
+        if (sent != null) {
+            Notice(StatusKind.WARN, "No answer from the server, so this task may already have been made. Look in Tasks before you try again: if it is there, discard this one.")
+            Panel {
+                Fact("Who does it", Tasks.name(sent.responsible, people))
+                Fact("Due date", sent.dueDate?.let { Format.date(it) } ?: "No due date")
+            }
+            trouble?.let { Notice(StatusKind.WARN, it) }
+            if (online) MainButton("Try again with your fingerprint", { make(again = true) }, enabled = !busy)
+            else Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
+            Muted("Discarding drops it from this phone only. The first try may already have made it: look in Tasks before you make it again.")
+            OutlineButton("Discard", { drafts.discard(message.id); onCancel() }, danger = true)
+        } else {
+            Notice(StatusKind.INFO, "This creates a task in Tasks with this message as its source.")
+            Eyebrow("Who does it")
+            if (people.isEmpty()) Notice(StatusKind.INFO, "There is nobody you may give a task to.")
+            for ((user, person) in people) Choice(person, draft.who == user, { drafts.edit(message.id) { it.copy(who = user) } })
+            Stepper("Due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today)) drafts.edit(message.id) { it.copy(due = due.minusDays(1)) } }, { drafts.edit(message.id) { it.copy(due = due.plusDays(1)) } })
+            trouble?.let { Notice(StatusKind.WARN, it) }
+            if (online) MainButton("Make the task with your fingerprint", { make(again = false) }, enabled = !busy)
+            else Notice(StatusKind.NONE, "Needs a connection. No task is made now.")
+            OutlineButton("Do not make a task", onCancel)
+        }
     }
 }
 
@@ -418,7 +518,7 @@ private fun name(message: Message) = if (message.mine) "You" else message.sender
  * the person's own message the server did not take says why and offers "Try again" and "Delete".
  */
 @Composable
-private fun MessageRow(message: Message, now: LocalDateTime, onTask: (() -> Unit)?, onRetry: (() -> Unit)?, onDelete: (() -> Unit)?) {
+private fun MessageRow(message: Message, now: LocalDateTime, taskMade: Boolean, onTask: (() -> Unit)?, onRetry: (() -> Unit)?, retrying: Boolean, onDelete: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.mine) Arrangement.End else Arrangement.Start) {
         Surface(
             Modifier.fillMaxWidth(0.9f).heightIn(min = Look.Touch),
@@ -434,10 +534,11 @@ private fun MessageRow(message: Message, now: LocalDateTime, onTask: (() -> Unit
                 message.notSent?.let { Status(StatusKind.BAD, "Not sent: $it") }
                 if (onRetry != null || onDelete != null) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (onRetry != null) SmallAction("Try again", onRetry)
+                        if (onRetry != null) SmallAction("Try again", onRetry, enabled = !retrying)
                         if (onDelete != null) SmallAction("Delete", onDelete)
                     }
                 }
+                if (taskMade) Status(StatusKind.OK, "A task was made from this message.")
                 if (onTask != null) SmallAction("Make a task", onTask)
             }
         }

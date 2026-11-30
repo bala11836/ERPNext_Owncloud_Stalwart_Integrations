@@ -2,7 +2,8 @@ package com.example.erp.core
 
 /**
  * The rules of the fingerprint lock. Decided by the owner (26 November 2026: fingerprint only, 5 misses erase)
- * and the developer (27 November 2026: asked again after 5 minutes away, 8 hours without a connection). Since the
+ * and, on 27 November 2026 (P50, "Phase 1 plan and owner decisions"): asked again after 3 minutes away, and
+ * without a connection the app opens for 12 hours (one site shift). Since the
  * settings register (30 November 2026) those numbers are settings ([AppSettings] B44-B46) with these defaults;
  * the hard limits below are logic, so no setting can make the lock looser than them.
  */

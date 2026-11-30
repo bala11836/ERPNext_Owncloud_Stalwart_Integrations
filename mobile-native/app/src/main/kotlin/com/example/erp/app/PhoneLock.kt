@@ -301,7 +301,7 @@ class PhoneLock(context: Context) {
 
 /**
  * The open app: the data key, in memory only. It is gone when the app's process ends, when the app was left for
- * the set minutes (B44, 5 by default), and it is overwritten before it is dropped.
+ * the set minutes (B44, 3 by default), and it is overwritten before it is dropped.
  */
 object Session {
     private val handler = Handler(Looper.getMainLooper())

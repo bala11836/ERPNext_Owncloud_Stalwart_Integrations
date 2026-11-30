@@ -170,8 +170,8 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 
 /** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
 @Composable
-fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(Look.Corner)) {
+fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true) {
+    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Corner)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         if (forward) Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.padding(start = 10.dp))
     }
@@ -276,8 +276,8 @@ fun LineBar(text: String, actionLabel: String, onAct: () -> Unit, modifier: Modi
 
 /** A small action inside a card or a line: touch-high, as wide as its word. [says] is what a screen reader reads. */
 @Composable
-fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, says: String? = null) {
-    TextButton(onClick, modifier.heightIn(min = Look.Touch).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = Look.Accent)
+fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, says: String? = null, enabled: Boolean = true) {
+    TextButton(onClick, modifier.heightIn(min = Look.Touch).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier), enabled = enabled) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) Look.Accent else Look.Muted)
     }
 }

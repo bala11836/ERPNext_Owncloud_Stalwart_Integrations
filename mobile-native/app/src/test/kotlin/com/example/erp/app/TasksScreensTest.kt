@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -80,6 +81,10 @@ class TasksScreensTest {
     private val answers = ArrayDeque<TaskResult>()
     private var here by mutableStateOf(true)
 
+    /** With [holdFingerprint], the fingerprint question stays open until the test answers it through [held]. */
+    private var holdFingerprint = false
+    private var held: ((Boolean, String?) -> Unit)? = null
+
     /** Tasks against a pretend server that is online but can lose answers; [here] false plays "in another place". */
     private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
@@ -87,7 +92,7 @@ class TasksScreensTest {
                 TasksScreen(
                     TaskPerson("worker-a", Level.MEMBER), lists, mapOf("worker-a" to "Worker A"), listOf("worker-a"), now, online = true,
                     TasksActions(
-                        sign = { what, done -> signed += what; done(true, null) },
+                        sign = { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                         act = { _, _, _, _ -> act },
                         add = { ids += it.requestId; answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.") },
                     ),
@@ -401,6 +406,9 @@ class TasksScreensTest {
         tap("New task")
         tap("Add with your fingerprint") // online, but the answer is lost
         shown("No answer from the server, so this task may already have been added.")
+        // #169's `add` does not check the request ID yet: no promise that a retry is safe, only where to look first.
+        shown("Look in Mine before you try again: if it is there, discard this one.")
+        absent("not added twice")
         shown("Sweep the store room")
         assertEquals("the sent task cannot be changed", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         assertEquals(0, buttons("Add with your fingerprint"))
@@ -490,7 +498,7 @@ class TasksScreensTest {
     }
 
     @Test
-    fun aNewTasksDueDateIsNeededAndNotInThePastByDefault() {
+    fun aNewTaskAlwaysHasADueDateNeverBeforeToday() {
         show()
         tap("New task")
         absent("No due date")
@@ -499,14 +507,38 @@ class TasksScreensTest {
         absent("29 Nov 2026")
     }
 
+    /** The buttons are the server's `can` list, even where the app's own rules would offer more (#169 `can`). */
     @Test
-    fun aNewTaskMayHaveNoDueDateOrAPastOneWhenTheSettingsSaySo() {
-        show(settings = AppSettings.DEFAULTS.with(AppSettings.TASKS_DUE_NEEDED, false)!!.with(AppSettings.TASKS_DUE_NOT_PAST, false)!!)
+    fun theButtonsAreOnlyWhatTheServerSaysCanBeDone() {
+        val me = TaskPerson("worker-a", Level.MEMBER)
+        val task = com.example.erp.core.TeamTask("TASK-1", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+        val byTheRules = com.example.erp.core.Tasks.allowed(me, task, setOf("worker-a"))
+        assertTrue("the app's rules offer more than the server: $byTheRules", byTheRules.containsAll(listOf(TaskAction.START, TaskAction.WAIT, TaskAction.DONE)))
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null))
+        tap("Clear the drain")
+        assertEquals(1, buttons(TaskAction.START.label))
+        for (action in TaskAction.entries - TaskAction.START) assertEquals(action.label, 0, buttons(action.label))
+    }
+
+    /** A second tap while the fingerprint is asked asks nothing more and adds nothing more; the button says so. */
+    @Test
+    fun aSecondTapOnAddWhileTheFingerprintIsAskedDoesNothing() {
+        holdFingerprint = true
+        direct(sequenced())
         tap("New task")
-        repeat(8) { tap("1 day earlier") }
-        shown("29 Nov 2026")
-        tap("No due date")
-        absent("1 day earlier")
+        type("What is to be done (needed)", "Sweep the store room")
+        val add = reach(compose.onNode(hasText("Add with your fingerprint") and hasClickAction()))
+        // Two quick taps before the screen redraws, as a person's thumb does.
+        val tapAdd = add.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { tapAdd() } }
+        // Redrawn: the same words, switched off, and a later tap does nothing either.
+        add.assertIsNotEnabled()
+        compose.runOnUiThread { tapAdd() }
+        assertEquals("one question", 1, signed.size)
+        assertEquals(emptyList<String>(), ids)
+        compose.runOnUiThread { held!!(true, null) }
+        shown("Added.")
+        assertEquals("one task", 1, ids.size)
     }
 
     /** A7: a step on someone else's task is always signed, whatever B50 says; a miss changes nothing. */

@@ -49,7 +49,7 @@ class TasksActions(
     val sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit,
     /** #169 `act`: [revision] is the version the screen showed, so the server refuses an action on an older one. */
     val act: (name: String, revision: Int, action: TaskAction, input: TaskInput) -> TaskResult,
-    /** #169 `add`. The task carries its request ID; a retry sends the same one. */
+    /** #169 `add`. The task carries its request ID; a retry sends the same one (the server does not check it yet). */
     val add: (NewTask) -> TaskResult,
 )
 
@@ -58,7 +58,8 @@ class TasksActions(
  * so leaving the page or the place and coming back keeps both. A send that got no answer locks the task exactly as
  * it was sent: it can only be tried again (the same content with the same ID) or discarded, so one ID never goes
  * with two contents. A new ID is made only after the server answered: saved, or refused (then nothing was made
- * with it). In memory only.
+ * with it). In memory only. The ID is sent for the day the server checks it; #169's `add` does not yet, so the
+ * page promises nothing: it says the task may already have been added and to look in Mine before trying again.
  */
 class TaskDraft(private val newId: () -> String = { UUID.randomUUID().toString() }) {
     /** What is typed on the New task page; its title and description as typed. Null: nothing typed yet. */
@@ -129,13 +130,17 @@ fun TasksScreen(
     var trouble by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<TaskResult?>(null) }
     var resultTitle by remember { mutableStateOf("") }
+    // A fingerprint question is open: a second tap asks and sends nothing, and the button shows it (same words, switched off).
+    var busy by remember { mutableStateOf(false) }
 
     // Small steps (start, waiting, a task for oneself) are signed only where the setting asks for it (B50); every other
     // step, and every one for someone else, always is.
     val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }
     fun signed(what: String, small: Boolean, go: () -> Unit) {
+        if (busy) return
         if (!signs(small)) return go()
-        actions.sign(what) { signed, why -> if (signed) go() else trouble = why }
+        busy = true
+        actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }
     }
     val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }
     val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }
@@ -147,6 +152,8 @@ fun TasksScreen(
     val open = { name: String -> openName = name; toTask() }
 
     fun send(target: TeamTask, chosen: TaskAction, input: TaskInput) {
+        // A second tap that was already on its way when the first one was answered: the page it came from is gone.
+        if (busy || step != TasksStep.ACTION) return
         val missing = Tasks.missing(chosen, target, input)
         if (missing != null) { trouble = missing.sentence; return }
         trouble = null
@@ -157,8 +164,10 @@ fun TasksScreen(
         }
     }
 
-    fun add(new: NewTask) {
-        val missing = Tasks.missingNew(me.level, new)
+    fun add(new: NewTask, again: Boolean = false) {
+        // A second tap: while the fingerprint is asked, after the page was left, or on "Add" once the task is locked as sent.
+        if (busy || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
+        val missing = Tasks.missingNew(me.level, new, today)
         if (missing != null) { trouble = missing.sentence; return }
         trouble = null
         signed(Tasks.questionNew(new, names), small = forMe(new)) {
@@ -192,16 +201,16 @@ fun TasksScreen(
         // Without a connection an open action falls back to the task, which says that nothing can be changed now.
         step == TasksStep.ACTION && task != null && chosen != null && online && chosen in task.can -> {
             BackHandler(onBack = toTask)
-            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), onBack = toTask) { send(task, chosen, it) }
+            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, onBack = toTask) { send(task, chosen, it) }
         }
         // The page stays without a connection too; what was typed and its request ID are in the draft.
         step == TasksStep.ADD -> {
             BackHandler(onBack = toList)
             val unanswered = draft.unanswered
             if (unanswered != null) {
-                UnansweredPage(unanswered, me, names, online, trouble, signs(forMe(unanswered)), onBack = toList, onRetry = { add(unanswered) }, onDiscard = { draft.done(); toList() })
+                UnansweredPage(unanswered, me, names, online, trouble, signs(forMe(unanswered)), busy, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { draft.done(); toList() })
             } else {
-                AddPage(me, people, names, today, online, draft, trouble, settings, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
+                AddPage(me, people, names, today, online, draft, trouble, busy, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
             }
         }
         (step == TasksStep.TASK || step == TasksStep.ACTION) && task != null -> {
@@ -265,7 +274,7 @@ private fun TaskRow(task: TeamTask, today: LocalDate, names: Map<String, String>
 }
 
 @Composable
-private fun Fact(label: String, value: String) {
+internal fun Fact(label: String, value: String) {
     Text(label, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     Text(value, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
 }
@@ -319,7 +328,7 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
 }
 
 @Composable
-private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, onBack: () -> Unit, onSend: (TaskInput) -> Unit) {
+private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, busy: Boolean, onBack: () -> Unit, onSend: (TaskInput) -> Unit) {
     // In memory only, like everything a person types.
     var text by remember(task.name, action) { mutableStateOf("") }
     var toUser by remember(task.name, action) { mutableStateOf<String?>(null) }
@@ -354,32 +363,28 @@ private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>,
                     dueDate = due.takeIf { action == TaskAction.MOVE_DUE },
                 ),
             )
-        })
+        }, enabled = !busy)
         OutlineButton("Back to the task", onBack)
     }
 }
 
 @Composable
 private fun AddPage(
-    me: TaskPerson, people: List<String>, names: Map<String, String>, today: LocalDate, online: Boolean, draft: TaskDraft, trouble: String?, settings: AppSettings,
+    me: TaskPerson, people: List<String>, names: Map<String, String>, today: LocalDate, online: Boolean, draft: TaskDraft, trouble: String?, busy: Boolean,
     signs: (NewTask) -> Boolean, onBack: () -> Unit, onAdd: (NewTask) -> Unit,
 ) {
     // What is typed lives in the draft, so it survives leaving the page; title and description are kept as typed.
     val form = draft.form ?: NewTask("", today.plusDays(Tasks.SOON_DAYS), me.user.takeIf { it in people } ?: people.firstOrNull(), requestId = draft.requestId)
     val edit = { changed: NewTask -> draft.form = changed }
     val places = me.projects.isNotEmpty() || me.departments.isNotEmpty()
-    // Whether a new task needs a due date, and whether it may lie in the past, are settings (B52).
-    val noDue = !settings.tasksDueNeeded && form.dueDate == null
+    // A new task always has a due date, today or later: the server's rule (#169 `check_due_for_new`), not a setting.
     val due = form.dueDate ?: today
     TasksPage {
         TopBar(onBack = onBack)
         Text("New task", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         OutlinedTextField(form.title, { edit(form.copy(title = it.take(140))) }, Modifier.fillMaxWidth(), label = { Text("What is to be done (needed)") }, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
         ReasonField(form.description.orEmpty(), { edit(form.copy(description = it.take(Tasks.MAX_TEXT))) }, "More about it (optional)")
-        if (!settings.tasksDueNeeded) SwitchRow("No due date", "The task has no date by which it is due.", noDue, { edit(form.copy(dueDate = if (it) null else today.plusDays(Tasks.SOON_DAYS))) })
-        if (!noDue) {
-            Stepper("Due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today) || !settings.tasksDueNotPast) edit(form.copy(dueDate = due.minusDays(1))) }, { edit(form.copy(dueDate = due.plusDays(1))) })
-        }
+        Stepper("Due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today)) edit(form.copy(dueDate = due.minusDays(1))) }, { edit(form.copy(dueDate = due.plusDays(1))) })
         Eyebrow("Who does it")
         for (user in people) Choice(if (user == me.user) "You" else Tasks.name(user, names), form.responsible == user, { edit(form.copy(responsible = user)) })
         // Only supervisors and above leave a task without a person, and then it needs a place where someone sees it.
@@ -402,8 +407,8 @@ private fun AddPage(
         if (trouble != null) Notice(StatusKind.WARN, trouble)
         if (online) {
             MainButton(if (signs(form)) "Add with your fingerprint" else "Add", {
-                onAdd(form.copy(title = Tasks.clean(form.title).orEmpty(), description = form.description?.let { Tasks.clean(it) }, dueDate = due.takeIf { !noDue }, requestId = draft.requestId))
-            })
+                onAdd(form.copy(title = Tasks.clean(form.title).orEmpty(), description = form.description?.let { Tasks.clean(it) }, dueDate = due, requestId = draft.requestId))
+            }, enabled = !busy)
         } else {
             Notice(StatusKind.NONE, "No connection: you can add it when you have signal.")
         }
@@ -411,19 +416,23 @@ private fun AddPage(
     }
 }
 
-/** A new task sent without an answer: shown as it was sent, locked, so trying again sends exactly it with its ID. */
+/**
+ * A new task sent without an answer: shown as it was sent, locked, so trying again sends exactly it with its ID. The
+ * server does not check that ID yet (#169 `add`), so the page does not say that a second try is safe: it says where
+ * to look first.
+ */
 @Composable
-private fun UnansweredPage(sent: NewTask, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
+private fun UnansweredPage(sent: NewTask, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, busy: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
     TopBar(onBack = onBack)
     Text("New task", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    Notice(StatusKind.WARN, "No answer from the server, so this task may already have been added. Trying again sends exactly this task as the same request, so it is not added twice.")
+    Notice(StatusKind.WARN, "No answer from the server, so this task may already have been added. Look in Mine before you try again: if it is there, discard this one.")
     Panel {
         Fact("What is to be done", sent.title)
         Fact("Who does it", if (sent.responsible == me.user) "You" else Tasks.name(sent.responsible, names))
         Fact("Due date", sent.dueDate?.let { Format.date(it) } ?: "No due date")
     }
     if (trouble != null) Notice(StatusKind.WARN, trouble)
-    if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry) else Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
+    if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry, enabled = !busy) else Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
     Text("Discarding drops it from this phone only. The first try may already have added it: look in your list before you add it again.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     OutlineButton("Discard", onDiscard, danger = true)
 }

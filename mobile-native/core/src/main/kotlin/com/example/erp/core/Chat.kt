@@ -41,13 +41,15 @@ import java.time.LocalDateTime
  * | 24 | "Make a task" without a person                                        | "Choose who does it." (the writer is never assumed)         | row24TaskNeedsAPerson       |
  * | 25 | "Make a task" without a due date, or one in the past                  | refused before the fingerprint; today is allowed             | row25TaskDueDate            |
  * | 26 | "Make a task": the fingerprint is not given                           | nothing is made; the page stays                              | ChatScreensTest.aTaskIsSignedAndKeepsItsRequestIdUntilSaved |
- * | 27 | "Make a task": a lost answer, then trying again                       | the same request ID until the server says Saved; a new one after | ChatScreensTest.aTaskIsSignedAndKeepsItsRequestIdUntilSaved |
+ * | 27 | "Make a task": a lost answer                                          | the page is locked as sent: "Try again" (the same task, the same request ID) or "Discard"; who and when cannot change; kept when the page or chat is left | ChatScreensTest.aTaskIsSignedAndKeepsItsRequestIdUntilSaved; ChatScreensTest.aTaskWhoseAnswerWasLostIsLockedAndKeptWhileAway |
  * | 28 | The task made from a message                                          | its title is the message's start, its description the whole message | row28TaskFromAMessage  |
  * | 29 | The person's own site, with "own site first" on or off (B38)          | on: first, the rest in the server's order; off: the server's order | row29OwnSiteFirst     |
  * | 30 | Pinned rooms (B38): the announcements room, rooms named by the server | listed above the spaces, only rooms the person is in        | row30Pinned                 |
- * | 31 | "Make a task" set to nobody, managers or everyone (B40)               | nobody: never; managers: the server's word; everyone: any sent message | row31MakeATaskSetting |
+ * | 31 | "Make a task" set to nobody or managers (B40)                         | nobody: never; managers: the server's word; anything else: never (the server lets only managers) | row31MakeATaskSetting |
  * | 32 | Archive hours and keep days set otherwise (B39)                       | the set numbers are used                                     | row32ArchiveAndKeepSettings |
- * | 33 | "Needs a due date" or "not in the past" off (B52)                     | no date, or a past one, is allowed                           | row33DueDateSettings        |
+ * | 33 | The task made from a message                                          | carries the room and the message (the server's `chat_room`, `chat_event`) | row33TaskCarriesItsMessage |
+ * | 34 | A thread with no messages (a server fault)                            | skipped: not shown, not counted, never a crash               | row34EmptyThreadSkipped     |
+ * | 35 | A message a task was made from                                        | no "Make a task" again; it says a task exists (the server makes one task per message) | ChatScreensTest.aTaskIsSignedAndKeepsItsRequestIdUntilSaved |
  *
  * The numbers and switches marked B are settings ([AppSettings]); their defaults are the values above.
  */
@@ -87,12 +89,12 @@ sealed interface SendResult {
     data class NotSent(val why: String) : SendResult
 }
 
-/** One conversation inside a room. Its first message starts it and is its title. */
+/**
+ * One conversation inside a room. Its first message starts it and is its title. A thread without a message is a
+ * fault of the sender, never a reason to crash: [Chat.shown] leaves it out, and nothing else reaches the screens.
+ */
 data class ChatThread(val id: String, val messages: List<Message>, val unread: Int = 0) {
-    init {
-        require(messages.isNotEmpty()) { "A thread always has its first message." }
-    }
-
+    /** Only for a thread that has a message, which is every thread [Chat.shown] lets through. */
     val last: Message get() = messages.last()
 }
 
@@ -110,11 +112,14 @@ object Chat {
 
     /**
      * What the person sees: only rooms they are in, only spaces that have one, in the server's order; with
-     * [ownSiteFirst] (B38) the person's own site moves to the top, the rest keep their order.
+     * [ownSiteFirst] (B38) the person's own site moves to the top, the rest keep their order. A thread with no
+     * messages is skipped here, where everything the screens show comes through.
      */
     fun shown(spaces: List<Space>, ownSiteFirst: Boolean = AppSettings.DEFAULTS.chatOwnSiteFirst): List<Space> =
-        spaces.map { space -> space.copy(rooms = space.rooms.filter { it.member }) }.filter { it.rooms.isNotEmpty() }
+        spaces.map { space -> space.copy(rooms = space.rooms.filter { it.member }.map(::withoutEmptyThreads)) }.filter { it.rooms.isNotEmpty() }
             .let { shown -> if (ownSiteFirst) shown.sortedBy { !it.own } else shown }
+
+    private fun withoutEmptyThreads(room: Room): Room = if (room.threads.all { it.messages.isNotEmpty() }) room else room.copy(threads = room.threads.filter { it.messages.isNotEmpty() })
 
     /** The pinned rooms (B38) of what is [shown], listed above the spaces: the announcements room when pinned, and those named. */
     fun pinned(shown: List<Space>, announcements: Boolean = AppSettings.DEFAULTS.chatPinAnnouncements, named: List<String> = AppSettings.DEFAULTS.chatPinnedRooms): List<Pair<Space, Room>> =
@@ -125,7 +130,7 @@ object Chat {
 
     /** The room's threads: open ones (first) and archived ones, each with the newest last message on top. */
     fun threads(room: Room, now: LocalDateTime, hours: Int = AppSettings.DEFAULTS.chatArchiveHours): Pair<List<ChatThread>, List<ChatThread>> =
-        room.threads.sortedByDescending { it.last.at }.partition { !archived(it, now, hours) }
+        withoutEmptyThreads(room).threads.sortedByDescending { it.last.at }.partition { !archived(it, now, hours) }
 
     fun unread(room: Room): Int = room.threads.sumOf { it.unread }
 
@@ -138,14 +143,11 @@ object Chat {
 
     /**
      * "Make a task" on a message, only on a message the server has. Who (B40): "managers" (the default) as the
-     * server reports the person's level, "everyone", or "nobody"; the server decides again when the task is made.
+     * server reports the person's level, or "nobody". There is no "everyone": the server lets only managers make a
+     * task from a message (#169 `chat_source`), and it decides again when the task is made.
      */
     fun mayMakeTask(manager: Boolean, message: Message, who: String = AppSettings.DEFAULTS.chatMakeTask): Boolean =
-        message.sent && when (who) {
-            "everyone" -> true
-            "managers" -> manager
-            else -> false
-        }
+        message.sent && manager && who == "managers"
 
     /** "Try again" and "Delete" belong to the person's own message that the server did not take. */
     fun mayRetry(message: Message): Boolean = message.mine && message.notSent != null
@@ -158,25 +160,22 @@ object Chat {
     }
 
     /**
-     * What is missing before a task can be signed, or null. The writer of the message is never assumed. Whether a
-     * task needs a due date and whether it may lie in the past are settings (B52).
+     * What is missing before a task can be signed, or null. The writer of the message is never assumed. A new task
+     * always has a due date, today or later: the server's rule ([Tasks.dueForNew]), not a setting.
      */
-    fun missingTask(
-        responsible: String?,
-        due: LocalDate?,
-        today: LocalDate,
-        dueNeeded: Boolean = AppSettings.DEFAULTS.tasksDueNeeded,
-        notPast: Boolean = AppSettings.DEFAULTS.tasksDueNotPast,
-    ): String? = when {
+    fun missingTask(responsible: String?, due: LocalDate?, today: LocalDate): String? = when {
         responsible == null -> "Choose who does it."
-        due == null && dueNeeded -> "Choose by when."
-        due != null && notPast && due.isBefore(today) -> "The due date cannot be in the past."
-        else -> null
+        due == null -> "Choose by when."
+        else -> Tasks.dueForNew(due, today)?.sentence
     }
 
-    /** The task made from a message: its start is the title, the whole message the description. */
-    fun taskFrom(message: Message, responsible: String, due: LocalDate?, requestId: String): NewTask =
-        NewTask(Format.short(message.text.replace('\n', ' '), 140), due, responsible, description = message.text, requestId = requestId)
+    /**
+     * The task made from a message: its start is the title, the whole message the description, and it carries the
+     * room and the message (the server's `chat_room` and `chat_event`), so the server checks the person, makes one
+     * task per message and links the task back to it.
+     */
+    fun taskFrom(roomId: String, message: Message, responsible: String, due: LocalDate, requestId: String): NewTask =
+        NewTask(Format.short(message.text.replace('\n', ' '), 140), due, responsible, description = message.text, requestId = requestId, chatRoom = roomId, chatEvent = message.id)
 
     /** A thread's title: how its first message starts, on one line. */
     fun title(thread: ChatThread): String = Format.short(thread.messages.first().text.replace('\n', ' '), 60)
@@ -185,7 +184,7 @@ object Chat {
     fun lastLine(message: Message): String = (if (message.mine) "You" else message.sender) + ": " + Format.short(message.text.replace('\n', ' '), 60)
 
     /** The newest message of a room, for its line in the list. */
-    fun latest(room: Room): Message? = room.threads.map { it.last }.maxByOrNull { it.at }
+    fun latest(room: Room): Message? = room.threads.mapNotNull { it.messages.lastOrNull() }.maxByOrNull { it.at }
 
     /** What is really sent for what was typed, or null when there is nothing to send. */
     fun cleaned(typed: String): String? = limited(typed.trim()).ifEmpty { null }

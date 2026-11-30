@@ -198,7 +198,7 @@ class ChatTest {
     @Test
     fun row28TaskFromAMessage() {
         val text = "Two more vibrators are needed.\nWho has the spare one?"
-        val task = Chat.taskFrom(Message("m", "Store keeper", false, text, now), "engineer", now.toLocalDate(), "req-1")
+        val task = Chat.taskFrom("room-1", Message("m", "Store keeper", false, text, now), "engineer", now.toLocalDate(), "req-1")
         assertEquals("Two more vibrators are needed. Who has the spare one?", task.title)
         assertEquals(text, task.description)
         assertEquals("engineer", task.responsible)
@@ -236,9 +236,12 @@ class ChatTest {
         assertFalse(Chat.mayMakeTask(manager = true, sent, "nobody"))
         assertTrue(Chat.mayMakeTask(manager = true, sent, "managers"))
         assertFalse(Chat.mayMakeTask(manager = false, sent, "managers"))
-        assertTrue(Chat.mayMakeTask(manager = false, sent, "everyone"))
-        assertFalse(Chat.mayMakeTask(manager = false, message("w", 5, waiting = true), "everyone"))
+        // The server lets only managers: "everyone" is no longer a choice, and reads as "nobody" if it ever arrives.
+        assertFalse(Chat.mayMakeTask(manager = false, sent, "everyone"))
+        assertFalse(Chat.mayMakeTask(manager = true, sent, "everyone"))
+        assertFalse(Chat.mayMakeTask(manager = true, message("w", 5, waiting = true), "managers"))
         assertFalse(Chat.mayMakeTask(manager = true, sent, "something else"))
+        assertEquals(listOf("nobody", "managers"), AppSettings.CHAT_MAKE_TASK.options)
     }
 
     @Test
@@ -251,10 +254,28 @@ class ChatTest {
     }
 
     @Test
-    fun row33DueDateSettings() {
-        val today = now.toLocalDate()
-        assertNull(Chat.missingTask("engineer", null, today, dueNeeded = false))
-        assertNull(Chat.missingTask("engineer", today.minusDays(1), today, notPast = false))
-        assertEquals("Choose who does it.", Chat.missingTask(null, null, today, dueNeeded = false))
+    fun row33TaskCarriesItsMessage() {
+        val task = Chat.taskFrom("!room:chat.example.net", Message("\$event-1", "Store keeper", false, "Two more vibrators", now), "engineer", now.toLocalDate(), "req-1")
+        assertEquals("!room:chat.example.net", task.chatRoom)
+        assertEquals("\$event-1", task.chatEvent)
+        // A task added in Tasks has neither.
+        assertNull(NewTask("Helmets", now.toLocalDate(), "engineer", requestId = "r").chatRoom)
+        assertNull(NewTask("Helmets", now.toLocalDate(), "engineer", requestId = "r").chatEvent)
+    }
+
+    @Test
+    fun row34EmptyThreadSkipped() {
+        val empty = ChatThread("empty", emptyList(), unread = 3) // building one never throws
+        val r = room("r", threads = listOf(empty, thread("t", 5, unread = 1)))
+        val spaces = listOf(Space("s", "Project 1", listOf(r, room("only-empty", threads = listOf(empty)))))
+        val shown = Chat.shown(spaces)
+        assertEquals(listOf(listOf("t"), emptyList()), shown[0].rooms.map { room -> room.threads.map { it.id } })
+        assertEquals("what cannot be shown is not counted", 1, Chat.total(spaces))
+        assertEquals(1, Chat.unread(shown[0]))
+        // Also where a room is handed over as the server sent it.
+        assertEquals(listOf("t") to emptyList<String>(), Chat.threads(r, now).let { (open, archived) -> open.map { it.id } to archived.map { it.id } })
+        assertEquals("t-0", Chat.latest(r)!!.id)
+        assertNull(Chat.latest(room("x", threads = listOf(empty))))
+        assertNull(Chat.kept(empty, now))
     }
 }

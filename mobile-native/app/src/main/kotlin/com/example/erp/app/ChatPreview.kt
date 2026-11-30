@@ -28,6 +28,9 @@ import java.time.LocalDateTime
 /** What the stand-in says when a manager makes a task: it only says so. */
 const val STAND_IN_TASK = "Stand-in: nothing is sent. A task would be made from this message."
 
+/** "Make a task" per message, held here, outside the place, so leaving Chat keeps it (like Tasks' stand-in draft). */
+private val StandInChatDrafts = ChatTaskDrafts()
+
 /** The people the stand-in server says a task may be given to (user to name). */
 internal val standInTaskPeople = linkedMapOf("engineer@example.com" to "Engineer", "supervisor@example.com" to "Site supervisor", "stores@example.com" to "Store keeper")
 
@@ -39,7 +42,8 @@ internal val standInColleagues = linkedMapOf("engineer@example.com" to "Engineer
  * The spaces, rooms, people and messages are made up, live in memory only, and nothing is sent anywhere. "Signal"
  * plays "no connection", so waiting messages can be seen; "Manager" plays what the server says about the person's
  * level, so "Make a task" can be seen with and without it. [sign] is the frame's fingerprint question; its default
- * signs nothing and is for tests only. Remove with the real chat (cleanup list).
+ * signs nothing and is for tests only. [drafts] is the file-level one unless a test brings its own. Remove with the
+ * real chat (cleanup list).
  */
 @Composable
 fun ChatPreviewScreen(
@@ -49,6 +53,7 @@ fun ChatPreviewScreen(
     onCount: (Int) -> Unit = {},
     sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit = { _, _ -> },
     settings: AppSettings = AppSettings.DEFAULTS,
+    drafts: ChatTaskDrafts = StandInChatDrafts,
 ) {
     var spaces by remember { mutableStateOf(sampleSpaces(now)) }
     LaunchedEffect(spaces) { onCount(Chat.total(spaces)) }
@@ -78,7 +83,7 @@ fun ChatPreviewScreen(
             threads { r -> r.copy(threads = r.threads.mapNotNull { t -> t.messages.filter { it.clientId != clientId }.takeIf { it.isNotEmpty() }?.let { t.copy(messages = it) } }) }
         },
         sign = sign,
-        makeTask = { _, _ -> TaskResult.Saved(null, STAND_IN_TASK) },
+        makeTask = { TaskResult.Saved(null, STAND_IN_TASK) },
         // The stand-in server finds or makes the one-to-one room in a space of its own; nothing is sent.
         startDirect = { user ->
             standInColleagues[user]?.let { name ->
@@ -105,7 +110,7 @@ fun ChatPreviewScreen(
             )
             OutlineButton(if (manager) "Manager: yes (stand-in)" else "Manager: no (stand-in)", { manager = !manager }, Modifier.weight(1f))
         }
-        Box(Modifier.weight(1f)) { ChatScreen(spaces, now, online, manager, standInTaskPeople, actions, open, onOpened, settings, standInColleagues) }
+        Box(Modifier.weight(1f)) { ChatScreen(spaces, now, online, manager, standInTaskPeople, actions, open, onOpened, settings, standInColleagues, drafts) }
     }
 }
 

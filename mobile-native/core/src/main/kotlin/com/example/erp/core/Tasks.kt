@@ -89,6 +89,10 @@ import java.time.temporal.ChronoUnit
  * | R66 | D                                     | add, no person, no place              | place_needed               |
  * | R67 | D                                     | add, no title                         | title_needed               |
  * | R68 | N                                     | add for themselves                    | not_allowed                |
+ * | R70 | O                                     | add for themselves, no due date       | date_needed                |
+ * | R71 | O                                     | add for themselves, due yesterday     | date_needed                |
+ * | R72 | O                                     | add for themselves, due today         | ok                         |
+ * | R73 | D                                     | add, no title and no due date         | title_needed (date last)   |
  *
  * The lists, the clock, the offered actions and the server's refusal codes have their own tests in `TasksTest`.
  * Restart, damaged records and two people at once are the server's (revision check, `changed`); a phone holds no
@@ -102,7 +106,9 @@ import java.time.temporal.ChronoUnit
  * - GET `task(name)`: one task with its trail (step, by, at, reason, from_value, to_value) and `can`.
  * - GET `people`: the people I may give a task to (user, label, department).
  * - POST `add(title, description, kind, priority, due_date, project, department, responsible, needs_proof,
- *   needs_check)`: ok, name.
+ *   needs_check, chat_room, chat_event)`: ok, name. The due date is always needed, today or later (`date_needed`;
+ *   owner, 30 November 2026). With `chat_room` and `chat_event` the task is made from that chat message: managers
+ *   only, one task per message (a second call answers with the first), and the task links back to the message.
  * - POST `act(name, action, reason, note, proof_file, to_user, due_date, revision)`: ok, task.
  * A refusal is an answer `{ok: false, code, message}`; the app shows its own fixed sentence for the code (and says that nothing was changed).
  */
@@ -171,7 +177,8 @@ enum class RefusalCode(val wire: String, val sentence: String) {
     REASON_NEEDED("reason_needed", "Please give the reason."),
     PROOF_NEEDED("proof_needed", "Finishing this task needs what it asks for."),
     UNASSIGNED("unassigned", "This task has no person yet. Give it to someone first."),
-    DATE_NEEDED("date_needed", "Please give the new due date."),
+    // One code for both of the server's cases: a moved date that is missing, and a new task's date missing or in the past.
+    DATE_NEEDED("date_needed", "Please give the due date. A new task's due date cannot be in the past."),
     TITLE_NEEDED("title_needed", "A task needs a title."),
     PLACE_NEEDED("place_needed", "A task without a person needs a project or a department, so someone sees it."),
     BAD_VALUE("bad_value", "Something in this task is not a value the server knows."),
@@ -215,9 +222,13 @@ data class TaskPerson(val user: String, val level: Level, val projects: Set<Stri
 data class TaskInput(val reason: String? = null, val note: String? = null, val hasFile: Boolean = false, val toUser: String? = null, val dueDate: LocalDate? = null)
 
 /**
- * A task to add (#169 `add`). Kind and priority are left to the server's defaults (Request, Medium).
- * [requestId] is the one ID of this new task: a retry after a lost answer sends the same, so the server can refuse
- * to make it twice (#169 `add` has no such field yet: it needs one and a duplicate check).
+ * A task to add (#169 `add`). Kind and priority are left to the server's defaults (Request, Medium). The server
+ * always asks for [dueDate], today or later; it is nullable here only so the rule can say that it is missing.
+ * [requestId] is the one ID of this new task, and a retry after a lost answer sends the same. #169's `add` has no
+ * such field and no duplicate check yet, so until it has, a retry may make a second task: the screens say that it
+ * may already have been added and to look before trying again, and promise nothing more.
+ * [chatRoom] and [chatEvent] are the server's `chat_room` and `chat_event`: both set when the task is made from a
+ * chat message (the room's ID and the message's), both null otherwise.
  */
 data class NewTask(
     val title: String,
@@ -229,6 +240,8 @@ data class NewTask(
     val needsCheck: Boolean = false,
     val description: String? = null,
     val requestId: String,
+    val chatRoom: String? = null,
+    val chatEvent: String? = null,
 )
 
 /** What the server said. Nothing counts as done until it said so. */
@@ -250,6 +263,7 @@ object Tasks {
     /** "Due soon" and "this week" are the next 7 days, as on the server. */
     const val SOON_DAYS = 7L
     const val MAX_TEXT = 500
+    private const val NEW_DATE = "Please give the new due date."
 
     // --- who sees what -----------------------------------------------------------------------------------------
 
@@ -302,7 +316,7 @@ object Tasks {
                 else -> null
             }
             TaskAction.MOVE_DUE -> when {
-                input.dueDate == null -> Refusal(RefusalCode.DATE_NEEDED)
+                input.dueDate == null -> Refusal(RefusalCode.DATE_NEEDED, NEW_DATE)
                 !manages(who, task) || (responsible && who.user != task.assignedBy && who.level != Level.TOP) ->
                     Refusal(RefusalCode.NOT_ALLOWED, "The due date is moved by the person who gave the task or a manager.")
                 else -> null
@@ -322,7 +336,7 @@ object Tasks {
         action.needsReason && input.reason.isNullOrBlank() -> Refusal(RefusalCode.REASON_NEEDED)
         action == TaskAction.DONE -> proof(task, input)
         action == TaskAction.ASSIGN && input.toUser == null -> Refusal(RefusalCode.NOT_ALLOWED, "Choose the person first.")
-        action == TaskAction.MOVE_DUE && input.dueDate == null -> Refusal(RefusalCode.DATE_NEEDED)
+        action == TaskAction.MOVE_DUE && input.dueDate == null -> Refusal(RefusalCode.DATE_NEEDED, NEW_DATE)
         else -> null
     }
 
@@ -335,22 +349,32 @@ object Tasks {
         else check(who, task, action, TaskInput(reason = "-", note = "-", hasFile = true, dueDate = LocalDate.of(1970, 1, 1))) == null // not LocalDate.EPOCH: Android's Java lacks it (crash on the Samsung, 30 Nov)
     }.toSet()
 
-    /** Only what the person must fill in themselves; whether they may give it to that person is the server's. */
-    fun missingNew(level: Level, task: NewTask): Refusal? = when {
+    /**
+     * A new task always has a due date, today or later (owner, 30 November 2026; #169 `check_due_for_new`). Not a
+     * setting: the server refuses anything else with `date_needed`. Null when the date is fine.
+     */
+    fun dueForNew(due: LocalDate?, today: LocalDate): Refusal? = when {
+        due == null -> Refusal(RefusalCode.DATE_NEEDED, "Please give the due date.")
+        due.isBefore(today) -> Refusal(RefusalCode.DATE_NEEDED, "The due date cannot be in the past.")
+        else -> null
+    }
+
+    /** Only what the person must fill in themselves, the due date last as on the server; whether they may give it to that person is the server's. */
+    fun missingNew(level: Level, task: NewTask, today: LocalDate): Refusal? = when {
         level == Level.NO_LOGIN -> Refusal(RefusalCode.NOT_ALLOWED, "You cannot add tasks.")
         task.title.isBlank() -> Refusal(RefusalCode.TITLE_NEEDED)
         task.responsible == null && !level.leads -> Refusal(RefusalCode.NOT_ALLOWED, "A task you add needs a person. Managers may leave it without one.")
         task.responsible == null && task.project == null && task.department == null -> Refusal(RefusalCode.PLACE_NEEDED)
-        else -> null
+        else -> dueForNew(task.dueDate, today)
     }
 
-    /** May this person add this task (#169 `check_new`)? Null when they may. */
-    fun checkNew(who: TaskPerson, task: NewTask, assignable: Set<String>): Refusal? {
+    /** May this person add this task (#169 `check_new`, then `check_due_for_new`)? Null when they may. */
+    fun checkNew(who: TaskPerson, task: NewTask, assignable: Set<String>, today: LocalDate): Refusal? {
         if (who.level == Level.NO_LOGIN || who.user.isEmpty()) return Refusal(RefusalCode.NOT_ALLOWED, "You cannot add tasks.")
         if (task.title.isBlank()) return Refusal(RefusalCode.TITLE_NEEDED)
         val probe = TeamTask("", task.title, TaskState.OPEN, task.dueDate, task.project, task.department, task.responsible, who.user)
         if (task.responsible != null && !mayAssignTo(who, probe, task.responsible, assignable)) return Refusal(RefusalCode.NOT_ALLOWED, "You cannot give a task to that person.")
-        return missingNew(who.level, task)
+        return missingNew(who.level, task, today)
     }
 
     /** The server's refusal code as the app's own refusal: an unknown code says only that nothing was changed. */

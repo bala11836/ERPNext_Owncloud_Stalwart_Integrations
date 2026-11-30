@@ -172,7 +172,9 @@ class MobileNativeTests(unittest.TestCase):
         tasks = kotlin['TasksScreen.kt']
         self.assertIn('val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }', tasks)
         signed = tasks.split('fun signed(what: String, small: Boolean, go: () -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> if (signed) go() else trouble = why }'))
+        self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }'))
+        # A second tap while the fingerprint is asked asks nothing more.
+        self.assertLess(signed.index('if (busy) return'), signed.index('if (!signs(small)) return go()'))
         self.assertEqual(tasks.count('actions.sign('), 1)
         self.assertIn('val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }', tasks)
         self.assertIn('private val SMALL_STEPS = setOf(TaskAction.START, TaskAction.WAIT)', tasks)
@@ -187,8 +189,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('actions.sign(Tasks.questionNew(new, people)) { signed, why ->', chat)
         # And it exists only while the tasks module is on: switched off, nobody makes a task from a message.
         self.assertIn('val makeTask = if ("tasks" in settings.modules) settings.chatMakeTask else "nobody"', chat)
-        self.assertEqual(re.findall(r'Chat\.mayMakeTask\(manager, it, (\w+(?:\.\w+)*)\)', chat), ['makeTask', 'makeTask'])
+        self.assertEqual(re.findall(r'Chat\.mayMakeTask\(manager, \w+, (\w+(?:\.\w+)*)\)', chat), ['makeTask'])
+        # One rule for both the page and the button; a message a task was made from offers no second (one task per message).
+        self.assertIn('val mayTask = { message: Message -> Chat.mayMakeTask(manager, message, makeTask) && !drafts.made(message.id) }', chat)
+        self.assertIn('thread?.messages?.firstOrNull { it.id == taskFor && mayTask(it) }', chat)
+        self.assertIn('ThreadView(room, thread, now, hours, mayTask, ', chat)
         self.assertEqual(chat.count('settings.chatMakeTask'), 1)
+        # Only managers make a task from a message (#169 `chat_source`): the setting can only switch that off.
+        self.assertIn('val CHAT_MAKE_TASK = OneOf("chat_make_task", "B40", "\\"Make a task\\" from a message", "managers", listOf("nobody", "managers"))', settings)
+        # A new task's due date is the server's rule (always one, today or later), not a setting.
+        self.assertNotIn('tasks_due', settings)
         self.assertIn('onTask = if (mayMakeTask(message)) ({ onTask(message.id) }) else null,', chat)
         # Both are off by default, and HR's covers only the person's own leave request and its cancelling.
         self.assertIn('YesNo("own_request_fingerprint", "B33", "Fingerprint to send or cancel one\'s own request", false)', settings)
@@ -306,7 +316,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val testBuild = BuildConfig.DEBUG', main)
         self.assertIn('check(BuildConfig.DEBUG || view.key != KeyState.NONE)', main)
         self.assertIn('Session.left()', main.split('override fun onStop()')[1].split('}')[0])
-        # The numbers are settings: 5 misses, 5 minutes away and 8 hours without a connection by default. A setting
+        # The numbers are settings: 5 misses, 3 minutes away and 12 hours (one site shift) without a connection by
+        # default, the owner's numbers of 27 November 2026. A setting
         # is used only within hard limits that are logic (3 to 10 misses, at most 30 minutes, at most 24 hours), so
         # no server and no test build can make the lock looser than them.
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lock.kt').read_text(encoding='utf-8')
@@ -321,8 +332,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('leftAt != null && (now < leftAt || now - leftAt >= awayMs.coerceIn(FEWEST_AWAY_MINUTES * 60_000L, MOST_AWAY_MINUTES * 60_000L))', rules)
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("lock_misses", "B45", "Misses before the key is erased", 5, LockRules.FEWEST_MISSES, LockRules.MOST_MISSES, "misses", toNearestLimit = true)', settings)
-        self.assertIn('Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 5, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)', settings)
-        self.assertIn('Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 8, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)', settings)
+        self.assertIn('Whole("lock_away_minutes", "B44", "Fingerprint asked again after away", 3, LockRules.FEWEST_AWAY_MINUTES, LockRules.MOST_AWAY_MINUTES, "minutes", toNearestLimit = true)', settings)
+        self.assertIn('Whole("offline_lock_hours", "B46", "Without a connection the app locks after", 12, LockRules.FEWEST_OFFLINE_HOURS, LockRules.MOST_OFFLINE_HOURS, "hours", toNearestLimit = true)', settings)
         # A number outside its limits is never used as sent: a lock number becomes the nearest limit (never looser
         # than the hard limits, never looser than asked), any other the default; on the phone nothing changes.
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)

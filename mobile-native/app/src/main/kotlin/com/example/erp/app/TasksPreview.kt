@@ -99,7 +99,7 @@ fun TasksPreviewScreen(
                 !online -> TaskResult.NoConnection
                 // What the server must do too (#169 lacks it): the same request ID twice is one task, the first.
                 new.requestId in seen -> saved
-                else -> Tasks.checkNew(me, new, assignable)?.let { TaskResult.Refused(it) } ?: run {
+                else -> Tasks.checkNew(me, new, assignable, now.toLocalDate())?.let { TaskResult.Refused(it) } ?: run {
                     added += 1
                     seen = seen + new.requestId
                     all = all + created("TASK-1" + added.toString().padStart(4, '0'), new, me.user, now)

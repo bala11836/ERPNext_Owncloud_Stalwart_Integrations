@@ -2,7 +2,7 @@
 
 > **Generated file: do not edit by hand.** This is the project's work list (every "P" number used in
 > commits, pull requests, READMEs and `docs/decisions.md`) published from the maintainers' private
-> list on 28 November 2026, with every line kept. Only these categories are replaced, by placeholders: the
+> list on 30 November 2026, with every line kept. Only these categories are replaced, by placeholders: the
 > deploying organisation's name (`<tenant>`), host names (`example.com`), IP addresses
 > (documentation ranges), server file paths and rollback folders, mail addresses, names of people and
 > of third parties' internal products, business file names, and links to private records
@@ -88,6 +88,7 @@ until the owner says; the table only fixes the order to take them up.
 |---|---|---|---|
 | 5 | **P62** daily upstream watch (releases, security flaws, upgrade advice) | security: new flaws and fixes reach us only by chance today; advice only, no automatic upgrades | none; baseline first, dry-run a week; owner may place it higher |
 | 5a | **P100** mobile app checks in CI (build, typecheck, lint, tests, secret scan, code scanner, dependency advisories; app dependencies in the daily watch) | **owner** 26 Nov: tier 1; the build loop for every screen relies on these checks and CI checks nothing in `mobile/` today | scanners need an adoption check first; overlaps PR #75 (template) and P71 (workflows); next to P62 because it extends the watch |
+| 5b | **P127** Drive security: oCIS 8.2.4 and three fixes missing from 8.2 | security on what we run (30 Nov); placed here by the agent, the owner adjusts | with P126: owner 30 Nov, skip 8.2.4 and take the fixes with 9.0 (built on rc.3, draft #192) |
 | 6 | **P72** monitoring and alerting | VPS metrics, uptime, probe logs and backup audit live | phone delivery deferred; remaining storage and logging checks in P72 |
 | 7 | **P64** native app sign-in on production: latent auth-hook crash, stale client list | crash fix live since 21 Nov (`4a5151f`) | remaining: correct the stale native client list on production when the app goes live (P50) |
 | 8 | **P71** GitHub CI/CD and central secrets management: Actions deploy test and production, owner approves production; secrets in one managed place; "Refresh code" button removed | owner decision 21 Nov; removes the hand-run steps behind several slips today | plan settled 21 Nov, **scheduled for later** (owner go needed); order in the item; takes over deploy parts of P67, P54, P59 |
@@ -155,14 +156,14 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 
 | App | List | Items | Not done |
 |---|---|---|---|
-| General | [pending/general.md](p-list/general.md) | 30 | 30 |
-| DMS | [pending/dms.md](p-list/dms.md) | 1 | 1 |
-| Drive | [pending/drive.md](p-list/drive.md) | 1 | 1 |
-| Editor | [pending/editor.md](p-list/editor.md) | 3 | 3 |
-| ERP | [pending/erp.md](p-list/erp.md) | 15 | 15 |
+| General | [pending/general.md](p-list/general.md) | 32 | 32 |
+| DMS | [pending/dms.md](p-list/dms.md) | 2 | 2 |
+| Drive | [pending/drive.md](p-list/drive.md) | 4 | 4 |
+| Editor | [pending/editor.md](p-list/editor.md) | 4 | 4 |
+| ERP | [pending/erp.md](p-list/erp.md) | 20 | 20 |
 | Mail | [pending/mail.md](p-list/mail.md) | 6 | 6 |
 | Mobile | [pending/mobile.md](p-list/mobile.md) | 10 | 10 |
-| Portal (eZone) | [pending/portal.md](p-list/portal.md) | 4 | 4 |
+| Portal (eZone) | [pending/portal.md](p-list/portal.md) | 5 | 5 |
 | Raven and Insights | [pending/raven.md](p-list/raven.md) | 1 | 1 |
 | Sign-in | [pending/signin.md](p-list/signin.md) | 8 | 8 |
 | Test site | [pending/test-site.md](p-list/test-site.md) | 6 | 6 |
@@ -177,10 +178,8 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P06 | PAN verification and automatic constitution deduction | [ERP](p-list/erp.md) | none · **State:** open | open |
 | P07 | Remaining Frappe UI coverage review | [Portal (eZone)](p-list/portal.md) | erp, raven · **State:** open | open |
 | P08 | Latest global logout and fresh passkey sign-in | [Sign-in](p-list/signin.md) | portal, erp, drive, mail, dms · **State:** in progress | in progress |
-| P09 | Portal fullscreen toggle | [Portal (eZone)](p-list/portal.md) | none · **State:** open | open |
 | P10 | Desktop/iPhone Drive and calendar/contact clients | [Drive](p-list/drive.md) | mail · **State:** open | open |
 | P11 | Certificate issuance and renewal acceptance | [General](p-list/general.md) | none · **State:** in progress | in progress |
-| P12 | PTR and external mail delivery | [Mail](p-list/mail.md) | none · **State:** blocked | blocked |
 | P13 | Remaining users, app permissions and worker enrollment | [General](p-list/general.md) | signin, mail, dms · **State:** in progress | in progress |
 | P14 | Retained mobile/browser push acceptance | [Mobile](p-list/mobile.md) | erp, raven · **State:** open | open |
 | P15 | Existing SMTP health alerts | [Mail](p-list/mail.md) | none · **State:** open | open |
@@ -224,7 +223,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P70 | Mail and WhatsApp domain split: `tenant.example` for production, `example.com` for the demo | [General](p-list/general.md) | mail, test-site, erp, signin · **State:** open | open |
 | P71 | GitHub CI/CD and central secrets management: Actions deploy test and production; "Refresh code" button removed | [General](p-list/general.md) | test-site, erp, mail, drive, dms, signin · **State:** open | open |
 | P72 | Monitoring and alerting: know when something breaks (on the TrueNAS, watched from outside) | [General](p-list/general.md) | erp, drive, mail, dms, signin, editor, test-site · **State:** open | open |
-| P73 | Federated chat (Matrix or XMPP) in the mobile app, replacing Raven | [General](p-list/general.md) | mobile, raven, erp, signin · **State:** open · **Category:** long-term plan | open |
+| P73 | Federated chat (Matrix or XMPP) in the mobile app, replacing Raven | [General](p-list/general.md) | mobile, raven, erp, signin · **State:** in progress · **Category:** long-term plan | in progress |
 | P74 | Document and photo store in the mobile app (Drive / oCIS) | [Mobile](p-list/mobile.md) | drive, erp, signin · **State:** in progress | in progress |
 | P76 | Owner's passkey sign-in on the test site | [Sign-in](p-list/signin.md) | test-site · **State:** in progress | in progress |
 | P77 | First administrator chosen at setup; built-in `akadmin` switched off | [Sign-in](p-list/signin.md) | test-site · **State:** in progress | in progress |
@@ -235,7 +234,7 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P82 | ERP Mobile holds the passkeys; one phone and one computer session per user | [Sign-in](p-list/signin.md) | mobile, portal, erp, test-site · **State:** open | open |
 | P85 | Unformat brand public as the default; client brands supplied privately | [General](p-list/general.md) | portal, mobile, erp, signin · **State:** in progress | in progress |
 | P86 | Personal business files in the app, with a quota per user | [Mobile](p-list/mobile.md) | drive, erp, signin · **State:** open | open |
-| P87 | Camera videos in the mobile app (Frigate) | [Mobile](p-list/mobile.md) | general, signin · **State:** open | open |
+| P87 | Camera videos in the mobile app (Frigate) | [Mobile](p-list/mobile.md) | general, signin · **State:** open (stage 1, the Desk: merged, not deployed) | open |
 | P88 | Project camera sites connected to the NVR over the mesh | [General](p-list/general.md) | mobile · **State:** open | open |
 | P89 | Register of our changes to upstream apps, and an upgrade checklist | [General](p-list/general.md) | erp, portal, signin, drive, editor, mail, dms, raven, mobile · **State:** in progress | in progress |
 | P90 | Traefik security upgrade: pin Coolify's proxy to 3.7.20 | [General](p-list/general.md) | none · **State:** in progress | in progress |
@@ -250,10 +249,25 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P102 | Admin tools: single sign-on by default, the tailnet as the backup door | [General](p-list/general.md) | signin, test-site · **State:** open | open |
 | P103 | Request ID on every app action, and "what happened to my request" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
 | P104 | Version handshake between the server and the mobile apps | [ERP](p-list/erp.md) | mobile · **State:** open | open |
-| P105 | Test site ready for the native app's five-phone test round | [Test site](p-list/test-site.md) | erp, signin, mobile · **State:** blocked | blocked |
+| P105 | Test site ready for the native app's five-phone test round | [Test site](p-list/test-site.md) | erp, signin, mobile · **State:** in progress | in progress |
 | P106 | Short video clips with site incidents | [Mobile](p-list/mobile.md) | drive, erp · **State:** open | open |
 | P107 | User support: "Report a problem" in the apps, and an admin support desk | [General](p-list/general.md) | erp, mobile, portal, signin · **State:** parked | parked |
 | P108 | Remove Raven from ERPNext; all messages through our own channels | [General](p-list/general.md) | raven, mail, mobile, portal, signin, general · **State:** open | open |
 | P109 | A light mail client in the phone app (JMAP) | [Mobile](p-list/mobile.md) | mail, signin · **State:** open · **Category:** now | open |
 | P110 | Delegation of approvals (deputy, peers, the higher official) | [Mobile](p-list/mobile.md) | erp, signin · **State:** open | open |
+| P111 | Desk: an always-visible top bar instead of the auto-hiding menu | [Portal (eZone)](p-list/portal.md) | erp, drive, dms, mail, editor, raven · **State:** in progress | in progress |
+| P112 | Applications open only inside the Desk | [Portal (eZone)](p-list/portal.md) | erp, drive, dms, mail, editor, signin · **State:** in progress | in progress |
+| P113 | The public repository takes the application's internal name | [General](p-list/general.md) | erp, portal · **State:** in progress | in progress |
+| P114 | DMS inside the Desk: its header band and logo removed | [DMS](p-list/dms.md) | portal · **State:** in progress | in progress |
+| P115 | Drive inside the Desk: header band removed, Spaces first, one look for folders | [Drive](p-list/drive.md) | portal · **State:** in progress | in progress |
+| P116 | Mail inside the Desk: one fixed left pane | [Mail](p-list/mail.md) | portal · **State:** in progress | in progress |
+| P117 | Office editor: the header changes of spreadsheets also in text documents and presentations | [Editor](p-list/editor.md) | drive · **State:** in progress | in progress |
+| P118 | Waiting approvals with their details, in one call; request ID and version check for ERPNext approvals | [ERP](p-list/erp.md) | mobile · **State:** open | open |
+| P119 | The trail of an item: who did what, when, with reasons | [ERP](p-list/erp.md) | mobile · **State:** open | open |
+| P120 | "Decided by me" and "sent by me" | [ERP](p-list/erp.md) | mobile · **State:** open | open |
+| P121 | Team tasks: pick up, assign and track work to completion, with one board for every level | [ERP](p-list/erp.md) | portal, mobile, dms, general · **State:** in progress | in progress |
+| P122 | The person's own check-in on the phone: shift, selfie, no location, made-up location, correction, refusal codes | [ERP](p-list/erp.md) | mobile · **State:** in progress | in progress |
+| P124 | Our own copies of every upstream app we run | [General](p-list/general.md) | test-site, erp, mail, drive, editor, dms, signin · **State:** in progress | in progress |
+| P126 | Drive: upgrade ownCloud Infinite Scale from 8.2 to 9.0, keeping our registration workarounds | [Drive](p-list/drive.md) | editor, dms, mobile · **State:** in progress | in progress |
+| P127 | Drive security: oCIS 8.2.4, and three fixes the 8.2 line does not have | [Drive](p-list/drive.md) | editor · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

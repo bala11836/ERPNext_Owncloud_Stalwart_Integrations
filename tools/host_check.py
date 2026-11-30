@@ -21,6 +21,10 @@ Subcommands (all read a private JSON config, see tools/render_host_checks.py):
                   registered again; non-zero when it does not come back;
   editor-setup    (P80) once per host: create the low-rights Drive account the
                   editor check signs in with and its app token (root-only file).
+  network         (P128) the server still reaches the internet: an IPv4 default
+                  route, a name lookup and a connection out; mails the admin when
+                  this breaks and again when it is back, and exits non-zero while
+                  it is broken.
 
 Why the editor needs this: Drive learns which editors exist only when the bridge
 (`collaboration`) starts and registers. Recreating or restarting ocis alone
@@ -739,6 +743,43 @@ def watch(config, env):
     return 1 if alerts else 0
 
 
+NETWORK_DEFAULTS = {'resolve': [], 'connect': {}}  # the names come from the private profile (render_host_checks)
+
+
+def network_check(config, env):
+    """P128 (owner, 30 November 2026): on 29 November the test server lost its IPv4 address under heavy load (the
+    network service timed out setting the route) and nobody noticed for 15 hours, because the tailnet still worked.
+    Checks, without changing anything: an IPv4 default route, each name in `network.resolve`, a TCP connection to
+    `network.connect`. Mails when it breaks and when it is back (the tailnet usually still carries the mail), and
+    exits 1 while it is broken so the journal and any wrapper see it."""
+    net = dict(NETWORK_DEFAULTS, **(config.get('network') or {}))
+    problems = []
+    code, out = env.run(['ip', '-4', 'route', 'show', 'default'])
+    if code != 0 or not out.strip():
+        problems.append('no IPv4 default route: the network card may have lost its address '
+                        '(`networkctl status` shows it; `networkctl reconfigure <card>` re-applies its settings)')
+    for name in net.get('resolve') or []:
+        code, out = env.run(['getent', 'hosts', str(name)])
+        if code != 0 or not out.strip():
+            problems.append('name lookup fails: ' + str(name))
+    target = net.get('connect') or {}
+    if target.get('host') and not env.tcp(target['host'], target.get('port', 443), timeout=5):
+        problems.append('no connection out to %s:%s' % (target['host'], target.get('port', 443)))
+    before = read_json(config, 'network.json').get('problems') or []
+    write_json(config, 'network.json', {'checked_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                                        'problems': problems})
+    host = config.get('host_label') or socket.gethostname()
+    for problem in problems:
+        log('ALERT: ' + problem)
+    if problems and not before:
+        notify(config, env, 'Network lost on ' + host, 'The server ' + host + ' cannot reach the internet:\n\n- '
+               + '\n- '.join(problems) + '\n\nChecked by host_check.py network (P128). A mail follows when it is back.')
+    elif before and not problems:
+        notify(config, env, 'Network back on ' + host, 'The server ' + host + ' reaches the internet again.')
+        log('network back')
+    return 1 if problems else 0
+
+
 def wait_tailnet(config, env, timeout):
     """Best effort: wait for the tailnet address; never block boot for long or fail it."""
     address = config.get('tailnet_ip')
@@ -759,7 +800,7 @@ def wait_tailnet(config, env, timeout):
 def main(argv=None, env=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('command', choices=['boot', 'watch', 'wait-tailnet', 'editor', 'editor-restart',
-                                            'editor-setup'])
+                                            'editor-setup', 'network'])
     parser.add_argument('--config', required=True)
     parser.add_argument('--timeout', type=int, default=60, help='wait-tailnet only')
     args = parser.parse_args(argv)
@@ -775,6 +816,8 @@ def main(argv=None, env=None):
         return editor_restart(config, env)
     if args.command == 'editor-setup':
         return editor_setup(config, env)
+    if args.command == 'network':
+        return network_check(config, env)
     return wait_tailnet(config, env, args.timeout)
 
 

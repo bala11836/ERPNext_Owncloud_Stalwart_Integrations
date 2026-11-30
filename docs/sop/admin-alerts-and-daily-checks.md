@@ -28,8 +28,10 @@ Every working day, first thing. Also after any release, restart or power or netw
 2. **Backups:** last night's backup finished for every part (ERP, documents, sign-in, mail, files), and the
    weekly restore drill passed. A missing result is a failure, not "probably fine".
 3. **Upstream watch digest** (new each day only when something changed): anything marked **upgrade now** goes to
-   the owner the same day, before feature work. Read the "upstream posts" page of the digest for replies to our
-   posts.
+   the owner the same day, before feature work. Anything under **Hold: stay on our version (licence)** goes to the
+   owner the same day too, and follows [licence change](upstream-licence-change.md). Read the "upstream posts" page
+   of the digest for replies to our posts. The copy job's `status.json` on the test VM (P124) is less than two days
+   old and lists no failures.
 4. **Drift check:** every production stack clean. A stack "behind" means a release missed it.
 5. **Office editor safety check:** no failed saves waiting.
 6. **Mail health:** the mail health check is green and the sender accounts work.
@@ -66,3 +68,21 @@ rules).
 
 Where each result is read (addresses, server paths, the monitoring page), who the operator is, and where the daily
 line is written are in the private operations repository.
+
+## "Network lost on <server>" (P128)
+
+**Who:** the administrator. **When:** the mail arrives (the server's network check runs every two minutes and
+mails once when it breaks, once when it is back).
+
+1. Sign in to the server over the private network (the tailnet usually still works when the internet does not).
+2. Look: `ip -4 -br addr` (does the main network card still have its address?), `ip route show default`,
+   `networkctl status`.
+3. If the card lost its address or its route (on the test server on 29 November 2026, the network service timed
+   out under heavy load and marked the card failed): `sudo networkctl reconfigure <card>` re-applies its settings;
+   nothing is changed. Then check again that a name resolves and the internet answers.
+4. If the card has its address and the route but nothing answers: the router or the provider; note the time and
+   tell the owner.
+5. **Record** a live-change receipt in the private records (what was found, what was run, the time), and avoid
+   several image builds at once on that server for the rest of the day.
+6. **If it goes wrong:** if `reconfigure` does not bring the address back, do not reboot a production server
+   without the owner's go; on the test server a reboot is acceptable after the running builds finished.

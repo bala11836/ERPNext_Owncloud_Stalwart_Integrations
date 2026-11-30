@@ -6,6 +6,83 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-11-30
 
+### What the app's attendance and face screens need from the server (P122)
+
+- **Owner (30 November 2026, "yes" to the developer's request on #193):**
+  - **A rejection is final.** `review` and `review_many` take `Reject` beside `Return`, a reason on every reject; a
+    rejected entry (state `Rejected`) makes no HR attendance, cannot be captured or corrected again (own check-ins
+    too: `self_correct` refuses it with `rejected_final`; a `Returned` one can still be corrected), and the person
+    who recorded it is told "the day is not counted" (the existing Notification Log path).
+  - **Send back to correct is a site setting, off by default:** Field Site `return_for_correction`. **This changes
+    behaviour:** after the migrate, `Return` is refused (`return_off`) at every site until the admin ticks it.
+  - **The engineer's check is a site setting, off by default:** Field Site `engineer_verification`. **This changes
+    behaviour:** after the migrate, a sent entry goes straight to the project manager at every site until the
+    admin ticks it; an engineer's own capture is still marked Verified, and entries already in Pending Verification
+    stay there.
+  - `bootstrap`'s `sites[]` carry `shift_now` and `face_on` (from the site config's face switch).
+  - `save_capture` takes optional `chosen_by` (`matched`, `picked`, `by_hand`) and `score`, kept read-only on the
+    entry (`face_chosen_by`, `face_score`) and shown in `entry` and `approvals`; the face queue fills them itself.
+  - **A second face registration** (the face is already enrolled with the current model, or the look-alike
+    override) is kept apart and not used for matching until the site's project manager or an HR manager, not the
+    person who registered it, confirms it; meanwhile the worker's team entries are marked
+    `face_registration_unconfirmed` and never approve themselves. Enrolling again after a model change is not a
+    second registration (its old templates cannot be matched anyway).
+  - **The agreement** from the server: `face_agreement` answers the version and the text per language from site
+    config `custom_hr_face.agreement` (the text names the company, so it stays in the deployment profile); without
+    it, the draft's version and no text.
+- **Why:** the project manager's authority is final and every rule is read from the server, so a change of mind is a
+  setting, not an app change. Older apps keep working: every new argument is optional; an older app that offers
+  Return gets a clear refusal where the site does not allow it.
+- **Where:** `custom_hr/domain.py` (`review_decision`, `verification_needed`, `face_choice`, `may_correct`),
+  `face.py` (`agreement`, `second_registration`, `validate_confirmation`), `service.py`, `face_service.py`,
+  `face_queue.py`, `api.py`, the Field Site, Field Attendance Entry and Field Face Enrolment definitions (a migrate
+  adds the fields), `public/custom_hr/field.js` (Reject; Return only where allowed), `contract.py` (fingerprint
+  renewed), `docs/sop/attendance-approval.md`, `docs/sop/field-face-enrolment-and-consent.md`, the module README and
+  API.md, `tests/test_app_screens.py`, `custom_hr/integration_tests.py`.
+
+### A live-person step, rate limits and a look-alike override for face attendance (P125)
+
+- **Owner (30 November 2026, "go"):**
+  - **Live-person step:** the phone app asks for a random blink or head turn and checks it on the phone (MediaPipe)
+    before it sends a face; the server takes the app's report as `live_step` on identification, team captures and
+    enrolment, validates it strictly and records `live_step_passed`. A Field Site setting
+    (`face_live_step_required`) makes it required; **off by default** so older apps keep working. No video is sent.
+  - **Rate limits** per person on identification and captures (120 an hour) and enrolment (40 an hour): the owner said up to 30 workers under one supervisor and up to 30 people enrolled in one go; the app waits and tries again on a 429.
+  - **Look-alikes:** HR or the Field Attendance Manager may enrol a face that matches another employee with a
+    reason (10 to 300 characters), recorded with who and when; everyone else keeps the nameless refusal.
+- **Why:** MiniFASNet is accepted with a recorded exception (entry below); a second, independent check on the phone
+  makes a photo of a screen harder. The server cannot verify the phone's step, so it is a report, not proof: the
+  live-face check stays. Rate limits stop anyone from testing photographs against the project without bound. Twins
+  exist; refusing them for ever would leave a real worker without face attendance, and the identity documents, not
+  the face, tell them apart (SOP step 5a).
+- **Where:** `custom_hr/face.py` (`validate_live_step`, `live_step_outcome`, `validate_override_reason`),
+  `face_service.py`, `face_queue.py`, `api.py`, the Field Site, Field Face Capture and Biometric Consent
+  definitions (a migrate adds the fields), `contract.py` (fingerprint renewed, additive), register FRAPPE-30,
+  `docs/sop/field-face-enrolment-and-consent.md`, the module README, `tests/test_custom_hr_face.py`,
+  `tests/test_custom_hr_face_privacy.py`.
+
+### AuraFace and MiniFASNet accepted with a recorded exception; four follow-ups (P95, P125)
+
+- **Owner (30 November 2026):** #185 merged after its review, a licence test and a run on the test site; an
+  exception to "Choosing a tool", point 5 (actively maintained), recorded for three components: AuraFace v1 (no
+  change since August 2024), the MiniFASNet ONNX files (one maintainer) and Silent-Face (inactive since October 2023).
+- **Why the exception:** no maintained alternative that may be used commercially was found. SFace (OpenCV Zoo) has an
+  open question on its weights' licence and recognised worse in the phone trial; LibreFaceRec carries AuraFace's
+  weights; InsightFace's models need a paid licence (price on request); the free liveness models found reuse
+  MiniFASNet or are no longer maintained.
+- **Licence test (30 November 2026):** InsightFace's own `glintr100.onnx` (antelopev2, release v0.7) and AuraFace's,
+  compared layer by layer in network order: the same architecture, unrelated learned filters (cosine median 0.000,
+  maximum 0.016 over the 103 filters of 4096 values or more). The comparison found no sign that AuraFace was
+  derived from InsightFace's non-commercial model; a comparison of weights cannot prove it, so the decision rests on
+  that evidence and on fal's statement of its training data.
+- **Conditions:** reviewed before face attendance is switched on for real on production, or by 28 February 2027,
+  whichever comes first; the pins stay fixed by checksum; P125 adds a live-person step in the app (a random blink or
+  head turn, checked on the phone) that does not rely on MiniFASNet.
+- **Follow-ups (this change):** a failed live reading at enrolment is never taken as live; `hr_may_capture` and
+  `test_crowd` work only on the test deployment (`CLOUD_DEPLOYMENT_TIER=test`); the engine's Error Log row is kept;
+  `/face-trial` exists only where face attendance is on. Later: a rate limit on identification and enrolment, an HR
+  override for genuine look-alikes, floors for the live thresholds.
+
 ### Team tasks for the phone app: names, finished tasks, a photo as proof, due dates (P121)
 
 - **Owner (30 November 2026):** "go" for people's names on tasks, a list of finished tasks and a photo as proof

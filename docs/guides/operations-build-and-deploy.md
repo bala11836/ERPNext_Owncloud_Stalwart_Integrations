@@ -97,6 +97,11 @@ registers again.
   certificate; no copied wildcard (P11)": the copied wildcard had no renewal.
 - **Tests import the real module under test; the repository check resolves our own imports.** Decision log,
   22 November 2026, "Tests import the real module under test" (P64, P68), after a fake copy hid a broken import.
+- **The ERP web server clears `X-Forwarded-SSL` and `X-Forwarded-Protocol`; upstream's
+  `TRUST_UPSTREAM_FORWARDED_PROTO` is switched on at the next frappe_docker bump.** Decision log, 26 November 2026,
+  "The ERP web server clears two forwarded headers now … (P98)" (owner: the recommended options): a browser's copy of
+  those headers reached Gunicorn. No manual step; the bump is an upgrade step in register entry BUILD-2, walked by the
+  [upgrade checklist](../sop/upgrade-checklist.md).
 
 ## 5. In the code
 

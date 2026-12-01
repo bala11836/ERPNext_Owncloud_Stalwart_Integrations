@@ -59,6 +59,9 @@ reads, with mail for what is serious.
 - **One inbox for the admin, one record per problem, critical alerts mailed at once, a daily summary, and a direct mail
   when ERP is down.** Decision log, 26 November 2026, "One alert inbox for the admin (P72, P53)" (owner: alerts nobody
   watches are no alerts).
+- ~~**The admin sees alerts and exceptions in a Desk widget.**~~ Decision log, 26 November 2026, "The admin receives
+  the alerts, and sees alerts and exceptions in a Desk widget (P72, P53)". Replaced: there is no Desk alerts entry
+  (owner, 29 November 2026); the inbox is opened at `/admin-alerts` until the alerts join the Inbox (P121).
 - **Every existing check reports through the sender, which replaces itself with the check where it is not set up.**
   Decision log, "Every check reports to the alert inbox (P72, stage 2)".
 - **The report method is reached only over the private network.** Same entry: on production a private entry point;

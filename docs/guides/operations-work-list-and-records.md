@@ -55,6 +55,18 @@ replaced, closed when done, and tied to the decision log, the SOPs and these gui
   (owner, 21 November 2026).
 - **Every adopted plan change gets a decision-log entry in the same change.** Owner, 18 November 2026 (`AGENTS.md`,
   "Decision log").
+- **Every decision-log entry names where a person finds it** (a `*Where:*` line: its SOP and guide, or "no manual
+  step" with the reason). Owner, 1 December 2026 (P162; checked by P161): a decision only in the log is never read by
+  the people who use the system.
+- **The public repository carries the application's internal name, `erpnext_drive_integrations`.** Decision log,
+  28 November 2026, "The repository carries the application's internal name (P113)": one name on GitHub, in the
+  ERP's installed apps and in About; GitHub redirects the old address. No manual step after the rename; working
+  copies use the new address.
+- **Pull requests are reviewed by the [pull request review SOP](../sop/pull-request-review.md):** work item, overlap
+  brief, another author's work accepted by name, the tested commit recorded. Working agreements (owner, 22 and
+  29 November 2026) and decision log, 29 and 30 November 2026 (P123).
+- **Opening, closing and publishing work items follow the [work items SOP](../sop/work-items.md):** P items public,
+  PP items private, only open work listed, numbers never reused. Owner, 21 and 28 November 2026.
 - **A standing session routine: read the newest handover and the priority list at the start, update the private
   records after every merge and production change, write a handover at the close.** Decision log, "A standing
   session routine, written into CLAUDE.md" (P59): a stack was missed in one promotion and an incident went

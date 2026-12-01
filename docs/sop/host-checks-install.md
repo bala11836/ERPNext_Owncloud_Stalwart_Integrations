@@ -24,7 +24,10 @@ On every new or rebuilt host, and after a change to the host-check templates.
 
 1. Install the alert sender first (`erpnext_drive_integrations/admin_alerts/README.md`, "Installing the sender"):
    both units report through it.
-2. Render the units from a checkout with the host's private profile (`tools/render_host_checks.py`).
+2. Render the units from a checkout with the host's private profile (`tools/render_host_checks.py`). Where the mail
+   server's public name does not reach its submission port from this host (production: it answers only on its
+   private-network address), set the alert mail's optional `address` to that private address; the certificate is
+   still checked for the public name, and no hosts-file line is added (decision log, 27 November 2026, P57).
 3. Install the check program, its config and the units; install the Docker drop-in that makes Docker wait for the
    private network.
 4. `systemctl daemon-reload`; enable the boot check and the restart-watch and network-check timers; start the

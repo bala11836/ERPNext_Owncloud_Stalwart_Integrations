@@ -107,7 +107,7 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | G1 | Production promotion (plan, rollback point, logs, checks, drift, release record) | operator, owner go | each release | in use | [production release](production-release.md) | yes |
-| G2 | Advisory and adoption checks; upstream-watch digest | agent, owner | promotion, upgrade, new dependency | in use | — | no |
+| G2 | Advisory and adoption checks; upstream-watch digest | agent, owner | promotion, upgrade, new dependency | in use | [advisories and adoption](security-advisories-and-adoption.md) | no |
 | G3 | Upgrade checklist: walk the register | operator | version change | in use | [upgrade checklist](upgrade-checklist.md) | yes |
 | G4 | Re-check manual live settings | operator | upgrade, recreate, reboot | in use | [live settings](live-settings-recheck.md) | yes |
 | G5 | Move a hand-made service onto the repository build | operator, owner | migration | in use | [moving a service](move-hand-made-service.md) | yes |
@@ -124,12 +124,12 @@ private companion.
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| H1 | Secret exposure and rotation (one step per secret) | agent reports, operator rotates | exposure, schedule | **gap** | — | yes |
+| H1 | Secret exposure and rotation (one step per secret) | agent reports, operator rotates | exposure, schedule | in use | [secret exposure](secret-exposure-and-rotation.md) | yes |
 | H2 | Certificate renewal and its reminder | operator | before expiry | **gap**: no reminder | [certificates](certificate-expiry.md) | yes |
-| H3 | DNS changes at the registrar | owner | cutover | ad hoc | — | yes |
-| H4 | Retire a host (keys, tailnet device, old sign-in providers) | operator, owner | retirement | used once | — | yes |
+| H3 | DNS changes at the registrar | owner | cutover | ad hoc | [DNS changes](dns-changes.md) | yes |
+| H4 | Retire a host (keys, tailnet device, old sign-in providers) | operator, owner | retirement | used once | [retire a host](retire-a-host.md) | yes |
 | H5 | VPN devices and branch routers | admin, owner | P29, P48 | designed | — | yes |
-| H6 | Clean up throwaway servers and temporary login files after tests | operator | after a test | **gap** | — | yes |
+| H6 | Clean up throwaway servers and temporary login files after tests | operator | after a test | in use | [cleaning up after a test](cleanup-after-tests.md) | yes |
 
 ### I. Records and publication
 
@@ -139,6 +139,8 @@ private companion.
 | I2 | Handover, release log, decision log, PR test record and overlap review | agent, owner | session close, each PR | in use | [session records](session-records.md) | yes |
 | I3 | Publish the public P list (leak scan, report read) | agent, owner | each P list change | in use | [publish the P list](publish-p-list.md) | yes |
 | I4 | Upstream posts | agent, owner | needs and workarounds | in use | [upstream posts](upstream-posts.md) | no |
+| I5 | Review a pull request before the owner merges: work item, tested commit, overlap, another author's work accepted by name | owner's agent, maintainer, owner | each pull request | in use | [pull request review](pull-request-review.md) | yes |
+| I6 | Open, close and publish work items (P public, PP private, numbers never reused) | whoever works, owner | each new or finished item | in use | [work items](work-items.md) | yes |
 
 ### J. Clients and branding
 

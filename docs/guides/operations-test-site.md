@@ -66,6 +66,10 @@ Follow `docs/test-rebuild-runbook.md` for the commands. In order:
 - **Data flows one way, production to test; never restore test data into production.** Owner (`AGENTS.md`).
 - **Test runs in a VM on the home server behind the production proxy.** Decision log, 18 November 2026, "Test site on
   a home server behind the production proxy": no extra hosting cost; plain pass-through by name failed in browsers.
+- **Forwarded headers are trusted on the sign-in host's private entry point only, and only from the test VM.**
+  Decision log, 18 November 2026, "Forwarded headers are trusted on the SSO host's private entry point from the test
+  VM only": the test site's sign-in passes through the production proxy, and nothing else may claim a forwarded
+  address. No manual step; the proxy settings come from the repository.
 - **Scrambled ("crippled") data: the last 60 days only, every personal detail replaced irreversibly, documents as
   placeholders, no mail, outbound mail, WhatsApp and payments off; testers keep only their login identity.** Decision
   log, 19 November 2026, "Test refresh: separate code and data buttons; crippled 60-day data": code a developer

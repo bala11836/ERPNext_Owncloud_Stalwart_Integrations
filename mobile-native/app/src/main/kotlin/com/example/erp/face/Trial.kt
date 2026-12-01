@@ -66,6 +66,7 @@ private const val SIGMA_CM = 0.15
 private const val AURA = "auraface_glintr100.onnx"
 private const val AURA_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60" // deployment/face-models.json
 private const val STRANGERS_SHA256 = "5cab33954d3a87d39c30716c4b8bc745989fa102e9584d06d052982bca7c1f32"
+private const val ICT_SHA256 = "5615de8402a2aa16ead451171c22e095ccfadcce3b6913139d359fff680f483c"
 /** Google's Face Landmarker model (Apache-2.0), the one the trial ran on the Samsung; FaceCamera's as well. */
 internal const val LANDMARKER = "face_landmarker.task"
 internal const val LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
@@ -131,7 +132,9 @@ class Engine(context: Context) {
         }
         // AuraFace on ONNX Runtime, the voice's engine (MD, 1 Dec 2026: "b"), instead of OpenCV's DNN: the same pinned .onnx,
         // the same input; on the PC its 512 numbers point the same way as OpenCV's (fas_fixture.py aura). Its usage
-        // statistics stay off, as for the voice.
+        // statistics stay off, as for the voice. Accepted gap (second review, 1 Dec): ONNX Runtime opens the copy by its
+        // path after copyAsset checked it, instead of the checked bytes, because handing it 250 MB in memory is too much
+        // for a 4 GB phone; the copy lies in the app's own files, which nothing else can write.
         ort.setTelemetry(false)
         aura = ort.createSession(copyAsset(context, AURA, AURA_SHA256).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
     }
@@ -229,8 +232,7 @@ class Engine(context: Context) {
                 (out[0].value as Array<FloatArray>)[0]
             }
         }
-        check(v.size == AURA_SIZE) { "AuraFace gave ${v.size} numbers, not $AURA_SIZE" }
-        return unit(v)
+        return unit(checkAuraSize(v))
     }
 
     /** Head angles from MediaPipe's transformation matrix (its layout is detected: translation is large). */
@@ -350,16 +352,32 @@ class Strangers(val race: ByteArray, val gender: ByteArray, val age: ShortArray,
 /** A model from the app's files, copied out of the APK once. A copy of another size (a cut-off copy, or an older model
  *  of the same name after an update) is made again (audit T-H9); the copy is synced to storage before it is used. With
  *  [sha256], the copy is used only when its checksum is that one (checked at every start); otherwise it is deleted. */
-fun copyAsset(context: Context, name: String, sha256: String? = null): File {
-    val f = File(context.filesDir, name)
-    val size = context.assets.openFd(name).use { it.length } // models are stored uncompressed (build.gradle.kts)
-    if (f.length() != size) {
-        val part = File(context.filesDir, "$name.part")
-        context.assets.open(name).use { i -> java.io.FileOutputStream(part).use { o -> i.copyTo(o); o.fd.sync() } }
+fun copyAsset(context: Context, name: String, sha256: String? = null): File =
+    // models are stored uncompressed (build.gradle.kts), so the asset's length is the file's
+    copyChecked(context.filesDir, name, context.assets.openFd(name).use { it.length }, { context.assets.open(name) }, sha256)
+
+/** copyAsset's work: a copy of another size is made again; with [sha256], a copy with another checksum is made again
+ *  once from the APK and checked again before it is refused (second review, 1 Dec). */
+internal fun copyChecked(dir: File, name: String, size: Long, open: () -> java.io.InputStream, sha256: String?): File {
+    val f = File(dir, name)
+    fun copy() {
+        val part = File(dir, "$name.part")
+        open().use { i -> java.io.FileOutputStream(part).use { o -> i.copyTo(o); o.fd.sync() } }
         check(part.renameTo(f)) { "could not keep $name" }
     }
-    if (sha256 != null) checkFile(f, sha256)
+    if (f.length() != size) copy()
+    if (sha256 != null && f.inputStream().use { sha256Hex(it) } != sha256) {
+        f.delete()
+        copy()
+        checkFile(f, sha256)
+    }
     return f
+}
+
+/** AuraFace must give its 512 numbers; anything else stops the check. */
+internal fun checkAuraSize(v: FloatArray): FloatArray {
+    check(v.size == AURA_SIZE) { "AuraFace gave ${v.size} numbers, not $AURA_SIZE" }
+    return v
 }
 
 /** [f] is kept only when its SHA-256 is [sha256]; otherwise it is deleted (the next start copies it again) and refused. */
@@ -410,7 +428,7 @@ internal fun pinned(bytes: ByteArray, name: String, sha256: String): ByteBuffer 
     return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).also { it.rewind() }
 }
 
-/** One frame's reading; [face] (112 x 112, lined up) is kept for AuraFace and released by whoever keeps it. */
+/** One frame's reading: MiniFASNet's chance of a live face, and [face] (112 x 112, lined up, B, G, R) for AuraFace. */
 class Reading(val real: Double, val face: ByteArray)
 
 /** Scale, rotation (row-major 3x3) and shift that best move src onto dst, weighted (Horn's quaternion method). */
@@ -491,7 +509,8 @@ class FaceModel(
             m[a * n + b] = v
             m[b * n + a] = v
         }
-        inverse = FaceMaths.choleskyInverse(m, n) // was OpenCV's invert(DECOMP_CHOLESKY)
+        // was OpenCV's invert(DECOMP_CHOLESKY); a matrix that is not positive definite is a broken model file
+        inverse = runCatching { FaceMaths.choleskyInverse(m, n) }.getOrElse { throw IllegalStateException("The face shape model (ict468.bin) is unusable") }
     }
 
     /** The 100 identity numbers that best explain a shape (expressions are fitted and set aside), and the rigid-part error in cm. */
@@ -530,8 +549,7 @@ class FaceModel(
 
     companion object {
         fun load(context: Context): FaceModel {
-            val bytes = context.assets.open("ict468.bin").use { it.readBytes() }
-            val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val b = pinned(context.assets.open("ict468.bin").use { it.readBytes() }, "ict468.bin", ICT_SHA256).order(ByteOrder.LITTLE_ENDIAN)
             val expr = b.int
             fun read(n: Int) = DoubleArray(n) { b.float.toDouble() }
             val canon = read(POINTS * 3)

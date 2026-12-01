@@ -66,6 +66,8 @@ class FaceImageTest {
     @Test
     fun shapeMathsMatchOpenCv() {
         val all = rows("maths_opencv.txt")
+        assertEquals(300, all.count { it[0] == "eigen" })
+        assertEquals(8, all.count { it[0] == "invert" })
         var worst = 0.0
         for (p in all.filter { it[0] == "eigen" }) {
             val ints = p.subList(2, 11).map { it.toDouble() / 1024 }

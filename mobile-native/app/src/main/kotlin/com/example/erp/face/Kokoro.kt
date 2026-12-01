@@ -46,9 +46,9 @@ class Kokoro(private val context: Context) {
         // A second guard beside the removed telemetry starter (manifest) and the refused address (network_security.xml):
         // ONNX Runtime's own switch for its usage statistics, off (second review, 1 Dec).
         env.setTelemetry(false)
-        session = env.createSession(copyAsset(context, MODEL).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
+        session = env.createSession(copyAsset(context, MODEL, PINS.getValue(MODEL)).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
         for (name in listOf("us_gold.json", "us_silver.json")) {
-            val words = JSONObject(context.assets.open(name).bufferedReader().use { it.readText() })
+            val words = JSONObject(pinnedText(name))
             for (key in words.keys()) {
                 if (dictionary.containsKey(key)) continue // gold before silver
                 val entry = words.get(key)
@@ -60,7 +60,7 @@ class Kokoro(private val context: Context) {
                 if (sounds.isNotEmpty()) dictionary[key] = sounds
             }
         }
-        val tokens = JSONObject(context.assets.open("kokoro_tokenizer.json").bufferedReader().use { it.readText() })
+        val tokens = JSONObject(pinnedText("kokoro_tokenizer.json"))
             .getJSONObject("model").getJSONObject("vocab")
         for (key in tokens.keys()) if (key.length == 1) vocab[key[0]] = tokens.getLong(key)
         // Sounds made by an older version of the rules or the model are never played again: the folder is emptied.
@@ -131,8 +131,16 @@ class Kokoro(private val context: Context) {
         return out.toString()
     }
 
+    private fun pinnedBytes(name: String): ByteArray {
+        val bytes = context.assets.open(name).use { it.readBytes() }
+        pinned(bytes, name, PINS[name] ?: error("$name is not a pinned voice file"))
+        return bytes
+    }
+
+    private fun pinnedText(name: String) = String(pinnedBytes(name), Charsets.UTF_8)
+
     private fun style(voice: String): FloatArray = styles.getOrPut(voice) {
-        val bytes = context.assets.open("$voice.bin").use { it.readBytes() }
+        val bytes = pinnedBytes("$voice.bin")
         val floats = FloatArray(bytes.size / 4)
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
         floats
@@ -185,6 +193,16 @@ class Kokoro(private val context: Context) {
 
     companion object {
         const val MODEL = "kokoro_q8.onnx"
+
+        /** Every voice file is used only when it is the pinned one (second review, 1 Dec): the face trial's files. */
+        val PINS = mapOf(
+            MODEL to "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478",
+            "af_heart.bin" to "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b",
+            "af_bella.bin" to "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b",
+            "us_gold.json" to "dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f",
+            "us_silver.json" to "de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475",
+            "kokoro_tokenizer.json" to "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34",
+        )
         const val VERSION = "5.12" // of the sound rules and the model: a new one empties the stored sentences
         const val SPEED = 0.95f // a little slower than normal: calm and clear
         private const val VOWELS = "aeiouAEIOUæɑɐɒɔəɛɜɪʊʌ"

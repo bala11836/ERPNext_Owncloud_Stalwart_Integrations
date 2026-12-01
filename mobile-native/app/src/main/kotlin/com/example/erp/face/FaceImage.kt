@@ -95,7 +95,9 @@ internal object FaceImage {
         return FloatArray(3 * n) { k -> ((bgr[(k % n) * 3 + 2 - k / n].toInt() and 0xff) - 127.5f) * scale }
     }
 
-    /** a * b + c rounded once, as a fused multiply-add (the product of two floats is exact in a double). */
+    /** a * b + c as OpenCV's fused multiply-add: the product of two floats is exact in a double, but the sum is rounded
+     *  twice (to a double, then to a float), which can differ from one fused rounding; on the PC's 300 frames (FaceImageTest)
+     *  it never did. Android's Math.fma needs API 33. */
     private fun fma(a: Float, b: Float, c: Float) = (a.toDouble() * b + c).toFloat()
 
     /** OpenCV's BORDER_REFLECT_101 (gfedcb|abcdefgh|gfedcba); a row or column of one pixel repeats it. */

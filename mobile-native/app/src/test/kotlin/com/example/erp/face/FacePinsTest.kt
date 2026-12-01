@@ -74,4 +74,34 @@ class FacePinsTest {
         assertTrue(fasLive(floatArrayOf(0f, 0f, 10f)) < 0.01)
         assertEquals(1.0 / 3, fasLive(floatArrayOf(5f, 5f, 5f)), 1e-12)
     }
+
+    @Test
+    fun aWrongCopyIsMadeAgainOnceThenRefused() {
+        val dir = Files.createTempDirectory("copy").toFile()
+        var opened = 0
+        val good = { opened++; abc.inputStream() }
+        File(dir, "m").writeBytes("abd".toByteArray()) // the same size, another checksum: made again from the APK
+        assertEquals("abc", copyChecked(dir, "m", 3, good, abcSha).readText())
+        assertEquals(1, opened)
+        assertEquals("abc", copyChecked(dir, "m", 3, good, abcSha).readText()) // a good copy is kept
+        assertEquals(1, opened)
+        File(dir, "m").delete()
+        copyChecked(dir, "m", 3, good, null) // no checksum: the size only, as for files without a pin
+        assertEquals(2, opened)
+        val bad = { "abd".byteInputStream() } // the APK itself holds another file
+        assertThrows(IllegalStateException::class.java) { copyChecked(dir, "x", 3, bad, abcSha) }
+        assertFalse(File(dir, "x").exists())
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun theMathsRefuseWhatTheyCannotUse() {
+        assertThrows(IllegalStateException::class.java) { FaceMaths.choleskyInverse(doubleArrayOf(1.0, 2.0, 2.0, 1.0), 2) }
+        assertThrows(IllegalStateException::class.java) { FaceMaths.choleskyInverse(doubleArrayOf(Double.NaN, 0.0, 0.0, 1.0), 2) }
+        val (value, vector) = FaceMaths.topEigen(DoubleArray(16))
+        assertEquals(0.0, value, 0.0)
+        assertEquals(1.0, vector.sumOf { it * it }, 1e-12) // a unit vector, so the turn it gives is a real one
+        assertEquals(AURA_SIZE, checkAuraSize(FloatArray(AURA_SIZE)).size)
+        assertThrows(IllegalStateException::class.java) { checkAuraSize(FloatArray(AURA_SIZE - 1)) }
+    }
 }

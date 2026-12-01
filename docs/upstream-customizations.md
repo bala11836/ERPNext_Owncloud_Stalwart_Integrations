@@ -335,6 +335,20 @@ Made against: v16.60.2 (`2df0425`).
   which opens Frappe's own search. It is hidden where that row is missing or already shown (an application opened
   on its own). **Upgrade: re-check** the row and a search in each Desk application; **silent** if Frappe renames
   the class (the row would be hidden).
+- **Keyword search field (P31, first step; owner, 1 December 2026; made against Frappe 16.60.2):**
+  `public/keyword-search-20261201.js` puts a search field of ours (`.uf-ks`) at the start of the page head's
+  `.standard-items-section` (found through `frappe.container.page`) on every page whose sidebar app
+  (`frappe.app.sidebar.get_sidebar_app()`) is ERPNext or Frappe HR; under 768 px it is a button that opens the
+  field. It reads `frappe.boot.user.can_read`, `can_create`, `can_search`, `can_get_report`,
+  `frappe.boot.allowed_reports` (with `module`, `report_type`, `ref_doctype`), `page_info` (`module`,
+  `system_page`), `module_sidebars` (`app`, `module`, `label`, Link items with `link_type`/`link_to`/`filters`),
+  `module_app`, `app_rail_host`, `single_types` and `tree_view_doctypes`, and asks our
+  `portal.keyword_search.doctype_modules` (Frappe's `get_can_read()` and `DocType.module`). It opens choices with
+  `frappe.set_route`, `frappe.new_doc(doctype, true)` and `frappe.app.sidebar.open_module`, the routes Frappe's own
+  search uses (`search_utils.js`). **Upgrade: re-check** a search and a choice of each kind (list, new form,
+  report, page, module) in ERPNext and Frappe HR, at desktop and phone width, as a limited role and an
+  administrator. **Silent** if a boot key, its fields or the page head's classes are renamed (fewer or no
+  results, or no field), or if `get_can_read()` moves (the server answer fails and only sidebar forms are offered).
 - **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
   above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
   `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,

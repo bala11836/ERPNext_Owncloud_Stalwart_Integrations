@@ -1707,7 +1707,16 @@ Made against: 3.4.2.
 
 - **TIKA-1** Apache Tika 3.2.3: plain image. **None.**
 - **GOTENBERG-1** Gotenberg 8.40.0: `--chromium-disable-javascript=true`,
-  `--chromium-allow-list=file:///tmp/.*` (hardening). **Re-check** flag names (loud).
+  `--chromium-allow-list=^file:///tmp/.*` (hardening; anchored with `^` since P164, which Gotenberg 9 asks for).
+  **Re-check** flag names (loud).
+- **GOTENBERG-2** Gotenberg reachable by Paperless only (P164, workaround for GHSA-3v3v-7mvv-p8cw, critical, no
+  fix in 8.x): Gotenberg is on its own stack's internal network and on `documents`, an internal network shared
+  with Paperless only (DMS creates it, processing joins it), not on the shared workspace network. Paperless reaches
+  it as `office-gotenberg` on that network. `tools/prepare_runtime.py` refuses any other member and any profile
+  network for Gotenberg; `tests/test_gotenberg_isolation.py`. **Re-check** at every Gotenberg or Paperless
+  upgrade; **workaround to retire** when we run a Gotenberg with the fix (9.11.1 or later), which needs a Paperless
+  that speaks the Gotenberg 9 routes (Paperless #14839). Gotenberg 9 removed `/forms/pdfengines/merge` and
+  renamed `pdfa` (tested 2 December 2026).
 - **COREDNS-1** CoreDNS 1.15.0: the Corefile is kept by the operator outside the
   repository. **Re-check** it.
 - **MARIADB-1** MariaDB 11.8.9: character-set flags, `MARIADB_AUTO_UPGRADE=1`, the image's

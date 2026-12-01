@@ -2974,3 +2974,30 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Gotenberg is reachable by Paperless only (P164, 2 December 2026)
+
+- **Found:** GHSA-3v3v-7mvv-p8cw (critical, published 1 December 2026): when Gotenberg's LibreOffice validates a
+  signed document, it fetches the certificate issuer's address outside every deny list, and lines can be injected
+  into that request. An unauthenticated service that speaks a line protocol can then be given commands. Gotenberg
+  8.x gets no fix. 9.11.1 has one, but **Gotenberg 9 breaks Paperless**: tested 2 December 2026 in a throwaway
+  container, `/forms/pdfengines/merge` answers 404 and the `pdfa` field 400 (Paperless #14839, closed without
+  support; gotenberg-client 1.2.0 still uses the 8.x routes). Documents reach Gotenberg through Paperless uploads
+  and mail, and Gotenberg shared the workspace network with every app (21 containers on the test site, including
+  the mail server's SMTP).
+- **Decision (owner: "go ahead with P164"):** the advisory's own workaround.
+  - Gotenberg leaves the workspace network. It stays on its own stack's internal network and joins `documents`, an
+    internal network shared with Paperless only. DMS creates it (`internal: true`) and processing joins it as
+    external, because DMS is deployed first everywhere.
+  - Its name is the workspace network's plus `-documents`, or `documents_network` in the profile.
+  - `prepare_runtime.py` refuses a render where anything else joins `documents`, or where Gotenberg is on any
+    other network, including the legacy networks a profile adds (P37).
+  - The Chromium allow list is anchored (`^file:///tmp/.*`).
+- **What Gotenberg can still reach:** Paperless's web port (it needs a signed-in session for anything that changes
+  data), Tika and the document worker on the processing network. It cannot reach the mail server, the ERP, Drive or
+  the identity service, and it has no way out.
+- **Later:** move to Gotenberg 9.11.1 or later once Paperless supports it. Then the isolation stays as defence in
+  depth.
+- **Where:** `deployment/stacks/processing.compose.json`, `deployment/stacks/dms.compose.json`,
+  `tools/prepare_runtime.py`, `tests/test_gotenberg_isolation.py`, register GOTENBERG-1 and -2. AI-assisted by
+  Claude Code.

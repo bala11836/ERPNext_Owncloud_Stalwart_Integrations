@@ -6,6 +6,26 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### The phone app's first release: one app, what is in it, a pilot, the release key, day one (P50, P137, P141, P158; recorded for P162)
+
+- **Decision (management's decisions, relayed on #212 and #225, and the owner, 1 December 2026: "its only one app.
+  not two"; "go as recommended"; "my colleague signs the app and we exchange the keys after the development";
+  "dont worry about this now"):**
+  - **One app** for every employee. The face part is an add-on download for the people who mark attendance or
+    register faces; every "office app / field app" split in earlier lists is void.
+  - **In the first release:** attendance and faces, Tasks, the Inbox and alerts, Chat and Mail (real, not stand-ins),
+    crash reports to our own server, and the Cockpit. **The Cockpit shows ERPNext's own number cards**, read as the
+    signed-in person under their own permissions; alerts and the locked screen carry no amounts.
+  - **A pilot at one site for two weeks**, then every site.
+  - **The release key:** the colleague's side signs the app; only the key's SHA-256 comes to us, before the pilot,
+    into production's attestation setting and `assetlinks.json` in the same deploy. The key itself stays with them.
+  - **Day one:** there is no attendance system before this app, so the first registration day is day one; nobody is
+    marked before their team is approved and their face confirmed, and there is no rollout or transition to plan.
+- **Why:** one app is simpler to sign, update and support; the pilot finds what the test site cannot; the signing
+  key never leaves the people who sign.
+- **Where (SOP, guide):** `docs/sop/field-phones.md`, `docs/sop/field-project-setup.md`, `docs/sop/native-app-link.md`,
+  `docs/guides/phone-app.md`, `docs/guides/field-attendance.md` (P162).
+
 ### Three more of the owner's decisions: faces per site, bank reconciliation, imports (P159, P118)
 
 The owner, 1 December 2026, "all as recommended":
@@ -21,6 +41,7 @@ The owner, 1 December 2026, "all as recommended":
 
 Why: the owner's rule that approvals are never skipped and nobody approves their own work, applied to the two
 ERPNext screens that submitted documents directly, and the face files limited to what each person needs.
+- **Where (SOP, guide):** `docs/sop/field-roles.md`, `docs/sop/field-teams.md`, `docs/guides/field-attendance.md`; the bank and import rules in the approvals SOP (P118's branch) (P162).
 
 ### P159 after its review, and the owner's further decisions on chat rooms, faces, members, engineers and face files
 
@@ -78,6 +99,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   and the admin get the face part (the download and the add-on manifest follow it); not every HR User. A project
   manager still gets none. The download itself is still the company's registered faces for every one of them; making
   it per site is not part of this.
+- **Where (SOP, guide):** `docs/sop/field-roles.md`, `docs/sop/field-teams.md`, `docs/sop/field-project-setup.md`, `docs/sop/leaver-offboarding.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Teams by department, HR's two levels, team requests, one approval screen, no manual face removal (P159)
 
@@ -139,6 +161,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   the removal comes from the Field Site's version history (`face_sync.row_deleted_at`).
 - **Then decided by the owner the same day** (see the entry above): a face registered again after a model change
   waits unless the server confirms the same person, and an engineer may lead a team.
+- **Where (SOP, guide):** `docs/sop/field-teams.md`, `docs/sop/field-roles.md`, `docs/sop/field-project-setup.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 
@@ -190,6 +213,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `www/face_trial.py`, the Field Attendance Entry record; API.md and the module README; tests in
   `tests/test_custom_hr_face_switch.py` (rewritten: there is no switch) and the new
   `tests/test_custom_hr_pm_everywhere.py`, and the updated suites. The mobile contract's fingerprint is renewed.
+- **Where (SOP, guide):** `docs/sop/field-project-setup.md`, `docs/sop/team-capture.md`, `docs/sop/own-check-in.md`, `docs/sop/attendance-approval.md`, `docs/sop/field-phones.md`, `docs/guides/field-attendance.md` (P162).
 
 ### A project manager approves and never does transactional work: moves, the face queue, their own check-in; the admin is the System Manager
 
@@ -238,6 +262,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `may_hr_confirm`, `project_managers_who_mark`), `face_queue.py`, `face_sync.py`, `attendance_exception.py`,
   `face_service.py` (`require_registrar`), `guards.py`, `api.py`, `setup.py`, the doctype permissions, the web page's
   queue; tests in `tests/test_custom_hr_roles_and_moves.py` and the updated suites.
+- **Where (SOP, guide):** `docs/sop/field-roles.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (the direct moves were replaced the same day by team requests, P159) (P162).
 
 ### Team marking by face at every site; a face is removed only by HR or the admin; only the project manager confirms a registration (P155)
 
@@ -284,6 +309,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   README and the SOPs; tests in `tests/test_custom_hr_face_rules.py`, `tests/test_custom_hr_face_enrolers.py`,
   `tests/test_custom_hr_face_review.py`, `tests/test_custom_hr_exception.py`. The mobile contract's fingerprint is
   renewed (bootstrap's code changed; its answer is the same shape, so older apps keep working).
+- **Where (SOP, guide):** `docs/sop/team-capture.md`, `docs/sop/field-project-setup.md`, `docs/guides/field-attendance.md` (the server switch and the removal by HR were replaced the same day) (P162).
 
 ### Server points for the phone app's first release (P158)
 
@@ -341,6 +367,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `mobile_push/rules.py`, `mobile_push/sender.py`, `public/custom_hr/field.js` (the web page still offers a manager
   every screen at a `managed` site), `tools/render_runtime.py`, `tools/restore_test_data.py`, `API.md`, the custom HR and mobile
   push READMEs, `docs/disaster-recovery.md`, register FRAPPE-34. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/field-phones.md`, `docs/guides/phone-app.md` (P162).
 
 ### Field attendance fully by face; marking by hand only as a small, watched allowance (P155)
 
@@ -422,6 +449,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `identify`, `session_check`, `session_failed_check`, `check_hand_photo`, `check_own_face`), `service.py` (`capture`, `hand_needs_approval`,
   `self_capture`), `guards.py`, the Field Site, Field Attendance Entry, Field Face Attempt and Field Face Settings
   records; tests in `tests/test_custom_hr_face_rules.py`.
+- **Where (SOP, guide):** `docs/sop/team-capture.md`, `docs/sop/own-check-in.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Every save happens once, also under a race (P157, first part)
 
@@ -446,6 +474,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `face_registration_decide`): a resend after a lost answer makes no second registration and does not replace the
   consent just recorded. The contract fingerprint is renewed (additive).
 - **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention.
+- **Where (SOP, guide):** no manual step: the server keeps each request ID; `docs/guides/phone-app.md` (P162).
 
 ### Exceptions for supervisor reviews, a first face registration approved, HR's attendance after a rejection, no send-back in the engineer's check (P156)
 
@@ -482,6 +511,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `has_confirmed_face`, `first_or`), `service.verify_entry`, `domain.verify_decision`, `guards.validate_attendance`,
   the two doctypes, `API.md`, the README, the SOPs; tests in `tests/test_custom_hr_exception.py` and
   `tests/test_custom_hr_face_privacy.py`.
+- **Where (SOP, guide):** `docs/sop/attendance-exception-review.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### No sending back to correct, a rejection without a reason, and an exception for every rejection (P156)
 
@@ -526,6 +556,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `permissions.py`, the two new doctypes, `custom_hr/README.md`, `API.md`, the SOPs
   [attendance exception review](sop/attendance-exception-review.md) and
   [attendance approval](sop/attendance-approval.md); tests in `tests/test_custom_hr_exception.py`.
+- **Where (SOP, guide):** `docs/sop/attendance-approval.md`, `docs/sop/attendance-exception-review.md`, `docs/guides/field-attendance.md` (P162).
 
 ## 2026-11-30
 
@@ -633,6 +664,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   doctypes Field Face Settings, Field Face Phone, Field Face Attempt, Field Face Change, Field Face Reregistration,
   Blocked Face; `custom_hr/README.md`, `custom_hr/API.md`; `tests/test_custom_hr_face_offline.py`. No new
   dependency (`cryptography` and `requests` come with Frappe). AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/field-phones.md`, `docs/sop/team-capture.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md`, `docs/guides/phone-app.md` (P162).
 
 ### The outside-work check reads only a maintainer's acceptance, on the pull request's own commits (P123)
 
@@ -744,6 +776,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   adds the fields), `public/custom_hr/field.js` (Reject; Return only where allowed), `contract.py` (fingerprint
   renewed), `docs/sop/attendance-approval.md`, `docs/sop/field-face-enrolment-and-consent.md`, the module README and
   API.md, `tests/test_app_screens.py`, `custom_hr/integration_tests.py`.
+- **Where (SOP, guide):** `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (Return and its site setting were replaced on 1 December 2026) (P162).
 
 ### A live-person step, rate limits and a look-alike override for face attendance (P125)
 
@@ -765,6 +798,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   definitions (a migrate adds the fields), `contract.py` (fingerprint renewed, additive), register FRAPPE-30,
   `docs/sop/field-face-enrolment-and-consent.md`, the module README, `tests/test_custom_hr_face.py`,
   `tests/test_custom_hr_face_privacy.py`.
+- **Where (SOP, guide):** `docs/sop/team-capture.md`, `docs/sop/field-project-setup.md`, `docs/guides/field-attendance.md` (P162).
 
 ### AuraFace and MiniFASNet accepted with a recorded exception; four follow-ups (P95, P125)
 
@@ -787,6 +821,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   `test_crowd` work only on the test deployment (`CLOUD_DEPLOYMENT_TIER=test`); the engine's Error Log row is kept;
   `/face-trial` exists only where face attendance is on. Later: a rate limit on identification and enrolment, an HR
   override for genuine look-alikes, floors for the live thresholds.
+- **Where (SOP, guide):** no manual step: an adoption record, reviewed before real production use or by 28 February 2027; `docs/guides/field-attendance.md` (P162).
 
 ### Team tasks for the phone app: names, finished tasks, a photo as proof, due dates (P121)
 
@@ -1143,6 +1178,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
 - **Where:** `custom_hr/face_auraface.py`, `face.py`, `face_service.py`, `face_queue.py`, `face_crowd.py`,
   `custom_hr/test_crowd/`, `www/face_trial.*`, `public/custom_hr/face_trial.*`, `deployment/face-models.json`,
   `tools/fetch_face_models.py`, `tools/make_face_test_crowd.py`, `docs/face-trial.md`, the face tests.
+- **Where (SOP, guide):** no manual step: the server's face engine; `docs/guides/field-attendance.md` (P162).
 
 ### A notice not read in the Inbox is mailed once, after 4 hours (P108)
 
@@ -1199,6 +1235,7 @@ replaced by its default, so the service never stops over a setting.
   capture, transfer, review), which still refuse with a sentence and the code `refused`.
 - **Where:** `custom_hr/domain.py`, `custom_hr/service.py`, `custom_hr/api.py`, `custom_hr/API.md`, the module
   README, `docs/sop/attendance-approval.md`; P122.
+- **Where (SOP, guide):** `docs/sop/own-check-in.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Cameras on the Desk: the ERP checks every request and forwards it to the recorder; play only (P87)
 
@@ -1281,6 +1318,7 @@ replaced by its default, so the service never stops over a setting.
   - The consent text for the site reminder is written with the face agreement and reviewed with it.
 - **Why:** so the app and the server are built on the same rules while both are in progress.
 - **Where:** nothing is built by this entry; each point is built under its own work item.
+- **Where (SOP, guide):** `docs/sop/attendance-approval.md`, `docs/guides/phone-app.md` (P162).
 
 ### The notification service: one trigger, one record per person and thing (P108)
 
@@ -1315,6 +1353,7 @@ replaced by its default, so the service never stops over a setting.
   server's functions should say "update needed" instead of showing strange errors.
 - **Where:** `erpnext_drive_integrations/custom_hr/contract.py`, `custom_hr/api.py` (`bootstrap`),
   `tests/test_mobile_contract.py`.
+- **Where (SOP, guide):** `docs/sop/field-phones.md`, `docs/guides/phone-app.md` (P162).
 
 ### Request IDs on every save, and decisions made on the revision the person saw (P103)
 
@@ -1336,6 +1375,7 @@ replaced by its default, so the service never stops over a setting.
   list of waiting approvals.
 - **Where:** `erpnext_drive_integrations/custom_hr/request_log.py`, `service.py` (`check_revision`, `refusal`),
   `api.py`, `API.md`, `tests/test_request_ids.py`.
+- **Where (SOP, guide):** no manual step: the server keeps the IDs and checks the revision; `docs/guides/phone-app.md` (P162).
 
 ### Team tasks are built inside ERPNext; Vikunja and Gameplan considered and set aside for now (P121)
 
@@ -1664,6 +1704,7 @@ replaced by its default, so the service never stops over a setting.
 - **Where:** `custom_hr/face_service.py` (`may_enrol`, `require_enroller`), `tests/test_custom_hr_face_enrolers.py`,
   `custom_hr/face_queue_integration_tests.py` (part 6), the module README, `docs/sop/field-face-enrolment-and-consent.md`,
   `docs/sop/face-attendance-agreement.md` (draft 2), `docs/sop/README.md`.
+- **Where (SOP, guide):** `docs/sop/face-attendance-agreement.md`, `docs/guides/field-attendance.md` (who registers was replaced on 1 December 2026: the HR Exec) (P162).
 
 ### Face attendance has an off switch, and it is off unless the site turns it on (P95)
 
@@ -1677,6 +1718,7 @@ replaced by its default, so the service never stops over a setting.
   explicit switch, off by default, lets the code be released while nothing can use it.
 - **Where:** `custom_hr/face_service.py` (`enabled`, `require_enabled`), `custom_hr/face_queue.py`,
   `custom_hr/face_queue_integration_tests.py`, `tests/test_custom_hr_face_switch.py`, the module README.
+- **Where (SOP, guide):** no manual step: replaced on 1 December 2026, face is always on; `docs/guides/field-attendance.md` (P162).
 
 ### The boot check's alert mail may connect to the mail server's private address (P57)
 
@@ -1788,6 +1830,7 @@ replaced by its default, so the service never stops over a setting.
   text (no error dump, code or page; the original stays in the test-build detail), and no longer crashes when
   sign-out clears the tracker while a save waits.
 - **Where:** `mobile-native/` (README), `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** no manual step: how the app is built; `docs/guides/phone-app.md` (P162).
 
 
 ### One build loop for every screen of the mobile app (P100)
@@ -1805,6 +1848,7 @@ replaced by its default, so the service never stops over a setting.
   screen, real phones and an independent review, and stops a fixed fault from returning. CI did not check the app
   at all, so the automatic checks become their own item (P100) and are run by hand until then.
 - **Where:** `mobile/BUILD-GUIDE.md` sections 3 and 10; P100 in the work list.
+- **Where (SOP, guide):** no manual step: the developers' build loop in `mobile/BUILD-GUIDE.md`; `docs/guides/phone-app.md` (P162).
 
 ### A project manager's own online check-in needs no approval; attendance photos served after our own check (25 November 2026)
 
@@ -1821,6 +1865,7 @@ replaced by its default, so the service never stops over a setting.
 - **Where:** `custom_hr/domain.py` (`skips_approval`), `service.py` (`approve_without_review`, `self_capture`),
   `api.py` (`entry_photo`), the custom_hr README, `tests/test_custom_hr.py`. Public PR #77, tested on the test site on
   25 November 2026 at `2a9f149` (12 of 12 live checks). Decision entry added by the owner's agent at merge.
+- **Where (SOP, guide):** `docs/sop/own-check-in.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Design decisions about use are written into the SOPs in the same change (P96)
 
@@ -1845,6 +1890,7 @@ replaced by its default, so the service never stops over a setting.
   functions, with an explicit actor that no request can set, keeps one set of attendance rules.
 - **Where:** `custom_hr/face_queue.py`, `face_queue_rules.py`, the Field Face Capture DocType, `service.capture`
   and `service.submit_entry` (`actor`, `evidence`), `api.py`, the field team page, `tests/test_custom_hr_face_queue.py`.
+- **Where (SOP, guide):** `docs/sop/attendance-approval.md`, `docs/sop/team-capture.md`, `docs/guides/field-attendance.md` (choosing a worker by name was replaced on 1 December 2026) (P162).
 
 ### Face engine: OpenCV Zoo's YuNet and SFace in the ERP image, pinned by commit and checksum (P95)
 
@@ -1863,6 +1909,7 @@ replaced by its default, so the service never stops over a setting.
   photos in the trial.
 - **Where:** `custom_hr/face_sface.py`, `deployment/face-models.json`, `tools/fetch_face_models.py`,
   `deployment/erp/Dockerfile.addon`, register BUILD-11, `tests/test_custom_hr_face_engine.py`.
+- **Where (SOP, guide):** no manual step: replaced on 29 November 2026 by AuraFace; `docs/guides/field-attendance.md` (P162).
 
 ### Recovery only after the project manager checks the phone in person; leavers' files stay; 30 days for rejected captures
 
@@ -1932,6 +1979,7 @@ replaced by its default, so the service never stops over a setting.
   keeps look-alikes for a person to decide.
 - **Where:** `erpnext_drive_integrations/custom_hr/face.py`, `face_service.py`, `face_engine.py`, the two DocTypes,
   `api.py` (`face_enrol`, `face_identify`, `face_withdraw`), `tests/test_custom_hr_face.py`, the module README.
+- **Where (SOP, guide):** no manual step: the server keeps the templates; `docs/guides/field-attendance.md` (P162).
 
 ### One list of the open-source projects we use, credited and tracked in step (P35)
 
@@ -2015,6 +2063,7 @@ replaced by its default, so the service never stops over a setting.
 - **Why:** owner, 26 November 2026. SFace's code and weights are Apache-2.0 (rare among face models; InsightFace's
   free models are non-commercial only), but its training data is not documented.
 - **Where:** P95 in the P list; `custom_hr/face_engine.py`.
+- **Where (SOP, guide):** no manual step: replaced on 29 November 2026; `docs/guides/field-attendance.md` (P162).
 
 ### The admin receives the alerts, and sees alerts and exceptions in a Desk widget (P72, P53)
 
@@ -2057,6 +2106,7 @@ replaced by its default, so the service never stops over a setting.
 - **Why:** owner, 26 November 2026: the biometric already proves who is holding the phone at that moment, so a
   selfie adds face data without adding proof. The location check is our own server code and costs nothing.
 - **Where:** P82 in the P list; `custom_hr` and `mobile/` when built.
+- **Where (SOP, guide):** `docs/sop/own-check-in.md`, `docs/guides/field-attendance.md` (waits for P82) (P162).
 
 ### Field team attendance by face: liveness on the phone, matching on the server (P95)
 
@@ -2074,6 +2124,7 @@ replaced by its default, so the service never stops over a setting.
   one site's roster is more accurate than against the whole company. InsightFace's free models are for
   non-commercial use only, so they are not used; the licences of the chosen tools are checked before adoption.
 - **Where:** P95 in the P list (`docs/p-list/erp.md`).
+- **Where (SOP, guide):** `docs/sop/team-capture.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Standard operating procedures are written alongside the build (P96)
 
@@ -2138,6 +2189,7 @@ replaced by its default, so the service never stops over a setting.
   people. The related work stays with the app: push notifications (P14), native sign-in on production (P64), the
   photo and document store (P74) and passkeys in the app (P82).
 - **Where:** `docs/p-list/mobile.md` (P50), `docs/p-closed.md` (P23).
+- **Where (SOP, guide):** no manual step: offline work is in the app; `docs/guides/phone-app.md` (P162).
 
 ### Camera recording trial with Frigate on TrueNAS (P46)
 
@@ -2809,6 +2861,7 @@ own policies, hosts and mail transport.
 - **Why:** owner, 22 November 2026: more HR functions will be built into this part than field attendance, and one
   app is easier to manage, review and upgrade than several. **Where:** `erpnext_drive_integrations/custom_hr/`,
   `erpnext_drive_integrations/patches.txt`, `tests/test_custom_hr.py`, `modules.json`.
+- **Where (SOP, guide):** no manual step: where the code lives; `docs/guides/field-attendance.md` (P162).
 
 ### Self check-in with a selfie, approved by the project manager like team attendance; one attendance path
 
@@ -2830,6 +2883,7 @@ the biometric and the location fence, no selfie" above).
   day). **Where:**
   `erpnext_drive_integrations/custom_hr/` (service, api, domain, setup, the Field Attendance Entry and Field Site
   Member DocTypes), `tests/test_custom_hr.py`, `custom_hr/integration_tests.py`.
+- **Where (SOP, guide):** `docs/sop/own-check-in.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Contributor access to the test site: own key, deploy-only, never the owner's key
 - **Decision:** a contributor who needs to install a branch on the test site gets their own SSH key (they send only
@@ -2860,6 +2914,7 @@ the biometric and the location fence, no selfie" above).
 - **Why:** owner, 22 November 2026: the app must be built like a production app, not "vibe-coded", and an
   externally written build guide contradicted the working sign-in, the one-app rule and existing modules.
   **Where:** `mobile/BUILD-GUIDE.md`, `mobile/AGENTS.md`, `mobile/README.md`, `tests/test_mobile_app.py`.
+- **Where (SOP, guide):** no manual step: how the app is built; `docs/guides/phone-app.md` (P162).
 
 ### Only open work stays in the P list
 - **Decision:** a P item is removed from its app list as soon as the task is completed, or becomes redundant or
@@ -3546,6 +3601,7 @@ check themselves in keep their existing workflows.
   Field Site, `custom_hr/contract.py` (fingerprint renewed; additive), `tests/portal/test_native_app.py`,
   `tests/test_native_bootstrap.py`, the portal and custom-hr READMEs, `custom_hr/API.md`, register FRAPPE-14 and
   FRAPPE-32, `docs/sop/native-app-link.md`. No new library. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/native-app-link.md`, `docs/guides/phone-app.md` (P162).
 
 ### Native app: the five places, Tasks, HR and Chat screens, and settings instead of fixed values (P50, P121, P73)
 
@@ -3579,6 +3635,7 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/` (`core` `AppSettings`, `Tasks`, `MyHr`, `Chat`, `Lock`; `app` `AppFrame.kt`,
   `TasksScreen.kt`, `HrScreen.kt`, `ChatScreen.kt`, `SettingsPreview.kt` and their stand-ins and tests),
   `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** no manual step: the app's own screens and settings; `docs/guides/phone-app.md` (P162).
 
 ### A team mark with a made-up location is refused like the own check-in (P136)
 
@@ -3596,6 +3653,7 @@ check themselves in keep their existing workflows.
 - **Where:** `custom_hr/service.py` (`capture`, `made_up_location`, `note_made_up_location`), `custom_hr/face_queue.py`
   (`add`), `custom_hr/integration_tests.py`, `tests/test_own_check_in.py`, `custom_hr/API.md`, the module README,
   `docs/sop/attendance-approval.md`. No new library. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/team-capture.md`, `docs/sop/attendance-approval.md`, `docs/guides/field-attendance.md` (P162).
 
 ### The restore drill waits for the real database server (P132)
 

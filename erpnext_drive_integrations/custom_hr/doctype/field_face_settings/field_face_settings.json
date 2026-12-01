@@ -18,9 +18,9 @@
     "attempt_window_minutes",
     "picks_before_block",
     "failed_checks_mark_by_hand",
-    "failed_checks_minutes",
+    "hand_marks_before_reregistration",
     "section_3",
-    "supervisor_watch_percent",
+    "hand_mark_review_percent",
     "section_4",
     "days_without_sync_stop",
     "days_without_contact_wipe",
@@ -122,32 +122,32 @@
     },
     {
       "fieldname": "failed_checks_mark_by_hand",
-      "label": "Failed checks before \"mark by hand\"",
+      "label": "Failed checks in a row before \"mark by hand\"",
       "fieldtype": "Int",
       "reqd": 1,
       "default": "5",
-      "description": "Default 5; allowed 2 to 20. Failed face checks of one worker within the minutes below."
+      "description": "Default 5; allowed 1 to 5. Failed face checks in a row of one capture session (one supervisor capturing one person, within the minutes above). Where a site's face rules apply, a picked name needs them too."
     },
     {
-      "fieldname": "failed_checks_minutes",
-      "label": "Minutes for the failed checks above",
+      "fieldname": "hand_marks_before_reregistration",
+      "label": "Hand marks that open re-registration",
       "fieldtype": "Int",
       "reqd": 1,
-      "default": "10",
-      "description": "Default 10; allowed 1 to 60. The window for \"mark by hand\"."
+      "default": "3",
+      "description": "Default 3; allowed 3 to 5. Marks by hand (or by a picked name) of one worker in a rolling 7 days."
     },
     {
       "fieldname": "section_3",
-      "label": "Supervisor watch",
+      "label": "Supervisor review",
       "fieldtype": "Section Break"
     },
     {
-      "fieldname": "supervisor_watch_percent",
-      "label": "Supervisor watch: picked names, % of the team in a week",
+      "fieldname": "hand_mark_review_percent",
+      "label": "Supervisor review: hand marks, % of the team marks in 7 days",
       "fieldtype": "Int",
       "reqd": 1,
       "default": "10",
-      "description": "Default 10; allowed 1 to 100. Above it HR, the project manager and the admin are alerted."
+      "description": "Default 10; allowed 5 to 15. A supervisor whose marks by hand (or by a picked name) in a rolling 7 days reach this share of their team marks in those days is put on review: HR, the project manager and the admin are alerted, at most once in 7 days per supervisor."
     },
     {
       "fieldname": "section_4",
@@ -156,11 +156,11 @@
     },
     {
       "fieldname": "days_without_sync_stop",
-      "label": "Days without a sync before face marking stops",
+      "label": "Days without a sync before the phone marks nobody",
       "fieldtype": "Int",
       "reqd": 1,
-      "default": "3",
-      "description": "Default 3; allowed 1 to 14. On the phone, until it syncs again.",
+      "default": "2",
+      "description": "Default 2; allowed 1 to 3. By face or by hand, until it syncs again; the server refuses a capture taken later than this after the phone's last complete sync.",
       "permlevel": 1
     },
     {

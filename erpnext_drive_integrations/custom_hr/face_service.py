@@ -77,6 +77,41 @@ def require_enabled():
         refuse('Face attendance is switched off on this site.', 'face_off', frappe.PermissionError)
 
 
+def _site_value(site, field):
+    if site is None:
+        return None
+    if isinstance(site, str):
+        return frappe.db.get_value('Field Site', site, field)
+    return site.get(field)
+
+
+def _ticked(value):
+    try:
+        return bool(int(value or 0))
+    except (TypeError, ValueError):
+        return False
+
+
+def site_face_on(site):
+    """Whether the team-marking rules of P155 apply at this site (a Field Site record or its name): the deployment's
+    face switch (`enabled`) and the site's rollout switch "Face attendance at this site" (`face_attendance`) are both
+    on. Elsewhere team marking stays as before."""
+    return enabled() and _ticked(_site_value(site, 'face_attendance'))
+
+
+def own_face_required(site):
+    """Whether this site checks a person's own check-in selfie against their registered face (P155): the site's
+    "Face check at own check-in" is Required and the deployment's face switch is on."""
+    return enabled() and _site_value(site, 'own_checkin_face') == 'Required'
+
+
+def registered(employee):
+    """True when the worker has a confirmed registered face: templates in use, the only ones matching reads. A
+    registration still waiting for the project manager keeps its templates in `pending_templates` and does not count
+    (a first one waiting has none in use), so `face_not_registered` means "no confirmed registration" (P155)."""
+    return bool(employee and frappe.db.exists(ENROLMENT, {'employee': employee, 'templates': ['is', 'set']}))
+
+
 def rules():
     """The matching thresholds: the site config's (`custom_hr_face` -> `thresholds`), with the match line and the
     margin from Field Face Settings (P135: one line for phone and server; the doctype wins)."""
@@ -671,7 +706,7 @@ def enrolled_templates(model_id, exclude=None):
     return found
 
 
-def recognise(site, photo_bytes, model, limits, picked_employee=None, points=None):
+def recognise(site, photo_bytes, model, limits, picked_employee=None, points=None, keep_probe=False):
     """One photograph against the project's deployed workers (and the test crowd when switched on).
     Returns face.identify's result with the counts of the deployed workers behind it. With `picked_employee`, also
     `picked_score` (that worker's templates, registration and self-update) and `probe`, kept by the caller for the
@@ -690,6 +725,8 @@ def recognise(site, photo_bytes, model, limits, picked_employee=None, points=Non
     result['not_enrolled'] = len(set(employees) - set(roster) - set(stale))
     result['needs_re_enrolment'] = len(stale)
     result['alignment'] = alignment
+    if keep_probe and not picked_employee:
+        result['probe'] = face.normalise(probe)  # a session's failed check keeps it (P155); never answered
     if picked_employee:
         unit = face.normalise(probe)
         theirs = roster.get(picked_employee)
@@ -701,6 +738,90 @@ def recognise(site, photo_bytes, model, limits, picked_employee=None, points=Non
 def failed_probes(employee):
     from erpnext_drive_integrations.custom_hr import face_attempts
     return face_attempts.failed_probes(employee)
+
+
+def own_face_score(model, jpeg, employee):
+    """(score, live, unit probe) of one photograph against this worker's registered face (the registration's
+    templates and the self-update ones, as matching uses them), or None when the worker has no registered face of
+    this model. Raises ValueError when there is no single clear face."""
+    theirs = active_templates(str(model.model_id), [employee]).get(employee)
+    if not theirs:
+        return None
+    probe, live, _ = examine_aligned(model, jpeg)
+    templates = theirs['registration'] + theirs['adaptive']
+    unit = face.normalise(probe, len(templates[0]))
+    return round(face.worker_score(unit, templates), 4), live, unit
+
+
+def check_own_face(employee, jpeg):
+    """A person's own check-in where the site requires the face check (P155): the selfie must match their own
+    registered face on the server. Returns the score; refuses without a registered face, without a clear or live
+    face, or when it does not match."""
+    if not registered(employee):
+        refuse('Your face is not registered, and this site checks it at check-in. Ask HR to register it.',
+               'face_not_registered')
+    model, limits = engine(), rules()
+    try:
+        found = own_face_score(model, jpeg, employee)
+    except ValueError:
+        refuse(NO_CLEAR_FACE, 'no_clear_face')
+    except (frappe.ValidationError, frappe.PermissionError):
+        raise
+    except Exception:  # the engine itself failed: a clear answer, not a server error
+        frappe.log_error(title='Own check-in face check failed', defer_insert=True)
+        refuse('The face engine could not read this photograph. Try again; if it repeats, tell HR.', 'engine_failed')
+    if found is None:  # registered with an earlier face model
+        refuse('Your face must be registered again for this site’s check-in. Ask HR.', 'face_not_registered')
+    score, live, _ = found
+    if live is not None and not (live >= limits['live_floor']):
+        refuse(face.PHOTO_OF_A_PHOTO, 'not_live')
+    if score < limits['match']:
+        refuse('This selfie does not look like your registered face. Take it again facing the camera, in good light.',
+               'own_face_not_matched')
+    return score
+
+
+ENTRY = 'Field Attendance Entry'
+HAND_PHOTO_TITLES = {'by_hand': 'A hand-marked photo does not look like the worker’s registered face',
+                     'picked': 'A picked-name photo does not look like the worker’s registered face'}
+
+
+def check_hand_photo(entry):
+    """Background job, queued when an entry is recorded by hand or by a picked name where a site's face rules apply
+    (P155): its photo is compared with the worker's registered face on the server. Below the match line (or with no
+    clear face) the entry is marked `hand_photo_mismatch` and the site's project managers are told, with no face data;
+    without the face engine (or the photo) it is recorded as "Not checked", never failing the mark. The photo's face
+    numbers are kept (encrypted) on the hand mark's attempt row, for a re-registration it may open."""
+    from erpnext_drive_integrations.custom_hr import face_attempts
+    row = frappe.db.get_value(ENTRY, entry, ['employee', 'site', 'photo', 'face_chosen_by', 'attendance_key'],
+                              as_dict=True)
+    if not row or not row.photo:
+        return None
+    result, probe = 'Not checked', None
+    try:
+        model = load(config())
+        names = frappe.get_all('File', filters={'file_url': row.photo, 'attached_to_doctype': ENTRY,
+                                                'attached_to_name': entry}, pluck='name', limit=1)
+        if names:
+            found = own_face_score(model, frappe.get_doc('File', names[0]).get_content(), row.employee)
+            if found:
+                score, _, probe = found
+                result = 'Matches' if score >= rules()['match'] else 'Does not match'
+    except EngineMissing:
+        pass
+    except ValueError:  # no single clear face: the photo does not show the worker's face
+        result = 'No clear face'
+    except Exception:
+        frappe.log_error(title='Hand-mark photo check failed')
+    mismatch = result in ('Does not match', 'No clear face')
+    frappe.db.set_value(ENTRY, entry, {'hand_photo_check': result, 'hand_photo_mismatch': 1 if mismatch else 0},
+                        update_modified=False)
+    if probe is not None and row.attendance_key:
+        face_attempts.keep_probe(f'{row.attendance_key}:hand', probe)
+    if mismatch:
+        tell(site_approvers(row.site), HAND_PHOTO_TITLES.get(row.face_chosen_by, HAND_PHOTO_TITLES['by_hand']), ENTRY,
+             entry)
+    return result
 
 
 def clear_count(employee, at=None):
@@ -732,6 +853,36 @@ def pick_check(site, user, employee, result, limits, attempt_id=None):
             'hr_told': hr, 'score': result.get('picked_score'), 'standing': standing_now}
 
 
+def session_check(user, site, employee, ids, mark_at, limits, hand_key=None):
+    """A mark by hand or by a picked name where the site's face rules apply (P155): the IDs of its capture session's
+    failed face checks (`session_attempts`) must name at least `failed_checks_mark_by_hand` checks recorded once each,
+    by this person at this site, of no worker yet or of this worker, unused by another mark, within
+    `attempt_window_minutes` before the mark (face_offline.session_counted). Returns the IDs that count; refuses with
+    `mark_by_hand_not_open` otherwise (the answer carries `session_failed_checks` and `failed_checks_needed`)."""
+    from erpnext_drive_integrations.custom_hr import face_attempts
+    wanted = checked(face_offline.session_ids, ids)
+    counted = face_offline.session_counted(face_attempts.session_rows(wanted), user, site, employee, mark_at,
+                                           limits['attempt_window_minutes'], hand_key,
+                                           face_attempts.last_recognition(employee, user, site, mark_at))
+    needed = limits['failed_checks_mark_by_hand']
+    if not face_offline.session_open(counted, needed):
+        response = getattr(frappe.local, 'response', None)
+        if isinstance(response, dict):
+            response.update(session_failed_checks=len(counted), failed_checks_needed=needed)
+        refuse(f'Marking by hand or by picking a name opens only after {needed} failed face checks in a row of this '
+               f'capture ({len(counted)} so far). Try the face check again.', 'mark_by_hand_not_open')
+    return counted
+
+
+def session_failed_check(site, user, attempt_id, probe=None):
+    """One online face check that recognised nobody the caller records, where the site's face rules apply (P155):
+    a failed face check of the capture session, by its `attempt_id` (once), naming no worker until a mark by hand or
+    by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to."""
+    from erpnext_drive_integrations.custom_hr import face_attempts
+    return face_attempts.record(None, face_offline.FAILED_CHECK, now_datetime(), False, 'Online', user, site=site,
+                                attempt_id=attempt_id, probe=probe)
+
+
 OTHER_TEAM = 'This face looks like a worker you do not record; send it as a team capture and the approvers decide.'
 
 
@@ -754,35 +905,49 @@ def recordable(site, user, employees, shift=None):
     return found
 
 
-def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=None, points=None):
+def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=None, points=None,
+             session_attempts=None):
     """Recognise one photograph among the project's deployed workers (P95). With `employee` (P135), the supervisor
     picked that worker after the face was not recognised: the photo is also checked against them by the SOP's table
     (`pick` in the answer), the pick and any failure are counted, and `standing` tells the failed attempts and when
-    the next one counts. A recognition of a worker clears their count."""
+    the next one counts. A recognition of a worker clears their count.
+
+    Where the site's face rules apply (P155): a check that does not recognise anyone the caller records, sent with an
+    `attempt_id`, is one failed face check of the capture session (no worker yet); a pick is part of the hand-marking
+    allowance and needs `session_attempts`, the IDs of its session's failed checks (session_check)."""
     require_enabled()
     user = require_user()
     require_face_taker(site, user)
     live_step_passed(site, live_step)
     model, limits = engine(), rules()
     picked = None
+    face_rules = site_face_on(site)
     if employee:
         from erpnext_drive_integrations.custom_hr import face_attempts
         if not (is_hr(user) and hr_may_capture()) and employee not in recordable(site, user, [employee], shift):
             refuse('You cannot record this worker here.', 'not_your_worker', frappe.PermissionError)
         everything = all_rules()
         before = face_attempts.standing(employee, everything)
-        if before['pick_blocked']:
+        if face_rules:
+            # P155 (owner, 1 December 2026): where the site's face rules apply, picking a name is part of the
+            # hand-marking allowance: its capture session's failed face checks must reach the setting.
+            session_check(user, site, employee, session_attempts, now_datetime(), everything)
+            if before['pick_blocked']:
+                frappe.local.response['standing'] = before
+                refuse('Picking this worker is blocked until their face is registered again. Mark them by hand with '
+                       'a photo; the project manager decides.', 'pick_blocked')
+        elif before['pick_blocked']:
             frappe.local.response['standing'] = before
             refuse('Picking this worker is blocked until their face is registered again. Mark them by hand with a '
                    'photo; the project manager decides.', 'pick_blocked')
-        if before['mark_by_hand']:
+        elif before['mark_by_hand']:
             frappe.local.response['standing'] = before
             refuse('Too many failed face checks of this worker just now. Mark them by hand with a photo; the project '
                    'manager sees it.', 'mark_by_hand')
     from erpnext_drive_integrations.custom_hr.service import decode_photo
     try:
         jpeg = decode_photo(photo)
-        extra = {'picked_employee': employee} if employee else {}
+        extra = {'picked_employee': employee} if employee else {'keep_probe': True} if face_rules and attempt_id else {}
         if points not in (None, ''):  # the phone's alignment points (P135); the server decides whether to use them
             extra['points'] = points_for(photo, jpeg, points)
         result = checked(recognise, site, jpeg, model, limits, **extra)
@@ -807,6 +972,8 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         result['candidates'] = [(e, s) for e, s in result['candidates'] if e in mine]
         if not result['candidates'] and result['decision'] == 'uncertain' and 'note' not in result:
             result['decision'] = 'none'
+    if face_rules and not employee and attempt_id and result['decision'] != 'match':
+        session_failed_check(site, user, attempt_id, result.get('probe'))
     if not trial_site():
         result.pop('live', None)  # a score to aim at would help someone tune a photo of a screen
     names = dict(frappe.get_all('Employee', filters={'name': ['in', [e for e, _ in result['candidates']] or ['']]},

@@ -5,7 +5,7 @@
   "engine": "InnoDB",
   "autoname": "hash",
   "track_changes": 0,
-  "description": "A failed face check or a picked name of one worker (P135), from the phone or online; the rule of three failed attempts and the pick block count these. Written only by the face service.",
+  "description": "A failed face check, a picked name or a mark by hand of one worker (P135, P155), from the phone or online; the rule of three failed attempts, the pick block, mark by hand and the supervisor review count these. Written only by the face service.",
   "field_order": [
     "employee",
     "kind",
@@ -18,6 +18,7 @@
     "site",
     "attempt_id",
     "capture",
+    "used_for",
     "probe"
   ],
   "fields": [
@@ -27,7 +28,7 @@
       "fieldtype": "Link",
       "read_only": 1,
       "options": "Employee",
-      "reqd": 1,
+      "description": "Empty for an online failed face check of a capture session until a mark by hand or by a picked name names the worker (P155).",
       "in_list_view": 1,
       "search_index": 1
     },
@@ -36,7 +37,7 @@
       "label": "Kind",
       "fieldtype": "Select",
       "read_only": 1,
-      "options": "failed_check\npick",
+      "options": "failed_check\npick\nhand",
       "reqd": 1,
       "in_list_view": 1
     },
@@ -103,6 +104,13 @@
       "fieldtype": "Link",
       "read_only": 1,
       "options": "Field Face Capture"
+    },
+    {
+      "fieldname": "used_for",
+      "label": "Used for the mark",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "description": "A failed face check of a capture session that opened a mark by hand or by a picked name: that mark (P155). Each check opens one mark only."
     },
     {
       "fieldname": "probe",

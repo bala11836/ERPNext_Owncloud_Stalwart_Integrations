@@ -47,6 +47,8 @@
     "face_chosen_by",
     "face_score",
     "face_registration_unconfirmed",
+    "hand_photo_check",
+    "hand_photo_mismatch",
     "verification_required",
     "verified_by",
     "verified_at",
@@ -75,6 +77,22 @@
    "default": "0",
    "read_only": 1,
    "description": "Recorded while a second face registration of this worker waited for the project manager or HR; always reviewed by the project manager."
+  },
+  {
+   "fieldname": "hand_photo_check",
+   "label": "Hand-mark photo against the registered face",
+   "fieldtype": "Select",
+   "options": "\nMatches\nDoes not match\nNo clear face\nNot checked",
+   "read_only": 1,
+   "description": "A worker marked by hand (or by a picked name, where the site's face rules apply): the server compared the photo with the worker's registered face afterwards. Not checked: the face engine or the photo was not available."
+  },
+  {
+   "fieldname": "hand_photo_mismatch",
+   "label": "Hand-mark photo does not look like the worker",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1,
+   "description": "The photo of a mark by hand (or by a picked name) was below the match line against the worker's registered face, or showed no clear face; the project manager was told."
   },
   {
    "fieldname": "verification_required",

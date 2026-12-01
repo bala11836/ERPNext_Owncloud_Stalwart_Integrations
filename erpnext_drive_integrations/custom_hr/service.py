@@ -281,6 +281,13 @@ def capture(data,actor=None,evidence=None):
     if status=='Absent' and not remarks:frappe.throw('Add a reason when marking a worker absent.')
     photo=evidence['photo'] if evidence else decode_photo(data['photo']) if data.get('photo') else None
     fail_rule(domain.team_photo_needed,team_photo_required(site),status,bool(photo or doc.photo))
+    # P155 (owner, 1 December 2026): where the site's face rules apply, a worker marked present is marked by face; by
+    # hand, or by a picked name, only as the small allowance that failed face checks in a row open (team_mark_rules).
+    hand_key=f'{doc.attendance_key}:hand'
+    allowance,session=False,[]
+    if status=='Present' and face_rules_on(site):
+        allowance,session=team_mark_rules(employee,chosen_by,bool(photo or doc.photo),hand_key,queue=bool(evidence),
+            user=user,site=site.name,session=data.get('session_attempts'),at=None if evidence else moment(data))
     if evidence:
         for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
             doc.set(field,evidence[field])
@@ -303,12 +310,65 @@ def capture(data,actor=None,evidence=None):
         from frappe.utils.file_manager import save_file
         attachment=save_file(f'field-{doc.name}-{doc.revision}.jpg',photo,'Field Attendance Entry',doc.name,is_private=1)
         doc.photo=attachment.file_url;save(doc)
+    if allowance:hand_marked(doc,user,site.name,chosen_by,score,hand_key,queue=bool(evidence),session=session)
     return {'name':doc.name,'state':doc.state,'revision':doc.revision}
+
+
+def face_rules_on(site):
+    """P155: the team-marking rules apply at this site (the deployment's face switch and the site's own)."""
+    from erpnext_drive_integrations.custom_hr import face_service
+    return face_service.site_face_on(site)
+
+
+ALLOWANCE=('by_hand','picked')
+
+
+def team_mark_rules(employee,chosen_by,has_photo,hand_key,queue=False,user=None,site=None,session=None,at=None):
+    """Where a site's face rules apply (P155): no mark for a worker without a registered face; a mark says how the
+    worker was chosen; by hand or by a picked name only when its capture session's failed face checks in a row
+    (`session_attempts`, face_service.session_check) reach the setting, or this worker and shift already used the
+    allowance (a correction of the same mark); by hand with a photograph. The face capture queue (`queue`: a capture
+    the server matched or re-checked, or the project manager's decision) needs the registered face only; the phone's
+    own hand marks and picks were held to the rule when they were synced. Returns (uses the allowance, the session's
+    counted IDs)."""
+    from erpnext_drive_integrations.custom_hr import face_attempts, face_offline, face_service
+    registered=face_service.registered(employee)
+    if queue:
+        if not registered:fail_rule(face_offline.team_mark,chosen_by,False,False,has_photo,0)
+        return chosen_by in ALLOWANCE,[]
+    counted=[]
+    if registered and chosen_by in ALLOWANCE and not frappe.db.exists(face_attempts.LOG,{'attempt_id':hand_key}):
+        counted=face_service.session_check(user,site,employee,session,at or now_datetime(),face_service.all_rules(),
+                                           hand_key)
+    return fail_rule(face_offline.team_mark,chosen_by,registered,True,has_photo,0),counted
+
+
+def hand_marked(doc,user,site,chosen_by,score,hand_key,queue=False,session=()):
+    """After a mark by hand or by a picked name was saved where a site's face rules apply (P155): it is one row of the
+    attempt log (it starts the worker's own count in a row again, counts towards re-registration and the supervisor review;
+    the phone's are written when synced, the face queue's are the project manager's), and its photo is compared with
+    the worker's registered face afterwards on the server (face_service.check_hand_photo)."""
+    from erpnext_drive_integrations.custom_hr import face_attempts, face_offline, face_sync
+    if session:face_attempts.use_session(session,doc.employee,hand_key)
+    if not queue:
+        written=face_attempts.record(doc.employee,face_offline.HAND,doc.captured_at,False,'Online',user,site=site,
+                                     attempt_id=hand_key,outcome=chosen_by,score=score)
+        if written:face_sync.hand_review(user,site)
+    if doc.photo:
+        frappe.enqueue('erpnext_drive_integrations.custom_hr.face_service.check_hand_photo',queue='short',
+                       enqueue_after_commit=True,entry=doc.name)
 
 
 def face_registration_unconfirmed(employee):
     """True while a second face registration of this employee waits for the project manager or HR (face_service)."""
     return bool(frappe.db.get_value('Field Face Enrolment',{'employee':employee,'awaiting_confirmation':1},'name'))
+
+
+def hand_needs_approval(doc):
+    """A team entry marked by hand always waits for the project manager's approval, even at a site that approves
+    automatically; where the site's face rules apply, one marked by a picked name too (P155, owner 1 December 2026)."""
+    chosen=doc.get('face_chosen_by')
+    return chosen=='by_hand' or (chosen=='picked' and face_rules_on(doc.site))
 
 
 def lock_entry_for_submission(name):
@@ -504,8 +564,13 @@ def self_capture(data):
         stop('You have already checked in for this shift.','already_checked_in')
     if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):stop('This request identifier is already used.','request_id_used')
     if domain.flag(data.get('mock_location')):made_up_location(site,worker,user)
-    fail_rule(domain.own_photo_needed,bool(site.get('self_photo_optional')),bool(data.get('photo')))
+    from erpnext_drive_integrations.custom_hr import face_service
+    # P155: where the site requires it, the selfie is checked against the person's own registered face (a selfie is
+    # then needed, whatever "own check-in without a selfie" says).
+    own_face=face_service.own_face_required(site)
+    fail_rule(domain.own_photo_needed,bool(site.get('self_photo_optional')) and not own_face,bool(data.get('photo')))
     photo=decode_photo(data['photo']) if data.get('photo') else None
+    own_score=face_service.check_own_face(employee,photo) if own_face else None
     lat,lon,accuracy,missing=fail_rule(domain.own_location,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
         data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
     captured_at,gps_time=(at,None) if missing else moment(data,with_gps=True)
@@ -516,7 +581,7 @@ def self_capture(data):
         project=site.project,company=worker.company,attendance_date=day,shift=details['name'],captured_by=user,
         responsible_supervisor=user,captured_at=captured_at,revision=1,state='Submitted',attendance_status='Present',
         work_mode='Not applicable',remarks=remarks,latitude=lat,longitude=lon,accuracy_m=accuracy,gps_captured_at=gps_time,
-        location_missing=cint(missing),
+        location_missing=cint(missing),face_score=own_score,
         check_in_time=captured_at,auto_checkout_at=captured_at+domain.AUTO_CHECKOUT,submitted_at=now_datetime()))
     mark_offline(doc,data);save(doc)
     if photo:
@@ -622,6 +687,8 @@ def approve_without_review(doc, own_site_approver=False):
     site_needs_approval=bool(frappe.db.get_value('Field Site',doc.site,'approval_required'))
     if doc.get('face_registration_unconfirmed'):
         return False  # an unconfirmed second face registration: the project manager decides
+    if hand_needs_approval(doc):
+        return False  # P155: a mark by hand (or by a picked name, where face rules apply) waits for the project manager
     if not domain.skips_approval(bool(doc.captured_offline),site_needs_approval,bool(existing_attendance(doc)),own_site_approver,
                                  bool(doc.get('location_missing'))):
         return False

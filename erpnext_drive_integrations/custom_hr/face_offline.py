@@ -10,11 +10,20 @@ on 30 November 2026). The services (`face_phone.py`, `face_sync.py`) apply them;
   is accepted and counted as a failed attempt; below the floor it goes to the project manager; when the phone or the
   server recognised another registered worker, it goes to the project manager and HR. After `picks_before_block`
   picks for one worker without re-registration, picking that worker is blocked.
-* **Mark by hand:** `failed_checks_mark_by_hand` failed checks of one worker within `failed_checks_minutes`.
+* **Mark by hand** (P155, owner 1 December 2026: field attendance fully by face, marking by hand only as a small,
+  watched allowance): where a site's face rules apply, a mark by hand or by a picked name needs
+  `failed_checks_mark_by_hand` failed face checks **in a row of its own capture session** (one supervisor capturing
+  one person, within `attempt_window_minutes`, each check recorded once by its ID: `session_counted`). Each such mark
+  is a `HAND` row; `hand_marks_before_reregistration` of them in a rolling 7 days open re-registration, and
+  `hand_mark_review_percent` of a supervisor's team marks in a rolling 7 days put the supervisor on review. The
+  worker's standing also counts their failed checks in a row since their last recognition, hand mark or confirmed
+  registration (what "mark by hand" means where the rules do not apply).
+* **A phone that has not synced** for `days_without_sync_stop` days marks nobody: the server refuses a capture taken
+  later than that after the phone's previous complete sync (`sync_fresh`).
 * **The server's re-check of a synced capture:** "agrees" (recorded) or "disagrees" (to the project manager's face
   queue). A picked name never changes a face; a strong, live match the server confirms is added as a self-update
   template, up to `adaptive_templates`, the oldest replaced first; the registration's templates are never touched.
-* **Supervisor watch:** picked names above `supervisor_watch_percent` of the team in a week.
+* **Supervisor review** (P155, replacing the older picks watch): `review_reached`.
 """
 import math
 from datetime import timedelta
@@ -34,13 +43,18 @@ CODES = (
     'settings_invalid', 'clock_invalid', 'time_needed', 'time_future', 'offline_too_old', 'location_needed',
     'location_old', 'mock_location', 'reregistration_needs_photo', 'attestation_list_stale', 'attempt_too_old',
     'employment_not_ended', 'unblock_reason', 'lift_reason', 'changed', 'refused',
+    # P155 (owner, 1 December 2026): field attendance by face, marking by hand only as a small, watched allowance.
+    'face_not_registered', 'face_needed', 'mark_by_hand_not_open', 'phone_sync_too_old', 'own_face_not_matched',
+    'face_switch_owner_only', 'photo_needed',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 
 # Kinds of failure on the server's attempt log.
 FAILED_CHECK = 'failed_check'   # a face check of a worker that did not reach the match line
 PICK = 'pick'                   # a picked name (each one is also counted for the pick block)
+HAND = 'hand'                   # a team mark by hand, or by a picked name where a site's face rules apply (P155)
 PICK_OUTCOMES = ('match', 'resembles', 'no_match', 'other_worker')
+WEEK_DAYS = 7                   # "a week" in the P155 rules is a rolling 7 days, never a calendar week
 
 
 def deletion_reason(value):
@@ -137,12 +151,28 @@ def attempt_starts(times, window_minutes):
     return starts
 
 
-def standing(now, failures, picks, checks, rules, cleared_at=None, reset_at=None, requested=False):
+def in_a_row_since(now, *moments):
+    """The moment the failed checks in a row are counted from (P155): the latest of the worker's last recorded
+    recognition, last hand mark and last confirmed registration that is not after `now`; None when there is none."""
+    known = [m for m in moments if m and m <= now + CLOCK_TOLERANCE]
+    return max(known) if known else None
+
+
+def standing(now, failures, picks, checks, rules, cleared_at=None, reset_at=None, requested=False, hand_marks=(),
+             last_hand_at=None, recognised_at=None):
     """Where one worker stands, for the supervisor's screen and the server's rules.
 
     `failures`: times of failed attempts (failed checks and picks that did not match); `picks`: times of picked
     names; `checks`: times of failed face checks (for "mark by hand"); `cleared_at`: the last recognition the server
-    confirmed; `reset_at`: the last confirmed (re-)registration. Times are on the server's clock."""
+    confirmed; `reset_at`: the last confirmed (re-)registration; `hand_marks`: times of marks by hand (or by a picked
+    name where a site's face rules apply, P155); `last_hand_at`: the latest of them at any time (default: the latest
+    given); `recognised_at`: the last team mark recorded as matched. Times are on the server's clock.
+
+    "Mark by hand" (P155): `failed_checks_mark_by_hand` failed checks **in a row**, since the latest of the last
+    recognition (`cleared_at`, `recognised_at`), the last hand mark and the last confirmed registration; no time
+    window. It tells the worker's count; where a site's face rules apply, a mark by hand or by a picked name is opened
+    by its own capture session's failed checks (`session_counted`). `hand_marks_before_reregistration` hand marks
+    within a rolling 7 days (since the last confirmed registration) open re-registration too."""
     since = now - timedelta(days=rules['reregistration_days'])
     for moment in (cleared_at, reset_at):
         if moment and moment > since:
@@ -152,14 +182,23 @@ def standing(now, failures, picks, checks, rules, cleared_at=None, reset_at=None
     window = timedelta(minutes=rules['attempt_window_minutes'])
     span = timedelta(hours=rules['reregistration_min_hours'])
     needed = rules['reregistration_attempts']
-    opened = len(starts) >= needed and starts[-1] - starts[0] >= span
+    window_start = now - timedelta(days=WEEK_DAYS)
+    hands = [t for t in hand_marks if t > window_start and (not reset_at or t > reset_at)
+             and t <= now + CLOCK_TOLERANCE]
+    hands_needed = rules['hand_marks_before_reregistration']
+    by_hands = len(hands) >= hands_needed
+    opened = (len(starts) >= needed and starts[-1] - starts[0] >= span) or by_hands
     next_counts_at = starts[-1] + window if starts and now < starts[-1] + window else None
     earliest = None
     if not opened and starts:
         # The attempt that could open it: it must count as a new attempt and come late enough after the first.
         earliest = max(next_counts_at or now, starts[0] + span)
     picked = [t for t in picks if not reset_at or t > reset_at]
-    recent = [t for t in checks if now - timedelta(minutes=rules['failed_checks_minutes']) <= t <= now + CLOCK_TOLERANCE]
+    if last_hand_at is None:
+        given = [t for t in hand_marks if t <= now + CLOCK_TOLERANCE]
+        last_hand_at = max(given) if given else None
+    floor = in_a_row_since(now, cleared_at, recognised_at, reset_at, last_hand_at)
+    recent = [t for t in checks if (floor is None or t > floor) and t <= now + CLOCK_TOLERANCE]
     return {
         'attempts': len(starts), 'attempts_needed': needed, 'reregistration_open': opened,
         'next_counts_at': next_counts_at, 'next_counts_in_minutes': minutes_until(now, next_counts_at),
@@ -169,8 +208,103 @@ def standing(now, failures, picks, checks, rules, cleared_at=None, reset_at=None
         'pick_blocked': len(picked) >= rules['picks_before_block'],
         'failed_checks_recent': len(recent), 'failed_checks_limit': rules['failed_checks_mark_by_hand'],
         'mark_by_hand': len(recent) >= rules['failed_checks_mark_by_hand'],
+        'hand_marks': len(hands), 'hand_marks_limit': hands_needed, 'reregistration_by_hand_marks': by_hands,
         'reregistration_requested': bool(requested),
     }
+
+
+def team_mark(chosen_by, registered, by_hand_open, has_photo, limit, picks_too=True):
+    """Whether a team mark may be made this way where a site's face rules apply (P155; owner, 1 December 2026:
+    "fully automate field attendance so manual errors or lapses can be minimized. at the same time a small allowance
+    is given to supervisor to avoid workers suffering from a genuine issues").
+
+    No mark at all for a worker without a registered face; the mark says how the worker was chosen; by hand (and,
+    with `picks_too`, by a picked name) only when the failed face checks in a row have reached `limit`; a hand mark
+    needs a photograph. Returns True when the mark uses the allowance (a hand mark or a picked name)."""
+    if not registered:
+        raise RuleError('This worker’s face is not registered, so they cannot be marked. Register their face first; '
+                        'marking by hand is only for registered workers.', 'face_not_registered')
+    if chosen_by in (None, ''):
+        raise RuleError('Mark this worker by face: take the face check first.', 'face_needed')
+    allowance = chosen_by == 'by_hand' or (picks_too and chosen_by == 'picked')
+    if allowance and not by_hand_open:
+        raise RuleError(f'Marking by hand{" or by picking a name" if picks_too else ""} opens only after {limit} failed '
+                        'face checks in a row of this capture. Try the face check again.', 'mark_by_hand_not_open')
+    if chosen_by == 'by_hand' and not has_photo:
+        raise RuleError('A worker marked by hand needs a photograph.', 'photo_needed')
+    return allowance
+
+
+def site_face_switch(was_on, now_on, owner):
+    """The site's rollout switch "Face attendance at this site" (P155): anyone who may edit the site switches it on;
+    once on, only the owner (System Manager) switches it off."""
+    if was_on and not now_on and not owner:
+        raise RuleError('Face attendance at this site is on. Only the owner (System Manager) can switch it off.',
+                        'face_switch_owner_only')
+
+
+MAX_SESSION = 50  # attempt IDs one mark may name
+
+
+def session_ids(value):
+    """The attempt IDs of a capture session as sent (`session_attempts`): a list of distinct IDs (16 to 80 of
+    A-Z a-z 0-9 _ -), at most MAX_SESSION; None or empty is no session. Anything else is refused."""
+    if value in (None, '', []):
+        return []
+    if isinstance(value, str):
+        import json
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise RuleError('The failed checks of this capture are not valid.', 'capture_invalid')
+    import re
+    if not isinstance(value, list) or len(value) > MAX_SESSION or not all(
+            isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9_-]{16,80}', v) for v in value):
+        raise RuleError('The failed checks of this capture are not valid.', 'capture_invalid')
+    return list(dict.fromkeys(value))
+
+
+def session_counted(rows, user, site, employee, mark_at, window_minutes, hand_key=None, recognised_at=None):
+    """The failed face checks of one capture session that count for a mark by hand or by a picked name (P155, the
+    developer's review settled by the coordinator, 1 December 2026: "in a row" is per capture session, one supervisor
+    capturing one person, because before the pick or the hand mark the phone does not know who is in front of it).
+
+    `rows`: the attempt-log rows found for the IDs the mark sent ({attempt_id, kind, recorded_by, site, employee, at,
+    used_for}). A row counts when it is a failed face check recorded by the same person at the same site, of no worker
+    yet or of this worker, not used by another mark, at or before the mark, and the session (the first counted check
+    to the mark) lies within `window_minutes`. A recognition ends the run (owner, 1 December 2026: a recognition
+    clears only the run of failed checks): checks at or before `recognised_at` do not count. Returns the IDs that
+    count, in time order."""
+    window = timedelta(minutes=window_minutes)
+    fit = sorted((r for r in rows if r.get('kind') == FAILED_CHECK and r.get('recorded_by') == user
+                  and r.get('site') == site and r.get('employee') in (None, '', employee)
+                  and r.get('used_for') in (None, '', hand_key) and r.get('at') is not None
+                  and r['at'] <= mark_at + CLOCK_TOLERANCE and (recognised_at is None or r['at'] > recognised_at)),
+                 key=lambda r: r['at'])
+    counted = [r for r in fit if mark_at - r['at'] <= window]  # the session: within the window before the mark
+    return [r['attempt_id'] for r in counted]
+
+
+def session_open(counted, needed):
+    """True when the session's counted failed checks reach the setting."""
+    return len(counted) >= needed
+
+
+def sync_fresh(captured_at, last_sync, days):
+    """A phone that has not synced for `days` marks nobody, by face or by hand (P155): a capture taken more than
+    `days` after the phone's previous complete sync (or its registration) is refused. No sync and no registration
+    time known: nothing to measure from."""
+    if last_sync is not None and captured_at > last_sync + timedelta(days=days):
+        raise RuleError(f'This phone had not synced for {days} day(s) when this was taken, so it marks nobody. Sync '
+                        'the phone and mark the worker again.', 'phone_sync_too_old')
+
+
+def review_reached(hand_marks, team_marks, percent):
+    """True when a supervisor's hand marks (and picked names, where a site's face rules apply) in the last 7 days
+    reach `percent` of their team marks in the same days (P155). A hand mark not yet in an entry (an offline one
+    waiting for the project manager) still counts as a team mark."""
+    team = max(team_marks, hand_marks)
+    return team > 0 and hand_marks * 100 >= percent * team
 
 
 def minutes_until(now, moment):
@@ -357,12 +491,7 @@ def add_adaptive(adaptive, template, at, limit):
     return items[-limit:]
 
 
-# ---------- supervisor watch ----------
-
-def watch_exceeded(picks, team_size, percent):
-    """True when a supervisor's picked names in a week pass `percent` of their team."""
-    return team_size > 0 and picks * 100 > percent * team_size
-
+# ---------- weeks ----------
 
 def week_key(moment):
     year, week, _ = moment.isocalendar()
@@ -375,7 +504,8 @@ def offline_time(now, device_time, clock_offset_s, gps_time, max_days):
     """(captured_at, gps_time, older_than_a_day) on the server's clock, for a capture synced later.
 
     The same correction as an offline team capture (domain.corrected_time), but accepted up to `max_days` (the
-    phone stops face marking after `days_without_sync_stop` days): a capture older than the usual one day is never
+    phone stops marking after `days_without_sync_stop` days without a sync; where a site's face rules apply the
+    server also refuses what it marked later, `sync_fresh`): a capture older than the usual one day is never
     recorded alone, it goes to the project manager."""
     if isinstance(clock_offset_s, bool) or not isinstance(clock_offset_s, (int, float)) or \
             not math.isfinite(clock_offset_s) or abs(clock_offset_s) > timedelta(days=max_days).total_seconds():
@@ -401,8 +531,8 @@ def phone_limits(rules):
     """The numbers the phone applies offline, from the settings (one match line for phone and server)."""
     keys = ('match_line', 'match_margin', 'resembles_floor', 'reregistration_attempts', 'reregistration_days',
             'reregistration_min_hours', 'attempt_window_minutes', 'picks_before_block', 'failed_checks_mark_by_hand',
-            'failed_checks_minutes', 'days_without_sync_stop', 'days_without_contact_wipe', 'capture_per_hour',
-            'identify_per_hour')
+            'hand_marks_before_reregistration', 'days_without_sync_stop', 'days_without_contact_wipe',
+            'capture_per_hour', 'identify_per_hour')
     out = {key: rules[key] for key in keys}
     out.update(live_ok=rules['live_ok'], live_floor=rules['live_floor'])
     return out

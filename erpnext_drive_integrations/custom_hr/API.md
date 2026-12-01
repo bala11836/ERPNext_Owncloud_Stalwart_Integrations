@@ -142,13 +142,16 @@ of its own, not the attendance manager, and no active employee record) is refuse
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
 (true or false, what the person is there), `shifts[]`, `shift_now` (the shift the server takes now, as in
 `check_in_sites[]`; null for a site without shifts), `team_photo_required` (true unless the site's setting
-"A worker marked present needs a photograph" is off; P134), `face_on` (true where face attendance is switched on; today the
-same for every site of a deployment, from the site configuration), `supervisors[]` (`user`, `label`), `assets[]`
-(`name`, `label`).
+"A worker marked present needs a photograph" is off; P134), `face_on` (true where face attendance is switched on:
+since P155 the deployment's switch in the site configuration **and** the site's own "Face attendance at this site";
+there team marking is by face, see `save_capture`), `supervisors[]` (`user`, `label`), `assets[]` (`name`, `label`).
+Face registration (`face_sites`, `face_people`, `face_enrol`) needs only the deployment's switch, so workers are
+registered before a site is switched on.
 
 Each of `check_in_sites[]`: `name`, `label`, `project`, `latitude`, `longitude`, `radius_m`, `maximum_accuracy_m`,
-`shifts[]`, `shift_now` (the shift the server would take for a check-in now; null for a site without shifts) and
-`self_photo_required`. The fence
+`shifts[]`, `shift_now` (the shift the server would take for a check-in now; null for a site without shifts),
+`self_photo_required` and `own_face_required` (P155: the selfie is checked against the person's own registered face;
+a selfie is then always required). The fence
 is there so the client can warn before sending; the server decides.
 
 Each of `shifts[]` (only the shifts the site has: a site with only a day shift has one; P134): `name`, `label`
@@ -176,6 +179,11 @@ Takes `payload`:
 Answers `name`, `state`, `check_in_time`, `captured_offline`, `shift` and `attendance_date` (the ones the server
 took) and `location_missing`. The state is `Submitted`, or `Approved` at once at a site that needs no approval or
 for the site's own approver (online only, and never without a location).
+
+Where `check_in_sites[].own_face_required` (P155: the site's "Face check at own check-in" is Required and face
+attendance is on), the selfie is always needed and checked against the person's own registered face on the server:
+refused with `face_not_registered` (no registered face), `own_face_not_matched` (below the match line), `not_live`,
+`no_clear_face`, `engine_off` or `engine_failed`. The entry keeps the score as `face_score`.
 
 A retry with the same `request_id` answers `name` and `state` only, and changes nothing. A second check-in for the
 same shift and day is refused.
@@ -238,7 +246,8 @@ Records or corrects one worker's attendance as a draft. Takes `payload`:
 | `work_mode`, `asset` | when the worker needs a machine | `Operating` with an `asset` of the site, or `Standby`; otherwise `Not applicable` (default) and no asset |
 | `remarks` | when Absent | At most 2,000 characters |
 | `name`, `revision` | when correcting | The entry and the revision the client last saw |
-| `chosen_by` | no | How the worker was chosen: `matched` (the server's face match), `picked` (from the workers `face_identify` offered) or `by_hand`. Kept read-only on the entry as `face_chosen_by`; older apps send nothing |
+| `session_attempts` | for `by_hand` or `picked` where `face_on` | P155: the attempt IDs of the capture session's failed face checks (see "A capture session") |
+| `chosen_by` | no; **yes for a present worker where `face_on`** | How the worker was chosen: `matched` (the server's face match), `picked` (from the workers `face_identify` offered) or `by_hand`. Kept read-only on the entry as `face_chosen_by`; older apps send nothing (refused with `face_needed` where `face_on`) |
 | `score` | no | The face score (a number from -1 to 1) of the chosen worker, or null; only with `chosen_by`. Kept as `face_score` |
 | `offline`, `device_captured_at`, `clock_offset_s` | offline only | See "A time" |
 | `mock_location` | no | `true` when the phone marks the location as made up: the mark is refused with the code `mock_location`, nothing is kept, and the site's approvers and the attendance managers get a note naming the person whose phone it was and the worker (P136) |
@@ -252,6 +261,33 @@ Answers `name`, `state` (`Draft`), `revision`.
 - A rejected entry is final: a new capture over it is refused (code `rejected_final`).
 - While a second face registration of the worker waits for confirmation, the entry is marked
   `face_registration_unconfirmed` and always goes to the project manager.
+- **Where the site's `face_on` is true (P155)**, a present worker is marked by face. Refused: a worker with no
+  registered face (`face_not_registered`; hand marking is only for registered workers), no `chosen_by`
+  (`face_needed`), `by_hand` or `picked` without the failed face checks of its **capture session** (send
+  `session_attempts`, see "A capture session" below; `mark_by_hand_not_open` otherwise, the answer carrying
+  `session_failed_checks` and `failed_checks_needed`), and `by_hand` without a photograph (`photo_needed`).
+  Correcting the same worker's mark of the same shift is not refused again (no session needed). Each mark by hand or
+  by a picked name is counted (towards re-registration and the supervisor review; the session's checks then name the
+  worker and cannot open another mark), its photo is compared afterwards with the worker's registered face
+  (`hand_photo_check`, `hand_photo_mismatch` on the entry; the project manager is told when it does not match), and
+  the entry always waits for the project manager's approval. An absent worker is marked as before. The hourly limit
+  of face checks (`limit_reached`) never opens marking by hand: it only means wait.
+
+**A capture session (P155).** "Failed face checks in a row" are counted per capture session, not per worker:
+before the pick or the hand mark the app does not know who is in front of it. A session is one supervisor (or
+engineer) capturing one person at one site; it ends when they move to the next person or a face is recognised. A
+mark by hand or by a picked name sends `session_attempts`: the attempt IDs of that session's failed face checks, as
+a list (at most 50; each ID 16 to 80 of `A-Z a-z 0-9 _ -`, made by the app, one per check). The server counts the IDs
+that are recorded failed face checks, each once, by the same person at the same site, of no worker yet or of this
+worker, not used by another mark, at or before the mark and within `attempt_window_minutes` before it; at least
+`failed_checks_mark_by_hand` must count. How each check is recorded:
+
+- **Online:** every `face_identify` of the session carries its own `attempt_id`; one that recognises nobody the
+  person records is kept as a failed face check of the session (no worker yet). The pick (`face_identify` with
+  `employee`) and the mark (`save_capture`) send the IDs of those checks as `session_attempts`.
+- **Offline:** the phone sends each failed check as an attempt of `face_sync` (`attempt_id`, `employee`: the worker
+  then picked or marked, `device_at`, `clock_offset_s`, and `site`: where it was made), in the same sync as the
+  capture or an earlier one, and the capture sends their IDs as `session_attempts`.
 
 ### `submit` (POST)
 
@@ -260,7 +296,9 @@ Takes `name`, and optionally `request_id`. Only the person who captured the entr
 Answers `name`, `state`: `Pending Verification` (only where the site's `engineer_verification` is on and the
 supervisor has an engineer), `Verified` (the engineer captured it), `Submitted`, or `Approved` (a site that needs no
 approval, online). With `engineer_verification` off (the default since 30 November 2026), a sent entry goes
-straight to the project manager. A repeat answers the current state.
+straight to the project manager. A repeat answers the current state. An entry marked by hand is never approved
+without the project manager, at every site; one marked by a picked name neither, where the site's `face_on` is true
+(P155).
 
 ### `my_records` (any)
 
@@ -279,7 +317,9 @@ Answers `name`, `employee`, `employee_name`, `site`, `project`, `attendance_date
 use `entry_photo`), `latitude`, `longitude`, `accuracy_m`, `captured_at`, `captured_by`, `responsible_supervisor`,
 `check_in_time`, `auto_checkout_at`, `check_out_time`, `checkout_method`, `verified_by`, `verified_at`,
 `verification_method`, `revision`, `request_id`, `attendance`, `face_chosen_by`, `face_score`,
-`face_registration_unconfirmed`, and what the person may do now: `can_review`, `can_verify`, `can_reject` (the
+`face_registration_unconfirmed`, `hand_photo_check` (P155: for a mark by hand or by a picked name, the server's
+comparison of the photo with the registered face: `Matches`, `Does not match`, `No clear face`, `Not checked`, or
+empty), `hand_photo_mismatch`, and what the person may do now: `can_review`, `can_verify`, `can_reject` (the
 same as `can_review`) and `can_return` (only where the site's `return_for_correction` is on).
 
 ### `entry_photo` (GET)
@@ -400,7 +440,8 @@ whose).
 
 Takes `site`, `photo` (`shift` is still accepted and no longer needed), and since P135 optionally `employee`,
 `attempt_id` and `points` (the five points the phone aligned on; the answer's `alignment` says whether the server
-used them: `phone` or `server`). Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
+used them: `phone` or `server`), and since P155 `session_attempts` (with `employee`, where the site's face rules
+apply; see below). Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
 (identification only; `face_capture` stays with supervisors and engineers). The photograph is compared with every
 active employee deployed on any site of the site's project; the answer names only workers the caller may record (HR
 on a trial site: all). Matching uses the registration's templates and the self-update templates.
@@ -423,7 +464,15 @@ also checked against that worker by the SOP's table, and the answer adds:
   one counts, whether re-registration is open.
 
 Refused before the photo is read with `pick_blocked` (picking that worker is blocked until re-registration) or
-`mark_by_hand` (too many failed checks of that worker just now); both answers carry `standing` too. `not_your_worker`
+`mark_by_hand` (too many failed checks of that worker in a row); both answers carry `standing` too.
+
+**Where the site's `face_on` is true (P155; owner, 1 December 2026), picking a name is part of the hand-marking
+allowance:** a pick needs `session_attempts`, the failed checks of its capture session (see `save_capture`, "A
+capture session"); without enough of them it is refused, before the photo is read, with `mark_by_hand_not_open`
+(`session_failed_checks`, `failed_checks_needed`). Then the pick goes on as above (`pick_blocked` still applies) and
+is recorded with `save_capture` (`chosen_by: "picked"` and the same `session_attempts`), which counts it as a hand
+mark. A check **without** `employee` that recognises nobody the person records is kept, by its `attempt_id`, as a
+failed face check of the session. The hourly limit (`limit_reached`) never opens marking by hand. `not_your_worker`
 when the caller may not record that worker. `attempt_id` (16 to 80 of `A-Z a-z 0-9 _ -`) makes a resent check count
 once.
 
@@ -570,8 +619,10 @@ worker **and** over the 3,336 synthetic strangers (`strangers.bin` on the phone;
   last answer the phone received), `server_now`, `last_contact`.
 - `limits`: `match_line`, `match_margin`, `resembles_floor`, `live_ok`, `live_floor`, `reregistration_attempts`,
   `reregistration_days`, `reregistration_min_hours`, `attempt_window_minutes`, `picks_before_block`,
-  `failed_checks_mark_by_hand`, `failed_checks_minutes`, `days_without_sync_stop`, `days_without_contact_wipe`,
-  `capture_per_hour`, `identify_per_hour`.
+  `failed_checks_mark_by_hand` (failed checks **in a row of a capture session** since P155),
+  `hand_marks_before_reregistration` (P155; in a rolling 7 days),
+  `days_without_sync_stop`, `days_without_contact_wipe`, `capture_per_hour`, `identify_per_hour`.
+  `failed_checks_minutes` is gone (P155: no minutes window).
 
 `device_id` in every call is the app's own install identifier (16 to 80 of `A-Z a-z 0-9 _ -`), the same for the
 life of the installation.
@@ -663,7 +714,7 @@ captures), `offline` (default true), `live_step` (optional), and `phone`:
 | `score` | the phone's score of that worker |
 | `picked` | the worker the supervisor picked (the attendance is for this worker) |
 | `picked_score` | the phone's score of the photo against the picked worker |
-| `by_hand` | the worker marked by hand (after five failed checks, or a blocked pick) |
+| `by_hand` | the worker marked by hand (after `failed_checks_mark_by_hand` failed checks in a row of the capture session; where the site's face rules apply, the server checks them through the capture's `session_attempts` and refuses it otherwise with `mark_by_hand_not_open`, and a picked name too) |
 | `live` | the phone's live-face reading, if any |
 | `model_id` | the model the phone used |
 
@@ -686,6 +737,15 @@ too), `does_not_resemble`, `pick_blocked`, `marked_by_hand`, `older_than_a_day` 
 attendance rules refused it, for example another supervisor's worker). A refused capture can carry any attendance
 refusal code too (for example `outside_fence`, `not_a_site_shift`).
 
+**Where the site's face rules apply (P155: `face_on`)**, a capture is also refused, alone, with
+`phone_sync_too_old` when it was taken more than `days_without_sync_stop` days after the phone's previous complete
+sync (or its registration): a phone that has not synced for that long marks nobody, by face or by hand; with
+`face_not_registered` for a worker with no registered face; and with `mark_by_hand_not_open` for `by_hand` or
+`picked` without the failed checks of its capture session: the capture carries `session_attempts`, the IDs of that
+session's offline attempts (sent in this sync, before the captures are taken in, or an earlier one), measured to
+the capture's time (see `save_capture`, "A capture session"). Each attempt may carry `site` (where it was made);
+without it the worker's own site is taken. A mark by hand or by a picked name counts as a hand mark as online.
+
 A capture with `mock_location` set (the phone marked the location as made up, P136) is refused with the code
 `mock_location`: it is not stored, not recorded and counts towards nothing (attempts, picks, self-update); the site's
 approvers and the attendance managers get the team path's note, once per `capture_id`. The rest of the sync goes on.
@@ -694,7 +754,9 @@ approvers and the attendance managers get the team path's note, once per `captur
 
 Takes `employee`, `reason` (10 to 300 characters) and `request_id`. Who: the worker's own supervisor or engineer.
 Refused with `reregistration_not_open` (the answer carries `standing`) until the rule of `reregistration_attempts`
-failed attempts is met. Answers `request`, `state` (`Open`), `standing`, or `already_asked: true` with the open
+failed attempts is met, or (P155) `hand_marks_before_reregistration` marks by hand (or by a picked name) of the
+worker in a rolling 7 days. A re-registration still needs a photo of a failed attempt the server checked:
+a hand mark's photo counts, once the server has compared it. Answers `request`, `state` (`Open`), `standing`, or `already_asked: true` with the open
 request. The project manager is told. Then register the worker again with `face_enrol` (with a connection); the
 project manager approves it with `face_registration_decide`.
 
@@ -709,7 +771,15 @@ Manager. Answers the worker's standing.
 and `next_counts_in_minutes` (when the next failed try counts as a new attempt: the app's "try again in about N
 minutes"), `reregistration_earliest_at` (the earliest moment an attempt could open re-registration),
 `first_attempt_at`, `picks`, `picks_limit`, `pick_blocked`, `failed_checks_recent`, `failed_checks_limit`,
-`mark_by_hand`, `reregistration_requested`.
+`mark_by_hand`, `hand_marks`, `hand_marks_limit`, `reregistration_by_hand_marks`, `reregistration_requested`.
+
+Since P155: `failed_checks_recent` is the worker's failed face checks **in a row** (those known to be of this
+worker), since the latest of their last recorded recognition, last mark by hand (or by a picked name) and last
+confirmed registration, with no time window; `mark_by_hand` is true when they reach `failed_checks_limit`. That is
+the rule where a site's face rules do not apply; where they do, a mark by hand or by a picked name is opened by its
+own capture session's failed checks (`session_attempts`), and these keys only inform. `hand_marks` are the marks by
+hand (or by a picked name) in a rolling 7 days since the last confirmed registration; at `hand_marks_limit` they
+open re-registration (`reregistration_by_hand_marks`, and `reregistration_open`).
 
 ### `face_phone_revoke` (POST)
 
@@ -776,6 +846,13 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `employment_not_ended` | "Employment ended" for an employee who is still active without a relieving date that has come |
 | `unblock_reason`, `lift_reason` | the reason for lifting a blocked face or a phone's removal |
 | `changed` | the registration changed after it was opened; refresh before deciding |
+| `face_not_registered` | P155: the worker (or, at an own check-in that checks the face, the person) has no registered face |
+| `face_needed` | P155: a team mark where the site's face rules apply must say how the worker was chosen |
+| `mark_by_hand_not_open` | P155: marking by hand, or by a picked name, opens only after the setting's failed face checks in a row of the capture session (`session_attempts`) |
+| `phone_sync_too_old` | P155: the phone had not synced for `days_without_sync_stop` days when the capture was taken |
+| `own_face_not_matched` | P155: the own check-in selfie does not match the person's registered face |
+| `face_switch_owner_only` | P155: only the owner (System Manager) switches "Face attendance at this site" off |
+| `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `refused` | any other rule |
 
 ## Not on this page

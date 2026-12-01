@@ -45,6 +45,12 @@ reports. Entries from earlier shifts stay in the list until decided.
      the worker waited for confirmation: check the photograph against the worker with extra care.
    - **Worker chosen by** shows how the supervisor chose the worker: matched by the face check, picked from the
      workers it offered, or by hand; with the face score. Look more carefully at "by hand" and low scores.
+   - At a site where **Face attendance at this site** is on (P155), a worker can be marked by hand, or by a picked
+     name, only after several failed face checks in a row; such an entry **always waits for you**, even at a site
+     that approves automatically. **"Hand-mark photo does not look like the worker"** means the server compared the
+     photo with the worker's registered face and it did not match (you are also told): check in person, or with the
+     supervisor, that it was the worker before approving. A note **"Supervisor review: many marks by hand in 7 days"**
+     means a supervisor marks too many workers by hand: look at their marks this week with HR.
 5. Use **Approve selected** only for entries whose evidence you have opened. Bulk approval is for speed, not for
    skipping the look.
 6. **Self check-ins** by staff with the app appear in the same list; check them the same way.

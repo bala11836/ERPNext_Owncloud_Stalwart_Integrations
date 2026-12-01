@@ -46,9 +46,11 @@ class Settings(unittest.TestCase):
         d = face_settings.DEFAULTS
         self.assertEqual((d['reregistration_attempts'], d['reregistration_days'], d['reregistration_min_hours'],
                           d['attempt_window_minutes']), (3, 7, 1, 10))
-        self.assertEqual((d['picks_before_block'], d['failed_checks_mark_by_hand'], d['failed_checks_minutes']), (5, 5, 10))
-        self.assertEqual((d['supervisor_watch_percent'], d['days_without_sync_stop'], d['days_without_contact_wipe']),
-                         (10, 3, 7))
+        self.assertEqual((d['picks_before_block'], d['failed_checks_mark_by_hand']), (5, 5))
+        self.assertNotIn('failed_checks_minutes', d, 'P155: failed checks in a row, no minutes window')
+        self.assertEqual((d['days_without_sync_stop'], d['days_without_contact_wipe']), (2, 7))
+        self.assertNotIn('supervisor_watch_percent', d, 'P155: one supervisor review, not two')
+        self.assertEqual((d['hand_marks_before_reregistration'], d['hand_mark_review_percent']), (3, 10))
         self.assertEqual((d['adaptive_templates'], d['resembles_floor']), (3, 0.30))
         self.assertEqual((d['identify_per_hour'], d['capture_per_hour'], d['enrol_per_hour']), (120, 120, 40))
 
@@ -69,7 +71,7 @@ class Settings(unittest.TestCase):
 
     def test_values_out_of_range_are_refused_not_clamped(self):
         for stored in ({'match_line': 0.2}, {'match_line': 0.9}, {'reregistration_attempts': 1}, {'picks_before_block': 0},
-                       {'supervisor_watch_percent': 101}, {'match_line': 'abc'}, {'reregistration_days': 2.5},
+                       {'hand_mark_review_percent': 101}, {'match_line': 'abc'}, {'reregistration_days': 2.5},
                        {'match_line': float('nan')}, {'adaptive_templates': 11}, {'identify_per_hour': 5}):
             with self.assertRaises(face_settings.SettingError, msg=stored):
                 face_settings.resolve(stored)
@@ -78,7 +80,7 @@ class Settings(unittest.TestCase):
         with self.assertRaisesRegex(face_settings.SettingError, 'below the match line'):
             face_settings.resolve({'resembles_floor': 0.40, 'match_line': 0.40})
         with self.assertRaisesRegex(face_settings.SettingError, 'stop face marking before it wipes'):
-            face_settings.resolve({'days_without_sync_stop': 5, 'days_without_contact_wipe': 4})
+            face_settings.resolve({'days_without_sync_stop': 3, 'days_without_contact_wipe': 2})
 
     def test_only_the_owner_changes_a_security_number(self):
         previous = dict(face_settings.DEFAULTS)
@@ -160,9 +162,11 @@ class Attempts(unittest.TestCase):
         self.assertFalse(self.standing(picks=(9000, 5000, 3000, 2000, 30), reset_at=at(9500 - 600))['pick_blocked'])
         self.assertFalse(self.standing(picks=(9000, 5000, 3000, 2000, 30), reset_at=at(2500))['pick_blocked'])
 
-    def test_five_failed_checks_in_ten_minutes_mean_mark_by_hand(self):
+    def test_five_failed_checks_in_a_row_mean_mark_by_hand(self):
+        # P155: in a row, with no minutes window (they were 10 minutes before)
         self.assertTrue(self.standing(checks=(9, 7, 5, 3, 1))['mark_by_hand'])
-        self.assertFalse(self.standing(checks=(15, 7, 5, 3, 1))['mark_by_hand'])
+        self.assertTrue(self.standing(checks=(3 * 24 * 60, 15, 7, 5, 3))['mark_by_hand'], 'days apart still in a row')
+        self.assertFalse(self.standing(checks=(7, 5, 3, 1))['mark_by_hand'])
 
     def test_the_numbers_are_settings(self):
         s = face_offline.standing(NOW, [at(200), at(100), at(1)], [], [], rules(reregistration_attempts=4))
@@ -282,19 +286,22 @@ class SelfUpdate(unittest.TestCase):
 
 
 class Watch(unittest.TestCase):
-    def test_picked_names_above_the_percent_of_the_team(self):
-        self.assertFalse(face_offline.watch_exceeded(3, 30, 10))
-        self.assertTrue(face_offline.watch_exceeded(4, 30, 10))
-        self.assertFalse(face_offline.watch_exceeded(4, 0, 10))
+    """P155 (owner, 1 December 2026): one supervisor review, not two. The older picks watch is gone; the review of
+    marks by hand (and picked names) in a rolling 7 days replaces it (tests/test_custom_hr_face_rules.py)."""
+
+    def test_the_picks_watch_is_replaced_by_the_review(self):
+        self.assertFalse(hasattr(face_offline, 'watch_exceeded'))
+        self.assertNotIn('def watch(', source('face_sync'))
+        self.assertNotIn('watch(', function('face_sync', 'after_pick'))
         self.assertEqual(face_offline.week_key(datetime(2026, 11, 30)), '2026-w49')
 
     def test_the_alert_goes_through_the_inbox_without_face_data(self):
-        watch = function('face_sync', 'watch')
-        self.assertIn('alerts.upsert(', watch)
-        self.assertIn('alerts.validate(', watch)
-        self.assertIn('face_service.hr_managers() + face_service.site_approvers(site)', watch)
-        for word in ('template', 'probe', 'score', 'photo'):
-            self.assertNotIn(word, watch.split('text = ')[1].split(')')[0], word)
+        due = function('face_sync', 'supervisor_review_due')
+        self.assertIn('alerts.upsert(', due)
+        self.assertIn('alerts.validate(', due)
+        self.assertIn('face_service.hr_managers() + face_service.site_approvers(site)', due)
+        for word in ('template', 'probe', 'score', 'photo', '{supervisor}'):
+            self.assertNotIn(word, due.split('text = ')[1].split(')\n')[0], word)
 
 
 class OfflineTime(unittest.TestCase):

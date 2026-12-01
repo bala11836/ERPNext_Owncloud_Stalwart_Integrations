@@ -11,7 +11,13 @@
 * **Re-registration request** (`request_reregistration`): the worker's supervisor or engineer, with a reason, only
   when the rule of three failed attempts is met; the project manager approves the new registration
   (`face_registration_decide`); the old face stays in use until then.
-* **Supervisor watch** and **mark by hand**: alerts and notices, without face data.
+* **Mark by hand**: notices, without face data.
+* **P155** (owner, 1 December 2026): where a site's face rules apply (face_service.site_face_on), a capture taken
+  more than `days_without_sync_stop` days after the phone's previous complete sync is refused
+  (`phone_sync_too_old`), a worker without a registered face is not marked (`face_not_registered`), and a mark by
+  hand or by a picked name needs its capture session's failed face checks in a row (`mark_by_hand_not_open`); each
+  such mark is a `hand` row of the attempt log, and the **supervisor review** (`hand_review`,
+  `supervisor_review_due`) watches their share; it replaces the older picks watch.
 """
 import hashlib
 import re
@@ -116,13 +122,15 @@ def own_worker(site, user, employee, shift=None):
 
 
 def _attempt(item, user, limits, touched, floor=None):
-    """One failed face check the phone made offline: {attempt_id, employee, device_at, clock_offset_s}. It counts
+    """One failed face check the phone made offline: {attempt_id, employee, device_at, clock_offset_s, site}. It counts
     towards "mark by hand" only: with no photo the server could check, it never counts towards re-registration
     (review of #218)."""
     if not isinstance(item, dict) or not isinstance(item.get('attempt_id'), str) or not ID.fullmatch(item['attempt_id']):
         return {'attempt_id': None, 'result': 'refused', 'code': 'capture_invalid'}
     attempt_id, employee = item['attempt_id'], item.get('employee')
     site = face_service.worker_site(employee) if isinstance(employee, str) else None
+    if isinstance(item.get('site'), str) and item['site']:
+        site = item['site']  # the site the check was made at (P155: a capture session is at one site)
     if not own_worker(site, user, employee):
         return {'attempt_id': attempt_id, 'result': 'refused', 'code': 'not_your_worker'}
     try:
@@ -180,6 +188,12 @@ def _capture(item, user, phone, limits, model, touched):
         captured_at, gps_time = service.moment(item, with_gps=True)
         old = False
     details = service.shift_details(site, item.get('shift'), captured_at)
+    # P155 (owner, 1 December 2026): where the site's face rules apply, a phone that had not synced for the setting's
+    # days marks nobody, a worker without a registered face is not marked, and a mark by hand or by a picked name is
+    # the small allowance that its capture session's failed face checks in a row open.
+    hand_key = f'{service.key(claim["employee"], details["attendance_date"], details["name"])}:hand'
+    allowance, session = _face_rules(claim, phone, captured_at, offline, limits, hand_key, user, site.name,
+                                     item.get('session_attempts')) if face_service.site_face_on(site) else (False, [])
     doc = frappe.get_doc(dict(doctype=QUEUE, state='Needs review', source='Phone sync', face_phone=phone.name,
                               site=site.name, shift=details['name'], attendance_date=details['attendance_date'],
                               captured_by=user, captured_at=captured_at, capture_id=capture_id, latitude=lat,
@@ -213,6 +227,11 @@ def _capture(item, user, phone, limits, model, touched):
             face_attempts.record(claim['employee'], face_offline.FAILED_CHECK, captured_at, True, 'Phone sync', user,
                                  site=site.name, attempt_id=f'{capture_id}:check', capture=doc.name,
                                  outcome=verdict['outcome'], score=server.get('score'))
+    if session:
+        face_attempts.use_session(session, claim['employee'], hand_key)
+    hand_new = bool(allowance) and face_attempts.record(
+        claim['employee'], face_offline.HAND, captured_at, False, 'Phone sync', user, site=site.name,
+        attempt_id=hand_key, capture=doc.name, probe=probe, outcome=CHOSEN[claim['how']], score=server.get('score'))
     touched.add(claim['employee'])
 
     if verdict['record']:
@@ -243,7 +262,31 @@ def _capture(item, user, phone, limits, model, touched):
                           QUEUE, doc.name, skip=user)
     if verdict['pick']:
         after_pick(user, site.name, claim['employee'], face_attempts.standing(claim['employee'], limits), False)
+    if hand_new:
+        hand_review(user, site.name)
     return _result(doc)
+
+
+CHOSEN = {'recognised': 'matched', 'picked': 'picked', 'by_hand': 'by_hand'}
+
+
+def _face_rules(claim, phone, captured_at, offline, limits, hand_key, user=None, site=None, session_attempts=None):
+    """The P155 rules for one synced capture at a site where they apply (face_offline.team_mark, sync_fresh): a mark
+    by hand or by a picked name needs its capture session's failed checks (`session_attempts`, the IDs of the offline
+    attempts of that session, sent in this sync or an earlier one), counted as of the capture's time. Returns (uses the
+    allowance, the session's counted IDs)."""
+    if offline:
+        floor = phone.get('synced_up_to') or phone.get('attested_at')
+        face_service.checked(face_offline.sync_fresh, captured_at, get_datetime(floor) if floor else None,
+                             limits['days_without_sync_stop'])
+    chosen_by, employee = CHOSEN[claim['how']], claim['employee']
+    registered = face_service.registered(employee)
+    counted = []
+    if registered and chosen_by in service.ALLOWANCE and not frappe.db.exists(face_attempts.LOG,
+                                                                                {'attempt_id': hand_key}):
+        # This worker and shift already using it is a resend of the same mark.
+        counted = face_service.session_check(user, site, employee, session_attempts, captured_at, limits, hand_key)
+    return face_service.checked(face_offline.team_mark, chosen_by, registered, True, True, 0), counted
 
 
 def moment_of(value):
@@ -307,48 +350,57 @@ def _result(doc):
             'entry': doc.entry, 'employee': doc.employee, 'reason': doc.reason}
 
 
-# ---------- after a pick: the pick block, the supervisor watch ----------
+# ---------- after a pick: the pick block; the supervisor review ----------
 
 def after_pick(user, site, employee, standing_now, hr_told):
-    """The notices that follow a picked name (online or synced): the project manager when picking that worker is
-    now blocked, and the supervisor watch."""
+    """The notice that follows a picked name (online or synced): the project manager when picking that worker is now
+    blocked. The older picks watch is replaced by the supervisor review (`hand_review`; owner, 1 December 2026: "one
+    supervisor review, not two", now that picks count as hand marks where a site's face rules apply)."""
     if standing_now['pick_blocked'] and standing_now['picks'] == standing_now['picks_limit']:
         face_service.tell(face_service.site_approvers(site), 'Picking a worker by name is now blocked until the face is '
                           'registered again', 'Employee', employee, skip=user)
-    watch(user, site)
 
 
-def watch(user, site):
-    """Picked names above the setting's percent of the supervisor's team in the last 7 days: HR, the project manager
-    and the admin are alerted, once a week per supervisor. No face data and no worker in the text."""
+def hand_review(user, site):
+    """The supervisor review (P155): a supervisor's marks by hand (and by a picked name, where a site's face rules
+    apply) in a rolling 7 days, against their team marks in the same days. At `hand_mark_review_percent` the review is
+    due (`supervisor_review_due`)."""
     limits = face_service.all_rules()
-    since = add_days(now_datetime(), -7)
-    picks = frappe.db.count(face_attempts.LOG, {'recorded_by': user, 'kind': face_offline.PICK, 'at': ['>=', since]})
-    team = frappe.db.count('Field Worker Assignment', {'supervisor': user})
-    if not team:
-        team = len(set(frappe.get_all('Field Worker Assignment', filters={'supervisor': ['in', supervised_users(site, user)
-                                                                                         or ['']]}, pluck='employee')))
-    if not face_offline.watch_exceeded(picks, team, limits['supervisor_watch_percent']):
+    window_to = now_datetime()
+    window_from = add_days(window_to, -face_offline.WEEK_DAYS)  # a rolling 7 days, never a calendar week
+    hands = face_attempts.hand_count(user, window_from)
+    marks = frappe.db.count('Field Attendance Entry', {'captured_by': user, 'entry_type': 'Team',
+                                                       'captured_at': ['>=', window_from]})
+    percent = limits['hand_mark_review_percent']
+    if not face_offline.review_reached(hands, marks, percent):
         return False
-    week = face_offline.week_key(now_datetime())
-    key = f'custom_hr:face-watch:{user}:{week}'
+    return supervisor_review_due(user, site, hands, max(marks, hands), percent, window_from, window_to)
+
+
+def supervisor_review_due(supervisor, site, hand_marks, team_marks, percent, window_from, window_to):
+    """THE ONE PLACE a due supervisor review acts (P155; keep these arguments: after the merge with P156 it opens a
+    "Supervisor review" exception with the same ones). Today: HR, the site's project managers (notices) and the admin
+    (the alert inbox) are told, at most once per supervisor in a rolling 7 days. No names, no workers and no face data
+    in the texts; the notice links the supervisor's user. Returns True when told now."""
+    key = f'custom_hr:face-hand-review:{supervisor}'
     if frappe.cache.get_value(key):
         return False
-    frappe.cache.set_value(key, 1, expires_in_sec=8 * 24 * 3600)
-    percent = round(picks * 100 / team)
-    text = (f'Supervisor {user} picked names for {picks} face captures in the last 7 days, {percent} % of a team of '
-            f'{team} (the watch line is {limits["supervisor_watch_percent"]} %). Look into it this week.')
+    frappe.cache.set_value(key, 1, expires_in_sec=face_offline.WEEK_DAYS * 24 * 3600)
+    share = round(hand_marks * 100 / team_marks) if team_marks else 100
+    text = (f'A supervisor marked {hand_marks} of {team_marks} team marks between {window_from:%d %b %H:%M} and '
+            f'{window_to:%d %b %H:%M} by hand or by a picked name, {share} % (the review line is {percent} %). Review '
+            f'their marks of these 7 days.')
     face_service.tell(face_service.hr_managers() + face_service.site_approvers(site),
-                      'Supervisor watch: many picked names this week', 'User', user, skip=user)
+                      'Supervisor review: many marks by hand in 7 days', 'User', supervisor, skip=supervisor)
     try:
         from erpnext_drive_integrations.admin_alerts import api as alerts
         if alerts.enabled():
             alerts.upsert('custom_hr', alerts.validate({
-                'key': f'face-watch:{week}:{hashlib.sha256(user.encode()).hexdigest()[:12]}', 'severity': 'warning',
-                'title': 'Supervisor watch: many picked names this week', 'detail': text,
-                'link': '/app/field-face-attempt?kind=pick'}))
+                'key': f'face-hand-review:{window_to:%Y-%m-%d}:{hashlib.sha256(supervisor.encode()).hexdigest()[:12]}',
+                'severity': 'warning', 'title': 'Supervisor review: many marks by hand in 7 days', 'detail': text,
+                'link': '/app/field-face-attempt?kind=hand'}))
     except Exception:  # the inbox is the admin's; the notices above already reached HR and the project manager
-        frappe.log_error(title='Supervisor watch alert not raised')
+        frappe.log_error(title='Supervisor review alert not raised')
     return True
 
 
@@ -389,7 +441,9 @@ def _request(employee, reason):
         frappe.local.response['standing'] = standing_now
         refuse(f'Re-registration opens after {limits["reregistration_attempts"]} failed attendance attempts within '
                f'{limits["reregistration_days"]} days, the last at least {limits["reregistration_min_hours"]} hour(s) '
-               f'after the first. So far: {standing_now["attempts"]}.', 'reregistration_not_open')
+               f'after the first, or after {limits["hand_marks_before_reregistration"]} marks by hand within those '
+               f'days. So far: {standing_now["attempts"]} attempts, {standing_now["hand_marks"]} marks by hand.',
+               'reregistration_not_open')
     doc = frappe.get_doc(dict(doctype=REREGISTRATION, employee=employee, site=site, state='Open', requested_by=user,
                               requested_at=now_datetime(), reason=reason, attempts=standing_now['attempts'],
                               employee_name=frappe.db.get_value('Employee', employee, 'employee_name')))

@@ -24,12 +24,13 @@ def bootstrap():
         service.stop(str(exc),exc.code,frappe.PermissionError)
     from erpnext_drive_integrations.custom_hr import face_service
     face_on=face_service.enabled()  # the site config's face switch; the app no longer learns it from a refused call
+    # P155: a site's face_on is true where the deployment's switch and the site's "Face attendance at this site" are on.
     for name in team_site_names:
         doc=frappe.get_doc('Field Site',name)
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
             supervisor=site_access(name,'Supervisor',user),approver=site_access(name,'Approver',user),
             verifier=bool(supervised_users(name, user)),
-            shift_now=service.current_shift(doc),face_on=face_on,
+            shift_now=service.current_shift(doc),face_on=face_on and face_service.site_face_on(doc),
             team_photo_required=service.team_photo_required(doc),
             shifts=service.site_shifts(doc),
             supervisors=[dict(user=m.user,label=frappe.db.get_value('User',m.user,'full_name') or m.user)
@@ -41,7 +42,8 @@ def bootstrap():
         doc=frappe.get_doc('Field Site',name)
         check_in_sites.append(dict(name=name,label=doc.site_name,project=doc.project,latitude=doc.latitude,longitude=doc.longitude,
             radius_m=doc.radius_m,maximum_accuracy_m=doc.maximum_accuracy_m,
-            shift_now=service.current_shift(doc),self_photo_required=not doc.get('self_photo_optional'),
+            shift_now=service.current_shift(doc),self_photo_required=not doc.get('self_photo_optional') or face_service.own_face_required(doc),
+            own_face_required=face_service.own_face_required(doc),
             shifts=service.site_shifts(doc)))
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,version='0.2.0',
@@ -92,7 +94,7 @@ def entry(name):
     if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     fields=['name','employee','employee_name','site','project','attendance_date','shift','attendance_status','state','work_mode','asset',
             'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required',
-            'face_chosen_by','face_score','face_registration_unconfirmed']
+            'face_chosen_by','face_score','face_registration_unconfirmed','hand_photo_check','hand_photo_mismatch']
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
@@ -138,7 +140,7 @@ def approvals(site,shift=None):
         'name', 'site', 'employee', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'state',
         'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline', 'location_missing',
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
-        'face_chosen_by', 'face_score', 'face_registration_unconfirmed',
+        'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
     ).where(eligible)
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -319,9 +321,9 @@ def face_enrol(employee,photos,consent,live_step=None,override_reason=None,point
 
 @frappe.whitelist(methods=['POST'])
 @face_settings.limited('identify_per_hour')
-def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None,points=None):
+def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None,points=None,session_attempts=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,photo,shift,live_step,employee,attempt_id,data(points))
+    return face_service.identify(site,photo,shift,live_step,employee,attempt_id,data(points),data(session_attempts))
 
 
 @frappe.whitelist(methods=['GET'])

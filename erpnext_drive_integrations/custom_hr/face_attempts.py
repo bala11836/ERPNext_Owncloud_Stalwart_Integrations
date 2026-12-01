@@ -42,7 +42,7 @@ def standing(employee, rules, now=None):
     now = now or now_datetime()
     row = _enrolment(employee)
     reset_at = get_datetime(row.standing_reset_at or row.enrolled_at) if (row.standing_reset_at or row.enrolled_at) else None
-    days = max(int(rules['reregistration_days']), 1)
+    days = max(int(rules['reregistration_days']), face_offline.WEEK_DAYS, 1)  # the hand marks' rolling 7 days too
     since = add_days(now, -days)
     rows = frappe.get_all(LOG, filters={'employee': employee, 'at': ['>=', min(since, reset_at) if reset_at else since]},
                           fields=['kind', 'at', 'counts_as_failure'], order_by='at asc', limit=5000)
@@ -50,15 +50,74 @@ def standing(employee, rules, now=None):
                                                                      **({'at': ['>', reset_at]} if reset_at else {})},
                                                        fields=['at'], limit=5000)]
     failures = [get_datetime(r.at) for r in rows if r.counts_as_failure]
-    checks = [get_datetime(r.at) for r in rows if r.kind == face_offline.FAILED_CHECK]
+    hands = [get_datetime(r.at) for r in rows if r.kind == face_offline.HAND]
+    cleared_at = get_datetime(row.attempts_cleared_at) if row.attempts_cleared_at else None
+    # "Mark by hand" counts the failed checks in a row (P155), with no time window: since the latest of the last
+    # recorded recognition (the cleared moment, or a team mark recorded as matched), the last hand mark and the last
+    # confirmed registration.
+    last_hand = _latest(LOG, {'employee': employee, 'kind': face_offline.HAND, 'at': ['<=', now]}, 'at')
+    recognised = _latest('Field Attendance Entry', {'employee': employee, 'face_chosen_by': 'matched',
+                                                    'captured_at': ['<=', now]}, 'captured_at')
+    floor = face_offline.in_a_row_since(now, cleared_at, recognised, reset_at, last_hand)
+    checks = [get_datetime(at) for at in frappe.get_all(
+        LOG, filters={'employee': employee, 'kind': face_offline.FAILED_CHECK, **({'at': ['>', floor]} if floor else {})},
+        pluck='at', order_by='at desc', limit=1000)]
     requested = bool(frappe.db.exists(REREGISTRATION, {'employee': employee, 'state': ['in', ['Open', 'Registered']]}))
-    result = face_offline.standing(now, failures, picks, checks, rules,
-                                   cleared_at=get_datetime(row.attempts_cleared_at) if row.attempts_cleared_at else None,
-                                   reset_at=reset_at, requested=requested)
+    result = face_offline.standing(now, failures, picks, checks, rules, cleared_at=cleared_at, reset_at=reset_at,
+                                   requested=requested, hand_marks=hands, last_hand_at=last_hand,
+                                   recognised_at=recognised)
     result['employee'] = employee
     for key in ('next_counts_at', 'reregistration_earliest_at', 'first_attempt_at'):
         result[key] = str(result[key]) if result[key] else None
     return result
+
+
+def _latest(doctype, filters, field):
+    """The latest value of a time field among the matching rows, or None."""
+    found = frappe.get_all(doctype, filters=filters, pluck=field, order_by=f'{field} desc', limit=1)
+    return get_datetime(found[0]) if found and found[0] else None
+
+
+def hand_count(user, since):
+    """A supervisor's hand marks (and picked names where a site's face rules apply) since a moment (P155)."""
+    return frappe.db.count(LOG, {'recorded_by': user, 'kind': face_offline.HAND, 'at': ['>=', since]})
+
+
+def session_rows(ids):
+    """The attempt-log rows of a capture session's IDs (P155), for face_offline.session_counted."""
+    if not ids:
+        return []
+    return [dict(r, at=get_datetime(r.at) if r.at else None) for r in frappe.get_all(
+        LOG, filters={'attempt_id': ['in', list(ids)]},
+        fields=['name', 'attempt_id', 'kind', 'recorded_by', 'site', 'employee', 'at', 'used_for'], limit=len(ids))]
+
+
+def last_recognition(employee, user, site, before):
+    """The latest recognition that ends a capture session's run of failed checks (P155), at or before `before`: the
+    worker's last recorded recognition (the cleared moment, or a team mark recorded as matched), or this person's last
+    team mark at this site recorded as matched (they moved on to the next person). None when there is none."""
+    row = _enrolment(employee)
+    found = [get_datetime(row.attempts_cleared_at)] if row.attempts_cleared_at else []
+    for filters in ({'employee': employee}, {'captured_by': user, 'site': site}):
+        found.append(_latest('Field Attendance Entry', dict(filters, face_chosen_by='matched',
+                                                            captured_at=['<=', before]), 'captured_at'))
+    found = [m for m in found if m and m <= before]
+    return max(found) if found else None
+
+
+def use_session(ids, employee, hand_key):
+    """The session's failed checks now belong to the worker the mark names, and to that mark only (P155)."""
+    for name in frappe.get_all(LOG, filters={'attempt_id': ['in', list(ids) or ['']]}, pluck='name', limit=len(ids) or 1):
+        frappe.db.set_value(LOG, name, {'employee': employee, 'used_for': hand_key}, update_modified=False)
+
+
+def keep_probe(attempt_id, probe):
+    """The server's face numbers of a hand-marked photo on its HAND row (encrypted, readable by no role), so a
+    re-registration opened by hand marks has photos to match against (P155)."""
+    name = frappe.db.get_value(LOG, {'attempt_id': attempt_id}, 'name') if attempt_id else None
+    if name and probe:
+        frappe.db.set_value(LOG, name, 'probe', encrypt(json.dumps(list(probe))), update_modified=False)
+    return bool(name and probe)
 
 
 def clear(employee, at=None):
@@ -108,7 +167,7 @@ def recent_workers(rules, now=None):
     found |= set(frappe.get_all(ENROLMENT, filters={'pick_blocked': 1}, pluck='employee', limit=20000))
     found |= set(frappe.get_all(REREGISTRATION, filters={'state': ['in', ['Open', 'Registered']]}, pluck='employee',
                                 limit=20000))
-    return sorted(found)
+    return sorted(found - {None, ''})  # a session's failed check names no worker until it is used (P155)
 
 
 def purge():

@@ -1,3 +1,152 @@
+// ---------------------------------------------------------------------------------------------------------------
+// FaceMaths.homography and its helpers (findHomography with RANSAC). The rest of this file is not ported code.
+// Ported from OpenCV 5.0.0 (https://github.com/opencv/opencv, tag 5.0.0; Apache License 2.0, with BSD-3-Clause
+// portions), files: modules/geometry/src/fundam.cpp, modules/geometry/src/ptsetreg.cpp, modules/geometry/src/precomp.hpp.
+// Changed by unformat.in, 1 December 2026: translated from C++ to Kotlin, reduced to the cases this app uses;
+// the results are checked against OpenCV 5.0.0 itself (FaceImageTest). The notices of those files follow, word
+// for word, as each file carries them (OpenCV 5.0.0 has no NOTICE file).
+// ---------------------------------------------------------------------------------------------------------------
+//
+// ===== modules/geometry/src/fundam.cpp =====
+//
+// /*M///////////////////////////////////////////////////////////////////////////////////////
+// //
+// //  IMPORTANT: READ BEFORE DOWNLOADING, COPYING, INSTALLING OR USING.
+// //
+// //  By downloading, copying, installing or using the software you agree to this license.
+// //  If you do not agree to this license, do not download, install,
+// //  copy or use the software.
+// //
+// //
+// //                          License Agreement
+// //                For Open Source Computer Vision Library
+// //
+// // Copyright (C) 2000, Intel Corporation, all rights reserved.
+// // Copyright (C) 2013, OpenCV Foundation, all rights reserved.
+// // Third party copyrights are property of their respective owners.
+// //
+// // Redistribution and use in source and binary forms, with or without modification,
+// // are permitted provided that the following conditions are met:
+// //
+// //   * Redistribution's of source code must retain the above copyright notice,
+// //     this list of conditions and the following disclaimer.
+// //
+// //   * Redistribution's in binary form must reproduce the above copyright notice,
+// //     this list of conditions and the following disclaimer in the documentation
+// //     and/or other materials provided with the distribution.
+// //
+// //   * The name of the copyright holders may not be used to endorse or promote products
+// //     derived from this software without specific prior written permission.
+// //
+// // This software is provided by the copyright holders and contributors "as is" and
+// // any express or implied warranties, including, but not limited to, the implied
+// // warranties of merchantability and fitness for a particular purpose are disclaimed.
+// // In no event shall the Intel Corporation or contributors be liable for any direct,
+// // indirect, incidental, special, exemplary, or consequential damages
+// // (including, but not limited to, procurement of substitute goods or services;
+// // loss of use, data, or profits; or business interruption) however caused
+// // and on any theory of liability, whether in contract, strict liability,
+// // or tort (including negligence or otherwise) arising in any way out of
+// // the use of this software, even if advised of the possibility of such damage.
+// //
+// //M*/
+//
+// ===== modules/geometry/src/ptsetreg.cpp =====
+//
+// /*M///////////////////////////////////////////////////////////////////////////////////////
+// //
+// //  IMPORTANT: READ BEFORE DOWNLOADING, COPYING, INSTALLING OR USING.
+// //
+// //  By downloading, copying, installing or using the software you agree to this license.
+// //  If you do not agree to this license, do not download, install,
+// //  copy or use the software.
+// //
+// //
+// //                          License Agreement
+// //                For Open Source Computer Vision Library
+// //
+// // Copyright (C) 2000-2008, Intel Corporation, all rights reserved.
+// // Copyright (C) 2009, Willow Garage Inc., all rights reserved.
+// // Copyright (C) 2013, OpenCV Foundation, all rights reserved.
+// // Third party copyrights are property of their respective owners.
+// //
+// // Redistribution and use in source and binary forms, with or without modification,
+// // are permitted provided that the following conditions are met:
+// //
+// //   * Redistribution's of source code must retain the above copyright notice,
+// //     this list of conditions and the following disclaimer.
+// //
+// //   * Redistribution's in binary form must reproduce the above copyright notice,
+// //     this list of conditions and the following disclaimer in the documentation
+// //     and/or other materials provided with the distribution.
+// //
+// //   * The name of the copyright holders may not be used to endorse or promote products
+// //     derived from this software without specific prior written permission.
+// //
+// // This software is provided by the copyright holders and contributors "as is" and
+// // any express or implied warranties, including, but not limited to, the implied
+// // warranties of merchantability and fitness for a particular purpose are disclaimed.
+// // In no event shall the Intel Corporation or contributors be liable for any direct,
+// // indirect, incidental, special, exemplary, or consequential damages
+// // (including, but not limited to, procurement of substitute goods or services;
+// // loss of use, data, or profits; or business interruption) however caused
+// // and on any theory of liability, whether in contract, strict liability,
+// // or tort (including negligence or otherwise) arising in any way out of
+// // the use of this software, even if advised of the possibility of such damage.
+// //
+// //M*/
+//
+// ===== modules/geometry/src/precomp.hpp =====
+//
+// /*M///////////////////////////////////////////////////////////////////////////////////////
+// //
+// //  IMPORTANT: READ BEFORE DOWNLOADING, COPYING, INSTALLING OR USING.
+// //
+// //  By downloading, copying, installing or using the software you agree to this license.
+// //  If you do not agree to this license, do not download, install,
+// //  copy or use the software.
+// //
+// //
+// //                          License Agreement
+// //                For Open Source Computer Vision Library
+// //
+// // Copyright (C) 2000-2008, Intel Corporation, all rights reserved.
+// // Copyright (C) 2009, Willow Garage Inc., all rights reserved.
+// // Third party copyrights are property of their respective owners.
+// //
+// // Redistribution and use in source and binary forms, with or without modification,
+// // are permitted provided that the following conditions are met:
+// //
+// //   * Redistribution's of source code must retain the above copyright notice,
+// //     this list of conditions and the following disclaimer.
+// //
+// //   * Redistribution's in binary form must reproduce the above copyright notice,
+// //     this list of conditions and the following disclaimer in the documentation
+// //     and/or other materials provided with the distribution.
+// //
+// //   * The name of the copyright holders may not be used to endorse or promote products
+// //     derived from this software without specific prior written permission.
+// //
+// // This software is provided by the copyright holders and contributors "as is" and
+// // any express or implied warranties, including, but not limited to, the implied
+// // warranties of merchantability and fitness for a particular purpose are disclaimed.
+// // In no event shall the Intel Corporation or contributors be liable for any direct,
+// // indirect, incidental, special, exemplary, or consequential damages
+// // (including, but not limited to, procurement of substitute goods or services;
+// // loss of use, data, or profits; or business interruption) however caused
+// // and on any theory of liability, whether in contract, strict liability,
+// // or tort (including negligence or otherwise) arising in any way out of
+// // the use of this software, even if advised of the possibility of such damage.
+// //
+// //M*/
+// #ifndef __OPENCV_PRECOMP_H__
+// #define __OPENCV_PRECOMP_H__
+//
+// #ifdef _MSC_VER
+// #  define _SILENCE_CXX17_C_HEADER_DEPRECATION_WARNING
+// #  define _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
+// #endif
+// ---------------------------------------------------------------------------------------------------------------
 package com.example.erp.face
 
 import kotlin.math.abs
@@ -207,9 +356,10 @@ internal object FaceMaths {
      */
     fun homography(src: DoubleArray, dst: DoubleArray, threshold: Double = 3.0): DoubleArray? {
         val n = src.size / 2
-        if (n < 4) return null
+        // Fail closed (second review, 1 Dec): a point that is not a number gives no homography, so no flat-picture score.
+        if (n < 4 || src.any { !it.isFinite() } || dst.any { !it.isFinite() }) return null
         val all = IntArray(n) { it }
-        if (n == 4) return kernel(src, dst, all)
+        if (n == 4) return kernel(src, dst, all)?.takeIf { h -> h.all { it.isFinite() } }
         var state = -1L // cv::RNG((uint64)-1)
         fun uniform(b: Int): Int {
             state = (state and 0xFFFFFFFFL) * 4164903690L + (state ushr 32)
@@ -244,7 +394,8 @@ internal object FaceMaths {
         val chosen = inliers(model, src, dst, threshold)
         val again = kernel(src, dst, chosen.toIntArray()) ?: model
         val refined = refine(again, src, dst, chosen)
-        return if (abs(refined[8]) > 1.1920929e-7) DoubleArray(9) { refined[it] / refined[8] } else refined
+        val h = if (abs(refined[8]) > 1.1920929e-7) DoubleArray(9) { refined[it] / refined[8] } else refined
+        return h.takeIf { m -> m.all { it.isFinite() } }
     }
 
     /** cv::RANSACUpdateNumIters. */

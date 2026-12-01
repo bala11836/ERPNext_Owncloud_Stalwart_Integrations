@@ -144,6 +144,29 @@ dependencies {
 // comparison page and OpenCV; and its 64-bit libraries must suit 16 KB memory pages.
 // ponytail: reads class names in the dex files; needs the mapping file once shrinking renames classes.
 val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
+
+/** Where each entry's data starts in a zip file, read from its central directory; null for a compressed entry. */
+fun storedOffsets(file: File): Map<String, Long?> {
+    val bytes = file.readBytes()
+    val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val end = (bytes.size - 22 downTo maxOf(0, bytes.size - 65557)).first { b.getInt(it) == 0x06054b50 }
+    var at = b.getInt(end + 16).toLong() and 0xFFFFFFFFL
+    val out = LinkedHashMap<String, Long?>()
+    repeat(b.getShort(end + 10).toInt() and 0xFFFF) {
+        val p = at.toInt()
+        check(b.getInt(p) == 0x02014b50) { "not a zip central directory entry at $p" }
+        val method = b.getShort(p + 10).toInt()
+        val nameLength = b.getShort(p + 28).toInt() and 0xFFFF
+        val extra = b.getShort(p + 30).toInt() and 0xFFFF
+        val comment = b.getShort(p + 32).toInt() and 0xFFFF
+        val local = (b.getInt(p + 42).toLong() and 0xFFFFFFFFL).toInt()
+        val name = String(bytes, p + 46, nameLength, Charsets.UTF_8)
+        val data = local + 30L + (b.getShort(local + 26).toInt() and 0xFFFF) + (b.getShort(local + 28).toInt() and 0xFFFF)
+        out[name] = if (method == 0) data else null
+        at += 46L + nameLength + extra + comment
+    }
+    return out
+}
 tasks.register("checkReleaseContents") {
     group = "verification"
     description = "Fails when test-build material or OpenCV is inside the release APK, or a 64-bit library is not 16 KB aligned."
@@ -156,7 +179,7 @@ tasks.register("checkReleaseContents") {
                 .joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) }
             // Class names only (Lpackage/Name;): a real setting may be called "standIn" and is false in a real build.
             Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
-                listOf("madeUpTraces").filter { it in dex }
+                listOf("madeUpTraces", "Lorg/opencv/").filter { it in dex }
         }
         check(found.isEmpty()) { "Test material inside the release APK: $found" }
         // OpenCV only in test builds (its comparison page), and every 64-bit engine aligned for 16 KB memory pages: each
@@ -166,11 +189,16 @@ tasks.register("checkReleaseContents") {
             check(libs.none { "opencv" in it.name }) { "OpenCV inside the release APK: ${libs.filter { "opencv" in it.name }.map { it.name }}" }
             val unaligned = libs.filter { it.name.startsWith("lib/arm64-v8a/") }.filter { entry ->
                 val b = ByteBuffer.wrap(zip.getInputStream(entry).readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                // An ELF file of 64 bits, little-endian, or it is refused as unaligned.
+                if (b.capacity() < 64 || b.getInt(0) != 0x464c457f || b.get(4).toInt() != 2 || b.get(5).toInt() != 1) return@filter true
                 val phoff = b.getLong(0x20).toInt()
                 val size = b.getShort(0x36).toInt()
                 (0 until b.getShort(0x38).toInt()).any { i -> b.getInt(phoff + i * size) == 1 && b.getLong(phoff + i * size + 0x30) < 16384 }
             }.map { it.name }
             check(unaligned.isEmpty()) { "Libraries not aligned for 16 KB pages: $unaligned" }
+            // Each library stored (not compressed) at a 16 KB boundary of the APK, so the phone maps it in place.
+            val misplaced = storedOffsets(apk).filter { (name, at) -> name.startsWith("lib/") && name.endsWith(".so") && (at == null || at % 16384 != 0L) }.keys
+            check(misplaced.isEmpty()) { "Libraries not stored at a 16 KB boundary: $misplaced" }
         }
     }
 }

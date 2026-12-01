@@ -159,7 +159,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(release, r'Preview|StandIn|Pretend|FaceTestPage|example\.com')
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('tasks.register("checkReleaseContents")', build)
-        self.assertIn('(StandIn|Pretend|PreviewKt|FaceTestPage)', build)
+        self.assertIn('(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)', build)
+        self.assertIn('"Lorg/opencv/"', build)
         self.assertIn('":app:checkReleaseContents"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
 
     def test_tasks_hr_and_the_settings_preview_are_stand_ins_for_test_builds_only(self):
@@ -834,7 +835,12 @@ class MobileNativeTests(unittest.TestCase):
         for path in list(NATIVE.rglob('*.kt')) + list(NATIVE.rglob('*.kts')):
             if 'build' in path.parts:
                 continue
-            for host in re.findall(r'https?://([A-Za-z0-9.-]+)', path.read_text(encoding='utf-8')):
+            text = path.read_text(encoding='utf-8')
+            # Code ported from upstream keeps its licence notices word for word in a comment above `package` (their
+            # addresses are licence references, not servers the app talks to); everything from `package` on is checked.
+            if text.startswith('//') and '\npackage ' in text:
+                text = text[text.index('\npackage '):]
+            for host in re.findall(r'https?://([A-Za-z0-9.-]+)', text):
                 self.fail(f'{path.relative_to(ROOT)} names {host}')
 
 

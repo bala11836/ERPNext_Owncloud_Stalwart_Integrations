@@ -104,4 +104,20 @@ class FacePinsTest {
         assertEquals(AURA_SIZE, checkAuraSize(FloatArray(AURA_SIZE)).size)
         assertThrows(IllegalStateException::class.java) { checkAuraSize(FloatArray(AURA_SIZE - 1)) }
     }
+
+    /** The flat-picture check fails closed (second review, 1 Dec): no homography, no score, no registration. */
+    @Test
+    fun theFlatPictureCheckFailsClosed() {
+        val line = DoubleArray(POINTS * 2) { if (it % 2 == 0) (it / 2).toDouble() else 2.0 * (it / 2) + 5 } // 468 points on one line
+        assertEquals(null, FaceMaths.homography(line, line))
+        val (src, dst) = FasSynthetic.homographyCase(0)
+        assertTrue(FaceMaths.homography(src, dst) != null)
+        assertEquals(null, FaceMaths.homography(src, dst.copyOf().also { it[7] = Double.NaN }))
+        // Finite but huge numbers overflow inside: what comes out is never a homography that is not a number.
+        assertEquals(null, FaceMaths.homography(DoubleArray(src.size) { src[it] * 1e306 }, dst))
+        val uv = FloatArray(POINTS * 2) { line[it].toFloat() }
+        val frames = (0 until 6).map { Frame(1, uv = uv, yaw = it * 12.0, iod = 60.0) }
+        assertEquals(null, flatScore(frames))
+        assertFalse(Rules.live(register = true, failed = false, flat = flatScore(frames), reals = listOf(0.95), stepUp = null, extraBlink = false))
+    }
 }

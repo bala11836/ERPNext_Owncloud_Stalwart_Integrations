@@ -743,12 +743,12 @@
     {
       "name": "OpenCV for Android",
       "repo": "https://github.com/opencv/opencv",
-      "licence": "Apache-2.0",
+      "licence": "Apache-2.0 (with BSD-3-Clause portions, incl. Berkeley SoftFloat 3c)",
       "used_in": [
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): no longer in the app (MD, 1 December 2026: \"1 a\"). Every step it did is now in Kotlin, ported from its 5.0.0 source and proven equal on synthetic inputs first: MiniFASNet's crop and resize, the sharpness numbers, the face line-up, AuraFace's input, the shape maths, the flat-picture homography and the dim-light brightening. MiniFASNet runs on LiteRT and AuraFace on ONNX Runtime. Test builds keep OpenCV only for the comparison page, which runs the old steps beside the new ones on a phone; the release check refuses it; adopted 1 December 2026, out of the release the same day.",
+      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): the library is no longer in the app (MD, 1 December 2026: \"1 a\"); code ported into the release (Apache-2.0, with BSD-3 portions incl. Berkeley SoftFloat): FaceLab.kt (color_lab.cpp, clahe.cpp, softfloat.cpp) and FaceImage.kt (fundam.cpp, ptsetreg.cpp), with every upstream notice word for word in those files and in mobile-native/THIRD-PARTY-NOTICES.md; the other steps it did are written anew in Kotlin; each step was proven equal on synthetic inputs first. MiniFASNet runs on LiteRT and AuraFace on ONNX Runtime. Test builds keep the library only for the comparison page; the release check refuses it; adopted 1 December 2026.",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {

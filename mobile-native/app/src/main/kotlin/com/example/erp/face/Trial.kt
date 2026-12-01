@@ -510,7 +510,11 @@ class FaceModel(
             m[b * n + a] = v
         }
         // was OpenCV's invert(DECOMP_CHOLESKY); a matrix that is not positive definite is a broken model file
-        inverse = runCatching { FaceMaths.choleskyInverse(m, n) }.getOrElse { throw IllegalStateException("The face shape model (ict468.bin) is unusable") }
+        inverse = try {
+            FaceMaths.choleskyInverse(m, n)
+        } catch (e: IllegalStateException) { // only the matrix's own refusal; anything else (out of memory) goes on as it is
+            throw IllegalStateException("The face shape model (ict468.bin) is unusable", e)
+        }
     }
 
     /** The 100 identity numbers that best explain a shape (expressions are fitted and set aside), and the rigid-part error in cm. */
@@ -574,7 +578,8 @@ fun flatScore(frames: List<Frame>, minYaw: Double = 10.0, minPitch: Double = 8.0
         val b = DoubleArray(POINTS * 2) { f.uv!![it].toDouble() }
         // OpenCV's findHomography(RANSAC, 3.0) before, now deterministic in Kotlin (FaceImageTest: same decisions).
         val m = FaceMaths.homography(a, b) ?: continue
-        scores += medianDistance(a, b, m) / iod
+        val score = medianDistance(a, b, m) / iod
+        if (score.isFinite()) scores += score // a score that is not a number counts as none (fail closed)
     }
     return if (scores.isEmpty()) null else scores.sorted()[scores.size / 2]
 }

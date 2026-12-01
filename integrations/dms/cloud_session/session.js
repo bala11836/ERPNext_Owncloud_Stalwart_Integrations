@@ -15,8 +15,14 @@ pngx-app-frame main{padding-top:14px!important}
 #uf-dms-menu{display:none;position:fixed;left:8px;top:8px;z-index:1040;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--bs-emphasis-color,#212529);cursor:pointer}
 #uf-dms-menu:hover{background:rgba(128,128,128,.12)}
 #uf-dms-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-/* P153 (owner, 1 December 2026): at phone width the menu button sits at the top left, as Mail's does; the page starts below it. */
-@media(max-width:767.98px){#uf-dms-menu{display:grid;place-items:center}pngx-app-frame main{padding-top:52px!important}}
+/* P153 (owner, 1 December 2026): at phone width the menu button sits at the top left, as Mail's does; the page starts below it.
+   Owner, 2 December 2026 ("limit hamburger menu's length and width only to the menu items"): the menu opens as a panel
+   under the button, only as big as its items, instead of covering the screen. */
+@media(max-width:767.98px){#uf-dms-menu{display:grid;place-items:center}pngx-app-frame main{padding-top:52px!important}
+pngx-app-frame #sidebarMenu.show,pngx-app-frame #sidebarMenu.collapsing{position:fixed!important;top:50px!important;left:8px!important;right:auto!important;bottom:auto!important;width:max-content!important;min-width:220px!important;max-width:calc(100vw - 16px)!important;max-height:calc(100dvh - 58px)!important;overflow-y:auto!important;z-index:1035!important;padding:0!important;border:1px solid var(--bs-border-color,#dee2e6);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
+pngx-app-frame #sidebarMenu.show{height:auto!important}
+pngx-app-frame #sidebarMenu .sidebar-sticky{height:auto!important;min-height:0!important;padding-top:.5rem!important}
+#uf-dms-version{margin-top:.25rem}}
 `;document.head.append(css);
 const go=path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate',{state:{}}));};
 const reply=(type,extra)=>window.parent.postMessage(Object.assign({source:'cloud-session',type},extra),DESK);
@@ -31,6 +37,11 @@ addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.d
 let wanted='';const hold=()=>{if(wanted&&document.documentElement.getAttribute('data-bs-theme')!==wanted)document.documentElement.setAttribute('data-bs-theme',wanted);};new MutationObserver(hold).observe(document.documentElement,{attributes:true,attributeFilter:['data-bs-theme']});
 /* On a phone the band held the button that opens the left menu; a small button of ours, at the top left (P153), presses it. */
 const add=()=>{if(document.getElementById('uf-dms-menu')||!document.body)return;const b=document.createElement('button');b.id='uf-dms-menu';b.type='button';b.title='Menu';b.setAttribute('aria-label','Menu');b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';b.addEventListener('click',()=>document.querySelector('pngx-app-frame .navbar-toggler')?.click());document.body.append(b);};
+/* The panel closes when the page outside it is tapped, or a page is picked in it (owner, 2 December 2026). */
+const menuOpen=()=>matchMedia('(max-width:767.98px)').matches&&!!document.querySelector('pngx-app-frame #sidebarMenu.show');
+const shut=()=>{if(menuOpen())document.querySelector('pngx-app-frame .navbar-toggler')?.click();};
+document.addEventListener('click',e=>{if(!menuOpen()||e.target.closest?.('#uf-dms-menu,.navbar-toggler'))return;const side=document.getElementById('sidebarMenu');
+ if(!side.contains(e.target)){shut();return;}if(e.target.closest('a[href]:not(.uf-plain-link)')&&!e.target.closest('.attributes-row'))setTimeout(shut,300);},true);
 if(document.body)add();else document.addEventListener('DOMContentLoaded',add);
 })();
 /* Owner, 28 November 2026 (P114): the DMS's left pane inside the Desk. No fold button and a narrower pane;
@@ -52,6 +63,10 @@ pngx-app-frame main.col-sidebar-expanded{flex:0 0 calc(100% - 204px)!important;m
 #sidebarMenu ul.uf-group-items>li{padding-left:.6rem}
 #sidebarMenu ul.uf-group-items.uf-closed>li:not(.uf-keep){display:none!important}
 #sidebarMenu ul.uf-group-items>li.uf-keep{padding-left:0}
+/* Owner, 2 December 2026: "Attributes" is a header of its own after Manage. Paperless puts it inside Manage's list,
+   first, so Manage's entries opened under it; it is drawn last in that list, after them. */
+#sidebarMenu ul.uf-group-items{display:flex!important;flex-direction:column}
+#sidebarMenu ul.uf-group-items>li.uf-keep{order:99}
 #sidebarMenu .nav-group.mt-auto{margin-top:.75rem!important}
 #sidebarMenu .uf-plain-link{pointer-events:none!important;cursor:default!important;text-decoration:none!important;color:inherit!important}
 #sidebarMenu .uf-plain-hide{display:none!important}

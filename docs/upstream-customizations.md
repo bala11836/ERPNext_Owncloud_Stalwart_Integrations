@@ -344,25 +344,36 @@ Made against: v16.60.2 (`2df0425`).
   re-check** the three rows in each Desk application and Insights' left pane; **silent** if the framework renames
   those entries or Insights changes the control (a row would do nothing or be hidden, the Collapse would show).
 
-- **Phone layout like Mail (P153, owner, 1 December 2026; made against Frappe 16.60.2):**
-  `public/narrow-layout-20261201.js` (after the module header). Under 768 px, a menu button of ours
-  (`.uf-menu-button`) at the start of every page's `.page-head .title-area` opens Frappe's own sidebar as a drawer
-  from the left: our CSS gives `.body-sidebar-container.expanded .body-sidebar` and `.overlay` a fixed position and a
-  height (Frappe 16.60's drawer sizing, `Sidebar.set_height()`, is no longer called). The page title's tap,
-  `frappe.ui.mobile_nav.open_navigation` (Frappe's bottom panel), is replaced on the instance by the same drawer. The
-  module header's rows move to a bar of ours along the bottom (`.uf-bottom-bar`); each button clicks its row. On
+- **Phone layout like Mail (P153, owner, 1 and 2 December 2026; made against Frappe 16.60.2):**
+  `public/narrow-layout-20261201.js` (after the module header). Under 768 px the page title is the menu (owner,
+  2 December 2026: the menu button of the first version opened a copy of it, and is gone): the title's tap,
+  `frappe.ui.mobile_nav.open_navigation` (Frappe's bottom panel with the dock row), is replaced on the instance by
+  Frappe's own sidebar shown as a panel under the page head, only as big as its items: our CSS gives
+  `.body-sidebar-container.expanded .body-sidebar` a fixed position under the head (`--uf-panel-top`, measured when
+  it opens), `width:max-content` and `height:auto`, and hides the logo, the fixed rows and the framework's band in it,
+  so it holds the module picker and the module's entries and section headers (`.section-item`, which open their
+  items in place). The panel is opened after the title's click has finished: Frappe's sidebar closes itself on a
+  click outside it, which closed it again on the same click. A page picked in it, a route change, Escape or a tap
+  outside closes it. The module header's rows move to a bar of ours along the bottom (`.uf-bottom-bar`); each
+  button clicks its row. On
   crossing 768 px either way it calls `frappe.ui.mobile_nav.close_sheet()`, `Sidebar.load_expanded_state()` and
   `apply_expanded_state()`, because Frappe decides the drawer or the full sidebar only when a page loads. On a
   desktop the folded sidebar (the rail) shows our rows as icons only. **Upgrade: re-check** in each Desk
   application at phone width and full width, widening and narrowing without a reload; **silent** if Frappe renames
   `open_navigation`, `close_sheet`, `load_expanded_state`, `apply_expanded_state`, `.title-area` or the drawer's
-  classes (the button would do nothing, or the bottom panel would come back).
+  classes, or `.section-item` and `.sidebar-item-label` (the title would do nothing, or the bottom panel would come
+  back).
 
-- **Insights at phone width (P153, owner, 1 December 2026; made against Insights 3.50):** a last block of
+- **Insights at phone width (P153, owner, 1 and 2 December 2026; made against Insights 3.50):** a last block of
   `session.js`, on `/insights` inside the Desk only. Under 768 px the app frame's first child (the left pane, class
-  `border-r`) becomes a drawer (`.uf-insights-pane`, fixed, off-screen until opened), a menu button of ours starts
-  the page's `<header>`, and a backdrop beside the pane closes it; a link in the pane, Escape or a new page closes
-  it too. **Upgrade: re-check** at phone width; **silent** if Insights changes its frame (no button, the pane stays).
+  `border-r`) becomes a panel under the page's `<header>`, only as big as its items (`.uf-insights-pane`, fixed,
+  `width:max-content`, `height:auto`), opened by a menu button of ours at the start of that header; a backdrop beside
+  the pane, a link in it, Escape or a new page closes it. In the panel the names stand beside the icons even when the
+  pane is folded (its labels' `w-0 opacity-0` are overridden) and the pane's own Collapse/Expand row is hidden. At
+  every width the pane's own drop-down (the menu button `aria-haspopup="menu"` in its first block, with the app's
+  logo: Documentation, Join Telegram Group, Switch to Desk, Dark mode) is hidden (owner, 2 December 2026: "it serves
+  no purpose"). **Upgrade: re-check** at phone width and full width; **silent** if Insights changes its frame or that
+  menu button (no button, the pane stays, or the drop-down comes back).
 
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
@@ -900,8 +911,10 @@ configuration we write (`integrations/chat/configure.py`).
 - **Phone width (P153, owner, 1 December 2026; made against the Element Web we pin):** under 768 px our module
   hides Element's left panel (`#left-panel` in its resizable panel group) and the strip between the panels
   (`.mx_Separator`, "Click or drag to expand"), so a room keeps the whole width; a menu button of ours
-  (`.uf-chat-menu`) starts `.mx_RoomHeader` and opens the room list as a drawer, with a backdrop of ours; picking a
-  room (a new `#/room/` address), the backdrop or Escape closes it; on the home page the list fills the screen. The
+  (`.uf-chat-menu`) starts `.mx_RoomHeader` and opens the room list as a panel under that header, only as big as the
+  list (owner, 2 December 2026; `#left-panel` fixed, `width:max-content`, `height:auto`, its inner wrappers' heights
+  freed), with a backdrop of ours; picking a room (a new `#/room/` address), the backdrop or Escape closes it; on the
+  home page the list fills the screen. The
   member pictures in the room header (`.mx_FacePile`) are hidden there so the room's name fits. **Upgrade: re-check**
   at phone width; **silent** if Element renames `#left-panel`, `.mx_Separator` or `.mx_RoomHeader`.
 
@@ -1228,7 +1241,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261201-desk9.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261202-desk10.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -1245,10 +1258,15 @@ re-checked on the test site from main before that release, and again for the fin
 - **Phone width (P153, owner, 1 December 2026; checked on oCIS 9.0.0-rc.3):** under oCIS's phone breakpoint the
   left pane (`#web-nav-sidebar`) is not drawn, only the drop-down `#mobile-nav-button` / `#mobile-nav-drop`
   (Personal, Shares, Spaces, Deleted files), so the search of the pane was nowhere. A last block of `workspace.js`
-  puts a menu icon in `#mobile-nav-button` and a Search entry first in `#mobile-nav-drop` (a copy of its first
-  `li`); Search shows `#files-global-search` fixed along the top, its children made visible (oCIS hides them at
-  that width), and closes on Escape, when focus leaves it or on navigation. **Upgrade: re-check** at phone width:
-  the icon, the entry, a search; **silent** if oCIS renames the ids or stops hiding by `visibility`.
+  puts a menu icon in `#mobile-nav-button`, whose own label and arrow ("Personal ▾") are hidden (owner, 2 December
+  2026: they repeated the same menu; the button's `font-size:0` and its `.oc-icon`), and a Search entry first in
+  `#mobile-nav-drop` (a copy of an `li` that is not the current place, so it is drawn like the entries under it);
+  Search shows `#files-global-search` fixed along the top, its children made visible (oCIS hides them at that
+  width), and closes on Escape, when focus leaves it or on navigation. The details pane (`#app-sidebar`, full width
+  at that size) becomes a panel from the right under the bar it is opened from, as tall as the panel shown in it
+  (measured), with the files still beside it; a tap outside presses its own close button. **Upgrade: re-check** at
+  phone width: the icon, the entry, a search, the details panel; **silent** if oCIS renames the ids, `.sidebar-panel`
+  or stops hiding by `visibility`.
 - **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
   (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
   `/account` it shows a copy of the pane (`#uf-account-nav`, kept in `sessionStorage`); the space's menu is
@@ -1686,7 +1704,8 @@ Made against: 3.4.2.
   menu), removes the 64 px the left pane and the page keep free for it, hides the left pane's link
   to `docs.paperless-ngx.com`, adds a small menu button on narrow screens that presses the hidden
   `.navbar-toggler` (at the top left since P153, owner 1 December 2026, as in Mail; the page starts 52 px
-  lower there), answers the Desk's search with `GET /api/documents/?query=` (API version 9,
+  lower there; its menu, `#sidebarMenu.show`, opens as a panel under it, only as big as its items, and a tap outside
+  it or a page picked in it closes it, owner 2 December 2026), answers the Desk's search with `GET /api/documents/?query=` (API version 9,
   the person's session) and opens `/documents/<id>/details`; sets `data-bs-theme` for the mode. The
   name "Paperless-ngx" with its version stays in the left pane's footer and is in the Desk's About.
   The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:
@@ -1709,6 +1728,10 @@ Made against: 3.4.2.
   `/documents?query=<text>`. **Upgrade: re-check** the Attributes row, the foot of the pane and the search;
   **silent** if `.attributes-row`, `.attributes-submenu`, `.attributes-expand-btn` or the query parameter
   change. Test: `tests/test_desk_top_bar.py` (static).
+  Owner, 2 December 2026 (P153): Paperless puts the Attributes row first inside Manage's list, so Manage's entries
+  opened under it; the list is laid out as a column (`display:flex`) and the Attributes row (`li.uf-keep`) is drawn
+  last in it (`order:99`), so it reads as a header of its own between Manage and Administration. **Upgrade:
+  re-check** with Manage open. Test: `tests/test_narrow_layout.py`.
 
 ### DMS-2 Set-up through the Django shell
 

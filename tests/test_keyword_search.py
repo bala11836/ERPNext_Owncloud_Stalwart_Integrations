@@ -24,8 +24,9 @@ class WhereItRuns(unittest.TestCase):
         last = [line for line in HOOKS.strip().splitlines() if line.strip()][-1]
         self.assertEqual(last, "app_include_js = (globals().get('app_include_js') or []) + "
                                "['/assets/erpnext_drive_integrations/keyword-search-20261201.js?v=1']")
-        # the module header's own include line is left as it was
-        self.assertIn("['/assets/erpnext_drive_integrations/module-header-20261115.js?v=7']", HOOKS)
+        # the module header stays included before it (P153 adds its phone layout to that same line)
+        self.assertIn("'/assets/erpnext_drive_integrations/module-header-20261115.js?v=7'", HOOKS)
+        self.assertLess(HOOKS.index('module-header-20261115.js'), HOOKS.index('keyword-search-20261201.js'))
 
     def test_only_erpnext_and_frappe_hr_get_the_field(self):
         self.assertIn("const APPS=['erpnext','hrms'];", JS)

@@ -304,7 +304,7 @@
       "fieldtype": "Datetime",
       "read_only": 1,
       "search_index": 1,
-      "description": "P158: when the background re-check takes this capture (again); while a try runs, the time after which it may be taken again."
+      "description": "P158: when the background re-check takes this capture (again); while a try runs, the time after which it may be taken again. Indexed with the site and the state (site_state_next_check_index)."
     },
     {
       "fieldname": "phone_claim",

@@ -22,7 +22,7 @@ REREGISTRATION = 'Field Face Reregistration'
 def record(employee, kind, at, failure, source, user, site=None, attempt_id=None, capture=None, probe=None,
            outcome=None, score=None):
     """One attempt row; a known `attempt_id` is not written again. Returns True when a row was written."""
-    if attempt_id and frappe.db.exists(LOG, {'attempt_id': attempt_id}):
+    if attempt_id and frappe.db.exists(LOG, {'attempt_id': attempt_id, 'withdrawn': 0}):
         return False
     doc = frappe.get_doc(dict(doctype=LOG, employee=employee, kind=kind, at=at, counts_as_failure=1 if failure else 0,
                               source=source, recorded_by=user, site=site, attempt_id=attempt_id, capture=capture,
@@ -86,9 +86,12 @@ def hand_count(user, since):
 
 def withdraw_hand(capture):
     """A synced capture's hand mark no longer counts (its maker stopped marking before the server checked it, G4):
-    the row is kept, marked withdrawn, so the history stays and no count reads it."""
-    for name in frappe.get_all(LOG, filters={'capture': capture, 'kind': face_offline.HAND}, pluck='name', limit=5):
-        frappe.db.set_value(LOG, name, 'withdrawn', 1, update_modified=False)
+    the row is kept, marked withdrawn, so the history stays and no count reads it. Its attempt ID moves aside
+    (`<ID>~withdrawn~<capture>`), so a new mark of that worker and shift gets the ID again."""
+    for row in frappe.get_all(LOG, filters={'capture': capture, 'kind': face_offline.HAND},
+                              fields=['name', 'attempt_id'], limit=5):
+        moved = f'{row.attempt_id}~withdrawn~{capture}'[:140] if row.attempt_id else None
+        frappe.db.set_value(LOG, row.name, {'withdrawn': 1, 'attempt_id': moved}, update_modified=False)
 
 
 def session_rows(ids):

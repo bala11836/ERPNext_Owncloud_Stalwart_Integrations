@@ -431,7 +431,8 @@ def _face_rules(claim, phone, captured_at, offline, limits, hand_key, user=None,
     registered = face_service.registered(employee)
     counted = []
     if registered and chosen_by in service.ALLOWANCE and not frappe.db.exists(face_attempts.LOG,
-                                                                                {'attempt_id': hand_key}):
+                                                                                {'attempt_id': hand_key,
+                                                                                 'withdrawn': 0}):
         # This worker and shift already using it is a resend of the same mark.
         counted = face_service.session_check(user, site, employee, session_attempts, captured_at, limits, hand_key)
     return face_service.checked(face_offline.team_mark, chosen_by, registered, True, True, 0), counted
@@ -525,18 +526,43 @@ def _forget_kept(name):
                         update_modified=False)
 
 
+# The matching thresholds that are the admin settings under another name (face_service.rules).
+SAME_AS_SETTING = {'match': 'match_line', 'margin': 'match_margin'}
+# Pairs that must stay in order: (lower, higher, may they be equal).
+ORDERED = (('resembles_floor', 'match_line', False), ('floor', 'match', True), ('live_floor', 'live_ok', True))
+
+
+def _bounds(key):
+    setting = face_settings.BY_KEY.get(SAME_AS_SETTING.get(key, key))
+    if setting is not None:
+        return setting.low, setting.high, setting.kind
+    if key in face.LIMITS:
+        low, high = face.LIMITS[key]
+        return low, high, type(face.DEFAULTS[key])
+    return None
+
+
 def _kept_limits(kept):
-    """G7: the rules in force when the capture arrived, each admin setting clamped to its current allowed range (a
-    range narrowed since is not escaped), and a setting added since at its current value."""
-    limits = dict(face_service.all_rules())
+    """G7: the rules in force when the capture arrived (the admin settings and the matching thresholds), each clamped
+    to its allowed range today, so a range narrowed since is not escaped; a number with no known range is not taken
+    from the capture, and a setting added since takes its current value. Pairs that must stay in order (the
+    "resembles" floor below the match line, the candidate floor and the live-face floor below their lines) that do
+    not take their current values together."""
+    current = dict(face_service.all_rules())
+    limits = dict(current)
     for key, value in (kept.get('limits') or {}).items():
-        setting = face_settings.BY_KEY.get(key)
-        if setting is not None:
-            try:
-                value = min(max(setting.kind(value), setting.low), setting.high)
-            except (TypeError, ValueError):
-                continue
-        limits[key] = value
+        bounds = _bounds(key)
+        if bounds is None:
+            continue
+        low, high, kind = bounds
+        try:
+            limits[key] = min(max(kind(value), low), high)
+        except (TypeError, ValueError):
+            continue
+    for lower, higher, equal in ORDERED:
+        if lower in limits and higher in limits and (limits[lower] > limits[higher] or
+                                                     (not equal and limits[lower] == limits[higher])):
+            limits[lower], limits[higher] = current.get(lower), current.get(higher)
     return limits
 
 
@@ -560,14 +586,20 @@ def queue_recheck(site_name, again=False):
 def _queue_drain(site_name):
     """After the commit: a drain of this site that is still waiting will take the new captures, so none is added. A
     drain already running may have looked for due captures before they were committed, so a follow-up is queued
-    under its own ID. When Frappe refuses new jobs (its queue is full), nothing is lost: the captures stay `Checking`
+    under its own fixed ID (`<base>-next`). When Frappe refuses new jobs (its queue is full), nothing is lost: the captures stay `Checking`
     and the sweep asks again."""
     base = f'face-recheck-{site_name}-{now_datetime():%Y%m%d%H%M}'
-    status = _job_status(base)
-    if status == 'queued':
-        return 'waiting'
-    job_id = f'{base}-{frappe.generate_hash(length=8)}' if status == 'started' else base
     try:
+        status = _job_status(base)
+        if status == 'queued':
+            return 'waiting'
+        job_id = base
+        if status == 'started':
+            # The follow-up has one fixed ID, so a burst of syncs adds one job, not one each; one already waiting
+            # takes the new captures too. (A follow-up already running as well is left to the sweep.)
+            job_id = f'{base}-next'
+            if _job_status(job_id) == 'queued':
+                return 'waiting'
         frappe.enqueue(DRAIN_JOB, queue='short', timeout=DRAIN_TIMEOUT, job_id=job_id, deduplicate=True,
                        site_name=site_name)
     except OVERLOADED:
@@ -593,23 +625,32 @@ def _job_status(job_id):
 def drain_site(site_name):
     """The background job (frappe.enqueue on the `short` queue; no scheduler needed): every capture of the site that
     is `Checking` and due, oldest first, each locked so two jobs never take the same one. One face engine serves the
-    whole job. A capture that cannot even be counted is moved on and the drain goes on. When its time is up, or the
-    due list cannot be read, it always queues the next job."""
+    whole job. A capture that cannot even be counted is moved on and the drain goes on; when the same capture comes
+    back after that, or the due list cannot be read, the drain stops and leaves the rest to the sweep (so a fault
+    never turns into a loop). When its time is up, it queues the next job. The job's session reads at READ
+    COMMITTED and is put back to REPEATABLE READ at the end."""
     frappe.db.sql('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')
-    deadline = time.monotonic() + DRAIN_SECONDS
-    engine = {}
-    while time.monotonic() < deadline:
-        try:
-            name = _next_due(site_name)
-        except Exception:
-            frappe.db.rollback()
-            frappe.log_error(title='Face re-check: the due captures could not be read')
-            break
-        if not name:
-            return 'drained'
-        check_capture(name, engine)
-    queue_recheck(site_name, again=True)
-    return 'more'
+    frappe.db.commit()
+    try:
+        deadline = time.monotonic() + DRAIN_SECONDS
+        engine, moved = {}, set()
+        while time.monotonic() < deadline:
+            try:
+                name = _next_due(site_name)
+            except Exception:
+                frappe.db.rollback()
+                frappe.log_error(title='Face re-check: the due captures could not be read')
+                return 'stopped'
+            if not name:
+                return 'drained'
+            if check_capture(name, engine) == 'moved_on':
+                if name in moved:
+                    return 'stopped'
+                moved.add(name)
+        queue_recheck(site_name, again=True)
+        return 'more'
+    finally:
+        frappe.db.sql('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ')
 
 
 def _next_due(site_name):
@@ -675,8 +716,12 @@ def _move_on(name, title):
     try:
         frappe.db.rollback()
         frappe.log_error(title=title)
-        frappe.db.set_value(QUEUE, name, 'next_check_at', add_to_date(
-            now_datetime(), minutes=face_service.all_rules()['recheck_stale_minutes']), update_modified=False)
+        try:
+            minutes = face_service.all_rules()['recheck_stale_minutes']
+        except Exception:  # the settings themselves cannot be read: their default
+            minutes = face_settings.DEFAULTS['recheck_stale_minutes']
+        frappe.db.set_value(QUEUE, name, 'next_check_at', add_to_date(now_datetime(), minutes=minutes),
+                            update_modified=False)
         frappe.db.commit()
     except Exception:
         frappe.db.rollback()

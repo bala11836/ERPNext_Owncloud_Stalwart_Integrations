@@ -193,11 +193,20 @@ class AskingForTheJob(Harness):
         self.assertEqual(f.queued, [])
         self.status[base] = 'started'
         self.assertEqual(sync._queue_drain('SITE-1'), 'queued')
-        self.assertEqual(f.queued[-1][1]['job_id'], base + '-hhhhhhhh',
-                         'a drain may already have looked for due captures: a follow-up under its own ID')
+        self.assertEqual(f.queued[-1][1]['job_id'], base + '-next',
+                         'a drain may already have looked for due captures: a follow-up under its fixed ID')
+        self.status[base + '-next'] = 'queued'
+        self.assertEqual(sync._queue_drain('SITE-1'), 'waiting', 'one follow-up, not one per sync')
+        self.assertEqual(len(f.queued), 1)
+        self.status.pop(base + '-next')
         self.status[base] = 'finished'
         sync._queue_drain('SITE-1')
         self.assertEqual(f.queued[-1][1]['job_id'], base)
+
+    def test_a_failing_status_read_loses_nothing(self):
+        sync = self.m.sync
+        self.patch(sync, '_job_status', lambda job_id: (_ for _ in ()).throw(ConnectionError('redis gone')))
+        self.assertEqual(sync._queue_drain('SITE-1'), 'refused', 'the captures stay Checking for the sweep')
 
     def test_one_request_asks_once_per_site_after_its_commit(self):
         sync = self.m.sync
@@ -297,8 +306,12 @@ class Job(Harness):
         f.db.sql = sql
         engines, checked = [], []
         self.patch(sync, 'check_capture', lambda name, engine: checked.append(name) or engines.append(id(engine)))
+        commits = []
+        f.db.commit = lambda: commits.append(len(queries))
         self.assertEqual(sync.drain_site('SITE-1'), 'drained')
         self.assertEqual(queries[0], 'SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')
+        self.assertEqual(commits[0], 1, 'committed right after the change of isolation')
+        self.assertEqual(queries[-1], 'SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ', 'put back at the end')
         self.assertEqual((checked, len(set(engines))), (['FFC-1', 'FFC-2'], 1), 'one engine for the whole job')
         clock = iter([0, 10_000])
         self.patch(sync, 'time', types.SimpleNamespace(monotonic=lambda: next(clock)))
@@ -307,8 +320,21 @@ class Job(Harness):
         self.patch(sync, 'time', types.SimpleNamespace(monotonic=lambda: 0))
         f.db.sql = lambda query, values=None: (_ for _ in ()).throw(RuntimeError('gone')) if values else []
         f.db.rollback = lambda **k: None
-        self.assertEqual(sync.drain_site('SITE-1'), 'more', 'the due list could not be read')
-        self.assertEqual(len(self.callbacks), 2)
+        self.assertEqual(sync.drain_site('SITE-1'), 'stopped', 'the due list could not be read')
+        self.assertEqual(len(self.callbacks), 1, 'left to the sweep: no loop of jobs')
+
+    def test_a_capture_that_keeps_failing_to_be_counted_stops_the_drain(self):
+        f, sync = self.frappe, self.m.sync
+        f.db.sql = lambda query, values=None: [['FFC-1']] if values else []
+        self.patch(sync, 'check_capture', lambda name, engine: 'moved_on')
+        self.assertEqual(sync.drain_site('SITE-1'), 'stopped')
+        self.assertEqual(self.callbacks, [])
+
+    def test_moving_on_falls_back_to_the_default_minutes(self):
+        f, sync = self.frappe, self.m.sync
+        self.patch(self.m.fs, 'all_rules', lambda: (_ for _ in ()).throw(RuntimeError('settings unreadable')))
+        self.assertEqual(sync._move_on('FFC-1', 'x'), 'moved_on')
+        self.assertEqual(f.set_values[-1], (QUEUE, 'FFC-1', 'next_check_at', NOW + timedelta(minutes=5)))
 
     def test_the_due_query_skips_captures_another_job_holds(self):
         f, sync = self.frappe, self.m.sync
@@ -340,6 +366,19 @@ class Job(Harness):
         self.assertEqual(decided[0]['recheck_tries'], 3, 'a setting added since takes its current value')
         self.assertEqual(self.kept(f.set_values), {'phone_claim': None, 'phone_points': None, 'next_check_at': None},
                          'cleared after, and due for nothing')
+
+    def test_kept_thresholds_are_clamped_and_their_pairs_stay_in_order(self):
+        sync = self.m.sync
+        current = rules()
+        limits = sync._kept_limits({'limits': {'match': 0.99, 'margin': -1, 'live_ok': 2.0, 'unknown': 7}})
+        self.assertEqual((limits['match'], limits['margin'], limits['live_ok']), (0.70, 0.02, 1.0),
+                         'the thresholds named after a setting take its range, the others face.LIMITS')
+        self.assertNotIn('unknown', limits, 'a number with no known range is not taken from the capture')
+        limits = sync._kept_limits({'limits': {'resembles_floor': 0.40, 'match_line': 0.38}})
+        self.assertEqual((limits['resembles_floor'], limits['match_line']),
+                         (current['resembles_floor'], current['match_line']), 'the floor stays below the line')
+        limits = sync._kept_limits({'limits': {'live_floor': 0.9, 'live_ok': 0.5}})
+        self.assertEqual((limits['live_floor'], limits['live_ok']), (current['live_floor'], current['live_ok']))
 
     def test_without_its_photo_the_capture_fails_and_is_tried_again(self):
         self.patch(self.m.queue, '_photo_file', lambda d: None)
@@ -514,10 +553,19 @@ class Around(Harness):
         f.db.count = lambda doctype, filters=None: counted.append(filters) or 0
         a.hand_count('sup@x', NOW)
         self.assertEqual(counted[0]['withdrawn'], 0)
-        f.get_all = lambda doctype, **k: ['FFA-1'] if k.get('filters', {}).get('kind') == 'hand' else []
+        f.get_all = lambda doctype, **k: [Row(name='FFA-1', attempt_id='k:hand')] if k.get(
+            'filters', {}).get('kind') == 'hand' else []
         f.db.set_value = lambda *args, **k: marked.append(args)
         a.withdraw_hand('FFC-1')
-        self.assertEqual(marked, [('Field Face Attempt', 'FFA-1', 'withdrawn', 1)])
+        self.assertEqual(marked, [('Field Face Attempt', 'FFA-1', {'withdrawn': 1,
+                                                                   'attempt_id': 'k:hand~withdrawn~FFC-1'})],
+                         'kept, and its ID moved aside for a new mark of that worker and shift')
+        asked = []
+        f.db.exists = lambda doctype, filters=None, **k: asked.append(filters) or False
+        self.patch(a, 'encrypt', lambda value: value) if hasattr(a, 'encrypt') else None
+        f.get_doc = lambda values: Doc(values, insert=lambda **k: None, flags=Row())
+        a.record('EMP-1', 'hand', NOW, False, 'Phone sync', 'sup@x', attempt_id='k:hand')
+        self.assertEqual(asked[-1], {'attempt_id': 'k:hand', 'withdrawn': 0})
         self.patch(a, '_enrolment', lambda employee: Row())
         rows = [Row(kind='hand', at=NOW - timedelta(hours=1), counts_as_failure=0, withdrawn=1),
                 Row(kind='hand', at=NOW - timedelta(hours=2), counts_as_failure=0, withdrawn=0)]
@@ -531,6 +579,16 @@ class Around(Harness):
         standing = a.standing('EMP-1', rules())
         self.assertEqual(standing['hand_marks'], 1, 'only the one not withdrawn')
         self.assertEqual(seen['last']['withdrawn'], 0)
+
+    def test_a_withdrawn_hand_mark_does_not_block_a_new_one(self):
+        sync, f = self.m.sync, self.frappe
+        asked = []
+        f.db.exists = lambda doctype, filters=None, **k: asked.append((doctype, filters)) or False
+        self.patch(self.m.fs, 'registered', lambda employee: True)
+        self.patch(self.m.fs, 'session_check', lambda *a: ['s1'])
+        sync._face_rules({'how': 'by_hand', 'employee': 'EMP-1'}, Row(), NOW, False, rules(), 'k:hand', 'sup@x',
+                         'SITE-1', ['s1'])
+        self.assertIn(('Field Face Attempt', {'attempt_id': 'k:hand', 'withdrawn': 0}), asked)
 
     def test_the_two_numbers_are_admin_settings_with_ranges(self):
         s = self.m.settings
@@ -582,6 +640,11 @@ class Around(Harness):
         self.assertEqual(fields['next_check_at']['fieldtype'], 'Datetime')
         steps = json.loads((ROOT / 'deployment' / 'promotion-map.json').read_text(encoding='utf-8'))['rules'][0]
         self.assertIn('bench migrate with the new image', steps['steps'][0])
+        for named in ('Field Face Capture', 'Field Face Attempt', 'Field Face Settings'):
+            self.assertIn(named, steps['steps'][0])
+        self.assertIn('erpnext_drive_integrations/custom_hr/doctype/field_face_attempt/**', steps['paths'])
+        self.assertIn('site_state_next_check_index', fields['next_check_at']['description'],
+                      'the definition changed, so a site migrated before imports it again and makes the index')
         self.assertIn('two drain jobs of one site at once', steps['steps'][1])
 
 

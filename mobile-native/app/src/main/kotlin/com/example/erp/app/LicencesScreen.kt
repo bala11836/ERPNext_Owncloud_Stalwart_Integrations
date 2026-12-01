@@ -32,12 +32,12 @@ fun noticeParts(context: Context): List<String> =
 /**
  * Licences: the open-source licences and notices of everything in this app, word for word, as plain text in a fixed-width
  * font (as the licence files are written). The app's own code is AGPL-3.0-or-later; the libraries, the code ported from
- * OpenCV and the face add-on's files keep theirs. The file is 4.5 MB, so it is read and split away from the main thread.
+ * OpenCV and the face add-on's files keep theirs. The file is 4.5 MB, so it is read and split away from the main thread (the IO dispatcher).
  */
 @Composable
 fun LicencesScreen() {
     val context = LocalContext.current
-    val parts by produceState<List<String>?>(null) { value = withContext(Dispatchers.Default) { noticeParts(context) } }
+    val parts by produceState<List<String>?>(null) { value = withContext(Dispatchers.IO) { noticeParts(context) } }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(Look.Gap),

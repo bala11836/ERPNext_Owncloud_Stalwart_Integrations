@@ -5,9 +5,11 @@
     python -I mobile-native/tools/notices.py --modules modules.txt --onnxruntime <onnxruntime 1.32.0 Python package folder>
 
 Rewrites the part of mobile-native/THIRD-PARTY-NOTICES.md between its two GENERATED markers; the part above (the code
-ported from OpenCV, with its notices word for word) is kept as it is. Reads only local files: the POMs, AARs and JARs
-in the Gradle cache, the ONNX Runtime package of the same release (its LICENSE and ThirdPartyNotices.txt, which the
-Android package does not carry) and docs/open-source.json. The network is switched off before anything else.
+ported from OpenCV, with its notices word for word) is kept as it is. Reads only local files: each module's POM in the
+Gradle cache, the AARs and JARs the build itself resolves (the init script prints them), the texts kept in
+tools/licences/ (LICENCES.md says where each comes from), the ONNX Runtime package of the same release (its LICENSE and
+ThirdPartyNotices.txt, which the Android package does not carry) and docs/open-source.json. It fails closed: anything
+it cannot account for stops it, and the file is left as it was. The network is switched off before anything else.
 """
 import argparse
 import hashlib
@@ -34,52 +36,77 @@ CACHE = pathlib.Path.home() / '.gradle' / 'caches' / 'modules-2' / 'files-2.1'
 NAMES = re.compile(r'(^|/)(LICEN[CS]E|NOTICE|COPYING|third_party_licenses)([._-][^/]*)?$', re.I)
 SKIP = re.compile(r'\.(class|json|kotlin_module|properties)$', re.I)
 LICENCES = pathlib.Path(__file__).parent / 'licences'
-# Modules whose POM names a licence other than Apache-2.0 and whose archive carries no text for it: the text kept in
-# tools/licences/ (each fetched or copied alone, as raw text; see LICENCES.md there).
+
+# Apache-2.0, exactly as POMs name it (name, or address); anything else needs a text of its own below.
+APACHE_NAMES = {'The Apache Software License, Version 2.0', 'The Apache License, Version 2.0', 'Apache License, Version 2.0',
+                'Apache-2.0', 'Apache 2.0', 'Apache License 2.0'}
+APACHE_URLS = {f'{s}://www.apache.org/licenses/LICENSE-2.0{e}' for s in ('http', 'https') for e in ('', '.txt', '.html')}
+
+# Modules with texts kept in tools/licences/ (their archives carry none): the licences their POM must name, exactly,
+# and the texts with what each covers. A POM that names anything else stops the tool, so a changed licence is seen.
+EIGEN = 'Eigen (MPL-2.0); its source is at https://gitlab.com/libeigen/eigen'
 MAPPED = {
-    'androidx.camera:camera-core': ('libyuv-LICENSE', 'its libimage_processing_util_jni.so contains libyuv (BSD-3-Clause)'),
-    'com.google.protobuf:protobuf-javalite': ('protobuf-LICENSE', 'Protocol Buffers (BSD-3-Clause)'),
-    'androidx.datastore:datastore-preferences-external-protobuf': ('protobuf-LICENSE', 'a copy of Protocol Buffers (BSD-3-Clause)'),
-    'org.checkerframework:checker-compat-qual': ('checker-framework-qualifiers-LICENSE', 'the Checker Framework qualifiers (MIT)'),
+    'androidx.camera:camera-core': ({'The Apache Software License, Version 2.0', 'BSD License'},
+                                    [('libyuv-LICENSE', 'libyuv (BSD-3-Clause), in its libimage_processing_util_jni.so')]),
+    'com.google.protobuf:protobuf-javalite': ({'BSD-3-Clause'}, [('protobuf-LICENSE', 'Protocol Buffers (BSD-3-Clause)')]),
+    'androidx.datastore:datastore-preferences-external-protobuf': ({'BSD-3-Clause'},
+                                                                   [('protobuf-LICENSE', 'a copy of Protocol Buffers (BSD-3-Clause)')]),
+    'org.checkerframework:checker-compat-qual': ({'GNU General Public License, version 2 (GPL2), with the classpath exception', 'The MIT License'},
+                                                 [('checker-framework-qualifiers-LICENSE', 'the Checker Framework qualifiers (MIT)')]),
+    # LiteRT's engine (libtensorflowlite_jni.so) is built with these; their texts as MediaPipe's NOTICE gives them.
+    'com.google.ai.edge.litert:litert': ({'The Apache Software License, Version 2.0'}, [
+        ('litert-XNNPACK', 'XNNPACK (BSD-3-Clause), in LiteRT\'s engine'),
+        ('litert-pthreadpool', 'pthreadpool (BSD-2-Clause), in LiteRT\'s engine'),
+        ('litert-cpuinfo', 'cpuinfo (BSD-2-Clause), in LiteRT\'s engine'),
+        ('litert-FP16', 'FP16 (MIT), in LiteRT\'s engine'),
+        ('litert-fft2d', 'fft2d, Ooura FFT, in LiteRT\'s engine'),
+        ('litert-Eigen', EIGEN + ', in LiteRT\'s engine'),
+    ]),
 }
 ONNXRUNTIME = 'com.microsoft.onnxruntime:onnxruntime-android'  # its texts are section 4
+ONNXRUNTIME_LICENCES = {'MIT License'}
 # Google's own licence for Play services and Firebase parts: their archives carry the notices of what they contain.
 SDK_LICENCE = 'Android Software Development Kit License'
 
 
+class Refused(Exception):
+    pass
+
+
 def is_apache(licence):
-    return 'apache' in (licence[0] + licence[1]).lower()
+    name, url = licence
+    return (name in APACHE_NAMES and url in APACHE_URLS | {''}) or (not name and url in APACHE_URLS)
 
 
-def files_of(group, name, version):
-    folder = CACHE / group / name / version
-    return sorted(f for f in folder.glob('*/*') if not f.name.endswith('-sources.jar')) if folder.is_dir() else []
+def read_modules(text, cache=CACHE):
+    """The init script's lines: coordinates, then the files the build resolved for them (only the cache's own copies)."""
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        coordinates, *paths = line.split('\t')
+        files = [pathlib.Path(p) for p in paths
+                 if p.endswith(('.aar', '.jar')) and not p.endswith('-sources.jar') and pathlib.Path(cache) in pathlib.Path(p).parents]
+        out.append((coordinates, files))
+    return out
 
 
-def archives(group, name, version):
-    """The module's AARs and JARs: in its own folder, or where the Gradle cache keeps the files its module file names
-    (guava's Android JAR sits beside its JRE one)."""
-    files = files_of(group, name, version)
-    own = [f for f in files if f.suffix in ('.aar', '.jar')]
-    module = next((f for f in files if f.suffix == '.module'), None)
-    if own or module is None:
-        return own
-    wanted = {f['name'] for v in json.loads(module.read_text(encoding='utf-8')).get('variants', []) for f in v.get('files', [])
-              if f['name'].endswith(('.aar', '.jar')) and not f['name'].endswith('-sources.jar')}
-    return sorted(f for f in (CACHE / group / name).glob('*/*/*') if f.name in wanted)
+def metadata(cache, group, name, version):
+    folder = pathlib.Path(cache) / group / name / version
+    return sorted(folder.glob('*/*')) if folder.is_dir() else []
 
 
-def has_no_archive_of_its_own(group, name, version):
+def has_no_archive_of_its_own(cache, group, name, version):
     """A BOM (POM packaging) or a Kotlin Multiplatform root whose Gradle module file sends to another module."""
-    files = files_of(group, name, version)
+    files = metadata(cache, group, name, version)
     pom = next((f for f in files if f.suffix == '.pom'), None)
     module = next((f for f in files if f.suffix == '.module'), None)
     return bool((pom and '<packaging>pom</packaging>' in pom.read_text(encoding='utf-8', errors='replace'))
                 or (module and '"available-at"' in module.read_text(encoding='utf-8', errors='replace')))
 
 
-def pom_licences(group, name, version, depth=0):
-    poms = [f for f in files_of(group, name, version) if f.suffix == '.pom']
+def pom_licences(cache, group, name, version, depth=0):
+    poms = [f for f in metadata(cache, group, name, version) if f.suffix == '.pom']
     if not poms or depth > 4:
         return []
     root = ET.parse(poms[0]).getroot()
@@ -91,15 +118,15 @@ def pom_licences(group, name, version, depth=0):
         return found
     parent = root.find(q('m:parent'), ns)
     if parent is not None:
-        return pom_licences(parent.findtext(q('m:groupId'), '', ns), parent.findtext(q('m:artifactId'), '', ns),
+        return pom_licences(cache, parent.findtext(q('m:groupId'), '', ns), parent.findtext(q('m:artifactId'), '', ns),
                             parent.findtext(q('m:version'), '', ns), depth + 1)
     return []
 
 
-def carried_texts(group, name, version):
-    """(path inside the archive, text) of every licence or notice file the module's AAR or JAR carries."""
+def carried_texts(archives):
+    """(path inside the archive, text) of every licence or notice file the resolved AARs and JARs carry."""
     out = []
-    for f in archives(group, name, version):
+    for f in archives:
         with zipfile.ZipFile(f) as z:
             for entry in z.namelist():
                 if NAMES.search(entry) and not SKIP.search(entry) and not entry.endswith('/'):
@@ -111,41 +138,64 @@ def fence(text):
     return '````\n' + text.rstrip('\n') + '\n````'
 
 
-def generate(modules, ort):
-    """Fails closed: a module without a POM, a licence or an archive, or with a licence other than Apache-2.0 and no
-    text for it, stops the tool, so a new or changed library cannot slip in without its notice."""
-    rows, texts, problems = [], {}, []
-    for line in modules:
-        group, name, version = line.split(':', 2)
-        files = files_of(group, name, version)
-        licences = pom_licences(group, name, version)
-        carried = carried_texts(group, name, version)
-        key = f'{group}:{name}'
-        if not any(f.suffix == '.pom' for f in files):
-            problems.append(f'{line}: no POM in the Gradle cache')
-        if not licences:
-            problems.append(f'{line}: its POM names no licence')
-        if not archives(group, name, version) and not has_no_archive_of_its_own(group, name, version):
-            problems.append(f'{line}: no archive in the Gradle cache')
+def kept(file):
+    return (LICENCES / file).read_text(encoding='utf-8').replace('\r\n', '\n')
+
+
+def check_module(line, cache, archives, licences, carried):
+    """What is wrong with one module, as sentences (none: it may be listed)."""
+    group, name, version = line.split(':', 2)
+    key = f'{group}:{name}'
+    problems = []
+    if not any(f.suffix == '.pom' for f in metadata(cache, group, name, version)):
+        problems.append(f'{line}: no POM in the Gradle cache')
+    if not licences:
+        problems.append(f'{line}: its POM names no licence')
+    if not archives and not has_no_archive_of_its_own(cache, group, name, version):
+        problems.append(f'{line}: the build resolved no archive for it')
+    names = {l[0] for l in licences}
+    if key in MAPPED:
+        if names != MAPPED[key][0]:
+            problems.append(f'{line}: its POM names {sorted(names)}, not the {sorted(MAPPED[key][0])} its kept texts are for')
+    elif key == ONNXRUNTIME:
+        if names != ONNXRUNTIME_LICENCES:
+            problems.append(f'{line}: its POM names {sorted(names)}, not {sorted(ONNXRUNTIME_LICENCES)}')
+    else:
         others = [l for l in licences if not is_apache(l)]
-        if others and key not in MAPPED and key != ONNXRUNTIME and not (all(l[0] == SDK_LICENCE for l in others) and carried):
-            problems.append(f"{line}: {', '.join(l[0] for l in others)} with no text for it (map it in MAPPED)")
+        if others and not (all(l[0] == SDK_LICENCE for l in others) and carried):
+            problems.append(f"{line}: {', '.join(l[0] or l[1] for l in others)} with no text for it (add it to MAPPED)")
+    return problems
+
+
+def onnxruntime_version(ort):
+    info = next(pathlib.Path(ort).parent.glob('onnxruntime-*.dist-info'), None)
+    if info is None:
+        return None
+    found = re.search(r'^Version: (.+)$', (info / 'METADATA').read_text(encoding='utf-8'), re.M)
+    return found.group(1).strip() if found else None
+
+
+def generate(modules, ort, cache=CACHE):
+    """Section 2 to 5 of the notices, or Refused with every problem found."""
+    rows, texts, problems = [], {}, []
+    for line, archives in modules:
+        group, name, version = line.split(':', 2)
+        licences = pom_licences(cache, group, name, version)
+        carried = carried_texts(archives)
+        problems += check_module(line, cache, archives, licences, carried)
         rows.append(f"| {group}:{name} | {version} | {'; '.join(n or u for n, u in licences)} |")
         for where, text in carried:
-            digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
-            texts.setdefault(digest, [text, []])[1].append(f'{line} ({where.split("!/")[1]})')
-        if key in MAPPED:
-            file, what = MAPPED[key]
-            text = (LICENCES / file).read_text(encoding='utf-8').replace('\r\n', '\n')
-            digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
-            texts.setdefault(digest, [text, []])[1].append(f'{line} (tools/licences/{file}: {what})')
+            texts.setdefault(hashlib.sha256(text.encode('utf-8')).hexdigest(), [text, []])[1].append(f'{line} ({where.split("!/")[1]})')
+        for file, what in MAPPED.get(f'{group}:{name}', (set(), []))[1]:
+            text = kept(file)
+            texts.setdefault(hashlib.sha256(text.encode('utf-8')).hexdigest(), [text, []])[1].append(f'{line} (tools/licences/{file}: {what})')
+    ort_version = next((m.split(':')[2] for m, _ in modules if m.startswith(ONNXRUNTIME + ':')), None)
+    if ort_version is None:
+        problems.append(f'{ONNXRUNTIME} is not among the modules')
+    elif onnxruntime_version(ort) != ort_version:
+        problems.append(f'the ONNX Runtime package is {onnxruntime_version(ort)}, the app has {ort_version}')
     if problems:
-        raise SystemExit('notices refused:\n  ' + '\n  '.join(problems))
-    ort_version = next(m.split(':')[2] for m in modules if m.startswith(ONNXRUNTIME + ':'))
-    metadata = next(pathlib.Path(ort).parent.glob('onnxruntime-*.dist-info'), None)
-    found = re.search(r'^Version: (.+)$', (metadata / 'METADATA').read_text(encoding='utf-8'), re.M).group(1).strip() if metadata else None
-    if found != ort_version:
-        raise SystemExit(f'notices refused: the ONNX Runtime package is {found}, the app has {ort_version}')
+        raise Refused('notices refused:\n  ' + '\n  '.join(problems))
     out = [START, '',
            '## 2. Libraries in the app (release build)', '',
            'Every module in the release build\'s runtime classpath, with the licence its POM names. Our own module '
@@ -155,7 +205,8 @@ def generate(modules, ort):
            '## 3. Licence and notice files carried by the libraries', '',
            'Each text once, with the modules that carry it (or, where a module carries none, the file kept in '
            'tools/licences/). MediaPipe\'s notice also covers the third-party code in its '
-           'engine (`libmediapipe_tasks_jni.so`, from tasks-core), which includes its own OpenCV 5.1.0 (Apache-2.0).', '']
+           'engine (`libmediapipe_tasks_jni.so`, from tasks-core), which includes its own OpenCV 5.1.0 (Apache-2.0). '
+           'Eigen, in LiteRT\'s and MediaPipe\'s engines, is MPL-2.0: its source is at https://gitlab.com/libeigen/eigen.', '']
     for key, (text, where) in sorted(texts.items(), key=lambda kv: kv[1][1][0]):
         out += [f'### {where[0]}', '', 'Carried by: ' + ', '.join(where) + '.', '', fence(text), '']
     out += [f'## 4. ONNX Runtime {ort_version} (MIT)', '',
@@ -172,22 +223,28 @@ def generate(modules, ort):
             '- Face Landmarker model (MediaPipe, Google): Apache-2.0; `face_landmarker.task`, also in the regular app.']
     for p in models:
         out.append(f"- {p['name']}: {p['licence']}; {p['repo']}" + (f"; credit: {p['credit']}" if p.get('credit') else ''))
-    ict = (pathlib.Path(__file__).parent / 'licences' / 'ICT-FaceKit-LICENSE').read_text(encoding='utf-8')
     out += ['', "ICT-FaceKit's LICENSE, word for word (tools/licences/ICT-FaceKit-LICENSE, from the ICT-VGL/ICT-FaceKit "
-            'repository, master branch):', '', fence(ict.replace('\r\n', '\n')), '', END]
+            'repository, master branch):', '', fence(kept('ICT-FaceKit-LICENSE')), '', END]
     return '\n'.join(out)
+
+
+def splice(text, generated):
+    """The notices with their generated part replaced; Refused unless both markers are there once, in order."""
+    if text.count(START) != 1 or text.count(END) != 1 or text.index(START) > text.index(END):
+        raise Refused(f'notices refused: {NOTICES.name} must hold the START and END markers once each, in that order')
+    return text.split(START)[0] + generated + text.split(END)[1]
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--modules', required=True, help='group:name:version per line (release-modules.init.gradle.kts)')
+    parser.add_argument('--modules', required=True, help='the init script\'s output (release-modules.init.gradle.kts)')
     parser.add_argument('--onnxruntime', required=True, help='the onnxruntime 1.32.0 Python package folder')
     args = parser.parse_args()
-    modules = [m for m in pathlib.Path(args.modules).read_text(encoding='utf-8').split('\n') if m.strip()]
-    text = NOTICES.read_text(encoding='utf-8')
-    if text.count(START) != 1 or text.count(END) != 1 or text.index(START) > text.index(END):
-        raise SystemExit(f'notices refused: {NOTICES.name} must hold the START and END markers once each, in that order')
-    head, rest = text.split(START)[0], text.split(END)[1]
-    NOTICES.write_bytes((head + generate(modules, args.onnxruntime) + rest).encode('utf-8'))
+    modules = read_modules(pathlib.Path(args.modules).read_text(encoding='utf-8'))
+    try:
+        result = splice(NOTICES.read_text(encoding='utf-8'), generate(modules, args.onnxruntime))
+    except Refused as refused:
+        raise SystemExit(str(refused))
+    NOTICES.write_bytes(result.encode('utf-8'))
     print(f'wrote {NOTICES.name}: {len(modules)} modules')
     sys.exit(0)

@@ -389,6 +389,10 @@ internal object FaceMaths {
         val again = kernel(src, dst, chosen.toIntArray()) ?: model
         val refined = refine(again, src, dst, chosen)
         val h = if (abs(refined[8]) > 1.1920929e-7) DoubleArray(9) { refined[it] / refined[8] } else refined
+        // A defensive guard with no test: no finite input found reaches it with a number that is not finite. The inlier
+        // test runs in float, so a model is found only for points a float can hold, and the double arithmetic after it
+        // cannot overflow on those; refine() only takes steps that lower a finite cost. (FacePinsTest proves the
+        // four-point guard above and the many-point path's null for huge points.)
         return h.takeIf { m -> m.all { it.isFinite() } }
     }
 

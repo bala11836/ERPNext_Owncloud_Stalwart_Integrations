@@ -37,7 +37,8 @@ reports. Entries from earlier shifts stay in the list until decided.
    - the **shift date and shift** are right;
    - the **work allocation** (operating with which machine, or standby) is right for machine workers;
    - an entry marked **Captured offline** carries the phone's clock, not the server's: look at it more carefully,
-     and compare the time with what you know of the day;
+     and compare the time with what you know of the day. A capture synced more than a day after it was taken is never
+     recorded alone: it reaches you through the face queue (P135);
    - an entry recorded by an engineer shows **Verified by** and the method;
    - an entry **flagged by the engineer** carries the engineer's remark: check what it points at before deciding.
 3. If it is right, **Approve**. This creates the HR attendance.

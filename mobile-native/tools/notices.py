@@ -105,24 +105,13 @@ def generate(modules, ort):
               and p['name'] not in ('OpenCV for Android', 'LiteRT (TensorFlow Lite runtime for Android)', 'ONNX Runtime for Android')]
     out += ['## 5. The face add-on\'s files (field builds only, never in the regular release)', '',
             'From docs/open-source.json. Apache-2.0 texts: section 6. CC BY 4.0: '
-            'https://creativecommons.org/licenses/by/4.0/. MIT: the licence text follows the list; the copyright line '
-            'of ICT-FaceKit must be copied from its LICENSE before a field build is given to anyone (it is not on the '
-            'building PC).', '',
+            'https://creativecommons.org/licenses/by/4.0/. MIT (the ICT Face Model): its licence follows the list.', '',
             '- Face Landmarker model (MediaPipe, Google): Apache-2.0; `face_landmarker.task`, also in the regular app.']
     for p in models:
         out.append(f"- {p['name']}: {p['licence']}; {p['repo']}" + (f"; credit: {p['credit']}" if p.get('credit') else ''))
-    out += ['', fence('MIT License\n\nCopyright (c) [the ICT-FaceKit copyright line, from its LICENSE]\n\n'
-                      'Permission is hereby granted, free of charge, to any person obtaining a copy of this software and '
-                      'associated documentation files (the "Software"), to deal in the Software without restriction, '
-                      'including without limitation the rights to use, copy, modify, merge, publish, distribute, '
-                      'sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is '
-                      'furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this '
-                      'permission notice shall be included in all copies or substantial portions of the Software.\n\n'
-                      'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT '
-                      'NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND '
-                      'NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, '
-                      'DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT '
-                      'OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.'), '', END]
+    ict = (pathlib.Path(__file__).parent / 'licences' / 'ICT-FaceKit-LICENSE').read_text(encoding='utf-8')
+    out += ['', "ICT-FaceKit's LICENSE, word for word (tools/licences/ICT-FaceKit-LICENSE, from the ICT-VGL/ICT-FaceKit "
+            'repository, master branch):', '', fence(ict.replace('\r\n', '\n')), '', END]
     return '\n'.join(out)
 
 

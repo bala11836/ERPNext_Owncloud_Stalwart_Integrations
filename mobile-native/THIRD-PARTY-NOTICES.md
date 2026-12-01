@@ -82972,7 +82972,7 @@ SOFTWARE.
 
 ## 5. The face add-on's files (field builds only, never in the regular release)
 
-From docs/open-source.json. Apache-2.0 texts: section 6. CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. MIT: the licence text follows the list; the copyright line of ICT-FaceKit must be copied from its LICENSE before a field build is given to anyone (it is not on the building PC).
+From docs/open-source.json. Apache-2.0 texts: section 6. CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. MIT (the ICT Face Model): its licence follows the list.
 
 - Face Landmarker model (MediaPipe, Google): Apache-2.0; `face_landmarker.task`, also in the regular app.
 - AuraFace v1: Apache-2.0; https://huggingface.co/fal/AuraFace-v1
@@ -82982,16 +82982,30 @@ From docs/open-source.json. Apache-2.0 texts: section 6. CC BY 4.0: https://crea
 - misaki (word sound dictionaries): Apache-2.0; https://github.com/hexgrad/misaki
 - ICT Face Model (Light): MIT; https://github.com/ICT-VGL/ICT-FaceKit
 
+ICT-FaceKit's LICENSE, word for word (tools/licences/ICT-FaceKit-LICENSE, from the ICT-VGL/ICT-FaceKit repository, master branch):
+
 ````
 MIT License
 
-Copyright (c) [the ICT-FaceKit copyright line, from its LICENSE]
+Copyright (c) 2020 USC Institute for Creative Technologies
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ````
 
 <!-- END GENERATED -->

@@ -72,6 +72,9 @@ reports. Entries from earlier shifts stay in the list until decided.
      photo with the worker's registered face and it did not match (you are also told): check in person, or with the
      supervisor, that it was the worker before approving. A note **"Supervisor review: many marks by hand in 7 days"**
      means a supervisor marks too many workers by hand: look at their marks this week with HR.
+   - **In the phone app**, the list can be read without a signal (for one day), but **Approve and Reject need a
+     connection** (owner, 23 November 2026): a decision is checked against the entry as it is now. Entries waiting more
+     than a day turn amber, more than two days red.
 5. Use **Approve selected** only for entries whose evidence you have opened. Bulk approval is for speed, not for
    skipping the look.
 6. **Self check-ins** by staff with the app appear in the same list; check them the same way.

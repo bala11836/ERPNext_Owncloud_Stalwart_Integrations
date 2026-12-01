@@ -65,6 +65,18 @@ keys after the development").
   real memberships per site.
 - **Alerts** carry a sort and a mark, never the document or the site (owner, 28 November 2026); the rules are in the
   notifications guide on the documentation branch.
+- **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
+  is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
+  not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,
+  off by default, that only the admin switches on.
+- **The approvals Inbox** (owner, 23 November 2026): longest waiting first, amber after 1 day and red after 2.
+- **No Allow/Deny screen for our own app** (owner, 21 November 2026, on the test client; made by code with no consent
+  page wherever the app is live, 30 November 2026).
+- **Computer sign-in by QR** (owner, 26 November 2026; P82, not built): through our own app on every phone, keeping
+  the Bluetooth check, over the public relay the standard names (Google's); an unused phone key is removed after the
+  days the admin sets per group (default 7). The independent security review by a second model (Codex) comes before
+  any real sign-in and is the first step of building it. Adding a fingerprint destroys the app's key; removing one
+  does not (the correction of 26 November 2026: the record first said "adding or removing").
 - **The approvals in the app** (owner, 28 November 2026): Approve and Reject, the workflow's own actions for other
   ERPNext approvals; delegation is a work item of its own (P110); proof that a fingerprint was used, for every
   decision, waits for P82.

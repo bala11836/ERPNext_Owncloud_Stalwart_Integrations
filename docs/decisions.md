@@ -2436,6 +2436,39 @@ Synthetic addresses do not receive mail, so the test form addresses the
 administrator's mailbox. Production enrollment and recovery retain their
 own policies, hosts and mail transport.
 
+## 2026-11-23
+
+### The phone app offline and its approvals Inbox (P50, P108; recorded for P162)
+
+- **Decision (owner, 23 November 2026 and on the app's pull requests #43, #64, #70 and #114, to 29 November
+  2026):**
+  - **Offline:** an entry made without a signal goes to the approvers, also at a site that needs no approval, and
+    nothing is kept on the phone longer than a day; the Inbox's cards are readable offline from the encrypted copy
+    for that day, but **deciding waits for a connection** (Approve and Reject need one); recording attendance offline
+    stays as it is.
+  - **Payslips and leave are never kept on the phone**; payslips are hidden until asked for, with no screenshot and no
+    app-switcher preview.
+  - **The approvals Inbox** lists the longest waiting first, **amber after 1 day and red after 2**; the card shows the
+    amount (or what it is) first, then the party and the site, the workflow's steps, the facts with ERPNext's labels,
+    the item lines, the attachments and the history.
+  - **Attachments open inside the app; "Save to phone" is a setting, off by default**, which only the admin switches
+    on (a saved file leaves the app's locked store and survives sign-out, a wipe and the person leaving).
+- **Why:** a phone is lost more easily than a server; a decision made offline could not be checked against the
+  document as it is now; the colours tell an approver what is late without reading dates.
+- **Where (SOP, guide):** `docs/sop/attendance-approval.md`, `docs/guides/phone-app.md` (P162).
+
+## 2026-11-21
+
+### The test app's sign-in skips the Allow/Deny screen (P50; recorded for P162)
+
+- **Decision (owner, 21 November 2026, applied on #15):** the test site's sign-in client for the phone app has
+  **Skip Authorization** on (a public client, no secret), so a person signing in is not shown an Allow/Deny screen
+  for our own app. Since 30 November 2026 the app's client is made by code with no consent page wherever the app is
+  live, and with the consent page and a blocked return link while it is under test or native sign-in is off (P134).
+- **Why:** the Allow/Deny question is for apps of other companies; for our own app it only adds a tap that people
+  learn to click without reading.
+- **Where (SOP, guide):** `docs/sop/native-app-link.md`, `docs/guides/phone-app.md` (P162).
+
 ## 2026-11-20
 
 ### A reboot must bring everything back by itself (P57)

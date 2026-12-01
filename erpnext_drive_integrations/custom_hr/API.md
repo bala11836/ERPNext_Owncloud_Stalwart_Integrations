@@ -174,6 +174,14 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `minimum_app_version` | The oldest app version this site accepts (`number.number.number`; `0.0.0` without the site setting). The app applies it; the server refuses no call by version |
 | `sites[]` | Sites where the person has a team role (all enabled sites for a manager; see `managed`) |
 | `check_in_sites[]` | Sites where the person may check in themselves; empty when they have no employee record or a supervisor records them |
+| `settings` | P141: one flat object of the app's operational settings, then the face numbers of Field Face Settings under their own names (`match_line`, `days_without_sync_stop`, ...). A key the server has no value for is left out, so the app uses its own default. Keys, defaults and ranges: README, "Phone app settings". `modules` is already resolved for the person (their roles' rows, else the company-wide list); `chat_announcement_posters` holds only roles that exist on the site |
+| `settings_version` | P141: the number of the settings in force (0 until the first one is recorded). `phone_state` answers it too; a different number tells the app to read `bootstrap` again. A capture is judged by the settings in force when it was taken, never by an older number the phone sends |
+| `employee_name` | P142: the Employee's name, or the user's full name without an Employee record |
+| `roles` | P142: the person's roles, as `frappe.get_roles`, sorted. A hint for the app's screens; every call checks the roles itself |
+| `role_word`, `role_words` | P142: the organisation's word for what the person is, for showing "Name (Supervisor)": the first that applies, and all that apply, from `Admin` (System Manager), `HR Head` (HR Manager), `HR Exec` (HR User), `Project Manager` (a site's approver), `Engineer` (a site's engineer), `Supervisor` (a site's supervisor). `role_word` is null and `role_words` empty when none applies |
+| `latest_app_version` | P142: the release the admin marked current (Phone App Settings), or null when none is offered |
+| `app_download_url` | P143: the download page (`/app-download` on this site), open without signing in, with the QR code |
+| `has_mailbox`, `mailboxes`, `office_mailbox` | M3: mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox). `mailboxes` lists the addresses of every mailbox the person reaches on the mail server: the account they sign in as (the private `cloud_mail_logins`, else their own address; it may be a shared account) and every group account it belongs to, read through the mail alerts' account-listing login and kept for ten minutes. `has_mailbox` is true when there is at least one; `office_mailbox` is the first, or null (kept for the shape asked for in M3). The app lists every mailbox its own JMAP session gives |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
 (true or false, what the person **really** is there: a team member in that role; since P158 also for a manager, who
@@ -194,6 +202,20 @@ is there so the client can warn before sending; the server decides.
 Each of `shifts[]` (only the shifts the site has: a site with only a day shift has one; P134): `name`, `label`
 (`Day` or `Night`), `start`, `end` (`HH:MM`), `attendance_date` (the date an
 entry made now would belong to; a night shift belongs to the date it starts).
+
+### The download page (P143; no call, two public addresses)
+
+Open without signing in, because a new person has no key yet (owner, 1 December 2026); the proxy lets exactly these
+two addresses past the sign-in gateway, GET only, limited per address and hour (`app_download_per_hour`).
+
+- `/app-download`: a plain page (no scripts) with the current release's version, size and SHA-256, the download
+  button, short install steps and a QR code for the page's own address (so a printed QR always leads to the newest
+  release). Without a current release, or when the file is missing or does not match its SHA-256: "No release is
+  offered at the moment".
+- `/app-download/app.apk`: the file (`application/vnd.android.package-archive`), served by the web server with range
+  requests, so a broken download resumes; **404** when no matching release is offered.
+
+Publishing a release: `docs/sop/app-release.md`.
 
 ## The person's own attendance
 
@@ -844,7 +866,8 @@ worker **and** over the 3,336 synthetic strangers (`strangers.bin` on the phone;
 - `phone_state`: `face_part` (true: keep the face part), `wipe` (true: delete the face numbers, waiting photos and
   entries now; the role ended or the phone was removed), `stop_marking_after_days`, `wipe_after_days` (count from the
   last answer the phone received), `server_now`, `last_contact`, and since P158 `server_now_utc`, `time_zone` and
-  `data_epoch`, as `bootstrap` answers them.
+  `data_epoch`, as `bootstrap` answers them, and since P141 `settings_version` (a different number than the one the
+  app holds: read `bootstrap`'s `settings` again).
 - `limits`: `match_line`, `match_margin`, `resembles_floor`, `live_ok`, `live_floor`, `reregistration_attempts`,
   `reregistration_days`, `reregistration_min_hours`, `attempt_window_minutes`, `picks_before_block`,
   `failed_checks_mark_by_hand` (failed checks **in a row of a capture session** since P155),

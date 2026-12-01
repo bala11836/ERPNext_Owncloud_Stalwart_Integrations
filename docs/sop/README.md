@@ -55,6 +55,8 @@ private companion.
 | B4 | Lost or stolen phone (remote wipe, key removal, sessions ended) | employee, admin | loss or theft | **gap** | — | no |
 | B5 | Camera access on the Desk (admins only for now) and the ERP's account on the recorder, its password and token (P87) | owner decides; admin, operator | access change, set-up, rotation | designed | [cameras](cameras.md) | yes |
 | B6 | Register the native app with a site: its OAuth client ID, app ID and signing-key fingerprint into the private profile (P134) | owner (fingerprint), operator | first sign-in on a site, new signing key | designed | [native app link](native-app-link.md) | yes |
+| B7 | Publish an app release on the download page: the signed file, its version and SHA-256, the page checked from a phone that is not signed in; going back to an earlier release (P143) | admin, owner (SHA-256) | each release | designed | [app release](app-release.md) | yes |
+| B8 | Change the phone app's settings (modules by role, lock times, formats, chat and mail, automatic check-out, location age), checked by the numbered settings version (P141) | admin, owner (security settings) | when the organisation changes how it works | designed | [phone app settings](phone-app-settings.md) | no |
 
 ### C. Attendance and HR
 

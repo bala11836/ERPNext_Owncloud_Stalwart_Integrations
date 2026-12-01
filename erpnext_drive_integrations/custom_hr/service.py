@@ -12,7 +12,7 @@ from frappe.utils import get_datetime, getdate, now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, eligible_supervisor, site_access, is_manager, is_hr_or_admin, site_ids, self_sites
 from erpnext_drive_integrations.custom_hr.access import approval_access, can_verify, supervised_users, verifier_for, has_membership, APPROVER
 from erpnext_drive_integrations.custom_hr.access import refuse_project_manager
-from erpnext_drive_integrations.custom_hr import domain
+from erpnext_drive_integrations.custom_hr import app_settings, checkout, domain
 
 
 def stop(message,code='refused',exc=None):
@@ -250,7 +250,8 @@ def moment(data,with_gps=False):
     offset=data.get('clock_offset_s',0) if offline else 0
     if not with_gps:return fail_rule(domain.corrected_time,now_datetime(),offline,device,offset)
     gps=get_datetime(data.get('gps_captured_at')) if data.get('gps_captured_at') else None
-    return fail_rule(domain.capture_time,now_datetime(),gps,offline,device,offset)
+    # P141: the location's age is judged by the setting in force when the capture was taken.
+    return fail_rule(domain.capture_time,now_datetime(),gps,offline,device,offset,app_settings.location_max_age)
 
 
 def mark_offline(doc,data):
@@ -650,7 +651,7 @@ def self_capture(data):
         responsible_supervisor=user,captured_at=captured_at,revision=1,state='Submitted',attendance_status='Present',
         work_mode='Not applicable',remarks=remarks,latitude=lat,longitude=lon,accuracy_m=accuracy,gps_captured_at=gps_time,
         location_missing=cint(missing),outside_fence=cint(outside),hr_confirmation_required=cint(hr_needed),face_score=own_score,
-        check_in_time=captured_at,auto_checkout_at=captured_at+domain.AUTO_CHECKOUT,submitted_at=now_datetime()))
+        check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime()))
     mark_offline(doc,data);save(doc)
     if photo:
         from frappe.utils.file_manager import save_file
@@ -808,7 +809,8 @@ def self_checkout(data):
         site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
     missing=found[3];outside=bool(own_site_approver and found[4])
     out_at=moment(data) if missing else moment(data,with_gps=True)[0]
-    doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at)
+    doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
+                                 get_datetime(doc.auto_checkout_at) if doc.auto_checkout_at else None)
     doc.checkout_method=(('Self check-out (offline)' if data.get('offline') else 'Self check-out')+(', no location' if missing else '')
                          +(', outside the fence' if outside else ''))
     hr_needed=bool(own_site_approver and (missing or outside))

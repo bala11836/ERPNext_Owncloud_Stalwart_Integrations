@@ -97,6 +97,8 @@ def shift_date(now, start, end):
 
 
 OFFLINE_LIMIT = timedelta(days=1)
+# The defaults of two admin settings (P141, app_settings: location_max_age_minutes, auto_check_out_hours); the callers
+# pass the value in force at the capture or check-in.
 GPS_FRESHNESS = timedelta(minutes=5)
 CLOCK_TOLERANCE = timedelta(minutes=2)
 AUTO_CHECKOUT = timedelta(hours=12)
@@ -123,24 +125,33 @@ def corrected_time(now, offline=False, device_time=None, clock_offset_s=0):
     return captured_at
 
 
-def capture_time(now, gps_time, offline=False, device_time=None, clock_offset_s=0):
-    """(captured_at, gps_time) on the server's clock; the location must have been fetched within five minutes of
-    the capture (the phone's GPS time gets the same clock correction as its capture time)."""
+def capture_time(now, gps_time, offline=False, device_time=None, clock_offset_s=0, freshness=None):
+    """(captured_at, gps_time) on the server's clock; the location must have been fetched within `freshness` (five
+    minutes unless the setting in force says otherwise, P141) of the capture (the phone's GPS time gets the same clock
+    correction as its capture time). `freshness` may be a callable of the capture time."""
     captured_at = corrected_time(now, offline, device_time, clock_offset_s)
+    if callable(freshness):
+        freshness = freshness(captured_at)
+    freshness = freshness or GPS_FRESHNESS
     if not isinstance(gps_time, datetime):
         raise RuleError('Capture a fresh GPS location.', 'location_needed')
     gps_time = gps_time + (timedelta(seconds=clock_offset_s) if offline else timedelta(0))
-    if abs(captured_at - gps_time) > GPS_FRESHNESS:
-        raise RuleError('The location is older than five minutes. Fetch it again.', 'location_old')
+    if abs(captured_at - gps_time) > freshness:
+        minutes = int(freshness.total_seconds() // 60)
+        raise RuleError(f'The location is older than {minutes} minute{"s" if minutes != 1 else ""}. Fetch it again.',
+                        'location_old')
     return captured_at, gps_time
 
 
-def checkout_time(check_in, checked_out):
-    """A check-out lies after the check-in and before the automatic check-out 12 hours later."""
+def checkout_time(check_in, checked_out, closes_at=None):
+    """A check-out lies after the check-in and before the automatic check-out (`closes_at`, fixed at the check-in
+    from the setting then in force; 12 hours later when none is recorded)."""
     if checked_out < check_in:
         raise RuleError('Check-out cannot be before check-in.', 'checkout_before_check_in')
-    if checked_out > check_in + AUTO_CHECKOUT:
-        raise RuleError('This shift was already closed automatically after 12 hours.', 'closed_automatically')
+    closes_at = closes_at or check_in + AUTO_CHECKOUT
+    if checked_out > closes_at:
+        hours = round((closes_at - check_in).total_seconds() / 3600)
+        raise RuleError(f'This shift was already closed automatically after {hours} hours.', 'closed_automatically')
     return checked_out
 
 

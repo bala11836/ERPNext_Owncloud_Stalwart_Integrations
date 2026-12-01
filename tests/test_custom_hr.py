@@ -172,12 +172,12 @@ class CaptureTime(unittest.TestCase):
                 domain.capture_time(NOW, device or NOW, offline=True, device_time=device, clock_offset_s=offset)
 
     def test_location_must_be_fresh_for_the_capture(self):
-        with self.assertRaisesRegex(domain.RuleError, 'older than five minutes'):
+        with self.assertRaisesRegex(domain.RuleError, 'older than 5 minutes'):
             domain.capture_time(NOW, NOW - timedelta(minutes=6))
         with self.assertRaisesRegex(domain.RuleError, 'fresh GPS'):
             domain.capture_time(NOW, None)
         phone = NOW - timedelta(hours=2)
-        with self.assertRaisesRegex(domain.RuleError, 'older than five minutes'):
+        with self.assertRaisesRegex(domain.RuleError, 'older than 5 minutes'):
             domain.capture_time(NOW, phone - timedelta(minutes=10), offline=True, device_time=phone)
 
     def test_checkout_window(self):

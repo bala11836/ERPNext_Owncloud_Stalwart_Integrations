@@ -17,3 +17,8 @@ class FieldFaceSettings(Document):
             face_settings.validate(stored, previous, owner)
         except face_settings.SettingError as error:
             frappe.throw(str(error))
+
+    def on_update(self):
+        # P141: the face numbers reach the phone in bootstrap's settings, so a change is a new settings version.
+        from erpnext_drive_integrations.custom_hr import app_settings
+        app_settings.record_version(self.doctype)

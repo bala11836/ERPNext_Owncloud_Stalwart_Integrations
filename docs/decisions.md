@@ -6,6 +6,55 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### The phone app's settings from the server, its start answer, and a download page open before sign-in (P141, P142, P143)
+
+- **One list of settings from the server (P141; owner, 1 December 2026: the developer's shape, "our
+  recommendation").** `bootstrap` answers `settings`, one flat object, and `settings_version`. The keys, defaults and
+  ranges are the developer's table on #212 (A3) minus `field_app_roles` (one app), plus `date_format` ("26 Nov 2026",
+  the MD) and `time_format` (24h, the MD), set on the new Single doctype **Phone App Settings** and checked on save in
+  `custom_hr/app_settings.py` (one place for every default and range). The security settings (the lock numbers, the
+  photo size, the days a key may stay unused, the release's SHA-256) are owner-only, as on Field Face Settings. The
+  face numbers come in the same object under their own names, so the phone has one list; they stay on their own page.
+  A role may get its own modules (the table "Modules by role"; a person sees all their rows together). A key without
+  a value (no mail domains, no release) is left out, so the app uses its own default.
+- **Every change is a numbered settings version; a capture is judged by the settings in force when it was taken
+  (G7).** Saving either settings page writes the whole list, with the time and who saved it, as a **Phone App
+  Settings Version** that is never changed or deleted. `bootstrap` and `phone_state` answer the number; a different
+  one tells the app to read the settings again. The server does not take the number a phone sends as the rule:
+  a phone could send an older, laxer one. Why: a rule that changes while a phone is offline must not be bent by the
+  phone.
+- **Two of the numbers are the server's own rules too,** so phone and server never disagree: the automatic check-out
+  (`auto_check_out_hours`, 12 by default, 1 to 24, fixed for each entry at its check-in: `auto_checkout_at`) and the
+  age of a location at a capture (`location_max_age_minutes`, 5 by default, 1 to 30, judged at the capture's time).
+  Both were fixed numbers in the code before (the agreements: a hard-coded choice becomes a setting when that code is
+  next changed).
+- **Who downloads the face files is not a setting.** P141 had planned `face_part_roles`; since G1 (owner, 1 December
+  2026) a project manager never gets the files, and a setting could hand them back, so `face_phone.needs_face_part`
+  keeps deciding.
+- **The start answer (P142).** `employee_name`, `roles` (as `frappe.get_roles`), the organisation's word for what the
+  person is (`role_word`, `role_words`: Admin, HR Head, HR Exec, Project Manager, Engineer, Supervisor; the owner's
+  words), `latest_app_version` and `app_download_url`.
+- **Mailboxes (M3).** Mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox), so
+  `bootstrap` answers `mailboxes`, `has_mailbox` (at least one) and `office_mailbox` (the first, for the shape the
+  developer asked for). They come from how the mail server grants access, never from a second list kept by hand: the
+  person's mail login (the private `cloud_mail_logins`, the same table as the sign-in service's mail scope, else their
+  own address; it may be a shared account) reaches its own account and every group account it belongs to, read
+  through the mail alerts' account-listing login (P149) and kept for ten minutes. Why: two places kept the same by
+  hand drift apart; the app's own JMAP session lists the mailboxes in any case.
+- **The download page (P143; owner, 1 December 2026: "show QR over there. note that the user wouldn't have generated
+  key when he access this page").** `/app-download` and `/app-download/app.apk` open without signing in: the proxy
+  lets exactly these two GET addresses past the sign-in gateway (`deployment/config/proxy/cloud-native-clients.yaml`,
+  also on the test site). The page is self-contained (no scripts, no files behind the gateway) and shows the current
+  release's version, size and SHA-256, the download button, install steps and a QR code of the page's own address (so
+  a printed QR always leads to the newest release; P143's open point, decided: the page, not the file). The file is
+  `app-<version>.apk` in the site's private folder `app-release/`, served by the web server with range requests, and
+  only while it matches the SHA-256 the owner entered; otherwise the page offers nothing. Both are limited per address
+  and hour (`app_download_per_hour`, 300 by default: a whole site behind one connection downloads at once).
+- **Where:** `custom_hr/app_settings.py`, `app_start.py`, `mail_reach.py`, `app_release.py`, the doctypes Phone App Settings, Phone App
+  Module Rule and Phone App Settings Version, `checkout.py`, `domain.py`, `service.py`, `face_phone.py`
+  (`settings_version` in `phone_state`), `setup.py` (the first settings version), `API.md`, the module README
+  ("Phone app settings"), `docs/sop/app-release.md`, `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.
+
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 
 - **No face switch (owner, 1 December 2026, the legal opinion being done: "remove it. Face is always on, and a

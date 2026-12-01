@@ -54,7 +54,7 @@ an existing site also gets at the migrate that adds it.
 | Own check-in without a selfie (`self_photo_optional`) | off | On: place and time are enough for a person's own check-in (P122) |
 | A worker marked present needs a photograph (`team_photo_required`) | **on** | Off: a supervisor or engineer marking a worker present needs no photograph; the place and time are still taken. `bootstrap` gives it per site (P134) |
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
-| Face check at own check-in (`own_checkin_face`) | Not required | Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server (P155) |
+| Face check at own check-in (`own_checkin_face`) | Not required | Required: a person's own check-in selfie must match their own registered face on the server (P155) |
 | Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval |
 
 **P134, the native app (30 November 2026):** `bootstrap`, `team`, `entry` and `my_records` answer GET (and POST,
@@ -290,12 +290,13 @@ workers deployed on the site's project (owner and MD, 29 November 2026; until th
 record on that site and shift), and shows the supervisor only workers they may record. Decided by the owner on 26
 November 2026 (P95).
 
-- **Switched off unless the site says so** (owner, 27 November 2026): face attendance runs only where the site config
-  has `custom_hr_face` -> `enabled: true`. Without it, enrolment, identification, the capture queue (sending a
-  photograph, both lists and deciding a capture) refuse with "Face attendance is switched off on this site." before
-  anything is read or stored. Naming an engine does not switch it on. **Withdrawal, the deletion of a leaver's or
-  deleted employee's face data and the daily removal of rejected photographs always work.** Production stays off
-  until the legal opinion and the owner's decision (P95); the test site has it on.
+- **Always on, no switch** (owner, 1 December 2026, after the legal opinion): face attendance runs on every site of
+  every deployment. The server-wide switch (site config `custom_hr_face` -> `enabled`, owner, 27 November 2026) is
+  removed and no longer read, and the refusal `face_off` is no longer sent. A company-wide failure is handled by a
+  code fix and a new release. The only face setting an admin switches is each site's **Face check at own check-in**
+  (`own_checkin_face`, default Not required). Without a face engine (`custom_hr_face` -> `engine`), face checks
+  answer `engine_off` and captures wait for the project manager. The trial page `/face-trial` exists only on the test
+  deployment.
 - **Enrolment** (`api.face_enrol(employee, photos, consent)`, POST): HR, a manager (`access.is_manager`), or the
   worker's own team (owner, 27 November 2026: the responsible supervisor on the worker's
   Field Worker Assignment, or the engineer assigned to that supervisor on the site's member list) enrols the worker
@@ -386,7 +387,7 @@ November 2026 (P95).
 - **Since 30 November 2026** (follow-ups to #185): a failed live-face reading (no number) at enrolment is refused like
   a print; the engine's failure in identification leaves its Error Log row (written after the rolled-back request; on a
   site whose deferred inserts stay queued, as on the test site (P66), the row may appear late or not at all);
-  `/face-trial` exists only where face attendance is switched on.
+  `/face-trial` exists only on the test deployment (since 1 December 2026; before, where face attendance was switched on).
 - **Since 30 November 2026 (P125):**
   - **Live-person step.** Before a face is sent, the phone app asks for a random blink or head turn (1 to 3 of
     `blink`, `turn_left`, `turn_right`) and checks it on the phone (MediaPipe); no video is sent or kept. The app
@@ -496,9 +497,9 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 - **Codes on every face refusal** (`face_offline.CODES`), as attendance has.
 - **Field attendance fully by face (P155; owner, 1 December 2026: "my objective is to fully automate field
   attendance so manual errors or lapses can be minimized. at the same time a small allowance is given to supervisor
-  to avoid workers suffering from a genuine issues").** Wherever the server's face switch is on, at every site
+  to avoid workers suffering from a genuine issues").** At every site
   (owner, 1 December 2026: team attendance is always by face, at every site, from day one; the per-site switch
-  "Face attendance at this site" that P155 first added is removed), every team mark of a present worker (online
+  "Face attendance at this site" that P155 first added is removed, and so is the server-wide switch), every team mark of a present worker (online
   `save_capture` and the phone's `face_sync`):
   - is refused for a worker with no registered face (`face_not_registered`): register first; hand marking is only
     for registered workers;
@@ -523,7 +524,7 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
     complete sync (`phone_sync_too_old`): a phone that has not synced for that long marks nobody.
 
   A mark by hand **always** waits for the project manager's approval, at every site, even one that approves
-  automatically; one by a picked name too where face attendance is on. Its photo is compared afterwards on the server with
+  automatically; one by a picked name too. Its photo is compared afterwards on the server with
   the worker's registered face (a background job): below the match line, or with no clear face, the entry is marked
   **Hand-mark photo does not look like the worker** (`hand_photo_mismatch`, `hand_photo_check`) and the site's project
   managers are told, with no face data; without the face engine it is recorded as "Not checked". The **supervisor
@@ -531,10 +532,23 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   `hand_mark_review_percent` of their team marks in those days, HR, the project manager and the admin (the alert
   inbox) are told, at most once in 7 days per supervisor, with no names and no face data; it acts in one function,
   `face_sync.supervisor_review_due(supervisor, site, hand_marks, team_marks, percent, window_from, window_to)`. A
-  recognition ends only the run of failed checks; it never clears the pick block nor the 7-day hand-mark counts. A site not yet switched on keeps today's behaviour
-  (only the always-approved hand mark applies there).
-- **Own check-in by face (P155):** where the site's **Face check at own check-in** (`own_checkin_face`) is Required
-  and the deployment's face switch is on, a selfie is always needed and `self_check_in` checks it against the
+  recognition ends only the run of failed checks; it never clears the pick block nor the 7-day hand-mark counts.
+- **A project manager anywhere is one everywhere (G1; owner, 1 December 2026):** an enabled project manager
+  (approver) of any enabled site marks nobody, registers no face (whatever other roles they hold), asks for no
+  re-registration and gets no face files, at any site (`access.project_manager_anywhere`, `refuse_project_manager`,
+  code `not_allowed`); `bootstrap` says `supervisor` and `verifier` false everywhere for them. Release check:
+  `service.project_managers_who_mark_anywhere`.
+- **Marks of someone removed since (G4; owner, 1 December 2026):** offline captures a supervisor or engineer took
+  before being removed from the site (or before becoming a project manager) are accepted: their phone's last sync
+  sends them, and they wait in the project manager's face queue (`supervisor_removed`), with who made them; nothing of
+  them counts, and an approved one is recorded in that person's name, marked `captured_by_removed`
+  (`face_sync.removed_from`, `removal_bound`, `_removed_capture`).
+- **A project manager's own check-out away from the site (Q5; owner, 1 December 2026):** accepted like their check-in,
+  marked `checkout_outside_fence` (or no location) and `hr_confirmation_required`; HR or the admin confirm it with
+  `hr_confirm`, also on a day already approved (`service.confirm_checkout`: a rejection keeps the day and opens an
+  attendance exception).
+- **Own check-in by face (P155):** where the site's **Face check at own check-in** (`own_checkin_face`) is Required,
+  a selfie is always needed and `self_check_in` checks it against the
   person's own registered face on the server: `face_not_registered` without one, `own_face_not_matched` below the
   match line, `not_live`, `no_clear_face` or `engine_off` as for every face check. The entry keeps the score.
 - **The add-on files and the voice file** (`face_addon_manifest`, `face_addon_file`): read-only, from the site's
@@ -596,7 +610,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `reregistration_min_hours` | 1 | 0 to 48 | hours between the first and the last attempt |
 | `attempt_window_minutes` | 10 | 1 to 120 | tries within these minutes are one attempt |
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
-| `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and, where face attendance is on, a picked name); P155 |
+| `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and a picked name); P155 |
 | `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker in a rolling 7 days that open re-registration; P155 |
 | `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) in a rolling 7 days, % of their team marks, that put them on review; P155 |
 | `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
@@ -635,7 +649,7 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_custom_hr.py` (offline)
 - `tests/test_custom_hr_face.py` (offline: face matching rules, consent, engine slot, stored records)
 - `tests/test_custom_hr_face_queue.py` (offline: who the queue acts for, who decides, photographs, the web screen)
-- `tests/test_custom_hr_face_switch.py` (offline: the off switch, where it applies and where it never does)
+- `tests/test_custom_hr_face_switch.py` (offline: there is no face switch any more; every face call is mapped; the trial page is the test deployment's only)
 - `tests/test_custom_hr_face_enrolers.py` (offline: who may enrol or remove a face: removing is HR's and the admin's
   only; nobody registers their own face)
 - `tests/test_custom_hr_roles_and_moves.py` (offline: who moves workers, the face queue's suggestion, a project

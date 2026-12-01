@@ -169,9 +169,8 @@ class FaceEnrolOnce(unittest.TestCase):
         self.world = World()
         self.registered = []
         self.saved = {n: getattr(face_service, n) for n in (
-            'require_enabled', 'require_user', 'require_registrar', 'live_step_passed', 'engine', 'rules', 'read',
+            'require_user', 'require_registrar', 'live_step_passed', 'engine', 'rules', 'read',
             'blocked_faces', 'enrolled_templates', 'deleted_before', 'changed', 'worker_site')}
-        face_service.require_enabled = lambda: None
         face_service.require_user = lambda: frappe.session.user
         face_service.require_registrar = lambda employee, user: None
         face_service.live_step_passed = lambda site, step: 1

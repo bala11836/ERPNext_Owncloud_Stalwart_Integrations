@@ -26,15 +26,19 @@ def bootstrap():
     # `managed`. They are hints for the app: every call checks again on the server, where an admin may act anywhere.
     supervising,approving=set(member_site_ids(user,'Supervisor')),set(member_site_ids(user,'Approver'))
     member_of=set(member_site_ids(user))
+    # G1 (owner, 1 December 2026): a project manager at any site marks nobody at any site, so the app is told they
+    # are no supervisor or engineer anywhere (the server refuses it in any case).
+    marks=not approving
+    if not marks:supervising=set()
     from erpnext_drive_integrations.custom_hr import face_service
-    face_on=face_service.enabled()  # the site config's face switch; the app no longer learns it from a refused call
-    # Each site's face_on is the server's face switch (owner, 1 December 2026: team attendance is by face at every
-    # site; there is no per-site switch).
+    # Each site's face_on is always true (owner, 1 December 2026, after the legal opinion: face attendance is always
+    # on; there is no server-wide or per-site switch). Kept in the shape for the apps that read it.
+    face_on=True
     for name in team_site_names:
         doc=frappe.get_doc('Field Site',name)
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
             supervisor=name in supervising,approver=name in approving,
-            verifier=engineer_at(name,user),managed=manager and name not in member_of,
+            verifier=marks and engineer_at(name,user),managed=manager and name not in member_of,
             shift_now=service.current_shift(doc),face_on=face_on,
             team_photo_required=service.team_photo_required(doc),
             shifts=service.site_shifts(doc),
@@ -106,6 +110,7 @@ def entry(name):
             'face_chosen_by','face_score','face_registration_unconfirmed','hand_photo_check','hand_photo_mismatch',
             'verification_flagged','verification_remarks']
     fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
+    fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)

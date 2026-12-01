@@ -114,7 +114,7 @@ class Bootstrap(unittest.TestCase):
         # P134: None for a site without a usable shift, so one site never fails the whole bootstrap.
         self.assertIn('shift_now=service.current_shift(doc)', sites)
         self.assertIn('face_on=face_on', sites)
-        self.assertIn('face_on=face_service.enabled()', boot)
+        self.assertIn('face_on=True', boot)  # always on (owner, 1 December 2026, after the legal opinion)
 
 
 class ChosenBy(unittest.TestCase):
@@ -182,7 +182,6 @@ class SecondRegistration(unittest.TestCase):
         self.assertIn("site_access(site, 'Approver', user)", rule)
         self.assertNotIn('CONFIRMER_ROLE', rule)
         confirm = body(FACE, 'confirm_registration')
-        self.assertLess(confirm.index('require_enabled()'), confirm.index('may_confirm('))
         self.assertLess(confirm.index('may_confirm('), confirm.index("'worker_has_no_site'"),
                         'the permission first (the coordinator, 1 December 2026)')
         self.assertIn('templates=doc.pending_templates', confirm)

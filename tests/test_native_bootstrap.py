@@ -193,13 +193,22 @@ class HrWithoutEmployee(Fixture):
 class RealMemberships(Fixture):
     """P158 (R6): an admin's sites[] say what the admin really is there; the rest is `managed`."""
 
-    def test_an_admin_is_supervisor_or_approver_only_where_a_member(self):
+    def test_an_admin_is_supervisor_or_engineer_only_where_a_member(self):
         self.given([site('A'), site('B'), site('C')], team=['A', 'B', 'C'], manager=True,
-                   members={'A': {'Supervisor'}, 'B': {'Approver', 'Verifier'}}, engineer=['B'])
+                   members={'A': {'Supervisor'}, 'B': {'Verifier'}}, engineer=['B'])
         a, b, c = api.bootstrap()['sites']
         self.assertEqual((a['supervisor'], a['approver'], a['verifier'], a['managed']), (True, False, False, False))
-        self.assertEqual((b['supervisor'], b['approver'], b['verifier'], b['managed']), (False, True, True, False))
+        self.assertEqual((b['supervisor'], b['approver'], b['verifier'], b['managed']), (False, False, True, False))
         self.assertEqual((c['supervisor'], c['approver'], c['verifier'], c['managed']), (False, False, False, True))
+
+    def test_a_project_manager_anywhere_marks_nowhere(self):
+        # G1 (owner, 1 December 2026): a project manager at one site is one at every site: no supervisor or engineer
+        # flag anywhere, even where the site still lists them so.
+        self.given([site('A'), site('B')], team=['A', 'B'], manager=True,
+                   members={'A': {'Supervisor'}, 'B': {'Approver', 'Verifier'}}, engineer=['B'])
+        a, b = api.bootstrap()['sites']
+        self.assertEqual((a['supervisor'], a['approver'], a['verifier'], a['managed']), (False, False, False, False))
+        self.assertEqual((b['supervisor'], b['approver'], b['verifier'], b['managed']), (False, True, False, False))
 
     def test_nobody_but_an_admin_has_a_managed_site(self):
         self.given([site('A')], team=['A'], members={'A': {'Supervisor'}})

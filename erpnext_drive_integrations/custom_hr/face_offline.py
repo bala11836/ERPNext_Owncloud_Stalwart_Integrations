@@ -11,7 +11,7 @@ on 30 November 2026). The services (`face_phone.py`, `face_sync.py`) apply them;
   server recognised another registered worker, it goes to the project manager and HR. After `picks_before_block`
   picks for one worker without re-registration, picking that worker is blocked.
 * **Mark by hand** (P155, owner 1 December 2026: field attendance fully by face, marking by hand only as a small,
-  watched allowance): where face attendance is on, a mark by hand or by a picked name needs
+  watched allowance): a mark by hand or by a picked name needs
   `failed_checks_mark_by_hand` failed face checks **in a row of its own capture session** (one supervisor capturing
   one person, within `attempt_window_minutes`, each check recorded once by its ID: `session_counted`). Each such mark
   is a `HAND` row; `hand_marks_before_reregistration` of them in a rolling 7 days open re-registration, and
@@ -57,7 +57,7 @@ DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong
 FAILED_CHECK = 'failed_check'   # a face check of a worker that did not reach the match line
 MATCH = 'match'                 # an online face check the server matched to a worker (P155): what backs `matched`
 PICK = 'pick'                   # a picked name (each one is also counted for the pick block)
-HAND = 'hand'                   # a team mark by hand, or by a picked name where face attendance is on (P155)
+HAND = 'hand'                   # a team mark by hand, or by a picked name (P155)
 PICK_OUTCOMES = ('match', 'resembles', 'no_match', 'other_worker')
 WEEK_DAYS = 7                   # "a week" in the P155 rules is a rolling 7 days, never a calendar week
 
@@ -172,12 +172,12 @@ def standing(now, failures, picks, checks, rules, cleared_at=None, reset_at=None
     `failures`: times of failed attempts (failed checks and picks that did not match); `picks`: times of picked
     names; `checks`: times of failed face checks (for "mark by hand"); `cleared_at`: the last recognition the server
     confirmed; `reset_at`: the last confirmed (re-)registration; `hand_marks`: times of marks by hand (or by a picked
-    name where face attendance is on, P155); `last_hand_at`: the latest of them at any time (default: the latest
+    name, P155); `last_hand_at`: the latest of them at any time (default: the latest
     given); `recognised_at`: the last team mark recorded as matched. Times are on the server's clock.
 
     "Mark by hand" (P155): `failed_checks_mark_by_hand` failed checks **in a row**, since the latest of the last
     recognition (`cleared_at`, `recognised_at`), the last hand mark and the last confirmed registration; no time
-    window. It tells the worker's count; where face attendance is on, a mark by hand or by a picked name is opened
+    window. It tells the worker's count;, a mark by hand or by a picked name is opened
     by its own capture session's failed checks (`session_counted`). `hand_marks_before_reregistration` hand marks
     within a rolling 7 days (since the last confirmed registration) open re-registration too."""
     since = now - timedelta(days=rules['reregistration_days'])
@@ -221,7 +221,7 @@ def standing(now, failures, picks, checks, rules, cleared_at=None, reset_at=None
 
 
 def team_mark(chosen_by, registered, by_hand_open, has_photo, limit, picks_too=True):
-    """Whether a team mark may be made this way where face attendance is on (P155; owner, 1 December 2026:
+    """Whether a team mark may be made this way (P155; owner, 1 December 2026:
     "fully automate field attendance so manual errors or lapses can be minimized. at the same time a small allowance
     is given to supervisor to avoid workers suffering from a genuine issues").
 
@@ -285,7 +285,7 @@ def session_counted(rows, user, site, employee, mark_at, window_minutes, hand_ke
 
 
 def match_confirmed(row, user, site, employee, mark_at, window_minutes, key):
-    """An online team mark `matched` where face attendance is on is backed by the server's own recognition
+    """An online team mark `matched` is backed by the server's own recognition
     (P155, the coordinator, 1 December 2026: not the app's word): `row` is the attempt-log row of the `face_identify`
     the mark names ({kind, employee, recorded_by, site, at, used_for}). It must be the server's match of exactly this
     worker, by the same person, at the same site, at or before the mark and within `window_minutes` before it, and not
@@ -317,7 +317,7 @@ def sync_fresh(captured_at, last_sync, days):
 
 
 def review_reached(hand_marks, team_marks, percent):
-    """True when a supervisor's hand marks (and picked names, where face attendance is on) in the last 7 days
+    """True when a supervisor's hand marks (and picked names) in the last 7 days
     reach `percent` of their team marks in the same days (P155). A hand mark not yet in an entry (an offline one
     waiting for the project manager) still counts as a team mark."""
     team = max(team_marks, hand_marks)
@@ -521,7 +521,7 @@ def offline_time(now, device_time, clock_offset_s, gps_time, max_days):
     """(captured_at, gps_time, older_than_a_day) on the server's clock, for a capture synced later.
 
     The same correction as an offline team capture (domain.corrected_time), but accepted up to `max_days` (the
-    phone stops marking after `days_without_sync_stop` days without a sync; where face attendance is on the
+    phone stops marking after `days_without_sync_stop` days without a sync; the
     server also refuses what it marked later, `sync_fresh`): a capture older than the usual one day is never
     recorded alone, it goes to the project manager."""
     if isinstance(clock_offset_s, bool) or not isinstance(clock_offset_s, (int, float)) or \

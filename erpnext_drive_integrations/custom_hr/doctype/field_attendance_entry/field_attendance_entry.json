@@ -48,6 +48,8 @@
     "auto_checkout_at",
     "check_out_time",
     "checkout_method",
+    "checkout_outside_fence",
+    "captured_by_removed",
     "face_chosen_by",
     "face_score",
     "face_registration_unconfirmed",
@@ -440,6 +442,24 @@
       "fieldtype": "Data",
       "read_only": 1,
       "no_copy": 1
+    },
+    {
+      "fieldname": "checkout_outside_fence",
+      "label": "Checked out outside the site's fence",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "A project manager's own check-out away from the site (official work; owner, 1 December 2026): accepted, and HR or the admin confirms it."
+    },
+    {
+      "fieldname": "captured_by_removed",
+      "label": "Marked by someone no longer marking at this site",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "Marked offline by a supervisor or engineer who was later removed from this site (or became a project manager), and decided by the project manager in the face queue (owner, 1 December 2026). Captured by says who marked it."
     }
   ],
   "track_changes": 1,

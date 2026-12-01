@@ -6,6 +6,57 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
+
+- **No face switch (owner, 1 December 2026, the legal opinion being done: "remove it. Face is always on, and a
+  company-wide failure is handled by a code fix and a new release ... there is admin switch only to specify
+  requirement of face recog for self attendance").** The server-wide switch (site config `custom_hr_face` ->
+  `enabled`, P95, owner, 27 November 2026) is removed: `face_service.enabled()`, `require_enabled()` and
+  `service.face_rules_on()` are gone, nothing reads the setting, and the refusal `face_off` is no longer sent (kept
+  in `face_offline.CODES` and API.md as retired, for apps that still handle it). The P155 team-marking rules apply at
+  every site. `bootstrap`'s per-site `face_on` stays in the answer, always true, for the apps that read it. The only
+  face setting an admin switches is each site's **Face check at own check-in** (`own_checkin_face`, default Not
+  required). Without a face engine, face checks answer `engine_off` and captures wait for the project manager, as
+  before. The trial page `/face-trial` was hidden by the switch; it now exists only on the test deployment
+  (`CLOUD_DEPLOYMENT_TIER` test). Why: with the legal opinion done, a switch that turns face off everywhere would only
+  be a way around the hand-marking rules.
+- **A project manager anywhere is one everywhere (owner, 1 December 2026, G1: "yes").** An enabled project manager
+  (approver member) of any enabled site marks nobody (`save_capture`, `face_capture`, `face_identify`), registers no
+  face (whatever other roles they hold, HR and admin included), asks for no re-registration and gets no face files
+  on their phone (`face_phone.needs_face_part`), at any site: `access.project_manager_anywhere`,
+  `refuse_project_manager`, code `not_allowed`. `bootstrap` answers `supervisor` and `verifier` false everywhere for
+  them. Their own check-in and their approvals are unchanged; the face queue's record of a capture taken earlier is
+  not refused. `service.project_managers_who_mark_anywhere` lists, read-only, who is a project manager at one site and
+  a supervisor or engineer at another, for the release. Why: the approving authority never transacts, and one person
+  cannot be the approver of some marks and the maker of others.
+- **Marks of someone removed since go to the project manager (owner, 1 December 2026, G4: "yes").** Captures a
+  supervisor or engineer took offline before being removed from the site, or before becoming a project manager, are
+  accepted, not refused. A phone whose face part was withdrawn because the role no longer uses it
+  (`face_phone.role_withdrawn`) still makes its last sync of captures (its offline attempts are refused with
+  `face_part_not_granted`). A capture from a person who no longer marks at the site (`face_sync.removed_from`: a
+  supervisor or engineer row of theirs there, switched off; or their phone's face part withdrawn and they marked
+  there before) and taken before the removal (`removal_bound`: the phone's withdrawal, or the row's last change) waits
+  in the project manager's face queue with the reason `supervisor_removed`; `captured_by` says who made it, the
+  server's own match is the only worker the project manager may approve, and nothing of it counts (no attempt, pick
+  or hand mark). The project manager's approval records the entry in that person's name, without their team rights,
+  marked `captured_by_removed` (new field on Field Attendance Entry). A capture taken after the removal is refused
+  (`not_allowed`). What is not covered: a person still marking at another site whose row here was deleted rather than
+  switched off (no time of removal is known), whose captures are refused as before.
+- **A project manager's own check-out away from the site (owner, 1 December 2026, Q5: "yes").** Treated as their
+  check-in: outside the fence or without a location it is accepted, `checkout_method` says so, the entry is marked
+  `checkout_outside_fence` (new field) and `hr_confirmation_required`, and HR and the admin are told. One HR decision
+  covers the day: a check-in still waiting is decided with its check-out. A day already approved stays approved and
+  waits for HR's confirmation of the check-out (`hr_confirmations` lists it with `checkout_only`; an earlier
+  confirmation of the check-in is cleared and kept in the entry's versions). `hr_confirm` on such a day
+  (`service.confirm_checkout`): Approve confirms it; Reject keeps the day and its HR attendance and opens an
+  attendance exception (P156), where HR puts the day right. Everyone else's check-out keeps the fence.
+- **Where:** `face_service.py`, `service.py` (`capture`, `submit_entry`, `self_checkout`, `hr_confirmations`,
+  `hr_confirm`, `confirm_checkout`, `project_managers_who_mark_anywhere`), `access.py`, `domain.py`
+  (`may_hr_confirm`), `face_phone.py`, `face_queue.py`, `face_sync.py`, `api.py` (`bootstrap`, `entry`),
+  `www/face_trial.py`, the Field Attendance Entry record; API.md and the module README; tests in
+  `tests/test_custom_hr_face_switch.py` (rewritten: there is no switch) and the new
+  `tests/test_custom_hr_pm_everywhere.py`, and the updated suites. The mobile contract's fingerprint is renewed.
+
 ### A project manager approves and never does transactional work: moves, the face queue, their own check-in; the admin is the System Manager
 
 - **Moving workers: HR and the admin only (owner, 1 December 2026).** `api.move` (`service.transfer`) is for HR (HR

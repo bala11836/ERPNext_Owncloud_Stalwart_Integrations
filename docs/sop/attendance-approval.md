@@ -53,7 +53,7 @@ reports. Entries from earlier shifts stay in the list until decided.
      the worker waited for confirmation: check the photograph against the worker with extra care.
    - **Worker chosen by** shows how the supervisor chose the worker: matched by the face check, picked from the
      workers it offered, or by hand; with the face score. Look more carefully at "by hand" and low scores.
-   - Wherever face attendance is on (at every site, owner, 1 December 2026; P155), a worker can be marked by hand,
+   - At every site (face attendance is always on; owner, 1 December 2026; P155), a worker can be marked by hand,
      or by a picked name, only after several failed face checks in a row; such an entry **always waits for you**, even at a site
      that approves automatically. **"Hand-mark photo does not look like the worker"** means the server compared the
      photo with the worker's registered face and it did not match (you are also told): check in person, or with the

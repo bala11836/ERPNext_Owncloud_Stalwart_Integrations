@@ -256,6 +256,7 @@ class TeamMarkRefusal(unittest.TestCase):
         f.local.response.clear()
         site = Row(name='SITE-1', day_shift='Day Shift', night_shift=None)
         s.require_user = lambda: 'supervisor@x'
+        s.refuse_project_manager = lambda user: None  # G1: not a project manager anywhere (test_custom_hr_pm_everywhere)
         s.require_site = lambda name: site
         s.site_access = lambda site_name, role, user: role == 'Supervisor'
         s.lock_employee = lambda employee: Row(name=employee, user_id=None, employee_name='Worker One')

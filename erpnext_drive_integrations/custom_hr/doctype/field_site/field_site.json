@@ -120,7 +120,7 @@
       "fieldtype": "Select",
       "options": "Not required\nRequired",
       "default": "Not required",
-      "description": "Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server; a selfie is then always needed. Not required: as before."
+      "description": "Required: a person's own check-in selfie must match their own registered face on the server; a selfie is then always needed. Not required: as before."
     },
     {
       "fieldname": "engineer_verification",

@@ -63,6 +63,25 @@ def member_site_ids(user, role=None):
         (user, permitted), pluck=True)
 
 
+PM_EVERYWHERE = ('A project manager approves and does not mark attendance or register faces, at any site.')
+
+
+def project_manager_anywhere(user):
+    """A project manager (an enabled Approver member of an enabled site) at any site counts as one at every site
+    (owner, 1 December 2026, G1): no team marking, no face registration and no face files on their phone, at any
+    site, whatever other roles they hold. Their own check-in and their approvals are unchanged."""
+    return bool(user) and user not in ('Guest',) and bool(member_site_ids(user, 'Approver'))
+
+
+def refuse_project_manager(user):
+    """Refuse a team mark or a face registration by a project manager (G1), with the code `not_allowed`."""
+    if project_manager_anywhere(user):
+        response = getattr(getattr(frappe, 'local', None), 'response', None)
+        if isinstance(response, dict):
+            response['code'] = 'not_allowed'
+        frappe.throw(_(PM_EVERYWHERE), frappe.PermissionError)
+
+
 def site_access(site, role=None, user=None):
     return site in site_ids(user, role)
 

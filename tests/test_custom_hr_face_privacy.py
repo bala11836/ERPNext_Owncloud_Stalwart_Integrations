@@ -45,7 +45,7 @@ NAMES = {'EMP-MINE': 'Worker Mine', 'EMP-OTHER': 'Worker Other', 'EMP-MINE-2': '
 
 
 class Base(unittest.TestCase):
-    patched = ('require_enabled', 'require_user', 'require_face_taker', 'engine', 'rules', 'recognise', 'recordable',
+    patched = ('require_user', 'require_face_taker', 'engine', 'rules', 'recognise', 'recordable',
                'config', 'is_hr', 'is_manager', 'roster_for', 'site_access', 'supervised_users',
                'live_step_required', 'worker_site', 'enrolled_templates', 'require_registrar', 'end_consent', 'save_doc',
                'read', 'now_datetime', 'notify_confirmers', 'deleted_before', 'blocked_faces', 'changed', 'clear_count')
@@ -67,7 +67,6 @@ class Base(unittest.TestCase):
         FRAPPE.log_error = lambda **kw: None
         self.user = 'sup'
         self.conf = {}
-        face_service.require_enabled = lambda: None
         face_service.require_user = lambda: self.user
         face_service.require_face_taker = lambda site, user: None
         face_service.engine = lambda: types.SimpleNamespace(model_id='m')

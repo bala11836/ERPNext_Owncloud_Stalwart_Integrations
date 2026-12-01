@@ -12,7 +12,7 @@
   when the rule of three failed attempts is met; the project manager approves the new registration
   (`face_registration_decide`); the old face stays in use until then.
 * **Mark by hand**: notices, without face data.
-* **P155** (owner, 1 December 2026): wherever face attendance is on (a sync runs only then), a capture taken
+* **P155** (owner, 1 December 2026): at every site, a capture taken
   more than `days_without_sync_stop` days after the phone's previous complete sync is refused
   (`phone_sync_too_old`), a worker without a registered face is not marked (`face_not_registered`), and a mark by
   hand or by a picked name needs its capture session's failed face checks in a row (`mark_by_hand_not_open`); each
@@ -27,7 +27,8 @@ from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import domain, face, face_attempts, face_crowd, face_offline, face_phone, face_queue
 from erpnext_drive_integrations.custom_hr import face_service, request_log, service
-from erpnext_drive_integrations.custom_hr.access import require_site, require_user, site_access, supervised_users
+from erpnext_drive_integrations.custom_hr.access import (refuse_project_manager, require_site, require_user, site_access,
+                                                         supervised_users)
 
 QUEUE = 'Field Face Capture'
 REREGISTRATION = 'Field Face Reregistration'
@@ -50,27 +51,35 @@ REASONS = {
 def sync(device_id, captures=None, attempts=None, request_id=None, complete=True):
     """`complete`: false on every batch of a sync but the last, so the server knows when everything the phone held
     before this sync has arrived (offline attempts must lie after that moment)."""
-    face_service.require_enabled()
     user = require_user()
     started = now_datetime()
     phone = face_phone.contact(device_id, user, sync=True)
-    face_phone.require_allowed(phone)
+    # G4 (owner, 1 December 2026): a phone whose person no longer marks (removed from the site, or a project manager
+    # now) still uploads the captures it took before; they go to the project manager. Nothing else of the sync runs.
+    last_upload = face_phone.role_withdrawn(phone)
+    if not last_upload:
+        face_phone.require_allowed(phone)
     captures = captures if isinstance(captures, list) else [] if captures in (None, '') else None
     attempts = attempts if isinstance(attempts, list) else [] if attempts in (None, '') else None
     if captures is None or attempts is None or len(captures) > MAX_CAPTURES or len(attempts) > MAX_ATTEMPTS:
         refuse(f'Send at most {MAX_CAPTURES} captures and {MAX_ATTEMPTS} attempts in one sync, as lists.',
                'sync_too_large')
     complete = complete not in (False, 0, '0', 'false', 'False')
-    return request_log.once('face_sync', request_id, lambda: _sync(phone, user, captures, attempts, started, complete))
+    return request_log.once('face_sync', request_id, lambda: _sync(phone, user, captures, attempts, started, complete,
+                                                                   last_upload))
 
 
-def _sync(phone, user, captures, attempts, started=None, complete=True):
+def _sync(phone, user, captures, attempts, started=None, complete=True, last_upload=False):
     limits = face_service.all_rules()
     touched = set()
     # Offline attempts must lie after the last complete sync (or the phone's registration): a phone cannot date
     # failures back into the past it already reported (review of #218).
     floor = phone.get('synced_up_to') or phone.get('attested_at')
-    attempt_results = [_attempt(item, user, limits, touched, floor) for item in attempts]
+    if last_upload:  # G4: the person marks nobody now, so their failed checks count for nothing
+        attempt_results = [{'attempt_id': item.get('attempt_id') if isinstance(item, dict) else None,
+                            'result': 'refused', 'code': 'face_part_not_granted'} for item in attempts]
+    else:
+        attempt_results = [_attempt(item, user, limits, touched, floor) for item in attempts]
     room = max(limits['capture_per_hour'] - frappe.db.count(QUEUE, {'captured_by': user, 'source': 'Phone sync',
                                                                     'creation': ['>', add_to_date(now_datetime(), hours=-1)]}),
                0)
@@ -80,7 +89,7 @@ def _sync(phone, user, captures, attempts, started=None, complete=True):
         if room <= 0 and not _known(item):
             capture_results.append({'capture_id': _cid(item), 'result': 'refused', 'code': 'limit_reached'})
             continue
-        result = _guarded(item, user, phone, limits, model, touched)
+        result = _guarded(item, user, phone, limits, model, touched, last_upload)
         room -= 1 if result.get('name') and not result.get('repeated') else 0  # only a stored capture uses the room
         capture_results.append(result)
     standing = [face_attempts.standing(e, limits) for e in sorted(touched)]
@@ -102,11 +111,11 @@ def _known(item):
     return bool(cid and frappe.db.exists(QUEUE, {'capture_id': cid}))
 
 
-def _guarded(item, user, phone, limits, model, touched):
+def _guarded(item, user, phone, limits, model, touched, last_upload=False):
     """One capture; a refusal of this one capture does not undo the others (savepoint)."""
     frappe.db.savepoint('face_sync_capture')
     try:
-        return _capture(item, user, phone, limits, model, touched)
+        return _capture(item, user, phone, limits, model, touched, last_upload)
     except (frappe.ValidationError, frappe.PermissionError) as error:
         frappe.db.rollback(save_point='face_sync_capture')
         response = getattr(frappe.local, 'response', {})
@@ -148,7 +157,7 @@ def _attempt(item, user, limits, touched, floor=None):
     return {'attempt_id': attempt_id, 'result': 'counted' if written else 'already counted'}
 
 
-def _capture(item, user, phone, limits, model, touched):
+def _capture(item, user, phone, limits, model, touched, last_upload=False):
     if not isinstance(item, dict):
         refuse('A capture is not valid.', 'capture_invalid')
     capture_id = _cid(item)
@@ -163,9 +172,19 @@ def _capture(item, user, phone, limits, model, touched):
     if not frappe.db.exists('Employee', claim['employee']) or (
             claim['recognised'] and not frappe.db.exists('Employee', claim['recognised'])):
         refuse('The capture names an employee who does not exist.', 'capture_invalid')
-    site = require_site(item.get('site'))
-    if not (site_access(site.name, 'Supervisor', user) or supervised_users(site.name, user)):
-        refuse('You cannot record attendance at this site.', 'not_allowed', frappe.PermissionError)
+    site_name = item.get('site') if isinstance(item.get('site'), str) else None
+    marks_here = bool(site_name) and not last_upload and (site_access(site_name, 'Supervisor', user)
+                                                          or bool(supervised_users(site_name, user)))
+    if not marks_here:
+        # G4 (owner, 1 December 2026): marks taken offline before the person was removed from the site (or became a
+        # project manager) are accepted, not refused: they go to the project manager, with who made them.
+        site = removed_from(site_name, user, phone)
+        if not site:
+            refuse('You cannot record attendance at this site.', 'not_allowed', frappe.PermissionError)
+        if domain.flag(item.get('mock_location')):
+            return made_up_location(site, claim, capture_id, user)
+        return _removed_capture(item, claim, capture_id, user, phone, site, limits, model)
+    site = require_site(site_name)
     if domain.flag(item.get('mock_location')):
         return made_up_location(site, claim, capture_id, user)
     if not own_worker(site.name, user, claim['employee'], item.get('shift')):
@@ -190,8 +209,8 @@ def _capture(item, user, phone, limits, model, touched):
     details = service.shift_details(site, item.get('shift'), captured_at)
     # P155 (owner, 1 December 2026): a phone that had not synced for the setting's days marks nobody, a worker without
     # a registered face is not marked, and a mark by hand or by a picked name is the small allowance that its capture
-    # session's failed face checks in a row open. At every site (owner, 1 December 2026: no per-site switch; a sync
-    # runs only where face attendance is on).
+    # session's failed face checks in a row open. At every site (owner, 1 December 2026: no per-site or server-wide
+    # switch).
     hand_key = f'{service.key(claim["employee"], details["attendance_date"], details["name"])}:hand'
     allowance, session = _face_rules(claim, phone, captured_at, offline, limits, hand_key, user, site.name,
                                      item.get('session_attempts'))
@@ -271,6 +290,86 @@ def _capture(item, user, phone, limits, model, touched):
 
 
 CHOSEN = {'recognised': 'matched', 'picked': 'picked', 'by_hand': 'by_hand'}
+REMOVED = 'supervisor_removed'
+REASONS[REMOVED] = ('Marked offline by someone who no longer marks attendance at this site (removed from it, or a '
+                    'project manager now).')
+
+
+def removed_from(site_name, user, phone):
+    """The site (G4), when this person marked at it and no longer does: a supervisor or engineer row of theirs is
+    there, switched off, or their phone lost its face part because the role no longer uses it. Else None. The time of
+    the removal bounds the captures (`removal_bound`)."""
+    if not site_name or not frappe.db.get_value('Field Site', site_name, 'enabled'):
+        return None
+    rows = frappe.get_all('Field Site Member', filters={'parent': site_name, 'parenttype': 'Field Site', 'user': user,
+                                                         'team_role': ['in', ['Supervisor', 'Verifier']]},
+                          fields=['enabled', 'modified'], limit=20)
+    if not rows and not face_phone.role_withdrawn(phone):
+        return None
+    if not rows and not frappe.db.exists('Field Attendance Entry', {'site': site_name, 'captured_by': user}):
+        return None  # never marked here
+    return frappe.get_doc('Field Site', site_name)
+
+
+def removal_bound(site, user, phone):
+    """The latest moment a capture of a removed person may carry (G4): when their phone lost its face part, or else
+    when the site's row of theirs was last changed (switched off). None when neither is known."""
+    if face_phone.role_withdrawn(phone):
+        return get_datetime(phone.get('revoked_at'))
+    changed = [get_datetime(r.modified) for r in frappe.get_all(
+        'Field Site Member', filters={'parent': site.name, 'parenttype': 'Field Site', 'user': user, 'enabled': 0,
+                                      'team_role': ['in', ['Supervisor', 'Verifier']]}, fields=['modified'], limit=20)]
+    return max(changed) if changed else None
+
+
+def _removed_capture(item, claim, capture_id, user, phone, site, limits, model):
+    """One capture of a person who no longer marks at this site (G4): never recorded alone and nothing of it counts
+    (no attempt, pick or hand mark); it waits in the project manager's face queue with the reason
+    `supervisor_removed`, `captured_by` saying who made it, and the server's own match as the only worker the project
+    manager may approve. It must have been taken before the removal and pass the phone's sync limit."""
+    photo = service.decode_photo(item.get('photo'))
+    points = face_service.points_for(item.get('photo'), photo, item.get('points'))
+    lat, lon, accuracy = service.fail_rule(
+        domain.validate_location, item.get('latitude'), item.get('longitude'), item.get('accuracy_m'),
+        site.latitude, site.longitude, float(site.radius_m or 0), float(site.maximum_accuracy_m or 200))
+    offline = bool(item.get('offline', True))
+    if not offline:
+        refuse('You cannot record attendance at this site.', 'not_allowed', frappe.PermissionError)
+    now = now_datetime()
+    device_at = moment_of(item.get('device_captured_at'))
+    captured_at, gps_time, _ = face_service.checked(
+        face_offline.offline_time, now, device_at, item.get('clock_offset_s', 0),
+        moment_of(item.get('gps_captured_at')), limits['days_without_sync_stop'] + 1)
+    floor = phone.get('synced_up_to') or phone.get('attested_at')
+    face_service.checked(face_offline.sync_fresh, captured_at, get_datetime(floor) if floor else None,
+                         limits['days_without_sync_stop'])
+    bound = removal_bound(site, user, phone)
+    if not bound or captured_at > bound:
+        refuse('This capture was taken after you stopped marking at this site.', 'not_allowed', frappe.PermissionError)
+    details = service.shift_details(site, item.get('shift'), captured_at)
+    doc = frappe.get_doc(dict(doctype=QUEUE, state='Needs review', source='Phone sync', face_phone=phone.name,
+                              site=site.name, shift=details['name'], attendance_date=details['attendance_date'],
+                              captured_by=user, captured_at=captured_at, capture_id=capture_id, latitude=lat,
+                              longitude=lon, accuracy_m=accuracy, gps_captured_at=gps_time,
+                              live_step_passed=face_service.live_step_passed(site.name, item.get('live_step')),
+                              captured_offline=1, device_captured_at=device_at,
+                              clock_offset_s=int(item.get('clock_offset_s') or 0),
+                              claimed_employee=claim['employee'], phone_how=claim['how'],
+                              phone_score=claim['picked_score'] if claim['how'] == 'picked' else claim['score']))
+    face_queue._save(doc)
+    face_queue.keep_photo(doc, photo)
+    server, _ = _server_view(photo, model, claim['employee'], limits, points)
+    doc.alignment = server.get('alignment')
+    same = server.get('decision') == 'match' and server.get('employee') == claim['employee']
+    doc.decision, doc.server_score = server.get('decision'), server.get('score')
+    doc.result = 'by_hand' if claim['how'] == 'by_hand' else 'agrees' if same else 'disagrees'
+    doc.employee, doc.candidates = None, '[]'
+    doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None
+    doc.reason = REMOVED
+    doc.note = face_queue.rules.join_notes(server.get('note') or '', REASONS[REMOVED])
+    face_queue._save(doc)
+    face_queue.tell_approvers(doc, user)
+    return _result(doc)
 
 
 def _face_rules(claim, phone, captured_at, offline, limits, hand_key, user=None, site=None, session_attempts=None):
@@ -358,14 +457,14 @@ def _result(doc):
 def after_pick(user, site, employee, standing_now, hr_told):
     """The notice that follows a picked name (online or synced): the project manager when picking that worker is now
     blocked. The older picks watch is replaced by the supervisor review (`hand_review`; owner, 1 December 2026: "one
-    supervisor review, not two", now that picks count as hand marks where face attendance is on)."""
+    supervisor review, not two", now that picks count as hand marks)."""
     if standing_now['pick_blocked'] and standing_now['picks'] == standing_now['picks_limit']:
         face_service.tell(face_service.site_approvers(site), 'Picking a worker by name is now blocked until the face is '
                           'registered again', 'Employee', employee, skip=user)
 
 
 def hand_review(user, site):
-    """The supervisor review (P155): a supervisor's marks by hand (and by a picked name, where face attendance is
+    """The supervisor review (P155): a supervisor's marks by hand (and by a picked name,
     on) in a rolling 7 days, against their team marks in the same days. At `hand_mark_review_percent` the review is
     due (`supervisor_review_due`)."""
     limits = face_service.all_rules()
@@ -402,12 +501,12 @@ def _mark_by_hand_notice(employee, site, user, limits):
 # ---------- re-registration ----------
 
 def request_reregistration(employee, reason, request_id=None):
-    face_service.require_enabled()
     return request_log.once('face_reregistration_request', request_id, lambda: _request(employee, reason))
 
 
 def _request(employee, reason):
     user = require_user()
+    refuse_project_manager(user)  # G1 (owner, 1 December 2026): a project manager anywhere registers nothing
     site, supervisor = face_service.worker_site(employee), face_service.worker_supervisor(employee)
     own = bool(site and supervisor and ((supervisor == user and site_access(site, 'Supervisor', user))
                                         or supervisor in supervised_users(site, user)))
@@ -444,7 +543,6 @@ def _request(employee, reason):
 
 def worker_standing(employee):
     """Where one worker stands, for their supervisor, engineer, project manager, HR or the manager."""
-    face_service.require_enabled()
     user = require_user()
     site, supervisor = face_service.worker_site(employee), face_service.worker_supervisor(employee)
     if not (face_service.is_manager(user) or face_service.is_hr(user) or face_service.may_enrol(user, site, supervisor)):

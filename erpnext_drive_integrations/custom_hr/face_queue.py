@@ -24,7 +24,8 @@ import frappe
 from frappe.utils import add_days, cint, now_datetime
 
 from erpnext_drive_integrations.custom_hr import domain, face_queue_rules as rules, face_service, service
-from erpnext_drive_integrations.custom_hr.access import require_site, require_user, site_access, supervised_users
+from erpnext_drive_integrations.custom_hr.access import (refuse_project_manager, require_site, require_user, site_access,
+                                                         supervised_users)
 
 QUEUE = 'Field Face Capture'
 RETENTION_DAYS = rules.RETENTION_DAYS
@@ -103,7 +104,7 @@ def _recognise(doc, photo, user):
     try:
         engine = load(face_service.config())
     except EngineMissing:
-        return 'none', None, [], 'Face recognition is switched off on this site.'
+        return 'none', None, [], 'No face engine is set up on this site.'
     try:
         result = face_service.recognise(doc.site, photo, engine, face_service.rules())
     except ValueError as error:
@@ -138,6 +139,9 @@ def _record(doc, employee, work_mode='Not applicable', asset=None, remarks='', m
         frappe.throw('The photograph of this capture is no longer available.')
     evidence = {field: doc.get(field) for field in EVIDENCE}
     evidence['photo'] = file.get_content()
+    # G4 (owner, 1 December 2026): marked offline by someone who no longer marks at this site; recorded in their
+    # name, as the project manager decided, and marked so (`captured_by_removed`).
+    evidence['removed_member'] = doc.get('reason') == 'supervisor_removed'
     data = dict(site=doc.site, shift=doc.shift, employee=employee, request_id=doc.capture_id, capture_id=doc.capture_id,
                 attendance_status='Present', work_mode=work_mode or 'Not applicable', asset=asset or None,
                 remarks=remarks or '')
@@ -148,8 +152,8 @@ def _record(doc, employee, work_mode='Not applicable', asset=None, remarks='', m
 
 
 def add(payload):
-    face_service.require_enabled()
     user = require_user()
+    refuse_project_manager(user)  # G1 (owner, 1 December 2026): a project manager anywhere marks nobody, anywhere
     site = require_site(payload.get('site'))
     if not (site_access(site.name, 'Supervisor', user) or supervised_users(site.name, user)):
         frappe.throw('You cannot record attendance at this site.', frappe.PermissionError)
@@ -220,7 +224,6 @@ def _rows(filters, limit):
 
 def pending(site):
     """Captures waiting for the project manager at this site."""
-    face_service.require_enabled()
     require_user()
     require_site(site, 'Approver')
     return _rows({'site': site, 'state': 'Needs review'}, 200)
@@ -228,7 +231,6 @@ def pending(site):
 
 def mine(site):
     """The signed-in supervisor's own captures of the last three days, so they can see what became of them."""
-    face_service.require_enabled()
     user = require_user()
     require_site(site)
     rows = _rows({'site': site, 'captured_by': user, 'captured_at': ['>=', add_days(now_datetime(), -3)]}, 200)
@@ -240,7 +242,6 @@ def mine(site):
 
 
 def _decide(name, user):
-    face_service.require_enabled()
     doc = _lock(name)
     require_site(doc.site, 'Approver')
     if doc.state != 'Needs review':

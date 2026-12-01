@@ -153,7 +153,7 @@ class Base(unittest.TestCase):
         return None
 
     def face_on(self):
-        self.frappe.conf['custom_hr_face'] = {'enabled': True}
+        pass  # face attendance is always on (owner, 1 December 2026, after the legal opinion): nothing to switch
 
 
 # ---------- 1. the settings ----------
@@ -352,7 +352,7 @@ class TeamMark(Base):
     def test_capture_applies_the_rules_before_saving_and_counts_the_mark_after(self):
         source = (HR / 'service.py').read_text(encoding='utf-8')
         capture = source.split('def capture(')[1].split('\ndef ')[0]
-        self.assertIn("if status=='Present' and face_rules_on():", capture)
+        self.assertIn("if status=='Present':", capture)  # always on: no server-wide switch
         self.assertIn("session=data.get('session_attempts')", capture)
         self.assertLess(capture.index('team_mark_rules('), capture.index('save(doc)'))
         self.assertLess(capture.rindex('save(doc)'), capture.index('if allowance:hand_marked('))
@@ -456,23 +456,20 @@ class Session(Base):
         self.assertFalse(fields['employee'].get('reqd'), 'an online session check names no worker yet')
 
 
-# ---------- 2. no per-site switch: the server's face switch only (owner, 1 December 2026) ----------
+# ---------- 2. no face switch: always on, at every site (owner, 1 December 2026) ----------
 
 class SiteSwitch(Base):
-    def test_the_rules_apply_wherever_the_servers_switch_is_on(self):
+    def test_the_rules_apply_at_every_site_with_no_switch(self):
         # The owner, 1 December 2026: "go with what my colleague wanted": team (field) attendance is by face at every
-        # site from day one. The server's face switch alone decides; the own check-in setting stays per site.
+        # site from day one; and, after the legal opinion, there is no server-wide switch either. The own check-in
+        # setting stays per site.
         fs, s = self.m.fs, self.m.service
         self.assertFalse(hasattr(fs, 'site_face_on'), 'no per-site face switch')
-        self.assertFalse(s.face_rules_on(), 'the server switch is off')
-        site = Row(name='SITE-1', own_checkin_face='Required')
-        self.assertFalse(fs.own_face_required(site))
-        self.face_on()
-        self.assertTrue(s.face_rules_on())
-        self.assertTrue(fs.own_face_required(site))
+        self.assertFalse(hasattr(fs, 'enabled'), 'no server-wide face switch')
+        self.assertFalse(hasattr(s, 'face_rules_on'))
+        self.frappe.conf['custom_hr_face'] = {'enabled': False}  # the old setting changes nothing
+        self.assertTrue(fs.own_face_required(Row(name='SITE-1', own_checkin_face='Required')))
         self.assertFalse(fs.own_face_required(Row(name='SITE-2', own_checkin_face='Not required')))
-        self.frappe.db.get_value = lambda *a, **k: self.fail('no site value is read for the team rules')
-        self.assertTrue(s.face_rules_on())
 
     def test_the_site_switch_and_its_owner_only_guard_are_gone(self):
         self.assertFalse(hasattr(self.m.offline, 'site_face_switch'))
@@ -497,10 +494,10 @@ class SiteSwitch(Base):
                          ('Select', 'Not required\nRequired', 'Not required'))
         self.assertIn('own_checkin_face', site['field_order'])
 
-    def test_bootstrap_gives_face_on_per_site_from_the_servers_switch(self):
+    def test_bootstrap_gives_face_on_always_true(self):
         api = (HR / 'api.py').read_text(encoding='utf-8')
         boot = api.split('def bootstrap(')[1].split('\ndef ')[0]
-        self.assertIn('face_on=face_service.enabled()', boot)
+        self.assertIn('face_on=True', boot)
         self.assertIn('face_on=face_on,', boot)
         self.assertIn('own_face_required=face_service.own_face_required(doc)', boot)
 
@@ -616,7 +613,7 @@ class OnlinePick(Base):
     def setUp(self):
         super().setUp()
         fs = self.m.fs
-        for name, value in (('require_enabled', lambda: None), ('require_user', lambda: 'sup@x'),
+        for name, value in (('require_user', lambda: 'sup@x'),
                             ('require_face_taker', lambda site, user: None), ('live_step_passed', lambda s, l: 0),
                             ('engine', lambda: Row(model_id='m')), ('rules', lambda: rules()),
                             ('all_rules', lambda: rules()),
@@ -772,8 +769,6 @@ class Approval(Base):
         self.patch(s, 'lock_employee', lambda e: None)
         self.patch(s, 'hr_attendance', lambda doc: self.approved.append(doc.name))
         self.patch(s, 'save', lambda doc: None)
-        self.on = False
-        self.patch(s, 'face_rules_on', lambda: self.on)
 
     def entry(self, chosen):
         return Doc(name='FAE-1', site='SITE-1', employee='EMP-1', captured_offline=0, face_chosen_by=chosen,
@@ -782,18 +777,13 @@ class Approval(Base):
     def test_a_hand_mark_waits_at_every_site(self):
         s = self.m.service
         self.assertFalse(s.approve_without_review(self.entry('by_hand')))
-        self.on = True
-        self.assertFalse(s.approve_without_review(self.entry('by_hand')))
         self.assertEqual(self.approved, [])
 
-    def test_a_picked_name_waits_where_the_rules_apply(self):
+    def test_a_picked_name_waits_at_every_site(self):
         s = self.m.service
-        self.on = True
         self.assertFalse(s.approve_without_review(self.entry('picked')))
         self.assertTrue(s.approve_without_review(self.entry('matched')))
-        self.on = False
-        self.assertTrue(s.approve_without_review(self.entry('picked')), 'elsewhere as today')
-        self.assertEqual(len(self.approved), 2)
+        self.assertEqual(len(self.approved), 1)
 
 
 # ---------- the supervisor review ----------

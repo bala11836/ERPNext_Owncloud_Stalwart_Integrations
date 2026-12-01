@@ -141,7 +141,6 @@ class RegistrationDecision(Base):
         f.db.exists = lambda *a, **k: True
         f.get_doc = lambda *a, **k: doc
         f.session.user = 'pm@x'
-        self.patch(fs, 'require_enabled', lambda: None)
         self.patch(fs, 'require_user', lambda: 'pm@x')
         self.patch(fs, 'may_confirm', lambda *a, **k: True)
         self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
@@ -247,11 +246,17 @@ class FacePartRoles(Base):
         # Supervisor memberships: sup@x and both@x. Engineers with a supervisor assigned: eng@x.
         self.patch(p, 'site_ids', lambda user, role=None: ['SITE-1'] if user in ('sup@x', 'both@x') else [])
         self.patch(p, 'engineer_anywhere', lambda user: user == 'eng@x')
+        # G1 (owner, 1 December 2026): a project manager (an approver member) at any site gets no face files, whatever
+        # other roles they hold; holding the approver role without being any site's project manager changes nothing.
+        self.patch(p, 'project_manager_anywhere', lambda user: user in ('pm@x', 'both@x', 'hrpm@x'))
         self.frappe.roles = {'pm@x': {access.APPROVER}, 'sup@x': {access.SUPERVISOR}, 'eng@x': {access.VERIFIER},
                              'hr@x': {'HR Manager'}, 'both@x': {access.APPROVER, access.SUPERVISOR},
-                             'lone@x': {access.VERIFIER}}
-        self.assertFalse(p.needs_face_part('pm@x'))
-        for user in ('sup@x', 'eng@x', 'hr@x', 'both@x'):
+                             'lone@x': {access.VERIFIER}, 'hrpm@x': {'HR Manager', access.APPROVER},
+                             'role@x': {access.APPROVER, access.SUPERVISOR}}
+        for user in ('pm@x', 'both@x', 'hrpm@x'):
+            self.assertFalse(p.needs_face_part(user), user)
+        self.patch(p, 'site_ids', lambda user, role=None: ['SITE-1'] if user in ('sup@x', 'role@x') else [])
+        for user in ('sup@x', 'eng@x', 'hr@x', 'role@x'):
             self.assertTrue(p.needs_face_part(user), user)
         # P158 (R7): an engineer whom no supervisor is assigned to is no engineer yet: no face files, as bootstrap
         # answers verifier false.
@@ -262,7 +267,7 @@ class FacePartRoles(Base):
         body = source.split('def needs_face_part(')[1].split('\ndef ')[0]
         self.assertIn("return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user)", body)
         api = (ROOT / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
-        self.assertIn('verifier=engineer_at(name,user)', api)
+        self.assertIn('verifier=marks and engineer_at(name,user)', api)  # G1: no engineer flag for a PM anywhere
         access_source = (ROOT / 'erpnext_drive_integrations/custom_hr/access.py').read_text(encoding='utf-8')
         self.assertIn("return any(engineer_at(site, user) for site in member_site_ids(user, 'Verifier'))", access_source)
         self.assertIn('return bool(supervised_users(site, user))', access_source)
@@ -293,7 +298,7 @@ class Point1PendingReregistration(Base):
                 return enrolment
             return None
         f.db.get_value, f.db.exists = get_value, lambda *a, **k: True
-        for name, value in (('require_enabled', lambda: None), ('require_user', lambda: 'sup@x'),
+        for name, value in (('require_user', lambda: 'sup@x'),
                             ('require_registrar', lambda e, u: None), ('live_step_passed', lambda s, l: 1),
                             ('worker_site', lambda e: 'SITE-1'), ('engine', lambda: Row(model_id='m')),
                             ('rules', lambda: self.m.face_service.face.settings({'minimum_angles': 1})),
@@ -353,7 +358,6 @@ class Point4RevokedPhone(Base):
         super().setUp()
         p = self.m.phone
         self.patch(p, 'needs_face_part', lambda user: True)
-        self.patch(self.m.face_service, 'require_enabled', lambda: None)
         self.patch(p, 'require_user', lambda: 'sup@x')
 
     def test_a_removed_person_cannot_register_again_until_lifted(self):
@@ -392,7 +396,6 @@ class Point5RevocationList(Base):
                             ('_chain', lambda c: [b'x']), ('_take_challenge', lambda u, d: b'c'),
                             ('_attestation_config', lambda: {})):
             self.patch(p, name, value)
-        self.patch(self.m.face_service, 'require_enabled', lambda: None)
         self.assertEqual(self.code(lambda: p.register('d' * 20, ['AAAA'])), 'attestation_list_stale')
 
     def test_the_sweep_removes_a_phone_whose_chain_google_revoked(self):

@@ -154,16 +154,17 @@ def checkin_allowed(blocked, allowed_roles, user_roles, user=None):
     return bool(allowed & set(user_roles or ()))
 
 
-def may_hr_confirm(user, hr_or_admin, required, state, captured_by, employee_user):
+def may_hr_confirm(user, hr_or_admin, required, state, captured_by, employee_user, checkout_only=False):
     """Who confirms a project manager's own check-in that needs it (owner, 1 December 2026): HR or the admin, never
-    the person themselves, and only while it waits (Submitted)."""
+    the person themselves, and only while it waits (Submitted), or, for a check-out away from the site on a day
+    already approved (`checkout_only`, Q5), until HR has decided it."""
     if not hr_or_admin:
         raise RuleError('Only HR or the admin confirms this check-in.', 'not_allowed')
     if not required:
         raise RuleError('This check-in does not need HR’s confirmation.', 'not_for_hr')
     if user in (captured_by, employee_user):
         raise RuleError('You cannot confirm your own check-in.', 'not_allowed')
-    if state != 'Submitted':
+    if state != 'Submitted' and not (checkout_only and state == 'Approved'):
         raise RuleError('This check-in has already been decided.', 'already_decided')
 
 

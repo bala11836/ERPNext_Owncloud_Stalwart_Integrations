@@ -27,7 +27,7 @@ from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service, handshake
 from erpnext_drive_integrations.custom_hr.access import (SUPERVISOR, VERIFIER, engineer_anywhere, is_manager,
-                                                         require_user, site_ids)
+                                                         project_manager_anywhere, require_user, site_ids)
 
 PHONE = 'Field Face Phone'
 CHANGE = 'Field Face Change'
@@ -41,6 +41,7 @@ STATUS_FILE = 'attestation-status.json'
 ADDON_FOLDER = 'face-addon'
 ADDON_KINDS = ('face', 'voice', 'notice')
 refuse = face_service.refuse
+ROLE_GONE = 'The role no longer uses face attendance.'
 
 
 # ---------- who may have the face part ----------
@@ -48,7 +49,10 @@ refuse = face_service.refuse
 def needs_face_part(user):
     """HR, the admin, or an enabled member of an enabled site as supervisor or engineer: the people
     who register faces or take field attendance. Not project managers (the MD and the owner, 1 December 2026): they
-    decide on the server and need no face files. P141 makes this list the admin setting `face_part_roles`."""
+    decide on the server and need no face files. A project manager at any site gets none, whatever other roles they
+    hold (owner, 1 December 2026, G1). P141 makes this list the admin setting `face_part_roles`."""
+    if project_manager_anywhere(user):
+        return False
     roles = set(frappe.get_roles(user))
     if is_manager(user) or face_service.HR_ROLES & roles:
         return True
@@ -85,7 +89,6 @@ def _challenge_key(user, device_id):
 
 def challenge(device_id):
     """A one-time challenge for the attestation key, valid CHALLENGE_SECONDS and used once."""
-    face_service.require_enabled()
     user = require_user()
     device_id = _device_id(device_id)
     if not needs_face_part(user):
@@ -213,7 +216,6 @@ def _save(doc):
 
 def register(device_id, chain):
     """Register this phone for the face part with its key's attestation chain (leaf first, Base64 DER each)."""
-    face_service.require_enabled()
     user = require_user()
     device_id = _device_id(device_id)
     if not needs_face_part(user):
@@ -292,7 +294,7 @@ def contact(device_id, user=None, sync=False):
     if sync:
         values['last_sync'] = now_datetime()
     if doc.state == 'Active' and doc.face_granted and not needs_face_part(user):
-        values.update(face_granted=0, revoked_at=now_datetime(), revoked_reason='The role no longer uses face attendance.')
+        values.update(face_granted=0, revoked_at=now_datetime(), revoked_reason=ROLE_GONE)
     frappe.db.set_value(PHONE, doc.name, values, update_modified=False)
     doc.update(values)
     return doc
@@ -300,6 +302,14 @@ def contact(device_id, user=None, sync=False):
 
 def allowed(doc):
     return doc.state == 'Active' and bool(doc.face_granted)
+
+
+def role_withdrawn(doc):
+    """The phone is still good, but its person's role no longer uses face attendance (removed from their sites, or a
+    project manager now; owner, 1 December 2026, G4): its last sync may still bring the captures it took before
+    (`revoked_at`), which go to the project manager; it gets no face data and wipes."""
+    return (doc.state == 'Active' and not doc.face_granted and doc.get('revoked_reason') == ROLE_GONE
+            and bool(doc.get('revoked_at')))
 
 
 def require_allowed(doc):
@@ -371,7 +381,7 @@ def sweep():
             continue
         if row.face_granted and (not frappe.db.get_value('User', row.user, 'enabled') or not needs_face_part(row.user)):
             frappe.db.set_value(PHONE, row.name, {'face_granted': 0, 'revoked_at': now_datetime(),
-                                                  'revoked_reason': 'The role no longer uses face attendance.'},
+                                                  'revoked_reason': ROLE_GONE},
                                 update_modified=False)
 
 
@@ -410,7 +420,6 @@ def _number(value, what):
 def download(device_id, since=None, after=None, version=None):
     """One page of the face download for this phone. First page: `since` = the version the phone holds (none or 0 for
     everything). Next pages: the same `since`, `version` from the first answer and `after` = its `next`."""
-    face_service.require_enabled()
     user = require_user()
     doc = contact(device_id, user)
     limits = face_service.all_rules()

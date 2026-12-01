@@ -32,8 +32,9 @@ from frappe.utils import now_datetime
 from frappe.utils.password import decrypt, encrypt
 
 from erpnext_drive_integrations.custom_hr import domain, face, face_crowd, face_offline, face_settings
-from erpnext_drive_integrations.custom_hr.access import (HR_ROLES, is_hr_or_admin, is_manager, require_site,
-                                                         require_user, site_access, site_ids, supervised_users)
+from erpnext_drive_integrations.custom_hr.access import (HR_ROLES, is_hr_or_admin, is_manager, refuse_project_manager,
+                                                         require_site, require_user, site_access, site_ids,
+                                                         supervised_users)
 from erpnext_drive_integrations.custom_hr.face_engine import EngineMissing, load
 
 ENROLMENT = 'Field Face Enrolment'
@@ -66,17 +67,10 @@ def hr_may_capture():
     return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and config().get('hr_may_capture') is True
 
 
-def enabled():
-    """Face attendance runs only where the site config says `custom_hr_face` -> `enabled: true` (owner, 27 November
-    2026: off on production until the legal opinion and the owner's decision). Withdrawing consent and deleting face
-    data never depend on it."""
-    return config().get('enabled') is True
-
-
-def require_enabled():
-    """First line of every face function that takes in or uses a face; nothing is read or stored before it."""
-    if not enabled():
-        refuse('Face attendance is switched off on this site.', 'face_off', frappe.PermissionError)
+# No server-wide face switch (owner, 1 December 2026, after the legal opinion): face attendance is always on, and a
+# company-wide failure is handled by a code fix and a new release. The site config's `custom_hr_face` -> `enabled`
+# is no longer read, and the refusal `face_off` is no longer sent. The only admin switch left is each site's
+# "Face check at own check-in" (`own_checkin_face`).
 
 
 def _site_value(site, field):
@@ -96,8 +90,8 @@ def _ticked(value):
 
 def own_face_required(site):
     """Whether this site checks a person's own check-in selfie against their registered face (P155): the site's
-    "Face check at own check-in" is Required and the deployment's face switch is on."""
-    return enabled() and _site_value(site, 'own_checkin_face') == 'Required'
+    "Face check at own check-in" is Required (the only face switch left; default Not required)."""
+    return _site_value(site, 'own_checkin_face') == 'Required'
 
 
 def registered(employee):
@@ -177,6 +171,9 @@ def require_registrar(employee, user):
     HR and the admin included (the MD, 1 December 2026): HR registers staff faces at the office."""
     if frappe.db.get_value('Employee', employee, 'user_id') == user:
         refuse('You cannot register your own face. HR registers it.', 'not_allowed', frappe.PermissionError)
+    # A project manager at any site registers no face at any site, whatever other roles they hold (owner,
+    # 1 December 2026, G1).
+    refuse_project_manager(user)
     if is_manager(user) or HR_ROLES & set(frappe.get_roles(user)):
         return
     if not may_register(user, worker_site(employee), worker_supervisor(employee)):
@@ -200,7 +197,9 @@ def require_face_taker(site, user):
     """Who may photograph a worker for identification at this site: its supervisors and their engineers, as for any
     team capture. On a test site that sets `hr_may_capture`, HR may try identification too (MD, 29 November 2026).
     It records nothing; team captures (`face_queue.add`) stay with supervisors and engineers, because HR is not in
-    the capture rules and an approver could never record an HR capture."""
+    the capture rules and an approver could never record an HR capture. A project manager at any site
+    identifies nobody for marking, at any site (owner, 1 December 2026, G1)."""
+    refuse_project_manager(user)
     if site_access(site, 'Supervisor', user) or supervised_users(site, user):
         return require_site(site)
     if hr_may_capture() and is_hr(user) and frappe.db.get_value('Field Site', site, 'enabled'):
@@ -416,7 +415,6 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     aligned on (`points`, a list as long as `photos`, each five [x, y] or null), and `straight_on` for its five
     straight-on frames: the registration is then one template, the unit-length mean of the frames, as the phone
     makes it. The server always computes the numbers itself from the images and runs its own live-face check."""
-    require_enabled()
     user = require_user()
     worker = frappe.db.get_value('Employee', employee, ['name', 'employee_name', 'status'], as_dict=True)
     if not worker or worker.status != 'Active':
@@ -589,7 +587,6 @@ def may_confirm_somewhere(employee, user, enrolled_by, requested_by=None):
 def registrations_to_confirm(site=None):
     """The registrations waiting for this person: a project manager sees those of the workers of their sites (owner,
     1 December 2026: only the project manager confirms). No templates and no photographs."""
-    require_enabled()
     user = require_user()
     filters = {'awaiting_confirmation': 1}
     if site:
@@ -636,7 +633,6 @@ def confirm_registration(employee, decision, reason=None, version=None):
     before keeps none). Only the project manager of the worker's site decides (`may_confirm`); a worker without a
     site is refused (`worker_has_no_site`). With `version`, a registration that changed since the person opened it
     is not decided (`changed`)."""
-    require_enabled()
     user = require_user()
     if not frappe.db.exists(ENROLMENT, employee):
         refuse('There is no face registration of this worker.', 'not_registered')
@@ -828,7 +824,7 @@ HAND_PHOTO_TITLES = {'by_hand': 'A hand-marked photo does not look like the work
 
 
 def check_hand_photo(entry):
-    """Background job, queued when an entry is recorded by hand or by a picked name where face attendance is on
+    """Background job, queued when an entry is recorded by hand or by a picked name
     (P155): its photo is compared with the worker's registered face on the server. Below the match line (or with no
     clear face) the entry is marked `hand_photo_mismatch` and the site's project managers are told, with no face data;
     without the face engine (or the photo) it is recorded as "Not checked", never failing the mark. The photo's face
@@ -895,7 +891,7 @@ def pick_check(site, user, employee, result, limits, attempt_id=None):
 
 
 def session_check(user, site, employee, ids, mark_at, limits, hand_key=None):
-    """A mark by hand or by a picked name where face attendance is on (P155): the IDs of its capture session's
+    """A mark by hand or by a picked name (P155): the IDs of its capture session's
     failed face checks (`session_attempts`) must name at least `failed_checks_mark_by_hand` checks recorded once each,
     by this person at this site, of no worker yet or of this worker, unused by another mark, within
     `attempt_window_minutes` before the mark (face_offline.session_counted). Returns the IDs that count; refuses with
@@ -916,7 +912,7 @@ def session_check(user, site, employee, ids, mark_at, limits, hand_key=None):
 
 
 def server_match(site, user, attempt_id, employee, score=None):
-    """One online face check the server matched to a worker the caller records, where face attendance is on
+    """One online face check the server matched to a worker the caller records,
     (P155): kept by its `attempt_id` (once), so a `save_capture` with `chosen_by: matched` is backed by the server's own
     recognition (face_offline.match_confirmed), never the app's word."""
     from erpnext_drive_integrations.custom_hr import face_attempts
@@ -925,7 +921,7 @@ def server_match(site, user, attempt_id, employee, score=None):
 
 
 def session_failed_check(site, user, attempt_id, probe=None):
-    """One online face check that recognised nobody the caller records, where face attendance is on (P155):
+    """One online face check that recognised nobody the caller records, (P155):
     a failed face check of the capture session, by its `attempt_id` (once), naming no worker until a mark by hand or
     by a picked name uses it. Its face numbers are kept (encrypted) for a re-registration it may lead to."""
     from erpnext_drive_integrations.custom_hr import face_attempts
@@ -962,11 +958,10 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
     (`pick` in the answer), the pick and any failure are counted, and `standing` tells the failed attempts and when
     the next one counts. A recognition of a worker clears their count.
 
-    The team-marking rules of P155 apply wherever face attendance is on (owner, 1 December 2026: team attendance is by
-    face at every site, no per-site switch): a check that does not recognise anyone the caller records, sent with an
+    The team-marking rules of P155 apply at every site (owner, 1 December 2026: team attendance is by
+    face at every site, no per-site or server-wide switch): a check that does not recognise anyone the caller records, sent with an
     `attempt_id`, is one failed face check of the capture session (no worker yet); a pick is part of the hand-marking
     allowance and needs `session_attempts`, the IDs of its session's failed checks (session_check)."""
-    require_enabled()
     user = require_user()
     require_face_taker(site, user)
     live_step_passed(site, live_step)
@@ -1038,7 +1033,6 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
 def sites_for_faces():
     """The sites this person may use for face enrolment or attendance by face: HR and the admin
     see every enabled site (they may enrol anyone); everyone else their own sites."""
-    require_enabled()
     user = require_user()
     names = (frappe.get_all('Field Site', filters={'enabled': 1}, pluck='name')
              if is_manager(user) or is_hr(user) else site_ids(user))
@@ -1052,7 +1046,6 @@ def people(site):
     """The workers deployed on this site's project and where each one's face stands: enrolled, to enrol again (the
     face model changed) or not enrolled; `may_enrol` says whether this person may register them. A project manager
     sees their site's workers (reading) and may register none."""
-    require_enabled()
     user = require_user()
     manager = is_manager(user) or is_hr(user)
     if not (manager or site_access(site, None, user) or supervised_users(site, user)):

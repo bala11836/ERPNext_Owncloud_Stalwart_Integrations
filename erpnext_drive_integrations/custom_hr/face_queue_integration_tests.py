@@ -106,35 +106,19 @@ def run():
             face_service.confirm_registration(employee, 'Confirm', 'Synthetic check')
             frappe.set_user('Administrator')
 
-        # 0. Face attendance switched off (owner, 27 November 2026; production's state until the legal opinion):
-        #    every face intake refuses and nothing is stored; withdrawal still works.
-        frappe.conf['custom_hr_face'] = {'engine': ENGINE}  # an engine alone does not switch it on
-        before = (frappe.db.count('Field Face Capture'), frappe.db.count('File'), frappe.db.count('Field Face Enrolment'),
-                  frappe.db.count('Biometric Consent'))
-        frappe.set_user(b)
-        denied('switched off: a capture is refused', lambda: face_queue.add(payload()))
-        denied('switched off: identification is refused', lambda: face_service.identify(site.name, photo))
-        denied('switched off: the supervisor\'s own list is refused', lambda: face_queue.mine(site.name))
-        frappe.set_user(boss)
-        denied('switched off: the review queue is refused', lambda: face_queue.pending(site.name))
-        frappe.set_user('Administrator')
-        consent = {'accepted': True, 'agreement_version': 'test', 'language': 'English', 'identity_checked': True}
-        denied('switched off: enrolment is refused', lambda: face_service.enrol(plain.name, [photo, photo, photo], consent))
-        check('switched off: no capture, file, enrolment or consent was stored',
-              (frappe.db.count('Field Face Capture'), frappe.db.count('File'), frappe.db.count('Field Face Enrolment'),
-               frappe.db.count('Biometric Consent')) == before)
-        # Only the two reasons (P135); a worker with no face yet: nothing to delete, and nothing is blocked.
-        check('switched off: removing a face still works',
-              face_service.withdraw(plain.name, 'wrong_face')['templates_deleted'] is False)
+        # 0. No face switch (owner, 1 December 2026, after the legal opinion): face attendance is always on, and the
+        #    site config's `enabled` is not read. Removing a face of a worker who has none: nothing to delete.
+        check('there is no face switch', not hasattr(face_service, 'enabled') and not hasattr(face_service, 'require_enabled'))
+        check('removing a face works', face_service.withdraw(plain.name, 'wrong_face')['templates_deleted'] is False)
 
-        # 1. Face recognition off (switched on, no engine): the capture waits for the project manager.
-        frappe.conf['custom_hr_face'] = {'enabled': True}
+        # 1. Face recognition off (no engine): the capture waits for the project manager.
+        frappe.conf['custom_hr_face'] = {}
         frappe.set_user(b)
         first = payload()
         queued = face_queue.add(first)
         doc = item(queued['name'])
         files.append(doc.photo)
-        check('without a face engine the capture waits for review', doc.state == 'Needs review' and 'switched off' in doc.note)
+        check('without a face engine the capture waits for review', doc.state == 'Needs review' and 'No face engine' in doc.note)
         check('the queued photograph is private', doc.photo.startswith('/private/files/')
               and frappe.db.get_value('File', {'file_url': doc.photo}, 'is_private') == 1)
         check('a retried upload returns the same capture', face_queue.add(first)['name'] == doc.name)
@@ -170,7 +154,7 @@ def run():
         check('the supervisor is told', frappe.db.exists('Notification Log', {'for_user': a, 'document_name': own.name}))
 
         # 3. Face recognition on (stand-in engine): a recognised worker is recorded at once.
-        frappe.conf['custom_hr_face'] = {'enabled': True, 'engine': ENGINE}
+        frappe.conf['custom_hr_face'] = {'engine': ENGINE}
         frappe.set_user('Administrator')
         consent = {'accepted': True, 'agreement_version': 'test', 'language': 'English', 'identity_checked': True}
         face_service.enrol(second.name, [photo, photo, photo], consent)

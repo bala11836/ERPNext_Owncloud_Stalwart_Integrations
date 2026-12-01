@@ -848,7 +848,9 @@ configuration we write (`integrations/chat/configure.py`).
 - **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
   space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
   "People" and any other room under "Other rooms"; no filter chips, no "+", no space page, no settings screen, no
-  prompts (device verification and the like); the message box says "Send a message…" (no room is encrypted,
+  prompts (device verification and the like; P139: Element's "Confirm your digital identity" step after a new
+  sign-in, shown when the account has device-identity keys, is finished through `window.matrixChat`'s
+  `onCompleteSecurityE2eSetupFinished`, as its own close button does, and hidden meanwhile); the message box says "Send a message…" (no room is encrypted,
   CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
   at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
   The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
@@ -1102,8 +1104,14 @@ every authentik upgrade.**
 
 - **What:** `integrations/authentik/configure_test_clients.py` imports
   `authentik.blueprints.v1.common.get_attrs`, provider serializers and `Outpost`.
-- **Upgrade:** **re-check.** Loud (ImportError).
-- **Tests:** `tests/test_test_oauth_clients.py`.
+- **Test sign-out flow (P133, 1 December 2026; made against authentik 2026.8.7):** the same script makes
+  `test-app-logout` (a user-logout stage, then a static redirect stage to the test ERP's `/signed-out`) through
+  `Flow`, `FlowStageBinding`, `UserLogoutStage` and `RedirectStage`, and sets it as every test provider's
+  `invalidation_flow`, as production's `cloud-app-logout` is set in `configuration.json`. A rebuilt test sign-in
+  service gets it by running the script again.
+- **Upgrade:** **re-check.** Loud (ImportError) for the imports; for the sign-out flow, sign out from the Desk on the
+  test site and check it ends on the landing page.
+- **Tests:** `tests/test_test_oauth_clients.py`, `tests/test_desk_signout.py`.
 
 ### AUTHENTIK-11 Settings that pin or override upstream defaults
 
@@ -1150,7 +1158,12 @@ every authentik upgrade.**
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
-Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
+Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
+9.0.0-rc.3 on 30 November 2026. Every setting the stack uses exists unchanged. The page parts, embed messages
+and token key used by DRIVE-1 and DRIVE-2 are still there. The theme assets of DRIVE-4 are still there. The
+configuration file has the same structure. No storage migration is needed. Running on the test site since
+30 November 2026, and going to production with the 1 December batch (owner's decision). Every entry below is
+re-checked on the test site from main before that release, and again for the final 9.0.0.
 
 ### DRIVE-1 Our script inside ownCloud Web (`workspace.js`)
 
@@ -1518,6 +1531,12 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   mail composer (Drive attach button), auth store (logout hook) and the `Dockerfile`
   (`SENTRYCLI_SKIP_DOWNLOAD=1`); adds the session guard, test marker, Drive attach
   button and `lib/cloud-session.ts`.
+- **Automatic sign-in after a sign-out (P139, owner, 1 December 2026; made against the pinned Bulwark commit):** in
+  the login page's automatic SSO, upstream's rule "after a sign-out, show the login page" (#905, `consumeSignedOut`)
+  is kept only outside the Desk: inside it the Desk's sign-out also ends the sign-in service's session (P133). And
+  the redirect-loop guard `sso_attempted` holds the attempt's time and refuses only for 30 s: as a flag it stayed set
+  once the page had left, so every later visit in that tab stopped at "Sign in with SSO" (an upstream bug to post).
+  **Upgrade: re-apply** with the file; **re-check** a Desk sign-out, then sign-in: Mail opens by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
   packs the matching source for the AGPL.
 - **Upgrade:** **re-apply** by a three-way merge of each file against the new commit:

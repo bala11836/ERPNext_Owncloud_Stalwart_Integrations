@@ -6,6 +6,29 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
+
+- **Owner (1 December 2026):** "rc9 is running on test now. we move this to production. when 9 arrives, we install
+  first on test and then prod".
+- **What:** the production Drive gets the same 9.0.0-rc.3 image (pinned by digest) that the test site runs, in the
+  1 December batch, instead of waiting for the final 9.0.0. The final 9.0.0 then goes to the test site and, once
+  checked there, to production. This replaces the 30 November plan (rc.3 on the test site only).
+- **Why:** the batch's Drive changes (Drive inside the Desk, Drive search, Mail's Files picker) were tested on 9.0
+  only; releasing them on 9.0 keeps the Desk and Drive in step. rc.3 also carries the three security fixes no
+  8.2 release has (P127). rc.3 lacks one dependency fix (GO-2026-6940, gobwas/ws) that the production 8.2.3 lacks
+  too; the final 9.0.0 has it.
+- **Way back:** 8.2 to 9.0 only goes forward; going back means restoring Drive's data from the backup taken just
+  before the switch, so the release takes that backup first.
+
+### After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)
+
+- **Owner (1 December 2026):** "mail stops here until i press that blue button"; "chat error" (Element's "Confirm your
+  digital identity"); "go".
+- **What:** inside the Desk, Mail skips upstream's "show the login page after a sign-out" rule, and its loop guard
+  counts 30 seconds instead of staying set; chat finishes Element's identity step as its close button does.
+- **Why:** the Desk's sign-out now ends the sign-in service's session (P133), so the reason for Mail's rule does not
+  apply there; no chat room is encrypted (CHAT-2), so the identity step protects nothing.
+
 ### Search in every business application; Drive's search and page changes that stay (P138)
 
 - **Owner (1 December 2026):** "search in all frappe apps is not added back. lets add this on all apps above 'my
@@ -17,6 +40,14 @@ discussion that led to a decision is not repeated here.
   prompt.
 - **Why:** moving an element that Drive draws let Drive lose it; an empty page record made Drive build an address
   ending in "undefined".
+
+### Sign-out ends on the landing page on the test site too (P133)
+
+- **Owner (1 December 2026):** after the sign-out fix the browser stayed on the sign-in service's login page; "on the
+  landing page". Signing in there opened the sign-in service's own app list instead of the Desk.
+- **What:** test providers sign out through a test flow with production's two steps (end the session, then the ERP's
+  `/signed-out`, which forwards to the landing page), made by `configure_test_clients.py`. Production is unchanged.
+- **Why:** the isolated test sign-in service had only the first step, so it had nowhere to send the browser.
 
 ## 2026-11-30
 

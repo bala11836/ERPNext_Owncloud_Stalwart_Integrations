@@ -67,6 +67,10 @@ tested.
   merging first put untested code on the branch production is built from, and production-only settings once broke
   Mail inside the portal.
 - **Code → repository → test → production, always.** Owner, 17 November 2026 (project principles).
+- **Skipping the test site is only ever the owner's exception, for one change.** Owner, 26 November 2026 (public
+  #88, P91): a change where nothing that runs changed was accepted on a byte-identical proof of the generated build
+  files instead of a test-site deploy. The pull request records the owner's decision; an agent never skips the test
+  site on its own.
 - **Another author's work reaches `main` only with its own acceptance; no branch is built on an unaccepted pull
   request.** Decision log, 29 November 2026, "Another author's work reaches main only with its own acceptance (P123)",
   after a colleague's pull request reached `main` inside one of ours without its own review.

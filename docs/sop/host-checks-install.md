@@ -39,6 +39,10 @@ On every new or rebuilt host, and after a change to the host-check templates.
 ## Checks
 
 - `systemctl list-timers` shows the timers; the boot check's test run passes.
+- **The installed program is the one just rendered** (decision log, 28 November 2026, P80): its help lists every
+  command the units call (`boot`, `watch`, `network`, `editor`, `editor-restart`, `editor-setup`), and each timer's
+  first run ends without a usage error (`systemctl status <unit>`). On 28 November an older copy without the editor
+  commands had replaced it unnoticed and the editor check failed every five minutes.
 - A test alert reaches the alert inbox.
 
 ## Record

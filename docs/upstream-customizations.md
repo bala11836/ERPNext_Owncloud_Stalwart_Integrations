@@ -1229,6 +1229,13 @@ re-checked on the test site from main before that release, and again for the fin
   **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
   element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
 
+- **Phone width (P153, owner, 1 December 2026; checked on oCIS 9.0.0-rc.3):** under oCIS's phone breakpoint the
+  left pane (`#web-nav-sidebar`) is not drawn, only the drop-down `#mobile-nav-button` / `#mobile-nav-drop`
+  (Personal, Shares, Spaces, Deleted files), so the search of the pane was nowhere. A last block of `workspace.js`
+  puts a menu icon in `#mobile-nav-button` and a Search entry first in `#mobile-nav-drop` (a copy of its first
+  `li`); Search shows `#files-global-search` fixed along the top, its children made visible (oCIS hides them at
+  that width), and closes on Escape, when focus leaves it or on navigation. **Upgrade: re-check** at phone width:
+  the icon, the entry, a search; **silent** if oCIS renames the ids or stops hiding by `visibility`.
 - **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
   (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
   `/account` it shows a copy of the pane (`#uf-account-nav`, kept in `sessionStorage`); the space's menu is
@@ -1665,7 +1672,8 @@ Made against: 3.4.2.
   `pngx-app-frame>nav.navbar` (the green band with the logo, search, Upload, the bell and the user
   menu), removes the 64 px the left pane and the page keep free for it, hides the left pane's link
   to `docs.paperless-ngx.com`, adds a small menu button on narrow screens that presses the hidden
-  `.navbar-toggler`, answers the Desk's search with `GET /api/documents/?query=` (API version 9,
+  `.navbar-toggler` (at the top left since P153, owner 1 December 2026, as in Mail; the page starts 52 px
+  lower there), answers the Desk's search with `GET /api/documents/?query=` (API version 9,
   the person's session) and opens `/documents/<id>/details`; sets `data-bs-theme` for the mode. The
   name "Paperless-ngx" with its version stays in the left pane's footer and is in the Desk's About.
   The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:

@@ -12,9 +12,11 @@ pngx-app-frame>nav.navbar{display:none!important}
 pngx-app-frame #sidebarMenu{padding-top:0!important}
 pngx-app-frame main{padding-top:14px!important}
 #sidebarMenu a[href*="docs.paperless-ngx.com"],#sidebarMenu li:has(>a[href*="docs.paperless-ngx.com"]){display:none!important}
-#uf-dms-menu{display:none;position:fixed;left:8px;bottom:8px;z-index:1040;width:40px;height:40px;padding:0;border:1px solid var(--bs-border-color,#c9d3cb);border-radius:20px;background:var(--bs-body-bg,#fff);color:var(--bs-emphasis-color,#17541f);box-shadow:0 2px 8px #0003;cursor:pointer}
+#uf-dms-menu{display:none;position:fixed;left:8px;top:8px;z-index:1040;width:36px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--bs-emphasis-color,#212529);cursor:pointer}
+#uf-dms-menu:hover{background:rgba(128,128,128,.12)}
 #uf-dms-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
-@media(max-width:767.98px){#uf-dms-menu{display:grid;place-items:center}}
+/* P153 (owner, 1 December 2026): at phone width the menu button sits at the top left, as Mail's does; the page starts below it. */
+@media(max-width:767.98px){#uf-dms-menu{display:grid;place-items:center}pngx-app-frame main{padding-top:52px!important}}
 `;document.head.append(css);
 const go=path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate',{state:{}}));};
 const reply=(type,extra)=>window.parent.postMessage(Object.assign({source:'cloud-session',type},extra),DESK);
@@ -27,7 +29,7 @@ let told='';const ready=()=>{const now=signedIn();if(String(now)===told)return;t
 addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);else if(d.type==='search'&&typeof d.text==='string')void search(d.text,d.round);else if(d.type==='notifications?')reply('notifications',{items:[]});else if(d.type==='open'&&typeof d.path==='string'&&/^\/(?!\/)[^\s\\]*$/.test(d.path))go(d.path);else if(d.type==='look'){if([0.9,1,1.15].includes(d.font))document.documentElement.style.zoom=String(d.font);wanted=d.dark===true?'dark':'light';hold();}});
 /* The DMS writes its own mode into the page when its settings arrive; the Desk's choice is put back. */
 let wanted='';const hold=()=>{if(wanted&&document.documentElement.getAttribute('data-bs-theme')!==wanted)document.documentElement.setAttribute('data-bs-theme',wanted);};new MutationObserver(hold).observe(document.documentElement,{attributes:true,attributeFilter:['data-bs-theme']});
-/* On a phone the band held the button that opens the left menu; a small button of ours presses it. */
+/* On a phone the band held the button that opens the left menu; a small button of ours, at the top left (P153), presses it. */
 const add=()=>{if(document.getElementById('uf-dms-menu')||!document.body)return;const b=document.createElement('button');b.id='uf-dms-menu';b.type='button';b.title='Menu';b.setAttribute('aria-label','Menu');b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';b.addEventListener('click',()=>document.querySelector('pngx-app-frame .navbar-toggler')?.click());document.body.append(b);};
 if(document.body)add();else document.addEventListener('DOMContentLoaded',add);
 })();

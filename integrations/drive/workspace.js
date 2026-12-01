@@ -137,3 +137,34 @@ if(mine&&!location.pathname.startsWith('/account')&&mine.classList.contains('oc-
 let waiting=false;const soon=()=>{if(!waiting){waiting=true;requestAnimationFrame(()=>{waiting=false;place();});}};
 new MutationObserver(soon).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',soon);addEventListener('scroll',soon,true);place();
 })();
+/* P153 (owner, 1 December 2026): Drive at phone width inside the Desk. oCIS draws no left pane there, only its own
+   drop-down (Personal, Shares, Spaces, Deleted files), so Drive's search, which sits on that pane on a desktop, was
+   nowhere. The drop-down's button gets a menu icon, like the other applications' menu buttons, and the drop-down a
+   Search entry first; it shows Drive's own search as a bar along the top (its results and filters are oCIS's). */
+(()=>{if(window.self===window.top||window.__ufDriveNarrow)return;window.__ufDriveNarrow=true;
+const root=document.documentElement;
+const css=document.createElement('style');css.id='uf-drive-narrow';
+css.textContent='#mobile-nav-button .uf-menu-icon{display:inline-flex;margin-right:6px}#mobile-nav-button .uf-menu-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}'+
+'#uf-drive-search-item button{gap:16px}#uf-drive-search-item .uf-search-icon{display:inline-flex;width:24px;justify-content:center}#uf-drive-search-item .uf-search-icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}'+
+'html.uf-in-desk.uf-drive-search-open #files-global-search{display:flex!important;visibility:visible!important;position:fixed!important;left:8px!important;top:8px!important;width:calc(100vw - 16px)!important;max-width:none!important;z-index:60!important;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.18);background:var(--oc-role-surface,#fff)}'+
+'html.uf-in-desk.uf-drive-search-open #files-global-search *{visibility:visible!important}'+
+'html.uf-in-desk.uf-drive-search-open #files-global-search-bar{display:flex!important}html.uf-in-desk.uf-drive-search-open #files-global-search-filter{display:flex!important}';
+(document.head||document.documentElement).append(css);
+const MENU='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+const LENS='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>';
+const input=()=>document.querySelector('#files-global-search input');
+let opened=0;const openSearch=()=>{opened=Date.now();root.classList.add('uf-drive-search-open');const button=document.getElementById('mobile-nav-button');if(document.getElementById('mobile-nav-drop')?.offsetParent)button?.click();setTimeout(()=>input()?.focus(),300);};
+const closeSearch=()=>root.classList.remove('uf-drive-search-open');
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&root.classList.contains('uf-drive-search-open'))closeSearch();});
+/* the drop-down hands focus back to its button as it closes; that is not the person leaving the search */
+document.addEventListener('focusout',()=>setTimeout(()=>{if(Date.now()-opened<900)return;const box=document.getElementById('files-global-search');if(root.classList.contains('uf-drive-search-open')&&box&&!box.contains(document.activeElement)&&!document.querySelector('#files-global-search-options:hover, .oc-drop:hover'))closeSearch();},250));
+addEventListener('popstate',closeSearch);
+const arrange=()=>{const button=document.getElementById('mobile-nav-button');
+ if(button&&!button.querySelector('.uf-menu-icon')){const i=document.createElement('span');i.className='uf-menu-icon';i.innerHTML=MENU;button.prepend(i);button.setAttribute('aria-label','Menu');}
+ const drop=document.getElementById('mobile-nav-drop'),first=drop?.querySelector('li');
+ if(first&&!drop.querySelector('#uf-drive-search-item')&&document.getElementById('files-global-search')){
+  const li=first.cloneNode(true);li.id='uf-drive-search-item';const link=li.querySelector('a,button');
+  if(link){const b=document.createElement('button');b.type='button';b.className=link.className;b.classList.remove('active','router-link-active','router-link-exact-active','oc-button-primary','oc-button-primary-raw-inverse');b.classList.add('oc-button-passive','oc-button-passive-raw');b.innerHTML='<span class="uf-search-icon">'+LENS+'</span><span>Search</span>';b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();openSearch();});link.replaceWith(b);}
+  first.before(li);}};
+let waiting=false;new MutationObserver(()=>{if(!waiting){waiting=true;requestAnimationFrame(()=>{waiting=false;arrange();});}}).observe(document.documentElement,{childList:true,subtree:true});arrange();
+})();

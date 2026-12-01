@@ -162,7 +162,7 @@ approver nor the engineer); such entries stay readable and are still corrected. 
 Takes nothing. Answers who the person is and what they may do. An account that may not use the app at all (no site
 of its own, not the attendance manager or System Manager, no HR role, and no active employee record) is refused with
 **403** and the code `no_access` (P134), so the app can say "You are signed in, but this account may not use the
-app". **HR and the admin need no Employee record** (P158): an HR Manager, an HR User, a Field Attendance Manager or a
+app". **HR and the admin need no Employee record** (P158): an HR Manager, an HR User or a
 System Manager without one is let in, with `employee` null and no `check_in_sites`.
 
 | Field | Meaning |
@@ -708,8 +708,9 @@ answer, with `request_id` and `repeated: true`. Without it the call works as bef
   reach the match line against those photos (`not_same_person` otherwise). It waits for the **project manager** of
   the worker's site (`face_registration_decide`); the old face stays in use until then. Registering again while it
   waits replaces it as the same re-registration, with the same checks.
-- **A worker whose face was deleted** ("Employment ended" or "Wrong face found"): only HR or the Field Attendance
-  Manager register again (`hr_identity_check_needed` otherwise), and the registration waits for the project
+- **A worker whose face was deleted** (they left, or before P159 a wrong face was removed): only the HR Exec of the
+  worker's project, the HR Head or the admin register again, after HR's identity check in person
+  (`hr_identity_check_needed` otherwise), and the registration waits for the project
   manager.
 - **The look-alike override** (a twin) of a worker with a face in use waits for the project manager (since
   1 December 2026 not an HR manager).
@@ -1084,8 +1085,8 @@ project manager approves it with `face_registration_decide`.
 
 ### `face_standing` (GET)
 
-Takes `employee`. Who: the worker's supervisor or engineer, the site's project manager, HR, the Field Attendance
-Manager. Answers the worker's standing.
+Takes `employee`. Who: the worker's supervisor or engineer, the site's project manager, the HR Exec of the worker's
+site, the HR Head and the admin (P159: not every HR User). Answers the worker's standing.
 
 ### Standing
 
@@ -1105,14 +1106,14 @@ open re-registration (`reregistration_by_hand_marks`, and `reregistration_open`)
 
 ### `face_phone_revoke` (POST)
 
-Takes `name` (the phone record) and `reason` (3 to 300 characters). Who: an HR manager, the Field Attendance
-Manager, a System Manager. The phone wipes at its next contact (and after `days_without_contact_wipe` in any case).
+Takes `name` (the phone record) and `reason` (3 to 300 characters). Who: the HR Head (HR Manager) or the admin
+(System Manager, or Administrator); anyone else is refused (403, `not_allowed`). The phone wipes at its next contact (and after `days_without_contact_wipe` in any case).
 The removal applies to the person and to the phone's attested key: neither registers again until it is lifted.
 
 ### `face_phone_lift` (POST)
 
-Takes `name` (a removed phone) and `reason` (10 to 300 characters). Who: an HR manager, the Field Attendance
-Manager, a System Manager. Lifts the removal (kept in the record's version history), so the person and the key may
+Takes `name` (a removed phone) and `reason` (10 to 300 characters). Who: the HR Head (HR Manager) or the admin
+(System Manager, or Administrator); anyone else is refused (403, `not_allowed`). Lifts the removal (kept in the record's version history), so the person and the key may
 register again with a new challenge. Answers `phone`, `state`, `lifted`.
 
 ### `face_unblock` (POST)
@@ -1183,11 +1184,12 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 
 ## Not on this page
 
-Moving workers between supervisors (`move`) and the admin's setup calls (`setup_options`, `create_shifts`,
-`save_site`, `unassigned`, `enroll`) are in `api.py`. `move` (owner, 1 December 2026): HR and the admin move any
-worker of the site, and their move is reserved; the worker's own supervisor moves their own team's workers as
-before (a temporary assignee for that shift only), never a reserved one; a project manager or an engineer is refused
-(403, `not_allowed`, "Only HR or the admin can move workers.").
+`move` and the admin's setup calls (`setup_options`, `create_shifts`, `save_site`, `unassigned`, `enroll`) are in
+`api.py`. **Nobody moves workers directly** (owner, 1 December 2026; P159): teams are requests (see "Team requests
+and the approval screen"). `move` with `Ongoing`, by the project's HR Exec, the HR Head or the admin, makes team
+requests and moves nobody until they are approved (`moved: []`, `requested[]`, `pending: true`); `This shift` is
+refused (`shift_moves_off`); a supervisor, an engineer or a project manager is refused (403, `not_allowed`).
+`enroll` makes first-team requests the same way.
 
 **A project manager anywhere is one everywhere (G1; owner, 1 December 2026).** A person who is an enabled project
 manager (approver) of any enabled site marks nobody (`save_capture`, `face_capture`, `face_identify`), registers no

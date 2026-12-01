@@ -518,15 +518,16 @@ face again when the phone syncs. Calls in `custom_hr/face_api.py`; what each tak
 and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 - **Field attendance phones** (`face_phone.py`, record **Field Face Phone**): only the people who register faces or
-  take field attendance (HR, the admin, and the supervisors, engineers and project managers of an
-  enabled site) get the face part. The phone proves itself by Android hardware key attestation (`attestation.py`,
+  take field attendance get the face part: the supervisors and engineers of an enabled site (an engineer leading a
+  team too), HR Execs, the HR Head and the admin (P159). **A project manager never gets it**, at any site (G1), nor
+  does an HR User who is no project's HR Exec; and a phone holds only the faces of its person's sites. The phone proves itself by Android hardware key attestation (`attestation.py`,
   checked against a one-time challenge kept 10 minutes and used once): a locked bootloader, verified boot, our app's
   package and signing certificate, and Google's revocation list. The key must be able to open what the server seals
   to it (EC P-256 for key agreement, or RSA with OAEP and SHA-256). A refused phone is recorded, and gets no face data.
-  The face part is taken away when the role ends (at the next contact, and a daily sweep), or by HR or the manager
-  (`face_phone_revoke`, a lost phone); the phone then wipes. A removal by HR applies to the person and to the
-  attested key, not only to one install ID: neither registers again until HR or the manager lifts it with a reason
-  (`face_phone_lift`, kept in the version history). Google's revocation list is used only when it is no older than
+  The face part is taken away when the role ends (at the next contact, and a daily sweep), or by the HR Head or
+  the admin (`face_phone_revoke`, a lost phone); the phone then wipes. A removal applies to the person and to the
+  attested key, not only to one install ID: neither registers again until the HR Head or the admin lifts it with a
+  reason (`face_phone_lift`, kept in the version history). Google's revocation list is used only when it is no older than
   `attestation_list_max_days`; past that, or with none, no phone is registered (`attestation_list_stale`) and the
   admin is alerted. The daily sweep checks every active phone's chain against the current list and removes a revoked
   one.

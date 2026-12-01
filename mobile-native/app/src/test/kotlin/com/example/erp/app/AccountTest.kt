@@ -77,6 +77,9 @@ class AccountTest {
         /** Holds the answer to a ping until opened, to play a call that is still on its way. */
         @Volatile var pingGate: java.util.concurrent.CountDownLatch? = null
 
+        /** Holds the answer to one function until opened, to play a call that is still on its way. */
+        @Volatile var gate: Pair<String, java.util.concurrent.CountDownLatch>? = null
+
         /** False: the server hands out tokens and then accepts none of them (an account switched off). */
         @Volatile var acceptsWhatItIssues = true
 
@@ -116,6 +119,7 @@ class AccountTest {
                 }
             }
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            gate?.let { (held, latch) -> if (method == held) latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
             // Everything else needs a token the server still accepts.
             if (request.bearer !in valid) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
@@ -176,8 +180,8 @@ class AccountTest {
         }
     }
 
-    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer()) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running })
+    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress)
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -703,6 +707,83 @@ class AccountTest {
         assertEquals(2, server.asked.count { it == SignIn.REGISTER_PHONE })
         account.start()
         assertEquals("accepted once: not again", 2, server.asked.count { it == SignIn.REGISTER_PHONE })
+    }
+
+    private fun registrations(server: Pretend) = server.asked.count { it == SignIn.REGISTER_PHONE }
+
+    private fun until(what: String, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!check()) {
+            assertTrue("waited for: $what", System.currentTimeMillis() < end)
+            Thread.sleep(10)
+        }
+    }
+
+    @Test
+    fun alertsAfterSignOutTheNextSignInRegistersAgainForTheSameAndForAnotherPerson() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        account.alertsAt("delivery-address-1")
+        assertEquals(1, registrations(server))
+        account.signOut()()
+        signIn(account, server) // the same person again
+        assertEquals(2, registrations(server))
+        account.signOut()()
+        server.user = "b@example.com"
+        signIn(account, server) // someone else on this phone
+        assertEquals(3, registrations(server))
+        assertEquals("b@example.com", account.user)
+        assertEquals("under the new person's token", "access-3", server.requests.last { it.path.endsWith(SignIn.REGISTER_PHONE) }.bearer)
+    }
+
+    @Test
+    fun alertsARegistrationOnItsWayDuringSignOutReachesTheServerBeforeTheRemovalNeverAfter() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.gate = SignIn.REGISTER_PHONE to held
+        val first = thread { account.alertsAt("delivery-address-1") }
+        until("the registration reached the server") { SignIn.REGISTER_PHONE in server.asked }
+        // A second one (Google's new address) waits behind it.
+        val second = thread { account.alertsAt("delivery-address-2") }
+        Thread.sleep(200)
+        val tellServer = account.signOut()
+        val out = thread { tellServer() }
+        Thread.sleep(200)
+        assertFalse("the removal waits for the registration on its way", SignIn.FORGET_PHONE in server.asked)
+        held.countDown()
+        for (t in listOf(first, second, out)) t.join(5_000)
+        assertEquals("one registration, then its removal; none after", listOf(SignIn.REGISTER_PHONE, SignIn.FORGET_PHONE), server.asked.filter { it == SignIn.REGISTER_PHONE || it == SignIn.FORGET_PHONE })
+        assertEquals("the address the server got is the one removed", "delivery-address-1", org.json.JSONObject(server.requests.first { it.path.endsWith(SignIn.FORGET_PHONE) }.body).getString("token"))
+        // Nothing more is sent for the sign-in that ended.
+        account.alertsAt("delivery-address-3")
+        assertEquals(1, registrations(server))
+    }
+
+    @Test
+    fun alertsSignOutInALaterRunAsksGoogleForTheAddressAndRemovesIt() = Pretend().use { server ->
+        signedInAndOpen(server).alertsAt("delivery-address-1")
+        // The app was closed and opened again: this run has not learnt the address yet.
+        val later = account(server, askAddress = { "delivery-address-1" })
+        assertTrue(open(later))
+        server.requests.clear()
+        later.signOut()()
+        assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
+        assertEquals("""{"token":"delivery-address-1"}""", server.requests[0].body)
+        assertEquals(Door.Out(Account.SIGNED_OUT), later.door)
+    }
+
+    @Test
+    fun alertsSignOutWithTheAddressUnknownSaysTheServerWasNotTold() = Pretend().use { server ->
+        signedInAndOpen(server).alertsAt("delivery-address-1")
+        val later = account(server, askAddress = { null }) // Google gave nothing in time
+        assertTrue(open(later))
+        server.requests.clear()
+        later.signOut()()
+        assertEquals("the sign-in still ends", listOf(SignIn.REVOKE), server.asked)
+        assertEquals(Door.Out(Account.SIGNED_OUT + " " + Account.NOT_TOLD), later.door)
+        // A phone that never registered has nothing to remove: no such sentence.
+        val never = signedInAndOpen(server)
+        never.signOut()()
+        assertEquals(Door.Out(Account.SIGNED_OUT), never.door)
     }
 
     @Test

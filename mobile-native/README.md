@@ -256,11 +256,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   its four values are private build properties, there is no settings file and no build plug-in). **This phone
   is registered** for the signed-in person (`mobile_push.api.register_device`, one phone per person) after each
   start answer and whenever Google gives a new address, once per sign-in and address, through the Saver and the
-  signed connection with its own request ID; the address is kept in memory only and never logged. Sign-out removes
-  it (`unregister_device`) before the token is revoked. Test builds have one button per kind of signal and show the
+  signed connection with its own request ID; the address is kept in memory only and never logged (the phone keeps
+  only a yes that it registered). Sign-out removes it (`unregister_device`) before the token is revoked, after any
+  registration on its way (one lock, so none can arrive after the removal); when this run does not know the address
+  it asks Google for up to 5 seconds, and if it still cannot, the person reads that the server could not be told. Test builds have one button per kind of signal and show the
   phone's delivery address for one test from Google's console.
   **Until Inbox, Chat and Mail are in a real build**, a tapped alert (the list entry, the in-app line, the full
-  page) says "Open this on the web for now." instead of opening nothing, and the full page and the banner offer
+  page) says "Open this on the web for now." with "Open the web" (the server in the phone's browser) and "OK",
+  instead of opening nothing; a place this person's roles or modules hide says "This is not available for you.", and the full page and the banner offer
   "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
   The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
   reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.

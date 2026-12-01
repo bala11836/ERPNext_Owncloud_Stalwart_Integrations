@@ -449,7 +449,8 @@ class MobileNativeTests(unittest.TestCase):
         # What sign-in keeps unsealed is who is signed in and the three lock numbers, which the door needs before
         # the fingerprint. The tokens and the server's start answer go only through the safe.
         account = kotlin['Account.kt']
-        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['USER', 'AWAY', 'MISSES', 'OFFLINE'])
+        # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
+        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'AWAY', 'MISSES', 'OFFLINE'])
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
@@ -691,7 +692,18 @@ class MobileNativeTests(unittest.TestCase):
         # Through the one calling layer, signed, with its own request ID; only for a signed-in person.
         tell = account.split('private fun tellAlerts() {')[1].split('\n    }\n')[0]
         self.assertIn('Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))', tell)
-        self.assertIn('if (door !is Door.In || alertsTold == (mine to address)) return', tell)
+        self.assertIn('if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return', tell)
+        # One lock: the registration's check and send, and sign-out's removal, never overlap.
+        self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
+        self.assertIn('if (address == null) !made else ok(', out)
+        # The sentence says only what is true: the alert registration does not run out on the server.
+        not_told = account.split('const val NOT_TOLD')[1].split('\n\n')[0]
+        self.assertNotIn('the server ends it when it runs out', not_told)
+        self.assertIn('this phone shows none of them', not_told)
+        # A real build's banner offers only "Open" until Inbox exists.
+        self.assertIn('alert.item != null && Place.INBOX.shownIn(BuildConfig.DEBUG) -> builder.addAction(0, "Approve"', center)
         self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
         self.assertIn('work { account.alertsAt(address) }', main)
         self.assertIn('val tellServer = account.signOut()', main)
@@ -702,7 +714,9 @@ class MobileNativeTests(unittest.TestCase):
         # A tap for a place the build does not have says so in one line.
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         self.assertIn('const val WEB_FOR_NOW = "Open this on the web for now."', frame)
-        self.assertIn('if (webOnly) LineBar(WEB_FOR_NOW, "OK", { webOnly = false }', frame)
+        self.assertIn('val notBuilt = !goTo.shownIn(state.testBuild) || goTool?.let { it.testOnly && !state.testBuild } == true', frame)
+        self.assertIn('missing = if (notBuilt) WEB_FOR_NOW else NOT_FOR_YOU', frame)
+        self.assertIn('val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }', frame)
         self.assertIn('oneThing = item != null && Place.INBOX.shownIn(BuildConfig.DEBUG)', (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8'))
         # The reminder sentence follows the setting; no fixed time of day.
         self.assertNotIn('07:00', (KOTLIN / 'AlertsScreen.kt').read_text(encoding='utf-8'))
@@ -711,6 +725,8 @@ class MobileNativeTests(unittest.TestCase):
         parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
         self.assertIn('if (view.context.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_SILENT) return false', parts)
         self.assertIn('view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)', parts)
+        # Once per refusal, also across a turn of the phone; only a number of the words is kept.
+        self.assertIn('var buzzed by rememberSaveable { mutableStateOf<Int?>(null) }', parts)
         # The attendance screens show no bad notice for a refusal or an unsigned step without the buzz.
         for name in ('AttendanceScreen.kt', 'TeamScreen.kt'):
             text = (KOTLIN / name).read_text(encoding='utf-8')

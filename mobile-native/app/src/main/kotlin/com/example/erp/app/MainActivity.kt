@@ -134,6 +134,11 @@ class MainActivity : FragmentActivity() {
         work(tellServer)
     }
 
+    /** The server's own pages, in the phone's browser: for what this app cannot open yet. */
+    private fun openWeb() {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, account.config.server.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    }
+
     /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */
     private fun tryConnection() {
         // ponytail: one thread per tap is enough for a test button; real features get a shared worker with sign-in.
@@ -393,6 +398,7 @@ class MainActivity : FragmentActivity() {
                     onSafeNote = { safe.put(TEST_NOTE, LocalDateTime.now().toString()); readSafeNote() },
                     onSettings = { SettingsInUse.now = it },
                     onSignOut = if (now is Door.In) ::signOut else null,
+                    onOpenWeb = if (account.config.ready) ::openWeb else null,
                 )
             }
         }

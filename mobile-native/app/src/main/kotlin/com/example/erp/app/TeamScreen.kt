@@ -295,7 +295,7 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                 AttendancePage {
                     TopBar(onBack = ::list)
                     Text("Sent for approval", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                    RefusalBuzz(sentLines.takeIf { lines -> lines.any { it.first == StatusKind.BAD } })
+                    RefusalBuzz(sentLines.filter { it.first == StatusKind.BAD }.joinToString("\n") { it.second }.ifEmpty { null })
                     for ((kind, words) in sentLines) Notice(kind, words)
                     OutlineButton("Back to the team", ::list)
                 }

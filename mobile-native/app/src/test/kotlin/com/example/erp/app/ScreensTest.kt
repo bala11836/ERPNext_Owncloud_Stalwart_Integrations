@@ -1126,11 +1126,12 @@ class ScreensTest {
         var goTo by mutableStateOf<Place?>(null)
         var goTool by mutableStateOf<Tool?>(null)
         var goItem by mutableStateOf<InboxJump?>(null)
+        var webOpened = 0
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ },
                 )
             }
         }
@@ -1141,17 +1142,70 @@ class ScreensTest {
             absent("Waiting for me")
             // Never dropped without a word: one line says where it can be opened for now.
             shown(WEB_FOR_NOW)
+            absent(NOT_FOR_YOU)
             checkLayout("real build, the line after a tapped alert for $place")
             tap("OK")
             absent(WEB_FOR_NOW)
         }
-        // The line goes by itself too, like the line of an alert.
+        // "Open the web" opens the server's pages in the browser, and the line goes.
         goTo = Place.INBOX
         compose.waitForIdle()
+        tap("Open the web")
+        assertEquals(1, webOpened)
+        absent(WEB_FOR_NOW)
+        // The line goes by itself too, like the line of an alert; a second tap shows it for the full time again.
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(10_000)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(10_000)
+        compose.waitForIdle()
         shown(WEB_FOR_NOW)
-        compose.mainClock.advanceTimeBy(16_000)
+        compose.mainClock.advanceTimeBy(6_000)
         compose.waitForIdle()
         absent(WEB_FOR_NOW)
+    }
+
+    @Test
+    fun aTappedAlertForAPlaceThePersonMayNotUseSaysSoAndOffersNoWeb() {
+        var goTo by mutableStateOf<Place?>(null)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                // A test build has Inbox, but this person's roles do not include it.
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = setOf(com.example.erp.core.Screen.MORE, com.example.erp.core.Screen.ALERTS)),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = {},
+                )
+            }
+        }
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        shown(NOT_FOR_YOU)
+        absent(WEB_FOR_NOW)
+        absent("Open the web")
+        absent("Waiting for me")
+        tap("OK")
+        absent(NOT_FOR_YOU)
+    }
+
+    @Test
+    fun aRefusalBuzzesOnlyOnceAlsoWhenTheScreenIsMadeAgain() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java).ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        val restore = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        var view: android.view.View? = null
+        restore.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            ErpTheme(Palettes.LIGHT) { RefusalNotice("Not sent. Ask your admin.") }
+        }
+        compose.waitForIdle()
+        assertEquals(android.view.HapticFeedbackConstants.REJECT, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
+        view!!.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) // any other feel, to see whether a second buzz comes
+        restore.emulateSavedInstanceStateRestore() // the phone turned: the screen is made again
+        compose.waitForIdle()
+        shown("Not sent. Ask your admin.")
+        assertEquals("not a second buzz for the same refusal", android.view.HapticFeedbackConstants.CLOCK_TICK, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
     }
 
     @Test

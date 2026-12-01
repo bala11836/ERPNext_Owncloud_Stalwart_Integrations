@@ -52,6 +52,11 @@ class Account(
     private val wall: () -> Long = System::currentTimeMillis,
     /** A clock the person cannot set, for how long a sign-in may take. */
     private val running: () -> Long = SystemClock::elapsedRealtime,
+    /**
+     * Asks Google for this phone's delivery address and waits a few seconds; null for a build without the alert
+     * service. Used at sign-out when the address is not known yet in this process.
+     */
+    private val askAddress: (() -> String?)? = null,
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -90,6 +95,16 @@ class Account(
     /** The sign-in and the address the server last took for this phone, so it is told once per sign-in and address. */
     @Volatile
     private var alertsTold: Pair<Int, String>? = null
+
+    /**
+     * Held across "is it told yet?" and the registration's send, and by sign-out's removal: a registration can never
+     * reach the server after the removal, and two threads never both send the first one.
+     */
+    private val alerts = Any()
+
+    /** The last address sent to the server for alerts, whatever its answer (it may have arrived): what sign-out removes. */
+    @Volatile
+    private var alertsSent: String? = null
 
     /** Held for the whole of one renewal, network and all; never while holding this object's own lock. */
     private val renewing = Any()
@@ -331,9 +346,17 @@ class Account(
     private fun tellAlerts() {
         val address = alertAddress ?: return
         val mine = generation
-        if (door !is Door.In || alertsTold == (mine to address)) return
-        val result = Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))
-        if (result.outcome == Outcome.SAVED && generation == mine) alertsTold = mine to address
+        synchronized(alerts) {
+            // A sign-out (or another sign-in) came while this waited: nothing is sent for the sign-in that ended.
+            if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return
+            alertsSent = address
+            val result = Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))
+            if (result.outcome == Outcome.SAVED && generation == mine) {
+                alertsTold = mine to address
+                // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
+                prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true) }
+            }
+        }
     }
 
     /** "Try again" on a sign-in that got stuck. */
@@ -412,19 +435,28 @@ class Account(
     /**
      * S16, S17: sign-out. The phone is wiped before this returns. What it returns tells the server (the alert
      * address removed, the token revoked) and must run off the main thread; without a connection it says so.
-     * @param alertAddress this phone's delivery address for alerts, when it has one (by default the one Google gave).
+     * @param alertAddress this phone's delivery address for alerts. By default (null): the last one sent to the server,
+     *   read after any registration on its way has ended, else the one Google gave; unknown while a registration was
+     *   made (in this process or an earlier one): Google is asked again, briefly.
      */
-    fun signOut(alertAddress: String? = this.alertAddress): () -> Unit {
+    fun signOut(alertAddress: String? = null): () -> Unit {
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val last = tokens() ?: fresh
+        val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         wipe()
         show(Door.Out(SIGNED_OUT))
         return {
             val http = http
             if (last != null && http != null) {
                 fun ok(reply: Reply) = reply is Reply.Answer && reply.status in 200..299
-                // The alert address first: it needs the token that the second call ends.
-                val forgotten = alertAddress == null || ok(http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to alertAddress), id()))
+                // The alert address first: it needs the token that the second call ends. After any registration on its
+                // way: none can reach the server after this removal.
+                val forgotten = synchronized(alerts) {
+                    val made = registered || alertsSent != null
+                    val address = alertAddress ?: alertsSent ?: this.alertAddress ?: if (made) askAddress?.invoke()?.takeIf { it.isNotEmpty() } else null
+                    // A registration whose address cannot be learnt now is not removed: the person is told so.
+                    if (address == null) !made else ok(http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address), id()))
+                }
                 val revoked = ok(http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to last.access, "client_id" to config.clientId)), id(), bearer = last.access))
                 // Shown only while the person still reads "signed out": never over a new sign-in.
                 if (!(forgotten && revoked) && door == Door.Out(SIGNED_OUT)) show(Door.Out("$SIGNED_OUT $NOT_TOLD"))
@@ -457,6 +489,7 @@ class Account(
         freshStart = null
         freshOwner = null
         freshKey = null
+        alertsTold = null
         lock.forget()
         // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
         // does it too; here as well, so this list stays whole whatever the lock does.
@@ -474,12 +507,14 @@ class Account(
         private const val AWAY = "lock-away-minutes"
         private const val MISSES = "lock-misses"
         private const val OFFLINE = "lock-offline-hours"
+        private const val ALERTS_TOLD = "alerts-registered"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"
         const val START = "erp-start"
         const val SIGNED_OUT = "You are signed out. Nothing of yours is kept on this phone."
-        const val NOT_TOLD = "The server could not be told just now. What it gave this phone is erased here, and the server ends it when it runs out."
+        const val NOT_TOLD = "The server could not be told just now. Everything of yours is erased on this phone, and your sign-in on the server ends when it runs out. " +
+            "The server may still list this phone for your alerts until you sign in on another phone or an admin removes it; this phone shows none of them."
 
         // Holds only the application's context (Account, Safe and PhoneLock each take applicationContext), which
         // lives as long as the app itself: no screen is kept alive by it.
@@ -496,6 +531,7 @@ class Account(
                 PhoneLock(context.applicationContext),
                 Tracer(),
                 TestParts.serverSettings,
+                askAddress = if (AlertCenter.connect(context.applicationContext)) ({ AlertCenter.addressNow() }) else null,
             ).also { one = it }
         }
 

@@ -35,6 +35,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import android.media.AudioManager
 import android.os.Build
 import android.view.HapticFeedbackConstants
@@ -121,11 +125,21 @@ fun RefusalNotice(text: String, modifier: Modifier = Modifier) {
     Notice(StatusKind.BAD, text, modifier)
 }
 
-/** One short buzz each time [key] becomes something new; none for null. For a refusal shown some other way. */
+/**
+ * One short buzz each time [key] becomes something new; none for null. For a refusal shown some other way. Once per
+ * refusal: turning the phone or coming back to the app does not buzz the same one again.
+ */
 @Composable
-fun RefusalBuzz(key: Any?) {
+fun RefusalBuzz(key: String?) {
     val view = LocalView.current
-    LaunchedEffect(key) { if (key != null) buzzNo(view) }
+    // Only a short number of the words is kept across a turn, never the words themselves (they may hold a name).
+    var buzzed by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(key) {
+        if (key != null && key.hashCode() != buzzed) {
+            buzzNo(view)
+            buzzed = key.hashCode()
+        }
+    }
 }
 
 /**
@@ -298,10 +312,11 @@ fun Choice(label: String, chosen: Boolean, onClick: () -> Unit, modifier: Modifi
 
 /** One line with one action at its end: something to know now, without taking the screen. */
 @Composable
-fun LineBar(text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier) {
+fun LineBar(text: String, actionLabel: String, onAct: () -> Unit, modifier: Modifier = Modifier, second: Pair<String, () -> Unit>? = null) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(2.dp, Look.Accent), color = Look.Soft, contentColor = Look.Ink) {
         Row(Modifier.padding(start = 14.dp, end = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(text, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
+            second?.let { (label, act) -> SmallAction(label, act) }
             SmallAction(actionLabel, onAct)
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
@@ -64,6 +65,9 @@ fun Place.shownIn(testBuild: Boolean) = !testOnly || testBuild
 
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
 const val WEB_FOR_NOW = "Open this on the web for now."
+
+/** What it says when the place is in this build but not for this person (their roles, or a module switched off). */
+const val NOT_FOR_YOU = "This is not available for you."
 
 /** The three groups of More (owner, 29 Nov: "More in three groups"). */
 enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }
@@ -180,6 +184,8 @@ fun AppFrame(
     onLine: (open: Boolean) -> Unit = {},
     onSettings: (AppSettings) -> Unit = {},
     onSignOut: (() -> Unit)? = null,
+    /** Opens the server's own pages in the phone's browser; null for a build without a server. */
+    onOpenWeb: (() -> Unit)? = null,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -203,8 +209,10 @@ fun AppFrame(
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
     // A tap on an alert asks for a place. Only a place this build shows is opened; the wish is then forgotten.
     var jump by remember { mutableStateOf<InboxJump?>(null) }
-    // The place is not in this build (a real build has no Inbox, Chat or Mail yet): one line says where to go instead.
-    var webOnly by remember { mutableStateOf(false) }
+    // A tapped alert whose place cannot be opened here: one line says why ([NOT_FOR_YOU]) or where to go ([WEB_FOR_NOW]).
+    // Each new tap shows it for the full time again.
+    var missing by remember { mutableStateOf<String?>(null) }
+    var missingTap by remember { mutableIntStateOf(0) }
     val testState = TestParts.rememberState()
     // The numbers on the bar. Made up with the stand-ins, so only in test builds: a real build shows none until the
     // servers' own counts exist (never a count of alerts; cleanup list). Review, 30 Nov: More showed a made-up "2".
@@ -223,10 +231,10 @@ fun AppFrame(
             else -> Unit
         }
     }
-    LaunchedEffect(webOnly) {
-        if (webOnly) {
+    LaunchedEffect(missingTap) {
+        if (missing != null) {
             delay(LINE_MS)
-            webOnly = false
+            missing = null
         }
     }
     LaunchedEffect(line) {
@@ -242,7 +250,11 @@ fun AppFrame(
                 open(goTool)
                 jump = goItem
             } else {
-                webOnly = true
+                // Not in this kind of build at all (Inbox, Chat, Mail in a real build): the web has it. Otherwise this
+                // person's roles or the modules hide it here.
+                val notBuilt = !goTo.shownIn(state.testBuild) || goTool?.let { it.testOnly && !state.testBuild } == true
+                missing = if (notBuilt) WEB_FOR_NOW else NOT_FOR_YOU
+                missingTap++
             }
             onWent()
         }
@@ -265,7 +277,10 @@ fun AppFrame(
         Column(Modifier.statusBarsPadding()) {
             // Something that waits for the person arrived while they are in the app: one line, no page over their work.
             if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
-            if (webOnly) LineBar(WEB_FOR_NOW, "OK", { webOnly = false }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+            missing?.let { words ->
+                val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
+                LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = null; open() } })
+            }
             when (place) {
                 Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {
                     when (it) {

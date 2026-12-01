@@ -426,6 +426,10 @@ object AlertCenter {
     fun address(done: (String?) -> Unit) {
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task -> done(if (task.isSuccessful) task.result else null) }
     }
+
+    /** The same, waiting at most [seconds]; null when Google gives none in time. Blocks: off the main thread only. */
+    fun addressNow(seconds: Long = 5): String? =
+        runCatching { com.google.android.gms.tasks.Tasks.await(FirebaseMessaging.getInstance().token, seconds, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
 }
 
 /** Starts with the app's process, also when Google wakes the closed app for a signal. */

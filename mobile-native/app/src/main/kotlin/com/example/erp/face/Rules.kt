@@ -210,12 +210,12 @@ object Rules {
         val own = merged(people).firstOrNull { key(it.label) == k }
         if (own != null && own.aura.isEmpty()) return Reg.Refuse(
             "This name has an old registration. Not saved.",
-            listOf("$label was registered before AuraFace: delete $label, then register $label again (the PM approves it)."),
+            listOf("$label was registered before AuraFace: a new registration replaces it once the project manager confirms it; HR or the admin arrange it."),
             "Old registration", emptyMap(),
         )
         if (own != null && !usable(own)) return Reg.Refuse(
             "This name holds two different faces. Not saved.",
-            listOf("$label's registrations are not one face: delete $label, then register $label again (the PM approves it)."),
+            listOf("$label's registrations are not one face: HR or the admin look into it."),
             "Mixed registration", emptyMap(),
         )
         // A registered face that still works is never replaced (MD, 30 November): re-registration opens only after
@@ -277,6 +277,12 @@ object Rules {
      * also registered again while it waits), `look_alike`, `reregistration` (a face in use or deleted, which [register]
      * already sends to the PM). The trial's own page keeps [register].
      */
+    /** The registration Session's decision: the app's ([registerFor]) when [by] is set, the trial page's otherwise. */
+    fun decide(by: String?, typed: String, frames: List<FloatArray>, at: Long, alpha: DoubleArray,
+               people: List<Person>, removed: List<Person>, pending: List<Request>, failures: List<Failure> = emptyList()): Reg =
+        if (by != null) registerFor(by, typed, frames, at, alpha, people, removed, pending, failures)
+        else register(typed, frames, at, alpha, people, removed, pending, failures)
+
     fun registerFor(by: String, typed: String, frames: List<FloatArray>, at: Long, alpha: DoubleArray,
                     people: List<Person>, removed: List<Person>, pending: List<Request>, failures: List<Failure> = emptyList()): Reg {
         require(by.isNotBlank()) { "a registration needs the person who makes it" }
@@ -302,7 +308,7 @@ object Rules {
         if (!valid(r.aura)) return "The face reading is broken: reject it."
         val k = key(r.label)
         val own = merged(people).firstOrNull { key(it.label) == k }
-        if (own != null && !usable(own)) return "${r.label}'s record is not one face: delete ${r.label} and register again."
+        if (own != null && !usable(own)) return "${r.label}'s record is not one face: reject it; HR or the admin look into it."
         if (r.ownScore == null && own != null) return "${r.label} was registered meanwhile: reject it."
         val earlier = own ?: earlierFace(k, removed)
         if (r.ownScore != null && earlier == null) return "${r.label} is no longer registered: reject it."

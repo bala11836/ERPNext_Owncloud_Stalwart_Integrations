@@ -1329,6 +1329,7 @@ class ScreensTest {
         who = hr
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+        assertEquals("HR has no Team entry", 0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
         who = pm
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)

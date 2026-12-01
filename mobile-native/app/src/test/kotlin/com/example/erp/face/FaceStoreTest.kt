@@ -197,4 +197,20 @@ class FaceStoreTest {
         assertEquals(1, store.handMarks("EMP-1").size)
         assertEquals(0, store.handMarks("EMP-2").size)
     }
+
+    @Test
+    fun theTrialPagesStore_isNeverTheApps() {
+        val trial = Store(app, Store.TRIAL)
+        assertTrue(trial.add(workerA()))
+        assertTrue(trial.request(Request("Worker B", face, doubleArrayOf(0.1), 1L, null)))
+        // The app's store sees nothing of it, also read again from its files.
+        val mine = Store(app)
+        assertEquals(emptyList<String>(), mine.people.value.map { it.label })
+        assertEquals(emptyList<String>(), mine.pending.value.map { it.label })
+        assertEquals(listOf("Worker A"), Store(app, Store.TRIAL).people.value.map { it.label })
+        assertTrue(Store.folder(app, Store.TRIAL) != Store.folder(app))
+        // Signing out wipes both.
+        Store.wipe(app)
+        assertFalse(Store.folder(app, Store.TRIAL).exists())
+    }
 }

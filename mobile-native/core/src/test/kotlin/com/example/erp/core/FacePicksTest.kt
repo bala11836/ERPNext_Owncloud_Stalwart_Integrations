@@ -120,6 +120,8 @@ class FacePicksTest {
         assertEquals(5, FacePicks.picksSince(picks, registeredAt = 0, now = now))
         assertEquals(0, FacePicks.picksSince(picks, registeredAt = now - day, now = now))
         assertEquals(2, FacePicks.picksSince(picks, registeredAt = now - 6 * day, now = now))
+        // A clock set back never makes picks disappear (second review, 1 Dec).
+        assertEquals(3, FacePicks.picksSince(listOf(now + 1, now + day, now + 30 * day), registeredAt = 0, now = now))
         check(pick(0.80, picks = FacePicks.picksSince(picks, now - day, now)), FaceOutcome.HAND_MARK, pick = true, failed = true)
     }
 

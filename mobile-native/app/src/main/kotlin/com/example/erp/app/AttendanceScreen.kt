@@ -28,7 +28,9 @@ import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.Capture
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.FaceMark
+import com.example.erp.core.Enrolled
 import com.example.erp.core.Identified
+import com.example.erp.core.WorkerFace
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
 import com.example.erp.core.NoPlace
@@ -77,6 +79,17 @@ class FaceWho(val employee: String, val name: String?)
 fun interface FaceIdentifier {
     fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>, done: (Identified) -> Unit)
 }
+
+/**
+ * Registering faces through the server (P155; `core` `FaceRegistration`), each answer on the main thread:
+ * [agreement] the agreement's version (null: none); [enrol] `face_enrol` with its arguments; [people] each worker's
+ * face from `face_people` for the caller's sites (null: not readable).
+ */
+class FaceRegistrar(
+    val agreement: (done: (String?) -> Unit) -> Unit,
+    val enrol: (args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
+    val people: (done: (Map<String, WorkerFace>?) -> Unit) -> Unit,
+)
 
 /**
  * The capture session of My team (`core` `Capture`), held by the screen and counted into by the face check, with the

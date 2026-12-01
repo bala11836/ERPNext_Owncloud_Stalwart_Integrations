@@ -49,11 +49,11 @@ import kotlin.math.sqrt
  *  Changed from the trial (plan of 1 Dec, MD: nothing face-related in plain files): every file is sealed with the app's
  *  data key ([Seal], the key a fingerprint match releases) and kept in the app's private `files/face/`, never in the
  *  external folder. Without the key nothing is written, and nothing is read as if empty. */
-class Store(context: Context) {
+class Store(context: Context, name: String = APP) {
     /** Why the store cannot be trusted, or null. While set, nothing is registered, checked, approved or deleted. */
     val broken = MutableStateFlow<String?>(null)
     // All in the app's private folder, the attempts too (plan of 1 Dec: no longer in the external folder for adb pull).
-    private val dir = folder(context)
+    private val dir = folder(context, name)
     private val peopleFile = AtomicFile(File(dir, "people.json"))
     private val pendingFile = AtomicFile(File(dir, "reregistrations.json"))
     private val removedFile = AtomicFile(File(dir, "removed.json"))
@@ -374,8 +374,15 @@ class Store(context: Context) {
         /** Held for every write and for [wipe], so no write lands in the folder after it was deleted (plan of 1 Dec). */
         private val FILES = Any()
 
-        /** The app's private folder for every face file (plan of 1 Dec). */
-        fun folder(context: Context) = File(context.filesDir, "face")
+        /** The app's own face files. */
+        const val APP = "face"
+
+        /** The Face trial page's own (test builds; second re-review, 1 Dec): never the app's, so nothing done on the
+         *  trial page (register, approve, delete) can change the app's faces. */
+        const val TRIAL = "face-trial"
+
+        /** The private folder for every face file of [name] (plan of 1 Dec). */
+        fun folder(context: Context, name: String = APP) = File(context.filesDir, name)
 
         /** Sealed with the app's data key, bound to the file's name. Throws while the app is locked: a failed save. */
         private fun seal(name: String, plain: ByteArray): ByteArray =
@@ -392,8 +399,8 @@ class Store(context: Context) {
          *  (`files/voice/`, see [Kokoro]; its version mark stays, so the voice goes on and makes them again).
          *  Works while the app is locked: deleting needs no key. */
         fun wipe(context: Context) = synchronized(FILES) {
-            val face = folder(context)
-            if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "the face folder could not be deleted whole")
+            for (face in listOf(folder(context, APP), folder(context, TRIAL)))
+                if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "a face folder could not be deleted whole")
             File(context.filesDir, "voice").listFiles()?.forEach { if (it.name != "version") it.deleteRecursively() }
         }
     }

@@ -104,6 +104,16 @@ class AccessTest {
     }
 
     @Test
+    fun r14_onlyHrAndTheAdminRemoveAFace() {
+        fun may(vararg a: Pair<String, Any?>) = Access.mayRemoveFace(Access.facts(answer("employee" to "E1", *a))!!)
+        assertEquals(true, may("roles" to listOf("HR User")))
+        assertEquals(true, may("manager" to true))
+        assertEquals(false, may("sites" to listOf(site("supervisor"))))
+        assertEquals(false, may("sites" to listOf(site("verifier"))))
+        assertEquals(false, may("sites" to listOf(site("approver"))))
+    }
+
+    @Test
     fun r11_aDamagedAnswerShowsOnlyThePhonesOwnScreens() {
         assertNull(Access.facts(mapOf("user" to "Guest", "manager" to true)))
         assertNull(Access.facts(emptyMap()))

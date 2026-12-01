@@ -114,7 +114,7 @@ fun FaceTestPage(onBack: () -> Unit) {
         return
     }
     remember { FaceKit.start(context); true }
-    val store = FaceKit.store
+    val store = FaceKit.trialStore
     val voice = FaceKit.voice
     var screen by remember { mutableStateOf("home") }
     var session by remember { mutableStateOf<Session?>(null) }
@@ -316,7 +316,7 @@ fun FaceTestPage(onBack: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FailedCheck(face: FloatArray) {
-    val store = FaceKit.store
+    val store = FaceKit.trialStore
     val people by store.people.collectAsState()
     var said by rememberSaveable { mutableStateOf<String?>(null) }
     Text("Whose check was this? (only if you know)", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)

@@ -186,7 +186,9 @@ class AttendanceScreensTest {
     }
 
     /** Face marking on this phone (the face files and a role with face work), every worker registered unless said. */
-    private fun faces(vararg not: Pair<String, com.example.erp.core.WorkerFace>) = TeamFaces(face = { id -> not.toMap()[id] ?: com.example.erp.core.WorkerFace.REGISTERED })
+    private val handMarked = mutableListOf<String>()
+    private fun faces(vararg not: Pair<String, com.example.erp.core.WorkerFace>) =
+        TeamFaces(face = { id -> not.toMap()[id] ?: com.example.erp.core.WorkerFace.REGISTERED }, handMarked = { handMarked += it })
 
     /** A site with face attendance (P155). */
     private val faceSite = teamSite.copy(faceOn = true)
@@ -902,6 +904,35 @@ class AttendanceScreensTest {
     }
 
     @Test
+    fun p155_k15_aHandMarkSavedThroughTryAgain_countsOnce_andACorrectionNever() {
+        val script = Script(Reply.NoConnection("no signal"), drafted)
+        showTeam(script, team(one, site = faceSite))
+        tap("Worker One")
+        tap("Present")
+        script.verdict = FaceVerdict(true, "EMP-1", "Marked by hand: waiting for the project manager.", toPm = true,
+            mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.BY_HAND, sessionAttempts = listOf("attempt-a")))
+        tap("Take the worker's photo")
+        tap("Save as a draft")
+        assertEquals("no answer: not counted yet", emptyList<String>(), handMarked)
+        tap("Try again")
+        assertEquals(listOf("EMP-1"), handMarked)
+    }
+
+    @Test
+    fun p155_k15_aCorrectionOfAHandMarkedEntry_isNotCountedAgain() {
+        val script = Script(drafted)
+        showTeam(script, team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), site = faceSite))
+        tap("Worker One")
+        tap("Present")
+        script.verdict = FaceVerdict(true, "EMP-1", "Marked by hand: waiting for the project manager.", toPm = true,
+            mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.BY_HAND, sessionAttempts = listOf("attempt-a")))
+        tap("Take the worker's photo")
+        tap("Save as a draft")
+        assertEquals(1, script.sent.size)
+        assertEquals(emptyList<String>(), handMarked)
+    }
+
+    @Test
     fun p155_aProjectManagerAnywhere_isToldSo_notTheFacePart() {
         // Ravi: supervisor at this site, project manager at another (MD, Q1, 1 Dec): no face work here either.
         showTeam(Script(), team(one, site = faceSite), faces = null, projectManager = true)
@@ -983,6 +1014,8 @@ class AttendanceScreensTest {
         tap("Save as a draft")
         val sent = script.sent.single().payload
         assertEquals("by_hand", sent.get("chosen_by"))
+        // K15: counted once, when saved.
+        assertEquals(listOf("EMP-1"), handMarked)
         assertEquals("[\"attempt-a\",\"attempt-b\"]", sent.getJSONArray("session_attempts").toString())
         shown("Marked by hand: waiting for the project manager. Not sent yet.")
     }

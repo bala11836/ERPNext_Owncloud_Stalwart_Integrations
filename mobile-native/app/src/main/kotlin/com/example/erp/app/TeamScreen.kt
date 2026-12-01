@@ -65,6 +65,8 @@ class TeamFaces(
     val handMarks: (employee: String) -> List<Long> = { emptyList() },
     /** A hand mark was saved for this worker. */
     val handMarked: (employee: String) -> Unit = {},
+    /** Registering faces through the server (P155); null: not wired here. */
+    val registrar: FaceRegistrar? = null,
 )
 
 private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS, FACES }
@@ -357,7 +359,7 @@ fun TeamScreen(
             }
             view == TeamView.FACES && sheet != null && siteFaces != null -> {
                 // Registering faces (plan of 1 Dec; test mode: on this phone). The team's workers, never oneself.
-                FaceRegister(Attendance.facePeople(sheet.workers, facts.employee).map { FaceWho(it.employee, it.employeeName) }, facts.online, onBack = ::list, me = facts.employee)
+                FaceRegister(Attendance.facePeople(sheet.workers, facts.employee).map { FaceWho(it.employee, it.employeeName) }, facts.online, onBack = ::list, me = facts.employee, registrar = siteFaces.registrar)
             }
             view == TeamView.RECORDS -> {
                 BackHandler(onBack = ::list)

@@ -352,7 +352,7 @@ class MainActivity : FragmentActivity() {
                         // What this person may be shown (piece 2): the server's facts, the face files, the modules.
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
-                        faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
+                        faceEverywhere = (now as? Door.In)?.facts?.let(Access::mayRemoveFace) == true,
                         projectManager = (now as? Door.In)?.facts?.let { it.approves && !it.hr && !it.manager } == true,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),

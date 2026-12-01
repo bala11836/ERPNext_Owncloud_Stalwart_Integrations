@@ -23,6 +23,7 @@ package com.example.erp.core
  * | R12 | a project manager at ANY site, also a supervisor   | no face work anywhere: no Faces, no "Mark by face", at no site (MD, Q1, 1 Dec) |
  * |     | or engineer elsewhere, not HR and not the admin    |                                                                                |
  * | R13 | HR or the admin who is also a site's approver      | Faces as R5 and R6: the project-manager rule does not take it away             |
+ * | R14 | removing a face                                    | HR and the admin only, for the two reasons (sir, #225, 1 Dec)                  |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (HR and the admin have no
  * team sheet of their own); inside My team, "Mark by face" and "Faces of the team" show only at a site where the
@@ -71,6 +72,9 @@ object Access {
      */
     fun faceWork(facts: Facts): Boolean =
         (facts.hr || facts.manager) || ((facts.supervises || facts.verifies) && !facts.approves)
+
+    /** R14: removing a face (`face_withdraw`): HR and the admin only. */
+    fun mayRemoveFace(facts: Facts): Boolean = facts.hr || facts.manager
 
     /** What the person sees. [faceFiles]: the face files are on this phone and checked. [modules]: switched on (B43). */
     fun screens(facts: Facts?, faceFiles: Boolean, modules: Set<String>): Set<Screen> {

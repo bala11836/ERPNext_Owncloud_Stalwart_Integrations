@@ -54,6 +54,15 @@ class RegisterForTest {
     }
 
     @Test
+    fun theRegistrationSession_usesRegisterFor_whenItsMakerIsSet() {
+        // Rules.decide is the Session's decideRegistration: the app's (a maker) or the trial page's (none).
+        val app = Rules.decide(sup, "Worker A", listOf(axis(0), axis(0)), at, doubleArrayOf(0.1), emptyList(), emptyList(), emptyList())
+        assertEquals("first" to sup, ask(app).kind to ask(app).by)
+        val trial = Rules.decide(null, "Worker A", listOf(axis(0), axis(0)), at, doubleArrayOf(0.1), emptyList(), emptyList(), emptyList())
+        assertEquals(Rules.Reg.Save, trial)
+    }
+
+    @Test
     fun withoutAKnownMaker_nobodyApproves() {
         val r = Request("Worker A", axis(0), doubleArrayOf(0.1), at, null)
         assertFalse(Rules.mayApprove(r, "EMP-PM"))

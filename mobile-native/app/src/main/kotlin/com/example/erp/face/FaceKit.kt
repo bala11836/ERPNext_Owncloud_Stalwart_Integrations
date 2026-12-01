@@ -29,6 +29,9 @@ object FaceKit {
     val status = MutableStateFlow("Loading the face models")
     lateinit var store: Store
         private set
+    /** The Face trial page's own store (test builds): separate from [store], so the trial page never changes the app's faces. */
+    lateinit var trialStore: Store
+        private set
     lateinit var voice: Voice
         private set
     private var started = false
@@ -65,6 +68,7 @@ object FaceKit {
         // on the voice line and the phone's voice speaks instead.
         val s = Safe(app)
         val st = Store(app)
+        val trial = Store(app, Store.TRIAL)
         val v = Voice(app).apply {
             kind = runCatching { Voice.Kind.valueOf(s.get(VOICE) ?: "HEART") }.getOrDefault(Voice.Kind.HEART)
             sayAs = runCatching {
@@ -74,6 +78,7 @@ object FaceKit {
         }
         safe = s
         store = st
+        trialStore = trial
         voice = v
         started = true
         worker.execute {
@@ -123,6 +128,7 @@ object FaceKit {
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
         if (started) {
             store.forgetInMemory()
+            trialStore.forgetInMemory()
             voice.sayAs = emptyMap()
         }
     }

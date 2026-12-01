@@ -624,7 +624,20 @@ class Session(
     // The app's registration (P155): who registers (never blank); then a first registration waits for the PM like any
     // other, and its maker may not approve it (Rules.registerFor). Null: the trial's own page, saved at once.
     private val registeredBy: String? = null,
+    // The app's registration through the server (P155, `face_enrol`): the live face and its photo only; nothing is
+    // decided or kept on this phone, the server registers and its project manager confirms.
+    private val forServer: Boolean = false,
 ) {
+    /** The live step's moves as the server names them (`face_enrol` `live_step`: blink, turn_left, turn_right). */
+    val liveActions: List<String> get() = plan.mapNotNull {
+        when (it) {
+            Step.BLINK, Step.BLINK_ONCE -> "blink"
+            Step.LEFT, Step.LITTLE_LEFT -> "turn_left"
+            Step.RIGHT, Step.LITTLE_RIGHT -> "turn_right"
+            else -> null
+        }
+    }.distinct().take(3)
+
     @Volatile var intrinsics: DoubleArray? = null
     @Volatile var done = false
         private set
@@ -717,7 +730,7 @@ class Session(
             faces.size < 2 -> faces += r.face
             else -> { faces[1].release(); faces[1] = r.face }
         }
-        if (!register && !cancelled) { // (plan of 1 Dec, addition 6)
+        if ((!register || forServer) && !cancelled) { // (plan of 1 Dec, addition 6; and the photo for `face_enrol`)
             val shot = r.real to photoUrl(bitmap)
             if (reals.size == 1) firstShot = shot else latestShot = shot
             bestPhoto = listOfNotNull(firstShot, latestShot).maxBy { it.first }.second
@@ -744,11 +757,8 @@ class Session(
         faces.map { engine.auraEmbed(it) }.also { auraList = it; auraMs = if (it.isEmpty()) 0L else (System.currentTimeMillis() - t0) / it.size }
     }
 
-    private fun decideRegistration(alpha: DoubleArray) =
-        if (registeredBy != null) Rules.registerFor(registeredBy, label, embedAll(), System.currentTimeMillis(), alpha,
-            store.people.value, store.removed.value, store.pending.value, store.failures.value)
-        else Rules.register(label, embedAll(), System.currentTimeMillis(), alpha,
-            store.people.value, store.removed.value, store.pending.value, store.failures.value)
+    private fun decideRegistration(alpha: DoubleArray) = Rules.decide(registeredBy, label, embedAll(), System.currentTimeMillis(), alpha,
+        store.people.value, store.removed.value, store.pending.value, store.failures.value)
 
     /** The light the phone added (set by the screen): none, screen, torch. Recorded with the attempt. */
     @Volatile var light = "none"
@@ -1101,6 +1111,10 @@ class Session(
         if (register && stop != null) {
             for ((k, v) in stop.record) o.put(k, if (v is Double) num(v) else v)
             result = Result(stop.title, false, stop.lines)
+        } else if (register && forServer) {
+            this.failed = !live && failTitle != null
+            result = if (live && bestPhoto != null) Result("Face taken.", true, listOf(liveLine))
+            else Result(failTitle ?: "Not taken. Try again.", false, listOfNotNull(fail, liveLine))
         } else if (register) {
             val reg = if (live && auraTemplate != null && alpha != null) decideRegistration(alpha) else null
             this.failed = reg == null && failTitle != null // (plan of 1 Dec, addition 7)

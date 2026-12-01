@@ -46,11 +46,12 @@ import com.example.erp.core.TeamCapture
 /**
  * The face trial's capture screen inside check-in and team marking (MD, 1 Dec 2026: live, like the trial, no "take a
  * photo" button). The ring, the steps, the voice and the light are the trial's own ([FaceCapture], [Session]); what a
- * result means here follows the MD's rules for picks and one's own check-in (`core` `FacePicks`, path table K1-K12
- * and M1-M6, session log entry 449):
+ * result means here follows the rules of `core` `FacePicks` (K1-K17, M1-M6) and `FaceIdentify` (I1-I11):
  * - [who] with [selfie]: one's own check-in, checked against oneself;
- * - [who] without [selfie]: the worker the supervisor opened, a pick unless the phone recognises that worker;
- * - [who] null with [candidates]: marking by face; recognised, or the supervisor picks a name, which is then checked;
+ * - [who] without [selfie]: the worker the supervisor opened, checked by the server; a hand mark after the session's
+ *   failed checks;
+ * - [who] null with [candidates]: marking by face; the server recognises, or after the session's failed checks the
+ *   supervisor picks a name, which the server checks;
  * - [face] false: a photo only (a correction's selfie): a live face is enough.
  *
  * Team marking is the server's word (P155; `core` `FaceIdentify`, I1-I11): every live capture of the team goes to
@@ -72,7 +73,8 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
             val starting = state == "Loading the face models"
             Text(if (starting) "Getting the face check ready" else "The face check cannot run on this phone", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             if (!starting) Text("Nobody can be marked by face on this phone now. Tell the person who looks after the app.", fontSize = 17.sp, color = Color.Black)
-            Text(broken ?: state, fontSize = 15.sp, color = if (starting) Color.Black else RED)
+            // A damaged face store in a real build: the way out is a fresh sign-in, which deletes the face data.
+            Text(if (broken != null && !com.example.erp.app.BuildConfig.DEBUG) "Sign out and sign in again; this deletes the face data on this phone." else broken ?: state, fontSize = 15.sp, color = if (starting) Color.Black else RED)
             OutlinedButton(onClick = { onDone(null) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Back", fontSize = 18.sp) }
         }
         return
@@ -150,6 +152,12 @@ internal class TeamCheck(private val run: CaptureRun, private val who: String?, 
     }
 }
 
+/** Back, Again or the screen left: an answer still on its way changes nothing (second re-review, 1 Dec). */
+@Composable
+internal fun ForgetWhenGone(key: Any, team: TeamCheck?) {
+    DisposableEffect(key) { onDispose { team?.gone = true } }
+}
+
 /** What one finished capture means, decided once, and the supervisor's pick when the server did not recognise anyone. */
 private class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?) {
     val attempt: String = team?.attempt ?: java.util.UUID.randomUUID().toString()
@@ -175,8 +183,7 @@ private fun namesOpen(check: Check, run: CaptureRun?): Boolean = check.byName &&
 @Composable
 private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: List<FaceWho>, face: Boolean, run: CaptureRun?): Check {
     val check = remember(s) { Check(own = selfie && who != null, byName = who == null, team = run?.takeIf { !(selfie && who != null) }?.let { TeamCheck(it, who?.employee) }) }
-    // Back, Again or the screen left: an answer still on its way changes nothing (second re-review, 1 Dec).
-    DisposableEffect(s) { onDispose { check.team?.gone = true } }
+    ForgetWhenGone(s, check.team)
     val ui by s.ui.collectAsState()
     val result = ui.result
     fun name(label: String) = people.firstOrNull { Rules.key(it.employee) == Rules.key(label) }?.name

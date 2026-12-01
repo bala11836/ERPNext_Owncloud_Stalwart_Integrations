@@ -892,9 +892,11 @@ class AttendanceScreensTest {
         showTeam(Script(), team(one.copy(supervisor = "me@example.com"), worker("EMP-2", "Worker Two").copy(supervisor = "other@example.com"),
             worker("EMP-3", "Worker Three").copy(supervisor = "me@example.com", otherTeam = true), site = faceSite).copy(user = "me@example.com"), faces = faces)
         tap("Worker Two")
+        heading("Worker Two")
         absent("Ask for re-registration")
         back()
         tap("Worker Three")
+        heading("Worker Three")
         absent("Ask for re-registration")
         back()
         tap("Worker One")

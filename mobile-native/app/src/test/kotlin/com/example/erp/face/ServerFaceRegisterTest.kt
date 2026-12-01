@@ -236,4 +236,38 @@ class ServerFaceRegisterTest {
         server.askReregistration("EMP-1", reason, store)
         assertNotEquals("after a refusal: a new request", ids[2], ids[3])
     }
+
+    /** No answer, then a refusal, then taken, for the same worker and reason: the refusal ends the request. */
+    @Test
+    fun aRefusalAfterNoAnswerEndsTheRequest_theNextIsNew() {
+        val replies = ArrayDeque(listOf<com.example.erp.core.Reply>(
+            com.example.erp.core.Reply.NoConnection("no signal"),
+            com.example.erp.core.Reply.Answer(417, "Two more failed checks are needed.", mapOf("code" to "reregistration_not_open")),
+            com.example.erp.core.Reply.Answer(200, fields = mapOf("request" to "FRR-1", "state" to "Open")),
+        ))
+        val ids = mutableListOf<String?>()
+        val writer = com.example.erp.core.Transport { _, args, _ -> ids += args["request_id"]; replies.removeFirst() }
+        val server = com.example.erp.app.ServerAttendance(com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, writer, com.example.erp.core.Tracer())
+        val store = mutableMapOf<String, Unanswered>()
+        val reason = "Failed again and again"
+        server.askReregistration("EMP-1", reason, store)
+        server.askReregistration("EMP-1", reason, store)
+        assertEquals("no answer, then the same request", ids[0], ids[1])
+        assertEquals("the refusal is final: nothing kept", 0, store.size)
+        assertEquals(FaceRegistration.REREGISTRATION_ASKED, server.askReregistration("EMP-1", reason, store))
+        assertNotEquals("a new request after the refusal", ids[1], ids[2])
+    }
+
+    /** A different reason after an unanswered request is a new request, never the old ID with new words. */
+    @Test
+    fun anotherReasonAfterNoAnswer_isANewRequest() {
+        val ids = mutableListOf<String?>()
+        val writer = com.example.erp.core.Transport { _, args, _ -> ids += args["request_id"]; com.example.erp.core.Reply.NoConnection("no signal") }
+        val server = com.example.erp.app.ServerAttendance(com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, writer, com.example.erp.core.Tracer())
+        val store = mutableMapOf<String, Unanswered>()
+        server.askReregistration("EMP-1", "Failed again and again", store)
+        server.askReregistration("EMP-1", "The worker grew a beard", store)
+        assertNotEquals(ids[0], ids[1])
+        assertEquals("The worker grew a beard", store.values.single().args["reason"])
+    }
 }

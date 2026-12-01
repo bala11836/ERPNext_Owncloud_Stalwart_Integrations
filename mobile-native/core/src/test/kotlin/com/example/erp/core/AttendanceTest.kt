@@ -594,4 +594,16 @@ class AttendanceTest {
         assertEquals("sup@example.com", page.responsibleSupervisor)
         assertTrue(Attendance.OTHER_TEAM in Approvals.cautions(page))
     }
+
+    /** Review of 9086411: re-registration from My team fails closed: only the row's own supervisor, by the user ID. */
+    @Test
+    fun mayAskReregistration_failsClosed() {
+        val row = TeamWorker("W1", "Worker One", supervisor = "Sup@Example.com")
+        assertTrue("the case of a user ID does not matter", Attendance.mayAskReregistration(row, "sup@example.com"))
+        assertFalse("nobody known", Attendance.mayAskReregistration(row, null))
+        assertFalse("a blank user", Attendance.mayAskReregistration(row, " "))
+        assertFalse("a row that names no supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "sup@example.com"))
+        assertFalse("another supervisor's worker", Attendance.mayAskReregistration(row, "other@example.com"))
+        assertFalse("another team's worker", Attendance.mayAskReregistration(row.copy(otherTeam = true), "sup@example.com"))
+    }
 }

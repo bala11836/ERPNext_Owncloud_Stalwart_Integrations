@@ -1321,7 +1321,7 @@ class ScreensTest {
         assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
         tap(Tool.FACES.title)
         // Nobody signed in to a server here: the list is the server's, and the screen says so.
-        shown("The worker list comes from the server.")
+        shown("Not available yet.")
         compose.onNodeWithContentDescription("Back").performClick()
         who = pm
         compose.waitForIdle()

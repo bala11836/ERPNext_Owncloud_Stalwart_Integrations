@@ -56,7 +56,7 @@ fun TeamPreviewScreen(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeav
         )
         // On a phone the real face store decides (and nobody is marked without the face files); in the screen tests
         // every worker of the stand-in is registered.
-        TeamScreen(server.teamFacts(online), actions, pages, onLeave, draft, if (camera) rememberTeamFaces(true) else TeamFaces { WorkerFace.REGISTERED })
+        TeamScreen(server.teamFacts(online), actions, pages, onLeave, draft, if (camera) rememberTeamFaces(true) else TeamFaces(face = { WorkerFace.REGISTERED }))
     }
 
 /** Test builds only: one pretend server and its drafts for the whole test build, so leaving a screen keeps them. */
@@ -103,6 +103,9 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
         },
         refresh = { version++ },
         phoneSettings = null,
+        // In the screen tests the stand-in's face check above answers directly, so a stand-in for the server's check
+        // is enough; on a phone (`camera`) there is none, and My team says face marking is not connected (cleanup 2.51).
+        identify = if (camera) null else FaceIdentifier { _, _, _, _, _, done -> done(com.example.erp.core.Identified.NoMatch) },
     )
     Column(Modifier.fillMaxSize()) {
         OutlineButton(if (online) "Signal: on (stand-in)" else "Signal: off (stand-in)", { online = !online; server.signal = online }, Modifier.padding(horizontal = Look.Gap, vertical = 4.dp))
@@ -240,7 +243,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
 
     fun teamFacts(online: Boolean): TeamFacts {
         val boot = bootstrap()
-        return TeamFacts(boot["employee"] as? String, Attendance.teamSites(boot), mapOf(SITE_A to Attendance.teamSheet(team())), Attendance.records(myRecords()), Attendance.clockOffset(boot, now()) ?: 0, online, syncedAt = System.currentTimeMillis())
+        return TeamFacts(boot["employee"] as? String, Attendance.teamSites(boot), mapOf(SITE_A to Attendance.teamSheet(team())), Attendance.records(myRecords()), Attendance.clockOffset(boot, now()) ?: 0, online, syncedAt = android.os.SystemClock.elapsedRealtime())
     }
 
     // ---- Saving.

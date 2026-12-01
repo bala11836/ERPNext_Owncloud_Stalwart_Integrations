@@ -119,9 +119,15 @@ class AttendanceScreensTest {
         /** How many of [photos] were face checks. */
         var faces = 0
         /** What the phone's face check says about the next capture (plan of 1 Dec); null: no face check. */
-        var verdict: FaceVerdict? = null
+        var verdict: FaceVerdict? = FaceVerdict(true, null, "Recognised. Accepted.", toPm = false, mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.MATCHED, attemptId = "attempt-000000000001"))
         /** Whose face the last capture had to be. */
         var faceOf: String? = null
+        /** The server's answer to `face_identify`. */
+        var identified: com.example.erp.core.Identified = com.example.erp.core.Identified.NoMatch
+        /** The capture session as the face check got it, at each capture. */
+        val sessions = mutableListOf<com.example.erp.core.Capture>()
+        /** What the face check does to the session at a capture: none by default; a failed check in a test. */
+        var onCapture: (CaptureRun) -> Unit = {}
         var refreshed = 0
         var settingsOpened = 0
         var holding = false
@@ -143,11 +149,13 @@ class AttendanceScreensTest {
                     photos++
                     faces++
                     faceOf = who?.employee
+                    run?.let { sessions += it.session; onCapture(it) }
                     done(photo?.let { FaceShot(it, verdict) })
                 }
             },
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
+            identify = { _, _, _, _, _, done -> done(identified) },
         )
         val entryPages = EntryPages(entry = { name, done -> done(pages[name]) }, photo = { _, done -> done(null) })
     }
@@ -166,15 +174,15 @@ class AttendanceScreensTest {
 
     private fun team(vararg workers: TeamWorker, site: TeamSite = teamSite, total: Int = workers.size, online: Boolean = true, records: List<SentRecord> = emptyList()) = TeamFacts(
         "EMP-ME", listOf(site), mapOf(site.name to TeamSheet(workers.toList(), total, total > workers.size, today, workers.count { it.state in listOf(Attendance.NOT_RECORDED, "Draft", "Returned") })), records, 0, online,
-        syncedAt = System.currentTimeMillis(),
+        syncedAt = android.os.SystemClock.elapsedRealtime(),
     )
 
-    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = null) {
+    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces()) {
         compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces) } }
     }
 
     /** Face marking on this phone (the face files and a role with face work), every worker registered unless said. */
-    private fun faces(vararg not: Pair<String, com.example.erp.core.WorkerFace>) = TeamFaces { id -> not.toMap()[id] ?: com.example.erp.core.WorkerFace.REGISTERED }
+    private fun faces(vararg not: Pair<String, com.example.erp.core.WorkerFace>) = TeamFaces(face = { id -> not.toMap()[id] ?: com.example.erp.core.WorkerFace.REGISTERED })
 
     /** A site with face attendance (P155). */
     private val faceSite = teamSite.copy(faceOn = true)
@@ -306,7 +314,7 @@ class AttendanceScreensTest {
         tap("Present")
         tap("Operating a machine")
         tap("Excavator 1")
-        shown("This site wants a photo of a present worker.")
+        shown("A present worker is marked by face: the photo is the face check.")
         tap("Take the worker's photo")
         shown("Photo taken. It goes with the save.")
         checkLayout("$name / mark")
@@ -801,7 +809,7 @@ class AttendanceScreensTest {
         assertEquals("EMP-1", script.faceOf)
         shown("Take the worker's photo.")
         cannotBeTapped("Save as a draft")
-        // K3: accepted, and counted as a failed attempt: the photo goes with the save, and the words say so.
+        // I1: the server recognised the worker: the photo goes with the save, as a mark by face.
         script.verdict = FaceVerdict(true, "EMP-1", "Recognised. Accepted.", toPm = false, mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.MATCHED, attemptId = "attempt-000000000001"))
         tap("Take the worker's photo")
         shown("Photo taken. It goes with the save.")
@@ -829,11 +837,45 @@ class AttendanceScreensTest {
         showTeam(Script(), team(one, site = faceSite), faces = null)
         absent("Mark by face")
         absent("Faces of the team")
-        shown("Marking present is by face, and the face check is not on this phone.")
+        shown("Face marking needs the face part on this phone. Ask your admin.")
         // Absent stays as before (MD, 1 Dec): the worker opens, with Absent only.
         tap("Worker One")
         cannotBeTapped("Present")
         canBeTapped("Absent")
+    }
+
+    @Test
+    fun p155_withoutTheServersFaceCheck_nobodyIsMarkedPresentAndItIsSaid() {
+        val script = Script()
+        val actions = AttendanceActions(script.actions.sign, script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { TeamScreen(team(one, site = faceSite), actions, script.entryPages, onLeave = {}, faces = faces()) } }
+        shown("Face marking is not connected to the server yet. Ask your admin.")
+        absent("Mark by face")
+        // Absent stays; Present is not offered.
+        tap("Worker One")
+        cannotBeTapped("Present")
+        canBeTapped("Absent")
+    }
+
+    @Test
+    fun p155_aSessionNeverCarriesOverToAnotherWorker() {
+        val two = worker("EMP-2", "Worker Two")
+        val script = Script()
+        script.verdict = FaceVerdict(false, null, "Not recognised. Take it again.", toPm = false)
+        // Each capture the face check would count: a failed check of the session.
+        script.onCapture = { run -> run.session = run.session.failed("attempt-" + script.sessions.size) }
+        showTeam(script, team(one, two, site = faceSite), faces = faces())
+        tap("Worker One")
+        tap("Present")
+        tap("Take the worker's photo")
+        tap("Take the worker's photo")
+        back()
+        tap("Worker Two")
+        tap("Present")
+        tap("Take the worker's photo")
+        assertEquals(listOf("EMP-1", "EMP-1", "EMP-2"), script.sessions.map { it.person })
+        assertEquals("Worker One's failed checks stay with Worker One", 1, script.sessions[1].failedAttempts.size)
+        assertEquals("Worker Two starts with none", emptyList<String>(), script.sessions[2].failedAttempts)
     }
 
     @Test
@@ -860,7 +902,7 @@ class AttendanceScreensTest {
 
     @Test
     fun p155_pastTheSyncLimit_nobodyIsMarkedByFaceOrByHand() {
-        val old = team(one, site = faceSite).copy(syncedAt = System.currentTimeMillis() - 3 * 86_400_000L)
+        val old = team(one, site = faceSite).copy(syncedAt = android.os.SystemClock.elapsedRealtime() - 3 * 86_400_000L)
         showTeam(Script(), old, faces = faces())
         shown("so nobody can be marked, by face or by hand. Go where there is signal and let the phone sync.")
         cannotBeTapped("Worker One")
@@ -875,10 +917,21 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun p155_withoutFaceAttendance_theSiteIsMarkedAsBefore() {
-        showTeam(Script(), team(one).copy(syncedAt = null), faces = null)
-        canBeTapped("Worker One")
-        absent("Mark by face")
+    fun p155_everySiteIsFaceOnly() {
+        // A site whose `face_on` is false (no switch turns face off for the team; MD, 1 Dec): never synced marks nobody,
+        // and without the face part nobody is marked present.
+        showTeam(Script(), team(one).copy(syncedAt = null))
+        shown("Go where there is signal and let the phone sync.")
+        cannotBeTapped("Worker One")
+    }
+
+    @Test
+    fun p155_everySiteIsFaceOnly_withoutTheFacePartAbsentOnly() {
+        showTeam(Script(), team(one), faces = null)
+        shown("Face marking needs the face part on this phone. Ask your admin.")
+        tap("Worker One")
+        cannotBeTapped("Present")
+        canBeTapped("Absent")
     }
 
     @Test
@@ -923,8 +976,9 @@ class AttendanceScreensTest {
             listOf("site", "shift", "employee", "attendance_status", "work_mode", "photo", "latitude", "request_id").map { payload.get(it) },
         )
         assertTrue(payload.getString("capture_id") != sent.id)
-        // A site without face attendance: no `chosen_by` (P155: never `by_hand` on every mark).
-        assertFalse(payload.has("name") || payload.has("revision") || payload.has("no_location") || payload.has("chosen_by"))
+        // By face at every site: the server's match, with its attempt ID.
+        assertEquals(listOf("matched", "attempt-000000000001"), listOf(payload.get("chosen_by"), payload.get("attempt_id")))
+        assertFalse(payload.has("name") || payload.has("revision") || payload.has("no_location") || payload.has("session_attempts"))
         shown("Saved for Worker One as a draft. Not sent yet.")
     }
 
@@ -974,15 +1028,15 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun t6_presentWithoutAPhoto_isSentOnlyWhereTheSiteWantsNone() {
+    fun t6_presentWithoutAPhoto_isNeverSent_alsoWhereTheSiteWantsNone() {
         val script = Script(drafted)
         showTeam(script, team(one, site = teamSite.copy(photoForPresent = false)))
         tap("Worker One")
         tap("Present")
-        shown("A photo is not needed at this site.")
-        tap("Save as a draft")
-        assertFalse(script.sent.single().payload.has("photo"))
-        assertEquals(0, script.photos)
+        shown("A present worker is marked by face: the photo is the face check.")
+        shown("Take the worker's photo.")
+        cannotBeTapped("Save as a draft")
+        assertEquals(0, script.sent.size)
     }
 
     @Test

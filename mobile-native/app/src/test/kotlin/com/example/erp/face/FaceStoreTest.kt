@@ -165,4 +165,36 @@ class FaceStoreTest {
         assertEquals(listOf("First", "Second"), attemptsOf(again, 2).map { it.getString("title") })
         assertNull(again.broken.value)
     }
+
+    @Test
+    fun aFirstRegistrationWaitsForThePm_andItsMakerNeverApprovesIt() {
+        val store = Store(app)
+        val first = Request("EMP-1", face, doubleArrayOf(0.1, 0.2), 1_000L, null, kind = "first", by = "EMP-SUP")
+        assertTrue(store.request(first))
+        // Kept with its kind and maker, read back by a new store with the same key.
+        val again = Store(app)
+        val kept = again.pending.value.single()
+        assertEquals("first" to "EMP-SUP", kept.kind to kept.by)
+        // Until the PM approves it, the worker counts as not registered: waiting for the PM.
+        assertEquals(com.example.erp.core.WorkerFace.WAITING_FOR_PM, again.workerFace("EMP-1"))
+        assertEquals(com.example.erp.core.WorkerFace.NOT_REGISTERED, again.workerFace("EMP-2"))
+        // The person who registered it never approves it; another person may; an unknown maker never.
+        assertFalse(Rules.mayApprove(kept, "EMP-SUP"))
+        assertFalse(Rules.mayApprove(kept, " emp-sup "))
+        assertFalse(Rules.mayApprove(kept, null))
+        assertTrue(Rules.mayApprove(kept, "EMP-PM"))
+        assertFalse(Rules.mayApprove(Request("EMP-1", face, doubleArrayOf(0.1), 1L, null, kind = "first"), "EMP-PM"))
+        // Approved: registered.
+        assertNull(again.approve(kept))
+        assertEquals(com.example.erp.core.WorkerFace.REGISTERED, again.workerFace("EMP-1"))
+    }
+
+    @Test
+    fun handMarksAreTheSavedOnes() {
+        val store = Store(app)
+        assertEquals(emptyList<Long>(), store.handMarks("EMP-1"))
+        assertTrue(store.addPick("EMP-1"))
+        assertEquals(1, store.handMarks("EMP-1").size)
+        assertEquals(0, store.handMarks("EMP-2").size)
+    }
 }

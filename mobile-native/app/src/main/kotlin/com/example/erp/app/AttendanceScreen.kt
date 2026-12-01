@@ -28,6 +28,7 @@ import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.Capture
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.FaceMark
+import com.example.erp.core.Identified
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
 import com.example.erp.core.NoPlace
@@ -72,9 +73,19 @@ fun interface PhotoTaker {
 /** Whose face a capture must be: the employee ID (the face record's label) and the name shown and spoken, if known. */
 class FaceWho(val employee: String, val name: String?)
 
-/** The capture session of My team (`core` `Capture`), held by the screen and counted into by the face check. */
+/** `face_identify` against the server (P155; `core` `FaceIdentify`), its answer on the main thread. */
+fun interface FaceIdentifier {
+    fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>, done: (Identified) -> Unit)
+}
+
+/**
+ * The capture session of My team (`core` `Capture`), held by the screen and counted into by the face check, with the
+ * [site] and the [server] that decide each capture (null: not wired here, so nothing is marked present by face).
+ */
 class CaptureRun {
     var session by mutableStateOf(Capture())
+    var site: String? = null
+    var server: FaceIdentifier? = null
 }
 
 /** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */
@@ -103,6 +114,8 @@ class AttendanceActions(
     val refresh: () -> Unit,
     /** Opens the phone's own settings (location, clock); null where there is nothing to open. */
     val phoneSettings: (() -> Unit)?,
+    /** The server's face check of the team (P155); null where it is not wired (a stand-in). */
+    val identify: FaceIdentifier? = null,
 )
 
 /** One request as it was sent: a retry sends exactly this again, under the same ID. [what] says it in words. */

@@ -68,11 +68,13 @@ import java.util.Locale
  * | M5  | oneself not registered on this phone                          | live check only, the photo sent; the server checks it        |
  * | M6  | not live                                                      | not sent; take again                                         |
  *
- * The sync limit (`synced`; a site with face attendance)
+ * The sync limit (`synced`; every site)
  * | #   | Situation                                                     | Result                                                       |
  * |-----|---------------------------------------------------------------|--------------------------------------------------------------|
  * | T1  | synced within `days_without_sync_stop` (default 2)            | team marking as usual                                        |
  * | T2  | no sync for that long, or never synced                        | the phone marks NOBODY, by face or by hand                   |
+ * | T3  | a sync time after now (a broken or changed clock)             | not synced: marks nobody. The app measures with the phone's  |
+ * |     |                                                               | time since start (`SystemClock.elapsedRealtime`)             |
  *
  * Wiping the face data is the server's word (`phone_state.wipe`, `wipe_after_days`), read with the face download.
  */
@@ -158,7 +160,7 @@ object FacePicks {
 
     /** Why a worker with this face cannot be marked (K8, K16), or null when they can. [face] null: no face check here. */
     fun notMarkable(face: WorkerFace?): String? = when (face) {
-        null -> "Marking present is by face, and the face check is not on this phone."
+        null -> "Face marking needs the face part on this phone. Ask your admin."
         WorkerFace.NOT_REGISTERED -> NOT_REGISTERED_WORDS
         WorkerFace.WAITING_FOR_PM -> WAITING_FOR_PM_WORDS
         WorkerFace.REGISTERED -> null
@@ -179,9 +181,8 @@ object FacePicks {
     /** K15: one worker's [handMarks] in a rolling 7 days reached `hand_marks_before_reregistration`. */
     fun reregistrationDue(handMarks: List<Long>, now: Long, limit: Int): Boolean = recent(handMarks, now) >= limit
 
-    /** T1, T2: the phone may mark, by its last complete sync (epoch milliseconds; null: never). A sync dated after [now]
-     *  (the clock set back) counts as no time passed. */
-    fun synced(lastSync: Long?, now: Long, days: Int): Boolean = lastSync != null && now - lastSync < days * DAY
+    /** T1-T3: the phone may mark, by its last complete sync (milliseconds on the same clock as [now]; null: never). */
+    fun synced(lastSync: Long?, now: Long, days: Int): Boolean = lastSync != null && lastSync <= now && now - lastSync < days * DAY
 
     /** What My team says while [syncState] is not OK, and what to do. */
     fun stopWords(syncLimitDays: Int): String =

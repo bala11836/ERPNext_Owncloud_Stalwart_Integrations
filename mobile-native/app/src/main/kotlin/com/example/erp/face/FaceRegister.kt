@@ -54,7 +54,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit) {
+fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null) {
     val context = LocalContext.current
     if (!remember { FaceKit.available(context) }) {
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -93,7 +93,8 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit) {
     fun start(label: String) {
         if (!online) { offline = true; return } // registration is online only (MD, 30 Nov)
         val e = FaceKit.engine ?: return
-        session = Session(true, label, "Registration", if (front) "front" else "back", e, store, voice)
+        // [me] registers: a first registration then waits for the PM, and [me] may not approve it (P155).
+        session = Session(true, label, "Registration", if (front) "front" else "back", e, store, voice, registeredBy = me ?: "")
     }
 
     session?.let { s ->
@@ -158,7 +159,8 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit) {
                 r.lookAlike?.let { Text("⚠ Close to ${name(it)}'s face (%.3f): see both people in person and check their identity documents before approving".format(r.lookAlikeScore ?: 0.0), fontSize = 15.sp, color = RED) }
                 (problem ?: answer)?.let { Text("✗ Cannot be approved: ${named(it)}", fontSize = 15.sp, color = RED, fontWeight = FontWeight.Bold) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { answer = store.approve(r); if (answer == null) voice.prepareNames(listOf(r.label)) }, enabled = problem == null) { Text("Approve as PM", fontSize = 16.sp) }
+                    // Never one's own registration (P155): the person who registered it does not see the button.
+                    if (Rules.mayApprove(r, me)) Button(onClick = { answer = store.approve(r); if (answer == null) voice.prepareNames(listOf(r.label)) }, enabled = problem == null) { Text("Approve as PM", fontSize = 16.sp) }
                     OutlinedButton(onClick = { store.reject(r) }, enabled = broken == null) { Text("Reject", fontSize = 16.sp) }
                 }
             }

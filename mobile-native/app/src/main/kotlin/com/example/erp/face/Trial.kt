@@ -621,6 +621,9 @@ class Session(
     // False for check-in and team marking (second review, 1 Dec): the attempts record (face points, every person's
     // score) is the trial's tool for the PC, kept for the trial's page and registration only.
     private val record: Boolean = true,
+    // The app's registration (P155): who registers; then a first registration waits for the PM like any other, and
+    // its maker may not approve it. Null: the trial's own page, where a first registration is saved at once.
+    private val registeredBy: String? = null,
 ) {
     @Volatile var intrinsics: DoubleArray? = null
     @Volatile var done = false
@@ -1124,7 +1127,13 @@ class Session(
                         ),
                     )
                 }
-                Rules.Reg.Save ->
+                Rules.Reg.Save -> if (registeredBy != null) {
+                    // A first registration waits for the PM (API.md `face_enrol`: `awaiting_confirmation`, `kind: first`).
+                    val r = Request(Rules.clean(label), auraTemplate!!, alpha!!, System.currentTimeMillis(), null, kind = "first", by = registeredBy)
+                    if (!store.request(r)) Result("Not saved: ${store.broken.value ?: "the request could not be kept"}", false, emptyList())
+                    else Result("Registration of ${r.label} sent to the PM for approval.", true,
+                        listOf("Until the project manager approves it, ${r.label} counts as not registered and is not marked present.", liveLine))
+                } else
                     if (!store.add(Person(Rules.clean(label), listOf(auraTemplate!!), alpha!!, System.currentTimeMillis())))
                         Result("Not saved: ${store.broken.value ?: "$label exists already"}", false, emptyList())
                     else Result(

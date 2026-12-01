@@ -32,10 +32,14 @@ import com.example.erp.app.FaceShot
 import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
 import com.example.erp.app.SettingsInUse
+import com.example.erp.core.Capture
 import com.example.erp.core.FaceDecision
+import com.example.erp.core.FaceIdentify
 import com.example.erp.core.FaceMark
 import com.example.erp.core.FaceOutcome
 import com.example.erp.core.FacePicks
+import com.example.erp.core.Identified
+import com.example.erp.core.TeamCapture
 
 /**
  * The face trial's capture screen inside check-in and team marking (MD, 1 Dec 2026: live, like the trial, no "take a
@@ -47,12 +51,12 @@ import com.example.erp.core.FacePicks
  * - [who] null with [candidates]: marking by face; recognised, or the supervisor picks a name, which is then checked;
  * - [face] false: a photo only (a correction's selfie): a live face is enough.
  *
- * Team marking is always by face (P155): every live capture that does not recognise the person is a failed check of
- * the capture session [run]; the names to pick (and any hand mark) appear only once the session has
+ * Team marking is the server's word (P155; `core` `FaceIdentify`, I1-I11): every live capture of the team goes to
+ * `face_identify` with its own attempt ID ([CaptureRun.server]); a capture the server does not recognise is a failed
+ * check of the capture session [run]; the names to pick (and any hand mark) appear only once the session has
  * `failed_checks_mark_by_hand` of them. "Again" keeps the session; a recognition ends its run of failed checks.
- *
- * Test mode (MD, 1 Dec, question 2 = b; cleanup 2.44): the faces registered on this phone decide; nothing reaches the
- * project manager yet (the screen says so).
+ * Without the server path nothing is marked present by face (I10). One's own check-in keeps the phone's rules; the
+ * server checks the selfie again.
  */
 @Composable
 fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit) {
@@ -98,23 +102,28 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     }
 }
 
-/** What one finished capture means, decided once, and the supervisor's pick when the phone did not recognise anyone. */
+/** What one finished capture means, decided once, and the supervisor's pick when the server did not recognise anyone. */
 private class Check(val own: Boolean, val byName: Boolean) {
-    /** This capture's attempt ID: a failed check is counted once by it (P155). */
+    /** This capture's attempt ID, sent with its `face_identify`: the server counts a failed check once by it (P155). */
     val attempt: String = java.util.UUID.randomUUID().toString() // 36 of A-Z a-z 0-9 -: within the server's 16 to 80
-    var reregister by mutableStateOf(false)
     var live by mutableStateOf(false)
     var photo: String? = null
     var picked by mutableStateOf<String?>(null)
     var decision by mutableStateOf<FaceDecision?>(null)
+    var mark: FaceMark? = null
     var note by mutableStateOf<String?>(null)
     var notSure = false
     var finished by mutableStateOf(false)
     var good by mutableStateOf<Boolean?>(null)
     var headline by mutableStateOf<String?>(null)
+    var asking by mutableStateOf(false)
 }
 
 private val ACCEPTED = setOf(FaceOutcome.ACCEPTED, FaceOutcome.ACCEPTED_FAILED_ATTEMPT, FaceOutcome.HAND_MARK, FaceOutcome.BLOCKED_BY_HAND)
+
+/** The names to pick: marking by face, nobody recognised, and the session has its failed checks (I4). */
+private fun namesOpen(check: Check, run: CaptureRun?): Boolean = check.byName && check.picked == null && check.decision?.outcome == FaceOutcome.FAILED_CHECK &&
+    run?.session?.handMarkOpen(SettingsInUse.now.failedChecksMarkByHand) == true
 
 @Composable
 private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: List<FaceWho>, face: Boolean, run: CaptureRun?): Check {
@@ -122,6 +131,44 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
     val ui by s.ui.collectAsState()
     val result = ui.result
     fun name(label: String) = people.firstOrNull { Rules.key(it.employee) == Rules.key(label) }?.name
+
+    /** The decision on the card, its headline and what is said aloud. */
+    fun show(d: FaceDecision, target: String?) {
+        check.decision = d
+        val shown = target?.let(::name)
+        check.good = d.outcome in ACCEPTED || (check.own && d.outcome == FaceOutcome.NOT_REGISTERED)
+        check.headline = when (d.outcome) {
+            FaceOutcome.ACCEPTED -> if (check.own || shown == null) "Recognised" else "Recognised: $shown"
+            FaceOutcome.ACCEPTED_FAILED_ATTEMPT -> "Sent"
+            FaceOutcome.HAND_MARK, FaceOutcome.BLOCKED_BY_HAND -> "Marked by hand: ${shown ?: "this worker"}"
+            FaceOutcome.NOT_REGISTERED -> if (check.own) "Sent for the server's check" else "Not registered"
+            FaceOutcome.FAILED_CHECK -> if (check.notSure) "Not sure who this is" else "Not recognised"
+            FaceOutcome.TO_PM, FaceOutcome.TO_PM_AND_HR -> "Not accepted"
+            FaceOutcome.TAKE_AGAIN -> "Take it again"
+        }
+        // Said aloud: a name only from the list; never an ID or another person's name.
+        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words)
+    }
+
+    /** The phone's own bands against [target] (a hand mark of the worker opened, and one's own check-in). */
+    fun bands(target: String, recognised: String?, failedChecks: Int): FaceDecision {
+        val store = FaceKit.store
+        val template = s.template!!
+        val settings = SettingsInUse.now
+        val person = Rules.merged(store.people.value).firstOrNull { Rules.key(it.label) == Rules.key(target) }?.takeIf { Rules.usable(it) }
+        val times = store.picks.value.filter { Rules.key(it.label) == Rules.key(target) }.map { it.at }
+        return FacePicks.decide(
+            live = true, recognised = recognised, picked = target, own = check.own, score = person?.let { Rules.score(template, it) },
+            picks = person?.let { FacePicks.picksSince(times, it.made, System.currentTimeMillis()) } ?: 0, limit = settings.picksBeforeBlock, floor = REREG_FLOOR,
+            failedChecks = failedChecks, after = settings.failedChecksMarkByHand,
+        )
+    }
+
+    /** A hand mark accepted: a failed attempt of that worker for the re-registration rule (B8), kept on this phone. */
+    fun kept(d: FaceDecision, target: String?) {
+        if (d.failedAttempt && target != null) check.note = FaceKit.store.addFailure(target, s.template!!).takeIf { it.startsWith("Not recorded") }
+    }
+
     LaunchedEffect(result) {
         val r = result ?: return@LaunchedEffect
         // A session that ended in an error is never a live face (second review, 1 Dec).
@@ -141,68 +188,51 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             check.headline = "Live face"
             return@LaunchedEffect
         }
-        val recognised = s.check?.takeIf { it.recognised }?.scores?.firstOrNull()?.first?.label
-        check.picked = who?.employee ?: recognised
-        if (check.picked == null) {
-            // Marking by face, nobody recognised: a failed check of this session (P155). The names come only after enough.
-            run?.let { it.session = it.session.failed(check.attempt) }
-            val open = run?.session?.handMarkOpen(SettingsInUse.now.failedChecksMarkByHand) == true
-            check.good = false
-            check.headline = if (check.notSure) "Not sure who this is" else "Not recognised"
-            FaceKit.voice.say(if (open) "Not recognised. Please pick the name." else "Not recognised. Please take it again.")
+        if (check.own) {
+            // One's own check-in: the phone's rules against oneself; the server checks the selfie again.
+            val target = who!!.employee
+            check.picked = target
+            show(bands(target, s.check?.takeIf { it.recognised }?.scores?.firstOrNull()?.first?.label, 0), target)
+            return@LaunchedEffect
+        }
+        // The team (P155): the server's word decides, through `face_identify` with this capture's attempt ID (I1-I4).
+        val server = run?.server
+        val site = run?.site
+        val photo = s.photo
+        if (run == null || server == null || site == null || photo == null) {
+            show(FaceDecision(FaceOutcome.TAKE_AGAIN, false, false, FaceIdentify.NOT_CONNECTED), null) // I10
+            return@LaunchedEffect
+        }
+        // A session is one person (item 4 of the second review): another worker than the session's starts anew.
+        if (who != null && run.session.person != who.employee) run.session = Capture(who.employee)
+        check.asking = true
+        server.identify(site, photo, check.attempt, null, emptyList()) { answer ->
+            check.asking = false
+            val step = TeamCapture.capture(run.session, check.attempt, who?.employee, answer, SettingsInUse.now.failedChecksMarkByHand) { n -> bands(who!!.employee, null, n) }
+            run.session = step.session
+            val target = who?.employee ?: (answer as? Identified.Match)?.employee
+            check.picked = target.takeIf { step.decision.outcome != FaceOutcome.FAILED_CHECK }
+            check.mark = step.mark
+            kept(step.decision, target)
+            show(step.decision, target)
         }
     }
-    val target = check.picked
-    LaunchedEffect(target, check.finished) {
-        if (!check.finished || !check.live || !face || target == null || check.decision != null) return@LaunchedEffect
-        val store = FaceKit.store
-        val template = s.template ?: return@LaunchedEffect
-        val now = System.currentTimeMillis()
-        val recognised = s.check?.takeIf { it.recognised }?.scores?.firstOrNull()?.first?.label
-        val person = Rules.merged(store.people.value).firstOrNull { Rules.key(it.label) == Rules.key(target) }?.takeIf { Rules.usable(it) }
-        val times = store.picks.value.filter { Rules.key(it.label) == Rules.key(target) }.map { it.at }
-        val settings = SettingsInUse.now
-        // K12: the phone's clock is before a recorded time: nothing is accepted until it is set right.
-        if (!check.own && FacePicks.clockSetBack(times, person?.made ?: 0L, now)) {
-            check.decision = FaceDecision(FaceOutcome.TAKE_AGAIN, false, false, "The phone's date and time are earlier than a saved check. Set the date and time right, then take it again.")
-        } else {
-            // The session with this capture as a failed check, kept only when the rules say it is one. Without a
-            // session hand marking stays closed.
-            val withThis = run?.session?.failed(check.attempt)
-            val d = FacePicks.decide(
-                live = true, recognised = recognised, picked = target, own = check.own, score = person?.let { Rules.score(template, it) },
-                picks = person?.let { FacePicks.picksSince(times, it.made, now) } ?: 0, limit = settings.picksBeforeBlock, floor = REREG_FLOOR,
-                failedChecks = withThis?.failedAttempts?.size ?: 0, after = settings.failedChecksMarkByHand,
-            )
-            if (run != null && withThis != null) {
-                if (d.failedCheck) run.session = withThis
-                if (d.outcome == FaceOutcome.ACCEPTED) run.session = run.session.recognised()
-            }
-            // Kept before anything is accepted: a pick that cannot be kept is not accepted (the store fails closed).
-            if (d.pick && !store.addPick(target)) {
-                check.note = store.broken.value ?: "The picked name could not be kept."
-                check.decision = FaceDecision(FaceOutcome.TAKE_AGAIN, false, false, "Nothing was accepted.")
-            } else {
-                if (d.failedAttempt) check.note = store.addFailure(target, template).takeIf { it.startsWith("Not recorded") }
-                // K15: the worker's hand marks (their picks) in a rolling 7 days open re-registration.
-                if (d.handMark) check.reregister = FacePicks.reregistrationDue(store.picks.value.filter { Rules.key(it.label) == Rules.key(target) }.map { it.at }, now, settings.handMarksBeforeReregistration)
-                check.decision = d
-            }
+    // A name picked after the session opened (I5-I8): the same photo, checked by the server against that worker.
+    val pick = check.picked
+    LaunchedEffect(pick) {
+        if (pick == null || !check.byName || check.decision?.outcome != FaceOutcome.FAILED_CHECK || run == null) return@LaunchedEffect
+        val server = run.server ?: return@LaunchedEffect
+        val site = run.site ?: return@LaunchedEffect
+        val photo = check.photo ?: return@LaunchedEffect
+        check.asking = true
+        // A pick is a check of its own: its own attempt ID, so it never counts as one of the session's failed checks.
+        server.identify(site, photo, check.attempt + "-pick", pick, run.session.failedAttempts) { answer ->
+            check.asking = false
+            val step = TeamCapture.pick(run.session, answer)
+            check.mark = step.mark
+            kept(step.decision, pick)
+            show(step.decision, pick)
         }
-        val d = check.decision!!
-        val shown = name(target)
-        check.good = d.outcome in ACCEPTED || (check.own && d.outcome == FaceOutcome.NOT_REGISTERED)
-        check.headline = when (d.outcome) {
-            FaceOutcome.ACCEPTED -> if (check.own || shown == null) "Recognised" else "Recognised: $shown"
-            FaceOutcome.ACCEPTED_FAILED_ATTEMPT -> "Sent"
-            FaceOutcome.HAND_MARK, FaceOutcome.BLOCKED_BY_HAND -> "Marked by hand: ${shown ?: "this worker"}"
-            FaceOutcome.NOT_REGISTERED -> if (check.own) "Sent for the server's check" else "Not registered"
-            FaceOutcome.FAILED_CHECK -> "Not recognised"
-            FaceOutcome.TO_PM, FaceOutcome.TO_PM_AND_HR -> "Not accepted"
-            FaceOutcome.TAKE_AGAIN -> "Take it again"
-        }
-        // Said aloud: one's own name only through the person's own label; never an ID or another person's name.
-        FaceKit.voice.say(if (d.outcome == FaceOutcome.ACCEPTED && shown != null) "Recognised: $target" else if (d.outcome == FaceOutcome.ACCEPTED) "Recognised. Thank you." else d.words)
     }
     return check
 }
@@ -216,38 +246,28 @@ private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: Ca
     Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
     Text(check.headline ?: "Checking", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (good) GREEN else if (check.good == false) RED else Color.Black)
     val toPm = d != null && (d.outcome == FaceOutcome.TO_PM || d.outcome == FaceOutcome.TO_PM_AND_HR || d.handMark)
-    // In test mode nothing reaches the project manager: said with the words, so nobody believes it was sent.
-    val words = d?.words?.let { if (toPm) "$it TEST: nothing reaches the project manager from this phone yet." else it }
     when {
         !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Color.Black)
         !face -> Text("The photo goes with the save.", fontSize = 17.sp, color = Color.Black)
-        check.picked == null -> {
-            val after = SettingsInUse.now.failedChecksMarkByHand
-            val failed = run?.session?.failedAttempts?.size ?: 0
-            if (run?.session?.handMarkOpen(after) == true) {
-                // After the failed checks of this session (P155 (b)): the supervisor picks the name, the phone checks the
-                // photo against that worker, and an accepted pick is a hand mark that waits for the project manager.
-                Text("Pick the worker's name. The phone checks the photo against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
-                }
-            } else Text("Take it again. Picking a name opens after $after failed checks of one person ($failed so far).", fontSize = 17.sp, color = Color.Black)
+        check.asking || d == null -> Text("Checking with the server.", fontSize = 17.sp, color = Color.Black)
+        namesOpen(check, run) -> {
+            // After the failed checks of this session (P155 (b)): the supervisor picks the name, the server checks the
+            // photo against that worker, and an accepted pick is a hand mark that waits for the project manager.
+            Text("Pick the worker's name. The server checks the photo against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
+            }
         }
-        words != null -> Text(words, fontSize = 17.sp, color = Color.Black)
+        else -> Text(d.words, fontSize = 17.sp, color = Color.Black)
     }
     check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = RED) }
-    if (check.reregister) Text("⚠ This worker has had ${SettingsInUse.now.handMarksBeforeReregistration} or more hand marks in 7 days: the face must be registered again.", fontSize = 15.sp, color = RED)
     val photo = check.photo
     val answer: FaceShot? = when {
         !check.live || photo == null -> null
         !face -> FaceShot(photo)
-        d == null || check.picked == null || words == null -> null
-        // How the worker was chosen goes with the save (T5); a hand mark carries the session's failed attempt IDs.
-        else -> FaceShot(photo, FaceVerdict(good, check.picked, words, toPm, mark = when {
-            check.own || !good -> null
-            d.handMark -> FaceMark(if (check.byName) FaceMark.PICKED else FaceMark.BY_HAND, sessionAttempts = run?.session?.failedAttempts.orEmpty())
-            else -> FaceMark(FaceMark.MATCHED, attemptId = check.attempt)
-        }))
+        d == null || check.picked == null || check.asking -> null
+        // How the worker was chosen goes with the save (T5): built by the rules (`TeamCapture`), never here.
+        else -> FaceShot(photo, FaceVerdict(good, check.picked, d.words, toPm, mark = check.mark.takeIf { good && !check.own }))
     }
     if (answer != null && (good || d?.outcome == FaceOutcome.TO_PM || d?.outcome == FaceOutcome.TO_PM_AND_HR)) {
         Button(onClick = { onDone(answer) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(if (good) "Use this" else "Done", fontSize = 18.sp) }

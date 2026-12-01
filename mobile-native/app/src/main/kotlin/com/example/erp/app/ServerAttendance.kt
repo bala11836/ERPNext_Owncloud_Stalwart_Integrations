@@ -18,10 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.erp.face.FaceKit
 import com.example.erp.face.FaceRegister
-import com.example.erp.face.Rules
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
+import com.example.erp.core.FaceIdentify
+import com.example.erp.core.Identified
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
@@ -29,7 +30,6 @@ import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
 import com.example.erp.core.TeamFacts
 import com.example.erp.core.Tracer
-import com.example.erp.core.WorkerFace
 import com.example.erp.core.Transport
 import java.time.LocalDateTime
 import java.util.UUID
@@ -46,7 +46,7 @@ import org.json.JSONObject
  * `Attendance` as the stand-in's, and the saves through the one [Saver] with its trace. Every function here blocks:
  * call it off the main thread.
  */
-class ServerAttendance(private val reader: Transport, writer: Transport, tracer: Tracer, private val now: () -> LocalDateTime = LocalDateTime::now) {
+class ServerAttendance(private val reader: Transport, private val writer: Transport, tracer: Tracer, private val now: () -> LocalDateTime = LocalDateTime::now) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -75,9 +75,13 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        if (boot != null) lastSync = System.currentTimeMillis()
+        if (boot != null) lastSync = android.os.SystemClock.elapsedRealtime()
         return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync)
     }
+
+    /** `face_identify` (P155): one capture of the team, with its attempt ID; a pick with [employee] and the session. */
+    fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified =
+        FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
@@ -89,7 +93,7 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
         /**
          * The phone's last sync (T26). ponytail: a sync is `face_sync` with `complete: true` (P155); until the app calls
          * it (#218), the last full `bootstrap` answer stands for it. In memory only, so a restarted app without signal
-         * counts as never synced and marks nobody at a site with face attendance (the safe side).
+         * counts as never synced and marks nobody (the safe side).
          */
         @Volatile
         private var lastSync: Long? = null
@@ -152,6 +156,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         photo = senses.photo,
         refresh = refresh,
         phoneSettings = senses.settings,
+        identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
     )
 }
 
@@ -212,14 +217,7 @@ fun rememberTeamFaces(allowed: Boolean): TeamFaces? {
         if (!allowed || !FaceKit.available(context)) null
         else {
             FaceKit.start(context)
-            TeamFaces { employee ->
-                val key = Rules.key(employee)
-                when {
-                    Rules.merged(FaceKit.store.people.value).any { Rules.key(it.label) == key && Rules.usable(it) } -> WorkerFace.REGISTERED
-                    FaceKit.store.pending.value.any { Rules.key(it.label) == key } -> WorkerFace.WAITING_FOR_PM
-                    else -> WorkerFace.NOT_REGISTERED
-                }
-            }
+            TeamFaces(face = { FaceKit.store.workerFace(it) }, handMarks = { FaceKit.store.handMarks(it) }, handMarked = { FaceKit.store.addPick(it) })
         }
     }
 }
@@ -230,13 +228,15 @@ fun rememberTeamFaces(allowed: Boolean): TeamFaces? {
  * signed in (a test build), so there is no list.
  */
 @Composable
-fun FacesScreen(server: ServerAttendance?, onLeave: () -> Unit) {
+fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> Unit) {
     var people by remember { mutableStateOf<List<FaceWho>?>(null) }
     var online by remember { mutableStateOf(false) }
+    var me by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(server) {
         val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
         online = facts?.online == true
-        people = facts?.let { f -> Attendance.facePeople(f.teams.values.filterNotNull().flatMap { it.workers }, f.employee).map { FaceWho(it.employee, it.employeeName) } }.orEmpty()
+        me = facts?.employee
+        people = facts?.let { f -> Attendance.facePeople(f, everywhere).map { FaceWho(it.employee, it.employeeName) } }.orEmpty()
     }
     val shown = people
     when {
@@ -245,8 +245,8 @@ fun FacesScreen(server: ServerAttendance?, onLeave: () -> Unit) {
         shown.isEmpty() -> AttendancePage {
             TopBar(onBack = onLeave)
             Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Notice(StatusKind.INFO, "The worker list comes from the server. It is not on this phone yet: until it is, faces are registered from My team at a site.")
+            Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
         }
-        else -> FaceRegister(shown, online, onBack = onLeave)
+        else -> FaceRegister(shown, online, onBack = onLeave, me = me)
     }
 }

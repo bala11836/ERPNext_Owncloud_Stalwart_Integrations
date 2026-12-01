@@ -143,6 +143,8 @@ class FrameState(
     /** What the signed-in person may be shown, from the server's facts about them (core Access); null when nobody is
      *  signed in (a test build then shows everything with its stand-ins). */
     val screens: Set<Screen>? = null,
+    /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
+    val faceEverywhere: Boolean = false,
 )
 
 /** How long the line of an alert stays at the top of the open app. */
@@ -340,7 +342,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.FACES) {
-        FacesScreen(state.attendance, onLeave = { onTool(null) })
+        FacesScreen(state.attendance, state.faceEverywhere, onLeave = { onTool(null) })
         return
     }
     Column(Modifier.fillMaxSize()) {

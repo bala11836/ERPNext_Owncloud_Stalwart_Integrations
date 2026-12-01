@@ -54,20 +54,20 @@ import java.util.Locale
  * | O22 | the site's `own_face_required` (P155)    | true: a selfie always, checked against one's own face; false: a photo |
  * |     |                                          | where the site wants one, with no face check                          |
  *
- * Team attendance. Where the site's `face_on` is true (the server's switch AND the site's "Face attendance at this
- * site"; P155, 1 December) a present worker is marked by face: by hand only after the failed face checks of one
- * capture session (`FacePicks` K1-K16), and a phone past `days_without_sync_stop` marks nobody. Where it is false the
- * team is marked as before: by hand, with a photo where the site wants one.
+ * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
+ * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
+ * K1-K16), and a phone past `days_without_sync_stop` marks nobody. Absent stays as before (MD, 1 Dec). The site's
+ * `face_on` is not read for team marking.
  * | #   | Way in                                   | Expected                                                              |
  * |-----|------------------------------------------|-----------------------------------------------------------------------|
  * | T1  | a worker of my team, not recorded        | `can_capture`: may be marked                                          |
  * | T2  | a worker NOT of my team                  | no `can_capture`: no button; a send is refused by the server (403)    |
  * | T3  | my own record                            | never marked here: "Use your own check-in"                            |
  * | T4  | recorded by another supervisor           | no entry name and no `can_edit`: shown, not opened, not changed       |
- * | T5  | present                                  | `face_on`: the face photo the phone accepted, the place, `chosen_by`: |
+ * | T5  | present                                  | the face photo the server's check accepted, the place, `chosen_by`:   |
  * |     |                                          | `matched` with its `attempt_id`, or a hand mark (`picked`, `by_hand`) |
- * |     |                                          | with `session_attempts`; otherwise a photo where wanted, no chosen_by |
- * | T6  | present without a photo                  | `face_on`: never sent; otherwise only where the site wants none       |
+ * |     |                                          | with `session_attempts`; an absence sends no `chosen_by`              |
+ * | T6  | present without an accepted face photo   | never sent, at any site, a change too                                 |
  * | T7  | absent                                   | a reason is needed; no photo, no machine                              |
  * | T8  | the work mode                            | only for a worker who needs a machine: Operating with one of the      |
  * |     |                                          | site's machines, or Standby                                           |
@@ -89,15 +89,15 @@ import java.util.Locale
  * | T21 | my sent records                          | as `my_records` answers; a rejection shows no reason (P155)           |
  * | T22 | the next worker                          | after a save the next one still to mark                               |
  * | T23 | finding a worker                         | by part of the name or the Employee ID, on the list already loaded    |
- * | T24 | `face_on`: a worker not registered, or   | never marked present, by face or by hand: the row says why; Absent    |
+ * | T24 | a worker not registered, or              | never marked present, by face or by hand: the row says why; Absent    |
  * |     | whose first registration waits for the PM| stays as before (MD, 1 Dec) (`presentBlocked`; `face_not_registered`) |
- * | T25 | `face_on`: no face check on this phone   | nobody is marked present: the row says it is by face; Absent stays    |
- * |     | (no face files, or no face work)         |                                                                       |
- * | T26 | `face_on`: past `days_without_sync_stop` | nobody is marked, by face or by hand; My team says to sync            |
+ * | T25 | no face check on this phone              | nobody is marked present: "Face marking needs the face part on this   |
+ * |     | (no face files, or no face work)         | phone. Ask your admin."; Absent stays                                 |
+ * | T26 | past `days_without_sync_stop`            | nobody is marked, by face or by hand; My team says to sync            |
  * | T27 | the hourly limit of face checks          | only "wait" (`limit_reached`); hand marking never opens               |
  * | T28 | the server's P155 refusals               | `mark_by_hand_not_open`, `match_not_confirmed`, `phone_sync_too_old`, |
  * |     |                                          | `face_needed`, `face_switch_owner_only`: each its sentence            |
- * | T29 | `face_on` false                          | marked as before: T1-T23 only                                         |
+ * | T29 | any site, whatever its `face_on`         | face-only: T24-T26 apply everywhere (MD, 1 Dec)                       |
  */
 
 /** A shift of a site, as `bootstrap` gives it. [attendanceDate] is the date an entry made now belongs to. */
@@ -276,7 +276,8 @@ data class TeamFacts(
     val clockOffsetS: Long = 0,
     val online: Boolean = true,
     /**
-     * When this phone last synced (epoch milliseconds); null: never. Past `days_without_sync_stop` nobody is marked at a site with face attendance (T26).
+     * When this phone last synced, on the phone's time since start (`SystemClock.elapsedRealtime`); null: never. Past
+     * `days_without_sync_stop` nobody is marked (T26).
      * ponytail: a sync is `face_sync` with `complete: true`; until the app calls it (#218), the last full `bootstrap`
      * answer stands for it.
      */
@@ -284,7 +285,7 @@ data class TeamFacts(
 )
 
 /**
- * How a present worker was chosen at a site with `face_on` (`save_capture` `chosen_by`: `matched`, `picked`,
+ * How a present worker was chosen (`save_capture` `chosen_by`: `matched`, `picked`,
  * `by_hand`; P155, API.md "A capture session"). [attemptId]: for `matched`, the face check that recognised the worker;
  * [sessionAttempts]: for a hand mark, the attempt IDs of its capture session's failed checks. A hand mark always waits
  * for the PM.
@@ -636,13 +637,11 @@ object Attendance {
             "remarks" to form.remarks.trim().ifEmpty { null },
             "photo" to if (present) photo else null,
             "name" to worker.entry, "revision" to if (worker.entry != null) worker.revision else null,
-            // T5: only a present worker marked by face says how it was chosen; an absence or a site without face
-            // attendance sends no `chosen_by` (P155: never `by_hand` on every mark).
+            // T5: only a present worker marked by face says how it was chosen; an absence sends no `chosen_by`.
             "chosen_by" to face?.chosenBy?.takeIf { present },
-            // ponytail: the phone recognises on its own today, so its own capture's ID goes as `attempt_id`; the server
-            // confirms only a `face_identify` match and otherwise refuses with `match_not_confirmed`, until that call is wired.
+            // The `attempt_id` of the `face_identify` whose answer was the server's match (FaceIdentify, I1).
             "attempt_id" to face?.attemptId?.takeIf { present && face.chosenBy == FaceMark.MATCHED },
-            "session_attempts" to face?.sessionAttempts?.takeIf { present && face.handMark && it.isNotEmpty() },
+            "session_attempts" to face?.sessionAttempts?.takeLast(FaceIdentify.MOST_ATTEMPTS)?.takeIf { present && face.handMark && it.isNotEmpty() },
         ).filterValues { it != null } + placeFields(place, clockOffsetS)
     }
 
@@ -729,22 +728,27 @@ object Attendance {
     }
 
     /**
-     * [workerAction] under P155 where the site's [faceOn]: past the sync limit ([stopped]) nobody is marked and the row
+     * [workerAction] under P155, at every site (T29): past the sync limit ([stopped]) nobody is marked and the row
      * opens at most the entry (T26); a worker who may not be marked present ([presentBlocked]) can still be opened for
-     * Absent, and the row says why (T24, T25). Without [faceOn]: as before (T29).
+     * Absent, and the row says why (T24, T25).
      */
-    fun markAction(worker: TeamWorker, me: String?, faceOn: Boolean, face: WorkerFace?, stopped: Boolean): Pair<WorkerAction?, String?> {
+    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean): Pair<WorkerAction?, String?> {
         val (action, why) = workerAction(worker, me)
-        if (!faceOn || (action != WorkerAction.MARK && action != WorkerAction.CHANGE)) return action to why
+        if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
         if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
-        return action to (presentBlocked(faceOn, face) ?: why)
+        return action to (presentBlocked(face) ?: why)
     }
 
-    /** Why this worker cannot be marked PRESENT here (P155: by face; [face] null: no face check here), or null. */
-    fun presentBlocked(faceOn: Boolean, face: WorkerFace?): String? = if (faceOn) FacePicks.notMarkable(face) else null
+    /** Why this worker cannot be marked PRESENT (P155: by face; [face] null: no face check on this phone), or null. */
+    fun presentBlocked(face: WorkerFace?): String? = FacePicks.notMarkable(face)
 
     /** The people whose faces the person may register: each worker once, never the person themselves (rule 5). */
     fun facePeople(workers: List<TeamWorker>, me: String?): List<TeamWorker> = workers.filter { it.employee != me }.distinctBy { it.employee }
+
+    /** Faces of the team under More: the workers of the sites where the person supervises or checks, or of every site
+     *  for HR and the admin ([everywhere]); never the person themselves. */
+    fun facePeople(facts: TeamFacts, everywhere: Boolean): List<TeamWorker> =
+        facePeople(facts.sites.orEmpty().filter { everywhere || it.supervisor || it.verifier }.mapNotNull { facts.teams[it.name] }.flatMap { it.workers }, facts.employee)
 
     /** A draft of mine that can be sent now. A rejected (or older returned) entry is never sent again (P155). */
     fun sendable(sheet: TeamSheet): List<TeamWorker> = sheet.workers.filter { it.entry != null && it.canEdit && EntryState.of(it.state) == EntryState.DRAFT }
@@ -770,15 +774,13 @@ object Attendance {
      */
     fun markProblem(form: MarkForm, worker: TeamWorker, site: TeamSite, place: PlaceRead?, hasPhoto: Boolean): String? {
         val present = form.present ?: return "Choose Present or Absent."
-        val correcting = worker.entry != null
         return when {
             form.remarks.trim().length > MAX_REMARKS -> "The text is too long: at most $MAX_REMARKS characters."
             !present && form.remarks.isBlank() -> "Add the reason for the absence."
             present && worker.machineRequired && form.operating == null -> "Choose Operating with a machine, or Standby."
             present && worker.machineRequired && form.operating == true && site.assets.none { it.name == form.asset } -> "Choose the machine this worker operates."
-            // By face (P155, `face_on`): a present worker needs the photo the face check accepted, a correction too.
-            // Otherwise a correction keeps the entry's photo unless a new one is taken.
-            present && !hasPhoto && (site.faceOn || (site.photoForPresent && !correcting)) -> "Take the worker's photo."
+            // By face at every site (P155; MD, 1 Dec): a present worker needs the photo the face check accepted, a change too.
+            present && !hasPhoto -> "Take the worker's photo."
             place == null -> "The place is still being read."
             place is PlaceRead.Missing -> "${place.why.line} A worker cannot be marked without a place: read it again."
             else -> null

@@ -231,8 +231,13 @@ class FacePicksTest {
     fun t01WithinTheLimit() {
         assertTrue(synced(0))
         assertTrue(synced(2 * day - 1))
-        // A sync dated in the future (the clock set back) counts as no time passed.
-        assertTrue(synced(-day))
+    }
+
+    @Test
+    fun t03ASyncTimeAfterNow_isNotSynced() {
+        // A sync time after now (a broken or changed clock) never counts as synced: nobody is marked.
+        assertFalse(synced(-1))
+        assertFalse(synced(-day))
     }
 
     @Test

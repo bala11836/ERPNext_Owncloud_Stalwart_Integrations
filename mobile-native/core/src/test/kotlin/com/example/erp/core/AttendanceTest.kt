@@ -255,14 +255,14 @@ class AttendanceTest {
         val helper = worker("W1")
         val driver = worker("W2", machine = true)
         assertEquals("Choose Present or Absent.", Attendance.markProblem(MarkForm(), helper, teamSite, inside, false))
-        // T5 and T6: a photo where the site wants one; with face attendance (P155) always, a change too.
+        // T5 and T6: always by face (P155; MD, 1 Dec: every site), a change too.
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, false))
         assertNull(Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, true))
-        assertNull("a site that wants none", Attendance.markProblem(MarkForm(present = true), helper, teamSite.copy(photoForPresent = false), inside, false))
+        assertEquals("a site that wants none: by face all the same", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, teamSite.copy(photoForPresent = false), inside, false))
         val faceSite = teamSite.copy(photoForPresent = false, faceOn = true)
         assertEquals("by face, whatever the photo setting", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, faceSite, inside, false))
         assertEquals("by face, a change too", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1", "Draft", "FAE-9", edit = true), faceSite, inside, false))
-        // Without face attendance no `chosen_by` goes (P155: never `by_hand` on every mark).
+        // Without a face mark (an older caller) no `chosen_by` goes: never `by_hand` on every mark.
         val present = Attendance.markFields("SITE-A", "SHIFT-DAY", helper, MarkForm(present = true), inside, "data:x", "req-0000000000000001", "cap-0000000000000001", 0)
         assertEquals("Present", present["attendance_status"])
         assertEquals("data:x", present["photo"])
@@ -330,7 +330,8 @@ class AttendanceTest {
         val sent = Attendance.markFields("SITE-A", "SHIFT-DAY", returned, MarkForm(present = true), inside, null, "req-0000000000000001", "cap-0000000000000001", 0)
         assertEquals(listOf<Any?>("FAE-9", 2), listOf(sent["name"], sent["revision"]))
         assertFalse("the entry keeps its photo", "photo" in sent)
-        assertNull("no new photo is needed to correct", Attendance.markProblem(MarkForm(present = true), returned, teamSite, inside, false))
+        // Always by face (P155; MD, 1 Dec): a correction is marked by face again.
+        assertEquals("a correction needs the face photo again", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), returned, teamSite, inside, false))
     }
 
     @Test
@@ -403,22 +404,21 @@ class AttendanceTest {
     @Test
     fun t24_aWorkerNotRegisteredOrWaitingForThePm_isNeverMarked() {
         // The row says why; it still opens, for Absent only (MD, 1 Dec: Absent stays as before).
-        assertEquals(WorkerAction.MARK to FacePicks.NOT_REGISTERED_WORDS, Attendance.markAction(worker("W1"), "ME", true, WorkerFace.NOT_REGISTERED, stopped = false))
-        assertEquals("Not registered: cannot be marked present until the face is registered.", Attendance.presentBlocked(true, WorkerFace.NOT_REGISTERED))
-        assertEquals("Not approved yet: waiting for the project manager.", Attendance.presentBlocked(true, WorkerFace.WAITING_FOR_PM))
-        assertNull(Attendance.presentBlocked(true, WorkerFace.REGISTERED))
-        assertNull("without face attendance", Attendance.presentBlocked(false, WorkerFace.NOT_REGISTERED))
-        assertEquals(WorkerAction.MARK to null, Attendance.markAction(worker("W1"), "ME", true, WorkerFace.REGISTERED, stopped = false))
+        assertEquals(WorkerAction.MARK to FacePicks.NOT_REGISTERED_WORDS, Attendance.markAction(worker("W1"), "ME", WorkerFace.NOT_REGISTERED, stopped = false))
+        assertEquals("Not registered: cannot be marked present until the face is registered.", Attendance.presentBlocked(WorkerFace.NOT_REGISTERED))
+        assertEquals("Not approved yet: waiting for the project manager.", Attendance.presentBlocked(WorkerFace.WAITING_FOR_PM))
+        assertNull(Attendance.presentBlocked(WorkerFace.REGISTERED))
+        assertEquals(WorkerAction.MARK to null, Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = false))
         // The server's refusal (a stand-in code until P155's are posted) leads to a refresh, never to marking by hand.
         assertEquals(After.REFRESH, Attendance.refusal("face_not_registered", "x").after)
     }
 
     @Test
     fun t25_withoutTheFaceCheckOnThisPhone_nobodyIsMarked() {
-        assertEquals("Marking present is by face, and the face check is not on this phone.", Attendance.presentBlocked(true, null))
-        assertEquals(WorkerAction.MARK to "Marking present is by face, and the face check is not on this phone.", Attendance.markAction(worker("W1"), "ME", true, null, stopped = false))
+        assertEquals("Face marking needs the face part on this phone. Ask your admin.", Attendance.presentBlocked(null))
+        assertEquals(WorkerAction.MARK to "Face marking needs the face part on this phone. Ask your admin.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
         // What may not be marked anyway keeps its own reason.
-        assertEquals(null to "This is you. Use your own check-in.", Attendance.markAction(worker("ME"), "ME", true, WorkerFace.REGISTERED, stopped = false))
+        assertEquals(null to "This is you. Use your own check-in.", Attendance.markAction(worker("ME"), "ME", WorkerFace.REGISTERED, stopped = false))
     }
 
     @Test
@@ -431,9 +431,10 @@ class AttendanceTest {
         assertFalse(stopped(now - 2 * day + 1))
         assertTrue(stopped(now - 2 * day))
         assertTrue("never synced", stopped(null))
-        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", true, WorkerFace.REGISTERED, stopped = true))
+        assertTrue("a sync time after now", stopped(now + 1))
+        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
         // A draft is only opened then, never changed.
-        assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", true, WorkerFace.REGISTERED, stopped = true))
+        assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = true))
         assertTrue(FacePicks.stopWords(limit).endsWith("Go where there is signal and let the phone sync."))
     }
 
@@ -455,10 +456,12 @@ class AttendanceTest {
     }
 
     @Test
-    fun t29_withoutFaceAttendance_theTeamIsMarkedAsBefore() {
-        // Neither the face, nor the sync limit, nor the face files decide at such a site.
-        assertEquals(WorkerAction.MARK to null, Attendance.markAction(worker("W1"), "ME", false, null, stopped = true))
-        assertEquals(WorkerAction.MARK to null, Attendance.markAction(worker("W1"), "ME", false, WorkerFace.NOT_REGISTERED, stopped = false))
+    fun t29_everySiteIsFaceOnly() {
+        // No switch turns face off for team marking (MD, 1 Dec): a site whose `face_on` is false marks by face too.
+        val off = teamSite.copy(faceOn = false, photoForPresent = false)
+        assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1"), off, inside, false))
+        assertEquals(WorkerAction.MARK to "Face marking needs the face part on this phone. Ask your admin.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
+        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
     }
 
     @Test
@@ -468,6 +471,17 @@ class AttendanceTest {
             mapOf("name" to "S2", "label" to "S2", "shifts" to emptyList<Any>()),
         )))
         assertEquals(listOf(true, false), sites?.map { it.ownFaceRequired })
+    }
+
+    @Test
+    fun facesUnderMore_onlyTheSitesThePersonSupervisesOrChecks_unlessHrOrTheAdmin() {
+        val a = teamSite.copy(name = "A", supervisor = true)
+        val b = teamSite.copy(name = "B", supervisor = false, approver = true)
+        val c = teamSite.copy(name = "C", supervisor = false, verifier = true)
+        fun sheet(vararg ids: String) = TeamSheet(ids.map { worker(it) }, ids.size, false, null, 0)
+        val facts = TeamFacts("ME", listOf(a, b, c), mapOf("A" to sheet("W1", "ME"), "B" to sheet("W2"), "C" to sheet("W3")), emptyList())
+        assertEquals(listOf("W1", "W3"), Attendance.facePeople(facts, everywhere = false).map { it.employee })
+        assertEquals(listOf("W1", "W2", "W3"), Attendance.facePeople(facts, everywhere = true).map { it.employee })
     }
 
     @Test

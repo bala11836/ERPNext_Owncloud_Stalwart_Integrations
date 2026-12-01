@@ -56,6 +56,9 @@ class Request(
     val label: String, val aura: FloatArray, val alpha: DoubleArray, val made: Long,
     val ownScore: Double?, val lookAlike: String? = null, val lookAlikeScore: Double? = null,
     val failScore: Double? = null, val fails: Int = 0, // a re-registration: against the failed checks' faces, and how many
+    // The app's registrations (P155; API.md `face_enrol`): a first registration waits for the PM too (`kind: first`),
+    // and [by], who registered it, may never approve it. The trial's own page leaves both empty.
+    val kind: String? = null, val by: String? = null,
 )
 
 object Rules {
@@ -264,6 +267,9 @@ object Rules {
         return Reg.Ask(Request(own?.label ?: label, a, alpha, at, ownScore, alike?.label ?: waiting?.lookAlike,
             alike?.score ?: waiting?.lookAlikeScore, failScore, fails.size))
     }
+
+    /** The signed-in person [me] may approve [r]: never their own registration, and never one whose maker is unknown. */
+    fun mayApprove(r: Request, me: String?): Boolean = r.kind == null || (me != null && r.by != null && key(r.by) != key(me))
 
     /** Why the PM cannot approve this request now, or null. Checked again at approval: the people may have changed
      *  since the request was made, and requests made before the floor existed are still on the phone (audit T-C3). */

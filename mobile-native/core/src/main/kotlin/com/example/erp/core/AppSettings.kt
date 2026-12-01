@@ -80,7 +80,7 @@ package com.example.erp.core
  * The face rows are the server's own names (P155; sir, #225, 1 December 2026; API.md "What every answer to a phone
  * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
  * `parse`. ponytail: the app does not read the face download yet (#218), so the defaults hold until it does.
- * `days_without_sync_stop` stops ALL team marking at a site with face attendance, by face and by hand (a sync is
+ * `days_without_sync_stop` stops ALL team marking, at every site, by face and by hand (a sync is
  * `face_sync` with `complete: true`). `failed_checks_mark_by_hand` counts per capture session, with no minutes
  * window. `hand_mark_review_percent` is counted by the server (a week's marks are not on the phone). The older keys
  * `face_pick_limit`, `face_watch_percent`, `face_stop_days` and `face_wipe_days` are gone; the face check of one's

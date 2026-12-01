@@ -18,6 +18,11 @@ discussion that led to a decision is not repeated here.
 - **Every client, not only mail (owner, 1 December 2026: "yes"):** the Drive web client, the documents client and
   the ownCloud desktop and iOS clients listed `password` too; it is removed from all of them, with their
   duplicates. No client offers it now; `tests/test_signin_clients.py` checks every client.
+- **The gateways (proxy providers) keep authentik's own grant set**, `password` included. authentik resets it on
+  every start and save (`ProxyProvider.set_oauth_defaults`, called by its `proxy_set_defaults` reconcile), because
+  its outpost uses it for header sign-in. A change would not last, so none is made (owner asked, 1 December 2026;
+  checked on the test sign-in service, 2026.8.7). For a proxy provider, the `password` grant needs an app password or
+  a service account's token, and people cannot make app passwords (P18), so it gives no way in with a password.
 
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
 

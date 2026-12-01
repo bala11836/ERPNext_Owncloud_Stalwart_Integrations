@@ -522,6 +522,8 @@ class Review(unittest.TestCase):
         # P158 6(b) (joined on #218): the background re-check job commits per capture by design. It runs outside any
         # request, never inside a call the log keeps; only these three job functions of face_sync may commit.
         jobs = {('face_sync.py', 'drain_site'), ('face_sync.py', 'check_capture'), ('face_sync.py', '_move_on')}
+        # P144 (joined on #218): load_test is a bench-only tool for made-up accounts, never whitelisted, never a request.
+        jobs |= {('load_test.py', name) for name in ('make_accounts', '_make', 'remove_keys')}
         import ast
         for path in files:
             if path.exists():

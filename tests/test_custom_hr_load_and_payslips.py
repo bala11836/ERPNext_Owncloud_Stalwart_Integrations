@@ -240,7 +240,9 @@ class AfterTheRun(Harness):
         body = (ROOT / 'erpnext_drive_integrations' / 'custom_hr' / 'face_phone.py').read_text(encoding='utf-8')
         download = body.split('def download(', 1)[1].split('\ndef ', 1)[0]
         self.assertIn('stand_in_phone(doc)', download)
-        self.assertIn("filters.append(['name', 'in', sorted(made_up_ids)", download)  # the cursor names made-up only
+        # the cursor names made-up only (since the join with P159: within the person's own sites as well)
+        self.assertIn("set(made_up_ids) if scope is None else set(scope) & set(made_up_ids)", download)
+        self.assertIn("filters.append(['name', 'in', sorted(allowed_ids)", download)
         self.assertIn('touched = [e for e in touched if e in made_up_ids]', download)
         self.assertLess(download.index('made_up_ids = made_up_employee_ids()'), download.index('following = '))
         self.assertIn('standing_list(limits, made_up_only=stand_in)', download)
@@ -257,6 +259,8 @@ class AfterTheRun(Harness):
         self.patch(p, 'current_version', lambda: 5)
         self.patch(p, 'oldest_version', lambda: 1)
         self.patch(p, 'made_up_employee_ids', lambda: {'EMP-QA'})
+        # P159 joined: the phone also holds only its person's sites; the load supervisor's site has both workers
+        self.patch(p, 'phone_scope', lambda user: {'EMP-QA', 'EMP-REAL'})
         self.patch(p, 'standing_list', lambda limits, made_up_only=False: [])
         self.patch(p.face_service, 'engine', lambda: types.SimpleNamespace(model_id='m'))
         self.patch(p.face_service, 'all_rules', lambda: {})

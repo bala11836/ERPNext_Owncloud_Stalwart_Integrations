@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.Alerts
+import com.example.erp.core.AppSettings
 
 /** Every tap on the Alerts screen. All are required. */
 class AlertActions(
@@ -24,7 +26,7 @@ class AlertActions(
     /** Makes a signal on the phone itself after a short wait, so the phone can be locked first. */
     val signal: (data: Map<String, String>) -> Unit,
     val removeAll: () -> Unit,
-    /** "Remind me in 2 hours", asked for inside the app. */
+    /** "Remind me later" (B47), asked for inside the app. */
     val remind: () -> Unit,
     /** The person is looking at a place ("chat", "notice", "mail"): its alert has done its work and goes. */
     val seen: (what: String) -> Unit,
@@ -39,7 +41,9 @@ const val TEST_WAIT_SECONDS = 10
  * phone's delivery address.
  */
 @Composable
-fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions) {
+fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, remindHours: Int = AppSettings.DEFAULTS.remindHours) {
+    val remind = Alerts.remindLabel(remindHours)
+    val every = if (remindHours == 1) "every hour" else "every $remindHours hours"
     val clipboard = LocalClipboardManager.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -62,7 +66,7 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions) {
                 style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
             )
             MainButton("Test my alerts", { actions.signal(mapOf("kind" to "test")) })
-            Text("It rings in about $TEST_WAIT_SECONDS seconds; the phone may take up to a minute. Lock the phone now, or close the app, to see the full page a real approval shows. \"Remind me in 2 hours\" on a real approval brings it back every 2 hours, at any hour, until nothing waits.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            Text("It rings in about $TEST_WAIT_SECONDS seconds; the phone may take up to a minute. Lock the phone now, or close the app, to see the full page a real approval shows. \"$remind\" on a real approval brings it back $every, at any hour, until nothing waits.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
             Eyebrow("The kinds")
             for (kind in AlertKind.entries) RowCard(R.drawable.ic_bell, kind.title, kind.text + " Tap for the phone's own switch.", onClick = { actions.openKind(kind) })
@@ -71,20 +75,22 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions) {
                 Eyebrow("Test signals (test builds)")
                 Text("Each arrives after about $TEST_WAIT_SECONDS seconds (the phone may take up to a minute), also when the app is closed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 Text("While the app is open and unlocked, an approval shows a line at the top instead of the full page, and chat and mail make no banner. Leave the app or lock the phone to see the alert itself.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                Text("In test builds \"Remind me in 2 hours\" comes back after 2 minutes. The two approvals below name things of the made-up Inbox, so Approve and Reject on the alert open them.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                fun approval(doctype: String, name: String) = mapOf("kind" to "approval", "needs" to "decide", "doctype" to doctype, "docname" to name)
-                OutlineButton("Signal: an approval", { actions.signal(approval("Payment Entry", "payment")) })
-                OutlineButton("Signal: a second approval", { actions.signal(approval("Leave Application", "leave")) })
+                Text("In test builds \"$remind\" comes back after ${if (remindHours == 1) "1 minute" else "$remindHours minutes"}. The two approvals below name things of the made-up Inbox, so Approve and Reject on the alert open them.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                // The owner's shapes of 28 November 2026: a kind, the server's mark, and a short code for the sort of thing.
+                fun approval(about: String, mark: String) = mapOf("v" to "2", "kind" to "approval", "needs" to "decide", "mark" to mark, "about" to about)
+                fun remove(mark: String) = mapOf("v" to "2", "kind" to "remove", "mark" to mark)
+                OutlineButton("Signal: an approval", { actions.signal(approval("payment", STAND_IN_PAYMENT)) })
+                OutlineButton("Signal: a second approval", { actions.signal(approval("leave", STAND_IN_LEAVE)) })
                 OutlineButton("Signal: reminder, 3 waiting, 8 hours", { actions.signal(mapOf("kind" to "reminder", "count" to "3", "oldest_hours" to "8")) })
-                OutlineButton("Signal: the second approval was decided", { actions.signal(mapOf("kind" to "remove", "doctype" to "Leave Application", "docname" to "leave")) })
-                OutlineButton("Signal: the first approval was decided", { actions.signal(mapOf("kind" to "remove", "doctype" to "Payment Entry", "docname" to "payment")) })
-                OutlineButton("Signal: rejected, to correct", { actions.signal(mapOf("kind" to "returned", "doctype" to "Test", "docname" to "back")) })
+                OutlineButton("Signal: the second approval was decided", { actions.signal(remove(STAND_IN_LEAVE)) })
+                OutlineButton("Signal: the first approval was decided", { actions.signal(remove(STAND_IN_PAYMENT)) })
+                OutlineButton("Signal: rejected, to correct", { actions.signal(mapOf("v" to "2", "kind" to "returned", "needs" to "decide", "mark" to "000000000000000000000000000000c3")) })
                 OutlineButton("Signal: a chat message to me", { actions.signal(mapOf("kind" to "message", "room" to "direct-Project manager")) })
                 OutlineButton("Signal: a message in a team room", { actions.signal(mapOf("kind" to "message", "room" to "site-a-engineers", "prio" to "normal")) })
                 OutlineButton("Signal: the chats were read elsewhere", { actions.signal(mapOf("kind" to "read", "what" to "chat")) })
                 OutlineButton("Signal: mail", { actions.signal(mapOf("kind" to "mail", "mail" to "t4")) })
                 OutlineButton("Signal: the mail was read elsewhere", { actions.signal(mapOf("kind" to "read", "what" to "mail")) })
-                OutlineButton("Signal: with a name and an amount in it", { actions.signal(mapOf("kind" to "approval", "doctype" to "Test", "docname" to "three", "title" to "Pay A. Example 1,50,000.00", "body" to "Pay A. Example 1,50,000.00")) })
+                OutlineButton("Signal: with a name and an amount in it", { actions.signal(mapOf("v" to "2", "kind" to "approval", "mark" to "000000000000000000000000000000d4", "about" to "Pay A. Example 1,50,000.00", "title" to "Pay A. Example 1,50,000.00", "body" to "Pay A. Example 1,50,000.00")) })
                 OutlineButton("Remove every alert now", actions.removeAll, danger = true)
 
                 Eyebrow("Delivery address (test builds)")

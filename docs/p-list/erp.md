@@ -1,6 +1,6 @@
 # ERP: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -282,7 +282,7 @@ recognises the face, clears that person's attendance and the supervisor moves on
 people with the app uses the fingerprint instead (P82), so this item covers only team attendance.
 
 **What (owner decisions, 26 November 2026):**
-- **No team faces on the supervisor's phone.** Face data lives on our server only.
+- **No team faces on the supervisor's phone.** Face data lives on our server only. **Superseded on 30 November 2026 (P135):** the face numbers are also kept, encrypted, on attested field attendance phones, because most sites have no signal.
 - **Bulk onboarding:** HR (or the project manager) enrols each field worker with one good phone, checked against the
   worker's ID: several angles (front, left, right, up, down) on video. True 3D needs a depth sensor, which only
   iPhones have; on Android it is several 2D views. The server keeps encrypted face templates (numbers), not the
@@ -419,6 +419,81 @@ public PR #101 (`p95/pm-queue`).
 
 **Status:** in progress.
 
+**#185 (the colleague's AuraFace engine, 30 November 2026): accepted by the owner, with a recorded exception.**
+- **Owner:** "my colleague added some PRs. clear them so he doesn't wait for me ... any conflict, discuss with me";
+  after the review and the licence test, "go" to: record the exception, merge #185, the agent's four fixes, the
+  blink-or-turn check as P125, a draft quote request to InsightFace.
+- **Review (independent reviewer, read only):** careful code (access, names, photos not stored, off unless a site
+  switches it on); blocking was the licence evidence and three "Choosing a tool" musts.
+- **Licence test (test server, 30 November 2026):** InsightFace's own `glintr100.onnx` (official antelopev2 pack,
+  GitHub release v0.7) and AuraFace's, compared layer by layer in network order: same architecture, unrelated learned
+  filters (103 filters of 4096 values or more: cosine median 0.000, maximum 0.016; a fine-tune keeps far more).
+  AuraFace is not derived from InsightFace's non-commercial model. Files deleted afterwards.
+- **Exception accepted by the owner** (Choosing a tool, "Actively maintained"): AuraFace v1 unchanged since August
+  2024; the MiniFASNet ONNX files kept by one person; Silent-Face inactive since October 2023. No maintained free
+  alternative was found (SFace has an open weights-licence question and recognised worse in the trial; LibreFaceRec
+  is AuraFace's weights; InsightFace's models need a paid licence, price on request). Conditions: **review before
+  face attendance is switched on for real on production, or by 28 February 2027, whichever is first**; the pins stay
+  fixed by checksum and watched; P125 adds a liveness step that does not rely on MiniFASNet.
+- **On the test site before the merge:** test ERP `1b29967` (combination with #185 applied): 92 suites; face queue
+  live checks 37/37 and custom_hr 94/94 (rolled back); the engine loads with the pinned models and refuses a blank
+  photo; `hr_may_capture` and `test_crowd` off.
+- **Agent's follow-ups (owner: "Me"):** a failed live reading at enrolment must not count as live; the test-only
+  switches refused in code on production; the engine's error log kept (`defer_insert`); `/face-trial` only where face
+  attendance is on. Smaller, later: a rate limit on identification and enrolment, an HR override for genuine
+  look-alikes, the live thresholds' floor.
+- **Quote request to InsightFace:** drafted for the owner to send (`docs/drafts/insightface-quote-request.md`).
+
+### P125 — A live-person step in the app before a face is sent (blink or turn on request)
+
+**App:** mobile · **Also touches:** erp · **State:** open
+
+**Why (owner, 30 November 2026, "go"):** the server's check for a printed photo or a screen (MiniFASNet) is not
+maintained upstream (P95's recorded exception). A random small action the person does in front of the camera cannot be
+done by a photograph or a recording made earlier, and does not rely on that model.
+
+**What:**
+- **App (the colleague):** at a face check-in and at enrolment, the app asks for one or two random actions (blink;
+  turn the head left or right) and confirms them live with Google MediaPipe's face landmarks (Apache-2.0, maintained,
+  on the phone; nothing extra leaves the phone), then takes the photograph within the same few seconds. It sends the
+  photograph with the challenge it asked and that it was passed.
+- **Server (the agent):** a site setting makes the step required; a face check-in or enrolment from a site that
+  requires it is refused without a passed step; the record keeps that the step was passed (not the video). The
+  server's own check stays as a second line.
+- **Records:** decision log, register (MediaPipe on the phone), the open-source list, SOP for a person who cannot do
+  the action (an injury): the supervisor records attendance by hand, as today.
+
+**How it is tested:** on the test site with a made-up account: a printed photo and a phone screen fail the step; a
+real person passes; a check-in without the step is refused where required and accepted where not.
+
+**Depends on:** P95 (#185), P50 (the native app's camera screens).
+
+**Owner, 30 November 2026: yes to the developer's eight server requests for the app's attendance and face screens**
+(posted on public #193; the owner answered them 1 to 8 in this order, all yes or ok):
+1. a rejection is final: `review` and `review_many` get a final Reject beside Return, with a reason; the person who
+   recorded the entry is told the day does not count; "send back to correct" becomes a site setting, off;
+2. own check-in: whether it needs approval stays a site setting; a rejection there is final too (replaces
+   `self_correct` for rejected entries; Returned stays correctable);
+3. no separate engineer check: Pending Verification becomes a site setting, off;
+4. `bootstrap`'s `sites[]` carry `shift_now`, as `check_in_sites[]` do;
+5. `save_capture` carries how the worker was chosen (matched, picked from the offered, chosen by hand) and the score,
+   shown to the project manager;
+6. a second registration of an existing person is confirmed by the project manager or the HR manager before use;
+   that day's attendance goes to the project manager, marked;
+7. `bootstrap` says per site whether face attendance is on;
+8. the consent agreement's current version and text per language from the server.
+Built in public draft #197 (`p122/app-screens`, a3e5474, on #193); the app's screens are the developer's.
+- **Owner, 30 November 2026, "all 4 are ok for me"** to the helper's choices: (1) a second registration is confirmed
+  by the site's project manager or the HR Manager role, never by the person who registered it or the worker; (2)
+  enrolling again after a face model change is not a second registration; (3) every entry made while the new
+  registration waits is marked and goes to the project manager; (4) how a wrong rejection is put right stays open
+  in the SOP for now (no reopen path built).
+
+**Owner, 30 November 2026 (to acts-d1, recorded here at its request):** "30": up to 30 workers under one supervisor
+and up to 30 people enrolled in one go. acts-d1's suggestion on public #193 from that: face capture and
+identification limited to 120 an hour per person (not 60), enrolment to 40 an hour (not 20), and the app backing off
+on a 429 answer. To be applied with the next change to #193 (not started; the owner's "done" first).
+
 ### P103 — Request ID on every app action, and "what happened to my request"
 
 **App:** erp · **Also touches:** mobile · **State:** open
@@ -447,6 +522,8 @@ check of the revision the person saw on verify, approve and return. Not merged, 
 **Still open here:** nothing for attendance. The request ID and the version check for other ERPNext approvals
 (`apply_workflow`) moved to P118, because they need a call of our own in front of ERPNext's.
 
+**Merged, not deployed (29 November 2026, owner's "go"):** public #161 at `118500e` (16:01 UTC; tested head `dc89b44`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
+
 **Related:** P50 (native app), P104 (version handshake), P105 (five-phone test round), P118.
 
 ### P104 — Version handshake between the server and the mobile apps
@@ -467,6 +544,8 @@ below the minimum shows "update needed" on the test site.
 `bootstrap`, a test that fails when a mobile-facing function or field changes without the fingerprint) and on the
 test site since 28 November (same receipt as P103). Not merged, not on production. Whichever of #151, #156 and #161
 merges later renews the fingerprint and adds the two new modules the apps call.
+
+**Merged, not deployed (29 November 2026, owner's "go"):** public #156 at `923c044` (16:03 UTC; tested head `9913f61`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
 
 **Related:** P50, P103, P105.
 
@@ -810,14 +889,28 @@ Each is what is built or will be built unless the owner says otherwise:
   department) and follow-ups (a manager's nudge, on the trail and in the person's Inbox).
 - **Replaced:** section 5 above (the Tasks counter beside the bell, the board as a screen of its own) and the
   phone's separate Tasks screen in section 6. The nine dashboards stay screens of their own.
-- **Open with the owner:** the brand icon was to toggle full screen (P111, P09): does it now lead to the Inbox, and
-  where does full screen go (the agent's suggestion: the user menu). Search is taken to stay in the bar. The mail
-  card shows subjects (agent's default; the other choice is counts only).
+- **Answered by the owner (29 November 2026):** the brand icon "will act as Home button = minimize everything and
+  shows inbox on the desk"; search stays in the top bar ("yes"). Full screen, which the brand icon toggled until
+  now (P111, P09), is dropped: "full screen not required anymore" (owner, 29 November 2026). P09 (the portal's
+  full-screen toggle) is to be closed as no longer wanted. The mail card shows subjects
+  (agent's default; the other choice is counts only).
 - **Told:** the session that holds the Desk top bar (it changes the bar in public #166 once this is recorded); the
   app developer on public #114 (issuecomment-7249883535).
 - **Build order now:** step 2 is the Inbox home on the Desk (cards, groups, Mine and Team, turnaround,
   follow-ups) with one call that returns the whole Inbox; then pick-up (step 3), reminders and escalation (step 4),
   the phone (step 5).
+
+**Changed for the phone only (owner, 29 November 2026, later the same day):** the Desk keeps one Inbox; the phone
+splits it into Cockpit, Tasks and Inbox (bar: Cockpit, Tasks, Inbox, Chat, More; details and the owner's words in
+P50). For this item:
+- The phone has a **Tasks** tab with "my work" and Mine | Team; a task is not also a line in the phone's Inbox. The
+  phone therefore asks the tasks part and the Inbox part separately; the one call for the whole Inbox stays right
+  for the Desk.
+- **Notices are in the Inbox only** (the Notices room in chat is dropped), so the Inbox's call of step 2 must carry
+  them ("for my information").
+- **"Make a task" on a chat message** (managers): `team_tasks.api.add` must accept the chat message as the source;
+  `service.add` already stores a source, the call does not pass one.
+- Recorded in public draft #172 (on top of #169). Told to session system32-7c, which holds this item. Not built.
 
 **On the test site (29 November 2026, about 09:00 IST):** step 1 runs on the test ERP in the test combination
 `test/desk-top-bar` `2ef6edb` (the other session's `90fc6f1` plus this module). 85 suites in the image; 37 of 37
@@ -850,4 +943,89 @@ can be finished without what its kind asks for; each of the five levels sees its
 the Desk counter, the board and the phone agree; an overdue task is escalated on the set day; the SOPs and the
 register entries are in the same pull requests as the behaviour.
 
+**Owner, 29 November 2026, about 18:00 IST:** "we planned to build and bring tasks, notifications, dashboards in
+inbox that shows on home. i suppose you'll start building it after we're done discussing. right" and "we dont have
+data now but pl give some place holders and headers to show how it looks in future". This confirms the hand-over
+of step 2 to session system32-7c; building starts after the owner's "done".
+- The Desk's one Inbox on the home page shows, in groups with headers: approvals and alerts, tasks (Mine | Team for
+  supervisors and above), notices ("for my information"), and the dashboards.
+- Where there is no data yet, each group shows its header and placeholder cards marked "Example" with made-up
+  figures, so nobody takes them for real numbers; the dashboards use the owner's nine names (P53) as placeholders.
+  A placeholder goes as soon as its real source exists.
+
+**Owner, 30 November 2026, on the developer's questions about the phone's Tasks tab: "yes"** to all four
+recommendations: (1) no fingerprint to start a task, set it to waiting or add one for oneself; fingerprint for
+confirm, cancel, give to someone else and moving a date; (2) the Tasks tab's number = my overdue + due today +
+waiting for my confirmation; (3) overdue by the server's date; (4) a new task always has a due date, not in the past
+(the server will require it). **"go"** to the server items the app lacks: people's names on tasks, a list of finished
+tasks, a photo as proof (built now); applying for and cancelling leave (after the owner's four HR answers).
+
 **Related:** P53, P111, P108, P118, P119, P120, P110, P50, P72, P74, P103, P104, P105.
+
+### P122 — The person's own check-in on the phone: shift, selfie, no location, made-up location, correction, refusal codes
+
+**App:** erp · **Also touches:** mobile · **State:** in progress
+
+**Why (owner, 29 November 2026):** the app developer's questions 5 to 9 and 11 on public #114
+(issuecomment-7252371893) showed six gaps in the own check-in. The agent recommended an answer to each; owner:
+"go", then "Questions 5, 6, 7, 8, 9 and 11 mean new server work on attendance — you do this while my colleague will
+be working on mobile app". Answers posted on #114 (issuecomment-7253057017).
+
+**What (as built):**
+1. A Field Site setting "Own check-in without a selfie", off by default (question 5).
+2. The server chooses the shift from the time; from two hours before a shift starts, that shift (question 6). The
+   two hours are the agent's number (`domain.SHIFT_LEAD`).
+3. `self_correct`: a returned own check-in is corrected on the same entry and sent again (question 7).
+4. No location at all: accepted with the mark `location_missing`, never approved without an approver (question 8).
+5. A location the phone marks as made up is refused; approvers and attendance managers get a note (question 9).
+6. A `code` beside the sentence on every refusal of the own check-in (question 11).
+
+**Acceptance (test site):** each of the six, live; the earlier attendance checks still pass; older apps still work.
+
+**Progress (29 November 2026):** public draft #173 (`p122/own-check-in`, `9df8d9f`, on top of #161), CI passed on
+`3f0bd2b`. On the test ERP in the combination `test/desk-top-bar` `b2b4791` (receipt
+`p122-p108-test-erp-b2b4791`): 94 of 94 custom-hr live checks, among them the 9 new ones; 86 suites in the image.
+**Not done:** no phone has used it; the supervisors' screens still refuse with the code `refused`; codes for team
+capture, transfer and review are a later step. When #173 and #156 are both merged, the app-contract fingerprint must
+be renewed in whichever merges second (done in the test combination: `fd6d98812d72`).
+
+**Merged, not deployed (29 November 2026, owner's "go"):** public #173 at `19e3f95` (16:07 UTC; tested head `f5508e3`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
+
+**Related:** P50, P103, P104, P82, P105.
+
+### P135 — Offline face attendance: the server side, the settings and the agreement
+
+**App:** erp · **Also touches:** mobile, test-site · **State:** in progress
+
+**Why (MD's decisions of 30 November 2026, confirmed by the owner the same day):** most sites have no signal, so recognition also runs on the phone. This supersedes P95's "no team faces on the supervisor's phone". The owner settled the legal point: face attendance is part of attendance and a precondition of the employment, with no withdrawal; the worker still accepts the agreement at registration, and the acceptance is recorded. The supervisor holds the team's face numbers, encrypted, and that is admitted in the guides.
+
+**What:**
+- phone hardware key attestation checked on the server (locked bootloader, verified boot, our app's signature), with no face data for a phone that fails it;
+- the face numbers of every registered field worker, encrypted to the attested phone key, versioned, with deletions first;
+- every synced capture re-checked ("agrees" / "disagrees" to the PM);
+- the picked-name table (match; resembles from the floor, counted; below the floor to the PM; another worker's face to the PM and HR);
+- failed attempts counted on the server (3 in 7 days, 1 hour apart, 10 minutes as one), and a re-registration request approved by the PM;
+- picks capped (5) and a supervisor watch (10 % a week) alerting HR, the PM and the admin;
+- 5 failures in 10 minutes means marking by hand;
+- `face_withdraw` only for "Employment ended" or "Wrong face found";
+- codes on every face refusal;
+- the self-update from strong server matches, never replacing the registered templates;
+- the add-on and voice files with checksums;
+- every limit in one "Field Face Settings" page with defaults and checked ranges; the match line and the floor are owner-only;
+- the agreement version 3 and the supervisor's guide (public #213).
+
+**Tested by:** unit tests per point (the attestation with synthetic chains), then the joint test with #212 on the test site.
+
+**Related:** P95, P125, P105, P134, P136; public #212, #213.
+
+### P136 — The team capture refuses a made-up location
+
+**App:** erp · **Also touches:** mobile · **State:** in progress
+
+**Why (found in the review of #212, 30 November 2026; owner: "fix it"):** `service.capture` (team marking) never reads `mock_location`. A supervisor with a location-spoofing app could mark a team present from anywhere, while the app says the server refuses it. Self check-in, correction and check-out already refuse it.
+
+**What:** the team capture refuses a made-up location with the same code and background note as the self paths, with tests.
+
+**Tested by:** unit tests; the joint test with #212 on the test site.
+
+**Related:** P95, P122, P134; public #212.

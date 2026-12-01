@@ -41,6 +41,28 @@ person, or without consent, makes attendance records wrong and breaks the worker
 5. If the worker accepts: record the agreement version and the language the worker read, confirm the identity check, and capture the
    face from every angle the app asks for (front, left, right, up, down). Repeat if the app reports that the angles do
    not look like the same person.
+5a. **The app says the face is already enrolled as another employee.** Stop. Only HR or the Field Attendance
+   Manager may go on, and only for a genuine look-alike, such as an identical twin (P125). They:
+   - see both people in person, or the enrolled one by a video call HR arranges, and check **both** original
+     identity documents (name, date of birth, photograph) against each person and their employee records;
+   - confirm the two are different people with different documents; if anything does not fit (the same document,
+     one person answering for both, an employee nobody has met), do not override: tell HR's lead, it may be a
+     ghost worker;
+   - enter the reason in the app in their own words (10 to 300 characters, for example "identical twin of the
+     enrolled employee; both identity documents seen in original"); the system records it with who and when on
+     the consent record. Never write document numbers in the reason.
+   Anyone else does not retry with other photographs: they send the worker to HR.
+5b. **A second registration waits for confirmation** (owner, 30 November 2026). When the worker already has a face
+   enrolled, or after a look-alike override (5a), the app says the registration waits for confirmation. Until it
+   is confirmed the new face is not used; the worker's team attendance goes to the project manager, marked. The
+   **project manager of the worker's site or an HR manager**, not the person who registered it, opens the waiting
+   registrations, and:
+   - checks why the worker was registered again (a new phone, a poor first registration, a look-alike) with the
+     person who registered them, and for a look-alike that step 5a was followed;
+   - sees the worker in person, or by a video call HR arranges, against their identity document;
+   - chooses **Confirm**, or **Reject** with a reason (in their own words; no document numbers). A rejected
+     registration is deleted; the earlier face, if any, stays in use. If anything does not fit, reject it and tell
+     HR's lead.
 6. Bulk onboarding: work through the team list one worker at a time; never enrol from photographs brought by someone
    else, from a screen, or from a group photo.
 7. **Withdrawal:** when a worker asks to withdraw, record the reason in their words and withdraw at once in the app.
@@ -56,11 +78,18 @@ person, or without consent, makes attendance records wrong and breaks the worker
 - A supervisor or engineer who enrolled their own team: the project manager looks over the new enrolments in the
   next approval round (the consent record names who recorded it).
 - The app confirmed the enrolment with the number of angles.
+- Waiting second registrations are cleared in each approval round: the project manager for their sites, HR for
+  the rest.
+- A look-alike override: HR looks over the overrides of the month (Biometric Consent records with a look-alike
+  reason) and confirms each one was checked as in step 5a.
 
 ## Record
 
 - The system keeps the consent record (agreement version, language, who recorded it, when, identity checked) and
-  the encrypted templates; no photographs and no copy of the identity document.
+  the encrypted templates; no photographs and no copy of the identity document. For a second registration it also
+  keeps who registered it, who confirmed or rejected it, when, and the reason.
+- The app shows the agreement version and text the server gives (site config `custom_hr_face` -> `agreement`); the
+  admin updates them there when a new version is approved.
 - The agreement text and its versions: [draft 1](face-attendance-agreement.md), for the lawyer's review; the languages
   and translations are in the private companion.
 

@@ -2,6 +2,7 @@ name: Offline checks
 on: [push, pull_request]
 permissions:
   contents: read
+  pull-requests: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -33,6 +34,20 @@ jobs:
         working-directory: integrations/authentik/invite-recovery
       - run: node --test integrations/authentik/invite-recovery/test_invitations.mjs
       - run: find erpnext_drive_integrations/public integrations -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: Another author's work only with its own acceptance (P123)
+        # Last, and also after a failed step, so the tests above always run and report while outside work waits for
+        # its acceptance. It checks the pull request's head, not GitHub's temporary merge commit, and reads the
+        # acceptance from a maintainer's review or comment as they are when it runs (so a re-run picks it up).
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          python tools/check_foreign_commits.py --base "origin/$BASE_REF" --head "$HEAD_SHA"
+          --github "$REPO" --pr "$PR_NUMBER"
 
   # The native Android app's own checks (P50; P100: the mobile app is checked in CI): logic tests, Android lint with
   # warnings as errors, the screen tests with the link robot and a debug build, with every library's checksum checked.

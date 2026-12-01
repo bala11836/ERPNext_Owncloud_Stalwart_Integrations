@@ -21,6 +21,42 @@ them. The step-by-step procedures are linked; the reasons are in `docs/decisions
   the phone; approvers confirm attendance.
 - **Anything unusual is shown to the admin**, and a key that is not used, or is misused, removes itself.
 
+## The Inbox (decided 29 November 2026; being built)
+
+One place, with one name on the Desk and in the app. **The Inbox collects all alerts and notifications, from the
+workflows and from the applications themselves.** On the Desk it is the first thing a person sees: the Desk opens
+into it. The phone app shows the same content in three places (see the end of this section) and opens on Cockpit.
+
+- **On top, three cards:** approvals waiting for you; the gist of your unread mail; chat mentions of you.
+- **Below, one list in three groups:**
+  1. **Needs my decision:** approvals; finished work that waits for your confirmation; for managers, work that has
+     no person yet.
+  2. **My work:** what a manager gave you or the system picked up for you (a service that is due, a document that
+     runs out, a filing), overdue first.
+  3. **For my information:** notices. They clear when read. The admin also finds the system's alerts here.
+- **A click on anything opens the application it belongs to.**
+- **Managers** (supervisors and above) switch between **Mine** and **Team**. Team shows the pending work of their
+  people: by project and department, per person, with turnaround times, and lets them give work, pass it on and
+  follow up. Who sees which team is in [Team tasks](team-tasks.md).
+- There is no separate alerts button, notification bell or task screen to check on the Desk.
+- **What is real and what is an example (from 29 November 2026):** approvals, your work, notices and the system's
+  alerts are real. The mail and chat cards and the dashboards show examples, marked "Example", until they are
+  connected. Do not act on an example.
+- **Clearing notices:** opening a notice marks it read and it leaves the Inbox; "Mark all as read" clears them all.
+  An alert leaves when the problem is resolved, not when it is read. Work that waits for your confirmation and,
+  for managers, work with no person yet are under "Needs my decision"; they leave when you confirm or assign
+  them.
+- **In the phone app the same content is in three places** of the bottom bar, which reads Cockpit, Tasks, Inbox,
+  Chat, More:
+  - **Cockpit** (the app opens here): your attendance with its check-in button, your own numbers, and for managers
+    the dashboards;
+  - **Tasks:** "my work", and Mine | Team for managers;
+  - **Inbox:** approvals, the mail and chat cards, and "for my information".
+- **Notices addressed to you are read in the Inbox only.** You have no personal Notices room in chat; group rooms
+  for announcements stay.
+- **Only an approval rings on the phone.** New or overdue work arrives with the normal sound; notices are silent.
+- **Company chat is not private:** messages are kept by the company and can be read by its administrators.
+
 ## Every employee with the app (decided, not built yet; today people sign in with an invited passkey)
 
 | Situation | What you do | What the system does |
@@ -49,11 +85,24 @@ Procedures: [onboarding and re-onboarding](onboarding-identity-and-biometrics.md
 | Marking the team | Photograph each worker, one at a time. No need to choose the worker first. | Recognises the worker among your team for that shift and records the attendance in your name. |
 | The phone asks the worker to turn the head or blink | Let them; it takes seconds. | Checks on the phone that it is a live person, not a picture or a screen. |
 | The system is not sure | Pick from the two or three closest names it shows. | Marks your choice for the project manager. |
-| No connection | Keep photographing; the app shows "queued". | Sends the captures when you are online; what it cannot settle goes to the project manager. You get no instant confirmation offline. |
-| A worker who did not agree to face attendance | Mark them the usual way (choose the worker, photograph). | The project manager approves as before. |
+| No connection (most sites) | Keep photographing as usual. | Recognises the worker on your phone, without signal. When you are online again it sends everything, and the server checks every photo again; only what the phone and the server disagree on goes to the project manager. |
+| The name is wrong or the face is not recognised | Retake with the app's tips; if it still fails, pick the worker's name. | The phone checks the photo against that worker's face. A weak resemblance is accepted but counted; no resemblance, or another worker's face, goes to the project manager (and HR). Picking names often alerts HR, the project manager and the admin. |
+| A worker whose face is not registered yet, or keeps failing | Mark them by hand with a photo; ask for re-registration when the app offers it. | The project manager approves the entry, and approves the re-registration. |
 | Machine workers | Give the machine or standby as today. | A recognised operator without it waits for the project manager. |
 
-You never hold the team's face data: it stays on the server, never on your phone.
+**You hold your workers' face data.** So that attendance works without signal, your phone keeps the face numbers
+(face templates, never photographs) of the registered field workers, and the photos waiting to be sent. They are
+personal data of your workers:
+- they are locked with your phone's fingerprint key and can be opened only by the app, with your fingerprint;
+- your phone must pass the hardware check (no rooted, unlocked or custom-system phone); otherwise it gets no face data;
+- they are wiped when you sign out, when your role is removed, and after some days without contact with the server
+  (an admin setting); face marking stops after some days without a sync (an admin setting);
+- never copy, photograph or share them, and never let anyone else use your phone for attendance;
+- a lost or stolen phone: tell HR and the admin at once.
+
+Every worker accepted this when their face was registered: face attendance is part of their employment, and the
+[agreement](face-attendance-agreement.md) tells them their face numbers are kept, locked, on the field attendance
+phones. ([procedure](field-face-enrolment-and-consent.md))
 
 ## Project manager (approval: live; the rest decided, partly built)
 
@@ -78,8 +127,9 @@ You never hold the team's face data: it stays on the server, never on your phone
 ## Admin (sign-in administrator)
 
 - **Approve** access after the project manager's identity check; remove keys and devices when asked or needed.
-- **Groups:** decide who is in the Apple exception group (kept small; its members may use Apple Passwords on their
-  own Apple devices and get one extra tablet session) and how many unused days each group's keys are allowed.
+- **Groups:** add every Apple user to the Apple exception group (its members may use Apple Passwords on their own
+  Apple devices and get one extra tablet session) until the Apple version of the app exists, and take each person out
+  once they have set up that app. Also set how many unused days each group's keys are allowed.
 - **Computers:** only company computers with a certificate can sign in; you list and remove them. (decided, not
   built)
 - **Alerts:** you receive the system's alerts and exceptions, on a widget on your Desk and by mail when built, by
@@ -91,7 +141,13 @@ You never hold the team's face data: it stays on the server, never on your phone
 
 - **Older phones (below Android 14)** use the app's own QR route for computers. It is retired when no such phone
   is left; nothing changes for the user.
-- **iPhones:** an Apple version of the app follows; until then the exception group covers Apple users.
+- **iPhones and iPads:** an Apple version of the app follows. Until then every Apple user is in the exception group
+  and signs in with Apple Passwords; those keys travel with their Apple ID (an accepted risk until the app). The app
+  will make one key on the iPhone and, on request, another on the iPad, each kept on that device only; the admin
+  approves each device and then takes the person out of the group.
+- **Tablets (Android and iPad):** everyone has two devices, one phone and one computer. A tablet is added only on
+  request, approved by the admin, with its own key that signs in that tablet and nothing else (not a computer by
+  QR, not the phone). (decided, not built)
 - **Before real sign-ins and before production:** the security review of the QR route, and the legal opinion on
   face attendance.
 

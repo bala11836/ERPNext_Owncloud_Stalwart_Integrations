@@ -3,8 +3,12 @@
  const MAIL='https://mail.example.com';
  const params=new URLSearchParams(location.search);
  const pendingKey='office-mail-picker.pending';
- const supplied=params.get('office-mail-picker');
- if(supplied&&/^[a-f0-9-]{36}$/.test(supplied))sessionStorage.setItem(pendingKey,JSON.stringify({nonce:supplied,at:Date.now()}));
+ // Mail names the window 'office-file-picker-<nonce>'. Web's sign-in can drop the query before this script runs
+ // (P126, 30 November 2026), so the window's name is the fallback. A name never restarts the 10-minute limit.
+ const named=(/file-picker-([a-f0-9-]{36})$/.exec(window.name||'')||[])[1];
+ const supplied=params.get('office-mail-picker')||named;
+ let stored=null;try{stored=JSON.parse(sessionStorage.getItem(pendingKey)||'null');}catch{}
+ if(supplied&&/^[a-f0-9-]{36}$/.test(supplied)&&(supplied!==named||stored?.nonce!==supplied))sessionStorage.setItem(pendingKey,JSON.stringify({nonce:supplied,at:Date.now()}));
  let pending;
  try{pending=JSON.parse(sessionStorage.getItem(pendingKey)||'null');}catch{return;}
  if(!pending||Date.now()-pending.at>10*60*1000||!window.opener)return;
@@ -41,7 +45,7 @@
    if(length>25*1024*1024)throw Error('Choose a file smaller than 25 MB.');
    const bytes=await response.arrayBuffer();if(bytes.byteLength>25*1024*1024)throw Error('Choose a file smaller than 25 MB.');
    reply('office-picker:file',{bytes,filename:resource.name,contentType:resource.mimeType||response.headers.get('Content-Type')||'application/octet-stream'},[bytes]);
-   sessionStorage.removeItem(pendingKey);
+   sessionStorage.removeItem(pendingKey);window.name='';
   }catch(error){reply('office-picker:error',{error:error instanceof Error?error.message:'Files attachment failed.'});busy=false;}
  });
 })();

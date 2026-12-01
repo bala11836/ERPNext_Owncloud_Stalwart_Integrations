@@ -1,6 +1,6 @@
 # Mail: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -10,19 +10,16 @@ Stalwart mail server and Bulwark webmail: delivery, policy, migration, attachmen
 
 Part of the P list: back to the [index and priority order](../p-list.md). Items are numbered across the whole project; a new item goes into the list of the app it belongs to (or `general`), and `python3 tools/p_index.py` refreshes the index.
 
-### P12 — PTR and external mail delivery
-
-**App:** mail · **Also touches:** none · **State:** blocked
-
-**Status:** provider request pending and external deliverability unverified.
-
-The final audit still returned PTR `provider-host.example.net` for 203.0.113.10, rather than mx.example.com. Follow up with the hosting provider, verify matching forward/reverse DNS and mail authentication, then test external reception/sending and delivery results. Earlier internal mail and SMTP envelope tests are not proof of external deliverability.
-
 ### P15 — Existing SMTP health alerts
 
 **App:** mail · **Also touches:** none · **State:** open
 
 **Status:** pre-existing email-health alerts were visible during browser acceptance; current delivery health was not re-certified by package consolidation.
+
+**Carried over from P12 (closed 27 November 2026):** Stalwart writes no delivery log (zero console lines since its
+restart, no log file in the container), so a failed outside delivery leaves no trace on the server. Turning on a
+delivery log belongs here. Outside sending and receiving were proven on 27 November (receipt
+`p12-production-outside-delivery-20261127`).
 
 Inspect the latest native SMTP/queue errors and the hourly monitor, verify the sole integration sender using an authenticated TLS/NOOP test, and distinguish stale alerts from a current failure. Earlier envelope checks and the working web inbox do not prove current outbound mail. Coordinate a real send/receipt acceptance test when scheduled.
 
@@ -54,7 +51,24 @@ seven years.
 
 **App:** mail · **Also touches:** none · **State:** open
 
-**Status:** discussion required; the previous “suite-only” wording is not a selected policy for the new stack.
+**Status:** **decided by the owner, 29 November 2026, about 18:40 IST:** "we dont allow using chat and email on other devices. its only our mobile app and desktop portal both access is controlled by passkeys" ... "if you're not sure, now is the time to change the rules everywhere to enforce this policy". Until now
+this item was still open (the agent had recommended refusing other mail apps, P50's mail entry); the policy is now
+the owner's rule, and enforcement is built after the owner's "done".
+- **The rule:** a person reads and sends mail only in the Desk (the webmail inside it) and in our phone app. Both are
+  reached only through the sign-in service with a passkey (P08, P82). No other mail app on any device: not the external mail provider,
+  Outlook, Apple Mail or Thunderbird.
+- **Enforced on the server, not only hidden:**
+  - IMAP, POP3 and mail submission (ports 587 and 465) closed for people; ManageSieve closed; calendar and contacts
+    for other apps (CalDAV, CardDAV) closed too (agent's reading: they are part of mail).
+  - JMAP, the interface the webmail and our app use, accepts only the sign-in service's tokens issued to those two
+    clients; no passwords and no app passwords for people.
+  - Kept: receiving mail from the internet (port 25), and the sender-only service accounts of the ERP and the
+    sign-in service (MAIL-2), which are not people.
+  - Exactly how Stalwart refuses each one is checked on the test server first (listeners, its sign-in settings).
+- **Tested:** on the test site, a normal mail app (IMAP, submission) and a JMAP call with a password are refused;
+  the Desk's webmail and the app's JMAP sign-in still work; the ERP's and the sign-in service's mail is still sent.
+- Drive's own desktop and phone apps are not covered by this rule (chat and mail only); the owner says if they
+  should be.
 
 Discuss portal/webmail versus native Mail clients and required JMAP/IMAP/POP/submission/DAV access. Preserve current authenticated public Mail/private administration, SMTP reception, ERP/authentik SMTP sending and required integrations while deciding. Do not disable endpoints or alter exposure from this note. See [access-policy discussion](../roadmap.md#access-policy-requiring-discussion).
 
@@ -63,7 +77,64 @@ Discuss portal/webmail versus native Mail clients and required JMAP/IMAP/POP/sub
 **App:** mail · **Also touches:** general · **State:** open
 
 **Linked (owner, 21 November 2026):** taken up together with **P70** (domain split: `tenant.example` becomes production's
-mail domain on our server) and **P63** (demo on `example.com`); still blocked by P12 (PTR).
+mail domain on our server) and **P63** (demo on `example.com`). The P12 blocker (PTR and outside delivery) closed on
+27 November 2026.
+
+**Step 0 done (27 November 2026, owner's go on the step-by-step plan).** Read-only, except one test message (see
+P12). P12 closed the same day: sending, receiving and inbox placement verified.
+- **Owner decisions (27 November):**
+  - **Mail only.** Contacts and calendars stay out of scope.
+  - `test.example.com` stays for test only. The P70 rehearsal on test uses a neutral domain.
+- **The three Google mailboxes** (owner's admin console screenshot, 27 November):
+
+  | Mailbox | Mail size | Last sign-in |
+  |---|---|---|
+  | `accounts@tenant.example` | 2.66 GB | 2 weeks ago |
+  | `ramesh@tenant.example` | 1.54 GB | over a year ago |
+  | `headoffice@tenant.example` | 6.97 GB | 1 week ago |
+
+  About 11.2 GB in total. **Owner (27 November): `ramesh@` moves as a personal mailbox**, like the other two, even
+  though it has not been used for over a year.
+- **Production mail today:**
+  - only the domain `example.com`: 8 users and 3 groups, DKIM `v1-ed25519-20261113` and `v1-rsa-20261113`, both
+    published;
+  - `tenant.example` not added;
+  - mail data 82 MB;
+  - 280 GB free on the VPS, enough even with the P69 journal copy (about 22 GB). Backups grow by the same amount;
+    their duration to be checked after the copy.
+- **Access from mail apps:** IMAP 993 and submission 465 listen only on the tailnet address (and the internal Docker
+  networks); only 25 is public. After the move, the three users can use webmail from anywhere. Phone and desktop mail
+  apps only work over the tailnet. Opening 993 or 465 publicly is a separate decision with a security review. The
+  agent recommends webmail only for now.
+- **DNS of `tenant.example`:** still Google Cloud DNS (`ns-cloud-b*.googledomains.com`), MX `1 smtp.google.com`, no SPF
+  or DMARC, DNSSEC signed delegation, registrar Openprovider with a transfer lock. The agent recommends keeping DNS at
+  Google for the move (records changed in Google's DNS settings) and transferring the registration later, before
+  any Workspace cancellation. **Owner (27 November): keep DNS at Google for the move.** The registrar transfer is a
+  later, separate step, and must happen before any Workspace cancellation, because the domain was bought through
+  Workspace.
+- **Step 1 done (owner, 27 November):**
+  - no aliases, no groups, no forwarding or send-as;
+  - POP and IMAP access both on;
+  - the admin console's "Email setup status" for `tenant.example`: MX `1 smtp.google.com` Complete, SPF Missing,
+    Google DKIM (`google._domainkey`) Incorrect (not published).
+  - Lookups from the Mac find no A, `www`, TXT or CAA record. The zone holds only NS, SOA, MX (TTL 14400) and the
+    DNSSEC DS, so nothing is lost when our records are added.
+- **Step 2 as proposed (not started):**
+  - **Found:** `integrations/mail/stalwart_bootstrap.py` handles one `mail_domain` only, so a second domain needs a
+    code change. Adding it by hand would not be reproducible from the repository. Webmail sign-in maps the sign-in
+    address to a full mailbox address (`office_mailbox` claim), so two domains work there without code.
+  - **Plan:**
+    1. A public PR (neutral names): extra domains with their own DKIM keys and accounts from the private profile,
+       with tests, README and a decision entry.
+    2. A rehearsal on test with a made-up domain, then removed.
+    3. On production after the merge: rollback point; `tenant.example` and three empty mailboxes; sign-in mapping; the
+       DNS values for Step 3. MX stays on Google. Rollback: delete the empty domain and mailboxes.
+  - **Open question for the owner:** who signs in to `headoffice@` and `accounts@` (one person, or several sharing
+    a password), and with which sign-in address; the same for `ramesh@`. Several people → agent recommends a
+    shared (Group) mailbox with named members, like `noreply` and `response`; one person → a personal mailbox.
+- **Paused (owner, 27 November 2026):** "take this up after a couple of days, when our app signup is ready; it'll be
+  better to enroll users and let them use the email". Resume when sign-up and enrollment are ready (probably P13 and
+  P25; confirm with the owner on resume). Nothing was set up on any server for P19.
 
 **Feasibility: possible (24 November 2026).** The registrar transfer, DNS control
 and three-mailbox migration have documented routes. Published terms were reviewed.
@@ -110,6 +181,13 @@ approved scope. See [migration scope](../roadmap.md#5-three-google-workspace-mai
 **App:** mail · **Also touches:** general · **State:** open
 
 **Status:** owner request and go, 21 November 2026; paused the same day. Owner chose **Community edition only** and gave the go for an isolated test on 24 November 2026. **Isolated test passed** (results below); public branch `p69/community-retention` at `ffee5bb` (rehearsal script, CI passed, no PR yet). Not on the real test mail, not on production. Owner decided retention, access and scope on 24 November 2026 and gave the go for records, code, test-site rollout and a PR (production needs a separate go).
+
+**30 November 2026 (session acts-78):**
+- Public #69 is on the test site and up to date with main.
+- A browser check found that, with permanent delete refused, webmail left every saved version of a draft in Drafts.
+- The owner chose option A: replaced or sent drafts move to Trash, and `retention.py drafts` removes unsent drafts from Trash after a day.
+- Built as `59c7af4` and tested on the test site with webmail `mail-test:0d6913a` (receipt `p69-test-webmail-drafts-0d6913a`).
+- #69 is ready for the owner to clear. Production needs its own go, with the production-only checks listed in the PR.
 
 Configure Stalwart so that company mail is **retained** and a user cannot remove it for good: deleting in webmail,
 phone or desktop clients must not destroy the company's copy. Plan first, then test on the test site, then production.
@@ -283,9 +361,9 @@ leaves draft is a real-user look at those texts (receipt `p53-p72-p69-test-combi
 
 ### P116 — Mail inside the Desk: one fixed left pane
 
-**App:** mail · **Also touches:** portal · **State:** open
+**App:** mail · **Also touches:** portal · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner, with a screenshot of the test site); **nothing built**. Not ranked yet.
+**Status:** built on a branch and on the test site (public draft PR #166, receipt `p116-test-mail-single-pane-f262446`), 29 November 2026; **not checked by a person, not on production**. Wide screens only; on a phone the webmail keeps its own layout. Earlier status: recorded 28 November 2026 (owner, with a screenshot of the test site); **nothing built**. Not ranked yet.
 
 **What the owner asked for**
 1. The narrow first pane goes, and with it the keyboard-shortcuts and notifications buttons.
@@ -299,3 +377,18 @@ universal bell (P111). The keyboard shortcuts keep working; only the button that
 fixed pane cannot stay open: its behaviour there is designed with P111's narrow-screen layout.
 
 **Records:** register entry for the overlay on the webmail's screens, in the same pull request (see P111).
+
+**Owner's look at the test site (29 November 2026, two screenshots): four changes.** Accepted and reviewed, not
+started (owner: "dont start until i send last msg and say done").
+1. **The account menu covers the row of icons beneath the account name.** It opens in its usual place, over the
+   row our overlay draws there. Fix: when it opens from the account name, it starts below the row.
+2. **The "+" goes.** It is the webmail's own "add an application" button; hidden like the other unused icons.
+3. **Narrowing the window and widening it again leaves Mail jumbled** (only the list's search line is drawn).
+   Likely cause, from the code: below 1024 px the webmail folds the folder pane; our overlay reopens a folded pane
+   only once per visit and hides the fold button, so nothing brings it back. Fix: reopen it whenever the window
+   is wide again and measure the row again. To be reproduced in a browser first.
+4. **Mail's own search goes** ("search is not required in app. it should work in universal search reliably"):
+   the search box, its filter button and the "/" shortcut are hidden; the select-all box and the menu stay
+   (agent's choice). The Desk's search finds mail reliably (P53, amended the same day).
+- **Tested:** on the test site, the menu opened, the "+" gone, the window narrowed and widened several times with
+  and without the pane open; the search with test mails (P53's four cases).

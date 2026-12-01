@@ -1,6 +1,6 @@
 # Portal (eZone): P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -17,14 +17,6 @@ Part of the P list: back to the [index and priority order](../p-list.md). Items 
 **Status:** final shared menu is deployed in native Desk apps; Raven/Insights retain their separate native SPA navigation.
 
 Reconcile the user's “all Frappe apps” request against these separate interfaces. Any equivalent shared-action/module layout for those SPAs needs a per-app mapping; it has not been implemented. Do not treat Desk-hook coverage as proof of identical navigation across every installed Frappe-based app.
-
-### P09 — Portal fullscreen toggle
-
-**App:** portal · **Also touches:** none · **State:** open
-
-**Status:** home-logo toggle is implemented; manual browser acceptance is unconfirmed.
-
-A previous automated click reported fullscreen unavailable. Verify a real user click enters and exits fullscreen in the target desktop browser, then check touch/mobile behavior or provide an appropriate fallback if unsupported.
 
 ### P47 — Company website as the front door of the app portal
 
@@ -251,11 +243,83 @@ day-planning widgets; not started, nothing designed yet.
   dashboard beside them; and how this fits the existing rule that each widget asks the app with the person's own
   session.
 
+**Amended (owner, 29 November 2026, after looking at Mail on the test site): the search must be reliable in every
+app and reach all our data.** Recorded, not started (owner: "dont start until i send last msg and say done").
+- **Owner's words:** "i assume the process you explained need to be applied to all other apps if we want search to
+  work reliably"; "since all our data is unencrypted, i believe the search should be able to look all the data
+  available with us and bring the result"; "if you need a good search engine, lets explore that".
+- **Reliable in every app, not only Mail.** What the agent found in Mail (the Desk asks an app the moment it opens
+  it, before the app has loaded, so the question is lost; an app still signing in answers "nothing"; a missing
+  answer looks like "nothing found") holds for every app answered through a frame. The fix, for each of them:
+  1. each app's script tells the Desk when it is ready; the Desk holds a search until then (a few seconds) and
+     asks once more when no answer comes;
+  2. each app waits for its own sign-in to finish before it searches;
+  3. the results carry one line per app: searching, not signed in, nothing found, so silence never looks like
+     "nothing found";
+  4. a result opens the item in that app's pane.
+  - **Tested** in each app with test data in four cases: the app not opened yet, already open, right after the
+    page loads, after switching apps; and that each result opens the right item.
+- **Reach: the content, not only names.**
+  - ERP: records and their text fields, beyond the 32 record types Frappe's global search indexes today.
+  - Drive: file contents (the owner's 27 November "turn on content search" becomes part of this).
+  - Mail: message bodies; attachments to be checked.
+  - DMS: the documents' text (Paperless-ngx already reads it).
+  - Chat: messages, now that no room is encrypted (P73), so the chat server can search them.
+- **Who sees what does not change.** "Unencrypted" means our servers can read the data, not that everyone may: a
+  person finds only what they may open in that app.
+- **Owner's requirement, made clear the same day:** "i want universal search no matter if an app is holding that
+  piece of info or its sleeping"; "the searching person should be able to find it if he has access to it". Asking
+  the apps one by one at search time is too slow ("it'll take ages").
+- **So: one search engine in our deployment** (proposed by the agent; the owner's yes is still to come). It is
+  filled in the background from every app and answers alone, whether or not an app is open or awake:
+  - for each item it keeps the text, a link and **who may open it** (ERP roles and record permissions, Drive space
+    members and shares, the mailbox's owner and delegates, DMS owners and permissions, chat room members);
+  - a search shows only what the person may open; the app checks again when the item is opened;
+  - kept up to date by each app's change events where they exist, otherwise by a sync every few minutes; a lost
+    access can show in results until the next update (to be measured);
+  - it holds a copy of all text: private network only, on our servers, behind the Desk; it can be rebuilt from the
+    apps, so it needs protection, not a backup of its own;
+  - it changes the owner's decision 1 of 27 November (each app answers for itself).
+  - The tool is chosen through "Choosing a tool": Meilisearch, Typesense and OpenSearch, and first whether
+    something we run already does it (PostgreSQL or MariaDB full-text search); size measured on the test server.
+- The reliability fix in the frames above is then needed only for opening a result in its app, not for searching.
+- **Open for the owner:** yes to a search engine; then the tool, after the comparison.
+- **Owner's proposal, the same day, replacing the engine for now:** "can we give a drop down to search box for users
+  to select in which app the search should find? user can select only one app in that list and the command
+  triggers app's native search app and produce the search result as if the native search app gave the result /
+  its just we're moving the search field out of the app to the desk and nothing changes".
+  - **Agent's review: it works**, and it is simpler: no new program, no copy of our text, each app keeps deciding
+    who sees what (the owner's decision 1 of 27 November stands).
+  - The Desk's box gets a list of apps; one is chosen, by default the app that is open. Searching switches to that
+    app's pane and runs the app's own search there, so the person sees the app's own results screen.
+  - Only the chosen app is woken: the first search in an app not yet opened waits a few seconds while it loads
+    (the readiness fix above), later ones are immediate. The apps' own search boxes are hidden (Mail first, P116).
+  - Each app finds what its own search finds: Drive only names and tags until its content search is turned on
+    (owner, 27 November); the ERP only its indexed record types. Not one list across apps.
+  - Per app, to be checked in the design: ERP (global search), Insights (ERP records by name), Drive, Mail, DMS,
+    Chat (messages in the person's rooms); an app with no search of its own is not in the list.
+  - The search engine stays on record as a later step if one list across all apps is wanted.
+- **Owner, the same day: "yes, do it / but wait for my other points".** The drop-down is decided and the engine
+  parked; building waits for the owner's "done".
+- **Reversed (owner, 30 November 2026), after using it:** "each app uses specialized search parameters ... its bad
+  to generalize the search"; then "ya, ok put back the apps's one search / but the company wide intranet search this
+  we keep the P item alive and consider in future". So: every app's own search comes back (Mail's box and filters,
+  Chat's search; Drive, the DMS and the ERP keep theirs), and the Desk's search box and its app list go. Not
+  started (owner: "dont work on them until i say i'm done").
+- **Kept alive for the future:** one company-wide search engine across all apps (the comparison of PostgreSQL search
+  and Meilisearch on the test server first). Parked until the owner takes it up.
+
 ### P111 — Desk: an always-visible top bar instead of the auto-hiding menu
 
-**App:** portal · **Also touches:** erp, drive, dms, mail, editor, raven · **State:** open
+**App:** portal · **Also touches:** erp, drive, dms, mail, editor, raven · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner's change of mind, in a series of messages); **nothing built**. Starts
+**Owner, 29 November 2026 (through session acts-07): the brand icon is the Home button** (minimises every
+application and shows the Desk's home); **full screen is not required any more**; the bell and the Alerts entry
+leave the bar (alerts and notifications go to the Inbox, P121); search stays. Built: public #166 3fb20e2 and #134
+2e62b81; on the test site in 644abee (receipt `p111-test-home-chat-spaces-644abee`). Not seen in a browser yet.
+
+
+**Status:** built on a branch and on the test site (public draft PR, receipt `p111-test-desk-top-bar-f27e9b1`), 28 November 2026; **not checked by a person, not on production**. Not built: font size and mode inside Mail and the editor, mode inside Drive, the chat screen inside the Desk. Earlier status: recorded 28 November 2026 (owner's change of mind, in a series of messages); **nothing built**. Starts
 when the owner says go. Not ranked yet.
 
 **What the owner asked for**
@@ -298,11 +362,86 @@ entry in the register of our changes to upstream apps in the same pull request (
 version, re-apply or re-check at an upgrade), so it is carried into every image build and re-applied when an
 upstream application is updated.
 
+**Owner's look at the test site (29 November 2026, screenshot of Insights in the Desk): "remove collapse button at
+bottom".** Accepted, not started (owner: "dont start until i send last msg and say done"). The night list's item 2
+(hide it) was built but never seen working, and the screenshot shows it still there. Likely cause, to be checked
+in a browser: our session script hides it by its label only when it runs inside Insights' own page, which may not
+load the ERP's scripts, or the control is not a button. Fix: hide it from a script that Insights' page does load,
+by the control itself rather than its label; check it as an account that has Insights.
+
+**Owner's look (29 November 2026, five screenshots of a narrowed browser): "frappe apps are showing bottom buttons
+when browser size is reduced".** Accepted, not started. On a narrow window the ERP's own pages (ERPNext, HR,
+onboarding, India Compliance, Frappe's automation) draw Frappe 16's phone bar at the bottom: Home, Search,
+Notifications, Profile. Inside the Desk all four are already in the Desk's bar (the logo is Home, the search box,
+the Inbox for notifications, the user button). Fix: hide that bar whenever an ERP page is shown inside the Desk,
+at every width; opened on its own, outside the Desk, the ERP keeps it. Insights is checked too. Tested by
+narrowing and widening the window in each ERP app inside the Desk, and once outside it.
+
+**Owner's look (29 November 2026): "when desktop browser is in reduced size, last two apps are cutting off / but
+when viewed on phone browser, they're shown in horizontal scroller / why am i not getting it in desktop browser".**
+Accepted, not started. Cause: the app strip does scroll sideways, but its scroll bar is hidden (built that way
+for phones, where a finger swipes it); a mouse's wheel scrolls up and down, not sideways, so on a computer the
+last apps cannot be reached. Fix: when apps are cut off, a small arrow appears at that end of the strip and
+scrolls it; the mouse wheel over the strip scrolls it sideways; a faded edge shows more is there. Phones keep the
+swipe. Tested by narrowing the window until apps are cut, then reaching every app with the arrows, the wheel and
+a touchpad, and on a phone.
+
+**Owner's look (29 November 2026, screenshot of the DMS's left pane): five changes.** Accepted, not started.
+1. Attributes opens with an arrow like Manage and Administration, not the round "+".
+2. No icons in the Attributes menu (its entries, and the icon beside "Attributes" itself, since Manage and
+   Administration have none: agent's reading).
+3. Manage, Attributes and Administration sit together as one group, at the same indent and spacing.
+4. "Paperless-ngx v…" sits at the very bottom of the pane.
+5. "Remove the url from it": the agent's reading is the round (i) after the version, which opens the "check for
+   updates" box with its "How does this work?" link; the line becomes plain text with nothing to click. Update
+   checks stay off (our upstream watch does that job).
+Tested on the test site, wide and narrow, light and dark, opening and closing each group.
+
+**Owner's look (29 November 2026, two computer and two phone screenshots of Drive): three changes.** Accepted, not
+started.
+1. **On Preferences, the Preferences entry disappears under the mouse.** It belongs to the left pane we copy next
+   to the account page (night list item 3); its hover colours are likely the background's. Fix: the same hover look
+   as Drive's own entries; checked in light and dark.
+2. **Spaces are still big tiles on a phone.** Fix: on narrow screens the spaces list is shown as compact rows, like
+   the folders inside a space (the view Drive already has); the computer keeps its view unless the owner wants rows
+   there too.
+3. **A narrowed computer window keeps the left pane, a phone hides it.** Seen on the Preferences page, where the
+   pane is our copy, which has no narrow-screen rule; Drive's own pane folds by itself. Fix: our copy folds at the
+   same width as Drive's own pane and opens from the same button; the other Drive pages are checked at that width.
+Tested by narrowing and widening a computer window on each Drive page, and on a phone.
+
+**Owner's look (29 November 2026, about 18:00 IST): three more Desk changes.** Accepted, not started.
+1. **The test site's refresh button shows its "Refresh data" box only on the Desk home, not while an app is
+   open.** Likely cause: the box is drawn behind the open app's frame. Fix: it opens above every app. Test site
+   only; production has no such button.
+2. **Chat and DMS have the same colour in the strip.** Fix: Chat gets a colour of its own.
+3. **Drive and DMS look alike** (both a page icon, in different colours). Fix: DMS gets a different symbol (a
+   folder of documents or a stamp, agent's choice, shown to the owner on the test site).
+- **Owner: "make sure you're keeping track of all changes we're making. they should be applied automatically when
+  we update upstream app".** Every change on this list gets its entry in the register of our changes to upstream
+  apps (`docs/upstream-customizations.md`), in the same pull request. Our changes live in the repository and are
+  applied by every build, so a new upstream version gets them without anyone redoing them; where the new version
+  changes what we change, the build stops (re-apply entries) or the upgrade's re-check list on the test site names
+  it (re-check entries), before production.
+
+**Owner's look (29 November 2026, about 18:35 IST, screenshot of Chat with the Desk in dark mode): "apps are not
+respecting dark mode. i'm posting for chat here but you chk other apps too".** Accepted, not started.
+- **Cause:** the Desk tells each open app the chosen mode through our script inside that app. Mail, Drive and the
+  DMS have one and follow it; the ERP's Desk pages follow it; Chat (Element) has no script of ours, so it stays
+  light. Insights and the ERP's other screens built on Frappe UI may not load our script (as with Insights'
+  Collapse button). The office editor was left light on purpose earlier; the owner's request now includes it.
+- **Fix, per app:** Chat follows the mode through our overlay (P73); the Frappe UI screens get it from a script
+  they do load; the editor gets its dark look (the document page itself may stay white, as in the editor's own dark
+  look); Cameras (P87) follows it too. Every app gets the mode again when it reports ready (the same handshake as
+  the search, P53), so an app opened after the switch is right from the start.
+- **Checked in every app of the strip,** inside the Desk: Light, Dark and Auto; switching while the app is open;
+  opening the app after switching; a reload.
+
 ### P112 — Applications open only inside the Desk
 
-**App:** portal · **Also touches:** erp, drive, dms, mail, editor, signin · **State:** open
+**App:** portal · **Also touches:** erp, drive, dms, mail, editor, signin · **State:** in progress
 
-**Status:** recorded 28 November 2026 (owner); **nothing built**. Not ranked yet.
+**Status:** built on a branch and on the test site as a proxy rule (same pull request and receipt as P111), 28 November 2026; **not on production**. The chat screen still opens in its own tab. Earlier status: recorded 28 November 2026 (owner); **nothing built**. Not ranked yet.
 
 **What the owner asked for:** none of our applications may be opened on its own by entering its address in a
 browser; a direct address redirects, hard, to the Desk.

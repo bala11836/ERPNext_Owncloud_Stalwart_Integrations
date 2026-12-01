@@ -54,7 +54,7 @@ sealed interface LockResult {
 /**
  * The fingerprint lock. A key is made inside the phone's secure chip and can be used only for the moment of one
  * strong fingerprint match: no PIN, no pattern. The chip destroys it when a fingerprint is added to the phone; the
- * app erases it after [LockRules.MAX_MISSES] misses in a row. That key locks a random data key, and the data key
+ * app erases it after the set number of misses in a row (B45, 5 by default). That key locks a random data key, and the data key
  * is what opens the app: without a match there is nothing in the app's storage that can be read.
  */
 class PhoneLock(context: Context) {
@@ -202,6 +202,18 @@ class PhoneLock(context: Context) {
         }
     }
 
+    /**
+     * One miss, written at once, so closing the app after a miss does not give the tries back. True when it erased:
+     * the set number of misses in a row (B45), within the hard limits of [LockRules].
+     */
+    internal fun countMiss(): Boolean {
+        val now = misses + 1
+        prefs.edit(commit = true) { putInt(MISSES, now) }
+        val erases = LockRules.erases(now, SettingsInUse.now.lockMisses)
+        if (erases) erase(KeyLoss.MISSES)
+        return erases
+    }
+
     private fun ask(
         activity: FragmentActivity,
         title: String,
@@ -220,13 +232,6 @@ class PhoneLock(context: Context) {
             }
         }
 
-        /** Written at once, so closing the app after a miss does not give the tries back. True when it erased. */
-        fun countMiss(): Boolean {
-            val now = misses + 1
-            prefs.edit(commit = true) { putInt(MISSES, now) }
-            if (LockRules.erases(now)) erase(KeyLoss.MISSES)
-            return LockRules.erases(now)
-        }
         lateinit var prompt: BiometricPrompt
         prompt = BiometricPrompt(
             activity,
@@ -296,7 +301,7 @@ class PhoneLock(context: Context) {
 
 /**
  * The open app: the data key, in memory only. It is gone when the app's process ends, when the app was left for
- * [LockRules.AWAY_MS], and it is overwritten before it is dropped.
+ * the set minutes (B44, 3 by default), and it is overwritten before it is dropped.
  */
 object Session {
     private val handler = Handler(Looper.getMainLooper())
@@ -337,12 +342,12 @@ object Session {
     fun left() {
         leftAt = SystemClock.elapsedRealtime()
         handler.removeCallbacks(lockLater)
-        handler.postDelayed(lockLater, LockRules.AWAY_MS)
+        handler.postDelayed(lockLater, LockRules.awayMs(SettingsInUse.now.lockAwayMinutes))
     }
 
     fun back() {
         handler.removeCallbacks(lockLater)
-        if (LockRules.mustLock(leftAt, SystemClock.elapsedRealtime())) lock()
+        if (LockRules.mustLock(leftAt, SystemClock.elapsedRealtime(), LockRules.awayMs(SettingsInUse.now.lockAwayMinutes))) lock()
         leftAt = null
     }
 }

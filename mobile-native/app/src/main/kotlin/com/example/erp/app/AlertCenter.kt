@@ -96,10 +96,11 @@ object AlertCenter {
     const val RING_MS = 30_000L
 
     /**
-     * "Remind me in 2 hours": fixed, the person cannot choose, and it rings at every hour of the day (the developer's
-     * decision of 28 November 2026). Test builds wait 2 minutes instead, so the repeat can be tried.
+     * "Remind me later": the person cannot choose, and it rings at every hour of the day (the developer's decision of
+     * 28 November 2026). How many hours is a setting (B47, 2 by default). Test builds wait that many minutes instead,
+     * so the repeat can be tried.
      */
-    val REMIND_MS = if (BuildConfig.DEBUG) 2 * 60_000L else 2 * 60 * 60_000L
+    fun remindMs(hours: Int = SettingsInUse.now.remindHours): Long = if (BuildConfig.DEBUG) hours * 60_000L else hours * 60 * 60_000L
     private const val REMIND_AT = "remind-at"
     private const val REMIND_ASKED = "remind-asked"
     private const val TOKEN = "token"
@@ -168,10 +169,16 @@ object AlertCenter {
         return InboxJump(item, InboxJump.Start.entries.find { it.name == intent.getStringExtra(OPEN_START) } ?: InboxJump.Start.ITEM)
     }
 
+    /** A waiting approval's mark as the server sends it (signal shape v 2). */
+    private val MARK = Regex("[0-9a-f]{32}")
+
     private fun state(context: Context): AlertState {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         fun marks(name: String) = prefs.getStringSet(name, emptySet()).orEmpty().toSet()
-        return AlertState(marks("deciding"), marks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0))
+        // Approvals are known by the server's 32-character mark since signal shape v 2; an older 16-character one can
+        // never be removed by a signal, so it is dropped instead of ringing for ever (review, 30 Nov).
+        fun serverMarks(name: String) = marks(name).filter { MARK.matches(it) }.toSet()
+        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0))
     }
 
     /**
@@ -289,7 +296,7 @@ object AlertCenter {
     /**
      * The entry that rings: on a locked phone it opens the full page ([RingActivity]); on a phone in use it is a
      * banner with the same choices. No choice decides anything: "Approve", "Reject" and "Open" lead to the app and
-     * its fingerprint, where the person sees the thing first; "Remind in 2 hours" only stops the ringing for now.
+     * its fingerprint, where the person sees the thing first; "Remind in 2 hours" (the set hours) only stops the ringing for now.
      */
     private fun ring(context: Context, alert: AlertAction.Show): NotificationCompat.Builder {
         val id = ringId(alert.slot)
@@ -307,8 +314,8 @@ object AlertCenter {
         return when {
             alert.test -> builder.addAction(0, "Stop", tap(ACTION_STOP)).addAction(0, "Open", open(context, alert))
             // The phone shows three choices on a banner at most; "Delegate" is on the full page and in the thing itself.
-            alert.item != null -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, "Remind in 2 hours", tap(ACTION_REMIND))
-            else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, "Remind in 2 hours", tap(ACTION_REMIND))
+            alert.item != null -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
+            else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
         }
     }
 
@@ -329,12 +336,12 @@ object AlertCenter {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { remove(REMIND_AT); remove(REMIND_ASKED) }
     }
 
-    /** "Remind me in 2 hours": the ringing stops now and comes back, again and again, until nothing waits. */
+    /** "Remind me later" (B47): the ringing stops now and comes back, again and again, until nothing waits. */
     @Synchronized
     fun remindLater(context: Context, slot: Slot, asked: Boolean = false) {
         stopRing(context, slot)
         if (asked) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(REMIND_ASKED, true) }
-        setReminder(context, System.currentTimeMillis() + REMIND_MS)
+        setReminder(context, System.currentTimeMillis() + remindMs())
     }
 
     /** The reminder's time has come: ring again and set the next one, or end when nothing waits any more. */
@@ -346,7 +353,7 @@ object AlertCenter {
         show(context, alert, page = true) // the person asked for this reminder
         // What the phone knows to be waiting is reminded of again and again. A reminder asked for inside the app for
         // something the phone had no alert for comes once: the phone cannot learn when that thing is decided.
-        if (waiting.deciding.isEmpty()) stopReminding(context) else setReminder(context, System.currentTimeMillis() + REMIND_MS)
+        if (waiting.deciding.isEmpty()) stopReminding(context) else setReminder(context, System.currentTimeMillis() + remindMs())
     }
 
     /** The phone forgets its alarms when it restarts: a reminder that was running is set again. */

@@ -10,10 +10,20 @@ Type=oneshot
 # The pull sets its own umask 022: UMask=0077 below also applies to it, and files it writes as 0600 root cannot be
 # read by the unprivileged user that runs the watch ("Permission denied", every run from 27 November 2026).
 ExecStartPre=+/bin/sh -c 'umask 022 && exec /usr/bin/git -C /opt/upstream-watch/repository pull --ff-only --quiet'
-ExecStart=/usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_watch.py --source /opt/upstream-watch/repository --profile /etc/upstream-watch/profile.json --output /var/lib/upstream-watch --github-token-file ${CREDENTIALS_DIRECTORY}/github-token
+# P72 stage 2: the check runs through the alert sender (erpnext_drive_integrations/admin_alerts/README.md,
+# "Installing the sender"), which reports it to the ERP alert inbox; without /etc/cloud-alerts/config.json
+# it just runs the check.
+# Exit 1 (a source failed) is a warning; 2 (an "upgrade now" finding) is critical.
+ExecStart=/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key upstream-watch --title "Upstream watch: a finding or a failed source" --severity warning --critical-exit 2 -- /usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_watch.py --source /opt/upstream-watch/repository --profile /etc/upstream-watch/profile.json --output /var/lib/upstream-watch --github-token-file ${CREDENTIALS_DIRECTORY}/github-token --truenas-key-file ${CREDENTIALS_DIRECTORY}/upstream-watch.truenas-api-key
 # Optional read-only GitHub token (root-only file, 0600); delete this line to run without one.
 LoadCredential=github-token:/etc/upstream-watch/github-token
+# P130: read-only TrueNAS API key (a NAS user with the Read-Only Administrator role, password login off), as the
+# root-only file /etc/credstore/upstream-watch.truenas-api-key. ImportCredential skips a missing file, so the watch
+# still runs without one; with "truenas" in the profile it then uses the profile's versions and reports the gap.
+ImportCredential=upstream-watch.truenas-api-key
 DynamicUser=yes
+# The dynamic user reads the sender token through the cloud-alerts group (token file 0640 root:cloud-alerts).
+SupplementaryGroups=cloud-alerts
 StateDirectory=upstream-watch
 StateDirectoryMode=0700
 UMask=0077

@@ -5,7 +5,10 @@ project's people to a supervisor, say whose face a refused enrolment matched, or
 trial site. HR's trial path is identification only. These run against the real module with a stand-in for Frappe.
 """
 import ast
+import json
+import os
 import sys
+from unittest import mock
 import types
 import unittest
 from pathlib import Path
@@ -36,14 +39,16 @@ def _stand_in_frappe():
 
 
 FRAPPE = _stand_in_frappe()
-from erpnext_drive_integrations.custom_hr import face_service  # noqa: E402
+from erpnext_drive_integrations.custom_hr import face, face_service  # noqa: E402
 
 NAMES = {'EMP-MINE': 'Worker Mine', 'EMP-OTHER': 'Worker Other', 'EMP-MINE-2': 'Worker Mine Two'}
 
 
 class Base(unittest.TestCase):
     patched = ('require_enabled', 'require_user', 'require_face_taker', 'engine', 'rules', 'recognise', 'recordable',
-               'config', 'is_hr', 'is_manager', 'roster_for', 'site_access', 'supervised_users')
+               'config', 'is_hr', 'is_manager', 'roster_for', 'site_access', 'supervised_users',
+               'live_step_required', 'worker_site', 'enrolled_templates', 'require_enroller', 'end_consent', 'save_doc',
+               'read', 'now_datetime', 'notify_confirmers')
 
     def setUp(self):
         self.saved = {n: getattr(face_service, n) for n in self.patched}
@@ -71,6 +76,8 @@ class Base(unittest.TestCase):
         face_service.is_hr = lambda user: user == 'hr'
         face_service.is_manager = lambda user: user == 'manager'
         face_service.recordable = lambda site, user, employees, shift=None: {'EMP-MINE', 'EMP-MINE-2'} & set(employees)
+        self.required = False
+        face_service.live_step_required = lambda site: self.required
 
     def tearDown(self):
         for n, v in self.saved.items():
@@ -117,12 +124,24 @@ class Identify(Base):
         result = {'decision': 'match', 'employee': 'EMP-MINE', 'candidates': [('EMP-MINE', 0.8)]}
         self.assertNotIn('live', self.identify_with(result))
         self.conf = {'test_crowd': True}
-        self.assertEqual(self.identify_with(result)['live'], 0.97)
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'test'}):
+            self.assertEqual(self.identify_with(result)['live'], 0.97)
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'production'}):
+            self.assertNotIn('live', self.identify_with(result), 'production shows no live score, whatever its config')
 
     def test_hr_on_a_trial_site_sees_everyone_and_records_nothing(self):
         self.user, self.conf = 'hr', {'hr_may_capture': True}
-        answer = self.identify_with({'decision': 'match', 'employee': 'EMP-OTHER', 'candidates': [('EMP-OTHER', 0.8)]})
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'test'}):
+            answer = self.identify_with({'decision': 'match', 'employee': 'EMP-OTHER', 'candidates': [('EMP-OTHER', 0.8)]})
         self.assertEqual(answer['employee'], 'EMP-OTHER')
+
+    def test_hr_may_capture_does_nothing_on_production(self):
+        # P95 follow-up: on production the setting would be a company-wide face search for HR
+        self.conf = {'hr_may_capture': True}
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'production'}):
+            self.assertFalse(face_service.hr_may_capture())
+        with mock.patch.dict(os.environ, {'CLOUD_DEPLOYMENT_TIER': 'test'}):
+            self.assertTrue(face_service.hr_may_capture())
 
     def test_an_engine_failure_is_a_plain_message(self):
         FRAPPE.get_all = self.names
@@ -203,6 +222,146 @@ class People(Base):
         self.user = 'stranger'
         with self.assertRaises(Refused):
             face_service.people('site-1')
+
+
+PASSED = {'challenge': ['blink', 'turn_left'], 'passed': True}
+CONSENT = {'accepted': True, 'agreement_version': '1', 'language': 'English', 'identity_checked': True}
+TWIN_REASON = 'Identical twin; both identity documents checked.'
+
+
+class LiveStep(Base):
+    """P125: the live-person step the app runs before sending a face; required per site, off by default."""
+
+    def test_identification_without_the_step_works_where_the_site_does_not_require_it(self):
+        self.assertEqual(self.identify_with({'decision': 'none', 'employee': None, 'candidates': []})['decision'], 'none')
+
+    def test_a_site_that_requires_it_refuses_a_face_without_a_passed_step(self):
+        self.required = True
+        face_service.recognise = lambda *a: self.fail('the face must not be read before the step is checked')
+        for step in (None, {'challenge': ['blink'], 'passed': False}):
+            with self.assertRaises(Exception) as refused:
+                face_service.identify('site-1', 'photo', live_step=step)
+            self.assertIn('live-person step', str(refused.exception))
+
+    def test_a_passed_step_is_accepted_where_required(self):
+        self.required = True
+        FRAPPE.get_all = self.names
+        face_service.recognise = lambda *a: {'decision': 'none', 'employee': None, 'candidates': [], 'deployed': 1,
+                                             'not_enrolled': 0, 'needs_re_enrolment': 0}
+        self.assertEqual(face_service.identify('site-1', 'photo', live_step=json.dumps(PASSED))['decision'], 'none')
+
+    def test_the_queue_checks_the_step_before_the_photograph_and_records_it(self):
+        source = (HR / 'face_queue.py').read_text(encoding='utf-8')
+        add = source.split('def add(')[1].split('\ndef ')[0]
+        self.assertLess(add.index("live_step_passed(site.name, payload.get('live_step'))"), add.index('decode_photo'))
+        self.assertIn('live_step_passed=passed', add)
+
+
+class LookAlike(Base):
+    """P125: HR or the manager may enrol a genuine look-alike (a twin) with a reason; everyone else is refused
+    without a name."""
+
+    def setUp(self):
+        super().setUp()
+        self.saved_doc = {n: getattr(FRAPPE, n, None) for n in ('get_doc', 'new_doc', 'db')}
+        face_service.now_datetime = lambda: 'NOW'
+
+        def get_value(doctype, name, fields=None, as_dict=False):
+            if doctype == 'Employee' and as_dict:
+                return types.SimpleNamespace(name='EMP-NEW', employee_name='New', status='Active')
+            return 'Twin Other'
+        FRAPPE.db = types.SimpleNamespace(get_value=get_value, exists=lambda *a: False)
+        self.records = []
+
+        class Doc(dict):
+            name = 'CONSENT-1'
+        FRAPPE.get_doc = lambda values: (self.records.append(values), Doc(values))[1]
+        self.enrolment = Doc()
+        FRAPPE.new_doc = lambda doctype: self.enrolment
+        face_service.require_enroller = lambda employee, user: None
+        face_service.worker_site = lambda employee: 'site-1'
+        face_service.end_consent = lambda *a: None
+        face_service.save_doc = lambda doc: doc
+        face_service.read = lambda model, photo: ([1.0, 0.0], 0.99)
+        face_service.rules = lambda: face.settings({'minimum_angles': 1})
+        face_service.enrolled_templates = lambda model_id, exclude=None: {'EMP-TWIN': [[1.0, 0.0]]}
+        self.told = []
+        face_service.notify_confirmers = lambda employee, user: self.told.append((employee, user))
+
+    def tearDown(self):
+        for n, v in self.saved_doc.items():
+            if v is not None:
+                setattr(FRAPPE, n, v)
+            elif hasattr(FRAPPE, n):
+                delattr(FRAPPE, n)
+        super().tearDown()
+
+    def enrol(self, user, reason=None, step=None):
+        self.user = user
+        return face_service.enrol('EMP-NEW', ['p'], CONSENT, live_step=step, override_reason=reason)
+
+    def test_without_a_reason_the_twin_is_refused_as_before(self):
+        with self.assertRaises(Exception) as refused:
+            self.enrol('hr')
+        self.assertIn('already enrolled as Twin Other (EMP-TWIN)', str(refused.exception))
+        self.assertEqual(self.records, [])
+
+    def test_hr_and_the_manager_enrol_a_twin_with_a_reason_and_it_is_recorded(self):
+        for user in ('hr', 'manager'):
+            self.records.clear()
+            answer = self.enrol(user, TWIN_REASON, PASSED)
+            self.assertTrue(answer['look_alike_override'])
+            self.assertEqual(answer['live_step_passed'], 1)
+            consent = self.records[0]
+            self.assertEqual((consent['look_alike_of'], consent['look_alike_override_by'],
+                              consent['look_alike_override_at'], consent['look_alike_reason']),
+                             ('EMP-TWIN', user, 'NOW', TWIN_REASON))
+            self.assertEqual(consent['live_step_passed'], 1)
+
+    def test_a_twin_waits_for_confirmation_and_nothing_of_it_is_matched(self):
+        # Owner, 30 November 2026: a second registration is confirmed before it is used.
+        answer = self.enrol('hr', TWIN_REASON, PASSED)
+        self.assertTrue(answer['awaiting_confirmation'])
+        self.assertEqual((self.enrolment['awaiting_confirmation'], self.enrolment['templates'],
+                          self.enrolment['angle_count'], self.enrolment['pending_angle_count']), (1, '', 0, 1))
+        self.assertTrue(self.enrolment['pending_templates'])
+        self.assertEqual(self.told, [('EMP-NEW', 'hr')], 'the project managers are told')
+
+    def test_a_first_enrolment_is_used_at_once(self):
+        face_service.enrolled_templates = lambda model_id, exclude=None: {}
+        answer = self.enrol('sup')
+        self.assertFalse(answer['awaiting_confirmation'])
+        self.assertEqual(self.enrolment['awaiting_confirmation'], 0)
+        self.assertTrue(self.enrolment['templates'])
+        self.assertEqual(self.enrolment['pending_templates'], '')
+        self.assertEqual(self.told, [])
+
+    def test_anyone_else_gets_the_nameless_refusal_even_with_a_reason(self):
+        with self.assertRaises(Exception) as refused:
+            self.enrol('sup', TWIN_REASON)
+        self.assertIn('another employee', str(refused.exception))
+        self.assertNotIn('EMP-TWIN', str(refused.exception))
+        self.assertEqual(self.records, [])
+
+    def test_the_reason_must_be_10_to_300_characters(self):
+        for reason in ('twin', 'x' * 301):
+            with self.assertRaises(Exception) as refused:
+                self.enrol('hr', reason)
+            self.assertIn('10 to 300', str(refused.exception))
+
+    def test_no_override_is_recorded_without_a_look_alike(self):
+        face_service.enrolled_templates = lambda model_id, exclude=None: {}
+        answer = self.enrol('hr', TWIN_REASON)
+        self.assertFalse(answer['look_alike_override'])
+        self.assertNotIn('look_alike_reason', self.records[0])
+        self.assertEqual(self.records[0]['live_step_passed'], 0)
+
+    def test_a_site_that_requires_the_step_refuses_enrolment_without_it(self):
+        self.required = True
+        with self.assertRaises(Exception) as refused:
+            self.enrol('hr', TWIN_REASON)
+        self.assertIn('live-person step', str(refused.exception))
+        self.assertEqual(self.records, [])
 
 
 class Sources(unittest.TestCase):

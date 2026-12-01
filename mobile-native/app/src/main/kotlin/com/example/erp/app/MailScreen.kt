@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Conversation
 import com.example.erp.core.Folder
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Format
 import com.example.erp.core.Mail
 import com.example.erp.core.Mails
@@ -40,6 +41,8 @@ class MailActions(
     val send: (to: List<String>, subject: String, body: String) -> Unit,
     /** Opens a web address in the phone's browser. Called only after the person saw the real address and agreed. */
     val openLink: (link: String) -> Unit,
+    /** Saves an attachment to the phone. Offered only where the setting allows it (B41, off by default). */
+    val save: ((file: String) -> Unit)? = null,
 )
 
 private enum class View { LIST, FOLDERS, READ, WRITE, FILE }
@@ -50,10 +53,14 @@ private enum class View { LIST, FOLDERS, READ, WRITE, FILE }
  *
  * Built in: mail from outside the company says so; pictures from the internet are not loaded until asked for;
  * a link shows where it really leads and is opened only after a yes; a mail to someone outside says so before it
- * is sent. Attachments open inside the app; saving to the phone is a setting that is off (owner, 27 November 2026).
+ * is sent. Attachments open inside the app; saving to the phone is a setting ([saveAttachments], B41), off by default (owner,
+ * 27 November 2026). [company] are the company's mail domains (B42), from the server's settings.
  */
 @Composable
-fun MailScreen(mails: List<Mail>, me: Person, company: Set<String>, now: LocalDateTime, actions: MailActions, asked: String? = null, onOpened: () -> Unit = {}) {
+fun MailScreen(
+    mails: List<Mail>, me: Person, company: Set<String>, now: LocalDateTime, actions: MailActions, asked: String? = null, onOpened: () -> Unit = {}, onLeave: (() -> Unit)? = null,
+    saveAttachments: Boolean = AppSettings.DEFAULTS.mailSaveAttachments,
+) {
     var view by rememberSaveable { mutableStateOf(View.LIST) }
     var folder by rememberSaveable { mutableStateOf(Folder.RECEIVED) }
     var thread by rememberSaveable { mutableStateOf<String?>(null) }
@@ -81,6 +88,8 @@ fun MailScreen(mails: List<Mail>, me: Person, company: Set<String>, now: LocalDa
 
     @Composable
     fun list(modifier: Modifier, selected: String?) = Page(modifier) {
+        // Mail sits under More (owner, 29 Nov): the list leads back to More; every inner view has its own way back.
+        if (onLeave != null) TopBar(onBack = onLeave)
         Text("Mail", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         MainButton("Write a mail", { if (!wideNow) thread = null; write("New mail", "", "", "") })
         OutlineButton("Folder: ${folder.label}", { view = View.FOLDERS })
@@ -130,7 +139,9 @@ fun MailScreen(mails: List<Mail>, me: Person, company: Set<String>, now: LocalDa
                 Page(Modifier.fillMaxSize().padding(Look.Gap)) {
                     TopBar(onBack = { view = View.READ })
                     Text(file, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                    Notice(StatusKind.INFO, "Attachments open here, inside the app. Saving to the phone is switched off.")
+                    val save = actions.save.takeIf { saveAttachments }
+                    if (save == null) Notice(StatusKind.INFO, "Attachments open here, inside the app. Saving to the phone is switched off.")
+                    else OutlineButton("Save to the phone", { save(file) })
                     Text("The viewer for this kind of file is not built yet.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 }
             }

@@ -25,8 +25,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class AlertCenterTest {
     private val app: Application = RuntimeEnvironment.getApplication()
-    private val payment = mapOf("kind" to "approval", "doctype" to "Payment Entry", "docname" to "payment")
-    private val decided = mapOf("kind" to "remove", "doctype" to "Payment Entry", "docname" to "payment")
+    private fun approval(mark: String, about: String) = mapOf("v" to "2", "kind" to "approval", "needs" to "decide", "mark" to mark, "about" to about)
+    private val payment = approval(STAND_IN_PAYMENT, "payment")
+    private val decided = mapOf("v" to "2", "kind" to "remove", "mark" to STAND_IN_PAYMENT)
 
     /** The alerts in the phone's list, by the phone's number for each. */
     private fun shown(): Map<Int, String?> =
@@ -60,6 +61,16 @@ class AlertCenterTest {
         assertEquals(mapOf(1 to "Payment waiting", 101 to "Payment waiting"), shown())
         AlertCenter.receive(app, decided)
         assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    @Test
+    fun anOldShortMarkFromAnEarlierTestBuildIsNotCountedAndCannotRingForEver() {
+        // Before signal shape v 2 a waiting approval was stored by a 16-character fingerprint; no signal can remove it.
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("deciding", setOf("0123456789abcdef")).commit()
+        AlertCenter.receive(app, payment)
+        assertEquals("only the real approval counts", mapOf(1 to "Payment waiting", 101 to "Payment waiting"), shown())
+        AlertCenter.receive(app, decided)
+        assertEquals("nothing is left waiting", emptyMap<Int, String?>(), shown())
     }
 
     @Test
@@ -139,7 +150,7 @@ class AlertCenterTest {
         assertEquals(setOf(1, 3), shown().keys)
         // Without the phone's permission for alerts the line in the app still comes.
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        AlertCenter.receive(app, mapOf("kind" to "approval", "doctype" to "Leave Application", "docname" to "leave"))
+        AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
         assertEquals(2, told.size)
     }
 
@@ -156,7 +167,7 @@ class AlertCenterTest {
         assertEquals(RingActivity::class.java.name, page.component?.className)
         assertEquals("Payment waiting", page.getStringExtra(AlertCenter.WORDS))
         // A second new approval right after the first does not throw the page again within the minute.
-        AlertCenter.receive(app, mapOf("kind" to "approval", "doctype" to "Leave Application", "docname" to "leave"))
+        AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
         assertNull(shadowOf(app).nextStartedActivity)
         // After the minute: an approval told again, and the server's own reminder, ring the banner and open nothing...
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(61))
@@ -164,7 +175,7 @@ class AlertCenterTest {
         AlertCenter.receive(app, mapOf("kind" to "reminder", "count" to "2"))
         assertNull(shadowOf(app).nextStartedActivity)
         // ...and one the phone did not know yet opens the page again.
-        AlertCenter.receive(app, mapOf("kind" to "approval", "doctype" to "Purchase Order", "docname" to "po"))
+        AlertCenter.receive(app, approval("000000000000000000000000000000e5", "purchase"))
         assertEquals("3 approvals waiting", shadowOf(app).nextStartedActivity.getStringExtra(AlertCenter.WORDS))
         // Never during a call.
         AlertCenter.clear(app)
@@ -209,5 +220,24 @@ class AlertCenterTest {
         AlertCenter.clear(app)
         assertNull(AlertCenter.asked(app, own))
         assertNull(AlertCenter.asked(app, AlertCenter.openApp(app, Slot.DECIDE)))
+    }
+
+    @Test
+    fun remindLaterWaitsTheSetHoursAndItsButtonSaysSo() {
+        val before = SettingsInUse.now
+        try {
+            SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.REMIND_HOURS, 3)!!
+            AlertCenter.receive(app, payment)
+            val choices = app.getSystemService(NotificationManager::class.java).activeNotifications.flatMap { it.notification.actions.orEmpty().map { a -> a.title.toString() } }
+            assertEquals(true, "Remind in 3 hours" in choices)
+            assertEquals(false, "Remind in 2 hours" in choices)
+            val start = System.currentTimeMillis()
+            AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+            val waited = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.single().triggerAtMs - start
+            // Test builds wait the set number of minutes instead of hours.
+            assertEquals(true, waited in 3 * 60_000L..3 * 60_000L + 2_000L)
+        } finally {
+            SettingsInUse.now = before
+        }
     }
 }

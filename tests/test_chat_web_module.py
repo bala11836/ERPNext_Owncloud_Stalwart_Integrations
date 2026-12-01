@@ -1,0 +1,98 @@
+"""Our module inside the chat screen (P73, P111, P53; register CHAT-5): read as text, as the browser gets it.
+
+The module runs only inside Element Web, so these checks are static: what it hides, what it answers the Desk, that
+it answers only the Desk, and that a new Element image cannot be pinned without checking the module against it.
+"""
+import json
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULE = (ROOT / 'integrations/chat/web-module/index.js').read_text(encoding='utf-8')
+BASE = json.loads((ROOT / 'integrations/chat/web-module-base.json').read_text(encoding='utf-8'))
+STACK = json.loads((ROOT / 'deployment/stacks/chat.compose.json').read_text(encoding='utf-8'))
+
+
+class Module(unittest.TestCase):
+    def test_it_is_a_module_of_element_s_plug_in_interface(self):
+        self.assertIn('export default class CloudDesk {', MODULE)
+        version = re.search(r"static moduleApiVersion = '([^']+)';", MODULE).group(1)
+        major = BASE['module_api'].split('.')[0]
+        self.assertIn('^%s.0.0' % major, version.split(' || '), 'the interface version Element offers is accepted')
+        self.assertIn('async load() {', MODULE)
+
+    def test_a_new_element_image_needs_the_module_checked_again(self):
+        self.assertEqual(STACK['services']['web']['image'], BASE['image'],
+                         'the chat screen\'s image changed: check the module on the test site (CHAT-5), then update '
+                         'integrations/chat/web-module-base.json')
+
+    def test_it_answers_only_the_desk_that_frames_it(self):
+        self.assertIn("const DESK = 'https://erp.example.com';", MODULE, 'filled in with the Desk\'s name at render')
+        self.assertIn("event.origin !== DESK || event.source !== window.parent || !event.data || "
+                      "event.data.source !== 'cloud-desk'", MODULE)
+        self.assertIn("if (FRAMED) window.parent.postMessage({ source: 'cloud-session', ...message }, DESK);", MODULE,
+                      'messages go to the Desk\'s own address only')
+        self.assertEqual(set(re.findall(r'https?://[^\'"\s)]+', MODULE)), {'https://erp.example.com'},
+                         'the module talks to nothing else')
+
+    def test_the_desk_s_messages(self):
+        for kind in ("data.type === 'look'", "data.type === 'unsaved?'", "data.type === 'signout'"):
+            self.assertIn(kind, MODULE)
+        self.assertNotIn("data.type === 'find'", MODULE, 'the Desk has no search box any more (owner, 30 November 2026)')
+        for reply in ("type: 'ready', signedIn: false", "type: 'ready', signedIn: true",
+                      "type: 'unsaved', value: draft", "type: 'logout'"):
+            self.assertIn(reply, MODULE)
+        # the mode and size are Element's own settings on this device, never a page zoom
+        self.assertIn("store.setValue('baseFontSizeV2', null, 'device', Math.round(16 * font))", MODULE)
+        self.assertIn("store.setValue('use_system_theme', null, 'device', true)", MODULE)
+        self.assertNotIn('zoom', MODULE)
+
+    def test_element_s_own_search_is_back(self):
+        # owner, 30 November 2026: "put back the apps's one search"
+        self.assertIn("pane.replaceChildren(searchButton(), ...sections);", MODULE)
+        self.assertIn("new KeyboardEvent('keydown', { key: 'k', code: 'KeyK'", MODULE, 'the button opens what Ctrl+K opens')
+        self.assertIn("event.key === ',')", MODULE, 'only Ctrl+, (settings) is stopped')
+        hidden = re.search(r'const STYLE = `\n(.*?)\{display:none!important\}', MODULE, re.S).group(1)
+        for shown in ('.mx_SpotlightDialog_wrapper', '.mx_RoomSummaryCard_search'):
+            self.assertNotIn(shown, hidden, shown)
+
+    def test_one_left_pane_and_nothing_people_should_not_use(self):
+        hidden = re.search(r'const STYLE = `\n(.*?)\{display:none!important\}', MODULE, re.S).group(1)
+        for selector in ('.mx_SpacePanel', '.mx_LeftPanel_roomListContainer>:not(#uf-chat-pane)', '.mx_ToastContainer',
+                         '.mx_HomePage_default_buttons', '.mx_UserSettingsDialog', '.mx_SpaceCreateMenu_wrapper'):
+            self.assertIn(selector, hidden)
+        self.assertIn("'.mx_UserSettingsDialog,.mx_CreateRoomDialog,.mx_SpaceCreateMenu'", MODULE)
+        for heading in ("'People'", "'Other rooms'"):
+            self.assertIn(heading, MODULE)
+
+    def test_the_sign_in_page_is_plain_not_a_photo(self):
+        # owner, 30 November 2026: "make this white background" (P129)
+        self.assertIn('.mx_AuthPage{background:var(--cpd-color-bg-canvas-default)!important}', MODULE,
+                      'the page colour beats the photo Element sets inline; white in light mode')
+        self.assertIn('.mx_AuthPage_modalBlur{display:none!important}', MODULE, 'no blurred copy of the photo')
+        self.assertIn('.mx_AuthFooter{background:none!important;opacity:1}', MODULE, 'no dark band at the bottom')
+        self.assertIn('.mx_AuthFooter a:link,.mx_AuthFooter a:visited,.mx_AuthFooter a:hover'
+                      '{color:var(--cpd-color-text-secondary)!important}', MODULE, 'the footer stays readable')
+        config = json.loads((ROOT / 'integrations/chat/element-config.json').read_text(encoding='utf-8'))
+        self.assertEqual(config['branding'], {'auth_footer_links': []},
+                         "no Blog, Mastodon or GitHub links; Element keeps its own \"Powered by Matrix\"")
+
+    def test_the_identity_step_after_a_new_sign_in_is_finished(self):
+        # P139, owner, 1 December 2026: "chat error"; no room is encrypted, so the step protects nothing
+        self.assertIn("const finish = window.matrixChat && window.matrixChat.onCompleteSecurityE2eSetupFinished;", MODULE)
+        self.assertIn("document.querySelector('.mx_CompleteSecurity_header')", MODULE)
+        self.assertIn('.mx_AuthPage:has(.mx_CompleteSecurity_header){visibility:hidden!important}', MODULE)
+        config = json.loads((ROOT / 'integrations/chat/element-config.json').read_text(encoding='utf-8'))
+        self.assertFalse(config['force_verification'], 'only then is the step one that may be finished')
+
+    def test_the_message_box_does_not_speak_of_encryption(self):
+        words = json.loads((ROOT / 'integrations/chat/web-module/translations.json').read_text(encoding='utf-8'))
+        self.assertEqual(set(words), {'composer|placeholder', 'composer|placeholder_reply', 'composer|placeholder_thread'})
+        for text in words.values():
+            self.assertNotIn('encrypt', text['en'])
+        self.assertEqual(words['composer|placeholder'], {'en': 'Send a message…'})
+
+
+if __name__ == '__main__':
+    unittest.main()

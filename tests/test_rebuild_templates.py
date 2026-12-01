@@ -364,6 +364,51 @@ class Reconstruction(unittest.TestCase):
         self.assertTrue(auth['address'].endswith('/api/method/erpnext_drive_integrations.portal.mobile.check_access'))
         self.assertFalse(auth['trustForwardHeader'])
         self.assertEqual(set(http['middlewares']['isolated-cloud-native-clean-headers']['headers']['customRequestHeaders'].values()),{''})
+    def test_alert_report_route_is_private_entry_point_only(self):
+        # P72 stage 2: servers reach the report method over the tailnet only. In every production route file the
+        # report path is served by one POST-only router on the private entry point, without the sign-in gate but
+        # with identity headers removed; no public entry point serves it.
+        path='/api/method/erpnext_drive_integrations.admin_alerts.api.report'
+        files=[*sorted((ROOT/'deployment/config/proxy').glob('*.y*ml')),*sorted((ROOT/'deployment/production').glob('*.traefik.yaml'))]
+        found=[]
+        for f in files:
+            http=(yaml.safe_load(f.read_text()) or {}).get('http') or {}
+            for name,router in (http.get('routers') or {}).items():
+                if 'admin_alerts' in router['rule']:found.append((f.name,name,router,http.get('middlewares') or {}))
+        self.assertEqual([(f,n) for f,n,_,_ in found],[('cloud-alert-report.yaml','cloud-alert-report')])
+        _,_,router,middlewares=found[0]
+        self.assertEqual(router['entryPoints'],['mailprivate'])
+        self.assertEqual(router['rule'],'Host(`erp.example.com`) && Path(`'+path+'`) && Method(`POST`)')
+        self.assertEqual(router['service'],'public-erp@file')
+        self.assertGreater(router['priority'],310)                  # above the other ERP exception routes
+        self.assertEqual(router['tls'],{})
+        self.assertEqual(router['middlewares'],['cloud-alert-report-clean'])
+        cleaned=middlewares['cloud-alert-report-clean']['headers']['customRequestHeaders']
+        self.assertEqual(set(cleaned.values()),{''})
+        self.assertLessEqual({'Authorization','X-authentik-username','X-authentik-uid','X-authentik-jwt'},set(cleaned))
+        self.assertFalse(any('forwardAuth' in m for m in middlewares.values()))
+        # The private entry point is the one the production mail routes already use.
+        mail=yaml.safe_load((ROOT/'deployment/production/mail.traefik.yaml').read_text())['http']['routers']
+        self.assertIn('mailprivate',mail['mail-private']['entryPoints'])
+    def test_test_ingress_limits_the_alert_report_route_to_private_networks(self):
+        hosts={name:('test.example.net' if name=='erp' else 'test-'+name+'.example.net')
+               for name in ['erp','sso','drive','office','mail','dms','respond']}
+        http=ingress(ROOT,{'hosts':hosts,'ingress_prefix':'isolated'})['http']
+        report=[(n,r) for n,r in http['routers'].items() if 'admin_alerts' in r['rule']]
+        self.assertEqual([n for n,_ in report],['isolated-cloud-alert-report'])
+        router=report[0][1]
+        self.assertEqual(router['rule'],'Host(`test.example.net`) && Path(`/api/method/erpnext_drive_integrations.admin_alerts.api.report`) && Method(`POST`)')
+        self.assertEqual(router['middlewares'],['isolated-cloud-alert-report-clean','isolated-private-admin'])
+        self.assertEqual(router['service'],'isolated-erp')
+        self.assertGreater(router['priority'],http['routers']['isolated-erp']['priority'])
+        self.assertEqual(http['middlewares']['isolated-private-admin']['ipAllowList']['sourceRange'],['100.64.0.0/10','127.0.0.1/32'])
+        self.assertIn('Authorization',http['middlewares']['isolated-cloud-alert-report-clean']['headers']['customRequestHeaders'])
+        # The relay's source forwards public visitors: it may never fall inside the private networks.
+        ingress(ROOT,{'hosts':hosts,'proxy_protocol_trusted_ips':['172.18.0.1']})
+        for bad in (['100.64.0.20'],['127.0.0.1']):
+            with self.assertRaises(ValueError):ingress(ROOT,{'hosts':hosts,'proxy_protocol_trusted_ips':bad})
+        with self.assertRaises(ValueError):
+            ingress(ROOT,{'hosts':hosts,'admin_networks':['172.16.0.0/12'],'proxy_protocol_trusted_ips':['172.18.0.1']})
     def test_identity_graph_is_ordered_and_contains_no_user_credentials(self):
         entries=retained(json.loads((ROOT/'integrations/authentik/configuration.json').read_text())['entries'])
         seen=set()

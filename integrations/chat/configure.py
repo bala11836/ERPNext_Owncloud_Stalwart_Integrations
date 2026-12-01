@@ -10,9 +10,13 @@ MAS image has no shell, so the settings the renderer puts in this service's envi
 
 Both files are written as JSON, which is valid YAML, so no YAML library is needed. The MAS signing key is made
 once and kept: replacing it would sign every session out. Choices fixed here (owner, 27 November 2026): sign-in
-only through the upstream sign-in service (no passwords, no registration), no federation at first, rooms not
-encrypted by default so the company can keep and search them, and people cannot change the name or mail address
-that comes from the sign-in service.
+only through the upstream sign-in service (no passwords, no registration), and people cannot change the name or
+mail address that comes from the sign-in service. Owner, 29 November 2026: no room is ever encrypted (a small rule
+module, `company_rules.py`, written next to the configuration, refuses it), and chatting with other Matrix servers
+is a switch for the administrator (`FEDERATION`), off unless the profile turns it on. Owner, 29 November 2026
+(P18, P73): chat is used only in the Desk's chat screen and in our phone app, so MAS knows exactly those two
+clients (`DESK_CLIENT_ID`, `APP_CLIENT_ID`), the old-style login other chat apps use is not served, and no other
+app can register itself (the proxy refuses MAS's registration address; `tools/prepare_ingress.py`).
 """
 import hashlib
 import ipaddress
@@ -26,7 +30,44 @@ SYNAPSE_UID, MAS_UID = 991, 65532
 REQUIRED = ('CHAT_SERVER_NAME', 'CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'SYNAPSE_DB_PASSWORD', 'MAS_DB_PASSWORD',
             'SHARED_SECRET', 'MACAROON_SECRET', 'FORM_SECRET', 'MAS_ENCRYPTION_SECRET', 'UPSTREAM_ID',
             'UPSTREAM_ISSUER', 'UPSTREAM_CLIENT_ID', 'UPSTREAM_CLIENT_SECRET', 'UPSTREAM_NAME', 'LOCALPART_TEMPLATE',
-            'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID')
+            'BRIDGE_AS_TOKEN', 'BRIDGE_HS_TOKEN', 'NETWORK_SUBNET', 'ALERTS_APP_ID', 'FEDERATION',
+            'CHAT_WEB_URL', 'APP_REDIRECT')
+FEDERATION_VALUES = ('off', 'on')
+# The only two clients that may sign people in to chat (P18, P73). Both are public clients (a browser page and a
+# phone app cannot keep a secret), so their identifiers are not secret. The Desk's chat screen names its own in
+# integrations/chat/element-config.json (`oidc_static_clients`); the phone app uses the second.
+DESK_CLIENT_ID = '01JDESKCHATWEB000000000000'
+APP_CLIENT_ID = '01JAPPCHAT0000000000000000'
+# Where the stack mounts our copy of MAS's page templates (integrations/chat/mas-templates, CHAT-10).
+TEMPLATES = '/cloud-templates/'
+# A phone app's sign-in returns to an address of the app's own (a custom scheme such as com.example.app:/chat).
+APP_REDIRECT = re.compile(r'[a-z][a-z0-9+.-]*:/[A-Za-z0-9/._~-]*')
+# No room is encrypted (owner, 29 November 2026), so the company can keep, search and export every message. The
+# server enforces it whatever a chat app asks: an encryption setting in a new room's request is dropped (the room is
+# made without it), and a later attempt to switch a room to encryption is refused. Rooms made before this rule are
+# not changed by it (Matrix cannot switch encryption off in a room).
+COMPANY_RULES = '''\"\"\"Company rules for the chat server (written by configure.py; P73, owner 29 November 2026).\"\"\"
+ENCRYPTION = 'm.room.encryption'
+
+
+class CompanyRules:
+    def __init__(self, config, api):
+        api.register_third_party_rules_callbacks(on_create_room=self.on_create_room,
+                                                 check_event_allowed=self.check_event_allowed)
+
+    @staticmethod
+    def parse_config(config):
+        return config or {}
+
+    async def on_create_room(self, requester, request_content, is_requester_admin):
+        state = request_content.get('initial_state')
+        if isinstance(state, list):
+            request_content['initial_state'] = [event for event in state
+                                                if not (isinstance(event, dict) and event.get('type') == ENCRYPTION)]
+
+    async def check_event_allowed(self, event, state_events):
+        return event.type != ENCRYPTION, None
+'''
 # Phone alerts (optional): where an operator has placed Google's service-account key in the key folder, the alert
 # gateway (Sygnal) is configured for one app. The app registers the gateway's address below as its push address.
 # The name exists only on the stack's own network, so it always resolves to an address in NETWORK_SUBNET (the
@@ -49,7 +90,7 @@ def settings(env):
     values = {name: str(env[name]).strip() for name in REQUIRED}
     if not HOST.fullmatch(values['CHAT_SERVER_NAME']):
         raise ValueError('CHAT_SERVER_NAME must be a host name')
-    for name in ('CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'UPSTREAM_ISSUER'):
+    for name in ('CHAT_PUBLIC_URL', 'CHAT_AUTH_URL', 'UPSTREAM_ISSUER', 'CHAT_WEB_URL'):
         if not values[name].startswith('https://'):
             raise ValueError(name + ' must be an https address')
         if not values[name].endswith('/'):
@@ -66,16 +107,23 @@ def settings(env):
         raise ValueError('NETWORK_SUBNET must be a private network of at most 256 addresses')
     if not APP_ID.fullmatch(values['ALERTS_APP_ID']):
         raise ValueError('ALERTS_APP_ID must be an app ID such as com.example.app')
+    values['FEDERATION'] = values['FEDERATION'].lower()
+    if values['FEDERATION'] not in FEDERATION_VALUES:
+        raise ValueError('FEDERATION must be off or on')
+    if not APP_REDIRECT.fullmatch(values['APP_REDIRECT']) or values['APP_REDIRECT'].startswith(('http:', 'https:')):
+        raise ValueError('APP_REDIRECT must be an address of the app\'s own, such as com.example.app:/chat')
     return values
 
 
 def homeserver(values):
-    return {
+    outside = values['FEDERATION'] == 'on'
+    names = ['client', 'federation'] if outside else ['client']
+    config = {
         'server_name': values['CHAT_SERVER_NAME'],
         'public_baseurl': values['CHAT_PUBLIC_URL'],
         'pid_file': '/data/homeserver.pid',
         'listeners': [{'port': 8008, 'type': 'http', 'tls': False, 'x_forwarded': True, 'bind_addresses': ['0.0.0.0'],
-                       'resources': [{'names': ['client'], 'compress': False}]}],
+                       'resources': [{'names': names, 'compress': False}]}],
         'database': {'name': 'psycopg2', 'args': {
             'user': 'synapse', 'password': values['SYNAPSE_DB_PASSWORD'], 'dbname': 'synapse',
             'host': 'database-synapse', 'port': 5432, 'cp_min': 2, 'cp_max': 10}},
@@ -90,12 +138,16 @@ def homeserver(values):
         'password_config': {'enabled': False},
         'matrix_authentication_service': {'enabled': True, 'endpoint': 'http://mas:8080/',
                                           'secret': values['SHARED_SECRET']},
-        # No federation at first: no other server is contacted or answered.
-        'federation_domain_whitelist': [],
+        # Other Matrix servers (owner, 29 November 2026: the administrator's switch, off for now). Off: no other
+        # server is contacted or answered. On: people may chat with people of other servers; the company's own
+        # rooms stay on this server whatever the switch says (the bot makes them unfederated). The room directory
+        # is never shown to other servers, and only people of this server can invite here without a tap.
         'trusted_key_servers': [],
         'allow_public_rooms_over_federation': False,
-        # Company rooms are not encrypted, so the company can keep, search and export them.
+        # No room is encrypted (COMPANY_RULES, above); chat apps are told so through the client discovery file.
         'encryption_enabled_by_default_for_room_type': 'off',
+        'modules': [{'module': 'company_rules.CompanyRules', 'config': {}}],
+        'extra_well_known_client_content': {'io.element.e2ee': {'default': False, 'force_disable': True}},
         'url_preview_enabled': False,
         'enable_room_list_search': True,
         # The business system's bot signs in with its own token (bridge(), below).
@@ -107,6 +159,12 @@ def homeserver(values):
         # is named, so the one private place an alert can go is the gateway next to it.
         'ip_range_whitelist': [values['NETWORK_SUBNET']],
     }
+    if outside:
+        # Other servers find this one through the discovery file on its own name (port 443, through the proxy).
+        config['serve_server_wellknown'] = True
+    else:
+        config['federation_domain_whitelist'] = []
+    return config
 
 
 def alerts(values, key):
@@ -135,7 +193,8 @@ def bridge(values):
         'id': 'business-system', 'url': None, 'sender_localpart': BRIDGE_USER, 'rate_limited': False,
         'as_token': values['BRIDGE_AS_TOKEN'], 'hs_token': values['BRIDGE_HS_TOKEN'],
         'namespaces': {'users': [{'exclusive': True, 'regex': '@' + BRIDGE_USER + ':' + server}],
-                       'aliases': [{'exclusive': True, 'regex': '#(site|team|notices)-.*:' + server}], 'rooms': []},
+                       'aliases': [{'exclusive': True, 'regex': '#(site|team|notices|space|room)-.*:' + server}],
+                       'rooms': []},
     }
 
 
@@ -149,8 +208,9 @@ def mas(values):
         'http': {
             'public_base': values['CHAT_AUTH_URL'],
             'listeners': [{'name': 'web', 'binds': [{'address': '[::]:8080'}],
+                           # no 'compat': the old-style login (/login) that other chat apps use is not served
                            'resources': [{'name': name} for name in
-                                         ('discovery', 'human', 'oauth', 'compat', 'graphql', 'assets')]},
+                                         ('discovery', 'human', 'oauth', 'graphql', 'assets')]},
                           {'name': 'internal', 'binds': [{'address': '[::]:8081'}], 'resources': [{'name': 'health'}]}],
         },
         'database': {'uri': 'postgresql://mas:%s@database-mas:5432/mas?sslmode=disable' % values['MAS_DB_PASSWORD']},
@@ -159,6 +219,20 @@ def mas(values):
         'secrets': {'encryption': encryption_key(values['MAS_ENCRYPTION_SECRET']),
                     'keys': [{'kid': 'chat-1', 'key_file': '/config/signing.pem'}]},
         'passwords': {'enabled': False},
+        # Only our two clients (P18, P73): the Desk's chat screen and the phone app. Another app could only use one
+        # by receiving its sign-in at the address listed here, which is ours.
+        'clients': [
+            # Element Web returns to its own address with ?no_universal_links=true (Element 1.12.36; CHAT-9).
+            {'client_id': DESK_CLIENT_ID, 'client_name': 'Chat in the Desk', 'client_auth_method': 'none',
+             'redirect_uris': [values['CHAT_WEB_URL'], values['CHAT_WEB_URL'] + '?no_universal_links=true']},
+            {'client_id': APP_CLIENT_ID, 'client_name': 'Phone app', 'client_auth_method': 'none',
+             'redirect_uris': [values['APP_REDIRECT']]},
+        ],
+        # No signing in on one device by typing a code shown on another.
+        'oauth': {'device_code_grant_enabled': False},
+        # MAS's own pages, with a consent page that continues by itself for our two clients (CHAT-10): MAS 1.30
+        # asks for consent at every sign-in and has no setting to skip it (upstream #6199).
+        'templates': {'path': TEMPLATES},
         'account': {'email_change_allowed': False, 'displayname_change_allowed': False,
                     'password_registration_enabled': False, 'password_change_allowed': False,
                     'password_recovery_enabled': False, 'account_deactivation_allowed': False},
@@ -167,6 +241,9 @@ def mas(values):
             'client_id': values['UPSTREAM_CLIENT_ID'], 'client_secret': values['UPSTREAM_CLIENT_SECRET'],
             'token_endpoint_auth_method': 'client_secret_basic', 'scope': 'openid profile email chat',
             'claims_imports': {
+                # A person's first sign-in makes their chat account at once, without an "import your data" page
+                # (every value comes from the sign-in service and cannot be changed).
+                'skip_confirmation': True,
                 'localpart': {'action': 'require', 'template': values['LOCALPART_TEMPLATE']},
                 'displayname': {'action': 'force', 'template': '{{ user.name }}'},
                 'email': {'action': 'force', 'template': '{{ user.email }}'}},
@@ -225,6 +302,7 @@ def main(env=os.environ, synapse_dir=Path('/synapse-config'), mas_dir=Path('/mas
         return 1
     write(synapse_dir / 'homeserver.yaml', (json.dumps(homeserver(values), indent=1) + '\n').encode(), SYNAPSE_UID)
     write(synapse_dir / 'bridge.yaml', (json.dumps(bridge(values), indent=1) + '\n').encode(), SYNAPSE_UID)
+    write(synapse_dir / 'company_rules.py', COMPANY_RULES.encode(), SYNAPSE_UID)
     write(mas_dir / 'config.yaml', (json.dumps(mas(values), indent=1) + '\n').encode(), MAS_UID)
     key = mas_dir / 'signing.pem'
     if not key.exists():

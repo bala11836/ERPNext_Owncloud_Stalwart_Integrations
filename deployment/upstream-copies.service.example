@@ -1,0 +1,33 @@
+[Unit]
+Description=Our own copies of every pinned upstream component (P124); never changes a pin, a stack or a service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Runs on the test VM, next to the upstream watch, from the same read-only clone of the public repository's main.
+# The pull sets its own umask 022 (see upstream-watch.service.example for why).
+ExecStartPre=+/bin/sh -c 'umask 022 && exec /usr/bin/git -C /opt/upstream-watch/repository pull --ff-only --quiet'
+# 1. Copy what main pins into the store (content-addressed; nothing is ever removed). "-": a failed copy is listed
+#    in status.json and must not stop step 2 from uploading what did copy.
+ExecStart=-/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key upstream-copies --title "Upstream copies: a component could not be copied" --severity warning -- /usr/bin/python3 /opt/upstream-watch/repository/tools/upstream_copies.py --source /opt/upstream-watch/repository --store /var/lib/upstream-copies --github-token-file ${CREDENTIALS_DIRECTORY}/github-token
+# 2. Second place outside GitHub: sync the store to the protected RustFS bucket (versioned; this key cannot delete
+#    versions, integrations/backup/harden_storage.py). Root-only files (0600): endpoint.env holds AWS_ENDPOINT_URL,
+#    storage.env the bucket key (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY); without the key this step only says so.
+#    Same pinned AWS CLI as the backups.
+ExecStart=+/usr/bin/python3 /opt/cloud-alerts/send_alert.py run --if-configured --key upstream-copies-sync --title "Upstream copies: the RustFS copy failed" --severity warning -- /bin/sh -c 'if [ ! -s /etc/upstream-copies/storage.env ]; then echo "upstream-copies: no /etc/upstream-copies/storage.env, RustFS copy not set up"; exit 0; fi; exec /usr/bin/docker run --rm --network host --env-file /etc/upstream-copies/endpoint.env --env-file /etc/upstream-copies/storage.env -e AWS_DEFAULT_REGION=us-east-1 -v /var/lib/private/upstream-copies:/store:ro amazon/aws-cli@sha256:6977c83ae3dc99f28fcf8276b9ea5eec33833cd5be40574b34112e98113ec7a2 s3 sync /store s3://upstream-copies --exclude "tmp/*" --only-show-errors'
+# P72 stage 2: both steps report to the alert inbox (warning) through the alert sender; without
+# /etc/cloud-alerts/config.json the sender just runs the step. The dynamic user reads the sender token through
+# the cloud-alerts group (token file 0640 root:cloud-alerts).
+SupplementaryGroups=cloud-alerts
+# Read-only GitHub token for licence lookups (the watch's; root-only file, 0600).
+LoadCredential=github-token:/etc/upstream-watch/github-token
+DynamicUser=yes
+StateDirectory=upstream-copies
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+TimeoutStartSec=6h

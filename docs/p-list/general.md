@@ -1,6 +1,6 @@
 # General: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 29 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -9,6 +9,115 @@
 Platform, infrastructure, release process, backups, network and security items that do not belong to a single app.
 
 Part of the P list: back to the [index and priority order](../p-list.md). Items are numbered across the whole project; a new item goes into the list of the app it belongs to (or `general`), and `python3 tools/p_index.py` refreshes the index.
+
+### P123 — No pull request carries another author's unaccepted work into main
+
+**App:** general · **Also touches:** none · **State:** open
+
+**Why (incident, 29 November 2026):** a colleague's pull request (#82) reached main without its own review or the
+owner's acceptance. On 28 November an agent session took the owner's "ya all good" as agreement to build the
+notification service (#151) on top of #82, updated #82's branch with main and started #151 from it; #151 said so in its
+description, but no review of #82 and no acceptance was recorded. On 29 November #151 was merged under the owner's go
+for that session's own pull requests, which carried #82's code into main; GitHub marked #82 merged. No session flagged
+it before the merge (this session answered "the order is fine" without checking what #151 contained). Main is not on
+production. Owner, 29 November: "how did this happen? how do avoid it in future? what will you do to address?", then
+"yes, all three" to: the incident record, the rule change, the merge check.
+
+**What:**
+1. **The rule** (working agreements, all projects): no branch of ours is built on another author's pull request until
+   the owner has accepted that pull request, recorded in the private records; if our work needs part of it first, the
+   reviewed part is taken as our own commit, crediting the author. A general approval ("looks good") is not the
+   acceptance of someone else's code.
+2. **The check** (public repository): every pull request lists commits that belong to another open or closed pull
+   request, or whose author is not ours, and the check fails until the owner's acceptance is named; before any merge
+   the agent runs the same list.
+3. **The review of #82's code** as it is now in main, with one recommendation to the owner (keep, keep with fixes, or
+   take it out of main before the release).
+
+**How it is tested:** the check on a branch built on another pull request fails, and passes on a branch of our own;
+the merge procedure's list shows the same.
+
+**Review of #82 (29 November 2026, an independent reviewer, read only, on main 23df463):** keep, with fixes before
+the release. No security hole: a person can only register or remove their own phone, Guest can call neither
+endpoint, the Google key file is never logged or returned, the message carries no names, document IDs or sites.
+Nothing calls the registration yet (dormant until the native app does). Tests pass (10 and 35). Findings:
+1. (high) a failure at Google (outage, rotated key, timeout) raises inside the notification service's job: the batch
+   stays unsent with no mail fallback and no retry; catch, log, return the count, test it;
+2. (medium) any 404 switches a phone off: a wrong key or project would switch off every phone in one run; only
+   Google's "UNREGISTERED" should;
+3. (medium-low, to verify) deleted device records probably keep their tokens in Deleted Document; delete
+   permanently and limit the rate of the two calls;
+4. the message's extra fields are filtered by a deny-list: make it an allow-list with a length cap;
+5. no clean-up of old device rows; re-registering re-enables a phone an admin switched off; a leaver SOP line;
+6. the calls answer while the feature is switched off;
+7. a phone's token moved to another person by someone who has it (accepted by design, to write down);
+8. the tests are mostly text searches: behaviour tests needed;
+9. no register entry for the module's reliance on Google's rules and the User hook.
+Also found: our merge commits carry the personal surname as author name (known, open with the owner).
+
+**State:** rule change (working-agreements #14) and check (public draft #182) waiting for the owner's merge. Fixes
+1 to 4 (owner: "do now") in public draft #183, on the test site in ERP 04fd3d9 (receipt
+`p123-test-erp-mobile-push-fixes-04fd3d9`); the smaller findings 4 to 9 are left for later.
+On 30 November (owner: "review and rectify") the check's first contributor pull request (#200) showed three faults:
+it counted GitHub's per-run merge commit (a new id every run, so only "all" could pass), it trusted the pull request's
+description (the contributor can edit it), and a red P123 skipped the unit tests. Fixed in public #207 (branch
+`p123/check-merge-ref`, `7b01431`, both checks passed, P123 step clean on its own run): head commit only, acceptance
+read only from a maintainer's review or comment (`.github/maintainers.txt`), step last and after failures. Waiting
+for the owner's merge; no stack is reached. **Merged** (owner's go) at `3ec5b7b`, 30 November 14:30 UTC; main's CI
+passed on it. CI only: nothing to deploy.
+
+### P128 — Every server checks that it still reaches the internet
+
+**App:** general · **Also touches:** test-site · **State:** in progress
+
+**Why (owner, 30 November 2026, "yes, go"):** on 29 November at 19:33 IST the test server lost its IPv4 address under
+heavy build load (systemd-networkd timed out setting the route and marked ens3 failed); the tailnet still worked, so
+nobody noticed for about 15 hours, until a build could not reach GitHub (receipt
+`test-vm-network-reconfigured-20261130`).
+
+**What:** `host_check.py network` every two minutes on every host (IPv4 default route, a name lookup, a connection
+out to the deployment's own public name); one mail when it breaks, one when it is back; changes nothing. SOP for
+the administrator. Public draft #190 (`p128/network-check`).
+
+**State:** installed and running on the test server (first run passed; backup of the tool and config in
+`<server path>`). The test server has no host-check mail sender, so there it only
+logs. Production: with the next release, after the owner's go.
+- **Open, to do with the next production release (owner, 30 November 2026: "leave it for now but remember to have
+  a check on this again properly"):** the owner said yes to a mail sender for the test server's checks. It needs a
+  separate SMTP-only account on production mail (like `smtp-host-alerts`, allowed only from the test server's
+  tailnet address), its password written by the server straight into a root-only file on the test server, then the
+  `alert` section in the test host-check config and one test alert. A first read-only look on production was stopped
+  (too slow: it searched whole folders); next time look only where the mail admin profile is known to be.
+
+**How it is tested:** 4 offline tests (35 in the file); on the test server the timer and a first run.
+
+### P129 — The chat's sign-in and sign-out page is plain, not Element's photo
+
+**App:** general · **Also touches:** erp · **State:** in progress
+
+**Why (owner, 30 November 2026):** on the lake photo behind Element's sign-in box in the Desk's chat screen, seen at
+sign-in and sign-out: "make this white background"; then "go" on the agent's proposal.
+
+**What:** our chat module's style (register CHAT-8) gives Element's sign-in page the page colour (white in light
+mode, the dark canvas in dark mode), removes the blurred copy of the photo and the footer's dark band, and shows the
+footer in grey; Element's Blog, Mastodon and GitHub links are emptied (`branding.auth_footer_links`), its own
+"Powered by Matrix" stays. Public #203 (`p129/chat-white-signin`, tested `3cfed38`, head `0180998`).
+
+**How it is tested:** chat suites offline; on the test chat (receipt `p129-test-chat-white-signin-3cfed38`): the
+settings and module are served with the change; inside the Desk as a made-up person, the sign-in and sign-out steps
+are white, and a copy of Element's sign-in page with the photo set as Element sets it is white in light mode and the
+dark canvas in dark mode. Not seen: Element's real "Confirm your digital identity" box (needs an account with an
+older device).
+
+**State:** merged, not deployed: the owner said "go" on 30 November 2026 and #203 was merged at 14:06 UTC (merge
+commit `4b71692`). The test chat runs the same chat files (`3cfed38`). Production has no chat stack yet (P70); this
+goes with the chat stack's first production release.
+
+**Noticed, not part of this item (for the owner):** the "Confirm your digital identity" box itself still shows for
+an account that has an older device, although CHAT-8 says prompts are hidden; and a fresh browser saw MAS's consent
+page ("Continue to Chat in the Desk?") for several seconds before it went on by itself (CHAT-10).
+
+**Depends on / with:** P73 (chat), P111 (the Desk's look).
 
 ### P11 — Certificate issuance and renewal acceptance
 
@@ -248,6 +357,11 @@ Coral is dropped: Frigate no longer recommends it for new installations. Setting
 in the `integrations/frigate/` module; Frigate is in the daily upstream watch. The
 owner installs the camera (an Annke I51DS) later.
 
+**Trial installed (27 November 2026, owner go):** the camera is activated, with a view-only user for Frigate. Frigate
+0.18.3 runs as the TrueNAS app `frigate` from PR #81 commit `b33837c` (not merged) and records the camera. The owner still
+has to change the first admin password; a detection check and the upstream-watch profile entry are still to do. See
+the handover of 27 November and receipt `p46-truenas-frigate-trial-b33837c`.
+
 **Long-term placement and hardware (owner, 26 November 2026):** backups and the Frigate NVR stay on a local server
 (the TrueNAS host), because video processing (detection on an accelerator) cannot run on the VPS; the test VM may
 move to the VPS if required. Long-term TrueNAS upgrade: (i) more RAM; (ii) four 8 TB hard disks; (iii) a detection
@@ -264,6 +378,19 @@ own camera; no camera-limited or view-only accounts until GHSA-74x4-gw64-2mq5 is
 the trial, including whether detection is needed at all (a recording-only tool has far less exposed code). Public
 draft #81 was brought up to date with main (`aac5887`, CI passed); Frigate and its bundled detection model are in the
 open-source list. Still open: a detection check and the first admin password change.
+
+**First admin password changed (owner, 29 November 2026):** the owner read the starting password in the TrueNAS app
+log, signed in and changed it; the new one is in the owner's password manager. Reported by the owner, not checked by
+the agent (it has no Frigate login). Still open: a detection check, merging #81 and the upstream-watch entry, the
+camera passwords from the Mac's Keychain into the password manager, and the SOP for preparing a camera.
+
+**#81 merged; Frigate in the upstream watch (29 November 2026, owner: "lets do it now"):** public #81 brought up to
+date with main (README credits regenerated with `tools/open_source.py`, both sides kept), CI passed on `bd58162`,
+merged at `cac4798`. Nothing deployed: the trial already runs `config.yml` unchanged since `b33837c`. `"frigate":
+"0.18.3"` added to `<server path>` on the test VM (backup `profile.json.bak-20261129`). **The
+watch itself has failed every run since 27 November** (see the handover of 29 November), so Frigate is not watched
+until that is fixed. Still open: a detection check (needs a Frigate login), the camera passwords into the password
+manager (owner), the camera SOP.
 
 ### P48 — Remote branch router and gateway firewall
 
@@ -510,6 +637,22 @@ import the real module under test rather than a fake copy of it.
 for unformat; separate WhatsApp also"); not started, waits for the owner to take it up. Shared foundation of **P19**
 and **P63**: the three are planned, tested and released together, each keeping its own status.
 
+**Started 27 November 2026** (owner: "we'll keep test.unformat exclusively to test and migrate 3 mailboxes to prod
+tenant.example"; go on the step-by-step plan).
+- **Step 0 done**, read-only (see P19 and P12): production mail has only `example.com`, and outside delivery
+  passed.
+- **Plan:**
+  1. The owner's Google admin console details.
+  2. `tenant.example` on production mail, rehearsed on test with a neutral domain.
+  3. DNS records added at Google, MX unchanged.
+  4. A pilot copy of one mailbox, then the other two.
+  5. MX switch in a window the owner picks, then a final catch-up copy and about 7 days of watching both services.
+     Rollback: put MX back to Google.
+  6. Move the other places that use the old addresses (scope point 1), and write the SOP for moving a user's mail.
+- Every step that changes something waits for the owner's go.
+- **Steps 0 and 1 done; paused before Step 2 (owner, 27 November 2026):** to be taken up in a couple of days, when
+  the app sign-up is ready, so users are enrolled and given their mail together (details in P19). Nothing set up on
+  any server.
 **Decided:** production mail uses the company domain `tenant.example`; `example.com` becomes the demo's own mail
 identity; a second WhatsApp number is the demo's channel. Demo users send evaluation mail and messages from
 `example.com` and the Unformat WhatsApp number (with the P63 allow list and test/demo marker).
@@ -623,6 +766,14 @@ fixed by a working rule (never print values; recursive redaction; key names or s
 
 **App:** general · **Also touches:** erp, drive, mail, dms, signin, editor, test-site · **State:** open
 
+**30 November 2026 (session acts-78): public #134 (stages 1 and 2) ready for the owner.**
+- Main was merged in, and the office editor check (P80) and both upstream-copies steps (P124) now report too.
+- On the test site: the sender, the test route and the test ERP's source (receipt `p72-test-alert-sender-d5979c3`).
+  Alerts open, repeat, resolve and reopen through the route. The public address is refused. The real restore-drill
+  check opened a real alert.
+- The unit files go onto the servers from main after the merge.
+- Not covered by P72: a check that never runs (missed check-in, heartbeat). Owner to decide on a follow-up.
+
 **Status as of 24 November 2026:** production and the TrueNAS test VM check each other every minute.
 The test VM checks the production Grafana HTTPS endpoint independently, and the VPS checks the
 TrueNAS management port. The HTTPS probes report certificates with fewer than 14 days remaining.
@@ -732,7 +883,42 @@ the test site sends no mail), the Desk entry and the page pass their server-side
 
 ### P73 — Federated chat (Matrix or XMPP) in the mobile app, replacing Raven
 
-**App:** general · **Also touches:** mobile, raven, erp, signin · **State:** open · **Category:** long-term plan
+**App:** general · **Also touches:** mobile, raven, erp, signin · **State:** in progress · **Category:** long-term plan
+
+**Owner, 29 November 2026: the chat's layout and rules** (answers to the agent's four questions, and three
+instructions):
+1. **Layout: yes.** A space per office or site, a room per department inside it, each conversation a thread.
+2. **Incidents go in the department rooms;** no "Events & incidents" room, and no incidents button in the app.
+3. **A thread is archived 72 hours after its last message** (owner, 29 November 2026, later: "72 hrs after the
+   last msg"). Matrix has no archived state; the phone app shows them apart and brings a thread back on a reply.
+4. **Cameras are kept separate from chat:** no camera events in chat (P87).
+5. **No encryption at all.** Built: the chat server refuses it (public #171, register CHAT-2).
+6. **Other Matrix servers: the administrator may allow or stop it; off for now.** Built as the deployment setting
+   `CI_CHAT_CONFIGURE_FEDERATION` (the agent chose a setting over a screen: it needs a redeploy of the chat stack
+   either way). Company rooms are made unfederated, so they stay on our server even when it is on.
+7. **Spaces and rooms, as given by the owner** (private; site setting `chat_spaces` on the test ERP):
+   - HO: Acts-Taxes, Assets, Fin-AP-AR, HR-PR, Proc-Inv, Prod-Sales, Notices-Announcements
+   - KHAM, KNBT, MDPL, NAND, PLVM: Plan, Assets, Prod, HR-PR, Stores each
+
+   Made on the test chat on 29 November 2026 (6 spaces, 32 rooms; receipt `p73-test-chat-spaces-20261129`).
+   Room names are exactly the owner's; the room's topic names its space, because the same name ("Plan") is in
+   five spaces. **Who is in which space and room** (owner, later on 29 November: "YES pl refer to our yesterday's
+   decision about grouping designations"): a site's people from the field sites they are assigned to, head-office
+   people from their employee record, rooms by department, widened by P121's designation levels (top management
+   everywhere; department head: their departments' rooms in every space; project manager: every room of their
+   projects' spaces; no login: nothing). Built in #171 356d533.
+   - **Agent's choices:** "Notices-Announcements" holds everyone with a login, from every space, and everyone may
+     post there; a room is fed by the ERPNext department of the same name unless the setting names others.
+   - **Open: which ERPNext departments feed which room, and which field sites are KHAM, KNBT, MDPL, NAND and
+     PLVM.** The owner's room names (Acts-Taxes, Fin-AP-AR, HR-PR, Proc-Inv, Prod-Sales, Plan, Assets, Prod, Stores)
+     are not ERPNext's standard departments. The test site uses a test-only mapping (receipt
+     `p73-test-chat-members-9b6cc96`); production needs the company's own.
+- **Done on test (29 November 2026):** the chat stack from `p73/chat-spaces` 23d7406 (receipt
+  `p73-test-chat-no-encryption-23d7406`); the room bot's spaces in the test ERP 644abee (receipt
+  `p111-test-home-chat-spaces-644abee`). Production has no chat stack (P70).
+- **Told the app developer** on public #114 (issuecomment-7251079600): no incidents button, the four places at the
+  bottom, start the chat integration, no encryption, our server only, the thread archiving.
+
 
 **Owner, 27 November 2026, evening: all at once and now.** Production is not in real use yet, so there are no live
 chats to move. Raven's removal with the notification service (P108), Matrix chat (P73) and the light mail client
@@ -842,6 +1028,47 @@ one ERP site) cannot do.
 
 **To decide when taken up:** the goal (between tenants only, or the default chat), the server software, encryption
 policy for company rooms, calls, bridges, where it runs, and the effect on mobile plans.
+
+**Owner's look at the chat screen in the Desk (29 November 2026, about 18:10 IST, screenshot of the KHAM space):**
+"i need a neat simple layout in chat / how can you merge 2 panes on left into one? / search in 2 places can be
+removed / i prefer the drop down menu system we deployed in erpnext clicking a space (project) will give a drop
+down of rooms (departments)". Accepted, not started.
+- **Today:** Element Web as published (only its settings file is ours): a narrow strip of spaces, a second pane
+  with a search box, filter chips (Unread, People, Rooms, Mentions) and the space's room list, and a space home page
+  with its own search.
+- **Agent's proposal: our overlay on Element Web**, built into our own image like the webmail's (P116), with a
+  register entry (re-apply at every Element upgrade):
+  - **one left pane:** every space the person is in, as a heading; clicking it opens a drop-down of its rooms, as
+    in the ERP's sidebar; the open room is marked; unread counts on the room and, closed, on the space;
+  - direct chats with people under a last heading, "People";
+  - **no search boxes** (the room list's and the space page's): the Desk's search with Chat chosen runs Element's
+    own message search (P53);
+  - no filter chips, no "+" to make spaces or rooms (the bot makes them, P73), no space home page: a space opens
+    its drop-down, a room opens its messages on the right;
+  - threads, files, reactions and the rest of the message screen stay Element's.
+- **Considered and set aside:** settings and styles only (cannot make the drop-down); our own chat screen for the
+  browser (a whole chat program to build and keep, while the phone app is building its own); another client such
+  as Cinny (also two panes; a second program to learn).
+- The phone app (P50) shows the same structure natively; the developer is told when this is decided.
+- **Tested** on the test site as a made-up account in two spaces: every room reachable from its drop-down,
+  unread counts right, a room message and a thread, no search boxes; narrow and wide windows, light and dark.
+**Owner (29 November 2026, about 18:40 IST, screenshot of Element's settings): "our users need access to all these
+settings?"** and the rule for chat and mail: "we dont allow using chat and email on other devices. its only our mobile app and desktop portal both access is controlled by passkeys" ... "if you're not sure, now is the time to change the rules everywhere to enforce this policy". Accepted, not started.
+- **Settings:** people get no Settings screen in the Desk's chat. Each page is covered elsewhere:
+  - Account (name, picture, "Manage account", "Remove this device"): the name comes from the employee record through
+    the sign-in service; signing out is the Desk's;
+  - Appearance: the Desk's mode and font size (P111);
+  - Notifications: the Desk's Inbox and the phone (P108); muting a room stays in the room's own menu;
+  - Devices, Security & Privacy, Encryption (nothing is encrypted), Keyboard, Sidebar, Labs, Help & About: hidden.
+  - Administrators manage chat on the server and through the bot, not in this screen.
+- **Only the Desk and our phone app may use chat, enforced on the server:** the chat sign-in service (MAS) accepts
+  exactly two registered clients, the Desk's chat screen and our app; other Matrix apps (Element X, FluffyChat and
+  the like) register themselves when they sign in, and that is switched off; there is no password sign-in; both
+  clients sign in through the sign-in service with a passkey (CHAT-1, P82). Tested on the test site: another
+  Matrix app's sign-in is refused, the Desk's chat and the app's sign-in work.
+- **Agent's addition, for the owner to keep or drop:** the message box says "Send a message…" instead of Element's
+  "Send an unencrypted message…" (no room is encrypted, P73), and Chat follows the Desk's dark mode (P111).
+
 
 ### P85 — Unformat brand public as the default; client brands supplied privately
 
@@ -1300,6 +1527,19 @@ record of finished ones, and reach server alerts and logs.
 
 **App:** erp · **Also touches:** raven, mail, mobile, portal, signin, general · **State:** open
 
+**30 November 2026, evening (session acts-d1, owner "pr#181"): #181 merged at `48c4330`; merged, not deployed.**
+- Its settings commit `2774a1a` named the page Notification Settings, which is Frappe's own DocType: on the test
+  site the migrate replaced Frappe's and broke clearing the cache. Rolled back and the database restored at once.
+- Fixed in `1b2b2d3`: the page is **Notification Service Settings**. Retested on the test ERP (`e5f7e34`, the
+  batch plus the fix): migrate passed, live checks 11 of 11 (receipt `p108-test-erp-settings-name-e5f7e34`).
+- Waits for the batch: the owner's look at the test site, then production with `bench migrate`.
+
+**30 November 2026 (session acts-78): public #181 (notice mail) ready for the owner.**
+- Main was merged in (`f365f93`).
+- On the test ERP build `9c1b0aa` (with migrate), the real hourly job, run by hand in a transaction that was rolled
+  back, passed 7 of 7 with made-up notices.
+- Not covered on test: the scheduler (off on test) and real mail (muted).
+
 **Owner, 27 November 2026, evening: all at once and now.** Production is not in real use yet, so there are no live
 chats to move. Raven's removal with the notification service (P108), Matrix chat (P73) and the light mail client
 (P109) start now, in parallel. The agent had recommended deciding all together but building the app parts after
@@ -1363,6 +1603,32 @@ if that is needed.
 **Closes when done (owner decides each):** P16 (Raven attachments); the Raven parts of P14; the "Raven Mobile" client
 question in P64; P22's "Raven inside the company" channel.
 
+**Changed by the owner (29 November 2026; P50, public draft #172): notices are read in the Inbox only, and only
+approvals ring.** For the notification service (public draft #151), not built:
+- information no longer goes to a person's Notices room in chat; it is a line under "for my information" in the
+  Inbox. To be changed together with the Inbox's call (P121 step 2), so notices are never nowhere; the mail
+  fallback is to be decided then. **Built (29 November 2026, evening): #151 `fbcdab8`**, together with the Inbox
+  call (public draft #176, `29d44c0`, system32-7c) and #171 `8596e18` (no new per-person Notices room). An
+  `inform` record is the notice: it keeps its sentence (`subject`) and gets `read_at` when the Inbox marks it
+  read; nothing goes to chat, mail or a phone. **The mail fallback:** the agent read the decision ("in the Inbox
+  and nowhere else") as no mail; the owner is told and may want a mail for people who do not open the Inbox (a
+  small change). On the test ERP in `test/desk-top-bar` `23f641c` (deployed and migrated by system32-7c, receipt
+  with its batch): the agent's rolled-back check, 9 of 10: record, shown to its person only, read by its person
+  only, `read_at` set, leaves the Inbox; **failed:** the Inbox line shows the document's title, not the sentence,
+  because `29d44c0` does not read `subject` (told to system32-7c, its fix). **Fixed in #176 `a5aafe3`; on
+  `471d527` the same check passed 10 of 10** (fake-supervisor and fake-hr, rolled back, nothing left);
+- the phone messages get their own kind for work (given to me, overdue: normal sound) and for notices (silent),
+  beside the decision that rings. **Built on the owner's "ya, go" (29 November 2026): #151 `e47f15b`:** a third
+  kind `work`; every phone message carries `needs` (`decide`, `work`, `inform`) and `sound` (`ring`, `normal`,
+  `silent`); `about` gains `task`; the record's Kind field gains `work` (a migrate). Work stays open until its
+  module closes it, has no 4-hour reminder and is not in "what waits for me". Offline tests and CI passed; not on
+  the test site; nothing sends `work` yet;
+- the chat rooms module no longer needs to make the Notices rooms; what happens to rooms already made on the test
+  chat is to be decided when this is built. **#171 `8596e18`:** no new ones are made and nothing posts to them;
+  the rooms already made are left as they are (owner to decide whether they are removed).
+
+**Merged, not deployed (29 November 2026, owner's "go"):** public #151 at `6da424a` (16:05 UTC; tested head `aa5eb1d`, both checks passed). Waits for the evening batch: the test ERP already runs this content (`test/desk-top-bar`, last checked build `471d527`); production gets it in one release after the owner's look.
+
 **Related:** P73 (Matrix), P04 (WhatsApp), P109 (mail in the app), P22, P72, P107, P50.
 
 
@@ -1381,3 +1647,170 @@ release records keep the old name. Links posted on other projects redirect.
 
 **Follows in P111:** About shows this name with the version we carry, in place of the display title
 `ERPNext_drive_integrations` and `0.1.0`.
+
+### P124 — Our own copies of every upstream app we run
+
+**App:** general · **Also touches:** test-site, erp, mail, drive, editor, dms, signin · **State:** in progress
+
+**Decided (owner, 30 November 2026):** option C ("go with c"). And: "also keep monitoring the licensing. if the
+upstream ever changes license in a way that effect us, we go with the last known suitable license and we part ways
+with them." Both are also proposed as rules for every project (working-agreements PR #15).
+
+**Built (30 November 2026, not merged):** public branch `p124/upstream-copies`: `tools/upstream_copies.py` (copies
+from the watch's inventory: images by digest, sources at the pinned commit with licence files, frappe-bench, Node.js
+and Yarn; every byte checked; standard library only), the licence guard in `tools/upstream_watch.py` with
+`deployment/licence-policy.json` (a licence we do not accept is an urgent hold; a stronger copyleft goes to the owner;
+a recorded hold fails the tests if the pin moves past it), the test VM service and timer examples, SOPs
+`upstream-copies-restore.md` and `upstream-licence-change.md`, decision log. Private PR #117: the daily Actions run
+that pushes the copies to `ghcr.io/<owner>/upstream-copies/...` with the run's own token. Live trial from the laptop
+(7 components, 1 minute, no failures). Actions run: 43 copied and pushed, 0 failed; re-run 43 already kept. Test VM
+trial from the branch: 43 copied, 0 failed, 6.49 GB; second run 43 already kept. Public PR #186 (checks pass on
+`3d9dbdd`, merged with main after P95's second engine). The face models are copied too, file by file against
+their sha256; after #185 both places picked up the new pins by themselves (47 components, 4 copied, 0 failed).
+
+**Second place outside GitHub, done (30 November 2026):** the owner created bucket `upstream-copies` (versioning
+on), the policy `upstream-copies-writer` and the key `upstream-copies-test-vm`, and stored the key on the test VM
+with `upstream-copies-set-key`. `harden_storage.py verify`: write, versioned, delete only hides, version delete
+and versioning change refused, old version survives: protected. First sync by the service (40 minutes): bucket
+and store both 366 files, 6 757 510 040 bytes; three files downloaded back (16 bytes, 9.7 kB, 1.18 GB) match their
+sha256. From now on the daily run syncs new copies.
+
+**Was waiting on the owner (cannot be done by an agent):** the RustFS bucket and its key, because the RustFS admin key
+is never put on a server or given to an agent (P40). Steps: in the RustFS console create bucket `upstream-copies`
+with versioning on; create an access key for it with the policy from `harden_storage.py policy --bucket
+upstream-copies`; then on the test VM run `sudo upstream-copies-set-key` (asks for the key, never shows it). The
+endpoint file is already there. Then the agent runs `harden_storage.py verify` and the first sync.
+
+**Merged and running (30 November 2026, owner's go):** public #186 (`b600943`), private #117 (`dcda2a2`), working
+agreements #15 (`bfa661d`). On the test VM from main `3b806dd`: `upstream-copies.service` and `.timer` installed
+(daily about 07:15 to 07:30 IST); first run 47 components, 0 copied, 47 already kept, 0 failed; the RustFS step
+says the key is not set up. The trial checkout is removed. The Actions copy runs daily at 02:40 UTC from main.
+**Fix found on test, PR #194 (merged `ad8281e`, on the test VM's watch checkout the same day):** a preview of the watch's licence check against the real repositories
+showed one false urgent hold (Element Web: a sub-module's tag was taken as the newest release); with the fix, 37
+components, 0 licence findings. First quarterly drill with P41.
+
+**Not covered yet (next steps of this item):** our own built images (ERP, Mail; today kept only by the rule to save a
+rollback image to a file), and the other packages the ERP and Mail builds download from PyPI and npm (only
+frappe-bench, Node.js and Yarn are copied); the copy job's `status.json` into the alert inbox (with P72).
+
+**Why (owner, 26 November 2026, recorded 29 November 2026):** we run many upstream projects (56 adopted in
+`docs/open-source.json`) and carry our own changes to several of them (`docs/upstream-customizations.md`). Today
+every rebuild downloads them from their publishers. If a project is deleted, archived, taken down, its account
+suspended, its licence changed, a release tag moved or its image removed (Bitnami removed most of its free images
+from Docker Hub in 2025), the running services keep working. But the next fresh server, disaster recovery, test
+rebuild or re-application of our register changes fails. A plain GitHub "Fork" now and then is not enough: it is
+manual, it sits on the same platform (a takedown or a problem with our account hits both), and it copies only the
+source, not the images and release files we actually deploy.
+
+**What (option C, recommended 26 November 2026):** an automatic copy of exactly what we pin, kept where we control
+it.
+1. For every adopted upstream, keep:
+   - the source at the exact tag or commit we run, with its licence and notices;
+   - the container image saved by its digest (on 29 November 2026 every image in our stack files was pinned by
+     digest except ERP and Mail, which we build ourselves, so their build inputs and the built images are kept);
+   - every release file we download during a build.
+2. **Refresh at every upgrade, not on a calendar:** the upgrade pull request also stores the new version's copy,
+   and the old copy is kept as long as it is a rollback point. A light weekly sync may keep the full history.
+3. **Two places:** one private copy on GitHub, plus one outside GitHub (default: RustFS on TrueNAS, already used
+   for backups), so a GitHub problem cannot take both.
+4. **The upstream watch (P62) also reports** an upstream that is archived, deleted, moved or relicensed, and any of
+   our pinned images that can no longer be downloaded.
+5. **Prove the copies work:** at the quarterly recovery check (P41), build the test environment from our copies
+   only, with the publishers' addresses blocked.
+
+**Option D (later, owner decides per app):** the servers always download from our copies, and the publishers are
+used only when we refresh a copy at an upgrade. It also covers a publisher being briefly down or rate-limiting us
+during a deploy, and every deploy proves the copy works. The cost: the copy store becomes part of production (if it
+is down, deploys fail), so it needs its own monitoring, backups and private-network access from production. A middle
+step: the test site uses option D while production stays on option C.
+
+**Size and cost (measured 30 November 2026):** the 20 digest-pinned images in our stack files are 4.2 GB to
+download (linux/amd64; largest ONLYOFFICE 0.94 GB, Paperless 0.82 GB, Gotenberg 0.70 GB). With our own ERP and Mail
+images, source and release files, and one previous version kept for rollback, about 15 to 25 GB (estimate, not
+measured). Neither option keeps the copy on the production VPS: it must survive the loss of that server. For C,
+private GitHub repositories cost nothing, GitHub's container registry is "currently free" (GitHub promises a month's
+notice before charging; its listed package rate is USD 0.008 per GB per day, about 0.25 per GB a month), and RustFS
+uses disk the TrueNAS already has. D adds a registry the servers download from: either GitHub's (production then
+depends on GitHub at every deploy) or our own on TrueNAS over the private network (production deploys then depend
+on the office link and the NAS being up), plus its monitoring and backups.
+
+**Open decisions (owner):** C for all adopted upstreams now; whether and when D is used, for the test site or for
+the most critical apps (ERP, sign-in, mail). The store for images (for example a registry, or image archives in
+RustFS) goes through "Choosing a tool" before it is adopted.
+
+**How it is tested:** delete-and-rebuild drill on the test site from our copies only (publishers blocked), with the
+register's changes re-applied; the watch flags a test repository we archive on purpose; each copy's checksum matches
+the pinned digest or tag.
+
+**Depends on / with:** P62 (upstream watch), P41 (quarterly recovery check), P40 (backups), the register of our
+changes to upstream apps, and `docs/open-source.json` as the list of what to copy.
+
+### P130 — Every upstream finding gets a decision; the watch reads what the NAS really runs
+
+**App:** general · **Also touches:** test-site · **State:** in progress
+
+**Why (owner, 30 November 2026, with a screenshot of the NAS's apps):** "why aren't we tracking these updates? we've a
+policy for this to track and evaluate all the updates". The NAS showed updates for RustFS and Tailscale. The watch
+had listed RustFS 1.0.7 and seven advisories since 26 November under "Schedule", and nobody decided them; it was silent
+on Tailscale because its profile said 1.104.7 while the NAS ran v1.104.2 (before the fixes of TS-2026-014 to 017).
+Only "upgrade now" was raised at session start; 68 findings were open. TrueNAS itself and restic were not checked.
+
+**What (owner's "go", 30 November 2026, on a to d):**
+- a. The watch reads the NAS's own version, update state and apps over TrueNAS's API (read-only key, pinned
+  certificate) instead of hand-typed versions; TrueNAS's offered updates become findings.
+- b. Every finding that asks for action gets a written decision in the public `docs/upstream-findings.json` within
+  `decide_within_days` (profile setting, 7 by default); overdue ones alert. Also proposed for every project (working
+  agreements).
+- c. Advisories with bare pre-release labels ("alpha.79") are read correctly.
+- d. Evaluate now: RustFS, Tailscale, Frigate, TrueNAS (decisions recorded; upgrades in P131).
+
+**Built:** public branch `p130/findings-decisions` (`fb9496c`), PR to follow; 45 unit tests. Live: from the test
+VM, the client reached the NAS's websocket API over TLS with the certificate pinned (fingerprint recorded on the test
+VM); a made-up key and a wrong pin are refused. Dry run of the branch against the real watch state: 62 open (the six
+old RustFS advisories now read as not affected), 40 without a decision, 0 overdue; decisions shown beside their
+findings.
+
+**Open:**
+- **The read-only TrueNAS key.** Creating the NAS user (Read-Only Administrator role, password login off) was refused
+  by this session's permission check; the owner creates it, or allows the agent to: user `upstream-watch`, role
+  Read-Only Administrator, then an API key for it, stored on the test VM as
+  `<server path>` (root-only). Then the profile gets the `truenas` block.
+- After merge: install the watch's unit from main (`ImportCredential`), add the profile block, run once.
+- The 40 findings without a decision need one by 7 December 2026 (the week started on 30 November).
+- restic's version is still not checked (it runs on the production and test hosts, not on the NAS).
+
+
+### P131 — The NAS apps upgraded as one batch: RustFS 1.0.7, Tailscale v1.104.7; TrueNAS 27.0 when released
+
+**App:** general · **Also touches:** test-site · **State:** open
+
+**Why (P130's decisions of 30 November 2026):** RustFS 1.0.4 to 1.0.7 (stability fixes in the store that holds the
+backups and the upstream copies; its old advisories do not affect 1.0.4); Tailscale on the NAS v1.104.2 to v1.104.7
+(security fixes TS-2026-014 to 017, fixed in 1.104.4; not reachable as configured, since the app has no SSH or serve
+switch on); the NAS runs TrueNAS 27.0.0-RC.1 (early-adopter train) while 27.0 is announced for early December.
+
+**Plan (owner's go needed for the upgrade itself):** one quiet moment outside the nightly backup (01:35 UTC) and the
+copy run (about 07:15 IST); ZFS snapshots of the apps' datasets first; RustFS then Tailscale through the TrueNAS app
+update; checks after: the RustFS console, `harden_storage.py verify` on both buckets, a restic `check` from the test
+VM, the upstream-copies sync, the NAS reachable over the tailnet. TrueNAS 27.0, when released: a separate step with a
+boot environment as the way back, decided by the owner.
+
+### P132 — The restore drill waits for the real database server, keeps its errors, retries once
+
+**App:** general · **Also touches:** test-site · **State:** in progress (public #209 open)
+
+**Why (owner's go, 30 November 2026):** the weekly drill failed on 29 November. The identity import lost its connection after 3 seconds. The backups are fine: the same dumps restore cleanly by hand. The cause is the official Postgres and MariaDB images' setup server, which answers the socket-only readiness probe and then stops.
+
+**What:** readiness is probed over TCP on the container's loopback; a cut-off import is retried once in a fresh container; up to 20 masked error lines are kept; a failed import is recorded instead of a traceback.
+
+**Tested:**
+- unit tests: 17 pass on the test VM;
+- a live readiness check with the drill's images: Postgres about 2 s, MariaDB about 10 s, ready only after setup;
+- the full drill from the branch (30 November, 14:53 to 15:50 UTC): passed, with every database on the first attempt and no errors (identity 230, ERP 1,092, DMS 75 tables; 82,098 files).
+
+**Next:**
+- remove a stray test file from the branch;
+- the owner merges;
+- copy `restore_drill.py` from main to the test VM's installed copy and remove the test files there.
+
+**Related:** P58, P124.

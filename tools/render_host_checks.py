@@ -7,7 +7,12 @@ with an optional "host_checks" section) and writes into an output directory:
   cloud-boot-check.service         runs the boot check after Docker and Tailscale
   cloud-restart-watch.service/.timer   crash-loop watch every five minutes
   cloud-editor-check.service/.timer    (P80, hosts with Drive) editor registered, every five minutes
+  cloud-network-check.service/.timer   (P128) the server still reaches the internet, every two minutes
   docker.service.d/10-after-tailscale.conf   Docker starts after Tailscale
+The boot check, restart watch and editor check run through the alert sender (P72 stage 2,
+/opt/cloud-alerts/send_alert.py run --if-configured), which reports them to the ERP alert inbox and, on a host
+without /etc/cloud-alerts/config.json, just runs the check. The network check does not: a server that cannot reach
+the internet cannot report either, so the other servers' checks notice it.
 Nothing is installed; docs/production-moves.md lists the copy commands.
 No host name, address or tenant detail lives in Git: they come from the profile.
 """
@@ -19,6 +24,7 @@ from pathlib import Path
 
 INSTALL_DIR = '/opt/cloud-host-check'
 CONFIG_PATH = '/etc/cloud-host-check/config.json'
+ALERT_SENDER = '/opt/cloud-alerts/send_alert.py'
 
 # Public host key -> path to request and statuses that count as up.
 HOST_PATHS = {'erp': ('/', None), 'sso': ('/', None), 'drive': ('/', None), 'mail': ('/', None),
@@ -91,7 +97,24 @@ def build_config(profile):
     for check in config['tcp']:
         if not re.fullmatch(r'[0-9.]+', str(check.get('host', ''))) or not str(check.get('port', '')).isdigit():
             raise ValueError('Invalid tcp check')
+    config['network'] = network_config(options, checks)
     return config
+
+
+def network_config(options, checks):
+    """P128: what the network check looks up and connects to. By default the deployment's own public name (the
+    first HTTPS check): reaching it means the server gets out to the internet and back. `host_checks.network` may
+    name others (`resolve`: names, `connect`: {host, port})."""
+    wanted = options.get('network') or {}
+    first = checks[0]['url'].split('/')[2] if checks else ''
+    resolve = list(wanted.get('resolve') or ([first] if first else []))
+    connect = dict(wanted.get('connect') or ({'host': first, 'port': 443} if first else {}))
+    for name in resolve + ([connect['host']] if connect.get('host') else []):
+        if not re.fullmatch(r'[A-Za-z0-9.-]+', str(name)):
+            raise ValueError('Invalid network check name')
+    if connect and not str(connect.get('port', 443)).isdigit():
+        raise ValueError('Invalid network check port')
+    return {'resolve': resolve, 'connect': connect}
 
 
 def alert_config(alert):
@@ -129,7 +152,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {install}/host_check.py boot --config {config}
+# P72 stage 2: reported to the alert inbox (critical); without /etc/cloud-alerts/config.json the check just runs.
+ExecStart=/usr/bin/python3 {sender} run --if-configured --key boot-check --title "Boot check: not every stack came up" --severity critical -- /usr/bin/python3 {install}/host_check.py boot --config {config}
 TimeoutStartSec=900
 SuccessExitStatus=0
 
@@ -143,7 +167,8 @@ After=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {install}/host_check.py watch --config {config}
+# P72 stage 2: reported to the alert inbox (critical); without /etc/cloud-alerts/config.json the check just runs.
+ExecStart=/usr/bin/python3 {sender} run --if-configured --key restart-watch --title "Containers keep restarting" --severity critical -- /usr/bin/python3 {install}/host_check.py watch --config {config}
 """
 
 WATCH_TIMER = """[Unit]
@@ -164,7 +189,9 @@ After=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 {install}/host_check.py editor --config {config}
+# P72 stage 2: reported to the alert inbox (critical, after its one repair attempt); without
+# /etc/cloud-alerts/config.json the check just runs.
+ExecStart=/usr/bin/python3 {sender} run --if-configured --key editor-check --title "Office editor not registered with Drive" --severity critical -- /usr/bin/python3 {install}/host_check.py editor --config {config}
 TimeoutStartSec=600
 """
 
@@ -175,6 +202,27 @@ Description=Office editor registration check every five minutes (P80)
 OnBootSec=12min
 OnUnitActiveSec=5min
 AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
+"""
+
+NETWORK_SERVICE = """[Unit]
+Description=The server still reaches the internet (P128)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {install}/host_check.py network --config {config}
+TimeoutStartSec=60
+"""
+
+NETWORK_TIMER = """[Unit]
+Description=Internet reachability check every two minutes (P128)
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=20s
 
 [Install]
 WantedBy=timers.target
@@ -194,12 +242,14 @@ ExecStartPre=-/usr/bin/python3 {install}/host_check.py wait-tailnet --config {co
 def render(profile, output):
     output = Path(output)
     (output / 'docker.service.d').mkdir(parents=True, exist_ok=True)
-    fill = {'install': INSTALL_DIR, 'config': CONFIG_PATH}
+    fill = {'install': INSTALL_DIR, 'config': CONFIG_PATH, 'sender': ALERT_SENDER}
     config = build_config(profile)
     files = {'config.json': json.dumps(config, indent=2) + '\n',
              'cloud-boot-check.service': BOOT_SERVICE.format(**fill),
              'cloud-restart-watch.service': WATCH_SERVICE.format(**fill),
              'cloud-restart-watch.timer': WATCH_TIMER,
+             'cloud-network-check.service': NETWORK_SERVICE.format(**fill),
+             'cloud-network-check.timer': NETWORK_TIMER,
              'docker.service.d/10-after-tailscale.conf': DOCKER_DROPIN.format(**fill)}
     if config.get('editor'):
         files['cloud-editor-check.service'] = EDITOR_SERVICE.format(**fill)

@@ -9,6 +9,7 @@ import json
 import re
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -27,7 +28,8 @@ ENV = {
     'UPSTREAM_CLIENT_ID': 'chat', 'UPSTREAM_CLIENT_SECRET': 'placeholder-g', 'UPSTREAM_NAME': 'Company sign-in',
     'LOCALPART_TEMPLATE': '{{ user.chat_name }}',
     'BRIDGE_AS_TOKEN': 'placeholder-h', 'BRIDGE_HS_TOKEN': 'placeholder-i',
-    'NETWORK_SUBNET': '172.30.250.0/24', 'ALERTS_APP_ID': 'com.example.app',
+    'NETWORK_SUBNET': '172.30.250.0/24', 'ALERTS_APP_ID': 'com.example.app', 'FEDERATION': 'off',
+    'CHAT_WEB_URL': 'https://chat-web.example.net', 'APP_REDIRECT': 'com.example.app:/chat',
 }
 STACK = json.loads((ROOT / 'deployment/stacks/chat.compose.json').read_text(encoding='utf-8'))
 INPUTS = json.loads((ROOT / 'deployment/stacks/inputs.json').read_text(encoding='utf-8'))
@@ -70,6 +72,45 @@ class Configuration(unittest.TestCase):
         self.assertEqual(self.synapse['encryption_enabled_by_default_for_room_type'], 'off')
         names = [name for listener in self.synapse['listeners'] for r in listener['resources'] for name in r['names']]
         self.assertEqual(names, ['client'], 'no federation resource is served')
+        self.assertNotIn('serve_server_wellknown', self.synapse)
+        self.assertEqual(INPUTS['CI_CHAT_CONFIGURE_FEDERATION'], {'kind': 'setting', 'default': 'off'},
+                         'chatting with other servers is off unless the administrator turns it on (owner, 29 November 2026)')
+
+    def test_the_administrator_may_let_people_chat_with_other_servers(self):
+        on = configure.homeserver(configure.settings({**ENV, 'FEDERATION': 'On'}))
+        names = [name for listener in on['listeners'] for r in listener['resources'] for name in r['names']]
+        self.assertEqual(names, ['client', 'federation'])
+        self.assertNotIn('federation_domain_whitelist', on, 'every other server may be reached')
+        self.assertIs(on['serve_server_wellknown'], True, 'other servers find this one on port 443')
+        self.assertIs(on['allow_public_rooms_over_federation'], False, 'the room directory stays private')
+        self.assertIs(on['auto_accept_invites']['only_from_local_users'], True, 'outsiders cannot pull people in')
+        with self.assertRaises(ValueError) as refused:
+            configure.settings({**ENV, 'FEDERATION': 'sometimes'})
+        self.assertIn('FEDERATION', str(refused.exception))
+
+    def test_no_room_is_ever_encrypted(self):
+        import asyncio
+        self.assertEqual(self.synapse['modules'], [{'module': 'company_rules.CompanyRules', 'config': {}}])
+        self.assertEqual(self.synapse['extra_well_known_client_content'],
+                         {'io.element.e2ee': {'default': False, 'force_disable': True}},
+                         'chat apps are told not to offer encryption')
+        self.assertEqual(STACK['services']['synapse']['environment']['PYTHONPATH'], '/config',
+                         'Synapse finds the rule module next to its configuration')
+        module = types.ModuleType('company_rules')
+        exec(compile(configure.COMPANY_RULES, 'company_rules.py', 'exec'), module.__dict__)
+        registered = {}
+        api = types.SimpleNamespace(register_third_party_rules_callbacks=lambda **kw: registered.update(kw))
+        module.CompanyRules(module.CompanyRules.parse_config({}), api)
+        self.assertEqual(sorted(registered), ['check_event_allowed', 'on_create_room'])
+        request = {'name': 'x', 'initial_state': [
+            {'type': 'm.room.encryption', 'state_key': '', 'content': {'algorithm': 'm.megolm.v1.aes-sha2'}},
+            {'type': 'm.room.history_visibility', 'state_key': '', 'content': {'history_visibility': 'shared'}}]}
+        asyncio.run(registered['on_create_room'](None, request, False))
+        self.assertEqual([e['type'] for e in request['initial_state']], ['m.room.history_visibility'],
+                         'a new room asked for with encryption is made without it')
+        event = lambda kind: types.SimpleNamespace(type=kind)  # noqa: E731
+        self.assertEqual(asyncio.run(registered['check_event_allowed'](event('m.room.encryption'), {})), (False, None))
+        self.assertEqual(asyncio.run(registered['check_event_allowed'](event('m.room.message'), {})), (True, None))
 
     def test_the_business_system_has_a_bot_and_needs_no_admin_right(self):
         bridge = configure.bridge(self.values)
@@ -92,9 +133,34 @@ class Configuration(unittest.TestCase):
         self.assertEqual(self.synapse['auto_accept_invites'],
                          {'enabled': True, 'only_for_direct_messages': False, 'only_from_local_users': True},
                          'the bot puts people into rooms by inviting them; only this server can invite')
-        self.assertNotIn('clients', self.mas, 'no client with admin rights exists')
+        self.assertFalse([c for c in self.mas['clients'] if c['client_auth_method'] != 'none' or 'client_secret' in c],
+                         'no client with a secret, so none can get admin rights without a person')
         self.assertNotIn('policy', self.mas)
         self.assertNotIn('server_notices', self.synapse, 'the bot makes the Notices room of each person itself')
+
+    def test_only_the_desk_s_chat_screen_and_our_phone_app_may_sign_people_in(self):
+        # P18, P73 (owner, 29 November 2026): chat only in the Desk and in our app.
+        clients = {c['client_id']: c for c in self.mas['clients']}
+        self.assertEqual(set(clients), {configure.DESK_CLIENT_ID, configure.APP_CLIENT_ID})
+        for client_id in clients:
+            self.assertTrue(configure.ULID.fullmatch(client_id), client_id)
+        self.assertEqual(clients[configure.DESK_CLIENT_ID]['redirect_uris'],
+                         ['https://chat-web.example.net/', 'https://chat-web.example.net/?no_universal_links=true'],
+                         'Element returns to its own address with this query')
+        self.assertEqual(clients[configure.APP_CLIENT_ID]['redirect_uris'], ['com.example.app:/chat'])
+        resources = [r['name'] for r in self.mas['http']['listeners'][0]['resources']]
+        self.assertNotIn('compat', resources, 'no old-style login for other chat apps')
+        self.assertIn('oauth', resources)
+        self.assertEqual(self.mas['oauth'], {'device_code_grant_enabled': False})
+        config = json.loads((ROOT / 'integrations/chat/element-config.json').read_text(encoding='utf-8'))
+        self.assertEqual(config['oidc_static_clients'],
+                         {'https://chat-auth.example.com/': {'client_id': configure.DESK_CLIENT_ID}},
+                         'the Desk\'s chat screen signs in as its known client and never registers itself')
+        self.assertEqual(INPUTS['CI_CHAT_CONFIGURE_CHAT_WEB_URL'], {'kind': 'setting', 'default': 'https://chat-web.example.com/'})
+        self.assertTrue(configure.APP_REDIRECT.fullmatch(INPUTS['CI_CHAT_CONFIGURE_APP_REDIRECT']['default']))
+        for bad in ('https://elsewhere.example.net/', 'http://localhost/', 'no scheme'):
+            with self.assertRaises(ValueError):
+                configure.settings({**ENV, 'APP_REDIRECT': bad})
 
     def test_both_sides_share_one_value_and_name_each_other(self):
         self.assertEqual(self.synapse['matrix_authentication_service']['secret'], self.mas['matrix']['secret'])
@@ -129,6 +195,7 @@ class Configuration(unittest.TestCase):
             self.assertEqual(json.loads((root / 's/homeserver.yaml').read_text())['server_name'], 'chat.example.net')
             self.assertEqual(json.loads((root / 'm/config.yaml').read_text())['matrix']['homeserver'], 'chat.example.net')
             self.assertEqual((root / 'm' / KEY_FILE).read_bytes(), b'KEY-1')
+            self.assertEqual((root / 's/company_rules.py').read_text(), configure.COMPANY_RULES)
             with mock.patch.object(configure, 'signing_key', return_value=b'KEY-2'):
                 self.assertEqual(configure.main({**ENV, 'UPSTREAM_NAME': 'Renamed'}, root / 's', root / 'm', root / 'd'), 0)
             self.assertEqual((root / 'm' / KEY_FILE).read_bytes(), b'KEY-1', 'a second run keeps the key')
@@ -254,7 +321,9 @@ class Rendering(unittest.TestCase):
         web = STACK['services']['web']
         self.assertRegex(web['image'], r'^ghcr\.io/element-hq/element-web@sha256:[0-9a-f]{64}$')
         self.assertEqual(web['ports'], [], 'no port on the host: only the proxy reaches it')
-        self.assertEqual(web['volumes'], ['${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/chat_web_0:/app/config.json:ro'])
+        self.assertEqual(web['volumes'], ['${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/chat_web_0:/app/config.json:ro',
+                                          '${RUNTIME_ROOT:?Set RUNTIME_ROOT}/mounts/chat_web_1:/modules/cloud-desk:ro'],
+                         'its settings, and our module (CHAT-5), which the image loads from /modules')
         self.assertEqual(web['networks'], {'workspace': {'aliases': ['chat-web']}},
                          'static pages: not on the stack\'s own network, so it cannot reach the databases')
         self.assertEqual(web['environment'], {'ELEMENT_WEB_PORT': '8080'}, 'no secret and no setting but its port')
@@ -267,6 +336,9 @@ class Rendering(unittest.TestCase):
         finally:
             sys.path.pop(0)
         self.assertEqual(runtime_mounts.copy_files['/app/config.json'], 'integrations/chat/element-config.json')
+        self.assertIn({'stack': 'chat', 'service': 'web', 'path': 'chat_web_1', 'target': '/modules/cloud-desk',
+                       'source_kind': 'directory'}, mounts)
+        self.assertEqual(runtime_mounts.copy_dirs['/modules/cloud-desk'], 'integrations/chat/web-module')
 
     def test_the_chat_screen_talks_only_to_our_own_chat_server(self):
         text = (ROOT / 'integrations/chat/element-config.json').read_text(encoding='utf-8')
@@ -287,7 +359,10 @@ class Rendering(unittest.TestCase):
         for outside in ('matrix.org', 'element.io', 'vector.im', 'jitsi', 'posthog', 'maptiler', 'bug_report'):
             self.assertNotIn(outside, text, 'nothing is sent to ' + outside)
         addresses = set(re.findall(r'https://[^"/]+', text))
-        self.assertEqual(addresses, {'https://chat.example.com', 'https://chat-web.example.com'})
+        self.assertEqual(addresses, {'https://chat.example.com', 'https://chat-web.example.com',
+                                     'https://chat-auth.example.com'})
+        self.assertEqual(config['custom_translations_url'],
+                         'https://chat-web.example.com/modules/cloud-desk/translations.json')
 
     def test_the_chat_screen_has_its_own_name_and_may_not_be_framed(self):
         try:
@@ -303,21 +378,27 @@ class Rendering(unittest.TestCase):
                             'never the chat server\'s own name: uploaded files are served from that one')
         self.assertEqual(http['services']['isolated-chat-web']['loadBalancer']['servers'][0]['url'], 'http://chat-web:8080')
         headers = http['middlewares'][router['middlewares'][0]]['headers']['customResponseHeaders']
-        self.assertEqual(headers['X-Frame-Options'], 'SAMEORIGIN')
-        self.assertEqual(headers['Content-Security-Policy'], "frame-ancestors 'self'")
+        # P111: inside the Desk and inside no other page
+        self.assertEqual(headers['X-Frame-Options'], '')
+        self.assertEqual(headers['Content-Security-Policy'], "frame-ancestors 'self' https://" + self.HOSTS['erp'])
+        sign_in = http['middlewares'][http['routers']['isolated-chat-auth']['middlewares'][0]]['headers']['customResponseHeaders']
+        self.assertEqual(sign_in['Content-Security-Policy'], "frame-ancestors 'self' https://" + self.HOSTS['erp'])
+        self.assertIn('Path(`/`)', http['routers']['isolated-desk-only-chat-web']['rule'])
+        self.assertEqual(http['middlewares']['isolated-desk-only-chat-web']['redirectRegex']['replacement'],
+                         'https://' + self.HOSTS['erp'] + '/place_holder#chat:${1}')
         self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
         self.assertFalse([name for name in self.routes({**self.HOSTS, 'chat-web': 'test-chat-web.example.net'})['routers']
                           if 'chat' in name], 'no screen without a chat server')
 
-    def test_the_menu_entry_opens_its_own_tab_and_only_where_the_site_names_the_address(self):
+    def test_the_menu_entry_is_an_application_of_the_desk_only_where_the_site_names_the_address(self):
         page = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
         source = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
         self.assertIn("chat = frappe.conf.get('cloud_chat_web_url')", source)
         self.assertIn("re.fullmatch(r'https://[a-z0-9.-]+/', chat)", source, 'an https address and nothing else')
-        self.assertIn("'external': True", source)
+        self.assertNotIn("'external': True", source, 'P111: the chat screen is inside the Desk')
         self.assertIn('{% if app.external %}data-external target="_blank" rel="noopener noreferrer"{% else %}'
                       'data-app-id="{{ app.id | e }}"{% endif %}', page)
-        self.assertIn(".filter(a=>!a.external)", page, 'never put into a frame: its sign-in pages refuse one')
+        self.assertIn(".filter(a=>!a.external)", page, 'an entry marked external would still open in its own tab')
         logo = (ROOT / 'erpnext_drive_integrations/public/app-logos/external-chat.svg').read_text(encoding='utf-8')
         self.assertTrue(logo.startswith('<svg ') and 'script' not in logo and 'href' not in logo)
 
@@ -364,8 +445,15 @@ class Rendering(unittest.TestCase):
         for path in ('/_matrix/client/v3/sync', '/_matrix/client/v3/login/sso/redirect', '/_synapse/admin/v1/users'):
             self.assertFalse(re.search(pattern, path), path)
         self.assertNotIn('/_synapse/admin', routers['isolated-chat']['rule'], 'the admin interface is not routed')
+        self.assertIn('PathPrefix(`/.well-known/matrix/`)', routers['isolated-chat']['rule'],
+                      'the discovery files (no encryption; other servers when switched on) come from Synapse')
         self.assertEqual(http['services']['isolated-chat']['loadBalancer']['servers'][0]['url'], 'http://chat-synapse:8008')
         self.assertEqual(http['services']['isolated-chat-auth']['loadBalancer']['servers'][0]['url'], 'http://chat-mas:8080')
+        closed = routers['isolated-chat-auth-registration']
+        self.assertEqual(closed['rule'], 'Host(`test-chat-auth.example.net`) && PathPrefix(`/oauth2/registration`)')
+        self.assertGreater(closed['priority'], routers['isolated-chat-auth']['priority'])
+        self.assertEqual(http['middlewares'][closed['middlewares'][0]], {'ipAllowList': {'sourceRange': ['127.0.0.1/32']}},
+                         'no other chat app may register itself (P18)')
 
 
     def test_the_relay_and_the_host_block_carry_the_chat_names_only_when_the_profile_has_them(self):

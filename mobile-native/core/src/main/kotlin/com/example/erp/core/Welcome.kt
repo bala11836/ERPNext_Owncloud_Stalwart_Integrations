@@ -12,7 +12,7 @@ enum class KeyState { NONE, PRESENT, LOST }
 
 /** Why a key that existed is gone. */
 enum class KeyLoss(val sentence: String) {
-    MISSES("The fingerprint was not recognised 5 times in a row, so the key was erased to keep your account safe."),
+    MISSES("The fingerprint was not recognised too many times in a row, so the key was erased to keep your account safe."),
     NEW_FINGERPRINT("The fingerprints or the screen lock of this phone were changed, so the key was destroyed. A key only opens for the fingerprints that were on the phone when it was made."),
     REMOVED("The key was removed because it was not used for 7 days, or an admin removed it."),
 }

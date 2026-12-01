@@ -45,6 +45,83 @@
     logout.cloudOneShot = true; app.logout = logout;
   };
   installOneShotLogout(); setInterval(installOneShotLogout, 500);
+  // P53: sign-out lives on the Desk (the portal page). Inside the portal this removes the app's own
+  // Logout row and answers the Desk's two questions. It grants nothing: the Desk ends the session.
+  if (window.self !== window.top) {
+    const DESK = 'https://erp.example.com';
+    const dropLogoutRow = () => {
+      const proto = window.frappe?.ui?.Sidebar?.prototype;
+      if (!proto?.user_menu_options || proto.user_menu_options.cloudDesk) return !!proto?.user_menu_options;
+      const original = proto.user_menu_options;
+      const wrapped = function () {
+        return original.call(this)
+          .map(group => ({ ...group, options: (group.options || []).filter(option => option.name !== 'logout') }))
+          .filter(group => group.options.length);
+      };
+      wrapped.cloudDesk = true; proto.user_menu_options = wrapped; return true;
+    };
+    if (!dropLogoutRow()) { const timer = setInterval(() => { if (dropLogoutRow()) clearInterval(timer); }, 50); setTimeout(() => clearInterval(timer), 30000); }
+    // A menu drawn before the row was removed, and Insights' own menu: hide the row by its label.
+    let sweepQueued = false;
+    const sweep = () => {
+      sweepQueued = false;
+      for (const el of document.querySelectorAll('.dropdown-item,[role="menuitem"],.menu-item')) {
+        if (!el.dataset.cloudDesk && /^log ?out$/i.test(el.textContent.trim())) { el.dataset.cloudDesk = '1'; el.style.display = 'none'; }
+      }
+      // Owner, 28 and 29 November 2026: Insights' left pane has no Collapse button inside the Desk. The control
+      // is a plain clickable block (Insights' SidebarLink), not a button. A pane folded earlier is opened once
+      // through its "Expand", then that goes too.
+      if (location.pathname.startsWith('/insights')) {
+        for (const el of document.querySelectorAll('button,[role="button"],div.cursor-pointer,a.cursor-pointer')) {
+          const text = el.textContent.trim();
+          if (el.dataset.cloudDesk || !/^(collapse|expand)$/i.test(text)) continue;
+          if (el.querySelector('div.cursor-pointer,button')) continue;
+          el.dataset.cloudDesk = '1';
+          if (/^expand$/i.test(text)) el.click();
+          el.style.display = 'none';
+        }
+      }
+    };
+    const startSweep = () => new MutationObserver(() => { if (!sweepQueued) { sweepQueued = true; setTimeout(sweep, 150); } }).observe(document.body, { childList: true, subtree: true });
+    if (document.body) startSweep(); else document.addEventListener('DOMContentLoaded', startSweep);
+    addEventListener('message', e => {
+      if (e.origin !== DESK || e.source !== window.parent || e.data?.source !== 'cloud-desk') return;
+      if (e.data.type === 'unsaved?') {
+        let dirty = false;
+        try { dirty = !!window.cur_frm?.is_dirty?.(); } catch (_) {}
+        window.parent.postMessage({ source: 'cloud-session', type: 'unsaved', value: dirty }, DESK);
+      } else if (e.data.type === 'signout') window.parent.postMessage({ source: 'cloud-session', type: 'logout' }, DESK);
+      else if (e.data.type === 'look') {
+        // P111: font size and mode chosen in the Desk's bar.
+        if ([0.9, 1, 1.15].includes(e.data.font)) document.documentElement.style.zoom = String(e.data.font);
+        const mode = e.data.dark === true ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', mode);
+        document.documentElement.setAttribute('data-theme-mode', mode);
+      }
+    });
+    // P111: search, notifications and help are in the Desk's bar; the business system's own rows for them
+    // are hidden inside the Desk (its keyboard search still works).
+    const bar = document.createElement('style');
+    bar.id = 'cloud-desk-bar';
+    bar.textContent = 'body .body-sidebar .standard-items-band,body .body-sidebar .uf-help,' +
+      'body .body-sidebar .navbar-modal-search-mobile,body .body-sidebar .sidebar-notification{display:none!important}' +
+      // Owner, 29 November 2026: Frappe 16's phone bar (Home, Search, Notifications, Profile) duplicates the Desk's
+      // bar, so it is not drawn inside the Desk at any width, and the page keeps no room for it.
+      'body.has-mobile-nav frappe-mobile-nav.desk-mobile-nav{display:none!important}body.has-mobile-nav{--desk-mobile-nav-height:0px!important}';
+    (document.head || document.documentElement).append(bar);
+    // Owner, 29 November 2026: tell the Desk when this page can answer (after sign-in), so the Desk sends its
+    // search and the chosen mode only then. Once per page.
+    let told = false, waited = 0;
+    const tellReady = () => {
+      if (told) return;
+      const user = window.frappe?.session?.user;
+      if ((user && user !== 'Guest') || (location.pathname.startsWith('/insights') && document.readyState !== 'loading') || ++waited > 100) {
+        told = true; window.parent.postMessage({ source: 'cloud-session', type: 'ready' }, DESK); return;
+      }
+      setTimeout(tellReady, 200);
+    };
+    tellReady();
+  }
   let busy = false, checking = false;
   // Bounded requests: a stalled connection (for example after computer sleep)
   // must not leave checks waiting forever or piling up.
@@ -57,7 +134,10 @@
   const changed = () => epoch() !== initialEpoch;
   const pending = () => document.cookie.split(';').some(v => v.trim() === 'cloud_logout_pending=1');
   const check = async () => {
-    if (busy || location.pathname.includes('finish_logout')) return;
+    // P133: while this page is itself leaving for the sign-out (the Desk sets the flag before it navigates), the
+    // new logout cookie must not send it to /signed-out: that would cancel the sign-in service's sign-out page
+    // before it ends the session, and the next sign-in would go straight in without a passkey.
+    if (busy || window.__cloudSigningOut || location.pathname.includes('finish_logout')) return;
     if (pending()) { busy = true; if (window.self !== window.top) { window.parent.postMessage({source:'cloud-session',type:'logout'},'https://erp.example.com'); } else location.replace(finish); return; }
     if (changed()) { busy = true; document.body?.replaceChildren(); sessionStorage.clear(); localStorage.clear(); location.replace('/signed-out'); return; }
     // A test data restore deliberately replaces ERP sessions. Keep its

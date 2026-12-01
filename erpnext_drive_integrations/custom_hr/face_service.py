@@ -14,6 +14,7 @@
 * Deletion: templates are deleted permanently (not kept in Deleted Documents) when consent is withdrawn, when the
   worker leaves, or when the employee record is deleted; the consent record stays as evidence, marked ended.
 """
+import os
 import json
 
 import frappe
@@ -33,6 +34,12 @@ MAXIMUM_PHOTOS = face.MAXIMUM_ANGLES
 
 def config():
     return frappe.conf.get('custom_hr_face') or {}
+
+
+def hr_may_capture():
+    """HR's identification trial: only on the test deployment, whatever the site config says (P95 follow-up,
+    30 November 2026). On production it would be a company-wide face search for HR."""
+    return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and config().get('hr_may_capture') is True
 
 
 def enabled():
@@ -109,7 +116,7 @@ def require_face_taker(site, user):
     the capture rules and an approver could never record an HR capture."""
     if site_access(site, 'Supervisor', user) or supervised_users(site, user):
         return require_site(site)
-    if config().get('hr_may_capture') is True and is_hr(user) and frappe.db.get_value('Field Site', site, 'enabled'):
+    if hr_may_capture() and is_hr(user) and frappe.db.get_value('Field Site', site, 'enabled'):
         return frappe.get_doc('Field Site', site)
     frappe.throw('You cannot record attendance at this site.', frappe.PermissionError)
 
@@ -156,6 +163,16 @@ def end_consent(employee, status, reason):
         save_doc(doc)
 
 
+def live_step_required(site):
+    """Field Site `face_live_step_required` (P125, off by default so older apps keep working)."""
+    return bool(site and frappe.db.get_value('Field Site', site, 'face_live_step_required'))
+
+
+def live_step_passed(site, live_step):
+    """1 when the app reports a passed live-person step, else 0; refuses where the site requires a passed step."""
+    return checked(face.live_step_outcome, live_step, live_step_required(site))
+
+
 def duplicate_message(user, other):
     """Only HR and the manager learn whom: anyone else could otherwise test any photograph against the company."""
     if is_manager(user) or is_hr(user):
@@ -165,7 +182,7 @@ def duplicate_message(user, other):
             'HR can look into it.')
 
 
-def enrol(employee, photos, consent):
+def enrol(employee, photos, consent, live_step=None, override_reason=None):
     require_enabled()
     user = require_user()
     worker = frappe.db.get_value('Employee', employee, ['name', 'employee_name', 'status'], as_dict=True)
@@ -173,27 +190,141 @@ def enrol(employee, photos, consent):
         frappe.throw('Choose an active employee.')
     require_enroller(worker.name, user)
     agreement = checked(face.validate_consent, consent)
+    passed = live_step_passed(worker_site(worker.name), live_step)
+    reason = checked(face.validate_override_reason, override_reason)
     if not isinstance(photos, list) or not photos or len(photos) > MAXIMUM_PHOTOS:
         frappe.throw(f'Send between 1 and {MAXIMUM_PHOTOS} photographs.')
     model, limits = engine(), rules()
     readings = [read(model, p) for p in photos]
-    if any(live is not None and live < limits['live_floor'] for _, live in readings):
+    # `not (live >= floor)`: a failed reading (NaN) is never taken as live (P95 follow-up, 30 November 2026).
+    if any(live is not None and not (live >= limits['live_floor']) for _, live in readings):
         frappe.throw(face.PHOTO_OF_A_PHOTO)
     templates = checked(face.validate_enrolment, [template for template, _ in readings], limits)
     others = enrolled_templates(str(model.model_id), exclude=worker.name)
     twin = face.same_face_elsewhere(templates, others, limits)
+    override = {}
     if twin:
-        frappe.throw(duplicate_message(user, twin[0]))
+        # A genuine look-alike (a twin): only HR or the manager, who are told whom, may enrol anyway with a reason
+        # (P125). Anyone else gets the nameless refusal, with or without a reason.
+        if not (reason and (is_manager(user) or is_hr(user))):
+            frappe.throw(duplicate_message(user, twin[0]))
+        override = dict(look_alike_of=twin[0], look_alike_reason=reason, look_alike_override_by=user,
+                        look_alike_override_at=now_datetime())
+    exists = frappe.db.exists(ENROLMENT, worker.name)
+    existing_model = frappe.db.get_value(ENROLMENT, worker.name, 'model_id') if exists else None
+    # A second registration (the face is already enrolled, or the look-alike override) waits for the project manager
+    # or an HR manager; until then its templates are not used (owner, 30 November 2026).
+    second = face.second_registration(existing_model, str(model.model_id), bool(override))
     end_consent(worker.name, 'Replaced', 'Enrolled again')
     record = save_doc(frappe.get_doc(dict(doctype=CONSENT, employee=worker.name, employee_name=worker.employee_name,
                                           status='Active', accepted_at=now_datetime(), recorded_by=user,
-                                          identity_checked_by=user, **agreement)))
-    doc = frappe.get_doc(ENROLMENT, worker.name) if frappe.db.exists(ENROLMENT, worker.name) else frappe.new_doc(ENROLMENT)
+                                          identity_checked_by=user, live_step_passed=passed, **agreement,
+                                          **override)))
+    doc = frappe.get_doc(ENROLMENT, worker.name) if exists else frappe.new_doc(ENROLMENT)
     doc.update(dict(employee=worker.name, employee_name=worker.employee_name, site=worker_site(worker.name),
-                    model_id=str(model.model_id), angle_count=len(templates), consent=record.name,
-                    enrolled_by=user, enrolled_at=now_datetime(), templates=encrypt(json.dumps(templates))))
+                    consent=record.name))
+    if second:
+        doc.update(dict(awaiting_confirmation=1, pending_model_id=str(model.model_id), pending_angle_count=len(templates),
+                        pending_enrolled_by=user, pending_enrolled_at=now_datetime(),
+                        pending_templates=encrypt(json.dumps(templates))))
+        if not exists:  # the look-alike: nothing of this person is matched until it is confirmed
+            doc.update(dict(model_id=str(model.model_id), angle_count=0, enrolled_by=user, enrolled_at=now_datetime(),
+                            templates=''))
+    else:
+        doc.update(dict(model_id=str(model.model_id), angle_count=len(templates), enrolled_by=user,
+                        enrolled_at=now_datetime(), templates=encrypt(json.dumps(templates)), **NOTHING_PENDING))
     save_doc(doc)
-    return {'employee': worker.name, 'angles': len(templates), 'consent': record.name}
+    if second:
+        notify_confirmers(worker.name, user)
+    return {'employee': worker.name, 'angles': len(templates), 'consent': record.name, 'live_step_passed': passed,
+            'look_alike_override': bool(override), 'awaiting_confirmation': bool(second)}
+
+
+NOTHING_PENDING = dict(awaiting_confirmation=0, pending_model_id=None, pending_angle_count=0, pending_enrolled_by=None,
+                       pending_enrolled_at=None, pending_templates='')
+CONFIRMER_ROLE = 'HR Manager'
+
+
+def notify_confirmers(employee, user):
+    """Tell the project managers of the worker's site that a second registration waits for them."""
+    from erpnext_drive_integrations.custom_hr.service import notify
+    site = worker_site(employee)
+    approvers = frappe.get_all('Field Site Member', filters={'parent': site, 'team_role': 'Approver', 'enabled': 1},
+                               pluck='user') if site else []
+    for person in sorted(set(approvers) - {user}):
+        notify(person, 'A second face registration needs your confirmation',
+               frappe._dict(doctype=ENROLMENT, name=employee))
+
+
+def may_confirm(employee, user, enrolled_by):
+    """The project manager (approver) of the worker's site or an HR manager, and never the person who registered
+    the face again, nor the worker."""
+    if user == enrolled_by or frappe.db.get_value('Employee', employee, 'user_id') == user:
+        return False
+    site = worker_site(employee)
+    return CONFIRMER_ROLE in set(frappe.get_roles(user)) or bool(site and site_access(site, 'Approver', user))
+
+
+def registrations_to_confirm(site=None):
+    """The second registrations waiting for this person: an HR manager sees every one (or one site's), a project
+    manager those of their sites. No templates and no photographs."""
+    require_enabled()
+    user = require_user()
+    filters = {'awaiting_confirmation': 1}
+    if site:
+        filters['site'] = site
+    rows = frappe.get_all(ENROLMENT, filters=filters, fields=['employee', 'employee_name', 'site', 'consent',
+                                                               'pending_enrolled_by', 'pending_enrolled_at',
+                                                               'angle_count'], order_by='pending_enrolled_at asc',
+                          limit=200)
+    found = []
+    for row in rows:
+        if not may_confirm(row.employee, user, None):
+            continue
+        look_alike = bool(row.consent and frappe.db.get_value(CONSENT, row.consent, 'look_alike_of'))
+        found.append({'employee': row.employee, 'employee_name': row.employee_name, 'site': row.site,
+                      'registered_by': row.pending_enrolled_by, 'registered_at': row.pending_enrolled_at,
+                      'look_alike': look_alike, 'replaces_a_face': bool(row.angle_count),
+                      'may_decide': row.pending_enrolled_by != user})
+    return {'registrations': found}
+
+
+def confirm_registration(employee, decision, reason=None):
+    """Confirm a second registration (its templates replace the ones in use) or reject it with a reason (they are
+    deleted; a look-alike with no face before keeps none)."""
+    require_enabled()
+    user = require_user()
+    if not frappe.db.exists(ENROLMENT, employee):
+        frappe.throw('There is no face registration of this worker.')
+    doc = frappe.get_doc(ENROLMENT, employee)
+    if not doc.get('awaiting_confirmation'):
+        frappe.throw('There is no second registration of this worker to confirm.')
+    if not may_confirm(employee, user, doc.pending_enrolled_by):
+        frappe.throw('Only the project manager of the worker’s site or an HR manager, other than the person who '
+                     'registered the face, can confirm it.', frappe.PermissionError)
+    decision, reason = checked(face.validate_confirmation, decision, reason)
+    registered_by = doc.pending_enrolled_by
+    if decision == 'Confirm':
+        doc.update(dict(model_id=doc.pending_model_id, angle_count=doc.pending_angle_count, enrolled_by=registered_by,
+                        enrolled_at=doc.pending_enrolled_at, templates=doc.pending_templates))
+    doc.update(dict(NOTHING_PENDING, confirmed_by=user, confirmed_at=now_datetime(), confirmation_remarks=reason))
+    removed = False
+    if decision == 'Reject' and not doc.templates:
+        removed = delete_templates(employee)
+        end_consent(employee, 'Ended', f'Second registration rejected: {reason}')
+    else:
+        save_doc(doc)
+    from erpnext_drive_integrations.custom_hr.service import notify
+    if registered_by and registered_by != user:
+        notify(registered_by, f'Second face registration {"confirmed" if decision == "Confirm" else "rejected"}',
+               frappe._dict(doctype=ENROLMENT, name=employee))
+    return {'employee': employee, 'decision': decision, 'record_removed': removed}
+
+
+def agreement():
+    """The agreement's current version and its text per language (face.agreement), for the registration screen."""
+    require_user()
+    return face.agreement(config().get('agreement'))
 
 
 def project_sites(site):
@@ -214,6 +345,8 @@ def roster_for(site):
 def templates_of(employees, model_id):
     roster, stale = {}, []
     for row in frappe.get_all(ENROLMENT, filters={'employee': ['in', employees]}, fields=['employee', 'model_id', 'templates']):
+        if not row.templates:
+            continue  # a look-alike's registration that nobody has confirmed yet: nothing to match
         if row.model_id != model_id:
             stale.append(row.employee)
             continue
@@ -225,7 +358,7 @@ def enrolled_templates(model_id, exclude=None):
     """Every enrolled employee's templates of this model, for the one-person-one-employee check."""
     found = {}
     for row in frappe.get_all(ENROLMENT, filters={'model_id': model_id}, fields=['employee', 'templates']):
-        if row.employee != exclude:
+        if row.employee != exclude and row.templates:
             found[row.employee] = json.loads(decrypt(row.templates))
     return found
 
@@ -249,7 +382,7 @@ OTHER_TEAM = 'This face looks like a worker you do not record; send it as a team
 
 def trial_site():
     """A test site running the face trial: the answers then also show the live-face score."""
-    return face_crowd.enabled(config()) or config().get('hr_may_capture') is True
+    return face_crowd.enabled(config()) or hr_may_capture()
 
 
 def recordable(site, user, employees, shift=None):
@@ -266,10 +399,11 @@ def recordable(site, user, employees, shift=None):
     return found
 
 
-def identify(site, photo, shift=None):
+def identify(site, photo, shift=None, live_step=None):
     require_enabled()
     user = require_user()
     require_face_taker(site, user)
+    live_step_passed(site, live_step)
     model, limits = engine(), rules()
     from erpnext_drive_integrations.custom_hr.service import decode_photo
     try:
@@ -279,9 +413,10 @@ def identify(site, photo, shift=None):
     except (frappe.ValidationError, frappe.PermissionError):
         raise
     except Exception:  # the engine itself failed (a model file, OpenCV): a clear answer, not a server error
-        frappe.log_error(title='Face identification failed')
+        # defer_insert: the row is written after the request, which the throw below rolls back.
+        frappe.log_error(title='Face identification failed', defer_insert=True)
         frappe.throw('The face engine could not read this photograph. Try again; if it repeats, tell HR.')
-    if not (is_hr(user) and config().get('hr_may_capture') is True):
+    if not (is_hr(user) and hr_may_capture()):
         # The search covers the project, but nobody learns about workers they do not record.
         mine = recordable(site, user, [e for e, _ in result['candidates']], shift)
         if result['employee'] and result['employee'] not in mine:
@@ -314,7 +449,7 @@ def sites_for_faces():
     rows = frappe.get_all('Field Site', filters={'name': ['in', names or ['']]}, fields=['name', 'site_name', 'project'],
                           order_by='site_name asc')
     return {'sites': rows, 'test_crowd': face_crowd.CREDIT if face_crowd.enabled(config()) else None,
-            'hr_may_capture': config().get('hr_may_capture') is True, 'match': rules()['match']}
+            'hr_may_capture': hr_may_capture(), 'match': rules()['match']}
 
 
 def people(site):
@@ -329,8 +464,11 @@ def people(site):
     if not employees:
         return {'workers': []}
     model_id = str(engine().model_id)
-    state = {row.employee: ('enrolled' if row.model_id == model_id else 'enrol again')
-             for row in frappe.get_all(ENROLMENT, filters={'employee': ['in', employees]}, fields=['employee', 'model_id'])}
+    enrolments = frappe.get_all(ENROLMENT, filters={'employee': ['in', employees]},
+                                fields=['employee', 'model_id', 'angle_count', 'awaiting_confirmation'])
+    state = {row.employee: ('enrolled' if row.model_id == model_id and row.angle_count != 0 else
+                            'awaiting confirmation' if row.awaiting_confirmation else 'enrol again') for row in enrolments}
+    waiting = {row.employee for row in enrolments if row.awaiting_confirmation}
     assignments = {row.employee: row for row in frappe.get_all(
         'Field Worker Assignment', filters={'employee': ['in', employees]}, fields=['employee', 'site', 'supervisor'])}
     workers = []
@@ -342,7 +480,7 @@ def people(site):
             continue  # only HR and the manager see the whole project; others see whom they may enrol
         workers.append({'employee': row.name, 'employee_name': row.employee_name, 'designation': row.designation,
                         'site': where.site if where else None, 'face': state.get(row.name, 'not enrolled'),
-                        'may_enrol': True})
+                        'awaiting_confirmation': row.name in waiting, 'may_enrol': True})
     return {'workers': workers}
 
 

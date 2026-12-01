@@ -13,6 +13,9 @@
   "default_federate": false,
   "default_theme": "light",
   "show_labs_settings": false,
+  "branding": {
+    "auth_footer_links": []
+  },
   "features": {},
   "mobile_guide_toast": false,
   "sso_redirect_options": {
@@ -48,5 +51,11 @@
     "UIFeature.advancedEncryption": false,
     "UIFeature.allowCreatingPublicRooms": false,
     "UIFeature.allowCreatingPublicSpaces": false
+  },
+  "custom_translations_url": "https://chat-web.example.com/modules/cloud-desk/translations.json",
+  "oidc_static_clients": {
+    "https://chat-auth.example.com/": {
+      "client_id": "01JDESKCHATWEB000000000000"
+    }
   }
 }

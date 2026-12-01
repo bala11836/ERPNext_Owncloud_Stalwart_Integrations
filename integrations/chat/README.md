@@ -9,8 +9,15 @@ The company's own chat (P73; owner, 27 November 2026): a Matrix server that repl
 Fixed choices, set in `configure.py`:
 
 - **Sign-in only through the sign-in service.** No passwords, no registration; people cannot change the name or mail address that comes from the sign-in service, or deactivate their account.
-- **No federation at first.** No other Matrix server is contacted or answered.
-- **Rooms are not encrypted by default,** so the company can keep, search and export them.
+- **Other Matrix servers: a switch for the administrator, off** (owner, 29 November 2026). Off, no other Matrix
+  server is contacted or answered. On (`CI_CHAT_CONFIGURE_FEDERATION` = `on` in the profile's `settings`, then
+  deploy the stack again), people may chat with people of other Matrix servers. The company's own rooms and spaces
+  stay on this server either way: the bot makes them unfederated, which cannot be changed later.
+- **No room is ever encrypted** (owner, 29 November 2026), so the company can keep, search and export every
+  message. The server enforces it whatever an app asks: the `configure` service writes a small rule module
+  (`company_rules.py`, next to Synapse's configuration) that drops encryption from a new room's request and refuses
+  switching a room to it; the client discovery file (`/.well-known/matrix/client`) tells apps not to offer it
+  (`io.element.e2ee.force_disable`). Matrix cannot switch encryption off in a room that already has it.
 - **The business system has a bot, `@erp`, and no admin right.** It signs in with its own token (an application service registration without a call-back address), creates the rooms, invites people and posts. Invitations from this server are accepted automatically (`auto_accept_invites`), so a person is in their site room, or in a one-to-one chat a colleague opened, without a tap. The bot cannot act as a person, and people cannot take its name.
 - **The server name is permanent.** It is part of every address (`@name:chat.<domain>`) and Matrix does not allow renaming a server. Choose it before the first start.
 
@@ -37,7 +44,7 @@ Modules: `authentik-identity`.
 
 Two host names (`chat` and `chat-auth` in the profile's `hosts`), and an OAuth2/OpenID provider in the sign-in service for MAS: confidential client, redirect address `https://<chat-auth host>/upstream/callback/<UPSTREAM_ID>`, scopes `openid profile email chat`. The `chat` scope is a scope mapping that returns the person's `chat_name` attribute (`deployment/scope-mappings.example.json`).
 
-**The chat screen for browsers (optional name).** Give the profile a third host, `chat-web`, and the proxy serves Element Web there. It must be a name of its own, never the chat server's: files people upload are served from the server's name and must not share an origin with the screen. Its configuration (`element-config.json`) names only our chat server: no other server can be picked, no guests, no identity server, no integration manager, no calls, no link previews, no location sharing, nothing sent to its makers. It signs in through the sign-in service for chat (it registers itself there as a client the first time a browser opens it) and goes there at once. It may not be shown inside another page. For the Desk menu, set the site setting `cloud_chat_web_url` to `https://<chat-web host>/`: a "Chat" entry then opens it in its own tab. Signing out of the Desk does not sign out of the chat screen; it has its own sign-out.
+**The chat screen for browsers (optional name).** Give the profile a third host, `chat-web`, and the proxy serves Element Web there. It must be a name of its own, never the chat server's: files people upload are served from the server's name and must not share an origin with the screen. Its configuration (`element-config.json`) names only our chat server: no other server can be picked, no guests, no identity server, no integration manager, no calls, no link previews, no location sharing, nothing sent to its makers. It signs in through the sign-in service for chat as one of the two clients the authentication service knows (CHAT-9) and goes there at once. It may not be shown inside another page. For the Desk menu, set the site setting `cloud_chat_web_url` to `https://<chat-web host>/`: a "Chat" entry then opens it in its own tab. Signing out of the Desk does not sign out of the chat screen; it has its own sign-out.
 
 ## Reuse
 
@@ -50,6 +57,14 @@ Settings are in `deployment/stacks/inputs.json` as `CI_CHAT_CONFIGURE_*`:
 - **Names:** `CHAT_SERVER_NAME`, `CHAT_PUBLIC_URL`, `CHAT_AUTH_URL` (defaults follow the `chat` and `chat-auth` hosts).
 - **Sign-in service:** `UPSTREAM_ISSUER`, `UPSTREAM_CLIENT_ID`, `UPSTREAM_CLIENT_SECRET` (required, never generated), `UPSTREAM_ID` (a fixed ULID; it is part of the redirect address), `UPSTREAM_NAME`.
 - **`LOCALPART_TEMPLATE`:** how a person's chat name is made from what the sign-in service says about them. It must give a valid Matrix name (lower-case letters, digits and `._=-/+`) that never changes for that person. The default is the `chat_name` claim (owner, 27 November 2026: `firstname.initial`, with a number on a clash, made once at onboarding), because sign-in user names are mail addresses, which Matrix does not accept. A person without a chat name cannot sign in to chat.
+- **`CHAT_WEB_URL`:** the chat screen's own address (default: the `chat-web` host), the one place the Desk's
+  chat screen may receive a sign-in.
+- **`APP_REDIRECT`:** the address of our phone app's own to which its chat sign-in returns (default
+  `in.unformat.erp:/chat`). Only these two clients may sign people in (owner, 29 November 2026, P18): the Desk's
+  chat screen (`01JDESKCHATWEB000000000000`) and the phone app (`01JAPPCHAT0000000000000000`). Other chat apps
+  cannot register themselves (the proxy refuses the registration address) and the old-style login is not served.
+- **`FEDERATION`:** `off` (default) or `on`; see "Other Matrix servers" above. With `on`, Synapse also answers
+  the federation interface and serves `/.well-known/matrix/server`, both through port 443 and the same proxy route.
 - **Secrets made by the renderer:** the two database passwords, the secret Synapse and MAS share, Synapse's macaroon and form secrets, and the secret MAS's encryption key is derived from. Do not change the last one after the first start.
 
 The `configure` service rewrites both files at every deployment and keeps the signing key. Private ports: `CI_CHAT_SYNAPSE_HOST_PORT` (8040) and `CI_CHAT_MAS_HOST_PORT` (8050), on 127.0.0.1 only.
@@ -62,9 +77,27 @@ After the `configure` service has rewritten the files, restart `synapse` and `ma
 
 Backups: both databases (`pg_dumpall` in each database container) and the volumes `synapse-data` (media and Synapse's signing key) and `mas-config` (MAS's signing key).
 
+**Our module inside the chat screen** (owner, 29 November 2026; register CHAT-8): `web-module/` is mounted into
+the Element Web image as `/modules/cloud-desk`, which the image loads as a module. It replaces Element's two left
+panes by one: each space is a heading with a drop-down of its rooms, one-to-one chats are under "People"; there is
+no "+", no settings screen and no prompt; the sign-in and sign-out page is plain (white in light mode) instead of Element's photo (P129). Element's own search stays (owner, 30 November 2026): a "Search" button
+at the top of the pane opens Element's search window, as Ctrl+K does, and a room's message search is shown. Inside
+the Desk it answers the Desk's messages: `ready` (on load, and with `signedIn: true` after sign-in), `look` (mode
+and font size, as Element's own settings), `unsaved?` and `signout`. It
+answers only the Desk's address (`https://erp.example.com`, filled in at render). A new Element image is pinned
+only after the module was checked against it (`web-module-base.json`).
+
+**No consent page for our own clients** (register CHAT-10): MAS 1.30 asks for consent at every sign-in and cannot
+skip it, so `mas-templates/` (MAS's own page templates from the pinned image) is mounted as MAS's templates, with
+one change: the consent page continues by itself for the Desk's chat screen and our phone app. A person's first
+sign-in also makes their chat account without asking (`skip_confirmation`). A new MAS image is pinned only after
+the templates were taken again from it (`mas-templates-base.json`).
+
 ## Tests
 
 - `tests/test_chat_stack.py`
+- `tests/test_chat_web_module.py`
+- `tests/test_chat_mas_templates.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 
@@ -73,6 +106,7 @@ Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP
 - Synapse — AGPL-3.0 — https://github.com/element-hq/synapse
 - Element Web — AGPL-3.0 — https://github.com/element-hq/element-web
 - Matrix Authentication Service — AGPL-3.0 — https://github.com/element-hq/matrix-authentication-service
+  (its page templates are copied into `mas-templates/` with their headers; one page changed, see CHAT-10)
 
 Upstream licenses are as published by each project; verify them at the pinned version before redistributing (LICENSES.md).
 

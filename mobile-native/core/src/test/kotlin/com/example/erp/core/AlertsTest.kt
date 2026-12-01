@@ -8,7 +8,12 @@ import org.junit.Test
 class AlertsTest {
     private fun signal(kind: String, vararg more: Pair<String, String>) = mapOf("kind" to kind, *more)
 
-    private fun approval(name: String) = signal("approval", "needs" to "decide", "doctype" to "Purchase Order", "docname" to name)
+    /** A mark as the server makes them: 32 hex characters that say nothing. */
+    private fun mark(n: Int) = "%032x".format(n)
+
+    private fun approval(n: Int, about: String = "purchase") = signal("approval", "v" to "2", "needs" to "decide", "mark" to mark(n), "about" to about)
+
+    private fun remove(n: Int) = signal("remove", "v" to "2", "mark" to mark(n))
 
     /** Feeds signals in order and gives the last state and every action. */
     private fun run(vararg signals: Map<String, String>): Pair<AlertState, List<AlertAction>> {
@@ -19,7 +24,7 @@ class AlertsTest {
 
     @Test
     fun approvalsRingAndAreCountedOncePerThing() {
-        val (state, actions) = run(approval("PO-1"), approval("PO-2"), approval("PO-1"), signal("verify", "doctype" to "Field Attendance Entry", "docname" to "FAE-9"))
+        val (state, actions) = run(approval(1), approval(2), approval(1), signal("verify", "v" to "2", "mark" to mark(9), "about" to "attendance"))
         assertEquals(
             listOf("Purchase waiting", "2 approvals waiting", "2 approvals waiting", "3 approvals waiting"),
             actions.map { (it as AlertAction.Show).words },
@@ -31,10 +36,10 @@ class AlertsTest {
     @Test
     fun removingTakesOneAwayQuietlyAndTheLastOneRemovesTheAlert() {
         val (state, actions) = run(
-            approval("PO-1"), approval("PO-2"),
-            signal("remove", "doctype" to "Purchase Order", "docname" to "PO-1"),
-            signal("remove", "doctype" to "Purchase Order", "docname" to "PO-1"), // told twice: nothing happens the second time
-            signal("remove", "doctype" to "Purchase Order", "docname" to "PO-2"),
+            approval(1), approval(2),
+            remove(1),
+            remove(1), // told twice: nothing happens the second time
+            remove(2),
         )
         assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), actions[2])
         assertEquals(AlertAction.Ignore, actions[3])
@@ -44,8 +49,8 @@ class AlertsTest {
 
     @Test
     fun whatCameBackToMeIsItsOwnQuieterAlert() {
-        val back = signal("returned", "needs" to "decide", "doctype" to "Field Attendance Entry", "docname" to "FAE-1")
-        val (state, actions) = run(back, approval("PO-1"), signal("remove", "doctype" to "Field Attendance Entry", "docname" to "FAE-1"))
+        val back = signal("returned", "v" to "2", "needs" to "decide", "mark" to mark(7), "about" to "attendance")
+        val (state, actions) = run(back, approval(1), remove(7))
         assertEquals(AlertAction.Show(Slot.REJECTED, "Rejected, to correct", Strength.ALERT), actions[0])
         assertEquals(AlertAction.Remove(Slot.REJECTED), actions[2])
         assertEquals(1, state.deciding.size) // the approval is untouched
@@ -72,15 +77,18 @@ class AlertsTest {
     fun nothingShownIsEverTakenFromTheSignal() {
         val secret = "Payment of 1,50,000.00 to A. Example"
         val loaded = mapOf(
-            "kind" to "approval", "doctype" to secret, "docname" to secret, "site" to secret, "site_label" to secret,
+            "kind" to "approval", "mark" to mark(5), "about" to secret, "doctype" to secret, "docname" to secret, "site" to secret, "site_label" to secret,
             "title" to secret, "body" to secret, "message" to secret, "amount" to "150000",
         )
         val (state, action) = Alerts.handle(loaded, AlertState())
         action as AlertAction.Show
         assertEquals("Approval waiting", action.words)
-        // What is remembered is a short fingerprint, not the reference.
-        assertFalse(state.deciding.single().contains("Example"))
-        assertEquals(16, state.deciding.single().length)
+        // What is remembered is the server's mark and nothing else; a "mark" that is not one is not kept at all.
+        assertEquals(setOf(mark(5)), state.deciding)
+        assertEquals(AlertState(), Alerts.handle(loaded + ("mark" to secret), AlertState()).first)
+        assertEquals(AlertState(), Alerts.handle(loaded + ("mark" to mark(171).uppercase()), AlertState()).first) // capitals are not the server's form
+        // The opened thing is named by the mark, never by anything else the signal carries.
+        assertEquals(mark(5), action.item)
         for (kind in listOf("approval", "verify", "returned", "reminder", "message", "mail", "notice", "test")) {
             val words = (Alerts.handle(loaded + ("kind" to kind) + ("count" to "2"), AlertState()).second as AlertAction.Show).words
             assertFalse("$kind: $words", words.contains("Example") || words.contains("150000") || words.contains("1,50,000"))
@@ -89,7 +97,7 @@ class AlertsTest {
 
     @Test
     fun anUnknownOrBrokenSignalShowsNothingButARealApprovalIsNeverDropped() {
-        for (bad in listOf(emptyMap(), signal(""), signal("APPROVAL"), signal("pay-now"), signal("remove"), signal("remove", "doctype" to "X"))) {
+        for (bad in listOf(emptyMap(), signal(""), signal("APPROVAL"), signal("pay-now"), signal("remove"), signal("remove", "mark" to "X"), signal("remove", "doctype" to "Purchase Order", "docname" to "PO-1"))) {
             val (state, action) = Alerts.handle(bad, AlertState())
             assertEquals(bad.toString(), AlertAction.Ignore, action)
             assertEquals(AlertState(), state)
@@ -98,34 +106,34 @@ class AlertsTest {
         val (state, action) = Alerts.handle(signal("approval"), AlertState())
         assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.RING), action)
         assertEquals(AlertState(), state)
-        assertEquals(AlertState(), Alerts.handle(signal("approval", "doctype" to "x".repeat(500), "docname" to "y"), AlertState()).first)
+        assertEquals(AlertState(), Alerts.handle(signal("approval", "mark" to "x".repeat(500)), AlertState()).first)
+        // The earlier shape (document type and name) is no longer read: it rings, uncounted, and names no kind.
+        assertEquals(AlertState() to AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.RING), Alerts.handle(signal("approval", "doctype" to "Payment Entry", "docname" to "PAY-1"), AlertState()))
     }
 
     @Test
     fun oneWaitingThingSaysItsKindAndCanBeOpenedSeveralCannot() {
-        val (_, actions) = run(
-            signal("approval", "doctype" to "Payment Entry", "docname" to "PAY-1"),
-            signal("approval", "doctype" to "Leave Application", "docname" to "LV-1"),
-            signal("remove", "doctype" to "Payment Entry", "docname" to "PAY-1"),
-        )
-        assertEquals(AlertAction.Show(Slot.DECIDE, "Payment waiting", Strength.RING, item = "PAY-1"), actions[0])
+        val (_, actions) = run(approval(1, "payment"), approval(2, "leave"), remove(1))
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Payment waiting", Strength.RING, item = mark(1)), actions[0])
         // Two wait: the alert cannot know which one is meant, so it names neither.
         assertEquals(AlertAction.Show(Slot.DECIDE, "2 approvals waiting", Strength.RING), actions[1])
         assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), actions[2])
-        // The server's own short code wins over the document type; an unknown one is not shown.
-        assertEquals(About.MACHINERY, Alerts.about(signal("approval", "about" to "machinery", "doctype" to "Payment Entry")))
-        assertEquals(About.ATTENDANCE, Alerts.about(signal("verify", "doctype" to "Field Attendance Entry")))
-        assertEquals(null, Alerts.about(signal("approval", "about" to "Pay A. Example 1,50,000.00", "doctype" to "Pay A. Example")))
+        // The sort of thing comes only from the server's short code; a document type is not read, an unknown code not shown.
+        assertEquals(About.MACHINERY, Alerts.about(signal("approval", "about" to "machinery")))
+        assertEquals(null, Alerts.about(signal("verify", "doctype" to "Field Attendance Entry")))
+        assertEquals(null, Alerts.about(signal("approval", "about" to "Pay A. Example 1,50,000.00")))
         assertEquals(listOf("Attendance waiting", "Payment waiting", "Purchase waiting", "Leave waiting", "Petty cash waiting", "Store issue waiting", "Machinery working waiting"), About.entries.map { it.words })
+        // The server has no code for some document types: the phone then says only that an approval waits.
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.RING, item = mark(3)), Alerts.handle(signal("approval", "v" to "2", "mark" to mark(3)), AlertState()).second)
         // A kind without a reference is said, but there is nothing to open.
         assertEquals(AlertAction.Show(Slot.DECIDE, "Leave waiting", Strength.RING), Alerts.handle(signal("approval", "about" to "leave"), AlertState()).second)
     }
 
     @Test
     fun theTwoHourReminderRingsWhileSomethingWaitsAndEndsWhenNothingDoes() {
-        val (waiting, _) = run(approval("PO-1"), approval("PO-2"))
+        val (waiting, _) = run(approval(1), approval(2))
         assertEquals(AlertAction.Show(Slot.DECIDE, "Reminder: 2 approvals are still waiting", Strength.RING), Alerts.remind(waiting))
-        val (one, _) = run(approval("PO-1"))
+        val (one, _) = run(approval(1))
         assertEquals(AlertAction.Show(Slot.DECIDE, "Reminder: an approval is still waiting", Strength.RING), Alerts.remind(one))
         assertEquals(AlertAction.Ignore, Alerts.remind(AlertState()))
         // What came back to me is not a decision of mine: it does not keep the reminder going.
@@ -180,7 +188,7 @@ class AlertsTest {
         assertEquals(AlertAction.Remove(Slot.MAIL), Alerts.handle(signal("mail", "count" to "0"), AlertState(mails = 4)).second)
         assertEquals(AlertAction.Ignore, Alerts.handle(signal("read", "what" to "everything"), AlertState()).second)
         // Approvals are never cleared by "read": only a decision removes them.
-        val waiting = run(approval("PO-1")).first
+        val waiting = run(approval(1)).first
         assertEquals(waiting, Alerts.handle(signal("read", "what" to "chat"), waiting).first.copy(chats = emptySet()))
     }
 

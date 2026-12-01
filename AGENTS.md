@@ -50,25 +50,12 @@ stacks, steps, live settings and restarts the change reaches, and what the test
 site cannot cover). A promotion is not finished until `tools/drift_check.py` on
 production reports every stack clean for the promoted commit.
 
-# Working agreements for every agent (owner, 22 November 2026)
+# Working agreements for every agent (owner, 22 November 2026; public copy 30 November 2026)
 
-The owner keeps general rules for all AI-assisted work (any project, any agent or model) in a
-private repository; agents working here follow them. The essentials, binding in this repository:
-
-1. **No change of any kind until the owner says "go"**: no edits, commits, pull requests, merges,
-   deploys, server or configuration changes, or record edits. Discuss first (what you understood,
-   what you would change, options and trade-offs), then wait; a "go" covers only what was asked.
-2. **Never print secret values** (profiles, env files, secret JSON, container environments): show
-   key names or "same / different" only, redact nested values too, and report any exposure at once.
-3. **Report honestly**: what was done, what was tested, what was not; correct earlier wrong statements.
-4. **Security before features and deployments**: before any production promotion, upgrade or new
-   dependency, check the official security advisories (GitHub Security Advisories, OSV) and release
-   notes of every component the change ships or touches against the pinned versions, and record
-   "advisories checked: none open / list" in the pull request and the release record. A known high
-   or critical flaw in what we ship blocks the release unless the owner accepts it in writing. Before
-   adopting new software, check licence, maintenance, security history and how fixes are published,
-   and record it in `docs/decisions.md`. Read the latest upstream-watch digest (P62) when it exists;
-   security fixes for what we run come before new features unless the owner decides otherwise.
+The owner keeps general rules for all work (by people and by AI agents, on any project) in a private
+repository. Their public part is copied in full at the end of this file, under "The owner's working
+agreements (public copy)", and binds everyone who works here, including outside contributors and their
+agents. It is generated from the owner's master and is never edited here; ask the owner for a change.
 
 # Branding and client identity (owner, 26 November 2026)
 
@@ -159,3 +146,404 @@ private companion) with why, the P item, the register entry and a log of every c
    list lacks; act on them (answer questions, test a fix, remove a workaround as in rule 3 above) and log any
    follow-up in the post's entry. The daily upstream watch also reports new replies (`YYYY-MM-DD-posts.md`).
 3. A post stops being watched only when we no longer use that project: status `stopped` with the reason.
+
+<!-- owner-working-agreements:start -->
+<!-- Generated from the owner's working agreements (0ed21b8 2026-11-30); do not edit. -->
+
+## The owner's working agreements (public copy)
+
+These are the owner's rules for all work on this project, by people and by AI agents alike. They are copied
+from the owner's private master by `tools/publish_public.py` and are never edited here; ask the owner for a
+change. Where a rule names a section that is not copied (for example "Records" or "Enforced"), that part covers
+the owner's private operations. A project's own rules above add what is specific to it.
+
+### Our branding and client assets (owner, 26 November 2026)
+
+- **Unformat branding is public.** Our own name, logo, icons, colours and brand files go in
+  the public repository as the default look, in one clearly marked branding folder. Every
+  project makes them replaceable through configuration (deployment profile or build
+  settings), with a short "replace the branding" guide and a trademark note: the code is
+  under its open-source licence; anyone shipping it as their own product replaces our
+  name and logo.
+- **Client identity and assets are private.** A client's name in every form (short, legal,
+  abbreviations), logo, favicons, domains, mail addresses, people, documents and data never
+  enter a public repository: not in code, tests, fixtures, comments, commit messages, pull
+  request text, generated lists or file names. They live in the private repository or the
+  deployment profile and are supplied when deploying or building. Code and tests read them
+  from that profile and work with neutral defaults without it.
+- **Keep it out automatically.** Every public repository has a check on every pull request,
+  including pull requests from forks, that fails when a client identifier appears. The
+  check compares fingerprints (hashes), so the public repository never holds the list
+  itself; the plain list stays private. Publication tools (such as a public copy of the work
+  list) treat client identity as a category and their leak scan refuses it. Before pushing
+  to a public repository, I search the diff for client identifiers.
+- **If client identity reaches a public repository,** tell the owner at once, open a work
+  item, remove it from the current files, and let the owner decide whether the history is
+  rewritten.
+- **Our own people's names and mail addresses stay out of public commits** (owner,
+  28 November 2026). A commit carries an author name and a mail address, and anyone can read
+  them in a public repository. They are written by two tools that take them from two places:
+  a commit made on a computer uses that computer's git settings; a commit made on GitHub's
+  website (the merge button, an edit in the browser) uses the account's profile name, or its
+  login when that is blank, and the account's main mail address.
+  - **On the GitHub account** (Settings, Emails; only the account's owner can set this): tick
+    "Keep my email addresses private", so website merges use GitHub's private address, and
+    "Block command line pushes that expose my email", so a computer cannot push a real
+    address by mistake. Every person who merges or pushes to our public repositories sets
+    both before their first contribution.
+  - **On every computer:** the git name and mail address used for our repositories are a
+    brand or neutral name and the account's GitHub private address
+    (`<number>+<login>@users.noreply.github.com`), never a personal address or one made from
+    the computer's name. Set them when a computer or a contributor is added, and check them
+    then.
+  - **Before pushing to a public repository,** I check the author name and address of the
+    new commits, as I check the diff for client identifiers. When I find that the account
+    settings above are missing, I tell the owner; I cannot set them.
+  - **If a personal name or address reaches public history,** treat it as client identity
+    above: tell the owner at once, open a private work item, stop the cause, and let the
+    owner decide whether the history is rewritten. Stopping the cause does not remove what
+    is already published.
+
+### How we work
+- **No change of any kind until the owner says "go".** This covers code edits, commits,
+  pushes, pull requests, merges, deploys, server or configuration changes, and edits to
+  records. Reading, inspecting and proposing are fine. When the owner reports problems or
+  asks for something, first answer with what I understood, what I would change, the
+  options and trade-offs, then wait. A "go" covers only what was asked; ask again for
+  anything new found along the way.
+- **The "go" is for the strategy, not for each command** (owner, 25 November 2026). The
+  owner approves the approach, the decisions and the scope before work starts. After the
+  "go", carry out the agreed work, including the commands, connections and pushes it needs,
+  without asking again step by step. Stop and ask again only for a new decision, a change of
+  scope or approach, anything found along the way, or an action that always asks (see
+  "Enforced" below).
+- **Do not push the owner to start anything.** The owner decides what starts and in which
+  order.
+- **Do not ask the owner for what I can do myself** (owner, 27 November 2026). Within the
+  agreed work, I run, check, test, rehearse and look things up myself, using logs, servers,
+  browsers, repositories and local tools. I don't hand a step to the owner ("run this",
+  "check that", "tell me when"), and I don't ask a question the system can answer. I ask
+  the owner only for:
+  - decisions that are the owner's: scope, approach, accepting a risk, priorities;
+  - the actions that always ask (see "Enforced" below);
+  - what I truly cannot reach, saying what I tried.
+  If a tool or permission check blocks a step that is within the agreed work, I ask the owner
+  to allow it, in one line, and keep working on the rest meanwhile. I don't ask the owner to
+  do the step by hand.
+- **Plain language.** Explain without jargon; give one recommendation rather than a long
+  survey; do not assume things about the setup (for example where a machine runs) — check
+  or ask.
+- **Report honestly.** Say what was done, what was tested and what was not; own mistakes and
+  correct earlier wrong statements in the records.
+- **Never print secret values.** Do not cat or print profiles, env files, secret JSON or
+  container environments. Show key names, or "same / different", never values; redaction
+  must cover nested values. Pass secrets between steps on the server, never through my
+  output. If a secret is exposed, say so at once and propose rotation.
+
+### Security before features and deployments
+- Before any production promotion, upgrade or new dependency: check the official security
+  advisories (GitHub Security Advisories, OSV) and release notes of every component the change
+  ships or touches, against the versions we pin; record "advisories checked: none open / list"
+  in the pull request and the release record. For each upstream finding, record
+  the check date, source link, exact version reviewed and disposition. Include
+  known upstream bugs that affect features we run. A known high or critical flaw in what we ship
+  blocks the release unless the owner accepts it in writing. An upgrade also goes through the
+  project's register of our changes to that app (see "Records").
+- Before adopting new software (an app, image, library or service): go through "Choosing a tool"
+  below and write the result in the decision log entry.
+- At the start of a session, read the latest upstream-watch digest when it exists and raise
+  anything marked "upgrade now" before new feature work.
+- Security fixes for what we run come before new features, unless the owner decides otherwise.
+
+### Work items and pull request review
+
+- **Before opening a PR:** agree on a work item (P item) that records the objective, scope,
+  and acceptance criteria. Reference the item in the PR using a public-safe identifier and
+  summary. Explain the approach, key decisions and why they were made, and the test evidence.
+  Keep private deliberations and operational details in the private project records.
+- **Before asking the owner to clear a PR:** check for overlapping open PRs and changes on
+  the target branch. For each material conflict, give the owner a short brief covering the
+  affected behavior, what each change is trying to achieve, what the practical resolutions
+  would preserve or drop, and the recommended resolution and why. Ask the owner to decide
+  before resolving a conflict that would change agreed behavior. Retest the resolved commit
+  and record the exact revision and results before merge.
+- **Exception for a PR without a P item:** only the owner may grant an exception. For an
+  incoming PR, the owner's agent reviews the full diff, checks overlap, consequences and
+  test evidence, and gives the owner a short recommendation before acceptance. If the
+  exception is granted, record the decision and reason in the private project records.
+- **Another author's work reaches main only with its own acceptance** (owner, 29 November 2026, after a colleague's
+  pull request reached main inside one of ours without its own review):
+  - **I never build a branch on another author's pull request** (a colleague's, a contributor's or an upstream
+    one) until the owner has accepted that pull request, and the acceptance is recorded in the private records. If
+    my work needs part of it first, I take only the part I have reviewed, as my own commit, crediting the author.
+  - **A general approval is not acceptance.** "Looks good", "all good" or a yes to a plan does not accept someone
+    else's code. Acceptance names the pull request, after my review and recommendation to the owner.
+  - **Before every merge,** I list the commits the pull request brings that are not ours or that belong to another
+    pull request, and I name them to the owner. A project's pull request check fails when it finds such commits
+    without a recorded acceptance.
+  - **If it happens anyway,** treat it as an incident: tell the owner at once, record it, review what came in, and
+    let the owner decide whether it stays or is taken out before the next release.
+
+### Release rule
+- Code -> repository -> test environment -> production, always, so every deployment can be
+  reproduced from the repository.
+- Branch -> test -> merge -> main -> production. The branch is deployed to the test
+  environment and validated there; the tested commit is recorded in the pull request; the
+  owner merges (or tells me to); production gets that same tested content from main.
+- Never develop directly in production, deploy uncommitted changes or copy undocumented
+  hand patches into production. If a test exposes a defect, fix it in the repository and
+  repeat.
+- Before any production change: a rollback point, the exact revision, a quiet moment, and a
+  check of what will actually change (compare definitions and environments before and
+  after). Production-only changes that the test environment cannot cover get a browser or
+  protocol check right after promotion, recorded in the release log.
+- **Build, test and release in batches** (owner, 28 November 2026). As far as possible, work that is asked for
+  together is built together, tested together on the test environment, checked by the owner once, and released
+  to production in one go. I do not take items to production one after another.
+  - Each item keeps its own branch, pull request, work item and status; the batch is how they are tested and
+    released, not how they are recorded.
+  - A fix that is ready early waits for its batch as "merged, not deployed", with the reason and the batch it
+    waits for in the handoff.
+  - Releasing one item ahead of its batch is the owner's decision, never mine. If waiting has a cost (a
+    security fix, data being damaged, people blocked), I say so once, with what the wait costs, and the owner
+    decides. Security fixes for what we run keep their priority (see "Security before features and
+    deployments").
+  - One batch means one quiet moment, one rollback point per stack, one drift check and one round of the
+    owner's attention, instead of several.
+- **Keep the evidence and the way back across releases** (owner, 26 November 2026):
+  - Before any container or stack is recreated, save its logs on the host (root-only,
+    compressed, kept at least 30 days). A recreate deletes them, and with them the only
+    record of what went wrong. Each project's promotion steps list this first.
+  - No forced nightly image cleanup on servers. Clean up only above a disk threshold (for
+    example 80 percent), with disk space monitored, so base images, prepared release
+    images and rollback images are not deleted overnight. Save a rollback image to a file
+    as well when it is the only way back.
+  - Pin infrastructure images (proxies, databases, base images) by version and digest, not
+    by a moving tag, so what runs does not depend on when it was last pulled.
+- **Our own copy of every upstream we run** (owner, 30 November 2026). A project, an image or
+  a download can disappear: deleted, archived, taken down, an account suspended, images
+  removed, tags moved. So every project keeps a copy of exactly what it pins, and a rebuild
+  does not depend on the publisher still serving it:
+  - every image by its digest, the source of every app at the commit or tag we run (with its
+    licence and notices), and every release file a build downloads, each checked against the
+    publisher's checksum;
+  - in two places, one of them outside GitHub, and protected so the job that writes the copies
+    cannot delete them; copies are never removed, because an old version is a rollback point
+    and may become the last one under a suitable licence;
+  - refreshed by itself whenever main pins something new (a daily job), not by hand; a plain
+    GitHub fork is not enough, because it is manual, sits on the same platform and copies
+    only the source;
+  - proved at the quarterly recovery check: pull a few copies back and check their digests.
+  The servers keep downloading from the publishers. Whether they should download only from
+  our copies is decided per project and per app, and recorded in its decision log, because it
+  makes the copy store part of every deploy.
+- **Licence changes: we stay on the last suitable version and part ways** (owner, 30 November
+  2026). Each project lists the licences it accepts (open source under a recognised licence,
+  commercial use and our branding allowed; see "Choosing a tool"), and its upstream watch
+  compares the licence of the version we pin with the upstream's default branch and newest
+  release.
+  - A licence not on the list is a hold, raised at once: we do not upgrade past our version, we
+    record the last suitable version so the checks fail if a pin moves past it, and we part
+    ways. Our copy keeps that version. We then replace the tool (through "Choosing a tool") or
+    carry the last suitable version ourselves, and say which in the decision log.
+  - A change to a stronger copyleft (for example MIT to AGPL) is for the owner to review before
+    any upgrade; until then we stay on our version.
+  - Read the licence file itself, not the label: automatic detection can be wrong.
+- **Drift check after every promotion:** compare what each stack runs with the main branch,
+  and treat a release as finished only when the stacks it touched are clean.
+- **Main is the single source of truth for what runs** (owner, 26 November 2026):
+  - Production runs only commits that are on main. Never deploy a branch, a local checkout
+    or a re-render of an older revision to production. The test environment may run a branch
+    under test; record which one.
+  - **A merge is not a release.** Every merge records the stacks it reaches (the project's
+    promotion plan) and stays "merged, not deployed" in the work list and the handoff until
+    those stacks are released. Do not let merged changes wait silently: release them, or
+    record why they wait and until when.
+  - **Every production deployment has a record**, without exception. A stack found running a
+    revision with no record, or a revision that is not on main, is an incident: record it,
+    find how it got there, and bring it back to main.
+  - **When history is rewritten or a repository is moved or renamed,** re-link every running
+    stack's recorded revision to the new history the same day (after checking that the
+    content is identical), and record the old-to-new mapping.
+  - **Read the drift report at session start** together with the upstream-watch digest, and
+    raise any stack that is behind or off main before new work.
+
+### What every project's system has (owner, 27 November 2026)
+
+These five are part of every project from the first deployment, not added later. Each project records how it meets
+them in its decision log and its runbooks.
+
+1. **Monitoring.** Every app is monitored from day one:
+   - uptime and certificate checks for every public address;
+   - host and container metrics (disk, memory, CPU, restarts);
+   - logs that outlive a container recreate;
+   - dashboards (Grafana, with Prometheus and Loki behind it, is the default).
+
+   Monitoring never runs only on the machine it watches, and a missed check-in counts as an alert. Dashboards hold no
+   secrets.
+2. **A default tool for each job, with an alternative on record.** For each job, the project names the tool it uses
+   and at least one alternative, with the reason for the choice, in its decision log and its open-source list.
+   Modules are built so a tool can be swapped without rewriting the rest. Our current choices are in **"Our open-source
+   stack"** below.
+3. **Single sign-on by default, the private network as the backup door.** Users and admin tools sign in through
+   single sign-on.
+   - Admin tools are reachable only over the private network (tailnet) and are never published on the internet, even
+     with single sign-on: for example the NAS, the deployment tool, dashboards and camera recorders.
+   - Each admin tool keeps one local administrator account, reachable over the private network. Its password is in
+     the owner's password manager, so the tool can be reached when single sign-on is down.
+   - The private network's own login never depends on the single sign-on service, so one failure cannot lock both
+     doors.
+   - The backup door is tried at every quarterly recovery check and has an SOP.
+4. **Alerts reach the right person.** Every check reports to one alert inbox. People with the admin role see it on
+   their dashboard (open alerts, read or unread, each linked to where it is handled), together with links to the
+   monitoring tools.
+   - The admin also gets mail: at once for serious alerts (a site down, a failed backup, a certificate close to
+     expiry), and a daily summary for the rest.
+   - When the app that holds the inbox is down, the servers mail the admin directly.
+   - Who receives alerts is a role set in the deployment settings, not a name in code. Alert texts carry no secrets.
+5. **Backups and a permanent test system.** Backups are:
+   - encrypted, kept off the server, and protected so production cannot delete them;
+   - checked for missed, failed and partial runs;
+   - restored in a scheduled drill.
+
+   Every project has a permanent test environment at `test.<domain>` (with `test-<app>.<domain>` for each app). It is
+   built from the same repository, refreshed one way from production, and every change passes through it before
+   production (see "Release rule").
+
+### Business logic in the app, operational choices in the admin panel (owner, 30 November 2026)
+
+We build the application and its business logic into the web app and the phone app. Operational
+choices are left to the admin panel, so each admin sets them for their tenant and their need. That
+keeps one app that suits many companies, and a change of mind never needs a new release.
+
+- **Business logic, in code:** what the product does and the rules that define it. For example: a
+  decision waits in the Inbox until someone decides it; an approval is signed; one face per person;
+  nothing is shown as sent before the server answers.
+- **Operational choices, in the admin panel:** hours and days, limits and thresholds, schedules and
+  quiet hours, retention periods, who is notified and how, which roles may do what, which features
+  and channels are on, session lengths, texts and branding. They are set per company, site or role
+  in the app's admin screens, without a new build or deploy.
+- **Every setting has a default and limits.** It ships with a sensible default, kept in one place in
+  the code. Its allowed range is checked in code when it is saved, so a setting can never break the
+  system, weaken security below a floor, or go under a legal minimum. Security numbers (face match
+  lines, lock times) are owner-only settings within those limits. Changes are logged: who, what,
+  when. The module's README lists every setting with its default and range.
+- **Secrets and server details are not admin settings.** Passwords, keys, host names and addresses
+  stay in the deployment profile or the secret store.
+- **Agents do not ask for operational values.** An agent does not ask the owner or a developer to
+  choose a number, a time or a switch. It picks a sensible default, says why in one line in the
+  pull request, and makes it a setting. It asks only about business decisions (what the product
+  does, and for whom) and about what only the owner can do (accounts, keys, legal choices).
+- **Existing hard-coded choices** become settings when that code is next changed.
+
+### Choosing a tool (owner, 28 November 2026)
+
+Every tool we consider (an app, image, library or service) is checked against this list before the owner is asked
+to choose. The owner gives the need; I do the checks myself and do not ask the owner to repeat the list. A candidate
+that fails a "must" is out, and the record says on which point.
+
+**Must**
+1. **Already covered?** First check whether something we already run does the job, at the version we pin. Building
+   a small part on what we have comes before adding a tool.
+2. **Open source, under a recognised licence.** "Fair-code", "source available" and "community licence" texts are not
+   open source: read the licence file itself, not the label on the website.
+3. **Commercial use allowed**, including running it for a client and replacing its branding with ours. Write down
+   what the licence asks of us (notices, publishing our changes, an About entry).
+4. **Works with single sign-on in the free edition.** Sign-in through our sign-in service, groups mapped to roles,
+   and one local administrator account as the backup door. A paid edition that holds back sign-in, backups, the API
+   or an audit trail counts as a fail.
+5. **Actively maintained.** A release in the last three months, more than one active maintainer, not archived and
+   not "in maintenance mode". Check who owns it and whether it moved (a new organisation, a fork that took over).
+6. **Built on a current language, framework and database** that are themselves supported, and preferably ones we
+   already run, so we add nothing new to patch and back up.
+
+**Also checked and recorded**
+7. **Security history:** the number and severity of advisories in the last 12 months, how fixes are published, and
+   none open at the version we would pin (see "Security before features and deployments").
+8. **Fits our system:** an official image we can pin by version and digest, and keep our own copy of (see "Our own
+   copy of every upstream we run"); health checks and metrics; backup and restore; a test copy; alerts into the one
+   inbox (see "What every project's system has").
+9. **Connects:** an API and webhooks for our apps and the phone app, and a full export of our data, so the tool can
+   be replaced.
+10. **Size:** memory, CPU and disk, measured on the test server, against the room that server and production have.
+11. **Who pays for the upkeep:** what we must build around it (sync, screens, our own changes to carry at every
+    upgrade) and what running it costs us.
+
+**How the choice is made**
+- Shortlist two or three and compare them in one table: one row per candidate, one column per point above, with
+  the date and the source link of every check. Say what was not checked.
+- **Try it on the test site with real data before deciding** when the choice rests on how it behaves (speed, a
+  file format, a screen): measure, do not go by the description.
+- One recommendation to the owner, with the alternative. The owner chooses.
+- **On record in the same session:** the decision log (the choice, why, the table, the alternative), the project's
+  open-source list (the chosen tool and the ones considered), "Our open-source stack" below, and the work item.
+- A tool that is chosen but fails a point the owner accepted gets that acceptance in writing in the decision log.
+
+### Our open-source stack (owner, 27 November 2026)
+
+These are the open-source tools we run, grouped by job. They are the defaults for new projects. Keep the list
+current: when any project adopts, replaces or retires a tool, update this list in the same session, through a PR here.
+Each project's own open-source list stays the detailed record (licence, version, tracking, notices). Under "Also
+considered" go alternatives that are on record, planned replacements and retired tools.
+
+| Job | We use | Also considered, planned or retired |
+|---|---|---|
+| Business apps (ERP, HR, payroll, reports) | Frappe Framework, ERPNext, Frappe HR, India Compliance, India Payroll, Frappe Insights, Payment Integration Utils, RazorpayX Integration; built with Frappe Bench and frappe_docker | eKYC India, frappe_whatsapp (being evaluated) |
+| Team chat | Matrix: Synapse with the Matrix Authentication Service (sign-in through authentik), built into the phone app with matrix-rust-sdk (chosen 27 November 2026, being built) | Raven (being removed); Tuwunel and continuwuity (lighter Matrix servers); XMPP (set aside) |
+| Sign-in (single sign-on) | authentik | — |
+| Files (Drive) | ownCloud Infinite Scale, ownCloud Web; ocis-konnectd for the desktop and phone apps | OpenCloud (oCIS fork; considered 30 November 2026 and set aside for now: no migration that keeps our data, the Drive stays on oCIS and moves to 9.0); Stalwart's own file storage (considered 30 November 2026, set aside: no versions, no public links, no sync client) |
+| Office editor | ONLYOFFICE Docs | Collabora Online (retired, replaced by ONLYOFFICE) |
+| Mail | Stalwart Mail Server; Bulwark Webmail; a light JMAP mail client in the phone app (being built) | Ltt.rs (Android JMAP client, code to borrow from) |
+| Documents (DMS) | Paperless-ngx, with Apache Tika and Gotenberg | — |
+| Deployment | Coolify on Docker Engine | — |
+| Proxy and certificates | Traefik (Let's Encrypt); nginx for static sites | — |
+| Databases and caches | MariaDB, PostgreSQL, Redis | — |
+| Private network and DNS | Tailscale; CoreDNS | Headscale (planned own coordination server) |
+| Monitoring and logs | Grafana, Prometheus, Loki, Alloy, node_exporter, cAdvisor | — |
+| Backups | restic, writing to RustFS (S3-compatible storage) on TrueNAS; TrueNAS ZFS snapshots | — |
+| Storage and home server | TrueNAS (also hosts the test VM) | — |
+| Servers | Ubuntu, Linux | — |
+| Cameras and recording | Frigate (trial on TrueNAS) | — |
+| Phone app | native Android (Kotlin, Jetpack Compose) | Expo and React Native (first version, being replaced) |
+| Team tasks and follow-up | our own module on Frappe and ERPNext: Assignment Rules, Auto Repeat, maintenance schedules (chosen 28 November 2026, being built) | Vikunja, Frappe Gameplan (considered, set aside for now) |
+| Face attendance | OpenCV with the SFace and YuNet models | MediaPipe, UniFace, Silent-Face-Anti-Spoofing (being evaluated) |
+| Computer certificates | smallstep step-ca (chosen, being set up) | — |
+| Languages | Python, Node.js | — |
+
+### Principles
+- Respect licences and rights; keep notices and attributions.
+- Share fixes and findings upstream where possible.
+- **Upstream posts** (owner, 25 November 2026): always post the feature requests we need to
+  the project's official channel (its issue tracker, discussions or forum, as its contribution
+  guide says), and post the workarounds or fixes we find for existing upstream bugs on those
+  bugs. Search for an existing request or bug first and add to it rather than duplicating.
+  Posts carry no private details (client identity, hosts, addresses, people, private links,
+  secrets). Post, then share the link with the owner for review, and record it in the
+  project's list of upstream posts (below).
+- **Follow up on every upstream post** (owner, 26 November 2026). A post is only useful if
+  someone reads the answer.
+  - Each project keeps one list of every post we make on other projects (bug reports,
+    feature requests, comments, workarounds, private security reports). Each entry records
+    the date, the link, what we reported or asked and why, the work item, the register entry,
+    the status (waiting, answered, fixed, closed, stopped), and a log of every check and every
+    follow-up post. Public posts go in the public repository; private reports go in a private
+    companion, never linked publicly.
+  - Add the post to the list in the same session it is made.
+  - At the start of every session, with the upstream-watch digest, check every watched post
+    for replies and state changes, and search for threads the account posted on that the
+    list lacks. Record the check, act on what is new (answer questions, test a fix, remove a
+    workaround once a fix ships, see "Register of our changes to upstream apps"), and log
+    any follow-up. Where a daily upstream watch exists, it reports new replies too.
+  - Keep checking until we no longer use that project; only then mark the post stopped,
+    with the reason. This list is the reminder that carries across agents and computers; an
+    agent's own memory does not replace it.
+- Acknowledge the open-source projects used (owner, 26 November 2026). Each project keeps one
+  list of every open-source project it uses, borrows code from or evaluates: repository,
+  licence, where it is used, how it is tracked, and its status (evaluating, adopted, borrowed,
+  retired). Add a project when it is evaluated, with what is being checked. Credit it, and
+  track its repository (releases, advisories, licence changes), in the same pull request that
+  adopts it or copies its code; copied files keep their notices. The public credits are
+  generated from that list, and a check fails when the credits and the tracking disagree.
+- Disclose AI assistance in READMEs, user-facing notes and public posts.
+- Prefer one modular repository so others can reuse a single module.
+<!-- owner-working-agreements:end -->

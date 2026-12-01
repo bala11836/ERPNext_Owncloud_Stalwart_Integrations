@@ -91,7 +91,8 @@ A search field at the top of every ERPNext and Frappe HR page (`public/keyword-s
 row before its own buttons. On a phone-width page (under 768 px) it is a search button that opens the field across
 the title row. Typing keywords lists, best match first, the modules, lists, settings, new forms, reports and pages of
 the application on screen that the person may open; every keyword must match. Arrow keys and Enter, or a click,
-open one; Escape clears the field, a second Escape leaves it.
+open one; Escape clears the field, a second Escape leaves it. **/** goes to the field when the person is not typing
+elsewhere. ERPNext's search also covers the India Compliance (GST) screens, and the field shows in that app too.
 
 - **What it may show:** only what Frappe already allows this person: `frappe.boot.user.can_read`, `can_create`,
   `can_search` and `can_get_report`, `frappe.boot.allowed_reports`, `page_info` and `module_sidebars`. Only the

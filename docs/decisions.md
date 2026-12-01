@@ -2994,9 +2994,13 @@ check themselves in keep their existing workflows.
 - **Why a field of ours and not only Frappe's search:** Frappe's own search (Ctrl+K, and our Search row of P138)
   covers every application at once and opens in a window. The owner asked for a field on the page, limited to the
   application on screen. The field uses the same routes as Frappe's search, so it adds no way in.
-- **Not in this step:** short codes such as "PO" (P31 keeps them for after a user trial), a keyboard shortcut to
-  reach the field, and the other Desk applications. Which applications get the field is a list in the script
-  (`erpnext`, `hrms`).
+- **Owner's answers, 1 December 2026 ("1=yes, 2=yes"):** the GST screens of India Compliance belong to ERPNext's
+  search (the field also shows in the India Compliance app, with the same scope), and **/** goes to the field when
+  the person is not typing elsewhere (Frappe's own Ctrl+K and Ctrl+G stay as they are; "/" is the key many web apps
+  use for their search).
+- **Not in this step:** short codes such as "PO" (P31 keeps them for after a user trial) and the other Desk
+  applications. Which applications get the field, and what each one's search covers, are lists in the script
+  (`APPS`, `SCOPE`).
 - **Where:** `erpnext_drive_integrations/public/keyword-search-20261201.js`, `erpnext_drive_integrations/portal/
   keyword_search.py`, the include line at the end of `portal/hooks.py`, `tests/test_keyword_search.py`, the portal
   README, register FRAPPE-5. AI-assisted by Claude Code.

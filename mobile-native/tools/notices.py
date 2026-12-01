@@ -67,7 +67,7 @@ def carried_texts(group, name, version):
         with zipfile.ZipFile(f) as z:
             for entry in z.namelist():
                 if NAMES.search(entry) and not SKIP.search(entry) and not entry.endswith('/'):
-                    out.append((f'{f.name}!/{entry}', z.read(entry).decode('utf-8', errors='replace')))
+                    out.append((f'{f.name}!/{entry}', z.read(entry).decode('utf-8', errors='replace').replace('\r\n', '\n')))
     return out
 
 
@@ -99,7 +99,7 @@ def generate(modules, ort):
             'The Android package carries no licence file; these are the same release\'s LICENSE and '
             'ThirdPartyNotices.txt, from its Python package.', '']
     for f in ('LICENSE', 'ThirdPartyNotices.txt'):
-        out += [f'### {f}', '', fence((pathlib.Path(ort) / f).read_text(encoding='utf-8', errors='replace')), '']
+        out += [f'### {f}', '', fence((pathlib.Path(ort) / f).read_text(encoding='utf-8', errors='replace').replace('\r\n', '\n')), '']
     projects = json.loads((ROOT / 'docs' / 'open-source.json').read_text(encoding='utf-8'))['projects']
     models = [p for p in projects if p.get('status') == 'adopted' and any('mobile-native' in u for u in p.get('used_in', []))
               and p['name'] not in ('OpenCV for Android', 'LiteRT (TensorFlow Lite runtime for Android)', 'ONNX Runtime for Android')]

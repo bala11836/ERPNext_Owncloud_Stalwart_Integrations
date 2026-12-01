@@ -221,7 +221,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Every other kind** (payments, purchases, leave, petty cash, store, tasks, HR's
   attendance exceptions) shows what is known, its reference and "Open it on the web", which opens the item's own page
-  (`https://<the server>/app/<doctype>/<name>`, the app's own server only; a name it cannot write safely opens the
+  (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
   home page): the server has no call to open or decide them yet, so no amount is read or shown. A server that still
   asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,

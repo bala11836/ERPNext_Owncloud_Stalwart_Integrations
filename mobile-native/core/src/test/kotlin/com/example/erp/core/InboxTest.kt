@@ -205,8 +205,17 @@ class ApprovalsTest {
         // Addresses are put together, so the source names no host (repository rule).
         fun at(scheme: String, rest: String) = "$scheme://$rest"
         val payment = item(doctype = "Payment Entry", about = About.PAYMENT).copy(name = "ACC-PAY-2026-00012")
-        assertEquals(at("https", "erp.example.com/app/payment-entry/ACC-PAY-2026-00012"), Approvals.webAddress(at("https", "erp.example.com"), payment))
-        assertEquals(at("https", "erp.example.com:8443/app/field-attendance-entry/FAE-1"), Approvals.webAddress(at("https", "erp.example.com:8443"), item()))
+        // Written the way the server's own Inbox writes it (`team_tasks/inbox.py` `path()`): /desk/, never /app/.
+        assertEquals(at("https", "erp.example.com/desk/payment-entry/ACC-PAY-2026-00012"), Approvals.webAddress(at("https", "erp.example.com"), payment))
+        assertEquals(at("https", "erp.example.com:8443/desk/field-attendance-entry/FAE-1"), Approvals.webAddress(at("https", "erp.example.com:8443"), item()))
+        // The server's own path wins when the item carries one, on the app's server only; anything else opens nothing.
+        assertEquals(at("https", "erp.example.com/desk/payment-entry/PAY%2F1"), Approvals.webAddress(at("https", "erp.example.com"), payment.copy(path = "/desk/payment-entry/PAY%2F1")))
+        for (path in listOf("//evil.example.org/x", "/desk/../admin", "/app/payment-entry/X", "/desk/payment-entry/a?b=c", at("https", "evil.example.org/desk/x/y"))) {
+            assertNull(path, Approvals.webAddress(at("https", "erp.example.com"), payment.copy(path = path)))
+        }
+        // `waiting` gives a path when the server sends one.
+        val withPath = Approvals.waiting(mapOf("items" to listOf(mapOf("mark" to "0123456789abcdef0123456789abcdef", "reason" to "approval", "doctype" to "Payment Entry", "docname" to "P-1", "path" to "/desk/payment-entry/P-1"))))!!
+        assertEquals("/desk/payment-entry/P-1", withPath.single().path)
         // Never plain http, never a path or another place in the server address, never a name it would have to encode.
         for (server in listOf(at("http", "erp.example.com"), at("https", "erp.example.com/x"), at("https", "a@erp.example.com"), "")) assertNull(server, Approvals.webAddress(server, payment))
         for (name in listOf("../desk", "A B", "x/y", "a?b", "")) assertNull(name, Approvals.webAddress(at("https", "erp.example.com"), payment.copy(name = name)))

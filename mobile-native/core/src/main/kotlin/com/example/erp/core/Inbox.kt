@@ -207,7 +207,7 @@ object Inbox {
  * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject: decide it on the web for now |
  * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
- * | O1  | "Open it on the web"                                       | the item's own page, `https://<the server>/app/<doctype>/<name>`; a name it cannot write safely: the server's home page |
+ * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
  */
 data class WaitingItem(
     /** The mark the alert carried: how a tap finds its thing. */
@@ -219,6 +219,8 @@ data class WaitingItem(
     val name: String,
     val since: LocalDateTime?,
     val deadline: LocalDateTime?,
+    /** The server's own place of the thing on its web (`/desk/...`, `team_tasks/inbox.py` `path()`), when it sends one. */
+    val path: String? = null,
 )
 
 /** The four decisions on an attendance entry, each with the call it goes to and the word the server takes. */
@@ -245,6 +247,8 @@ object Approvals {
     private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
     private val DOCNAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,139}")
     private const val REMARK_SHOWN = 60
+    private const val DESK = "/desk/"
+    private val PATH = Regex("/desk/[a-z0-9-]{1,80}/[A-Za-z0-9._%-]{1,200}")
 
     /** B4: what the detail says when the entry came without the version a decision must name. */
     const val NO_VERSION = "This entry came without its version, so it cannot be decided now. Read it again."
@@ -259,6 +263,7 @@ object Approvals {
             WaitingItem(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("reason") ?: return null, About.of(row.text("about")),
                 row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
+                row.text("path"),
             )
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }
@@ -341,11 +346,15 @@ object Approvals {
 
     /**
      * O1: the item's own page on the server, or null when the server or the item cannot be written safely (then the
-     * server's home page opens). Only https, only the app's own server; nothing is encoded or converted.
+     * server's home page opens). Only https, only the app's own server; nothing is encoded or converted. The server's
+     * own path when the item carries one (`team_tasks/inbox.py` `path()`), else written the way `path()` writes it:
+     * `/desk/<doctype in lower case, spaces as hyphens>/<name>`.
      */
     fun webAddress(server: String, item: WaitingItem): String? {
-        if (!SERVER.matches(server) || !DOCTYPE.matches(item.doctype) || !DOCNAME.matches(item.name)) return null
-        return server + "/app/" + item.doctype.lowercase().replace(' ', '-') + "/" + item.name
+        if (!SERVER.matches(server)) return null
+        item.path?.let { return if (PATH.matches(it)) server + it else null }
+        if (!DOCTYPE.matches(item.doctype) || !DOCNAME.matches(item.name)) return null
+        return server + DESK + item.doctype.lowercase().replace(' ', '-') + "/" + item.name
     }
 
     /** F3: why a remark cannot go; null when it can. Only a flag needs one. */

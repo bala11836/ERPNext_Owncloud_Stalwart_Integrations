@@ -463,9 +463,9 @@ def submit_entry(name, actor=None):
     if doc.attendance_status=='Present' and not doc.photo and team_photo_required(doc.site):
         stop('A photograph is required.','photo_needed')
     if doc.attendance_status == 'Present' and not doc.check_in_time:
-        from datetime import timedelta
         doc.check_in_time = doc.captured_at
-        doc.auto_checkout_at = get_datetime(doc.check_in_time) + timedelta(hours=12)
+        # P141: the automatic check-out follows its setting, fixed now for this entry.
+        doc.auto_checkout_at = checkout.due_time(doc.check_in_time)
     elif doc.attendance_status == 'Absent':
         doc.check_in_time = doc.auto_checkout_at = doc.check_out_time = doc.checkout_method = None
     verifier = verifier_for(doc.site, doc.responsible_supervisor)

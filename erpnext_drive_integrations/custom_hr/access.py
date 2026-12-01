@@ -23,6 +23,23 @@ def is_hr_or_admin(user=None):
     return is_manager(user) or bool(HR_ROLES & set(frappe.get_roles(user)))
 
 
+OWNERS_KEY = 'custom_hr_owners'
+
+
+def is_owner(user=None):
+    """The owner, who alone changes the security settings (P141 review): a user listed in the server's private site
+    config `custom_hr_owners` (a list of ERP users; set on the server, never from the Desk), enabled. The user
+    Administrator counts only while the site is installed, migrated or patched (the settings are written then)."""
+    user = user or frappe.session.user
+    if user == 'Administrator':
+        flags = getattr(frappe, 'flags', None)
+        return bool(flags and (flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')))
+    owners = frappe.conf.get(OWNERS_KEY) or []
+    if not isinstance(owners, (list, tuple)) or user not in owners:
+        return False
+    return bool(frappe.db.get_value('User', user, 'enabled'))
+
+
 def require_user():
     user = frappe.session.user
     if user == 'Guest' or not frappe.db.get_value('User', user, 'enabled'):

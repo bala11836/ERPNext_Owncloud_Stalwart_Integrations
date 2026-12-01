@@ -182,7 +182,7 @@ class Settings(Base):
     def test_only_the_owner_changes_the_days_without_a_sync(self):
         validate, error = self.m.settings.validate, self.m.settings.SettingError
         previous = dict(self.m.settings.DEFAULTS)
-        with self.assertRaisesRegex(error, 'only a System Manager'):
+        with self.assertRaisesRegex(error, 'only the owner'):
             validate(dict(previous, days_without_sync_stop=1), previous, owner=False)
         self.assertEqual(validate(dict(previous, days_without_sync_stop=1), previous, owner=True)
                          ['days_without_sync_stop'], 1)

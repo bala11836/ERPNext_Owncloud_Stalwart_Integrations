@@ -74,6 +74,27 @@ class Ranges(unittest.TestCase):
         self.assertEqual(a.validate({'lock_away_minutes': 10}, {'lock_away_minutes': 3}, owner=True)['lock_away_minutes'], 10)
         # An admin may change the rest without touching the owner's numbers.
         self.assertEqual(a.validate({'remind_hours': 4, 'lock_away_minutes': 3}, {'lock_away_minutes': 3})['remind_hours'], 4)
+        # An empty entry stands for the default: leaving it empty is no change, and emptying a field is no way around.
+        self.assertEqual(a.validate({'lock_away_minutes': None}, {})['lock_away_minutes'], 3)
+        with self.assertRaises(a.SettingError):
+            a.validate({'lock_away_minutes': ''}, {'lock_away_minutes': 10})
+
+    def test_a_bad_stored_value_falls_back_key_by_key(self):
+        found, bad = a.resolve_leniently({'lock_misses': 99, 'remind_hours': 4, 'latest_app_version': '1.4.0'})
+        self.assertEqual((found['lock_misses'], found['remind_hours']), (5, 4))
+        self.assertEqual(found['latest_app_version'], '')  # a release without its checksum offers none
+        self.assertEqual(bad, ['lock_misses', 'latest_app_version'])
+
+    def test_a_security_value_written_around_the_page_is_held_at_the_newest_version(self):
+        found = a.resolve({'lock_misses': 9, 'remind_hours': 4})
+        held = a.held_back(found, {'lock_misses': 5, 'remind_hours': 2})
+        self.assertEqual(held, ['lock_misses'])
+        self.assertEqual((found['lock_misses'], found['remind_hours']), (5, 4))  # only the owner's numbers
+        self.assertEqual(a.held_back(a.resolve({}), None), [])
+
+    def test_the_stricter_of_then_and_now(self):
+        self.assertEqual(a.stricter(5, 2), 2)
+        self.assertEqual(a.stricter(2, 5), 2)
 
     def test_no_setting_decides_who_gets_the_face_files(self):
         # G1 (owner, 1 December 2026): a project manager never gets them; a setting could hand them back.
@@ -96,7 +117,8 @@ class PhoneAnswer(unittest.TestCase):
         out = a.phone_values(a.resolve({'mail_company_domains': 'example.com', 'latest_app_version': '1.4.0',
                                         'latest_app_sha256': 'b' * 64}), {})
         self.assertEqual(out['mail_company_domains'], ['example.com'])
-        self.assertEqual(out['latest_app_version'], '1.4.0')
+        # The release reaches the app as bootstrap's own field, only while the page offers it (app_start).
+        self.assertNotIn('latest_app_version', out)
         self.assertNotIn('latest_app_sha256', out)
 
     def test_modules_by_role(self):
@@ -110,8 +132,12 @@ class PhoneAnswer(unittest.TestCase):
             a.module_rule('Nobody', 'tasks', {'Field Supervisor'})
 
     def test_roles_that_do_not_exist_on_the_site_are_left_out_of_the_default(self):
-        out = a.phone_values(a.resolve({}), {}, roles_that_exist={'HR User'})
-        self.assertEqual(out['chat_announcement_posters'], ['HR User'])
+        self.assertEqual(a.DEFAULTS['chat_announcement_posters'], ['HR User'])  # no role made up for the default
+        self.assertEqual(a.phone_values(a.resolve({}), {}, roles_that_exist={'HR User'})['chat_announcement_posters'],
+                         ['HR User'])
+        self.assertEqual(a.phone_values(a.resolve({}), {}, roles_that_exist=set())['chat_announcement_posters'], [])
+        # On save only a role someone chose is checked; the default's role passes even before the site has it.
+        self.assertEqual(a.check(a.BY_KEY['chat_announcement_posters'], 'HR User', existing_roles=set()), ['HR User'])
 
 
 class SettingsInForce(unittest.TestCase):
@@ -134,6 +160,18 @@ class SettingsInForce(unittest.TestCase):
         self.assertEqual(got['app']['lock_misses'], 4)
         self.assertEqual(got['app']['time_format'], '24h')
         self.assertEqual(got['face'], FACE)
+
+    def test_a_synced_capture_follows_the_setting_too(self):
+        from erpnext_drive_integrations.custom_hr import face_offline
+        now = datetime(2026, 12, 1, 9)
+        with self.assertRaises(domain.RuleError) as caught:
+            face_offline.offline_time(now, now - timedelta(hours=1), 0, now - timedelta(hours=1, minutes=3), 3,
+                                      lambda at: timedelta(minutes=2))
+        self.assertEqual(caught.exception.code, 'location_old')
+        self.assertIn('2 minutes', str(caught.exception))
+        self.assertEqual(face_offline.offline_time(now, now - timedelta(hours=1), 0,
+                                                   now - timedelta(hours=1, minutes=3), 3)[0],
+                         now - timedelta(hours=1))  # the default, 5 minutes
 
     def test_the_location_age_follows_the_setting(self):
         now = datetime(2026, 12, 1, 9)
@@ -238,6 +276,8 @@ class DownloadPage(unittest.TestCase):
         self.offer('1.4.0', 'c' * 64)
         self.assertIsNone(self.release.current_release())
         self.assertEqual(self.logged[-1][1], 'app-1.4.0.apk')
+        self.assertIsNone(self.release.current_release())
+        self.assertEqual(len(self.logged), 1)  # the mismatch is logged once an hour, not on every request
         self.offer('1.5.0', hashlib.sha256(data).hexdigest())  # no such file
         self.assertIsNone(self.release.current_release())
 

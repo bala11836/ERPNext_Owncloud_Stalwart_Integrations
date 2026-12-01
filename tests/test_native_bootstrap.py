@@ -95,6 +95,7 @@ class Fixture(unittest.TestCase):
         api.supervised_users = lambda name, user: []
         # P141, P142: what app_start adds is tested in test_custom_hr_app_settings; here only what bootstrap hands it.
         self.extras = []
+        self.addCleanup(setattr, api, 'app_start', api.app_start)  # the real module again after this test
         api.app_start = types.SimpleNamespace(extras=lambda user, employee=None, **kw: self.extras.append(
             (user, employee, kw)) or {'settings': {'lock_misses': 5}, 'settings_version': 7})
 

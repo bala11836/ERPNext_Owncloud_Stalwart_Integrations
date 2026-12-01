@@ -84,7 +84,7 @@ class Settings(unittest.TestCase):
 
     def test_only_the_owner_changes_a_security_number(self):
         previous = dict(face_settings.DEFAULTS)
-        with self.assertRaisesRegex(face_settings.SettingError, 'only a System Manager'):
+        with self.assertRaisesRegex(face_settings.SettingError, 'only the owner'):
             face_settings.validate(dict(previous, match_line=0.48), previous, owner=False)
         self.assertEqual(face_settings.validate(dict(previous, match_line=0.48), previous, owner=True)['match_line'], 0.48)
         # HR may change the operational numbers
@@ -112,7 +112,7 @@ class Settings(unittest.TestCase):
         self.assertIn(('System Manager', 1), writers)
         self.assertNotIn(('HR Manager', 1), writers)
         controller = (HR / 'doctype/field_face_settings/field_face_settings.py').read_text(encoding='utf-8')
-        self.assertIn('face_settings.validate(stored, previous, owner)', controller)
+        self.assertIn('face_settings.validate(stored, previous, is_owner())', controller)  # P141: the owner is named on the server
 
     def test_settings_are_put_in_force_at_migrate_and_read_by_the_server(self):
         self.assertIn('face_settings.materialise()', source('setup'))

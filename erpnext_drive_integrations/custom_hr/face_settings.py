@@ -3,8 +3,10 @@
 Every limit in the face SOP is an operational choice, set per deployment in the Single doctype **Field Face
 Settings** (Desk: /app/field-face-settings). Each setting ships with the default below and an allowed range that
 `validate` enforces when the settings are saved, so a setting can never break the system or weaken security below a
-floor. The security numbers (`owner_only`) can be changed only by a System Manager (the owner); HR managers and the
-admin can change the others. Changes are logged by Frappe's version history (track changes).
+floor. The security numbers (`owner_only`) can be changed only by the owner (a user listed in the server's private
+site config `custom_hr_owners`, `access.is_owner`); HR managers and the admin can change the others. Changes are
+logged by Frappe's version history (track changes), and every change is a numbered settings version (P141,
+app_settings); a security number written around the page (differing from the newest version) is not used.
 
 An empty field means "the default". For the two numbers that site config `custom_hr_face` -> `thresholds` already
 held (`match`, `margin`), that older value is read when the field is empty, so existing sites keep their line until
@@ -15,7 +17,6 @@ This module needs no Frappe for its rules; `value` and `values` read the stored 
 import math
 
 DOCTYPE = 'Field Face Settings'
-OWNER_ROLE = 'System Manager'
 
 
 class Setting:
@@ -150,8 +151,12 @@ def validate(stored, previous=None, owner=False):
     if not owner:
         for key in OWNER_ONLY:
             setting = BY_KEY[key]
-            if cast(setting, stored.get(key)) != cast(setting, previous.get(key)):
-                raise SettingError(f'{setting.label} is a security number: only a System Manager can change it.')
+            before, after = cast(setting, previous.get(key)), cast(setting, stored.get(key))
+            # An empty entry stands for the default, so emptying a field is no way around the owner.
+            before = setting.default if before is None else before
+            after = setting.default if after is None else after
+            if after != before:
+                raise SettingError(f'{setting.label} is a security number: only the owner can change it.')
     return resolve(stored)
 
 
@@ -170,14 +175,27 @@ def _legacy():
     return (frappe.conf.get('custom_hr_face') or {}).get('thresholds') or {}
 
 
-def values():
+def values(trust_stored=False):
     """All settings of this site. A stored value that is somehow out of range (written around the form) falls back
-    to the default rather than breaking face attendance."""
+    to the default rather than breaking face attendance. A security number that differs from the newest settings
+    version (written around the page) is held at the version's value and the admin is alerted (P141), unless
+    `trust_stored` (right after the page's own checked save)."""
     stored, legacy = _stored(), _legacy()
     try:
-        return resolve(stored, legacy)
+        found = resolve(stored, legacy)
     except SettingError:
-        return resolve({}, legacy)
+        found = resolve({}, legacy)
+    if not trust_stored:
+        from erpnext_drive_integrations.custom_hr import app_settings
+        record = (app_settings.newest_record() or {}).get('face') or {}
+        held = [key for key in OWNER_ONLY if key in record and found.get(key) != record[key]]
+        for key in held:
+            found[key] = record[key]
+        if held:
+            app_settings.alert('face-settings-held', 'A face security number was changed outside its page',
+                               'Not used, because it differs from the newest settings version: ' + ', '.join(held)
+                               + '. Check who changed it; only the owner changes these, on the page.')
+    return found
 
 
 def value(key):

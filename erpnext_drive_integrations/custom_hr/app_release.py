@@ -14,7 +14,10 @@ file open without signing in; the proxy lets exactly these two addresses past th
   entered. The APK carries no secrets and the app itself needs a sign-in, so it is safe to serve openly.
 
 Both are limited per address and hour (`app_download_per_hour`): a whole site behind one connection downloads at
-once on its first day. Publishing a release: docs/sop/app-release.md.
+once on its first day. The address is the phone's own: the web server in front of the ERP takes it from the proxy's
+X-Forwarded-For, trusting only the proxy's network (UPSTREAM_REAL_IP_ADDRESS in the ERP stack). Without Frappe's rate
+limiter the two addresses refuse every request and log why, rather than serve unlimited. Publishing a release:
+docs/sop/app-release.md.
 """
 import hashlib
 import html
@@ -40,9 +43,14 @@ def _folder():
     return frappe.get_site_path('private', FOLDER)
 
 
+MISMATCH_LOG_SECONDS = 3600  # a file that does not match is logged at most once an hour
+
+
 def sha256_of(path):
+    """The file's SHA-256, kept while its size, times and inode stay the same (a replaced file is read again)."""
     stat = os.stat(path)
-    key = f'custom_hr:app-release:{hashlib.sha256(path.encode()).hexdigest()}:{stat.st_size}:{stat.st_mtime_ns}'
+    key = (f'custom_hr:app-release:{hashlib.sha256(path.encode()).hexdigest()}:{stat.st_size}:{stat.st_mtime_ns}:'
+           f'{stat.st_ctime_ns}:{stat.st_ino}')
     cached = frappe.cache.get_value(key)
     if cached:
         return cached
@@ -69,7 +77,10 @@ def current_release():
         return None
     found = sha256_of(path)
     if found != expected:
-        frappe.log_error(title='The app release file does not match its SHA-256', message=name)
+        logged = f'custom_hr:app-release-mismatch:{name}'
+        if not frappe.cache.get_value(logged):
+            frappe.cache.set_value(logged, 1, expires_in_sec=MISMATCH_LOG_SECONDS)
+            frappe.log_error(title='The app release file does not match its SHA-256', message=name)
         return None
     return {'version': version, 'sha256': found, 'size': os.path.getsize(path), 'name': name}
 
@@ -119,11 +130,18 @@ def _limit():
 
 
 def _limited(fn):
-    """Per address and hour (Frappe's rate limit keys a guest by address), with the setting read at every call."""
+    """Per address and hour (Frappe's rate limit keys a guest by address), with the setting read at every call.
+    Without the rate limiter, every request is refused and the reason logged: the page is open to anyone, so it is
+    never served unlimited."""
+    import functools
     try:
         from frappe.rate_limiter import rate_limit
-    except ImportError:  # a test's small fake Frappe: the rules are tested without the limit
-        return fn
+    except ImportError:
+        @functools.wraps(fn)
+        def refused(*args, **kwargs):
+            frappe.log_error(title='The app download is refused: Frappe\'s rate limiter is missing')
+            frappe.throw('The download is not available at the moment.', frappe.PermissionError)
+        return refused
     return rate_limit(limit=_limit, seconds=3600, methods=['GET'], ip_based=True, user_based=False)(fn)
 
 

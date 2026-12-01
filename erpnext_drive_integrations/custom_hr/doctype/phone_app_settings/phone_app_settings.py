@@ -2,21 +2,22 @@ import frappe
 from frappe.model.document import Document
 
 from erpnext_drive_integrations.custom_hr import app_settings
+from erpnext_drive_integrations.custom_hr.access import is_owner
 
 
 class PhoneAppSettings(Document):
     """The phone app's operational settings (P141). Ranges, the modules by role and the owner-only security settings
     are enforced here, whatever screen or route saves them; Frappe's version history records who changed what and
-    when, and every change is kept as a numbered settings version (Phone App Settings Version)."""
+    when, and every change is kept as a numbered settings version (Phone App Settings Version). "Before" is what the
+    database holds now, not what the form says it held."""
 
     def validate(self):
         stored = {key: self.get(key) for key in app_settings.BY_KEY}
-        before = self.get_doc_before_save()
-        previous = {key: before.get(key) for key in app_settings.BY_KEY} if before else {}
-        owner = frappe.session.user == 'Administrator' or app_settings.OWNER_ROLE in frappe.get_roles()
+        previous = {k: v for k, v in (frappe.db.get_singles_dict(self.doctype, cast=False) or {}).items()
+                    if k in app_settings.BY_KEY}
         roles = set(frappe.get_all('Role', pluck='name'))
         try:
-            values = app_settings.validate(stored, previous, owner, roles)
+            values = app_settings.validate(stored, previous, is_owner(), roles)
             seen = set()
             for row in self.get(app_settings.MODULE_RULES) or []:
                 role, modules = app_settings.module_rule(row.role, row.modules, roles)

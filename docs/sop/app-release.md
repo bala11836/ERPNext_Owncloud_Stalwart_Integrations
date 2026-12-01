@@ -12,7 +12,8 @@ number being copied from the signed build, not from the file on the server.
 
 ## Who
 
-- **Owner:** enters the release's SHA-256 (a security setting only the owner role can change).
+- **Owner:** enters the release's SHA-256 (a security setting only the owner can change: a user listed on the
+  server, see the private companion).
 - **Admin:** copies the file to the server, marks the version current, and checks the page.
 - **Whoever signs the release** (see B1): gives the version and the SHA-256 of the signed file, privately.
 

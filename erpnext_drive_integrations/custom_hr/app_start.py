@@ -2,13 +2,14 @@
 
 * `settings` and `settings_version` (P141): the app's operational settings and the face numbers, one flat object, and
   the number of the settings version in force (app_settings).
-* `employee_name`, `roles` (as frappe.get_roles) and the role word for showing "Ravi Kumar (Supervisor)":
-  `role_word` (the first that applies) and `role_words` (all that apply), in this order: Admin (System Manager),
-  HR Head (HR Manager), HR Exec (HR User), Project Manager (a site's approver), Engineer (a site's verifier),
-  Supervisor (a site's supervisor). The words are the organisation's own (owner, 1 December 2026); none applies:
-  both are empty and the app shows the name alone.
-* `latest_app_version` and `app_download_url` (P142, P143): the release the admin marked current and the download
-  page's address (the page opens without signing in, for a person who has no key yet).
+* `employee_name`, `roles` (as frappe.get_roles) and the role word for showing a person's name with what they are,
+  "Name (Supervisor)": `role_word` (the first that applies) and `role_words` (all that apply), in this order: Admin
+  (System Manager), HR Head (HR Manager), HR Exec (HR User), Project Manager (a site's approver), Engineer (a site's
+  verifier), Supervisor (a site's supervisor). The words are the organisation's own (owner, 1 December 2026); none
+  applies: both are empty and the app shows the name alone.
+* `latest_app_version` (P142): the release the download page really offers (app_release.current_release: marked
+  current, its file there and matching its SHA-256); left out when it offers none. `app_download_url` (P143): the
+  download page's address (the page opens without signing in, for a person who has no key yet).
 * `has_mailbox`, `mailboxes` and `office_mailbox` (M3): mailboxes are shared in the present setup (owner, 26 November
   2026: no personal mailbox), so `mailboxes` lists every mailbox the person reaches on the mail server: the account
   they sign in as (which may be a shared one) and every group account it belongs to (mail_reach). `has_mailbox` is
@@ -34,14 +35,18 @@ def role_words(roles, admin=False, approver=False, engineer=False, supervisor=Fa
 def extras(user, employee=None, approver=False, engineer=False, supervisor=False):
     import frappe
     from frappe.utils import get_url
+    from erpnext_drive_integrations.custom_hr import app_release
     from erpnext_drive_integrations.custom_hr.access import is_manager
     roles = sorted(set(frappe.get_roles(user)))
     words = role_words(roles, is_manager(user), approver, engineer, supervisor)
     name = (frappe.db.get_value('Employee', employee, 'employee_name') if employee else None) or \
         frappe.db.get_value('User', user, 'full_name') or user
     boxes = mail_reach.mailboxes_for(user)
-    phone = app_settings.for_phone(user)
-    return {**phone, 'employee_name': name, 'roles': roles, 'role_word': words[0] if words else None,
-            'role_words': words, 'latest_app_version': app_settings.value('latest_app_version') or None,
-            'app_download_url': get_url(DOWNLOAD_PATH), 'has_mailbox': bool(boxes), 'mailboxes': boxes,
-            'office_mailbox': boxes[0] if boxes else None}
+    out = {**app_settings.for_phone(user), 'employee_name': name, 'roles': roles,
+           'role_word': words[0] if words else None, 'role_words': words,
+           'app_download_url': get_url(DOWNLOAD_PATH), 'has_mailbox': bool(boxes), 'mailboxes': boxes,
+           'office_mailbox': boxes[0] if boxes else None}
+    release = app_release.current_release()
+    if release:
+        out['latest_app_version'] = release['version']
+    return out

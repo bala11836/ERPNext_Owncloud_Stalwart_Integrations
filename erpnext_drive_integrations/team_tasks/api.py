@@ -102,9 +102,22 @@ def task(name):
         return _refused(error)
     trail = found.pop('trail')
     out = _out(found, today, me, service.assignable())
-    out['trail'] = [dict(row, at=str(row['at']) if row.get('at') else None) for row in trail]
+    visible = _trail_visible(frappe.session.user)
+    out['trail'] = [dict(row, at=str(row['at']) if row.get('at') else None) for row in trail] if visible else []
+    out['trail_hidden'] = not visible
     _named([out], [out['trail']])
     return {'ok': True, 'task': out}
+
+
+def _trail_visible(user):
+    """Who sees a task's trail (P141, the admin setting `trace_visible_to`): `admin` (the default) only the admin,
+    `all` everyone who sees the task. Applied here, so the app's hiding of it is not the only protection."""
+    try:
+        from erpnext_drive_integrations.custom_hr import app_settings
+        from erpnext_drive_integrations.custom_hr.access import is_manager
+    except ImportError:  # the field-attendance module is not installed: the trail stays as before
+        return True
+    return app_settings.value('trace_visible_to') == 'all' or is_manager(user)
 
 
 @frappe.whitelist(methods=['GET'])

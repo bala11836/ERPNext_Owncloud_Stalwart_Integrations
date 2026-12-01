@@ -11,7 +11,7 @@ discussion that led to a decision is not repeated here.
 - **One list of settings from the server (P141; owner, 1 December 2026: the developer's shape, "our
   recommendation").** `bootstrap` answers `settings`, one flat object, and `settings_version`. The keys, defaults and
   ranges are the developer's table on #212 (A3) minus `field_app_roles` (one app), plus `date_format` ("26 Nov 2026",
-  the MD) and `time_format` (24h, the MD), set on the new Single doctype **Phone App Settings** and checked on save in
+  management's choice) and `time_format` (24h, management's choice), set on the new Single doctype **Phone App Settings** and checked on save in
   `custom_hr/app_settings.py` (one place for every default and range). The security settings (the lock numbers, the
   photo size, the days a key may stay unused, the release's SHA-256) are owner-only, as on Field Face Settings. The
   face numbers come in the same object under their own names, so the phone has one list; they stay on their own page.
@@ -50,7 +50,27 @@ discussion that led to a decision is not repeated here.
   `app-<version>.apk` in the site's private folder `app-release/`, served by the web server with range requests, and
   only while it matches the SHA-256 the owner entered; otherwise the page offers nothing. Both are limited per address
   and hour (`app_download_per_hour`, 300 by default: a whole site behind one connection downloads at once).
-- **Where:** `custom_hr/app_settings.py`, `app_start.py`, `mail_reach.py`, `app_release.py`, the doctypes Phone App Settings, Phone App
+- **After an independent review of the first version (same day):**
+  - **The owner is named on the server, not by a role.** "Owner-only" meant any System Manager, which is also the
+    admin, so it protected nothing. The owner is now a user listed in the private site config `custom_hr_owners`
+    (`access.is_owner`; set on the server, never from the Desk); the user Administrator counts only while the site is
+    installed, migrated or patched. Both settings pages use it, and compare with what the database holds, not with
+    what the form says it held.
+  - **Writes around the page do not count.** A stored security value that differs from the newest settings version is
+    not used (the version's value is), and a value out of range falls back to its default key by key; both alert the
+    admin. Only the server writes a settings version. A migrate alerts when server scripts are on. (The drift check
+    compares files and commits, not site config, so it cannot see `server_script_enabled`; the alert is the check.)
+  - **The stricter of then and now** for the two rules the server applies (location age, automatic check-out), and
+    every place that applied them uses the setting (team marks, synced captures).
+  - **`trace_visible_to` is applied by the server** (a task's trail); `key_unused_days` waits for the device keys
+    (P82); `chat_one_to_one` and `mail_save_attachments` are the app's display choices.
+  - **The per-address download limit counts phones:** the ERP's web server takes the address from the proxy's
+    X-Forwarded-For, trusting only the proxy's network, one hop (`UPSTREAM_REAL_IP_*` in the ERP stack). Without
+    Frappe's rate limiter the download refuses rather than serve unlimited.
+  - **`latest_app_version` is the release the page really offers**, left out when none; the default announcement
+    role is `HR User` only.
+- **Where:** `custom_hr/app_settings.py`, `app_start.py`, `mail_reach.py`, `app_release.py`, `access.py`
+  (`is_owner`), `team_tasks/api.py` (the trail), the ERP stack's web server inputs, the doctypes Phone App Settings, Phone App
   Module Rule and Phone App Settings Version, `checkout.py`, `domain.py`, `service.py`, `face_phone.py`
   (`settings_version` in `phone_state`), `setup.py` (the first settings version), `API.md`, the module README
   ("Phone app settings"), `docs/sop/app-release.md`, `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.

@@ -11,8 +11,10 @@ face numbers. A change reaches every phone at its next start, so a person decide
 ## Who
 
 - **Admin** (System Manager): changes the settings.
-- **Owner:** the security settings (marked "System Manager only": the lock numbers, the photo size, the days a phone
-  key may stay unused, the release's SHA-256, and the face numbers on Field Face Settings).
+- **Owner:** the security settings (marked "the owner only": the lock numbers, the photo size, the days a phone key
+  may stay unused, the release's SHA-256, and the face numbers on Field Face Settings). The owner is a user listed in
+  the server's private site config `custom_hr_owners` (set on the server, never from the Desk) who also holds the
+  System Manager role.
 - **HR managers** can read the settings.
 
 ## When
@@ -44,9 +46,14 @@ Note why a security setting was changed in the private records.
 
 ## When it goes wrong
 
-Set the value back to the earlier one (the settings version shows what it was) and save. The phones take it at their
-next start.
+- Set the value back to the earlier one (the settings version shows what it was) and save. The phones take it at
+  their next start.
+- **An admin alert "A security setting was changed outside its page"** (or "A face security number ..."): someone
+  wrote a security value without the page. It is not used. Find out who (the database and server logs), tell the
+  owner, and have the owner save the page with the right value.
+- **An admin alert "A phone app setting is out of range":** a stored value is outside its range, so its default
+  applies. Open the page, correct it and save.
 
 ## Private companion
 
-None.
+Who is listed in `custom_hr_owners` on each server.

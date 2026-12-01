@@ -4,7 +4,7 @@
  "module": "Custom HR",
  "issingle": 1,
  "track_changes": 1,
- "description": "The phone app's operational settings (P141): each with a default and an allowed range checked on save. Security settings can be changed only by a System Manager. Every change is kept in the version history and as a numbered settings version. The face numbers are on Field Face Settings.",
+ "description": "The phone app's operational settings (P141): each with a default and an allowed range checked on save. Security settings can be changed only by the owner (a user listed in the private site config custom_hr_owners on the server). Every change is kept in the version history and as a numbered settings version. The face numbers are on Field Face Settings.",
  "field_order": [
   "section_1",
   "modules",
@@ -71,7 +71,7 @@
   },
   {
    "fieldname": "section_2",
-   "label": "Lock and keys (security settings: System Manager only)",
+   "label": "Lock and keys (security settings: the owner only)",
    "fieldtype": "Section Break"
   },
   {
@@ -103,7 +103,7 @@
    "label": "Days a phone key may stay unused",
    "fieldtype": "Int",
    "default": "7",
-   "description": "Default 7; allowed 1 to 90. Then the phone signs in again.",
+   "description": "Default 7; allowed 1 to 90. Then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built.",
    "permlevel": 1
   },
   {
@@ -133,7 +133,7 @@
    "fieldtype": "Select",
    "options": "d MMM yyyy\ndd-MM-yyyy\ndd/MM/yyyy\nyyyy-MM-dd",
    "default": "d MMM yyyy",
-   "description": "Default d MMM yyyy; allowed d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"26 Nov 2026\" by default (the MD)."
+   "description": "Default d MMM yyyy; allowed d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd. \"26 Nov 2026\" by default."
   },
   {
    "fieldname": "time_format",
@@ -141,7 +141,7 @@
    "fieldtype": "Select",
    "options": "24h\n12h",
    "default": "24h",
-   "description": "Default 24h; allowed 24h, 12h. 24h: 18:04; 12h: 6:04 pm (the MD)."
+   "description": "Default 24h; allowed 24h, 12h. 24h: 18:04; 12h: 6:04 pm."
   },
   {
    "fieldname": "attendance_unapproved_shown_as",
@@ -157,7 +157,7 @@
    "fieldtype": "Select",
    "options": "admin\nall",
    "default": "admin",
-   "description": "Default admin; allowed admin, all."
+   "description": "Default admin; allowed admin, all. The server answers a task's trail only to these people."
   },
   {
    "fieldname": "remind_hours",
@@ -226,14 +226,14 @@
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "no",
-   "description": "Default no; allowed yes or no."
+   "description": "Default no; allowed yes or no. A display choice the app applies; no server of ours enforces it."
   },
   {
    "fieldname": "chat_announcement_posters",
    "label": "Roles that post announcements",
    "fieldtype": "Small Text",
-   "default": "HR User\nManagement",
-   "description": "Default HR User, Management; allowed roles that exist. A role that does not exist on the site is left out."
+   "default": "HR User",
+   "description": "Default HR User; allowed roles that exist. A role that does not exist on the site is left out."
   },
   {
    "fieldname": "chat_pin_announcements",
@@ -290,7 +290,7 @@
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "no",
-   "description": "Default no; allowed yes or no."
+   "description": "Default no; allowed yes or no. A display choice the app applies; no server of ours enforces it."
   },
   {
    "fieldname": "mail_company_domains",
@@ -326,7 +326,7 @@
    "fieldname": "latest_app_version",
    "label": "The current app release",
    "fieldtype": "Data",
-   "description": "Default empty; allowed up to 40 letters, digits, . + -. Shown on the download page and to the app; empty: no release offered yet."
+   "description": "Default empty; allowed up to 40 letters, digits, . + -. Shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet."
   },
   {
    "fieldname": "latest_app_sha256",

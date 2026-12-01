@@ -214,6 +214,7 @@
         "tests/test_custom_hr_roles_and_moves.py",
         "tests/test_custom_hr_pm_everywhere.py",
         "tests/test_custom_hr_app_settings.py",
+        "tests/test_custom_hr_app_settings_site.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**"
       ],
@@ -244,7 +245,8 @@
         "tests/test_custom_hr_exception.py",
         "tests/test_custom_hr_roles_and_moves.py",
         "tests/test_custom_hr_pm_everywhere.py",
-        "tests/test_custom_hr_app_settings.py"
+        "tests/test_custom_hr_app_settings.py",
+        "tests/test_custom_hr_app_settings_site.py"
       ],
       "upstream": [
         {

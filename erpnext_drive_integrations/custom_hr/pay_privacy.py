@@ -16,8 +16,8 @@ the pay records:
 * `share_guard` and `assignment_guard` (DocShare and ToDo `validate`): a pay record is shared or assigned only to
   its person or the HR Head and the admin, never to everyone;
 * `make_salary_slip_from_timesheet`: Frappe HR's own call builds a payslip for any timesheet the caller may read;
-* `get_profile` and `get_bank_number`: Frappe HR's Employee Profile page reads the bank details with
-  `frappe.db.get_value`, which no permission level stops;
+* the Employee Profile page's calls (`get_profile`, `get_bank_number` and the six that answer its private part):
+  Frappe HR reads the bank details with `frappe.db.get_value`, which no permission level stops;
 * `get_open_count`: the Employee record's dashboard counts its pay records without the hooks above;
 * `setup` (after every migrate): the Employee record's pay fields move to permission level 1, which only the HR Head
   and the admin read; the admin (System Manager) gets read on Employee and on every pay record, so "the admin" really
@@ -132,20 +132,76 @@ def make_salary_slip_from_timesheet(source_name, target_doc=None):
     return original(source_name, target_doc)
 
 
+PROFILE = 'hrms.hr.page.employee_profile.employee_profile'
+
+
+def _profile_page():
+    from hrms.hr.page.employee_profile import employee_profile
+    return employee_profile
+
+
+def strip_bank(private, employee):
+    """The Employee Profile page's private part, without the bank account and its change requests unless the person,
+    the HR Head or the admin asks."""
+    if isinstance(private, dict) and not may_see(employee, frappe.session.user):
+        for part in PROFILE_BANK_PARTS:
+            private.pop(part, None)
+    return private
+
+
 @frappe.whitelist()
 def get_profile(employee=None):
     """Frappe HR's Employee Profile page, without the bank details (the account, its open and decided change requests)
     for anyone but the person, the HR Head and the admin."""
-    from hrms.hr.page.employee_profile import employee_profile as original
-    profile = original.get_profile(employee)
-    if not may_see(employee or original.get_user_employee(), frappe.session.user):
-        private = profile.get('private')
-        if isinstance(private, dict):
-            for part in PROFILE_BANK_PARTS:
-                private.pop(part, None)
-        if isinstance(profile.get('can_review'), dict) and 'Bank Details Change Request' in profile['can_review']:
-            profile['can_review']['Bank Details Change Request'] = False
+    page = _profile_page()
+    profile = page.get_profile(employee)
+    target = employee or page.get_user_employee()
+    strip_bank(profile.get('private'), target)
+    if not may_see(target, frappe.session.user) and isinstance(profile.get('can_review'), dict) \
+            and 'Bank Details Change Request' in profile['can_review']:
+        profile['can_review']['Bank Details Change Request'] = False
     return profile
+
+
+@frappe.whitelist(methods=['POST'])
+def save_details(values, employee=None):
+    page = _profile_page()
+    answer = page.save_details(values, employee)
+    strip_bank(answer.get('private') if isinstance(answer, dict) else None, employee or page.get_user_employee())
+    return answer
+
+
+@frappe.whitelist(methods=['POST'])
+def upload_document(document_type, file_url, document_number=None, expiry_date=None, employee=None):
+    page = _profile_page()
+    return strip_bank(page.upload_document(document_type, file_url, document_number, expiry_date, employee),
+                      employee or page.get_user_employee())
+
+
+@frappe.whitelist(methods=['POST'])
+def review_document(employee, document_type, status, remarks=None):
+    return strip_bank(_profile_page().review_document(employee, document_type, status, remarks), employee)
+
+
+@frappe.whitelist(methods=['POST'])
+def request_document(employee, document_type, due_date=None):
+    return strip_bank(_profile_page().request_document(employee, document_type, due_date), employee)
+
+
+@frappe.whitelist(methods=['POST'])
+def remove_document(document_type, employee=None):
+    page = _profile_page()
+    return strip_bank(page.remove_document(document_type, employee), employee or page.get_user_employee())
+
+
+@frappe.whitelist(methods=['POST'])
+def review_request(doctype, name, status, reason=None):
+    employee = frappe.db.get_value(doctype, name, 'employee') if doctype and name else None
+    return strip_bank(_profile_page().review_request(doctype, name, status, reason), employee)
+
+
+PROFILE_CALLS = ('get_profile', 'get_bank_number', 'save_details', 'upload_document', 'review_document',
+                 'request_document', 'remove_document', 'review_request')
 
 
 @frappe.whitelist()
@@ -153,8 +209,7 @@ def get_bank_number(employee, request=None):
     """Frappe HR's call for the whole account number and IBAN, for the person, the HR Head and the admin only."""
     if not may_see(employee, frappe.session.user):
         frappe.throw('Only the person, the HR Head or the admin may see this bank account.', frappe.PermissionError)
-    from hrms.hr.page.employee_profile.employee_profile import get_bank_number as original
-    return original(employee, request)
+    return _profile_page().get_bank_number(employee, request)
 
 
 @frappe.whitelist()
@@ -178,8 +233,8 @@ def setup():
 
     * the Employee record's pay fields at permission level 1, read and written by the HR Head and the admin only;
     * the admin (System Manager) reads Employee (levels 0 and 1) and every pay record, as decision 26 says;
-    * shares and open assignments of pay records to anyone the rule refuses, made before it, are removed (counts are
-      logged, never names).
+    * shares and open assignments of pay records to anyone the rule refuses, made before it, are removed, and
+      assignment rules over pay doctypes that name such people are disabled (counts are logged, never names).
 
     Frappe copies a doctype's standard permissions into custom ones the first time a custom rule is added (register
     HRMS-6: re-check at every upgrade)."""
@@ -198,11 +253,26 @@ def setup():
             add_permission(doctype, 'System Manager', 0)
             update_permission_property(doctype, 'System Manager', 0, 'read', 1, validate=False)
     removed = remove_old_shares()
+    removed['assignment_rules'] = disable_old_assignment_rules()
     frappe.clear_cache(doctype='Employee')
     if any(removed.values()):
         frappe.logger('custom_hr').info(f'pay privacy: removed {removed["shares"]} share(s) and '
-                                        f'{removed["assignments"]} open assignment(s) of pay records')
+                                        f'{removed["assignments"]} open assignment(s) of pay records, disabled '
+                                        f'{removed["assignment_rules"]} assignment rule(s)')
     return removed
+
+
+def disable_old_assignment_rules():
+    """Assignment rules over pay doctypes that name anyone but the HR Head or the admin (made before the rule):
+    disabled, so they assign nothing more. Answers how many."""
+    disabled = 0
+    for name in frappe.get_all('Assignment Rule', filters={'document_type': ['in', list(PAY_DOCTYPES)], 'disabled': 0},
+                               pluck='name', limit=10000):
+        rule = frappe.get_doc('Assignment Rule', name)
+        if any(row.get('user') and not sees_all(row.get('user')) for row in (rule.get('users') or [])):
+            frappe.db.set_value('Assignment Rule', name, 'disabled', 1, update_modified=False)
+            disabled += 1
+    return disabled
 
 
 def remove_old_shares():
@@ -218,7 +288,9 @@ def remove_old_shares():
                               fields=['name', 'reference_type', 'reference_name', 'allocated_to'], limit=100000):
         employee, _ = _pay_employee(row.reference_type, row.reference_name)
         if row.allocated_to and not may_see(employee, row.allocated_to):
-            frappe.db.delete('ToDo', {'name': row.name})
+            # Frappe's own removal: the ToDo is cancelled and the record's list of assignees updated
+            from frappe.desk.form.assign_to import _remove
+            _remove(row.reference_type, row.reference_name, row.allocated_to, ignore_permissions=True)
             assignments += 1
     return {'shares': shares, 'assignments': assignments}
 

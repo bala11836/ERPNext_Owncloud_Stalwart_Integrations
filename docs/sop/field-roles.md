@@ -90,9 +90,11 @@ Owner, 1 December 2026 (decisions 13 and 26):
     Additional Salary), and runs payroll.
 - **Saved report views:** an HR Exec's saved report or list view with a pay column, or over a pay record, stops
   working (Frappe refuses the column or the rows); the HR Head keeps such views.
-- **Reports and charts:** never share a chart, dashboard or report built on pay records in Insights (or a Desk
-  report) with "Everyone" or with a role other than the HR Head and the admin. Insights reads the data with its own
-  query and does not apply these rules.
+- **Reports and charts:** Insights shows the ERP's own tables to each reader with that reader's permissions, so these
+  rules apply there too. But a chart or dashboard shared with "Everyone", and an alert, run with the permissions of
+  the person who made them. So never share a chart, dashboard or alert built on pay records with "Everyone", or with a
+  role other than the HR Head and the admin. Never connect Insights to the ERP database through a separate database
+  connection: that connection applies none of these rules.
 - **The admin** (System Manager) reads every Employee record and pay record, as the HR Head does; the system gives the
   admin that read right at every migrate.
 

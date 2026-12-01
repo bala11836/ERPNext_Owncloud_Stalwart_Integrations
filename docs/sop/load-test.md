@@ -46,8 +46,9 @@ server's size.
 
 - Every call kind has errors = 0: any answer other than 200 is an error, except the deliberate refusals of
   `save_capture` (the made-up worker has no registered face and the mark carries no photo or location:
-  `face_not_registered`, `mark_by_hand_not_open`, `photo_needed`, `location_needed` and the like, listed in the
-  tool).
+  `face_not_registered`, `mark_by_hand_not_open`, `photo_needed` or `location_needed`, listed in the tool). On the
+  first run, confirm in the table which of these codes the server answered; if it is another one, find out why
+  before counting the run.
 - `face_sync` answers within the time the app waits (its p95 well below the app's timeout).
 - After step 7, `test_stand_in_state` on the test site answers `switch: false` and `stand_in_phones: 0`, the keys
   file is gone, and the load accounts are disabled with no API key.

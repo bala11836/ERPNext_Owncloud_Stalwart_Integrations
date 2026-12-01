@@ -33,7 +33,12 @@ discussion that led to a decision is not repeated here.
 - **What it means for people:** the HR Head, not the HR Exec, sets and sees salary packages and bank details,
   reviews bank change requests, and makes promotions, payroll corrections and additional salaries. Frappe HR's own
   phone pages no longer show a person their pay (our My HR does), and an HR Exec's saved report views with pay
-  columns stop working. Insights charts on pay are never shared with "Everyone".
+  columns stop working.
+- **Insights:** Insights shows the ERP's own tables to each reader with that reader's permissions, so these rules
+  apply there too. But a chart or dashboard shared with "Everyone", and an alert, run with the permissions of the
+  person who made them. So never share a chart, dashboard or alert built on pay records with "Everyone", or with a
+  role other than the HR Head and the admin. Never connect Insights to the ERP database through a separate database
+  connection: that connection applies none of these rules.
 - **Why this way:** ticking "hide descendants" on the managers' Employee permissions would also hide their team's
   Employee records, leave and attendance. Left out on purpose: Employee Advance and Overtime Slip (their approver,
   often the manager, must read them), and Gratuity, Full and Final Statement and Arrear (HR roles only already).

@@ -547,6 +547,11 @@ class PayPrivacy(Harness):
             'private': {'personal': {}, 'bank': {'bank_ac_no': '****1234'}, 'bank_request': {}, 'bank_decided': {}},
             'can_review': {'Bank Details Change Request': True, 'Asset Request': True}}
         page.get_bank_number = lambda employee, request=None: {'bank_ac_no': '0001234'}
+        private = lambda *a, **k: {'personal': {}, 'bank': {}, 'bank_request': {}, 'bank_decided': {}}
+        page.save_details = lambda values, employee=None: {'private': private(), 'card': {}}
+        for call in ('upload_document', 'review_document', 'request_document', 'remove_document', 'review_request'):
+            setattr(page, call, private)
+        self.records[('Bank Details Change Request', 'BDC-1')] = 'EMP-W'
         names = ('hrms', 'hrms.hr', 'hrms.hr.page', 'hrms.hr.page.employee_profile',
                  'hrms.hr.page.employee_profile.employee_profile')
         saved = {n: sys.modules.get(n) for n in names}
@@ -561,8 +566,16 @@ class PayPrivacy(Harness):
             with self.assertRaises(PermissionError):
                 pay.get_bank_number('EMP-W')
             self.assertEqual(pay.get_bank_number('EMP-PM'), {'bank_ac_no': '0001234'})
+            answers = {'save_details': pay.save_details({}, 'EMP-W')['private'],
+                       'upload_document': pay.upload_document('ID', '/f', employee='EMP-W'),
+                       'review_document': pay.review_document('EMP-W', 'ID', 'Verified'),
+                       'request_document': pay.request_document('EMP-W', 'ID'),
+                       'remove_document': pay.remove_document('ID', 'EMP-W'),
+                       'review_request': pay.review_request('Bank Details Change Request', 'BDC-1', 'Approved')}
+            own_upload = pay.upload_document('ID', '/f')  # one's own record, by default
             self.frappe.session.user = 'head@x'
             self.assertIn('bank', pay.get_profile('EMP-W')['private'])
+            self.assertIn('bank', pay.review_document('EMP-W', 'ID', 'Verified'))
         finally:
             for n, module in saved.items():
                 if module is None:
@@ -570,6 +583,12 @@ class PayPrivacy(Harness):
                 else:
                     sys.modules[n] = module
         self.assertEqual(set(other['private']), {'personal'})
+        for call, answer in answers.items():
+            self.assertEqual(set(answer), {'personal'}, call)
+        self.assertIn('bank', own_upload)
+        self.assertEqual(set(pay.PROFILE_CALLS), {'get_profile', 'get_bank_number', 'save_details', 'upload_document',
+                                                  'review_document', 'request_document', 'remove_document',
+                                                  'review_request'})
         self.assertIs(other['can_review']['Bank Details Change Request'], False)
         self.assertIn('bank', own['private'])
 
@@ -612,8 +631,33 @@ class PayPrivacy(Harness):
                         Doc(name='TD-2', reference_type='Salary Slip', reference_name='SS-1', allocated_to='head@x')]
             return []
         self.frappe.get_all = get_all
-        self.assertEqual(pay.remove_old_shares(), {'shares': 2, 'assignments': 1})
-        self.assertEqual(deleted, [('DocShare', 'SH-1'), ('DocShare', 'SH-3'), ('ToDo', 'TD-1')])
+        removed = []
+        assign_to = types.ModuleType('frappe.desk.form.assign_to')
+        assign_to._remove = lambda doctype, name, user, ignore_permissions=False: removed.append(
+            (doctype, name, user, ignore_permissions))
+        names = ('frappe.desk', 'frappe.desk.form', 'frappe.desk.form.assign_to')
+        saved = {n: sys.modules.get(n) for n in names}
+        sys.modules['frappe.desk'], sys.modules['frappe.desk.form'] = types.ModuleType('a'), types.ModuleType('b')
+        sys.modules['frappe.desk.form.assign_to'] = assign_to
+        try:
+            self.assertEqual(pay.remove_old_shares(), {'shares': 2, 'assignments': 1})
+        finally:
+            for n, module in saved.items():
+                if module is None:
+                    sys.modules.pop(n, None)
+                else:
+                    sys.modules[n] = module
+        self.assertEqual(deleted, [('DocShare', 'SH-1'), ('DocShare', 'SH-3')])
+        self.assertEqual(removed, [('Salary Slip', 'SS-1', 'hr@x', True)], 'cancelled the Frappe way, not deleted')
+
+    def test_old_assignment_rules_over_pay_are_disabled(self):
+        pay = self.m.pay
+        rules = {'R-1': Doc(users=[Doc(user='head@x'), Doc(user='hr@x')]), 'R-2': Doc(users=[Doc(user='admin@x')])}
+        self.frappe.get_all = lambda doctype, filters=None, pluck=None, **kw: sorted(rules) \
+            if doctype == 'Assignment Rule' and filters['disabled'] == 0 else []
+        self.frappe.get_doc = lambda doctype, name: rules[name]
+        self.assertEqual(pay.disable_old_assignment_rules(), 1)
+        self.assertIn(('Assignment Rule', 'R-1', 'disabled', 1), self.frappe.set_values)
 
     def test_the_employee_pay_fields_move_to_level_one(self):
         pay = self.m.pay
@@ -629,6 +673,7 @@ class PayPrivacy(Harness):
         self.frappe.clear_cache = lambda **kw: None
         self.frappe.db.exists = lambda doctype, name=None, *a, **k: doctype == 'DocType'
         self.patch(pay, 'remove_old_shares', lambda: {'shares': 0, 'assignments': 0})
+        self.patch(pay, 'disable_old_assignment_rules', lambda: 0)
         names = ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.property_setter',
                  'frappe.custom.doctype.property_setter.property_setter', 'frappe.permissions')
         saved = {n: sys.modules.get(n) for n in names}
@@ -685,10 +730,12 @@ class PayHooksAlwaysLoad(unittest.TestCase):
                              'erpnext_drive_integrations.custom_hr.pay_privacy.query')
             self.assertIn('erpnext_drive_integrations.custom_hr.pay_privacy.share_guard',
                           hooks.doc_events['DocShare']['validate'])
+            profile = 'hrms.hr.page.employee_profile.employee_profile.'
             for method in ('frappe.desk.notifications.get_open_count',
-                           'hrms.hr.page.employee_profile.employee_profile.get_profile',
-                           'hrms.hr.page.employee_profile.employee_profile.get_bank_number',
-                           'hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet'):
+                           'hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet',
+                           *(profile + call for call in ('get_profile', 'get_bank_number', 'save_details',
+                                                         'upload_document', 'review_document', 'request_document',
+                                                         'remove_document', 'review_request'))):
                 self.assertTrue(hooks.override_whitelisted_methods[method].startswith(
                     'erpnext_drive_integrations.custom_hr.pay_privacy.'), method)
             self.assertIn('erpnext_drive_integrations.custom_hr.pay_privacy.assignment_rule_guard',
@@ -770,10 +817,11 @@ class LoadTool(unittest.TestCase):
         out = io.StringIO()
         load_test_field.report({'face_sync': [(10.0, 200, '200'), (30.0, 500, 'ServerError'), (20.0, 409, 'busy')],
                                 'save_capture': [(5.0, 417, 'mark_by_hand_not_open'), (6.0, 417, 'no_team'),
-                                                 (7.0, 417, 'face_not_registered'), (8.0, 417, 'photo_needed')]}, out)
+                                                 (7.0, 417, 'face_not_registered'), (8.0, 417, 'photo_needed'),
+                                                 (9.0, 417, 'work_mode')]}, out)
         lines = out.getvalue().splitlines()
         self.assertIn('n=  3 errors=  2', lines[0])
-        self.assertIn('n=  4 errors=  1', lines[1])
+        self.assertIn('n=  5 errors=  2', lines[1])
 
     def test_a_failed_registration_stops_the_run(self):
         import load_test_field

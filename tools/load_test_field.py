@@ -41,8 +41,8 @@ APP_VERSION = 'load-test-p144'
 METHOD = '/api/method/erpnext_drive_integrations.custom_hr.'
 # The deliberate refusals of the team mark, not errors: the made-up worker has no registered face and the mark
 # carries no photo or location, so the rules refuse it before anything is written.
-EXPECTED = {('save_capture', code) for code in ('mark_by_hand_not_open', 'face_not_registered', 'not_registered',
-                                                'photo_needed', 'location_needed', 'work_mode')}
+EXPECTED = {('save_capture', code) for code in ('mark_by_hand_not_open', 'face_not_registered', 'photo_needed',
+                                                'location_needed')}
 MAX_PAGES = 200
 
 

@@ -830,9 +830,11 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   - `override_whitelisted_methods`, each running the pay rule first and then the original function:
     - `hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet` (it checks only read on the
       Timesheet);
-    - `hrms.hr.page.employee_profile.employee_profile.get_profile` (its private part drops the bank account and the
-      bank change requests for anyone but the person, the HR Head and the admin) and `get_bank_number` (refused for
-      them): both read the bank fields with `frappe.db.get_value`, which no permission level stops;
+    - Frappe HR's Employee Profile page (`hrms.hr.page.employee_profile.employee_profile`): `get_profile` and the six
+      calls that answer its private part (`save_details`, `upload_document`, `review_document`, `request_document`,
+      `remove_document`, `review_request`) drop the bank account and the bank change requests for anyone but the
+      person, the HR Head and the admin; `get_bank_number` is refused for them. The page reads the bank fields with
+      `frappe.db.get_value`, which no permission level stops;
     - `frappe.desk.notifications.get_open_count` for Employee: someone else's Employee record counts no pay records.
       The Employee dashboard itself is cached for everyone, so it is not changed.
   - DocShare, ToDo and Assignment Rule `validate`: no share or open assignment of a pay record to anyone but its
@@ -842,8 +844,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     - Property Setters move the Employee fields `ctc`, `salary_mode`, `bank_name`, `bank_ac_no`, `iban` and
       `ifsc_code` to permlevel 1, and Custom DocPerm rows give HR Manager and System Manager read and write at level 1;
     - System Manager gets read on Employee and on every pay doctype, so "the admin" of decision 26 sees them;
-    - shares and open assignments of pay records made before the rule, to anyone it refuses, are deleted (counts
-      logged, never names).
+    - shares of pay records made before the rule, to anyone it refuses, are deleted; open assignments to them are
+      cancelled through Frappe's own assignment removal (so the record's list of assignees follows); assignment
+      rules over pay doctypes that name them are disabled (counts logged, never names).
     The first custom rule on a doctype makes Frappe copy its standard permissions into Custom DocPerm, which from
     then on decides that doctype's permissions. Permission levels follow roles, not records, so a person reads their
     own values through `pay_privacy.my_pay_details`.
@@ -852,9 +855,11 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
     make Employee Promotions, Payroll Corrections or Additional Salaries (an advance's return included); the HR Head
     does. Frappe HR's own phone pages no longer show a person their own salary package or bank (our app's My HR
     does). An HR User's saved report views with pay columns stop working.
-  - **Insights** reads the database with its own queries and applies none of this: charts, dashboards and reports
-    on pay records are never shared with "Everyone" or a role other than the HR Head and the admin (SOP
-    field-roles).
+  - **Insights:** Insights shows the ERP's own tables to each reader with that reader's permissions, so these rules
+    apply there too. But a chart or dashboard shared with "Everyone", and an alert, run with the permissions of the
+    person who made them. So never share a chart, dashboard or alert built on pay records with "Everyone", or with a
+    role other than the HR Head and the admin. Never connect Insights to the ERP database through a separate database
+    connection: that connection applies none of these rules. (SOP field-roles.)
   - "Hide descendants" was not used: it would also hide the team's Employee records, leave and attendance.
 - **Files:** `erpnext_drive_integrations/custom_hr/pay_privacy.py`, `custom_hr/pay_hooks.py`,
   `erpnext_drive_integrations/hooks.py`.

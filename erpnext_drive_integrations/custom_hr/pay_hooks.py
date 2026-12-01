@@ -18,7 +18,9 @@ doc_events = {"DocShare": {"validate": f"{PAY}.share_guard"}, "ToDo": {"validate
 PROFILE = "hrms.hr.page.employee_profile.employee_profile"
 override_whitelisted_methods = {
     "hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet": f"{PAY}.make_salary_slip_from_timesheet",
-    f"{PROFILE}.get_profile": f"{PAY}.get_profile",
-    f"{PROFILE}.get_bank_number": f"{PAY}.get_bank_number",
+    # Frappe HR's Employee Profile page: every call that answers its private part, and the bank number
+    **{f"{PROFILE}.{call}": f"{PAY}.{call}" for call in ("get_profile", "get_bank_number", "save_details",
+                                                         "upload_document", "review_document", "request_document",
+                                                         "remove_document", "review_request")},
     "frappe.desk.notifications.get_open_count": f"{PAY}.get_open_count"}
 after_migrate = [f"{PAY}.setup"]

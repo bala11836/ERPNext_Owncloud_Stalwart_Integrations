@@ -6,6 +6,18 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### The mail client offers only the authorization code; the phone app joins it (P148)
+
+- **Owner (1 December 2026, "go as recommended"):** the phone app signs in to mail through the existing `office-mail`
+  client, with a verified https return link. A second client would have an issuer of its own (`per_provider`),
+  and the mail server accepts one issuer (`lenientIssuerMatch: False`).
+- **Cleaned up first:** `office-mail` in `integrations/authentik/configuration.json` listed its grant types twice,
+  `password` among them, and its return address twice. It now offers `authorization_code` and `refresh_token`
+  only, so mail is reached with a passkey sign-in and nothing else; `tests/test_office_mail_client.py` keeps it so.
+  The test site's own mail client (made by its private setup) already had only these two.
+- **Not changed here:** the Drive, documents and ownCloud desktop and iOS clients still list `password`; that is
+  for the owner to decide separately.
+
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
 
 - **Owner (1 December 2026):** "rc9 is running on test now. we move this to production. when 9 arrives, we install

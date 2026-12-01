@@ -390,11 +390,7 @@
         "client_type": "public",
         "grant_types": [
           "authorization_code",
-          "refresh_token",
-          "password",
-          "authorization_code",
-          "refresh_token",
-          "password"
+          "refresh_token"
         ],
         "client_id": "office-mail",
         "client_secret": {
@@ -410,11 +406,6 @@
         },
         "encryption_key": null,
         "redirect_uris": [
-          {
-            "matching_mode": "strict",
-            "url": "https://mail.example.com/en/auth/callback",
-            "redirect_uri_type": "authorization"
-          },
           {
             "matching_mode": "strict",
             "url": "https://mail.example.com/en/auth/callback",

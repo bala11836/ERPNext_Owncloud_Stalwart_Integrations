@@ -25,23 +25,29 @@ server's size.
 
 1. Check that nobody else is using the test ERP (the shared test site; ask the other sessions first).
 2. Make sure the made-up QA accounts and site exist (the private seed tool).
-3. Switch the stand-in on in the test site's config: `custom_hr_face_test_stand_in: true`. It has no effect unless the
-   site is a marked test copy (tier `test`, `cloud_test_copy`).
-4. Make the load accounts and their keys, as root, into a new file:
+3. Switch the stand-in on until a time at most 8 hours ahead, in the test site's config:
+   `custom_hr_face_test_stand_in_until: "<date> <time>"` (the site's local time). A later time does nothing; the
+   stand-in also ends at the next deploy. It has no effect unless the site is a marked test copy (tier `test`,
+   `cloud_test_copy`).
+4. Make the load accounts, a made-up worker in each one's team, and their keys:
    `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.make_accounts --kwargs
-   '{"count": 40, "keys_path": "/root/p144-load-keys.json"}'`. It answers counts only.
-5. Run `python3 tools/load_test_field.py --base https://<test site> --keys /root/p144-load-keys.json` from the test
-   server, and at the same time note the server's CPU, memory, web workers and queue length (monitoring dashboard).
-6. Take the keys away again: `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.remove_keys`.
-7. Switch the stand-in off (remove the key from the site config) and delete the keys file.
+   '{"count": 40}'`. The keys file is written in the folder the ERP containers share with the host
+   (`/var/lib/cloud-integration` inside, `<runtime>/mounts/erp_configurator_1` on the host); it must not exist yet.
+   The call answers counts only.
+5. Run `python3 tools/load_test_field.py --base https://<test site> --keys <runtime>/mounts/erp_configurator_1/p144-load-keys.json`
+   from the test server, and at the same time note the server's CPU, memory, web workers and queue length (monitoring
+   dashboard). If it says "stopped", nothing was timed: fix the cause (step 3 or 4) and run it again.
+6. Close the run: `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.remove_keys`. It
+   takes the load accounts' keys away, disables them, and takes the face part from every stand-in phone (they wipe).
+7. Remove the site config key and delete the keys file on the host.
 
 ## Checks
 
-- Every call kind has errors = 0 (no 5xx, no timeouts). Refusals with a code (for example `mark_by_hand_not_open`
-  on the deliberately refused `save_capture`) are expected and are not errors.
+- Every call kind has errors = 0: any answer other than 200 is an error, except the deliberate refusal of
+  `save_capture` (`mark_by_hand_not_open`).
 - `face_sync` answers within the time the app waits (its p95 well below the app's timeout).
-- After step 7, `test_stand_in_state` on the test site answers `switch: false`, the keys file is gone, and the load
-  accounts have no API key.
+- After step 7, `test_stand_in_state` on the test site answers `switch: false` and `stand_in_phones: 0`, the keys
+  file is gone, and the load accounts are disabled with no API key.
 
 ## Record
 
@@ -52,9 +58,9 @@ load at the time, and that steps 6 and 7 were done.
 
 - Errors or slow answers: keep the table, find the slow call in the server's logs, and open a work item before the
   release.
-- The stand-in found on anywhere but during a run on the test site, or the drift check reporting it on production:
-  treat it as an incident. Switch it off at once, revoke every phone registered with `test_stand_in` on that site
-  (`face_phone_revoke`), tell the owner, and record it.
+- The stand-in found on anywhere but during a run on the test site, or the drift check reporting it or a stand-in
+  phone on production: treat it as an incident. Remove the key at once, run `load_test.remove_keys` on that site
+  (it ends every stand-in phone there), tell the owner, and record it.
 
 ## Private companion
 

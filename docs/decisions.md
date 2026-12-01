@@ -6,6 +6,65 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Pay records only for the person, the HR Head and the admin (P144; decisions 13 and 26)
+
+- **Owner (1 December 2026, "all as recommended", decisions 13 and 26):** pay records are seen only by the person
+  themselves, the HR Head (role HR Manager) and the admin (System Manager). HR User (the HR Exec) sees none of anyone
+  else's, a manager never sees them through the "reports to" chain, and nobody can share or assign them to anyone
+  else. A person still sees their own salary package and bank details. Found on the test site the same day: a project
+  manager listed the payslips of the two made-up people reporting to them.
+- **What:**
+  - **Permission hooks** (`custom_hr/pay_privacy.py`, loaded by `custom_hr/pay_hooks.py` whatever features a site
+    runs): every pay record of Frappe HR v16.60.0 that the Employee role can read is narrowed to the person's own
+    Employee, for every kind of access (list, open, write, submit, delete), unless the user is the HR Head or the
+    admin. Salary Slip, Salary Structure Assignment, Additional Salary, Employee Tax Exemption Declaration and Proof
+    Submission, Employee Benefit Application, Claim and Ledger, Salary Withholding, Employee Incentive, Retention
+    Bonus, Leave Encashment, Employee Promotion, Employee Other Income, Payroll Correction and Bank Details Change
+    Request.
+  - **No sharing or assigning** a pay record to anyone but its person, the HR Head or the admin, and never to
+    everyone (DocShare and ToDo checks; Assign To and Assignment Rules make ToDos).
+  - **Frappe HR's "salary slip from timesheet"** call is wrapped: a manager reads their reports' timesheets.
+  - **The Employee dashboard** shows a non-pay user no Payroll or Benefit group.
+  - **The Employee record's pay fields** (CTC, salary mode, bank name, account number, IBAN) move to permission
+    level 1, read and written by the HR Head and the admin only. Frappe's permission levels follow roles, not
+    records, so a person reads their own through `my_pay_details` (the app's My HR).
+- **Why this way:** ticking "hide descendants" on the managers' Employee permissions would also hide their team's
+  Employee records, leave and attendance. Left out on purpose: Employee Advance and Overtime Slip (their approver,
+  often the manager, must read them), and Gratuity, Full and Final Statement and Arrear (HR roles only already).
+- **Found with it:** the field records' own permission hook (`custom_hr/permissions.has_permission`) took
+  `permission_type`, but Frappe sends `ptype`, so every check was judged as a read. It now takes `ptype`: reading
+  follows the person's sites as before; every other kind of access is refused, except the admin's write and create on
+  a Field Site. No path was open in practice (role permissions give non-admins read only, and the controlled records
+  refuse saves that do not come from the services).
+- **Where:** SOP `docs/sop/field-roles.md` ("Pay records, for every role"); register HRMS-6 in
+  `docs/upstream-customizations.md`; the module README (`erpnext_drive_integrations/custom_hr/README.md`) and
+  `custom_hr/API.md` (`my_pay_details`). AI-assisted by Claude Code.
+
+### The load test's stand-in for the phone hardware check, test site only (P144, decision 12)
+
+- **Owner (1 December 2026, "all as recommended", decision 12):** the face sync accepts only phones that pass
+  Google's hardware check, so 30 to 50 supervisors syncing at the start of a shift cannot be simulated without real
+  phones. The test site gets a stand-in for that check, and the code refuses it anywhere else.
+- **What:**
+  - it works only on a marked test copy (deployment tier `test` and site config `cloud_test_copy`, the marker P38's
+    restore already uses), only until the time in site config `custom_hr_face_test_stand_in_until`, at most 8 hours
+    ahead, and only for made-up accounts of the seed's domain, never a real person;
+  - the made-up phone sends a key of its own (a self-signed certificate), so the face download stays sealed to a key
+    only that client holds; it receives made-up workers only; every rule after the hardware check is the same; the
+    phone's record says `test_stand_in` and the server logs each one;
+  - after the run it keeps nothing: at its next contact, at the daily sweep, or with `load_test.remove_keys` (which
+    also takes the load accounts' keys away and disables them), it loses its face part and wipes;
+  - `operations/bootstrap.configure` refuses a production profile that sets the switch and removes it on every
+    deploy, the test site included; the drift check asks each production site (yes, no and a count only) and counts
+    the switch or any stand-in phone as drift; a drift check configured without the site is a problem;
+  - the load test (`tools/load_test_field.py`, with the accounts, a team and the keys from `custom_hr.load_test`)
+    times `bootstrap`, `team`, every page of `face_download`, `face_sync` and a refused `save_capture` for every
+    account at once, records nothing as attendance, and stops when a phone cannot register.
+- **Why a time instead of a switch:** a switch left on keeps a way around the hardware check open; a time ends by
+  itself, and a deploy ends it earlier.
+- **Where:** SOP `docs/sop/load-test.md` (G14); the module README (`erpnext_drive_integrations/custom_hr/README.md`)
+  and `custom_hr/API.md` (`face_phone_register`). AI-assisted by Claude Code.
+
 ### Teams by department, HR's two levels, team requests, one approval screen, no manual face removal (P159)
 
 - **Two levels of HR (owner, 1 December 2026: "there'll be 2 levels in HR. HR Head that see all projects and HR exec
@@ -3561,40 +3620,3 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
-
-### The load test's stand-in for the phone hardware check, test site only (P144, decision 12)
-
-- **Decision (owner, 1 December 2026, "all as recommended"):** the face sync accepts only phones that pass Google's
-  hardware check, so 30 to 50 supervisors syncing at the start of a shift cannot be simulated without real phones.
-  The test site gets a stand-in for that check, and the code refuses it anywhere else.
-- **How it is closed:**
-  - it works only on a marked test copy (deployment tier `test` and site config `cloud_test_copy`, the marker P38's
-    restore already uses) and only while its own site config switch `custom_hr_face_test_stand_in` is `true`;
-  - only for made-up accounts of the seed's domain, never a real person, even on the test site;
-  - the made-up phone still sends a key of its own (a self-signed certificate), so the face download stays sealed to
-    a key only that client holds, and every rule after the hardware check is the same;
-  - the phone's record says `test_stand_in`, and the server logs each such registration;
-  - `operations/bootstrap.configure` refuses a production profile that sets the switch and drops it from a production
-    site config; the drift check asks each configured production site (yes or no only) and counts it as drift.
-- **The load test:** `tools/load_test_field.py`, with the made-up accounts and keys from `custom_hr.load_test`; it
-  times `bootstrap`, `team`, `face_download`, `face_sync` and a refused `save_capture` for every account at the same
-  moment and records nothing as attendance. The steps are in `docs/sop/load-test.md`.
-- **Where:** `custom_hr/face_phone.py`, `custom_hr/load_test.py`, `operations/bootstrap.py`, `tools/drift_check.py`,
-  `tools/load_test_field.py`, `docs/sop/load-test.md`. AI-assisted by Claude Code.
-
-### Pay records only for the person, HR and the admin (decision 13)
-
-- **Decision (owner, 1 December 2026, "all as recommended"):** a payslip is seen by the person it is for, HR and the
-  admin, never by a manager through the "reports to" chain. Found on the test site the same day: a project manager
-  listed the payslips of the two made-up people reporting to them.
-- **How:** permission hooks on the pay records narrow a person without an HR role to their own Employee's records:
-  Salary Slip, Salary Structure Assignment, Additional Salary, Employee Tax Exemption Declaration and Proof Submission,
-  Employee Benefit Application and Claim, Salary Withholding, Employee Incentive, Retention Bonus and Leave Encashment.
-  Nothing else a manager sees changes; Employee Advance stays with its Expense Approver (register HRMS-6).
-- **Found with it (1 December 2026):** the field records' own permission hook (`custom_hr/permissions.has_permission`)
-  took `permission_type`, but Frappe sends `ptype`, so every check was judged as a read. It now takes `ptype`: reading
-  follows the person's sites as before, and every other kind of access is refused, except the admin's write and create
-  on a Field Site. No path was open in practice: the role permissions give non-admins read only, and the controlled
-  records refuse any save that does not come from the services.
-- **Where:** `custom_hr/pay_privacy.py`, `custom_hr/hooks.py`, `docs/upstream-customizations.md` (HRMS-6),
-  `docs/sop/field-roles.md`. AI-assisted by Claude Code.

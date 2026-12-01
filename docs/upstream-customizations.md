@@ -804,34 +804,54 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/web.py`, `public/custom_hr/launcher.js`.
 - **Upgrade:** none; a candidate for removal.
 
-### HRMS-6 Pay records hidden from a person's manager (decision 13)
+### HRMS-6 Pay records only for the person, the HR Head and the admin (decisions 13 and 26)
 
-- **What:** Frappe HR gives the Employee role read on Salary Slip, filtered by User Permissions. ERPNext's Employee
-  is a tree on `reports_to`, and a User Permission on one's own Employee also allows every record below it unless
-  "hide descendants" is ticked (Frappe 16.60.2 `permissions.has_user_permission` / `get_allowed_docs_for_doctype`).
-  So a manager read the payslips of everyone reporting to them (found on the test site, 1 December 2026). The owner
-  decided (1 December 2026, decision 13): a payslip is seen by the person, HR and the admin only.
-- **How:** our hooks, nothing of Frappe HR is patched: `permission_query_conditions` and `has_permission` for the
-  pay records the Employee role reads in Frappe HR v16.60.0 (checked 1 December 2026): Salary Slip, Salary Structure
-  Assignment, Employee Tax Exemption Declaration and Proof Submission, Employee Benefit Application and Claim, Salary
-  Withholding, Employee Incentive, Retention Bonus and Leave Encashment; plus Additional Salary, which only HR and the
-  admin read today (`custom_hr/pay_privacy.py`, listed in `custom_hr/hooks.py`). Left out: Gratuity and Full and Final
-  Statement (HR roles only), Payroll Entry (no `employee` link) and Employee Advance (its Expense Approver, often the
-  manager, must read it to approve it). Where the Employee role may also write, create, submit or delete (the tax
-  exemption and benefit records, Leave Encashment), the same rule holds for every kind of access: a manager cannot
-  act on a report's record either. For a person without HR Manager, HR User or System Manager, the list shows only records of
-  their own Employee (`user_id`), and opening any other one is refused. The hook answers True where it does not
-  object, because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. "Hide descendants"
-  was not used: it would also hide the team's Employee records, leave and attendance from managers.
-- **Files:** `erpnext_drive_integrations/custom_hr/pay_privacy.py`, `custom_hr/hooks.py`.
-- **Upgrade:** **re-check** that Frappe still calls `permission_query_conditions` hooks with the user and the doctype
-  and ANDs them with the user permissions (`model/db_query.get_permission_query_conditions`), that a falsy
-  `has_permission` answer still refuses, that the three doctypes keep their `employee` link, and whether Frappe HR
-  added other pay doctypes the Employee role can read (compare its doctype permissions with this list). **Silent** if a hook stops being called: managers see their reports'
-  slips again. Test on the test site with two made-up people and their manager: each lists and opens only their own
-  slip; the manager lists only their own and is refused the others' (403); HR and the admin list all.
+- **What:** Frappe HR gives the Employee role read (and on several, write, create, submit or delete) on its pay
+  records, filtered by User Permissions. ERPNext's Employee is a tree on `reports_to`, and a User Permission on one's
+  own Employee also allows every record below it unless "hide descendants" is ticked (Frappe 16.60.2
+  `permissions.has_user_permission` / `get_allowed_docs_for_doctype`). So a manager read the payslips of everyone
+  reporting to them (found on the test site, 1 December 2026), and Frappe HR gives HR User every pay record. The owner
+  decided (1 December 2026, decisions 13 and 26): pay records are seen only by the person, the HR Head (HR Manager) and
+  the admin (System Manager); nobody shares or assigns them to anyone else; a person still sees their own salary
+  package and bank details.
+- **How:** our hooks and settings; nothing of Frappe HR is patched. All in `custom_hr/pay_privacy.py`, registered by
+  `custom_hr/pay_hooks.py`, which the root `hooks.py` loads whatever `cloud_features` says:
+  - `permission_query_conditions` and `has_permission` for the pay records of Frappe HR v16.60.0 (doctype JSONs read
+    at commit 1b2d7e0, 1 December 2026): Salary Slip, Salary Structure Assignment, Additional Salary, Employee Tax
+    Exemption Declaration and Proof Submission, Employee Benefit Application, Claim and Ledger, Salary Withholding,
+    Employee Incentive, Retention Bonus, Leave Encashment, Employee Promotion, Employee Other Income, Payroll
+    Correction and Bank Details Change Request. For anyone but HR Manager, System Manager and Administrator, only
+    records of their own Employee (`user_id`), for every kind of access. The hook answers True where it allows,
+    because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. Left out: Employee Advance
+    and Overtime Slip (their Expense or Leave Approver, often the manager, must read them), Gratuity, Full and Final
+    Statement and Arrear (HR roles only), Payroll Entry (no `employee` link).
+  - DocShare and ToDo `validate`: a pay record is shared or assigned only to its person, the HR Head or the admin,
+    never to everyone (Assign To and Assignment Rules make ToDos and share the record).
+  - `override_whitelisted_methods` for `hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet`:
+    the pay rule first, then Frappe HR's own function (it checks only read on the Timesheet).
+  - `override_doctype_dashboards` for Employee, after Frappe HR's: no Payroll or Benefit group for a non-pay user.
+  - `after_migrate`: Property Setters move the Employee fields `ctc`, `salary_mode`, `bank_name`, `bank_ac_no` and
+    `iban` to permlevel 1, and Custom DocPerm rows give HR Manager and System Manager read and write at level 1. The
+    first such rule makes Frappe copy Employee's standard permissions into Custom DocPerm, which from then on decides
+    Employee's permissions. Permission levels follow roles, not records, so a person reads their own values through
+    `pay_privacy.my_pay_details`.
+  - "Hide descendants" was not used: it would also hide the team's Employee records, leave and attendance.
+- **Files:** `erpnext_drive_integrations/custom_hr/pay_privacy.py`, `custom_hr/pay_hooks.py`,
+  `erpnext_drive_integrations/hooks.py`.
+- **Upgrade:** **re-check**:
+  - that Frappe still calls `permission_query_conditions` hooks with the user and the doctype and ANDs them with the
+    user permissions (`model/db_query.get_permission_query_conditions`), and that a falsy `has_permission` refuses;
+  - that DocShare and ToDo still run `validate`, and that the timesheet call keeps its path and signature;
+  - whether Frappe HR added pay doctypes the Employee role can read (compare its doctype permissions with
+    PAY_DOCTYPES), or Employee pay fields (compare with EMPLOYEE_PAY_FIELDS);
+  - that ERPNext's and Frappe HR's new Employee permissions reach the Custom DocPerm rows (a custom set no longer
+    follows the standard one by itself).
+  **Silent** if a hook stops being called: managers or HR User see pay again. Test on the test site with two made-up
+  people, their manager, an HR User and the HR Head: each person lists and opens only their own slip and sees their
+  own pay details; the manager and the HR User list only their own and are refused the others' (403), also through a
+  share or an assignment; the HR Head and the admin list all; the Employee form hides the pay fields from everyone but
+  the HR Head and the admin.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
-
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`).

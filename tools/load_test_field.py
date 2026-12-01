@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """P144 load test: 30 to 50 made-up supervisors starting a shift at the same moment, against the TEST SITE only.
 
-    python3 tools/load_test_field.py --base https://<test site> --keys /root/p144-load-keys.json [--shift NAME]
+    python3 tools/load_test_field.py --base https://<test site> --keys <runtime>/mounts/erp_configurator_1/p144-load-keys.json
 
-Before: on the test server, switch on the site's stand-in for the phone hardware check (site config
-`custom_hr_face_test_stand_in: true`, test copy only) and make the accounts and their keys with
-`custom_hr.load_test.make_accounts` (docs/sop/load-test.md). After: `custom_hr.load_test.remove_keys`, switch the
-stand-in off, and delete the keys file.
+Before: on the test server, switch on the site's stand-in for the phone hardware check until a time at most 8 hours
+ahead (site config `custom_hr_face_test_stand_in_until`, test copy only), and make the accounts, their team and their
+keys with `custom_hr.load_test.make_accounts` (docs/sop/load-test.md). After: `custom_hr.load_test.remove_keys`,
+remove the site config key, and delete the keys file.
 
 Each made-up supervisor runs, in its own thread:
   1. setup, one after another: `bootstrap`, then `face_phone_challenge` and `face_phone_register` with a self-signed
      P-256 key made here (the server's stand-in accepts it only on the test site, only for made-up accounts);
-  2. then all together, released by one barrier (the start of a shift): `bootstrap`, `team`, `face_download`,
-     `face_sync` (empty, complete) and one `save_capture` for the first worker of the team with `chosen_by: by_hand`
-     and no failed checks, which the rules refuse (`mark_by_hand_not_open`): it measures the server's whole path
-     without recording any attendance.
+  2. then all together, released by one barrier (the start of a shift): `bootstrap`, `team`, `face_download` (every
+     page, following `next`), `face_sync` (empty, complete) and one `save_capture` for the first worker of the team
+     with `chosen_by: by_hand` and no failed checks, which the rules refuse (`mark_by_hand_not_open`): it measures
+     the server's whole path without recording any attendance.
 
-Prints one line per call kind (count, errors, p50, p95, max in ms) and every answer code seen. Never prints a key.
-Refuses a base address that is not https. Read the result with the server's own load (CPU, workers, queue) taken at
-the same time (docs/sop/load-test.md).
+When any account cannot register its phone or has no site it supervises, nothing is timed: the run stops after the
+setup and says so. Prints one line per call kind (count, errors, p50, p95, max in ms) and every answer code seen;
+every answer other than 200 is an error, except the expected refusal of `save_capture`. Never prints a key. Refuses
+a base address that is not https. Read the result with the server's own load (CPU, workers, queue) taken at the
+same time (docs/sop/load-test.md).
 """
 import argparse
 import base64
@@ -37,6 +39,8 @@ from pathlib import Path
 
 APP_VERSION = 'load-test-p144'
 METHOD = '/api/method/erpnext_drive_integrations.custom_hr.'
+EXPECTED = {('save_capture', 'mark_by_hand_not_open')}  # the deliberate refusal, not an error
+MAX_PAGES = 200
 
 
 def self_signed_chain():
@@ -93,41 +97,48 @@ class Client:
         return status, message
 
 
-def run_supervisor(client, barrier, shift_hint):
-    device, site, shift = secrets.token_urlsafe(24), None, shift_hint
+def run_supervisor(client, barrier, shift_hint, setup_failures):
+    device, site, shift, registered = secrets.token_urlsafe(24), None, shift_hint, False
     try:
         status, boot = client.call('setup bootstrap', 'api.bootstrap', method='GET')
-        sites = (boot or {}).get('sites') or []
-        site = next((s for s in sites if s.get('supervisor')), sites[0] if sites else None)
-        status, challenge = client.call('setup challenge', 'face_api.face_phone_challenge', {'device_id': device})
+        site = next((s for s in (boot or {}).get('sites') or [] if s.get('supervisor')), None)
+        status, _ = client.call('setup challenge', 'face_api.face_phone_challenge', {'device_id': device})
         if status == 200:
-            client.call('setup register', 'face_api.face_phone_register',
-                        {'device_id': device, 'chain': self_signed_chain()})
+            status, _ = client.call('setup register', 'face_api.face_phone_register',
+                                    {'device_id': device, 'chain': self_signed_chain()})
+            registered = status == 200
         now = (site or {}).get('shift_now')
         shift = shift_hint or (now.get('name') if isinstance(now, dict) else now) or ''
     finally:
+        if not (registered and site):
+            with client.lock:
+                setup_failures.append(client.user)
         barrier.wait(timeout=600)  # every thread reaches the start line, even after a failed setup
+    if setup_failures:
+        return  # one failed registration makes the numbers meaningless: nothing is timed
     client.call('bootstrap', 'api.bootstrap', method='GET')
-    team = {}
-    if site:
-        status, team = client.call('team', 'api.team', {'site': site['name'], 'shift': shift}, method='GET')
-    client.call('face_download', 'face_api.face_download', {'device_id': device})
+    status, team = client.call('team', 'api.team', {'site': site['name'], 'shift': shift}, method='GET')
+    status, page = client.call('face_download', 'face_api.face_download', {'device_id': device})
+    pages = 1
+    while status == 200 and (page or {}).get('next') and pages < MAX_PAGES:
+        status, page = client.call('face_download', 'face_api.face_download', {
+            'device_id': device, 'since': 0, 'version': page.get('version'), 'after': page['next']})
+        pages += 1
     client.call('face_sync', 'face_api.face_sync', {'device_id': device, 'captures': [], 'attempts': [],
                                                      'request_id': secrets.token_hex(16), 'complete': 1})
-    rows = (team or {}).get('workers') or (team or {}).get('team') or []
-    if site and rows:
-        employee = rows[0].get('employee') or rows[0].get('name')
+    rows = (team or {}).get('workers') or []
+    if rows:
         client.call('save_capture', 'api.save_capture', {'payload': {
-            'site': site['name'], 'shift': shift, 'employee': employee, 'request_id': secrets.token_hex(16),
-            'capture_id': secrets.token_hex(16), 'attendance_status': 'Present', 'chosen_by': 'by_hand',
-            'session_attempts': []}})
+            'site': site['name'], 'shift': shift, 'employee': rows[0].get('employee'),
+            'request_id': secrets.token_hex(16), 'capture_id': secrets.token_hex(16), 'attendance_status': 'Present',
+            'chosen_by': 'by_hand', 'session_attempts': []}})
 
 
 def report(timings, out=sys.stdout):
     for kind in sorted(timings):
         rows = timings[kind]
         times = sorted(t for t, _, _ in rows)
-        errors = sum(1 for _, status, _ in rows if status >= 500 or status == 0)
+        errors = sum(1 for _, status, code in rows if status != 200 and (kind, code) not in EXPECTED)
         p95 = times[min(len(times) - 1, int(round(0.95 * (len(times) - 1))))]
         codes = {}
         for _, _, code in rows:
@@ -150,17 +161,22 @@ def main(argv=None):
         users = users[:args.count]
     if not 1 <= len(users) <= 60:
         parser.error('between 1 and 60 accounts')
-    timings, lock = {}, threading.Lock()
+    timings, lock, setup_failures = {}, threading.Lock(), []
     context = ssl.create_default_context()
     barrier = threading.Barrier(len(users))
     threads = [threading.Thread(target=run_supervisor, args=(
-        Client(args.base, u['user'], u['api_key'], u['api_secret'], context, timings, lock), barrier, args.shift))
-        for u in users]
+        Client(args.base, u['user'], u['api_key'], u['api_secret'], context, timings, lock), barrier, args.shift,
+        setup_failures)) for u in users]
     started = time.perf_counter()
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join()
+    if setup_failures:
+        print(f'stopped: {len(setup_failures)} of {len(users)} accounts could not register a phone or supervise no '
+              'site; nothing was timed. Check the stand-in switch and make_accounts.')
+        report(timings)
+        return 2
     print(f'{len(users)} made-up supervisors, {time.perf_counter() - started:.1f} s in all')
     report(timings)
     return 0

@@ -38,7 +38,7 @@ Find your role below.
 
 | Does | Approves | Never |
 |---|---|---|
-| Works for their project only: asks for every worker's first team and team changes, registers faces, records a corrected day's attendance by hand while a rejection's exception is open; may also be a supervisor there and mark a few support employees | Nothing | Approves anything; is the project manager of the same project; registers their own face; removes a face by hand |
+| Works for their project only: asks for every worker's first team and team changes, registers faces, records a corrected day's attendance by hand while a rejection's exception is open; may also be a supervisor there and mark a few support employees | Nothing | Approves anything; is the project manager of the same project; registers their own face; removes a face by hand; sees anyone else's pay records |
 
 ### Project manager (role Field Attendance Approver, Approver on the site)
 
@@ -66,10 +66,24 @@ Find your role below.
 
 ### Pay records, for every role
 
-Payslips and every other pay record (salary structure, additional salary, tax exemption declarations and proofs,
-benefit applications and claims, withholdings, incentives, retention bonuses, leave encashments) are seen by the
-person they are for, HR (HR Manager, HR User) and the admin only. A manager never sees the pay records of the people reporting to them (owner,
-1 December 2026, decision 13): the system shows a manager only their own, whatever "reports to" says.
+Owner, 1 December 2026 (decisions 13 and 26):
+
+- **Who sees pay records:** only the person they are for, the HR Head (role HR Manager) and the admin (System
+  Manager). Pay records are payslips, salary structure assignments, additional salaries, tax exemption declarations
+  and proofs, benefit applications, claims and ledger entries, withholdings, incentives, retention bonuses, leave
+  encashments, promotions, other income, payroll corrections and bank details change requests.
+- **HR Exec (HR User) sees none of anyone else's pay**, and the HR Head runs payroll.
+- **A manager never sees the pay records of the people reporting to them:** the system shows a manager only their
+  own, whatever "reports to" says, also in the Employee record's dashboard and when making a payslip from a
+  timesheet.
+- **Nobody shares or assigns a pay record** to anyone but its person, the HR Head or the admin, and never to
+  everyone: the system refuses it.
+- **The salary package and bank details on the Employee record** (CTC, salary mode, bank name, account number, IBAN)
+  are shown to the HR Head and the admin only. A person sees their own in My HR ("my pay details"), not on the
+  Employee form.
+- **Reports and charts:** never share a chart, dashboard or report built on pay records in Insights (or a Desk
+  report) with everyone or with a role other than the HR Head and the admin. Insights reads the data with its own
+  query and does not apply these rules.
 
 ## Checks
 

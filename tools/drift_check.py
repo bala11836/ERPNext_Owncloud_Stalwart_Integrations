@@ -97,11 +97,18 @@ STAND_IN_STATE = 'erpnext_drive_integrations.custom_hr.face_phone.test_stand_in_
 
 
 def test_only_settings(config, problems):
-    """P144: a production ERP must never carry the test site's stand-in for the phone hardware check. Each entry of
-    "test_only_settings" names {"container": PREFIX, "site": SITE}; the check asks the site through `bench execute`
-    for yes/no answers only (never a setting's value) and counts it as drift when the switch is there."""
+    """P144: a production ERP must never carry the test site's stand-in for the phone hardware check, nor a phone
+    registered with it. Each entry of "test_only_settings" names {"container": PREFIX, "site": SITE}; the check asks
+    the site through `bench execute` for yes/no answers and a count only (never a setting's value). On a production
+    site (the site answers its tier) the switch or any stand-in phone counts as drift; a test site is reported only.
+    A configuration without the entry counts as a problem unless it says "tier": "test" (a drift check for the
+    test site): the check is not optional on production."""
     rows, drift = [], []
-    for item in config.get('test_only_settings', []):
+    items = config.get('test_only_settings') or []
+    if not items and config.get('tier') != 'test':
+        problems.append('test_only_settings: no ERP site configured, so the stand-in for the phone hardware check '
+                        'is not checked')
+    for item in items:
         prefix, site = item.get('container', ''), item.get('site', '')
         try:
             if not re.fullmatch(r'[A-Za-z0-9_.-]+', prefix) or not re.fullmatch(r'[A-Za-z0-9_.-]+', site):
@@ -111,12 +118,17 @@ def test_only_settings(config, problems):
                 raise RuntimeError('no running container starting with ' + prefix)
             out = run(['docker', 'exec', sorted(names)[0], 'bench', '--site', site, 'execute', STAND_IN_STATE])
             state = json.loads(out.strip().splitlines()[-1])
-            row = {'container': prefix, 'site': site, 'stand_in_switch': bool(state.get('switch')),
-                   'stand_in_active': bool(state.get('active'))}
+            row = {'container': prefix, 'site': site, 'tier': str(state.get('tier') or ''),
+                   'stand_in_switch': bool(state.get('switch')), 'stand_in_active': bool(state.get('active')),
+                   'stand_in_phones': int(state.get('stand_in_phones') or 0)}
             rows.append(row)
-            if row['stand_in_switch']:
-                drift.append(site + ' carries the test-only stand-in for the phone hardware check')
-        except (RuntimeError, ValueError, OSError, IndexError) as exc:
+            if row['tier'] != 'test':
+                if row['stand_in_switch']:
+                    drift.append(site + ' carries the test-only stand-in for the phone hardware check')
+                if row['stand_in_phones']:
+                    drift.append(site + ' has ' + str(row['stand_in_phones']) + ' phone(s) registered with the '
+                                 'test-only stand-in')
+        except (RuntimeError, ValueError, OSError, IndexError, TypeError) as exc:
             rows.append({'container': prefix, 'site': site, 'error': str(exc)})
             problems.append(site + ': ' + str(exc))
     return rows, drift

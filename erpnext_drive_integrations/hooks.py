@@ -13,7 +13,8 @@ required_apps = ["erpnext", "hrms"]
 _list_hooks = ["before_request", "after_request", "on_login", "on_session_creation",
                "on_logout", "app_include_js", "web_include_js", "auth_hooks",
                "before_install", "after_install", "before_migrate", "after_migrate"]
-_dict_hooks = ["override_whitelisted_methods", "permission_query_conditions", "has_permission", "doctype_js"]
+_dict_hooks = ["override_whitelisted_methods", "permission_query_conditions", "has_permission", "doctype_js",
+               "override_doctype_dashboards"]
 for _key in _list_hooks:
     globals()[_key] = []
 for _key in _dict_hooks:
@@ -28,10 +29,12 @@ def _feature_enabled(name, configured):
     """cloud_features switch for one feature; `custom_hr` was called `field` before, and that key still counts."""
     return configured.get(name, configured.get("field", True) if name == "custom_hr" else True) is not False
 
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts"):
-    if not _feature_enabled(_feature, _configured):
+# The pay privacy hooks (owner, decisions 13 and 26) load always, whatever features are switched off.
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "pay"):
+    if _feature != "pay" and not _feature_enabled(_feature, _configured):
         continue
-    _fragment = import_module(f"erpnext_drive_integrations.{_feature}.hooks")
+    _fragment = import_module("erpnext_drive_integrations.custom_hr.pay_hooks" if _feature == "pay"
+                              else f"erpnext_drive_integrations.{_feature}.hooks")
     for _key in _list_hooks:
         if hasattr(_fragment, _key):
             globals()[_key].extend(_values(getattr(_fragment, _key)))

@@ -22,6 +22,8 @@ import os
 import re
 import secrets
 
+from datetime import timedelta
+
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
@@ -43,31 +45,73 @@ ADDON_KINDS = ('face', 'voice', 'notice')
 refuse = face_service.refuse
 ROLE_GONE = 'The role no longer uses face attendance.'
 # P144 (owner, 1 December 2026, decision 12): the load test's stand-in for the hardware check, test site only.
-TEST_STAND_IN = 'custom_hr_face_test_stand_in'
+TEST_STAND_IN = 'custom_hr_face_test_stand_in_until'  # site config: when the stand-in ends (the site's local time)
+TEST_STAND_IN_OLD = 'custom_hr_face_test_stand_in'  # the first form (true/false); it switches nothing on any more
+STAND_IN_MAX_HOURS = 8
 QA_DOMAIN = 'attendance-qa.example.invalid'  # the made-up accounts of the private seed tool (no real person)
 STAND_IN_CODE = 'test_stand_in'
+STAND_IN_GONE = 'The test stand-in for the hardware check is off; a made-up phone keeps nothing.'
 
 
 # ---------- the test site's stand-in for the hardware check (P144 load test) ----------
 
+def test_copy():
+    return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
+
+
 def test_stand_in_on():
     """The stand-in works only on a marked test copy (the same marker as P38's restore checks: the deployment tier
-    `test` and site config `cloud_test_copy`), and only while its own switch is on. The production profile can never
-    carry the switch (operations/bootstrap.configure refuses it) and the drift check reports it."""
-    return (os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
-            and frappe.conf.get(TEST_STAND_IN) is True)
+    `test` and site config `cloud_test_copy`), and only until the time in its own site config key, at most
+    STAND_IN_MAX_HOURS ahead: a later time, a value that is not a date, or a true/false switch keeps it off. The
+    production profile can never carry the key (operations/bootstrap.configure refuses it, and every deploy removes it
+    from the test site too) and the drift check reports it."""
+    value = frappe.conf.get(TEST_STAND_IN)
+    if not test_copy() or not value or isinstance(value, (bool, int, float)):
+        return False
+    try:
+        until = get_datetime(value)
+    except (TypeError, ValueError):
+        return False
+    now = now_datetime()
+    return bool(until) and now < until <= now + timedelta(hours=STAND_IN_MAX_HOURS)
+
+
+def made_up(user):
+    return str(user or '').casefold().endswith('@' + QA_DOMAIN)
 
 
 def test_stand_in_for(user):
     """Only made-up accounts of the seed's domain may use it, never a real person, even on the test site."""
-    return test_stand_in_on() and str(user or '').casefold().endswith('@' + QA_DOMAIN)
+    return test_stand_in_on() and made_up(user)
+
+
+def stand_in_phone(doc):
+    return (doc.get('attestation_code') or '') == STAND_IN_CODE
 
 
 def test_stand_in_state():
-    """Read-only, for the drift check (`bench --site <site> execute ...face_phone.test_stand_in_state`): only
-    yes/no answers, no values. `switch` is true when the key is set at all, whatever the tier."""
-    return {'tier': os.environ.get('CLOUD_DEPLOYMENT_TIER') or '', 'switch': TEST_STAND_IN in frappe.conf,
-            'active': test_stand_in_on()}
+    """Read-only, for the drift check (`bench --site <site> execute ...face_phone.test_stand_in_state`): yes/no and a
+    count, never a value. `switch` is true when either key is set at all, whatever the tier; `stand_in_phones`
+    counts the phones registered with the stand-in that still hold their face part."""
+    return {'tier': os.environ.get('CLOUD_DEPLOYMENT_TIER') or '',
+            'switch': TEST_STAND_IN in frappe.conf or TEST_STAND_IN_OLD in frappe.conf, 'active': test_stand_in_on(),
+            'stand_in_phones': frappe.db.count(PHONE, {'attestation_code': STAND_IN_CODE, 'state': 'Active'})}
+
+
+def end_stand_in(name):
+    """A phone registered with the stand-in loses its face part for good (it wipes at its next contact)."""
+    frappe.db.set_value(PHONE, name, {'state': 'Revoked', 'face_granted': 0, 'revoked_at': now_datetime(),
+                                      'revoked_kind': 'attestation', 'revocation_lifted': 0,
+                                      'revoked_reason': STAND_IN_GONE}, update_modified=False)
+
+
+def end_stand_in_phones():
+    """Every phone registered with the stand-in loses its face part. Safe on any site; answers how many."""
+    names = frappe.get_all(PHONE, filters={'attestation_code': STAND_IN_CODE, 'state': 'Active'}, pluck='name',
+                           limit=10000)
+    for name in names:
+        end_stand_in(name)
+    return len(names)
 
 
 def _register_stand_in(user, device_id, certificates):
@@ -352,6 +396,9 @@ def contact(device_id, user=None, sync=False):
     doc = _phone(user, device_id)
     if not doc:
         refuse('Register this phone for face attendance first.', 'phone_not_registered')
+    if stand_in_phone(doc) and doc.state == 'Active' and not test_stand_in_for(user):
+        end_stand_in(doc.name)  # P144: a made-up phone keeps nothing once the run is over
+        doc.update(dict(state='Revoked', face_granted=0, revoked_kind='attestation', revoked_reason=STAND_IN_GONE))
     values = {'last_contact': now_datetime()}
     if sync:
         values['last_sync'] = now_datetime()
@@ -363,6 +410,8 @@ def contact(device_id, user=None, sync=False):
 
 
 def allowed(doc):
+    if stand_in_phone(doc) and not test_stand_in_for(doc.get('user')):
+        return False
     return doc.state == 'Active' and bool(doc.face_granted)
 
 
@@ -375,6 +424,9 @@ def role_withdrawn(doc):
 
 
 def require_allowed(doc):
+    if stand_in_phone(doc) and not test_stand_in_for(doc.get('user')):
+        refuse('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
+               frappe.PermissionError)
     if doc.state == 'Revoked':
         refuse('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
                frappe.PermissionError)
@@ -432,6 +484,8 @@ def sweep():
     """Daily: phones whose person no longer needs the face part lose it, and every active phone's attestation chain is
     checked again against Google's current revocation list: a revoked key is removed (the phone wipes at its next
     contact). With no current list, the admin is alerted (current_revocations)."""
+    if not test_stand_in_on():
+        end_stand_in_phones()  # P144: outside a load run no made-up phone keeps its face part
     revoked = current_revocations()
     for row in frappe.get_all(PHONE, filters={'state': 'Active'}, fields=['name', 'user', 'face_granted',
                                                                        'chain_serials'], limit=5000):
@@ -512,12 +566,17 @@ def download(device_id, since=None, after=None, version=None):
     following = page[-1] if len(page) == PAGE else None
     workers = face_service.active_templates(model_id, employees=page) if page else {}
     names = sorted(workers)
+    stand_in = stand_in_phone(doc)
+    if stand_in:  # P144: a made-up phone receives made-up workers only, never a real face
+        keep = made_up_workers(set(names) | set(deletions))
+        names, deletions = [e for e in names if e in keep], [e for e in deletions if e in keep]
     payload = {'version': target, 'since': since, 'full': full, 'model_id': model_id, 'deletions': deletions,
                'workers': [{'employee': e, 'employee_name': workers[e]['employee_name'],
                             'registration': [face_crypto.pack_template(t) for t in workers[e]['registration']],
                             'adaptive': [face_crypto.pack_template(t) for t in workers[e]['adaptive']]}
                            for e in names],
-               'standing': standing_list(limits) if not after else None, 'after': after, 'next': following}
+               'standing': (standing_list(limits, made_up_only=stand_in) if not after else None), 'after': after,
+               'next': following}
     aad = f'{face_crypto.FORMAT}|{doc.name}|{target}|{after or ""}'.encode()
     try:
         envelope = face_crypto.seal(json.dumps(payload, separators=(',', ':')).encode(),
@@ -530,12 +589,42 @@ def download(device_id, since=None, after=None, version=None):
             'workers': len(names), 'deletions': len(deletions)}
 
 
-def standing_list(limits):
+def made_up_workers(employees):
+    """The made-up workers among these: their own login is a made-up account, or they are assigned at a made-up site
+    (one whose every enabled member is a made-up account; a real site always has a real person). For a stand-in
+    phone (P144)."""
+    employees = sorted({e for e in employees if e})
+    if not employees:
+        return set()
+    keep = {row.name for row in frappe.get_all('Employee', filters={'name': ['in', employees]},
+                                                fields=['name', 'user_id'], limit=len(employees)) if made_up(row.user_id)}
+    assigned = frappe.get_all('Field Worker Assignment', filters={'employee': ['in', employees]},
+                              fields=['employee', 'site'], limit=len(employees))
+    sites = {}
+    for row in assigned:
+        if row.site not in sites:
+            sites[row.site] = _made_up_site(row.site)
+        if sites[row.site]:
+            keep.add(row.employee)
+    return keep
+
+
+def _made_up_site(site):
+    members = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site', 'enabled': 1},
+                             pluck='user', limit=1000)
+    return bool(members) and all(made_up(user) for user in members)
+
+
+def standing_list(limits, made_up_only=False):
     """Where each worker with failed attempts, a request or a pick block stands, for the phone's list ("Must
-    re-register", the greyed button, the pick block)."""
+    re-register", the greyed button, the pick block). For a stand-in phone, made-up workers only."""
     from erpnext_drive_integrations.custom_hr import face_attempts
     out = []
-    for employee in face_attempts.recent_workers(limits):
+    workers = face_attempts.recent_workers(limits)
+    if made_up_only:
+        keep = made_up_workers(workers)
+        workers = [e for e in workers if e in keep]
+    for employee in workers:
         item = face_attempts.standing(employee, limits)
         if item['attempts'] or item['pick_blocked'] or item['reregistration_requested'] or item['picks']:
             out.append(item)

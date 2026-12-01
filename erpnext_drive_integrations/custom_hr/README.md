@@ -459,7 +459,11 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   version number (**Field Face Change**, kept 180 days) and only the changes since the phone's version, deletions
   first, in pages of 200. Templates leave the server only this way.
 - **Sync and re-check** (`face_sync.py`): the phone sends its offline captures and failed checks; the server checks
-  every capture again. "Agrees" is recorded and submitted in the supervisor's name; "disagrees", a picked name the
+  every capture again, in a background job (P158 point 6(b): the sync answers at once with `Checking`; the job runs
+  on the `short` queue without the scheduler, is tried again three times, then sends the capture to the project
+  manager as `server_check_failed` and alerts the admin; `face_capture_states` tells the app the outcome; a lost job
+  is queued again every five minutes and at the person's next sync). "Agrees" is recorded and submitted in the
+  supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
   (request ID, capture ID, attempt ID). Only workers of the person's own team (or the team they verify) are counted

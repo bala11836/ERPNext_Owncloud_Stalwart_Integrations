@@ -93,5 +93,10 @@ def app_version():
     older app)."""
     # Looked up when needed, so a test's small fake Frappe without it still works (as request_log._busy).
     header = getattr(frappe, 'get_request_header', None)
-    value = str((header(APP_VERSION_HEADER) if header else None) or '').strip()
+    try:
+        value = str((header(APP_VERSION_HEADER) if header else None) or '').strip()
+    except Exception:  # no request (a background job)
+        value = ''
+    if not value:  # a background job saving for an app request (face_sync's re-check, P158 6(b))
+        value = str((getattr(frappe, 'flags', None) or {}).get('app_version') or '').strip()
     return value if APP_VERSION.fullmatch(value) else None

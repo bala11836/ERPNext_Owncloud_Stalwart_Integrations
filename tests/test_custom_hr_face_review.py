@@ -487,7 +487,7 @@ class Point8ClearAndDownload(Base):
 
     def test_a_recognition_clears_only_once_recorded(self):
         import inspect
-        capture = inspect.getsource(self.m.sync._capture)
+        capture = inspect.getsource(self.m.sync._decide_team)  # P158 6(b): the decision runs in the background
         self.assertLess(capture.index("doc.state, doc.employee = 'Matched'"), capture.index('face_attempts.clear('))
         self.assertNotIn('clear_count(', inspect.getsource(self.m.face_service.identify))
 

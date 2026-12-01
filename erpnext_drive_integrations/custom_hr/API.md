@@ -953,17 +953,35 @@ hand): `attempt_id`, `employee`, `device_at`, `clock_offset_s`. It counts toward
 towards re-registration (it has no photo the server checked), and must lie after the phone's last complete sync
 (`attempt_too_old`). A time in a capture that is no time refuses that capture with `capture_invalid`.
 
-Answers `captures[]` (`capture_id`, `name`, `result`: `agrees`, `disagrees`, `by_hand` or `refused`, `state`:
-`Matched` (recorded and submitted in the supervisor's name) or `Needs review` (in the project manager's face queue),
-`entry`, `employee`, `reason`, and for `refused` a `code` and `message`), `attempts[]` (`attempt_id`, `result`:
-`counted`, `already counted` or `refused` with a `code`), `standing[]` for every worker the sync touched, `version`
-(the face data version now: download when it is above the phone's), `phone_state`, `limits`.
+Answers `captures[]` (`capture_id`, `name`, `result`, `state`, `entry`, `employee`, `reason`, and for `refused` a
+`code` and `message`), `attempts[]` (`attempt_id`, `result`: `counted`, `already counted` or `refused` with a
+`code`), `standing[]` for every worker the sync touched, `version` (the face data version now: download when it is
+above the phone's), `phone_state`, `limits`.
+
+**The server's re-check runs in the background (P158 point 6(b), 1 December 2026).** A capture the sync accepted
+answers `state` **`Checking`** (and `result` empty) at once; the server reads its photo afterwards, with the same
+model and rules, and the capture becomes `Matched` (recorded and submitted in the supervisor's name; `result`
+`agrees`) or `Needs review` (in the project manager's face queue; `result` `agrees`, `disagrees` or `by_hand`, with
+its `reason`). Ask `face_capture_states` for the outcome, or send the capture again (it answers its current state
+with `repeated`). `standing[]` in the sync's answer counts what the sync itself counted (failed checks, hand marks);
+a pick's count follows the re-check, and `face_capture_states` answers the worker's standing then. A capture refused
+by a rule that needs no photo is still refused in the sync's answer.
 
 `reason` of a capture in the project manager's queue: `server_disagrees`, `other_worker_recognised` (HR is told
 too), `does_not_resemble`, `pick_blocked`, `marked_by_hand`, `older_than_a_day` (captures from 1 to
 `days_without_sync_stop` + 1 days ago are accepted, never recorded alone), `no_clear_face`, `not_recorded` (the
 attendance rules refused it, for example another supervisor's worker), and since 1 December 2026 `supervisor_removed`
-(G4, below).
+(G4, below) and `server_check_failed` (the server's background re-check failed three times: nothing to approve, only
+to reject, and the supervisor marks the worker again).
+
+### `face_capture_states` (GET or POST)
+
+Takes `capture_ids` (a list, or a JSON list, of at most 100 capture IDs). Who: anyone signed in, for the captures
+they took themselves. Answers `captures[]`: for each ID, the same fields as the sync's answer (`capture_id`, `name`,
+`result`, `state`, `entry`, `employee`, `reason`), and once the re-check has decided, the worker's `standing`. An ID
+that is unknown or another person's answers `state` `unknown`. More than 100 IDs, or anything but a list of texts:
+`capture_invalid`. Asking also queues again the person's own captures whose re-check was lost (still `Checking`
+five minutes after their last change). Added 1 December 2026 (P158 point 6(b)).
 
 **Marks of someone who no longer marks at the site (G4; owner, 1 December 2026)** are accepted, not refused: a
 supervisor or engineer removed from the site (their row there switched off, or their phone's face part withdrawn

@@ -181,11 +181,23 @@ class RemovedSupervisor(More):
         self.frappe.get_doc = lambda values, *a: Doc(values, name='FFC-9')
         claim = {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.7, 'picked_score': None}
         site = Row(name='SITE-1', latitude=17, longitude=78, radius_m=100, maximum_accuracy_m=200)
-        return sync._removed_capture({'photo': 'x', 'offline': True}, claim, 'c' * 20, 'gone@x',
-                                     Doc(name='PH-1', synced_up_to=NOW - timedelta(days=1)), site, rules(), None)
+        out = sync._removed_capture({'photo': 'x', 'offline': True}, claim, 'c' * 20, 'gone@x',
+                                    Doc(name='PH-1', synced_up_to=NOW - timedelta(days=1)), site, rules(), None)
+        self.checking = (out, list(self.frappe.queued))
+        if out.get('state') != 'Checking':
+            return out
+        # P158 6(b): the server's re-check runs in the background; run the job's decision as the worker would.
+        self.frappe.queued.clear()
+        doc = Doc(self.saved[-1], name='FFC-9')
+        return sync._decide_removed(doc, json.loads(doc['phone_claim'])['claim'],
+                                    server or {'decision': 'match', 'employee': 'EMP-1', 'score': 0.7})
 
     def test_a_capture_taken_before_the_removal_waits_for_the_project_manager(self):
         out = self.removed_capture(NOW - timedelta(hours=3))
+        arrived, queued = self.checking
+        self.assertEqual((arrived['state'], arrived['reason']), ('Checking', 'supervisor_removed'),
+                         'P158 6(b): the sync answers at once; the re-check follows in the background')
+        self.assertEqual([m for m, kw in queued], ['erpnext_drive_integrations.custom_hr.face_sync.recheck_capture'])
         last = self.saved[-1]
         self.assertEqual((last['state'], last['reason'], last['captured_by'], last['suggested_employee'], last['result']),
                          ('Needs review', 'supervisor_removed', 'gone@x', 'EMP-1', 'agrees'))

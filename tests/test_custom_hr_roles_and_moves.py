@@ -170,7 +170,7 @@ class Queue(More):
         older = Row(decision='match', candidates=[{'employee': 'EMP-3', 'score': 0.6}], source=None)
         self.assertEqual(q.suggestion(older), 'EMP-3')
         self.assertIsNone(q.suggestion(Row(older, source='Phone sync')), 'a synced one without the field: none')
-        sync = source('face_sync', '_capture')
+        sync = source('face_sync', '_decide_team')  # P158 6(b): the decision runs in the background
         self.assertIn("doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None",
                       sync)
         self.assertIn('doc.suggested_employee = matched or None', source('face_queue', 'add'))

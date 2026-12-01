@@ -6,6 +6,46 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### The server's re-check of a synced face capture runs in the background (P158 point 6(b))
+
+- **Decision (owner, 1 December 2026: P158 "as you recommended", the developer's S11 on #225):** `face_sync` no
+  longer reads the photos itself. Each capture is checked against every rule that needs no photo (who may mark whom,
+  the sync limit, a registered face, the hand-mark allowance and its capture session), stored with the state
+  **`Checking`**, and answered at once. One background job per capture (`face_sync.recheck_capture`, on the `short`
+  queue, started after the sync's request commits) then reads the stored photo with the same model, the same
+  alignment and the same rules (`face_offline.recheck`) and decides it once: `Matched` (recorded in the supervisor's
+  name) or `Needs review` (the project manager's face queue, with its `reason`).
+  - **Nothing of the rules changes.** The hand mark is still counted when the capture arrives, so its allowance
+    cannot be used twice; the job adds the server's face numbers and score to its row. Picks, failed checks, the pick
+    block, HR's notice and the project manager's notice follow from the job's verdict, as they did from the sync's.
+    Marks of a removed supervisor (G4) go through the same job and still only wait for the project manager.
+  - **Safe to repeat:** the job locks the capture and leaves alone one that is no longer `Checking`; one job per
+    capture and try (`job_id`). A capture sent again answers its current state with `repeated`.
+  - **Failures:** a failed job is logged and tried again, up to three times (`RECHECK_TRIES`). Then the capture waits
+    for the project manager with the reason **`server_check_failed`** and no suggestion (so it can only be rejected
+    and the worker marked again), and the admin alert inbox gets "A synced face capture could not be checked by the
+    server". A capture still `Checking` five minutes after its last change (a job lost with a restarted worker) is
+    queued again every five minutes by the scheduler, and at each sync and state question of the person who took it.
+  - **The app learns the decision** through the new call `face_capture_states` (the person's own captures only), or
+    by sending the capture again.
+  - **The app version** that sent the capture is kept with it, so the entry the job records still carries it.
+  - **What the job needs is kept only until it has decided** (the phone's claim and its five face points, hidden
+    fields of the capture), then cleared.
+  - The retry count and the five minutes are fixed in code, not admin settings: they are how the server recovers from
+    its own faults, not an operational choice.
+- **Why:** reading a photo takes the server about half a second per capture; a phone syncing 20 captures at the
+  start of a shift waited ten seconds or more, and 30 to 50 supervisors syncing at once held every web worker
+  (P144's load test). The sync now answers in the time of its database writes.
+- **How it runs on the test site:** the job runs on the ERP stack's queue workers (`queue-short`, `queue-long`),
+  which the test site runs; it does not need the scheduler, which the test site does not run. Without the scheduler
+  the five-minute sweep does not run there, so a lost job is queued again at the person's next sync or state
+  question.
+- **Where:** `custom_hr/face_sync.py` (`recheck_capture`, `_decide`, `_decide_team`, `_decide_removed`,
+  `queue_recheck`, `sweep_checking`, `capture_states`), `face_api.py` (`face_capture_states`), `face_queue_rules.py`
+  (the `Checking` state), the Field Face Capture doctype (`Checking`, `check_tries`, `phone_claim`, `phone_points`,
+  `taken_long_ago`), `handshake.py` (the app version in a job), `hooks.py` (the sweep), `API.md`,
+  `tests/test_custom_hr_face_recheck.py`. AI-assisted by Claude Code.
+
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 
 - **No face switch (owner, 1 December 2026, the legal opinion being done: "remove it. Face is always on, and a
@@ -194,11 +234,8 @@ discussion that led to a decision is not repeated here.
     is assigned to them (`access.engineer_at`); bootstrap's `verifier` and the face part (`needs_face_part`) both use
     it. A supervisor gets the face part through a supervisor membership (before: any team membership, so a person
     with the supervisor role who was only an approver at a site got it too).
-- **Not built: the face re-check in a background job.** Moving the server's re-check of synced captures out of the
-  `face_sync` request would split `face_sync._capture` (the photo's check and the verdict run between the capture's
-  save and its answer), change what the sync answers (`standing`, each capture's result) and what a repeated sync
-  answers, and touch the face rules that are being changed in parallel. It is described in the P158 report as a
-  separate step.
+- **The face re-check in a background job** was built afterwards: see "The server's re-check of a synced face
+  capture runs in the background (P158 point 6(b))" above.
 - **Why:** the app's first release needs every refusal to be told apart without reading sentences, a report from a
   phone to name the server and app versions, the phone to notice a restored server, alerts that Android does not
   hold back, and screens that show what the person really is.

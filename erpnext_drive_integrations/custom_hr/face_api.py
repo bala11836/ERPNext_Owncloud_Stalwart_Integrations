@@ -61,6 +61,14 @@ def face_sync(device_id, captures=None, attempts=None, request_id=None, complete
     return sync.sync(device_id, data(captures), data(attempts), request_id, complete)
 
 
+@frappe.whitelist(methods=['GET', 'POST'])
+def face_capture_states(capture_ids):
+    """Where the caller's own synced captures stand (P158 6(b)): `Checking` while the server's re-check runs in the
+    background, then the decided state."""
+    from erpnext_drive_integrations.custom_hr import face_sync as sync
+    return sync.capture_states(capture_ids)
+
+
 @frappe.whitelist(methods=['POST'])
 def face_reregistration_request(employee, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_sync as sync

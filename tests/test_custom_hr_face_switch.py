@@ -110,6 +110,7 @@ class PhoneCalls(unittest.TestCase):
              'face_download': ('face_phone', 'download'), 'face_sync': ('face_sync', 'sync'),
              'face_reregistration_request': ('face_sync', 'request_reregistration'),
              'face_standing': ('face_sync', 'worker_standing'),
+             'face_capture_states': ('face_sync', 'capture_states'),
              'face_phone_status': ('face_phone', 'status'), 'face_phone_revoke': ('face_phone', 'revoke'),
              'face_addon_manifest': ('face_phone', 'addon_manifest'), 'face_addon_file': ('face_phone', 'addon_file'),
              'face_phone_lift': ('face_phone', 'lift'), 'face_unblock': ('face_service', 'unblock_face')}

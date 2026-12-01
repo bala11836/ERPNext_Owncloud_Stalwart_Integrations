@@ -29,7 +29,10 @@ Find your role below. These rules hold for every role (owner, 1 December 2026):
 - **Nobody adds themselves to a site's member list**: another admin must. **Every change of a site's project
   manager alerts the HR Head** (bell, Inbox, admin alert inbox).
 - **Face files on a phone** go only to supervisors, engineers, HR Execs (for their sites), the HR Head and the
-  admin; never to a project manager or to an HR User who is no project's HR Exec.
+  admin; never to a project manager or to an HR User who is no project's HR Exec. **A phone holds only the faces
+  of the sites its person works at** (owner, 1 December 2026): a supervisor, engineer or HR Exec gets the workers
+  of their own sites; the HR Head and the admin, who cover every project, get every site's. When a person is added
+  to or removed from a site, their phone's faces follow at its next face download.
 - **A face registered again after a face-model upgrade** is used at once only when the server confirms it is the
   same person as the confirmed old face; otherwise it waits for the project manager, who confirms it like any
   registration.

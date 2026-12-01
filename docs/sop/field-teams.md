@@ -87,7 +87,8 @@ always sees attendance that did not come from the worker's own team.
 14. **Nobody adds themselves to a site's member list**: another admin must add them. **Every change of a site's
     project manager alerts the HR Head** (bell, Inbox, admin alert inbox).
 15. **Face files on a phone** go only to supervisors, engineers, HR Execs (for their sites), the HR Head and the
-    admin.
+    admin, and **only the faces of the sites that person works at** (owner, 1 December 2026); the HR Head and the
+    admin get every site's. A change of site membership reaches the phone at its next face download.
 16. **A face registered again after a face-model upgrade** is used at once only when the server confirms it is the
     same person as the confirmed old face; otherwise it waits for the project manager.
 17. **Chat rooms follow the teams by themselves:** each site has a site room, a room per supervisor's or engineer's

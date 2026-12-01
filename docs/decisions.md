@@ -6,6 +6,22 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Three more of the owner's decisions: faces per site, bank reconciliation, imports (P159, P118)
+
+The owner, 1 December 2026, "all as recommended":
+- **A phone holds only the faces of its person's own sites.** A supervisor, engineer or HR Exec gets the workers
+  of the sites they work at; the HR Head and the admin, who cover every project, get every site's. Before this,
+  every phone with the face part held the whole company's registered faces. *Where:* `docs/sop/field-roles.md`,
+  `docs/sop/field-teams.md` step 15; the face download (P159).
+- **The bank reconciliation screen makes drafts, not approved entries,** for any entry type with an approval
+  flow: the Payment Entry or Journal Entry it creates waits in that flow like any other. ERPNext's screen created
+  and submitted it in one step, past its approval. *Where:* `docs/sop/workflow-approvals.md` (P118).
+- **Data Import's "Submit after import" is refused for a document type with an approval flow**; the imported
+  documents stay drafts and go through the flow. *Where:* `docs/sop/workflow-approvals.md` (P118).
+
+Why: the owner's rule that approvals are never skipped and nobody approves their own work, applied to the two
+ERPNext screens that submitted documents directly, and the face files limited to what each person needs.
+
 ### P159 after its review, and the owner's further decisions on chat rooms, faces, members, engineers and face files
 
 - **Who approves teams stays on the screen, as built (review M3).** The owner put both on the approval screen:

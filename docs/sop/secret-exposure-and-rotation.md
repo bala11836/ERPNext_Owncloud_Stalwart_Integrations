@@ -22,7 +22,10 @@ replaced, so the exposed copy is worthless.
 
 At once, on any exposure: printed in a terminal or chat, committed to Git (even on a branch), pasted in a pull
 request, an issue or a ticket, sent by mail, or left in a file outside its protected place. Also when a person with
-access leaves, and on any schedule the owner sets.
+access leaves, and **once a year for every long-lived service token** (API keys, app passwords, service accounts'
+tokens, signing and webhook keys) (owner, 1 December 2026, "as recommended"). The operator keeps the list of
+long-lived secrets with each one's last rotation date in the private companion and works through it in the month the
+year is up.
 
 ## Steps
 

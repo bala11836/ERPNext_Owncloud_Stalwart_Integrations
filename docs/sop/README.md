@@ -152,7 +152,7 @@ private companion.
 | J2 | Replace the branding per deployment | operator | new deployment or client | partly | [replace the branding](replace-branding.md) | yes |
 | J3 | Demo site per prospect | admin | new prospect | designed | — | yes |
 | J4 | Test outbound allow list and test recipients' consent | admin | test flows | designed | — | yes |
-| J5 | Licence and contract review before the first client | owner | before the first client | open | — | yes |
+| J5 | Licence and contract review before the first client | owner | before the first client | in use | [licence-and-contract-review](licence-and-contract-review.md) | yes |
 | J6 | The company front page: profile texts and look, the production route | owner, operator | set-up, change of look or domain | in use | [front page](website-front-page.md) | yes |
 
 ### K. Chat

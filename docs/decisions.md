@@ -6,6 +6,17 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Secret rotation and the review before the first client (P162)
+
+The owner, 1 December 2026, "all as recommended":
+- **Secrets are rotated** on any exposure, when a person with access leaves, and once a year for every long-lived
+  service token.
+- **The owner schedules the licence and contract review** before the first client signs (SOP J5, written now).
+- **The test document worker's refused access token is renewed** on the test site, so its round trip can be checked
+  again (done by the operator; recorded in the private records).
+
+*Where:* docs/sop/secret-exposure-and-rotation.md, docs/sop/licence-and-contract-review.md, docs/sop/document-worker-enrolment.md, docs/guides/operations-work-list-and-records.md
+
 ### Eight more of the owner's answers to points found by the workflow guides (P162)
 
 The owner, 1 December 2026, "all as recommended":

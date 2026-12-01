@@ -79,7 +79,7 @@ def _latest(doctype, filters, field):
 
 
 def hand_count(user, since):
-    """A supervisor's hand marks (and picked names where a site's face rules apply) since a moment (P155)."""
+    """A supervisor's hand marks (and picked names where face attendance is on) since a moment (P155)."""
     return frappe.db.count(LOG, {'recorded_by': user, 'kind': face_offline.HAND, 'at': ['>=', since]})
 
 

@@ -126,7 +126,7 @@
       "fieldtype": "Int",
       "reqd": 1,
       "default": "5",
-      "description": "Default 5; allowed 1 to 5. Failed face checks in a row of one capture session (one supervisor capturing one person, within the minutes above). Where a site's face rules apply, a picked name needs them too."
+      "description": "Default 5; allowed 1 to 5. Failed face checks in a row of one capture session (one supervisor capturing one person, within the minutes above). Where face attendance is on, a picked name needs them too."
     },
     {
       "fieldname": "hand_marks_before_reregistration",

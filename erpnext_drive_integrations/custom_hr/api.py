@@ -24,13 +24,14 @@ def bootstrap():
         service.stop(str(exc),exc.code,frappe.PermissionError)
     from erpnext_drive_integrations.custom_hr import face_service
     face_on=face_service.enabled()  # the site config's face switch; the app no longer learns it from a refused call
-    # P155: a site's face_on is true where the deployment's switch and the site's "Face attendance at this site" are on.
+    # Each site's face_on is the server's face switch (owner, 1 December 2026: team attendance is by face at every
+    # site; there is no per-site switch).
     for name in team_site_names:
         doc=frappe.get_doc('Field Site',name)
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
             supervisor=site_access(name,'Supervisor',user),approver=site_access(name,'Approver',user),
             verifier=bool(supervised_users(name, user)),
-            shift_now=service.current_shift(doc),face_on=face_on and face_service.site_face_on(doc),
+            shift_now=service.current_shift(doc),face_on=face_on,
             team_photo_required=service.team_photo_required(doc),
             shifts=service.site_shifts(doc),
             supervisors=[dict(user=m.user,label=frappe.db.get_value('User',m.user,'full_name') or m.user)

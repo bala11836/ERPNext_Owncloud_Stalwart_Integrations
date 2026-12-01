@@ -155,10 +155,10 @@ Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `super
 (true or false, what the person is there), `shifts[]`, `shift_now` (the shift the server takes now, as in
 `check_in_sites[]`; null for a site without shifts), `team_photo_required` (true unless the site's setting
 "A worker marked present needs a photograph" is off; P134), `face_on` (true where face attendance is switched on:
-since P155 the deployment's switch in the site configuration **and** the site's own "Face attendance at this site";
-there team marking is by face, see `save_capture`), `supervisors[]` (`user`, `label`), `assets[]` (`name`, `label`).
-Face registration (`face_sites`, `face_people`, `face_enrol`) needs only the deployment's switch, so workers are
-registered before a site is switched on.
+the server's face switch in the site configuration, the same for every site; there team marking is by face, see
+`save_capture`. Owner, 1 December 2026: team attendance is by face at every site, so there is no per-site switch any
+more and "Face attendance at this site" is gone), `supervisors[]` (`user`, `label`), `assets[]` (`name`, `label`).
+Face registration (`face_sites`, `face_people`, `face_enrol`) needs the same switch.
 
 Each of `check_in_sites[]`: `name`, `label`, `project`, `latitude`, `longitude`, `radius_m`, `maximum_accuracy_m`,
 `shifts[]`, `shift_now` (the shift the server would take for a check-in now; null for a site without shifts),
@@ -274,7 +274,8 @@ Answers `name`, `state` (`Draft`), `revision`.
 - A rejected entry is final: a new capture over it is refused (code `rejected_final`).
 - While a second face registration of the worker waits for confirmation, the entry is marked
   `face_registration_unconfirmed` and always goes to the project manager.
-- **Where the site's `face_on` is true (P155)**, a present worker is marked by face. Refused: a worker with no
+- **Where `face_on` is true (P155; at every site where the server's face switch is on)**, a present worker is
+  marked by face. Refused: a worker with no
   registered face (`face_not_registered`; hand marking is only for registered workers), no `chosen_by`
   (`face_needed`), `by_hand` or `picked` without the failed face checks of its **capture session** (send
   `session_attempts`, see "A capture session" below; `mark_by_hand_not_open` otherwise, the answer carrying
@@ -321,8 +322,7 @@ Answers `name`, `state`: `Pending Verification` (only where the site's `engineer
 supervisor has an engineer), `Verified` (the engineer captured it), `Submitted`, or `Approved` (a site that needs no
 approval, online). With `engineer_verification` off (the default since 30 November 2026), a sent entry goes
 straight to the project manager. A repeat answers the current state. An entry marked by hand is never approved
-without the project manager, at every site; one marked by a picked name neither, where the site's `face_on` is true
-(P155).
+without the project manager, at every site; one marked by a picked name neither, where `face_on` is true (P155).
 
 ### `my_records` (any)
 
@@ -516,7 +516,7 @@ and the live step's result (`live_step`); the server computes every template its
 live-face check. Numbers the phone computed are never sent or stored.
 
 Who: HR, a manager, or the worker's own supervisor or engineer. Not the project manager (approver) of the site
-(the MD and the owner, 1 December 2026): they confirm registrations and may remove a face, but do not register one.
+(the MD and the owner, 1 December 2026): they confirm registrations, and neither register nor remove a face.
 
 Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`,
 `awaiting_confirmation` and `kind`: `first`, `second`, `look_alike`, `reregistration` or `after_deletion`.
@@ -534,8 +534,8 @@ answer, with `request_id` and `repeated: true`. Without it the call works as bef
 - **A worker whose face was deleted** ("Employment ended" or "Wrong face found"): only HR or the Field Attendance
   Manager register again (`hr_identity_check_needed` otherwise), and the registration waits for the project
   manager.
-- **The look-alike override** (a twin) of a worker with a face in use waits for the project manager or an HR
-  manager, as before.
+- **The look-alike override** (a twin) of a worker with a face in use waits for the project manager (since
+  1 December 2026 not an HR manager).
 - **A first registration waits for the project manager** (owner, 1 December 2026; until then it was used at once):
   `awaiting_confirmation: true`, `kind: first`. Nothing of it is matched or sent to the phones until it is
   confirmed, so the worker counts as not registered. Registering again while it waits replaces it, still as a first
@@ -552,8 +552,7 @@ whose).
 
 Takes `site`, `photo` (`shift` is still accepted and no longer needed), and since P135 optionally `employee`,
 `attempt_id` and `points` (the five points the phone aligned on; the answer's `alignment` says whether the server
-used them: `phone` or `server`), and since P155 `session_attempts` (with `employee`, where the site's face rules
-apply; see below). Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
+used them: `phone` or `server`), and since P155 `session_attempts` (with `employee`; see below). Who: a supervisor or engineer at the site; on a test site with `hr_may_capture`, HR too
 (identification only; `face_capture` stays with supervisors and engineers). The photograph is compared with every
 active employee deployed on any site of the site's project; the answer names only workers the caller may record (HR
 on a trial site: all). Matching uses the registration's templates and the self-update templates.
@@ -575,11 +574,12 @@ also checked against that worker by the SOP's table, and the answer adds:
 - `standing`: where the worker stands (see "Standing" at the end of this page): the failed attempts, when the next
   one counts, whether re-registration is open.
 
-Refused before the photo is read with `pick_blocked` (picking that worker is blocked until re-registration) or
-`mark_by_hand` (too many failed checks of that worker in a row); both answers carry `standing` too.
+Refused before the photo is read with `pick_blocked` (picking that worker is blocked until re-registration); the
+answer carries `standing` too. (`mark_by_hand`, "too many failed checks of that worker in a row", is no longer sent
+here since 1 December 2026: a pick is always opened by its capture session, below.)
 
-**Where the site's `face_on` is true (P155; owner, 1 December 2026), picking a name is part of the hand-marking
-allowance:** a pick needs `session_attempts`, the failed checks of its capture session (see `save_capture`, "A
+**Picking a name is part of the hand-marking allowance (P155; owner, 1 December 2026), wherever face attendance is
+on:** a pick needs `session_attempts`, the failed checks of its capture session (see `save_capture`, "A
 capture session"); without enough of them it is refused, before the photo is read, with `mark_by_hand_not_open`
 (`session_failed_checks`, `failed_checks_needed`). Then the pick goes on as above (`pick_blocked` still applies) and
 is recorded with `save_capture` (`chosen_by: "picked"` and the same `session_attempts`), which counts it as a hand
@@ -605,7 +605,9 @@ enrolled`, `awaiting_confirmation`, `may_enrol`, and since P135 `face_state`, th
 
 ### `face_registrations_pending` (GET)
 
-Takes `site` (optional). Who: an HR manager (every site) or the site's project manager (approver). Answers
+Takes `site` (optional). Who: the project manager (approver) of the workers' sites: each sees the registrations of
+the workers of their sites, of every kind (owner, 1 December 2026: an HR manager no longer sees or decides them; a
+worker without a site is listed for nobody). Answers
 `registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
 person's own registration), and since P135 `kind` (`first` since 1 December 2026, `second`, `look_alike`,
@@ -619,9 +621,11 @@ photographs.
 Takes `employee`, `decision` (`Confirm` or `Reject`) and `reason` (needed for `Reject`; at most 500 characters),
 and, optional (owner, 1 December 2026): `version` from `face_registrations_pending`, so a registration that changed
 since it was opened is not decided (`changed`, 417), and `request_id`, so a repeat gets the first answer.
-Who: the project manager of the worker's site or an HR manager, never the person who registered the face again nor
-the worker; a `first`, `reregistration` or `after_deletion` only the project manager (or the Field Attendance
-Manager for a worker without a site). `Confirm` puts the new templates in use, removes the old face's self-update templates and
+Who: only the project manager (approver) of the worker's site, for every kind (`first`, `second`, `look_alike`,
+`reregistration`, `after_deletion`; owner, 1 December 2026: confirming is an approval, the project manager's job),
+never the person who registered the face nor the one who asked for the re-registration nor the worker
+(`not_allowed`). A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
+manager can confirm the face. Assign the worker to a site first."): nobody else decides in their place. `Confirm` puts the new templates in use, removes the old face's self-update templates and
 starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
 no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers
 `employee`, `decision`, `record_removed`. The person who registered it is told.
@@ -639,10 +643,14 @@ the `version` and the language shown back in `face_enrol`'s `consent`.
 Deletes a worker's face. Takes `employee`, `reason`: **only** `employment_ended` or `wrong_face` (the labels
 "Employment ended" and "Wrong face found" are accepted too; anything else is refused with `deletion_reason`; owner,
 30 November 2026: face attendance is part of the employment contract, there is no withdrawal by the worker), and
-optional `remarks` (at most 300 characters). Same people as `face_enrol`, but `wrong_face` only HR, the Field
-Attendance Manager or the project manager of the worker's site (`not_allowed`), and `employment_ended` only for an
-employee who is no longer Active or whose relieving date has come (`employment_not_ended`). Works whether face
-attendance is on or off.
+optional `remarks` (at most 300 characters). Who: **only HR** (HR Manager, HR User) **and the admin** (System
+Manager, or Administrator), for either reason (owner, 1 December 2026: "face will be removed only on certain
+conditions, not at will ... HR and Admin only can do that. Project Manager as an approving authority can never do
+transactional operations such as enrolling and removing"). A supervisor, engineer or project manager is refused with
+`not_allowed` ("Only HR or the admin can remove a face. Tell HR."). `employment_ended` only for an employee who is no
+longer Active or whose relieving date has come (`employment_not_ended`). Works whether face attendance is on or off.
+A re-registration removes nothing: when the project manager confirms it, the new face replaces the earlier one by
+itself (`face_registration_decide`).
 Who, when and why are kept on the registration record; HR managers and the project managers of the worker's site are
 told. A wrong face is kept, encrypted, as a **Blocked Face** and can never be registered again under any name. A
 later registration of the worker needs HR and the project manager (see `face_enrol`). Answers `employee`,
@@ -827,7 +835,7 @@ captures), `offline` (default true), `live_step` (optional), and `phone`:
 | `score` | the phone's score of that worker |
 | `picked` | the worker the supervisor picked (the attendance is for this worker) |
 | `picked_score` | the phone's score of the photo against the picked worker |
-| `by_hand` | the worker marked by hand (after `failed_checks_mark_by_hand` failed checks in a row of the capture session; where the site's face rules apply, the server checks them through the capture's `session_attempts` and refuses it otherwise with `mark_by_hand_not_open`, and a picked name too) |
+| `by_hand` | the worker marked by hand (after `failed_checks_mark_by_hand` failed checks in a row of the capture session; the server checks them through the capture's `session_attempts` and refuses it otherwise with `mark_by_hand_not_open`, and a picked name too) |
 | `live` | the phone's live-face reading, if any |
 | `model_id` | the model the phone used |
 
@@ -850,7 +858,7 @@ too), `does_not_resemble`, `pick_blocked`, `marked_by_hand`, `older_than_a_day` 
 attendance rules refused it, for example another supervisor's worker). A refused capture can carry any attendance
 refusal code too (for example `outside_fence`, `not_a_site_shift`).
 
-**Where the site's face rules apply (P155: `face_on`)**, a capture is also refused, alone, with
+**Since P155 (at every site; a sync runs only where face attendance is on)**, a capture is also refused, alone, with
 `phone_sync_too_old` when it was taken more than `days_without_sync_stop` days after the phone's previous complete
 sync (or its registration): a phone that has not synced for that long marks nobody, by face or by hand; with
 `face_not_registered` for a worker with no registered face; and with `mark_by_hand_not_open` for `by_hand` or
@@ -888,9 +896,9 @@ minutes"), `reregistration_earliest_at` (the earliest moment an attempt could op
 
 Since P155: `failed_checks_recent` is the worker's failed face checks **in a row** (those known to be of this
 worker), since the latest of their last recorded recognition, last mark by hand (or by a picked name) and last
-confirmed registration, with no time window; `mark_by_hand` is true when they reach `failed_checks_limit`. That is
-the rule where a site's face rules do not apply; where they do, a mark by hand or by a picked name is opened by its
-own capture session's failed checks (`session_attempts`), and these keys only inform. `hand_marks` are the marks by
+confirmed registration, with no time window; `mark_by_hand` is true when they reach `failed_checks_limit`. A mark by
+hand or by a picked name is opened by its own capture session's failed checks (`session_attempts`) wherever face
+attendance is on (owner, 1 December 2026: no per-site switch), so these keys only inform. `hand_marks` are the marks by
 hand (or by a picked name) in a rolling 7 days since the last confirmed registration; at `hand_marks_limit` they
 open re-registration (`reregistration_by_hand_marks`, and `reregistration_open`).
 
@@ -946,7 +954,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `attestation_not_configured`, `challenge_expired` | the attestation check cannot run, or the challenge expired |
 | `reregistration_not_open`, `reregistration_reason` | the re-registration rule, or its reason |
 | `hr_identity_check_needed` | a registration after a deletion needs HR |
-| `pick_blocked`, `mark_by_hand` | picking this worker is blocked; mark by hand |
+| `pick_blocked`, `mark_by_hand` | picking this worker is blocked; mark by hand (`mark_by_hand` is no longer sent since 1 December 2026: see `mark_by_hand_not_open`) |
 | `deletion_reason` | a face is deleted only for `employment_ended` or `wrong_face` |
 | `sync_too_large`, `capture_invalid` | the sync's size, or one capture or attempt is not valid |
 | `file_not_found` | an add-on file |
@@ -960,11 +968,11 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `unblock_reason`, `lift_reason` | the reason for lifting a blocked face or a phone's removal |
 | `changed` | the registration changed after it was opened; refresh before deciding |
 | `face_not_registered` | P155: the worker (or, at an own check-in that checks the face, the person) has no registered face |
-| `face_needed` | P155: a team mark where the site's face rules apply must say how the worker was chosen |
+| `face_needed` | P155: a team mark where face attendance is on must say how the worker was chosen |
 | `mark_by_hand_not_open` | P155: marking by hand, or by a picked name, opens only after the setting's failed face checks in a row of the capture session (`session_attempts`) |
 | `phone_sync_too_old` | P155: the phone had not synced for `days_without_sync_stop` days when the capture was taken |
 | `own_face_not_matched` | P155: the own check-in selfie does not match the person's registered face |
-| `face_switch_owner_only` | P155: only the owner (System Manager) switches "Face attendance at this site" off |
+| `worker_has_no_site` | a waiting face registration of a worker without a site: only the project manager of the worker's site confirms; assign the worker to a site first (owner, 1 December 2026) |
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |
 | `request_id_used` | the request ID was used by someone else or for another call (`face_enrol`, `face_registration_decide`, `face_sync`, `face_reregistration_request`) |

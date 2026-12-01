@@ -6,13 +6,60 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Team marking by face at every site; a face is removed only by HR or the admin; only the project manager confirms a registration (P155)
+
+- **No per-site face switch (owner, 1 December 2026: "go with what my colleague wanted"; the MD: team (field)
+  attendance is always by face, at every site, from day one, with no photo-only rollout).** The Field Site switch
+  "Face attendance at this site" (`face_attendance`) that P155 added the same day is removed, with its controller
+  guard (`check_face_switch`), its rule (`face_offline.site_face_switch`) and its code `face_switch_owner_only`. The
+  P155 team-marking rules (no mark without a confirmed face, hand marking or picking only after the capture
+  session's failed checks, `match_not_confirmed`, the photo check, the project manager's approval of hand marks, the
+  weekly counts, the sync limit) apply wherever the server's face switch is on (`face_service.enabled()`, site
+  config `custom_hr_face` -> `enabled`). `bootstrap`'s per-site `face_on` is that switch; `face_service.site_face_on`
+  is removed, and `service.face_rules_on()` reads the server switch. Identification and the phone's sync run only
+  where the switch is on, so their old "where the rules do not apply" paths are removed (`face_identify` no longer
+  refuses with `mark_by_hand`; a pick always needs its session). Where the switch is off, online team marking stays
+  as before. The per-site **Face check at own check-in** (`own_checkin_face`) stays as it is. A value the removed
+  field left in the database is never read.
+- **A face is removed only on set conditions, and only by HR and the admin (owner, 1 December 2026: "face will be
+  removed only on certain conditions, not at will. re-registration is such a situation however it doesn't involve
+  removal of face but registering removes earlier phase in the backend automatically. HR and Admin only can do that.
+  Project Manager as an approving authority can never do transactional operations such as enrolling and
+  removing").** `face_withdraw` keeps its two reasons (`employment_ended` once the employment has ended,
+  `wrong_face`); who may remove is now `face_service.may_remove`: the HR roles (`HR_ROLES`: HR Manager, HR User) and
+  the admin (System Manager, or the user Administrator). A supervisor, engineer or project manager is refused with
+  `not_allowed` ("Only HR or the admin can remove a face. Tell HR."), checked before anything is read;
+  `face_offline.deletion_allowed` takes `hr_or_admin` for both reasons. The role "Field Attendance Manager" is not
+  treated as the admin here (the owner: the organisation has no such designation); other code that still names it
+  is a separate decision. `require_enroller` is removed; `may_enrol` stays for reading only (a worker's standing,
+  the people list), so project managers keep their read access.
+- **Re-registration removes nothing:** a re-registration the project manager confirms replaces the earlier face in
+  `confirm_registration` (the new templates take the place of the old ones, the old face's self-update templates
+  and counts are cleared, the phones get the change); no removal, consent end or block happens. A test asserts it.
+- **Only the project manager confirms a registration, of every kind (owner, 1 December 2026, "4=ok"):** first,
+  second, look-alike, re-registration and after a deletion, never the person who registered it, nor the one who
+  asked for the re-registration, nor the worker. An HR manager no longer confirms second registrations or
+  look-alikes (`CONFIRMER_ROLE` keeps only lifting a blocked face and HR's notices), and `face_registrations_pending`
+  lists for each project manager the registrations of their sites' workers. A worker without a site is refused with
+  the new code `worker_has_no_site` ("This worker has no site, so no project manager can confirm the face. Assign the
+  worker to a site first."): nobody else decides in their place (before, the Field Attendance Manager did). Why:
+  confirming is an approval, which is the project manager's job, while registering and removing are transactions,
+  which the project manager never does.
+- **Where:** `face_service.py` (`may_remove`, `withdraw`, `may_confirm`, `confirm_registration`,
+  `registrations_to_confirm`, `identify`), `face_offline.py` (`deletion_allowed`, `CODES`), `face_sync.py`,
+  `service.py` (`face_rules_on`), `api.py` (`bootstrap`), `guards.py`, the Field Site record; API.md, the module
+  README and the SOPs; tests in `tests/test_custom_hr_face_rules.py`, `tests/test_custom_hr_face_enrolers.py`,
+  `tests/test_custom_hr_face_review.py`, `tests/test_custom_hr_exception.py`. The mobile contract's fingerprint is
+  renewed (bootstrap's code changed; its answer is the same shape, so older apps keep working).
+
 ### Field attendance fully by face; marking by hand only as a small, watched allowance (P155)
 
 - **Decision (owner, 1 December 2026):** "my objective is to fully automate field attendance so manual errors or
   lapses can be minimized. at the same time a small allowance is given to supervisor to avoid workers suffering from
   a genuine issues." Business rules in code; every number an admin setting (Field Face Settings) with a default and a
   range checked on save.
-- **A per-site rollout switch:** Field Site **Face attendance at this site** (`face_attendance`, off by default). The
+- **A per-site rollout switch** (removed the same day, see "Team marking by face at every site" above): Field Site
+  **Face attendance at this site** (`face_attendance`, off by default). The
   rules below apply where the deployment's face switch (site config) and the site's switch are both on, so a
   deployment is switched on site by site, after its workers are registered; `bootstrap`'s `face_on` reflects both.
   Once on, only the owner (System Manager) switches a site off, enforced in the Field Site controller.

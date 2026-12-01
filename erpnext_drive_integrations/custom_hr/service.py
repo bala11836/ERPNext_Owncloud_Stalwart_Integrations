@@ -281,11 +281,11 @@ def capture(data,actor=None,evidence=None):
     if status=='Absent' and not remarks:frappe.throw('Add a reason when marking a worker absent.')
     photo=evidence['photo'] if evidence else decode_photo(data['photo']) if data.get('photo') else None
     fail_rule(domain.team_photo_needed,team_photo_required(site),status,bool(photo or doc.photo))
-    # P155 (owner, 1 December 2026): where the site's face rules apply, a worker marked present is marked by face; by
+    # P155 (owner, 1 December 2026): where face attendance is on, a worker marked present is marked by face; by
     # hand, or by a picked name, only as the small allowance that failed face checks in a row open (team_mark_rules).
     hand_key=f'{doc.attendance_key}:hand'
     allowance,session=False,[]
-    if status=='Present' and face_rules_on(site):
+    if status=='Present' and face_rules_on():
         allowance,session=team_mark_rules(employee,chosen_by,bool(photo or doc.photo),hand_key,queue=bool(evidence),
             user=user,site=site.name,session=data.get('session_attempts'),at=None if evidence else moment(data),
             match=data.get('attempt_id'),match_key=f'{doc.attendance_key}:match')
@@ -318,10 +318,11 @@ def capture(data,actor=None,evidence=None):
     return {'name':doc.name,'state':doc.state,'revision':doc.revision}
 
 
-def face_rules_on(site):
-    """P155: the team-marking rules apply at this site (the deployment's face switch and the site's own)."""
+def face_rules_on():
+    """P155: the team-marking rules apply wherever the server's face switch is on (owner, 1 December 2026: team
+    attendance is by face at every site; there is no per-site switch)."""
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.site_face_on(site)
+    return face_service.enabled()
 
 
 ALLOWANCE=('by_hand','picked')
@@ -329,7 +330,7 @@ ALLOWANCE=('by_hand','picked')
 
 def team_mark_rules(employee,chosen_by,has_photo,hand_key,queue=False,user=None,site=None,session=None,at=None,
                     match=None,match_key=None):
-    """Where a site's face rules apply (P155): no mark for a worker without a registered face; a mark says how the
+    """Where face attendance is on (P155): no mark for a worker without a registered face; a mark says how the
     worker was chosen; by hand or by a picked name only when its capture session's failed face checks in a row
     (`session_attempts`, face_service.session_check) reach the setting, or this worker and shift already used the
     allowance (a correction of the same mark); by hand with a photograph. The face capture queue (`queue`: a capture
@@ -357,7 +358,7 @@ def team_mark_rules(employee,chosen_by,has_photo,hand_key,queue=False,user=None,
 
 
 def hand_marked(doc,user,site,chosen_by,score,hand_key,queue=False,session=()):
-    """After a mark by hand or by a picked name was saved where a site's face rules apply (P155): it is one row of the
+    """After a mark by hand or by a picked name was saved where face attendance is on (P155): it is one row of the
     attempt log (it starts the worker's own count in a row again, counts towards re-registration and the supervisor review;
     the phone's are written when synced, the face queue's are the project manager's), and its photo is compared with
     the worker's registered face afterwards on the server (face_service.check_hand_photo)."""
@@ -379,9 +380,9 @@ def face_registration_unconfirmed(employee):
 
 def hand_needs_approval(doc):
     """A team entry marked by hand always waits for the project manager's approval, even at a site that approves
-    automatically; where the site's face rules apply, one marked by a picked name too (P155, owner 1 December 2026)."""
+    automatically; where face attendance is on, one marked by a picked name too (P155, owner 1 December 2026)."""
     chosen=doc.get('face_chosen_by')
-    return chosen=='by_hand' or (chosen=='picked' and face_rules_on(doc.site))
+    return chosen=='by_hand' or (chosen=='picked' and face_rules_on())
 
 
 def lock_entry_for_submission(name):
@@ -695,7 +696,7 @@ def approve_without_review(doc, own_site_approver=False):
     if doc.get('face_registration_unconfirmed'):
         return False  # an unconfirmed second face registration: the project manager decides
     if hand_needs_approval(doc):
-        return False  # P155: a mark by hand (or by a picked name, where face rules apply) waits for the project manager
+        return False  # P155: a mark by hand (or by a picked name, where face attendance is on) waits for the project manager
     if not domain.skips_approval(bool(doc.captured_offline),site_needs_approval,bool(existing_attendance(doc)),own_site_approver,
                                  bool(doc.get('location_missing'))):
         return False

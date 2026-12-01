@@ -198,8 +198,9 @@ def run():
         check('an old rejected capture keeps its record and loses its photograph',
               not item(own.name).photo and item(own.name).remarks == 'Photograph of a photograph')
 
-        # 6. Who may enrol or remove a face (owner, 27 November 2026): HR, the manager and the site's project manager
-        #    as before, and now the worker's own supervisor or the engineer assigned to that supervisor; no one else.
+        # 6. Who may enrol a face (owner, 27 November 2026; the MD and the owner, 1 December 2026): HR, the manager, and
+        #    the worker's own supervisor or the engineer assigned to that supervisor; not the project manager. Who
+        #    removes one (owner, 1 December 2026): HR and the admin only.
         frappe.set_user('Administrator')
         frappe.db.set_value('Field Site Member', {'parent': site.name, 'user': b, 'team_role': 'Supervisor'},
                             'verifier', eng)
@@ -220,11 +221,15 @@ def run():
         check('the engineer assigned to that supervisor enrols them', face_service.enrol(plain.name, three, consent)['angles'] >= 1)
         check('the consent names who recorded it', frappe.db.get_value(
             'Biometric Consent', {'employee': plain.name, 'status': 'Active'}, 'recorded_by') == eng)
-        frappe.set_user(c)
-        denied("another team's supervisor cannot remove the face", lambda: face_service.withdraw(plain.name, 'not mine'))
-        frappe.set_user(b)
-        check("the worker's own supervisor records a withdrawal",
-              face_service.withdraw(plain.name, 'Synthetic check')['templates_deleted'] is True)
+        # Removing a face (owner, 1 December 2026): only HR or the admin; never a supervisor, engineer or project
+        # manager, the worker's own included.
+        for person, who in ((c, "another team's supervisor"), (b, "the worker's own supervisor"),
+                            (eng, 'their engineer'), (boss, 'the project manager')):
+            frappe.set_user(person)
+            denied(f'{who} cannot remove the face', lambda: face_service.withdraw(plain.name, 'wrong_face'))
+        frappe.set_user('Administrator')
+        check('the admin removes a wrong face',
+              face_service.withdraw(plain.name, 'wrong_face')['templates_deleted'] is True)
         print('FACE_QUEUE_INTEGRATION_PASS', len(checks), checks)
     finally:
         frappe.db.rollback()

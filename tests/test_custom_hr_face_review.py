@@ -127,6 +127,11 @@ class RegistrationDecision(Base):
     """A7 on #212 (owner, 1 December 2026): a decision on a face registration is made on the one the person opened,
     and a repeat with the same request ID gets the first answer."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.real_may_confirm = staticmethod(cls.m.face_service.may_confirm)
+
     def waiting(self, since):
         fs, f = self.m.face_service, self.frappe
         doc = Row(name='EMP-1', awaiting_confirmation=1, pending_kind='second', reregistration=None,
@@ -139,10 +144,61 @@ class RegistrationDecision(Base):
         self.patch(fs, 'require_enabled', lambda: None)
         self.patch(fs, 'require_user', lambda: 'pm@x')
         self.patch(fs, 'may_confirm', lambda *a, **k: True)
+        self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
         self.patch(fs, 'save_doc', lambda d: self.written.append(dict(d)))
         self.patch(fs, 'changed', lambda *a, **k: None)
         self.patch(self.m.service, 'notify', lambda *a, **k: None)
         return doc
+
+    def test_a_confirmed_re_registration_replaces_the_earlier_face_without_a_removal(self):
+        # The owner, 1 December 2026: "re-registration ... doesn't involve removal of face but registering removes
+        # earlier phase in the backend automatically".
+        fs, f = self.m.face_service, self.frappe
+        doc = self.waiting(datetime(2026, 12, 1, 10, 0, 5))
+        doc.update(dict(pending_kind='reregistration', reregistration='RR-1', templates='old face',
+                        adaptive_templates='old self-updates', adaptive_count=2, model_id='m', angle_count=3,
+                        pending_templates='new face'))
+        f.db.get_value = lambda doctype, name, field, **k: 'eng@x' if doctype == fs.REREGISTRATION else None
+        changed = []
+        self.patch(fs, 'changed', lambda employee, *a, **k: changed.append(employee))
+        for name in ('delete_templates', 'end_consent', 'block_face', 'withdraw'):
+            self.patch(fs, name, lambda *a, _n=name, **k: self.fail(f'{_n}: a re-registration removes nothing'))
+        self.assertEqual(fs.confirm_registration('EMP-1', 'Confirm', 'checked in person')['record_removed'], False)
+        (saved,) = self.written
+        self.assertEqual((saved['templates'], saved['adaptive_templates'], saved['adaptive_count']), ('new face', '', 0))
+        self.assertEqual((saved['awaiting_confirmation'], saved['pending_templates']), (0, ''))
+        self.assertEqual(changed, ['EMP-1'], 'the phones get the new face')
+        self.assertIn((fs.REREGISTRATION, 'RR-1'), [a[:2] for a in f.set_values])
+
+    def test_a_worker_without_a_site_is_refused_and_nobody_decides(self):
+        # Owner, 1 December 2026 ("4=ok"): only the project manager of the worker's site confirms; without a site
+        # nobody else decides in their place.
+        fs = self.m.face_service
+        self.waiting(datetime(2026, 12, 1, 10, 0, 5))
+        self.patch(fs, 'worker_site', lambda employee: None)
+        self.frappe.local.response.clear()
+        with self.assertRaises(Refused) as refused:
+            fs.confirm_registration('EMP-1', 'Confirm', 'ok')
+        self.assertEqual(self.frappe.local.response.get('code'), 'worker_has_no_site')
+        self.assertEqual(str(refused.exception), 'This worker has no site, so no project manager can confirm the '
+                                                 'face. Assign the worker to a site first.')
+        self.assertEqual(self.written, [], 'nothing saved')
+
+    def test_an_hr_manager_neither_confirms_nor_sees_the_list(self):
+        fs, f = self.m.face_service, self.frappe
+        doc = self.waiting(datetime(2026, 12, 1, 10, 0, 5))
+        self.patch(fs, 'may_confirm', type(self).real_may_confirm)
+        self.patch(fs, 'require_user', lambda: 'hr@x')
+        self.patch(fs, 'site_access', lambda site, role, user: user == 'pm@x' and role == 'Approver')
+        f.roles = {'hr@x': {'HR Manager'}}
+        self.assertEqual(self.code(lambda: fs.confirm_registration('EMP-1', 'Confirm', 'ok')), 'not_allowed')
+        f.get_all = lambda *a, **k: [Row(employee='EMP-1', site='SITE-1', pending_kind=kind,
+                                         pending_enrolled_by='sup@x', reregistration=None)
+                                     for kind in ('second', 'first', None)]
+        self.assertEqual(fs.registrations_to_confirm()['registrations'], [], 'an HR manager sees none')
+        self.patch(fs, 'require_user', lambda: 'pm@x')
+        self.assertEqual(len(fs.registrations_to_confirm()['registrations']), 3, 'the project manager sees them all')
+        self.assertEqual(doc['awaiting_confirmation'], 1)
 
     def test_a_registration_that_changed_since_it_was_opened_is_not_decided(self):
         fs = self.m.face_service
@@ -347,17 +403,19 @@ class Point6BadTime(Base):
 
 
 class Point7Minor(Base):
-    def test_only_hr_or_the_pm_record_a_wrong_face_and_an_ended_employment_must_have_ended(self):
+    def test_only_hr_or_the_admin_remove_a_face_and_an_ended_employment_must_have_ended(self):
+        # Owner, 1 December 2026: "HR and Admin only can do that", for either reason.
         allowed = self.m.offline.deletion_allowed
         today = date(2026, 11, 30)
-        self.assertEqual(self.code(lambda: allowed('wrong_face', False, 'Left', None, today)), 'not_allowed')
+        for code in ('wrong_face', 'employment_ended'):
+            self.assertEqual(self.code(lambda: allowed(code, False, 'Left', None, today)), 'not_allowed', code)
         self.assertIsNone(self.code(lambda: allowed('wrong_face', True, 'Active', None, today)))
         self.assertEqual(self.code(lambda: allowed('employment_ended', True, 'Active', None, today)),
                          'employment_not_ended')
         self.assertEqual(self.code(lambda: allowed('employment_ended', True, 'Active', date(2026, 12, 5), today)),
                          'employment_not_ended')
-        self.assertIsNone(self.code(lambda: allowed('employment_ended', False, 'Active', date(2026, 11, 30), today)))
-        self.assertIsNone(self.code(lambda: allowed('employment_ended', False, 'Left', None, today)))
+        self.assertIsNone(self.code(lambda: allowed('employment_ended', True, 'Active', date(2026, 11, 30), today)))
+        self.assertIsNone(self.code(lambda: allowed('employment_ended', True, 'Left', None, today)))
 
     def test_the_one_who_asked_for_a_re_registration_cannot_confirm_it(self):
         fs = self.m.face_service

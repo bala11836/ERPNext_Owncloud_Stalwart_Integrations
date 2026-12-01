@@ -175,13 +175,15 @@ class SecondRegistration(unittest.TestCase):
         self.assertNotIn('pending_templates', body(FACE, 'templates_of'), 'matching reads only confirmed templates')
         self.assertIn('if not row.templates:', body(FACE, 'templates_of'))
 
-    def test_only_the_project_manager_or_an_hr_manager_other_than_the_registrar_confirms(self):
+    def test_only_the_project_manager_other_than_the_registrar_confirms(self):
+        # Owner, 1 December 2026 ("4=ok"): an HR manager no longer confirms second registrations or look-alikes.
         rule = body(FACE, 'may_confirm')
         self.assertIn('user in (enrolled_by, requested_by)', rule)  # P135: nor the one who asked
         self.assertIn("site_access(site, 'Approver', user)", rule)
-        self.assertIn("CONFIRMER_ROLE = 'HR Manager'", FACE.read_text(encoding='utf-8'))
+        self.assertNotIn('CONFIRMER_ROLE', rule)
         confirm = body(FACE, 'confirm_registration')
         self.assertLess(confirm.index('require_enabled()'), confirm.index('may_confirm('))
+        self.assertLess(confirm.index("'worker_has_no_site'"), confirm.index('may_confirm('))
         self.assertIn('templates=doc.pending_templates', confirm)
 
     def test_that_days_attendance_goes_to_the_project_manager_marked(self):

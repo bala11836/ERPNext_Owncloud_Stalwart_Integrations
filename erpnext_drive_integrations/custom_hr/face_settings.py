@@ -48,11 +48,11 @@ SETTINGS = (
             'each other are one attempt'),
     Setting('picks_before_block', 5, 1, 20, 'Picked names before picking that worker is blocked', 'until the worker '
             'is registered again; then only marking by hand, to the project manager'),
-    # P155 (owner, 1 December 2026): marking by hand (or by a picked name, where a site's face rules apply) is a small
+    # P155 (owner, 1 December 2026): marking by hand (or by a picked name, where face attendance is on) is a small
     # allowance, opened only by failed face checks in a row of its capture session.
     Setting('failed_checks_mark_by_hand', 5, 1, 5, 'Failed checks in a row before "mark by hand"', 'failed face checks '
             'in a row of one capture session (one supervisor capturing one person, within the minutes above); where '
-            "a site's face rules apply, a picked name needs them too"),
+            'face attendance is on, a picked name needs them too'),
     Setting('hand_marks_before_reregistration', 3, 3, 5, 'Hand marks that open re-registration', 'marks by hand (or '
             'by a picked name) of one worker in a rolling 7 days'),
     # The older picks watch (`supervisor_watch_percent`) is replaced by this review (owner, 1 December 2026: one

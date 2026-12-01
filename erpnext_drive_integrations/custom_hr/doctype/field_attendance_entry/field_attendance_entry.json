@@ -86,7 +86,7 @@
    "fieldtype": "Select",
    "options": "\nMatches\nDoes not match\nNo clear face\nNot checked",
    "read_only": 1,
-   "description": "A worker marked by hand (or by a picked name, where the site's face rules apply): the server compared the photo with the worker's registered face afterwards. Not checked: the face engine or the photo was not available."
+   "description": "A worker marked by hand (or by a picked name, where face attendance is on): the server compared the photo with the worker's registered face afterwards. Not checked: the face engine or the photo was not available."
   },
   {
    "fieldname": "hand_photo_mismatch",

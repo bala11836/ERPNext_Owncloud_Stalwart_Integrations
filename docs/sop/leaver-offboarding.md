@@ -44,7 +44,9 @@ told where that is possible; steps 2 and 3 first.
 7. **Phone and computers:** ask the person to remove UNformat ERP; when P82 is built, removing the key in the sign-in
    service makes the app purge itself. Remove their computers from the allowed list when computer binding exists.
 8. **Face data (P95, when in use):** it is deleted automatically when the employee is no longer Active. Check that
-   the worker no longer appears under Field Face Enrolment.
+   the worker no longer appears under Field Face Enrolment. If it must be removed before that (the relieving date
+   has come but the record is still Active), **HR or the admin** removes it as "Employment ended"; nobody else can
+   (owner, 1 December 2026: a supervisor, engineer or project manager never removes a face).
 9. **Check from outside:** try the person's sign-in the next day (it must be refused), and look at the sign-in
    service's device and session list for anything left.
 

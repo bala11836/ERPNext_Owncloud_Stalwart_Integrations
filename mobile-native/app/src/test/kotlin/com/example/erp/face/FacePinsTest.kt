@@ -12,6 +12,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files
+import kotlin.math.abs
 
 /** The face models are used only when they are the pinned files, of the shape the app feeds (second review, 1 Dec). */
 @RunWith(RobolectricTestRunner::class)
@@ -113,8 +114,12 @@ class FacePinsTest {
         val (src, dst) = FasSynthetic.homographyCase(0)
         assertTrue(FaceMaths.homography(src, dst) != null)
         assertEquals(null, FaceMaths.homography(src, dst.copyOf().also { it[7] = Double.NaN }))
-        // Finite but huge numbers overflow inside: what comes out is never a homography that is not a number.
-        assertEquals(null, FaceMaths.homography(DoubleArray(src.size) { src[it] * 1e306 }, dst))
+        // Finite inputs whose homography overflows: four points near a double's largest value, whose sums (the centre,
+        // the spread) go beyond its range. What comes out is never a homography that is not a number.
+        val four = src.copyOf(8)
+        val wide = dst.copyOf(8).let { d -> val top = d.maxOf { abs(it) }; DoubleArray(8) { d[it] / top * 1.7e308 } }
+        assertTrue("the inputs are finite", (four + wide).all { it.isFinite() })
+        assertEquals(null, FaceMaths.homography(four, wide))
         val uv = FloatArray(POINTS * 2) { line[it].toFloat() }
         val frames = (0 until 6).map { Frame(1, uv = uv, yaw = it * 12.0, iod = 60.0) }
         assertEquals(null, flatScore(frames))

@@ -140,13 +140,6 @@
 // // the use of this software, even if advised of the possibility of such damage.
 // //
 // //M*/
-// #ifndef __OPENCV_PRECOMP_H__
-// #define __OPENCV_PRECOMP_H__
-//
-// #ifdef _MSC_VER
-// #  define _SILENCE_CXX17_C_HEADER_DEPRECATION_WARNING
-// #  define _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
-// #endif
 // ---------------------------------------------------------------------------------------------------------------
 package com.example.erp.face
 

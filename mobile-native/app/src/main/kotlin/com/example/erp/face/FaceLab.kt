@@ -6,12 +6,14 @@
 // the results are checked against OpenCV 5.0.0 itself (FaceImageTest). Each file's copyright lines, conditions
 // and disclaimer follow word for word; only the lines that carry a web address are left out here. The full
 // notices, with their addresses, are in mobile-native/THIRD-PARTY-NOTICES.md.
+// OpenCV 5.0.0's top-level COPYRIGHT file (Apache-2.0, section 4(c)) is there too, word for word.
 // ---------------------------------------------------------------------------------------------------------------
 //
 // ===== modules/imgproc/src/color_lab.cpp =====
 //
 // // This file is part of OpenCV project.
 // // It is subject to the license terms in the LICENSE file found in the top-level directory
+// // [of OpenCV 5.0.0; address in THIRD-PARTY-NOTICES.md]
 //
 // /********************************* COPYRIGHT NOTICE *******************************\
 //   The function for RGB to Lab conversion is based on the MATLAB script
@@ -66,6 +68,7 @@
 //
 // // This file is part of OpenCV project.
 // // It is subject to the license terms in the LICENSE file found in the top-level directory
+// // [of OpenCV 5.0.0; address in THIRD-PARTY-NOTICES.md]
 //
 // // This file is based on files from packages softfloat and fdlibm
 // // issued with the following licenses:

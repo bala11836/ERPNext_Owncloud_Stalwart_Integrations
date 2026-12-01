@@ -673,7 +673,7 @@
         "P95"
       ],
       "status": "adopted",
-      "note": "the native app's in-app camera finds the face with Face Landmarker (tasks-vision 1.2.3, model sha256 64184e22...0bc9ff); its usage statistics to Google are blocked: the data transport's backend is removed in the manifest and Google's logging addresses are refused by the network security config, for the uploader in its native engine (MD, 30 November 2026); adopted 30 November 2026",
+      "note": "the native app's in-app camera finds the face with Face Landmarker (tasks-vision 1.2.3, model sha256 64184e22...0bc9ff); its usage statistics to Google are blocked: the data transport's backend is removed in the manifest and Google's logging addresses are refused by the network security config, for the uploader in its native engine (MD, 30 November 2026); its engine (libmediapipe_tasks_jni.so, from tasks-core) carries its own OpenCV 5.1.0 (Apache-2.0) and other third-party code, all named in its NOTICE, which mobile-native/THIRD-PARTY-NOTICES.md holds word for word; adopted 30 November 2026",
       "not_watched": "pinned by version (tasks-vision 1.2.3) and checksum in gradle/verification-metadata.xml, the model by SHA-256; a new version only through a pull request, with the statistics blocks checked again (mobile-native/README.md)"
     },
     {
@@ -748,7 +748,7 @@
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): the library is no longer in the app (MD, 1 December 2026: \"1 a\"); code ported into the release (Apache-2.0, with BSD-3 portions incl. Berkeley SoftFloat): FaceLab.kt (color_lab.cpp, clahe.cpp, softfloat.cpp) and FaceImage.kt (fundam.cpp, ptsetreg.cpp), with every upstream notice word for word in those files and in mobile-native/THIRD-PARTY-NOTICES.md; the other steps it did are written anew in Kotlin; each step was proven equal on synthetic inputs first. MiniFASNet runs on LiteRT and AuraFace on ONNX Runtime. Test builds keep the library only for the comparison page; the release check refuses it; adopted 1 December 2026.",
+      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): the org.opencv Java library and its .so files are out of the app (MD, 1 December 2026: \"1 a\"); test builds keep them only for the comparison page, and the release check refuses them. Code ported into the release (Apache-2.0, with BSD-3 portions incl. Berkeley SoftFloat): FaceLab.kt (color_lab.cpp, clahe.cpp, softfloat.cpp) and FaceImage.kt (fundam.cpp, ptsetreg.cpp), with the upstream notices in those files and, word for word with OpenCV's COPYRIGHT file, in mobile-native/THIRD-PARTY-NOTICES.md, which the app shows under More, Licences; the other steps are written anew in Kotlin, each proven equal on synthetic inputs first. MediaPipe's engine carries its own OpenCV 5.1.0, credited under MediaPipe; adopted 1 December 2026.",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {

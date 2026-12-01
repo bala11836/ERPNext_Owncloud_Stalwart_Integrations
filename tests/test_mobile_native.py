@@ -103,7 +103,7 @@ class MobileNativeTests(unittest.TestCase):
         # Everything behind More has a screen. Mail and HR live there, under "Work".
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'MAIL', 'HR', 'ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'MAIL', 'HR', 'ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -114,7 +114,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups; the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'ALERTS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'ALERTS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP', 'LICENCES': 'APP',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':

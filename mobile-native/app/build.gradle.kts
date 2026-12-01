@@ -18,6 +18,29 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
     "erpFaceModels names a folder without the face models: $faceModels"
 }
 
+/** Copies mobile-native/THIRD-PARTY-NOTICES.md into a generated assets folder: the app shows it under More → Licences. */
+abstract class CopyNotices : DefaultTask() {
+    @get:InputFile
+    abstract val notices: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        notices.get().asFile.copyTo(File(dir, "THIRD-PARTY-NOTICES.md"))
+    }
+}
+
+val copyNotices = tasks.register<CopyNotices>("copyNotices") {
+    notices.set(rootProject.file("THIRD-PARTY-NOTICES.md"))
+    outputDir.set(layout.buildDirectory.dir("generated/notices"))
+}
+androidComponents { onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(copyNotices, CopyNotices::outputDir) } }
+
 android {
     namespace = "com.example.erp.app"
     compileSdk = 37
@@ -172,6 +195,7 @@ tasks.register("checkReleaseContents") {
     description = "Fails when test-build material or OpenCV is inside the release APK, or a 64-bit library is not 16 KB aligned."
     dependsOn("assembleRelease")
     val apks = releaseApks
+    val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
     doLast {
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         val found = ZipFile(apk).use { zip ->
@@ -182,6 +206,11 @@ tasks.register("checkReleaseContents") {
                 listOf("madeUpTraces", "Lorg/opencv/").filter { it in dex }
         }
         check(found.isEmpty()) { "Test material inside the release APK: $found" }
+        // The licences the app shows (More → Licences) are inside, and are the repository's file as it is.
+        ZipFile(apk).use { zip ->
+            val entry = zip.getEntry("assets/THIRD-PARTY-NOTICES.md") ?: error("The open-source notices are not inside the release APK")
+            check(zip.getInputStream(entry).readBytes().contentEquals(notices.readBytes())) { "The notices inside the release APK are not the repository's" }
+        }
         // OpenCV only in test builds (its comparison page), and every 64-bit engine aligned for 16 KB memory pages: each
         // loadable segment of each arm64 library starts on a 16 KB boundary (ELF p_align), as Android 15+ phones need.
         ZipFile(apk).use { zip ->

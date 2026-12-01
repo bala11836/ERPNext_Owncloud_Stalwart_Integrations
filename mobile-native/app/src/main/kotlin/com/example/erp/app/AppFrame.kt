@@ -80,6 +80,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP, screen = Screen.TRACE),
 
+    /** The open-source licences and notices of everything in the app, word for word (Apache-2.0 4(d), BSD clause 2). */
+    LICENCES("Licences", "The open-source licences of everything in this app.", R.drawable.ic_shield, Group.APP),
+
     /** Against a stand-in until the server keeps delegations and checks them. Test builds only. */
     DELEGATION("Delegation", "Your approvals to your deputy or a peer while you are on leave. Stand-in. Test builds.", R.drawable.ic_forward, Group.TEST, testOnly = true),
 
@@ -342,6 +345,7 @@ private fun MoreScreen(
                 Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACE_TEST -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut)
+                Tool.LICENCES -> LicencesScreen()
                 Tool.WELCOME -> TestParts.Welcome()
                 Tool.DELEGATION -> TestParts.Delegation(testState, sign)
                 Tool.ALERTS -> AlertsScreen(state.alerts, state.testBuild, alertActions, settings.remindHours)

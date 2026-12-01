@@ -298,6 +298,18 @@ fun FaceTestPage(onBack: () -> Unit) {
             OutlinedButton(onClick = { screen = "results" }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Text("Results (${attempts.size})", fontSize = 18.sp)
             }
+            // The new MiniFASNet path (Kotlin, LiteRT) against the old one (OpenCV) on synthetic pictures, on this phone.
+            var compared by remember { mutableStateOf<String?>(null) }
+            OutlinedButton(onClick = {
+                compared = "Comparing (a minute or two)"
+                FaceKit.worker.execute {
+                    compared = runCatching { FasCompare.run(context) }.getOrElse { "Comparison failed: $it" }
+                    android.util.Log.i("FasCompare", compared.orEmpty())
+                }
+            }, enabled = ready && compared?.startsWith("Comparing") != true, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Text("Compare MiniFASNet: OpenCV and LiteRT", fontSize = 17.sp)
+            }
+            compared?.let { Text(it, fontSize = 14.sp, color = Color.Black) }
             if (!confirm) {
                 TextButton(onClick = { confirm = true }) { Text("Delete everything", fontSize = 16.sp, color = RED) }
             } else {

@@ -23,7 +23,6 @@ import org.opencv.core.Mat
 import org.opencv.core.MatOfDouble
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
-import org.opencv.core.Rect
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
@@ -34,6 +33,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
+import org.tensorflow.lite.Interpreter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.asin
@@ -73,8 +74,14 @@ private const val SIGMA_CM = 0.15
 private const val AURA = "auraface_glintr100.onnx"
 // The ArcFace face layout (112 x 112): eye on the picture's left, other eye, nose tip, mouth corners left and right.
 private val ARC = doubleArrayOf(38.2946, 51.6963, 73.5318, 51.5014, 56.0252, 71.7366, 41.5493, 92.3655, 70.7299, 92.2041)
-// Silent-Face's MiniFASNet weights (Apache-2.0) as ONNX (yakhyo/face-anti-spoofing), each with its crop scale.
-private val FAS_MODELS = listOf("MiniFASNetV2.onnx" to 2.7, "MiniFASNetV1SE.onnx" to 4.0)
+// Silent-Face's MiniFASNet weights (Apache-2.0) as ONNX (yakhyo/face-anti-spoofing), converted to float32 LiteRT on the PC
+// (onnx2tf 1.28.8; 0 changed decisions on 3,100 synthetic inputs per model against OpenCV DNN), each with its crop
+// scale and the SHA-256 the file must have (MD, 1 Dec 2026: "2 a"; float16 and int8 changed decisions: never used).
+internal class FasModel(val file: String, val scale: Double, val sha256: String)
+internal val FAS_MODELS = listOf(
+    FasModel("MiniFASNetV2_float32.tflite", 2.7, "895b6c1eed51a91590be893911ef96c832f122f224583f62af1fa15f8ab9a6f6"),
+    FasModel("MiniFASNetV1SE_float32.tflite", 4.0, "4978ad69a0e55ef037fab6f7dac70e4e58dc94bc6647202dd50ce751357450a2"),
+)
 
 /** What one camera frame shows. Pixel points are on the upright, unmirrored frame. */
 class Frame(
@@ -97,13 +104,15 @@ class Frame(
     val enhanced: Boolean = false, // the face finder saw a brightened copy (dim light)
 )
 
-/** MediaPipe (points, blink, head angles; it also finds the face) and OpenCV's DNN (MiniFASNet, AuraFace). One thread only. */
+/** MediaPipe (points, blink, head angles; it also finds the face), LiteRT (MiniFASNet) and OpenCV's DNN (AuraFace). One thread only. */
 class Engine(context: Context) {
     private val app = context.applicationContext
     var gpu = true
         private set
     private var landmarker = make(app, Delegate.GPU) ?: make(app, Delegate.CPU).also { gpu = false }!!
-    private val fas: List<Pair<Net, Double>>
+    private val fas: List<Pair<Interpreter, Double>>
+    private val fasIn = ByteBuffer.allocateDirect(FasInput.SIDE * FasInput.SIDE * 3 * 4).order(ByteOrder.nativeOrder())
+    private val fasOut = arrayOf(FloatArray(3))
     private val aura: Net
     private val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
     val model = FaceModel.load(context)
@@ -112,7 +121,8 @@ class Engine(context: Context) {
 
     init {
         File(context.filesDir, "face_recognition_sface_2021dec.onnx").delete() // SFace left in version 5.4: free its old copy
-        fas = FAS_MODELS.map { (name, scale) -> Dnn.readNetFromONNX(copyAsset(context, name).path) to scale }
+        // One thread and LiteRT's default CPU kernels, as on the PC; never the graphics chip or a float16 path.
+        fas = FAS_MODELS.map { Interpreter(pinnedModel(context, it.file, it.sha256), Interpreter.Options().setNumThreads(1)) to it.scale }
         aura = Dnn.readNetFromONNX(copyAsset(context, AURA).path)
     }
 
@@ -282,11 +292,13 @@ class Engine(context: Context) {
             px(61), py(61),
             px(291), py(291),
         )
+        val argb = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) // camera frames are opaque
+        val real = fas.map { (net, scale) -> live(argb, bitmap.width, bitmap.height, box, net, scale) }.average()
         val rgba = Mat()
         Utils.bitmapToMat(bitmap, rgba)
         val bgr = Mat()
         Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
-        val real = fas.map { (net, scale) -> live(bgr, box, net, scale) }.average()
         val face = arcCrop(bgr, box)
         listOf(rgba, bgr).forEach { it.release() }
         return Reading(real, face)
@@ -313,34 +325,15 @@ class Engine(context: Context) {
         return out
     }
 
-    /** MiniFASNet on the face box widened by its scale, 80 x 80, BGR, 0..255 (as UniFace and Silent-Face do it). */
-    private fun live(bgr: Mat, box: FloatArray, net: Net, scale: Double): Double {
-        val sw = bgr.cols()
-        val sh = bgr.rows()
-        val x = box[0].toDouble()
-        val y = box[1].toDouble()
-        val w = box[2].toDouble().coerceAtLeast(1.0)
-        val h = box[3].toDouble().coerceAtLeast(1.0)
-        val s = min(min((sh - 1) / h, (sw - 1) / w), scale)
-        val cx = x + w / 2
-        val cy = y + h / 2
-        val x1 = max(0, (cx - w * s / 2).toInt())
-        val y1 = max(0, (cy - h * s / 2).toInt())
-        val x2 = min(sw - 1, (cx + w * s / 2).toInt())
-        val y2 = min(sh - 1, (cy + h * s / 2).toInt())
-        if (x2 <= x1 || y2 <= y1) return 0.0
-        val crop = Mat(bgr, Rect(x1, y1, x2 - x1 + 1, y2 - y1 + 1))
-        val small = Mat()
-        Imgproc.resize(crop, small, Size(80.0, 80.0))
-        val blob = Dnn.blobFromImage(small, 1.0, Size(80.0, 80.0), Scalar(0.0, 0.0, 0.0), false, false)
-        net.setInput(blob)
-        val result = net.forward()
-        val v = FloatArray(3)
-        result.get(0, 0, v)
-        val top = v.max()
-        val e = v.map { kotlin.math.exp((it - top).toDouble()) }
-        listOf(crop, small, blob, result).forEach { it.release() }
-        return e[1] / e.sum()
+    /** MiniFASNet on the face box widened by its scale, 80 x 80, BGR, 0..255 (as UniFace and Silent-Face do it), in the
+     *  model's own order: rows, columns, then B, G, R (NHWC). */
+    private fun live(argb: IntArray, width: Int, height: Int, box: FloatArray, net: Interpreter, scale: Double): Double {
+        val small = FasInput.bgr(argb, width, height, box, scale) ?: return 0.0
+        fasIn.rewind()
+        for (b in small) fasIn.putFloat((b.toInt() and 0xff).toFloat())
+        fasIn.rewind()
+        net.run(fasIn, fasOut)
+        return fasLive(fasOut[0])
     }
 }
 
@@ -387,6 +380,21 @@ fun copyAsset(context: Context, name: String): File {
         check(part.renameTo(f)) { "could not keep $name" }
     }
     return f
+}
+
+/** MiniFASNet's three numbers to its chance of a live face (softmax, index 1), in double precision. */
+internal fun fasLive(v: FloatArray): Double {
+    val top = v.max()
+    val e = v.map { kotlin.math.exp((it - top).toDouble()) }
+    return e[1] / e.sum()
+}
+
+/** A model from the app's files, used only when its SHA-256 is the pinned one: a changed or cut-off file stops the start. */
+internal fun pinnedModel(context: Context, name: String, sha256: String): ByteBuffer {
+    val bytes = context.assets.open(name).use { it.readBytes() }
+    val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    check(got == sha256) { "$name: checksum $got is not the pinned one" }
+    return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).also { it.rewind() }
 }
 
 /** One frame's reading; [face] (112 x 112, lined up) is kept for AuraFace and released by whoever keeps it. */

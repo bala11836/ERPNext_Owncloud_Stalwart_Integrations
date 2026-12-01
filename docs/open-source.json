@@ -722,7 +722,7 @@
         "mobile-native (face add-on, test build)"
       ],
       "status": "adopted",
-      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published; the native app runs the same two files on the phone (MD, 1 December 2026), outside the repository like AuraFace",
+      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published; the native app runs the same two models on the phone, converted to float32 LiteRT on the PC with onnx2tf 1.28.8 (MIT; its download of sample pictures blocked with a synthetic stand-in file) and pinned by SHA-256 in the app (MiniFASNetV2_float32.tflite 895b6c1e...a6f6, MiniFASNetV1SE_float32.tflite 4978ad69...50a2; 0 changed decisions against OpenCV DNN on 3,100 synthetic inputs per model; MD, 1 December 2026), outside the repository like AuraFace",
       "watch": [
         "face_anti_spoofing"
       ]
@@ -748,7 +748,18 @@
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): runs MiniFASNet and AuraFace on the phone and brightens a dark picture for the face finder, as in the face trial; no manifest parts, no network use; its libc++_shared.so is aligned for 4 KB pages only (lint check Aligned16KB off; 16 KB-page phones cannot start the face check); adopted 1 December 2026",
+      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): runs AuraFace on the phone (MiniFASNet moved to LiteRT on 1 December 2026; OpenCV is being removed step by step, MD's decision of 1 December 2026) and brightens a dark picture for the face finder, as in the face trial; no manifest parts, no network use; its libc++_shared.so is aligned for 4 KB pages only (lint check Aligned16KB off; 16 KB-page phones cannot start the face check); adopted 1 December 2026",
+      "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
+    },
+    {
+      "name": "LiteRT (TensorFlow Lite runtime for Android)",
+      "repo": "https://github.com/google-ai-edge/LiteRT",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "mobile-native (face add-on)"
+      ],
+      "status": "adopted",
+      "note": "com.google.ai.edge.litert:litert 1.4.2 and its litert-api 1.4.2 (Google Maven; OSV: none, 1 December 2026): runs MiniFASNet (float32) on the phone with its bundled CPU runtime, never the Google Play services runtime (that one sends usage data); the 1.x line has no other dependency, no manifest parts and no permissions, and its engine is aligned for 16 KB pages; the 2.x line was not taken because it pulls Play services' model delivery (MD, 1 December 2026: \"2 a\"); adopted 1 December 2026",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {

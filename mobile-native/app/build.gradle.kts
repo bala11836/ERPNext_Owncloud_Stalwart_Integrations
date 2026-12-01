@@ -12,7 +12,9 @@ plugins {
 // no voice files, and the face screens say the add-on is not on the phone.
 val faceModels: String = providers.gradleProperty("erpFaceModels").getOrElse("")
 // A folder that is not there (a shared folder offline) must stop the build, never give a build without the models.
-require(faceModels.isEmpty() || file("$faceModels/auraface_glintr100.onnx").isFile) { "erpFaceModels names a folder without the face models: $faceModels" }
+require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_float32.tflite", "MiniFASNetV1SE_float32.tflite").all { file("$faceModels/$it").isFile }) {
+    "erpFaceModels names a folder without the face models: $faceModels"
+}
 
 android {
     namespace = "com.example.erp.app"
@@ -63,7 +65,7 @@ android {
     }
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
     // The models are read straight from the APK: never squeezed.
-    androidResources { noCompress += listOf("task", "onnx", "bin") }
+    androidResources { noCompress += listOf("task", "onnx", "bin", "tflite") }
     // OpenCV and ONNX Runtime each bring the same C++ library.
     packaging { jniLibs.pickFirsts += "**/libc++_shared.so" }
     buildFeatures {
@@ -114,10 +116,13 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.5.3")
     implementation("androidx.camera:camera-view:1.5.3")
     implementation("com.google.mediapipe:tasks-vision:1.2.3")
-    // The face trial's engine, copied as it is (MD, 1 Dec 2026): OpenCV runs MiniFASNet and AuraFace and brightens a dark
-    // picture for the face finder; ONNX Runtime runs Kokoro's voice. The same versions the trial ran on the Samsung;
-    // Apache-2.0 and MIT.
+    // The face trial's engine, copied as it is (MD, 1 Dec 2026): OpenCV runs AuraFace and brightens a dark picture for
+    // the face finder; ONNX Runtime runs Kokoro's voice. The same versions the trial ran on the Samsung; Apache-2.0 and MIT.
     implementation("org.opencv:opencv:5.0.0")
+    // MiniFASNet (the photo-or-screen check) in float32 LiteRT (MD, 1 Dec 2026: "2 a"): the 1.x line, whose only
+    // dependency is its own litert-api; the 2.x line pulls Play services' model delivery. Apache-2.0; OSV: none
+    // (1 Dec 2026); no manifest parts, no permissions, its bundled runtime only (never the Play services one).
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,

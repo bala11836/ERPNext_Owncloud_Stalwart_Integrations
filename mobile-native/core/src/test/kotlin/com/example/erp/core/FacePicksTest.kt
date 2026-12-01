@@ -131,16 +131,6 @@ class FacePicksTest {
     }
 
     @Test
-    fun k12ClockSetBack() {
-        // Second review, 1 Dec: a clock set back never makes picks disappear; it stops picking instead.
-        val future = listOf(now + 1, now + day, now + 30 * day)
-        assertEquals(3, FacePicks.picksSince(future, registeredAt = 0, now = now))
-        assertTrue(FacePicks.clockSetBack(future, registeredAt = 0, now = now))
-        assertTrue(FacePicks.clockSetBack(emptyList(), registeredAt = now + day, now = now))
-        assertFalse(FacePicks.clockSetBack(listOf(now - day, now), registeredAt = now - 2 * day, now = now))
-    }
-
-    @Test
     fun k13HandMarkingOnlyAfterTheFailedChecksOfOneSession() {
         assertEquals(5, after)
         // The 1st to 4th failed check: take again; no pick, no hand mark.

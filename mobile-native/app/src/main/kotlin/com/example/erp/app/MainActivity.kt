@@ -353,6 +353,7 @@ class MainActivity : FragmentActivity() {
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
+                        projectManager = (now as? Door.In)?.facts?.let { it.approves && !it.hr && !it.manager } == true,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
                     sign = ::sign,

@@ -102,6 +102,8 @@ private fun stateLine(state: EntryState) = when (state) {
 fun TeamScreen(
     facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() },
     faces: TeamFaces? = null, settings: AppSettings = SettingsInUse.now,
+    /** A project manager at any site (not HR, not the admin): no face work here (T30; MD, Q1, 1 Dec). */
+    projectManager: Boolean = false,
 ) {
     var siteName by rememberSaveable { mutableStateOf<String?>(null) }
     var view by rememberSaveable { mutableStateOf(TeamView.LIST) }
@@ -138,9 +140,9 @@ fun TeamScreen(
     val notConnected = actions.identify == null
     run.site = site?.name
     run.server = actions.identify
-    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped) }
+    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped, projectManager) }
     // Why this worker cannot be marked present here (P155), or null: the face part first, then the server path.
-    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee)) ?: FaceIdentify.NOT_CONNECTED.takeIf { notConnected } }
+    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee), projectManager) ?: FaceIdentify.NOT_CONNECTED.takeIf { notConnected } }
 
     fun readPlace() {
         place = null
@@ -178,6 +180,8 @@ fun TeamScreen(
             },
             onDone = {
                 draft.forget("capture|${request.key}")
+                // T31: a new hand mark counts once for K15 when it is saved, also through "Try again".
+                Attendance.handMarkedEmployee(request.args)?.let { siteFaces?.handMarked?.invoke(it) }
                 done()
             },
         )
@@ -193,8 +197,7 @@ fun TeamScreen(
         val what = "${target.employeeName}: ${if (form.present == true) "present" else "absent"}, ${at.label}"
         val byHand = form.present == true && faceMark?.handMark == true
         send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what)) {
-            // K15 counts saved hand marks only.
-            if (byHand) siteFaces?.handMarked?.invoke(target.employee)
+            // K15 counts saved hand marks only (counted in send(), T31).
             val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration)
             note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet." +
                 (if (reregister) " ${target.employeeName} has had ${settings.handMarksBeforeReregistration} or more hand marks in 7 days: the face must be registered again." else "")
@@ -316,7 +319,8 @@ fun TeamScreen(
             view == TeamView.MARK && site != null && sheet != null && shift != null && worker != null -> ({
                 MarkView(
                     worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team, run, presentBlocked(worker),
-                    onForm = { form = it }, onPhoto = { shot, mark -> photo = shot; faceMark = mark }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
+                    // A late answer for a worker no longer open (a tablet, Back) is dropped.
+                    onForm = { form = it }, onPhoto = { who, shot, mark -> if (who == openWorker) { photo = shot; faceMark = mark } }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
                     onSave = { saveMark(site, shift, sheet, worker) },
                 )
             })
@@ -389,7 +393,7 @@ private fun TeamList(
             Status(StatusKind.BAD, "Your sites could not be loaded.")
             OutlineButton("Refresh", onRefresh)
         }
-        site == null -> Notice(StatusKind.INFO, "You have no team to mark. Your site and your team appear here when the attendance manager adds you.")
+        site == null -> Notice(StatusKind.INFO, "You have no team to mark. Your site and your team appear here when the admin adds you.")
         else -> {
             if (sites.size > 1) {
                 Eyebrow("Site")
@@ -397,7 +401,7 @@ private fun TeamList(
             }
             val shift = Attendance.shiftLine(site.shifts, site.shiftNow)
             when {
-                shift == null -> Notice(StatusKind.WARN, "${site.label} has no shift running now, so nobody can be marked. Ask the attendance manager.")
+                shift == null -> Notice(StatusKind.WARN, "${site.label} has no shift running now, so nobody can be marked. Ask the admin.")
                 sheet == null -> {
                     Status(StatusKind.BAD, "The team could not be loaded.")
                     OutlineButton("Refresh", onRefresh)
@@ -449,7 +453,7 @@ private fun TeamList(
 @Composable
 private fun MarkView(
     worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun, noPresent: String?, onForm: (MarkForm) -> Unit, onPhoto: (String?, FaceMark?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
+    actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun, noPresent: String?, onForm: (MarkForm) -> Unit, onPhoto: (worker: String, photo: String?, mark: FaceMark?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
 ) = AttendancePage {
     var noPhoto by remember(worker.employee) { mutableStateOf(false) }
     // What the phone's face check said about the photo (plan of 1 Dec); null: no face check on this phone.
@@ -473,7 +477,7 @@ private fun MarkView(
             Choice("Operating a machine", form.operating == true, { onForm(form.copy(operating = true)) })
             Choice("Standby", form.operating == false, { onForm(form.copy(operating = false, asset = null)) })
             if (form.operating == true) {
-                if (site.assets.isEmpty()) Status(StatusKind.WARN, "This site has no machines listed. Ask the attendance manager.")
+                if (site.assets.isEmpty()) Status(StatusKind.WARN, "This site has no machines listed. Ask the admin.")
                 for (asset in site.assets) Choice(asset.label, form.asset == asset.name, { onForm(form.copy(asset = asset.name)) })
             }
         }
@@ -495,7 +499,7 @@ private fun MarkView(
                 when {
                     shot == null -> noPhoto = true
                     verdict == null || !verdict.accepted -> { faceNote = verdict ?: FaceVerdict(false, null, "No face check answered: the photo is not kept.", false); noPhoto = false }
-                    else -> { onPhoto(shot.photo, verdict.mark); faceNote = verdict; noPhoto = false }
+                    else -> { onPhoto(worker.employee, shot.photo, verdict.mark); faceNote = verdict; noPhoto = false }
                 }
             }
         })

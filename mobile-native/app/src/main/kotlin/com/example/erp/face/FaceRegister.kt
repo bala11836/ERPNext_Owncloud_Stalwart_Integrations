@@ -54,7 +54,7 @@ import java.util.Locale
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null) {
+fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null, mayDelete: Boolean = false) {
     val context = LocalContext.current
     if (!remember { FaceKit.available(context) }) {
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -86,15 +86,18 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
     var sayAsFor by remember { mutableStateOf<String?>(null) }
     var sayAs by remember { mutableStateOf("") }
     var offline by remember { mutableStateOf(false) }
+    var noMaker by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     fun name(label: String) = people.firstOrNull { Rules.key(it.employee) == Rules.key(label) }?.name ?: label
     fun named(text: String) = people.fold(text) { t, p -> if (p.name != null) t.replace(p.employee, p.name) else t }
 
     fun start(label: String) {
         if (!online) { offline = true; return } // registration is online only (MD, 30 Nov)
+        // Every registration names who made it (P155): without the signed-in person's employee record, none is made.
+        if (me.isNullOrBlank()) { noMaker = true; return }
         val e = FaceKit.engine ?: return
         // [me] registers: a first registration then waits for the PM, and [me] may not approve it (P155).
-        session = Session(true, label, "Registration", if (front) "front" else "back", e, store, voice, registeredBy = me ?: "")
+        session = Session(true, label, "Registration", if (front) "front" else "back", e, store, voice, registeredBy = me)
     }
 
     session?.let { s ->
@@ -121,8 +124,10 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
         Text(state, fontSize = 16.sp, color = if (state.startsWith("Self-check passed")) GREEN else RED)
         broken?.let {
             Text("⚠ $it", fontSize = 16.sp, color = RED, fontWeight = FontWeight.Bold)
-            // The only way out of a damaged face store, as in the trial: every face on this phone is deleted.
-            if (!confirmClear) TextButton(onClick = { confirmClear = true }) { Text("Delete all face data on this phone", fontSize = 16.sp, color = RED) }
+            // The only way out of a damaged face store, as in the trial: every face on this phone is deleted. Test
+            // builds only (sir, #225, 1 Dec): a real build never deletes faces at will.
+            if (!com.example.erp.app.BuildConfig.DEBUG) Unit
+            else if (!confirmClear) TextButton(onClick = { confirmClear = true }) { Text("Delete all face data on this phone", fontSize = 16.sp, color = RED) }
             else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Delete every face on this phone?", fontSize = 16.sp, color = Color.Black)
                 TextButton(onClick = { store.clear(); confirmClear = false }) { Text("Yes, delete", color = RED) }
@@ -133,6 +138,7 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
             // The MD's words for the popup (plan of 30 Nov, section 9).
             Text("Registration needs a connection to the server. Most sites have none: go where there is signal, or use a mobile hotspot, then tap Check again.", fontSize = 16.sp, color = RED)
         }
+        if (noMaker || me.isNullOrBlank()) Text("Nobody can be registered from this phone: your sign-in has no employee record. Ask HR.", fontSize = 16.sp, color = RED)
         Text("Camera", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = !front, onClick = { front = false }, label = { Text("Back", fontSize = 16.sp) })
@@ -187,7 +193,8 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
                         OutlinedButton(onClick = { start(p.employee) }, enabled = open && ready) { Text("Re-register", fontSize = 15.sp) }
                         Text(hint, fontSize = 14.sp, color = if (open) GREEN else Color.DarkGray)
                     }
-                    TextButton(onClick = { askDelete = p.employee }) { Text("Delete", fontSize = 16.sp) }
+                    // Removing a face: only HR and the admin, for "Employment ended" or "Wrong face found" (sir, #225, 1 Dec).
+                    if (mayDelete) TextButton(onClick = { askDelete = p.employee }) { Text("Delete", fontSize = 16.sp) }
                 }
                 TextButton(onClick = { sayAsFor = p.employee; sayAs = voice.sayAs[p.employee] ?: "" }) { Text("Say it as", fontSize = 16.sp) }
             }
@@ -198,7 +205,7 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
                     TextButton(onClick = { FaceKit.keepSayAs(p.employee, sayAs); sayAsFor = null }) { Text("Keep", fontSize = 15.sp) }
                 }
             }
-            if (askDelete == p.employee) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (mayDelete && askDelete == p.employee) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Delete $shown's face? Why? (To change a face, use re-registration after failed checks.)", fontSize = 16.sp, color = Color.Black)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (why in DELETE_REASONS) Button(onClick = { store.remove(p.employee, why); FaceKit.keepSayAs(p.employee, "", prepare = false); askDelete = null }, enabled = broken == null) { Text(why, fontSize = 15.sp) }

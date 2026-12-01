@@ -1305,24 +1305,30 @@ class ScreensTest {
         assertEquals(1, compose.onAllNodesWithText(Tool.ALERTS.title).fetchSemanticsNodes().size)
     }
 
-    /** Rule 5 (P155): HR, who has no team, reaches Faces of the team under More; a project manager never sees it. */
+    /**
+     * Rule 5 (P155): a supervisor reaches Faces of the team under More; HR, who has no team, not until `face_people` is
+     * connected (cleanup 2.54); a project manager never, also one who supervises elsewhere (R12).
+     */
     @Test
-    fun hrHasFacesOfTheTeamUnderMoreAndAProjectManagerNever() {
+    fun facesOfTheTeamUnderMore_forASupervisor_notYetForHr_neverForAProjectManager() {
         fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
+        val supervisor = screens("employee" to "E2", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true)))
         val hr = screens("employee" to "E3", "roles" to listOf("HR User"))
-        val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "approver" to true)))
-        var who by mutableStateOf(hr)
+        val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true), mapOf("name" to "S2", "approver" to true)))
+        var who by mutableStateOf(supervisor)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = who), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
             }
         }
         compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
         tap(Tool.FACES.title)
         // Nobody signed in to a server here: the list is the server's, and the screen says so.
         shown("Not available yet.")
         compose.onNodeWithContentDescription("Back").performClick()
+        who = hr
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
         who = pm
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)

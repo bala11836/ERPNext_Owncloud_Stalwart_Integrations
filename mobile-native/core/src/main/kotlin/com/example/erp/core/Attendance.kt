@@ -91,6 +91,10 @@ import java.util.Locale
  * | T23 | finding a worker                         | by part of the name or the Employee ID, on the list already loaded    |
  * | T24 | a worker not registered, or              | never marked present, by face or by hand: the row says why; Absent    |
  * |     | whose first registration waits for the PM| stays as before (MD, 1 Dec) (`presentBlocked`; `face_not_registered`) |
+ * | T30 | a project manager at any site            | nobody marked present by them: "A project manager does not mark by    |
+ * |     | (`markAction` projectManager)            | face. Ask HR or another supervisor."; Absent stays                    |
+ * | T31 | a hand mark saved (also by "Try again")  | counted once for K15 (`handMarkedEmployee`); a correction (`name`)    |
+ * |     |                                          | is never counted again                                                |
  * | T25 | no face check on this phone              | nobody is marked present: "Face marking needs the face part on this   |
  * |     | (no face files, or no face work)         | phone. Ask your admin."; Absent stays                                 |
  * | T26 | past `days_without_sync_stop`            | nobody is marked, by face or by hand; My team says to sync            |
@@ -523,7 +527,7 @@ object Attendance {
      * the server's `shift_now` and that shift's `attendance_date`. Nothing is offered for a state the app does not know.
      */
     fun ownNow(site: CheckInSite, days: List<OwnEntry>, unapprovedWaiting: Boolean = AppSettings.DEFAULTS.attendanceUnapprovedWaiting): OwnNow {
-        val shift = site.shiftNow ?: return OwnNow(null, null, "This site has no shift running now. Ask the attendance manager.", Tone.CARE)
+        val shift = site.shiftNow ?: return OwnNow(null, null, "This site has no shift running now. Ask the admin.", Tone.CARE)
         // Without the shift's date the app cannot tell which entry is today's: "Check in" is offered and the server decides.
         val date = attendanceDate(site.shifts, shift)
         val entry = date?.let { day -> days.firstOrNull { it.site == site.name && it.shift == shift && it.attendanceDate == day } }
@@ -575,7 +579,7 @@ object Attendance {
         "mock_location" -> AttendanceRefusal("Your phone says the location is made up. Switch off any app that changes the location, then read the place again. The attempt was recorded.", After.PHONE_SETTINGS)
         "photo_needed" -> AttendanceRefusal("This site needs a selfie.", After.SELFIE)
         "already_checked_in" -> AttendanceRefusal("You are already checked in for this shift.", After.REFRESH)
-        "not_a_site_shift", "no_shift" -> AttendanceRefusal("This site has no shift running now. Ask the attendance manager.", After.BACK)
+        "not_a_site_shift", "no_shift" -> AttendanceRefusal("This site has no shift running now. Ask the admin.", After.BACK)
         "offline_too_old" -> AttendanceRefusal("This was saved too long ago and is no longer accepted. Ask your approver to record the day.", After.REFRESH)
         "time_future", "time_needed", "clock_invalid" -> AttendanceRefusal("The phone's clock is wrong. Set it to automatic time, connect once and try again.", After.PHONE_SETTINGS)
         "checkout_before_check_in" -> AttendanceRefusal("A check-out cannot be before the check-in. Check the phone's clock.", After.REFRESH)
@@ -732,15 +736,30 @@ object Attendance {
      * opens at most the entry (T26); a worker who may not be marked present ([presentBlocked]) can still be opened for
      * Absent, and the row says why (T24, T25).
      */
-    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean): Pair<WorkerAction?, String?> {
+    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean, projectManager: Boolean = false): Pair<WorkerAction?, String?> {
         val (action, why) = workerAction(worker, me)
         if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
         if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
-        return action to (presentBlocked(face) ?: why)
+        return action to (presentBlocked(face, projectManager) ?: why)
     }
 
-    /** Why this worker cannot be marked PRESENT (P155: by face; [face] null: no face check on this phone), or null. */
-    fun presentBlocked(face: WorkerFace?): String? = FacePicks.notMarkable(face)
+    /**
+     * Why this worker cannot be marked PRESENT (P155: by face; [face] null: no face check on this phone), or null.
+     * [projectManager]: a project manager at any site, who does no face work (T30).
+     */
+    fun presentBlocked(face: WorkerFace?, projectManager: Boolean = false): String? =
+        if (projectManager) FacePicks.PROJECT_MANAGER_WORDS else FacePicks.notMarkable(face)
+
+    /**
+     * T31: the worker of a new hand mark (`picked` or `by_hand`) in a `save_capture` as it was sent ([payload] its
+     * arguments), or null: by face, absent, or a correction of an entry (`name`), which never counts again.
+     */
+    fun handMarkedEmployee(payload: Map<String, String?>): String? {
+        val json = payload["payload"] ?: return null
+        fun field(name: String) = Regex("\"" + name + "\":\"([^\"]*)\"").find(json)?.groupValues?.get(1)
+        if (field("chosen_by") !in setOf(FaceMark.PICKED, FaceMark.BY_HAND) || "\"name\":" in json) return null
+        return field("employee")
+    }
 
     /** The people whose faces the person may register: each worker once, never the person themselves (rule 5). */
     fun facePeople(workers: List<TeamWorker>, me: String?): List<TeamWorker> = workers.filter { it.employee != me }.distinctBy { it.employee }

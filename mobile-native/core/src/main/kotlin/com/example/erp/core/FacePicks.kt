@@ -47,14 +47,15 @@ import java.util.Locale
  * |     |                                                               | (`picksSince`)                          |                    |
  * | K11 | a supervisor's hand marks pass `hand_mark_review_percent` of  | the server's review; the phone counts   |                    |
  * |     | a week's marks                                                | nothing (the older watch is gone)       |                    |
- * | K12 | the clock set back (the registration or a pick dated after    | picking stops until the clock is right  |                    |
- * |     | now)                                                          | (`clockSetBack`)                        |                    |
  * | K13 | not recognised before the session has `failed_checks_mark_by_ | a failed check: take again; no pick and | a failed check of  |
  * |     | hand` failed checks (this one included)                       | no hand marking yet                     | the session        |
  * | K14 | the hourly limit of face checks (the server's `limit_reached`)| only waits: never a failed check, never | nothing            |
  * |     |                                                               | opens hand marking                      |                    |
  * | K15 | `hand_marks_before_reregistration` (default 3) hand marks of  | the face must be registered again       |                    |
  * |     | one worker in a rolling 7 days                                | (`reregistrationDue`)                   |                    |
+ * | K17 | the person is a project manager at any site (not HR, not the  | never marked present here: "A project   | nothing            |
+ * |     | admin), also where they supervise                             | manager does not mark by face. Ask HR or|                    |
+ * |     |                                                               | another supervisor."                    |                    |
  * | K16 | the worker's first registration waits for the PM's approval   | never marked present: "Not approved yet:| nothing            |
  * |     |                                                               | waiting for the project manager."       |                    |
  *
@@ -158,6 +159,9 @@ object FacePicks {
     const val NOT_REGISTERED_WORDS = "Not registered: cannot be marked present until the face is registered."
     const val WAITING_FOR_PM_WORDS = "Not approved yet: waiting for the project manager."
 
+    /** K17: a project manager at any site does no face work at any site (MD, Q1, 1 Dec; core `Access` R12). */
+    const val PROJECT_MANAGER_WORDS = "A project manager does not mark by face. Ask HR or another supervisor."
+
     /** Why a worker with this face cannot be marked (K8, K16), or null when they can. [face] null: no face check here. */
     fun notMarkable(face: WorkerFace?): String? = when (face) {
         null -> "Face marking needs the face part on this phone. Ask your admin."
@@ -167,13 +171,10 @@ object FacePicks {
     }
 
     /** A worker's picks since their registration [registeredAt] (K10: re-registration starts them at 0), whatever the
-     *  phone's clock says now: a clock set back never makes picks disappear (second review, 1 Dec; [clockSetBack]). */
+     *  phone's clock says now: a clock set back never makes picks disappear (second review, 1 Dec). The server
+     *  decides whether picking is blocked (`pick_blocked`). */
     @Suppress("UNUSED_PARAMETER") // [now] is kept so a caller cannot mistake the count for one that depends on it
     fun picksSince(pickTimes: List<Long>, registeredAt: Long, now: Long): Int = pickTimes.count { it >= registeredAt }
-
-    /** K12: the phone's clock is before a recorded time (the registration or a pick): picking stops until the date and
-     *  time are set right, so setting the clock back can never undo the pick limit (second review, 1 Dec). */
-    fun clockSetBack(pickTimes: List<Long>, registeredAt: Long, now: Long): Boolean = registeredAt > now || pickTimes.any { it > now }
 
     /** The times within a rolling 7 days of [now]; a time after [now] (the clock set back) counts as recent. */
     private fun recent(times: List<Long>, now: Long): Int = times.count { now - it < WATCH_DAYS * DAY }

@@ -269,7 +269,31 @@ object Rules {
     }
 
     /** The signed-in person [me] may approve [r]: never their own registration, and never one whose maker is unknown. */
-    fun mayApprove(r: Request, me: String?): Boolean = r.kind == null || (me != null && r.by != null && key(r.by) != key(me))
+    fun mayApprove(r: Request, me: String?): Boolean = me != null && !r.by.isNullOrBlank() && key(me).isNotEmpty() && key(r.by) != key(me)
+
+    /**
+     * [register] for the app (P155; API.md `face_enrol`): every registration that would change a face waits for the
+     * PM, a first one too, and each request names who made it ([by], never blank) and its kind: `first` (a new name,
+     * also registered again while it waits), `look_alike`, `reregistration` (a face in use or deleted, which [register]
+     * already sends to the PM). The trial's own page keeps [register].
+     */
+    fun registerFor(by: String, typed: String, frames: List<FloatArray>, at: Long, alpha: DoubleArray,
+                    people: List<Person>, removed: List<Person>, pending: List<Request>, failures: List<Failure> = emptyList()): Reg {
+        require(by.isNotBlank()) { "a registration needs the person who makes it" }
+        val reg = register(typed, frames, at, alpha, people, removed, pending, failures)
+        val waiting = pending.firstOrNull { key(it.label) == key(typed) }
+        fun kind(r: Request) = when {
+            waiting?.kind == "first" && r.ownScore == null -> "first"
+            r.ownScore != null -> "reregistration"
+            r.lookAlike != null -> "look_alike"
+            else -> "first"
+        }
+        return when (reg) {
+            is Reg.Refuse -> reg
+            Reg.Save -> Reg.Ask(Request(clean(typed), mean(frames), alpha, at, null, kind = "first", by = by))
+            is Reg.Ask -> reg.request.let { r -> Reg.Ask(Request(r.label, r.aura, r.alpha, r.made, r.ownScore, r.lookAlike, r.lookAlikeScore, r.failScore, r.fails, kind(r), by)) }
+        }
+    }
 
     /** Why the PM cannot approve this request now, or null. Checked again at approval: the people may have changed
      *  since the request was made, and requests made before the floor existed are still on the phone (audit T-C3). */

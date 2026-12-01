@@ -485,6 +485,25 @@ class AttendanceTest {
     }
 
     @Test
+    fun t30_aProjectManagerAnywhere_marksNobodyPresent() {
+        val words = "A project manager does not mark by face. Ask HR or another supervisor."
+        assertEquals(words, Attendance.presentBlocked(null, projectManager = true))
+        assertEquals(words, Attendance.presentBlocked(WorkerFace.REGISTERED, projectManager = true))
+        assertEquals(WorkerAction.MARK to words, Attendance.markAction(worker("W1"), "ME", null, stopped = false, projectManager = true))
+    }
+
+    @Test
+    fun t31_aHandMarkCountsOnce_whenSaved_neverForACorrection() {
+        fun sent(face: FaceMark?, entry: String? = null) = Attendance.payload(Attendance.markFields("SITE-A", "SHIFT-DAY",
+            worker("W1", if (entry != null) "Draft" else Attendance.NOT_RECORDED, entry, edit = entry != null), MarkForm(present = true), inside, "data:x", "req-0000000000000001", "cap-0000000000000001", 0, face))
+        assertEquals("W1", Attendance.handMarkedEmployee(sent(FaceMark(FaceMark.BY_HAND, sessionAttempts = listOf("a1")))))
+        assertEquals("W1", Attendance.handMarkedEmployee(sent(FaceMark(FaceMark.PICKED, sessionAttempts = listOf("a1")))))
+        assertNull("by face", Attendance.handMarkedEmployee(sent(FaceMark(FaceMark.MATCHED, attemptId = "a1"))))
+        assertNull("a correction is never counted again", Attendance.handMarkedEmployee(sent(FaceMark(FaceMark.BY_HAND, sessionAttempts = listOf("a1")), entry = "FAE-9")))
+        assertNull("an absence", Attendance.handMarkedEmployee(Attendance.payload(Attendance.markFields("SITE-A", "SHIFT-DAY", worker("W1"), MarkForm(present = false, remarks = "Sick"), inside, null, "req-0000000000000001", "cap-0000000000000001", 0, FaceMark(FaceMark.BY_HAND)))))
+    }
+
+    @Test
     fun theFacesListNeverHoldsTheSignedInPerson() {
         val list = Attendance.facePeople(listOf(worker("W1"), worker("ME"), worker("W1"), worker("W2")), "ME")
         assertEquals(listOf("W1", "W2"), list.map { it.employee })

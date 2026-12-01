@@ -145,6 +145,8 @@ class FrameState(
     val screens: Set<Screen>? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
+    /** A project manager at any site, not HR nor the admin (core `Access` R12): no face work anywhere. */
+    val projectManager: Boolean = false,
 )
 
 /** How long the line of an alert stays at the top of the open app. */
@@ -188,7 +190,10 @@ fun AppFrame(
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
-        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
+        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
+            // TODO(#218 `face_people`): HR has no team sheet, so its list of workers needs `face_people`; until that is
+            // connected, Faces of the team under More is only for those with a team (cleanup 2.54).
+            (it != Tool.FACES || state.screens == null || Screen.MY_TEAM in state.screens)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -338,7 +343,7 @@ private fun MoreScreen(
         val server = state.attendance
         // Face marking only for whom the roles allow it, with the face files (rule 5; a test build without sign-in: all).
         val faces = rememberTeamFaces(state.screens == null || Screen.FACES in state.screens)
-        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces) else TestParts.Team(sign, onLeave = { onTool(null) })
+        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces, state.projectManager) else TestParts.Team(sign, onLeave = { onTool(null) })
         return
     }
     if (tool == Tool.FACES) {

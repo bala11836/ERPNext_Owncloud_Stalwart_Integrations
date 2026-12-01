@@ -128,6 +128,9 @@ class AttendanceScreensTest {
         val sessions = mutableListOf<com.example.erp.core.Capture>()
         /** What the face check does to the session at a capture: none by default; a failed check in a test. */
         var onCapture: (CaptureRun) -> Unit = {}
+        /** True: a face answer waits in [lateFace] until the test sends it. */
+        var holdFace = false
+        var lateFace: (() -> Unit)? = null
         var refreshed = 0
         var settingsOpened = 0
         var holding = false
@@ -150,7 +153,8 @@ class AttendanceScreensTest {
                     faces++
                     faceOf = who?.employee
                     run?.let { sessions += it.session; onCapture(it) }
-                    done(photo?.let { FaceShot(it, verdict) })
+                    val shot = photo?.let { FaceShot(it, verdict) }
+                    if (holdFace) lateFace = { done(shot) } else done(shot)
                 }
             },
             refresh = { refreshed++ },
@@ -177,8 +181,8 @@ class AttendanceScreensTest {
         syncedAt = android.os.SystemClock.elapsedRealtime(),
     )
 
-    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces()) {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces) } }
+    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces(), projectManager: Boolean = false) {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces, projectManager = projectManager) } }
     }
 
     /** Face marking on this phone (the face files and a role with face work), every worker registered unless said. */
@@ -879,6 +883,38 @@ class AttendanceScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun p155_aLateFaceAnswer_neverLandsOnTheNextWorker_onATablet() {
+        val two = worker("EMP-2", "Worker Two")
+        val script = Script()
+        showTeam(script, team(one, two, site = faceSite))
+        tap("Worker One")
+        tap("Present")
+        script.holdFace = true
+        tap("Take the worker's photo")
+        // Beside the list: the next worker opened before Worker One's answer came.
+        tap("Worker Two")
+        tap("Present")
+        script.lateFace!!.invoke()
+        compose.waitForIdle()
+        absent("Photo taken")
+        shown("Take the worker's photo.")
+    }
+
+    @Test
+    fun p155_aProjectManagerAnywhere_isToldSo_notTheFacePart() {
+        // Ravi: supervisor at this site, project manager at another (MD, Q1, 1 Dec): no face work here either.
+        showTeam(Script(), team(one, site = faceSite), faces = null, projectManager = true)
+        shown("A project manager does not mark by face. Ask HR or another supervisor.")
+        absent("Face marking needs the face part")
+        absent("Mark by face")
+        absent("Faces of the team")
+        tap("Worker One")
+        cannotBeTapped("Present")
+        canBeTapped("Absent")
+    }
+
+    @Test
     fun p155_aProjectManager_neverSeesFacesNorMarkByFace() {
         val pmSite = faceSite.copy(supervisor = false, approver = true)
         showTeam(Script(), team(one, site = pmSite), faces = faces())
@@ -1228,7 +1264,7 @@ class AttendanceScreensTest {
     @Test
     fun t18_aSiteWithoutAShiftNow_saysSoAndListsNobody() {
         showTeam(Script(), team(one, site = teamSite.copy(shiftNow = null)))
-        shown("Site A has no shift running now, so nobody can be marked. Ask the attendance manager.")
+        shown("Site A has no shift running now, so nobody can be marked. Ask the admin.")
         absent("Worker One")
     }
 

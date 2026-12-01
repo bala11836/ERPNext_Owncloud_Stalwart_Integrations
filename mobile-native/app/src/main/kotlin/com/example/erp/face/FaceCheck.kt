@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
 import com.example.erp.app.SettingsInUse
 import com.example.erp.core.Capture
+import com.example.erp.core.CaptureStep
 import com.example.erp.core.FaceDecision
 import com.example.erp.core.FaceIdentify
 import com.example.erp.core.FaceMark
@@ -102,10 +104,55 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     }
 }
 
+/**
+ * The team's part of one capture (P155; `core` `FaceIdentify` I1-I10): what is asked of the server and what its answer
+ * does to the capture session [run]. Plain, so it is tested without the face models (TeamCheckTest). [who]: the
+ * worker opened; null while marking by face finds out who. [attempt]: this capture's ID, sent with its
+ * `face_identify`; the server counts a failed check once by it, and a match names it on the mark.
+ */
+internal class TeamCheck(private val run: CaptureRun, private val who: String?, val attempt: String = java.util.UUID.randomUUID().toString()) {
+    /** Set when the capture closed (Back, Again, the screen left): a late answer then changes nothing. */
+    @Volatile var gone = false
+
+    /** I10: the server path is wired here. */
+    val wired: Boolean get() = run.server != null && run.site != null
+
+    /**
+     * Sends one capture. [done] gets the step and the worker it is about, unless the answer came too late: after the
+     * capture closed, or after the session moved on (another worker opened). False when not [wired] (I10).
+     */
+    fun capture(photo: String, after: Int, bands: (failedChecks: Int) -> FaceDecision, done: (CaptureStep, String?) -> Unit): Boolean {
+        val server = run.server ?: return false
+        val site = run.site ?: return false
+        // A session is one person: another worker than the session's starts anew.
+        if (who != null && run.session.person != who) run.session = Capture(who)
+        val before = run.session
+        server.identify(site, photo, attempt, null, emptyList()) { answer ->
+            if (gone || run.session !== before) return@identify
+            val step = TeamCapture.capture(before, attempt, who, answer, after, bands)
+            run.session = step.session
+            done(step, who ?: (answer as? Identified.Match)?.employee)
+        }
+        return true
+    }
+
+    /** A pick of [employee] with the same photo, after the session opened (I5-I8); a late answer is dropped too. */
+    fun pick(photo: String, employee: String, done: (CaptureStep) -> Unit): Boolean {
+        val server = run.server ?: return false
+        val site = run.site ?: return false
+        val before = run.session
+        // A pick is a check of its own: its own attempt ID, so it never counts as one of the session's failed checks.
+        server.identify(site, photo, "$attempt-pick", employee, before.failedAttempts) { answer ->
+            if (gone || run.session !== before) return@identify
+            done(TeamCapture.pick(before, answer))
+        }
+        return true
+    }
+}
+
 /** What one finished capture means, decided once, and the supervisor's pick when the server did not recognise anyone. */
-private class Check(val own: Boolean, val byName: Boolean) {
-    /** This capture's attempt ID, sent with its `face_identify`: the server counts a failed check once by it (P155). */
-    val attempt: String = java.util.UUID.randomUUID().toString() // 36 of A-Z a-z 0-9 -: within the server's 16 to 80
+private class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?) {
+    val attempt: String = team?.attempt ?: java.util.UUID.randomUUID().toString()
     var live by mutableStateOf(false)
     var photo: String? = null
     var picked by mutableStateOf<String?>(null)
@@ -127,7 +174,9 @@ private fun namesOpen(check: Check, run: CaptureRun?): Boolean = check.byName &&
 
 @Composable
 private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: List<FaceWho>, face: Boolean, run: CaptureRun?): Check {
-    val check = remember(s) { Check(own = selfie && who != null, byName = who == null) }
+    val check = remember(s) { Check(own = selfie && who != null, byName = who == null, team = run?.takeIf { !(selfie && who != null) }?.let { TeamCheck(it, who?.employee) }) }
+    // Back, Again or the screen left: an answer still on its way changes nothing (second re-review, 1 Dec).
+    DisposableEffect(s) { onDispose { check.team?.gone = true } }
     val ui by s.ui.collectAsState()
     val result = ui.result
     fun name(label: String) = people.firstOrNull { Rules.key(it.employee) == Rules.key(label) }?.name
@@ -196,42 +245,37 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             return@LaunchedEffect
         }
         // The team (P155): the server's word decides, through `face_identify` with this capture's attempt ID (I1-I4).
-        val server = run?.server
-        val site = run?.site
+        val team = check.team
         val photo = s.photo
-        if (run == null || server == null || site == null || photo == null) {
-            show(FaceDecision(FaceOutcome.TAKE_AGAIN, false, false, FaceIdentify.NOT_CONNECTED), null) // I10
-            return@LaunchedEffect
-        }
-        // A session is one person (item 4 of the second review): another worker than the session's starts anew.
-        if (who != null && run.session.person != who.employee) run.session = Capture(who.employee)
         check.asking = true
-        server.identify(site, photo, check.attempt, null, emptyList()) { answer ->
+        val sent = team != null && photo != null && team.capture(photo, SettingsInUse.now.failedChecksMarkByHand, { n -> bands(who!!.employee, null, n) }) { step, target ->
             check.asking = false
-            val step = TeamCapture.capture(run.session, check.attempt, who?.employee, answer, SettingsInUse.now.failedChecksMarkByHand) { n -> bands(who!!.employee, null, n) }
-            run.session = step.session
-            val target = who?.employee ?: (answer as? Identified.Match)?.employee
             check.picked = target.takeIf { step.decision.outcome != FaceOutcome.FAILED_CHECK }
             check.mark = step.mark
             kept(step.decision, target)
             show(step.decision, target)
         }
+        if (!sent) {
+            check.asking = false
+            show(FaceDecision(FaceOutcome.TAKE_AGAIN, false, false, FaceIdentify.NOT_CONNECTED), null) // I10
+        }
     }
     // A name picked after the session opened (I5-I8): the same photo, checked by the server against that worker.
     val pick = check.picked
     LaunchedEffect(pick) {
-        if (pick == null || !check.byName || check.decision?.outcome != FaceOutcome.FAILED_CHECK || run == null) return@LaunchedEffect
-        val server = run.server ?: return@LaunchedEffect
-        val site = run.site ?: return@LaunchedEffect
+        if (pick == null || !check.byName || check.decision?.outcome != FaceOutcome.FAILED_CHECK) return@LaunchedEffect
+        val team = check.team ?: return@LaunchedEffect
         val photo = check.photo ?: return@LaunchedEffect
         check.asking = true
-        // A pick is a check of its own: its own attempt ID, so it never counts as one of the session's failed checks.
-        server.identify(site, photo, check.attempt + "-pick", pick, run.session.failedAttempts) { answer ->
+        val sent = team.pick(photo, pick) { step ->
             check.asking = false
-            val step = TeamCapture.pick(run.session, answer)
             check.mark = step.mark
             kept(step.decision, pick)
             show(step.decision, pick)
+        }
+        if (!sent) {
+            check.asking = false
+            show(FaceDecision(FaceOutcome.TAKE_AGAIN, false, false, FaceIdentify.NOT_CONNECTED), pick)
         }
     }
     return check

@@ -183,7 +183,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, projectManager: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -199,7 +199,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
-            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces)
+            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces, projectManager = projectManager)
         }
         senses.Camera()
     }
@@ -247,6 +247,7 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
             Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
         }
-        else -> FaceRegister(shown, online, onBack = onLeave, me = me)
+        // Only HR and the admin remove a face (sir, #225, 1 Dec).
+        else -> FaceRegister(shown, online, onBack = onLeave, me = me, mayDelete = everywhere)
     }
 }

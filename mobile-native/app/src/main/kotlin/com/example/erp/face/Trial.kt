@@ -18,24 +18,17 @@ import androidx.core.graphics.scale
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import org.opencv.android.Utils
-import org.opencv.core.Core
-import org.opencv.core.CvType
-import org.opencv.core.Mat
-import org.opencv.core.MatOfDouble
-import org.opencv.core.MatOfPoint2f
-import org.opencv.core.Point
-import org.opencv.core.Rect
-import org.opencv.core.Scalar
-import org.opencv.core.Size
-import org.opencv.dnn.Dnn
-import org.opencv.dnn.Net
-import org.opencv.geometry.Geometry
-import org.opencv.imgproc.Imgproc
 import java.io.ByteArrayOutputStream
 import java.io.File
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import java.nio.ByteBuffer
+import java.nio.FloatBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
+import org.tensorflow.lite.DataType
+import org.tensorflow.lite.Interpreter
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.asin
@@ -73,10 +66,24 @@ private const val SIGMA_CM = 0.15
 // AuraFace-v1's own recognition model (fal, Apache-2.0, sha256 a7933ea5...). Not the other files in its download,
 // which are InsightFace's non-commercial models.
 private const val AURA = "auraface_glintr100.onnx"
+private const val AURA_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60" // deployment/face-models.json
+private const val STRANGERS_SHA256 = "5cab33954d3a87d39c30716c4b8bc745989fa102e9584d06d052982bca7c1f32"
+private const val ICT_SHA256 = "5615de8402a2aa16ead451171c22e095ccfadcce3b6913139d359fff680f483c"
+/** Google's Face Landmarker model (Apache-2.0), the one the trial ran on the Samsung; FaceCamera's as well. */
+internal const val LANDMARKER = "face_landmarker.task"
+internal const val LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+/** Copies of older models left in the app's files, freed at the engine's start: SFace (until 5.4), MiniFASNet as ONNX. */
+internal val OLD_MODELS = listOf("face_recognition_sface_2021dec.onnx", "MiniFASNetV2.onnx", "MiniFASNetV1SE.onnx")
 // The ArcFace face layout (112 x 112): eye on the picture's left, other eye, nose tip, mouth corners left and right.
 private val ARC = doubleArrayOf(38.2946, 51.6963, 73.5318, 51.5014, 56.0252, 71.7366, 41.5493, 92.3655, 70.7299, 92.2041)
-// Silent-Face's MiniFASNet weights (Apache-2.0) as ONNX (yakhyo/face-anti-spoofing), each with its crop scale.
-private val FAS_MODELS = listOf("MiniFASNetV2.onnx" to 2.7, "MiniFASNetV1SE.onnx" to 4.0)
+// Silent-Face's MiniFASNet weights (Apache-2.0) as ONNX (yakhyo/face-anti-spoofing), converted to float32 LiteRT on the PC
+// (onnx2tf 1.28.8; 0 changed decisions on 3,100 synthetic inputs per model against OpenCV DNN), each with its crop
+// scale and the SHA-256 the file must have (MD, 1 Dec 2026: "2 a"; float16 and int8 changed decisions: never used).
+internal class FasModel(val file: String, val scale: Double, val sha256: String)
+internal val FAS_MODELS = listOf(
+    FasModel("MiniFASNetV2_float32.tflite", 2.7, "895b6c1eed51a91590be893911ef96c832f122f224583f62af1fa15f8ab9a6f6"),
+    FasModel("MiniFASNetV1SE_float32.tflite", 4.0, "4978ad69a0e55ef037fab6f7dac70e4e58dc94bc6647202dd50ce751357450a2"),
+)
 
 /** What one camera frame shows. Pixel points are on the upright, unmirrored frame. */
 class Frame(
@@ -99,30 +106,46 @@ class Frame(
     val enhanced: Boolean = false, // the face finder saw a brightened copy (dim light)
 )
 
-/** MediaPipe (points, blink, head angles; it also finds the face) and OpenCV's DNN (MiniFASNet, AuraFace). One thread only. */
+/** MediaPipe (points, blink, head angles; it also finds the face), LiteRT (MiniFASNet) and ONNX Runtime (AuraFace). One thread only. */
 class Engine(context: Context) {
     private val app = context.applicationContext
     var gpu = true
         private set
     private var landmarker = make(app, Delegate.GPU) ?: make(app, Delegate.CPU).also { gpu = false }!!
-    private val fas: List<Pair<Net, Double>>
-    private val aura: Net
-    private val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
+    private val fas: List<Pair<Interpreter, Double>>
+    private val fasIn = ByteBuffer.allocateDirect(FasInput.SIDE * FasInput.SIDE * 3 * 4).order(ByteOrder.nativeOrder())
+    private val fasOut = arrayOf(FloatArray(3))
+    private var frame = IntArray(0) // the frame's pixels, kept between frames of the same size
+    private val ort: OrtEnvironment = OrtEnvironment.getEnvironment()
+    private val aura: OrtSession
     val model = FaceModel.load(context)
     val strangers = Strangers.load(context)
     private var lastTs = 0L
 
     init {
-        File(context.filesDir, "face_recognition_sface_2021dec.onnx").delete() // SFace left in version 5.4: free its old copy
-        fas = FAS_MODELS.map { (name, scale) -> Dnn.readNetFromONNX(copyAsset(context, name).path) to scale }
-        aura = Dnn.readNetFromONNX(copyAsset(context, AURA).path)
+        forgetOldModels(context.filesDir)
+        // One thread and LiteRT's default CPU kernels, as on the PC; never the graphics chip or a float16 path.
+        fas = FAS_MODELS.map { m ->
+            val net = Interpreter(pinnedModel(context, m.file, m.sha256), Interpreter.Options().setNumThreads(1))
+            val input = net.getInputTensor(0)
+            val output = net.getOutputTensor(0)
+            checkFasShape(m.file, input.shape(), input.dataType() == DataType.FLOAT32, output.shape(), output.dataType() == DataType.FLOAT32)
+            net to m.scale
+        }
+        // AuraFace on ONNX Runtime, the voice's engine (MD, 1 Dec 2026: "b"), instead of OpenCV's DNN: the same pinned .onnx,
+        // the same input; on the PC its 512 numbers point the same way as OpenCV's (fas_fixture.py aura). Its usage
+        // statistics stay off, as for the voice. Accepted gap (second review, 1 Dec): ONNX Runtime opens the copy by its
+        // path after copyAsset checked it, instead of the checked bytes, because handing it 250 MB in memory is too much
+        // for a 4 GB phone; the copy lies in the app's own files, which nothing else can write.
+        ort.setTelemetry(false)
+        aura = ort.createSession(copyAsset(context, AURA, AURA_SHA256).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
     }
 
     private fun make(context: Context, delegate: Delegate): FaceLandmarker? = try {
         FaceLandmarker.createFromOptions(
             context,
             FaceLandmarker.FaceLandmarkerOptions.builder()
-                .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").setDelegate(delegate).build())
+                .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(pinnedModel(context, LANDMARKER, LANDMARKER_SHA256)).setDelegate(delegate).build())
                 .setRunningMode(RunningMode.VIDEO)
                 .setNumFaces(2)
                 .setOutputFaceBlendshapes(true)
@@ -192,41 +215,26 @@ class Engine(context: Context) {
     /** Classical brightening, no trained model: contrast lifted locally (CLAHE on the lightness), then a gamma curve that
      *  brings a dark picture's middle up towards mid-grey. */
     fun brighten(bitmap: Bitmap): Bitmap {
-        val rgba = Mat()
-        Utils.bitmapToMat(bitmap, rgba)
-        val rgb = Mat()
-        Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
-        val lab = Mat()
-        Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab)
-        val parts = ArrayList<Mat>()
-        Core.split(lab, parts)
-        clahe.apply(parts[0], parts[0])
-        val mean = Core.mean(parts[0]).`val`[0].coerceIn(1.0, 254.0)
-        if (mean < 110) {
-            val g = (kotlin.math.ln(110 / 255.0) / kotlin.math.ln(mean / 255.0)).coerceIn(0.4, 1.0)
-            val lut = Mat(1, 256, CvType.CV_8U)
-            lut.put(0, 0, ByteArray(256) { i -> (255 * Math.pow(i / 255.0, g)).toInt().coerceIn(0, 255).toByte() })
-            Core.LUT(parts[0], lut, parts[0])
-            lut.release()
-        }
-        Core.merge(parts, lab)
-        Imgproc.cvtColor(lab, rgb, Imgproc.COLOR_Lab2RGB)
-        Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
-        val out = createBitmap(bitmap.width, bitmap.height) // ARGB_8888, as before (the KTX form lint asks for)
-        Utils.matToBitmap(rgba, out)
-        (parts + listOf(rgba, rgb, lab)).forEach { it.release() }
+        // OpenCV's Lab, CLAHE(2.0, 8 x 8) and LUT, ported to Kotlin (FaceLab; FaceImageTest: every byte the same).
+        val w = bitmap.width
+        val h = bitmap.height
+        val argb = IntArray(w * h)
+        bitmap.getPixels(argb, 0, w, 0, 0, w, h)
+        val out = createBitmap(w, h) // ARGB_8888, as before (the KTX form lint asks for)
+        out.setPixels(FaceLab.brighten(argb, w, h), 0, w, 0, 0, w, h)
         return out
     }
 
     /** AuraFace's 512 numbers for a face already lined up at 112 x 112 (RGB, scaled to -1..1, as InsightFace feeds it). */
-    fun auraEmbed(face: Mat): FloatArray {
-        val blob = Dnn.blobFromImage(face, 1 / 127.5, Size(112.0, 112.0), Scalar(127.5, 127.5, 127.5), true, false)
-        aura.setInput(blob)
-        val out = aura.forward()
-        val v = FloatArray(out.total().toInt())
-        out.get(0, 0, v)
-        blob.release(); out.release()
-        return unit(v)
+    fun auraEmbed(face: ByteArray): FloatArray {
+        // OpenCV's blobFromImage(1 / 127.5, mean 127.5, swapRB), made in Kotlin (FaceImageTest: every float the same).
+        val v = OnnxTensor.createTensor(ort, FloatBuffer.wrap(FaceImage.auraBlob(face)), longArrayOf(1, 3, 112, 112)).use { input ->
+            aura.run(mapOf(aura.inputNames.first() to input)).use { out ->
+                @Suppress("UNCHECKED_CAST")
+                (out[0].value as Array<FloatArray>)[0]
+            }
+        }
+        return unit(checkAuraSize(v))
     }
 
     /** Head angles from MediaPipe's transformation matrix (its layout is detected: translation is large). */
@@ -245,21 +253,12 @@ class Engine(context: Context) {
         val h = (y1.toInt() - t).coerceIn(1, bitmap.height - t)
         val crop = Bitmap.createBitmap(bitmap, l, t, w, h)
         val small = crop.scale(160, max(1, 160 * h / w)) // filtered, as before (the KTX form lint asks for)
-        val rgba = Mat()
-        Utils.bitmapToMat(small, rgba)
-        val gray = Mat()
-        Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
-        val lap = Mat()
-        Imgproc.Laplacian(gray, lap, CvType.CV_64F)
-        val mean = MatOfDouble()
-        val sd = MatOfDouble()
-        Core.meanStdDev(lap, mean, sd)
-        val bright = Core.mean(gray).`val`[0]
-        val sharp = sd.toArray()[0].let { it * it }
-        listOf(rgba, gray, lap, mean, sd).forEach { it.release() }
+        val argb = IntArray(small.width * small.height)
+        small.getPixels(argb, 0, small.width, 0, 0, small.width, small.height)
+        val result = FaceImage.quality(argb, small.width, small.height) // OpenCV's grey, Laplacian and meanStdDev
         if (small !== crop) small.recycle()
         if (crop !== bitmap) crop.recycle()
-        return bright to sharp
+        return result
     }
 
     /** One reading of the face MediaPipe found in this frame: MiniFASNet's chance that it is a live face, not a print
@@ -284,18 +283,16 @@ class Engine(context: Context) {
             px(61), py(61),
             px(291), py(291),
         )
-        val rgba = Mat()
-        Utils.bitmapToMat(bitmap, rgba)
-        val bgr = Mat()
-        Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
-        val real = fas.map { (net, scale) -> live(bgr, box, net, scale) }.average()
-        val face = arcCrop(bgr, box)
-        listOf(rgba, bgr).forEach { it.release() }
-        return Reading(real, face)
+        if (frame.size != bitmap.width * bitmap.height) frame = IntArray(bitmap.width * bitmap.height)
+        val argb = frame
+        bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) // camera frames are opaque
+        val real = fas.map { (net, scale) -> live(argb, bitmap.width, bitmap.height, box, net, scale) }.average()
+        return Reading(real, FaceImage.warp(argb, bitmap.width, bitmap.height, arcMatrix(box)))
     }
 
-    /** The face lined up to the ArcFace layout by the scale, turn and shift that best fit the five points (least squares). */
-    private fun arcCrop(bgr: Mat, box: FloatArray): Mat {
+    /** The scale, turn and shift that best move the five points onto the ArcFace layout (least squares), as the 2 x 3
+     *  matrix FaceImage.warp takes (OpenCV's warpAffine, made in Kotlin: FaceImageTest, every byte the same). */
+    private fun arcMatrix(box: FloatArray): DoubleArray {
         val src = DoubleArray(10) { box[4 + it].toDouble() }
         var sx = 0.0; var sy = 0.0; var dx = 0.0; var dy = 0.0
         for (i in 0..4) { sx += src[2 * i] / 5; sy += src[2 * i + 1] / 5; dx += ARC[2 * i] / 5; dy += ARC[2 * i + 1] / 5 }
@@ -307,42 +304,18 @@ class Engine(context: Context) {
         }
         val a = dot / norm // scale x cos
         val b = cross / norm // scale x sin
-        val m = Mat(2, 3, CvType.CV_64F)
-        m.put(0, 0, a, -b, dx - (a * sx - b * sy), b, a, dy - (b * sx + a * sy))
-        val out = Mat()
-        Imgproc.warpAffine(bgr, out, m, Size(112.0, 112.0), Imgproc.INTER_LINEAR)
-        m.release()
-        return out
+        return doubleArrayOf(a, -b, dx - (a * sx - b * sy), b, a, dy - (b * sx + a * sy))
     }
 
-    /** MiniFASNet on the face box widened by its scale, 80 x 80, BGR, 0..255 (as UniFace and Silent-Face do it). */
-    private fun live(bgr: Mat, box: FloatArray, net: Net, scale: Double): Double {
-        val sw = bgr.cols()
-        val sh = bgr.rows()
-        val x = box[0].toDouble()
-        val y = box[1].toDouble()
-        val w = box[2].toDouble().coerceAtLeast(1.0)
-        val h = box[3].toDouble().coerceAtLeast(1.0)
-        val s = min(min((sh - 1) / h, (sw - 1) / w), scale)
-        val cx = x + w / 2
-        val cy = y + h / 2
-        val x1 = max(0, (cx - w * s / 2).toInt())
-        val y1 = max(0, (cy - h * s / 2).toInt())
-        val x2 = min(sw - 1, (cx + w * s / 2).toInt())
-        val y2 = min(sh - 1, (cy + h * s / 2).toInt())
-        if (x2 <= x1 || y2 <= y1) return 0.0
-        val crop = Mat(bgr, Rect(x1, y1, x2 - x1 + 1, y2 - y1 + 1))
-        val small = Mat()
-        Imgproc.resize(crop, small, Size(80.0, 80.0))
-        val blob = Dnn.blobFromImage(small, 1.0, Size(80.0, 80.0), Scalar(0.0, 0.0, 0.0), false, false)
-        net.setInput(blob)
-        val result = net.forward()
-        val v = FloatArray(3)
-        result.get(0, 0, v)
-        val top = v.max()
-        val e = v.map { kotlin.math.exp((it - top).toDouble()) }
-        listOf(crop, small, blob, result).forEach { it.release() }
-        return e[1] / e.sum()
+    /** MiniFASNet on the face box widened by its scale, 80 x 80, BGR, 0..255 (as UniFace and Silent-Face do it), in the
+     *  model's own order: rows, columns, then B, G, R (NHWC). */
+    private fun live(argb: IntArray, width: Int, height: Int, box: FloatArray, net: Interpreter, scale: Double): Double {
+        val small = FasInput.bgr(argb, width, height, box, scale) ?: return 0.0
+        fasIn.rewind()
+        for (b in small) fasIn.putFloat((b.toInt() and 0xff).toFloat())
+        fasIn.rewind()
+        net.run(fasIn, fasOut)
+        return fasLive(fasOut[0])
     }
 }
 
@@ -359,7 +332,7 @@ class Strangers(val race: ByteArray, val gender: ByteArray, val age: ShortArray,
         /** Throws when the file cannot be read: without strangers no check may run (audit T-H8), so the app shows
          *  "Could not start" instead of quietly checking against the registered people only. */
         fun load(context: Context): Strangers {
-            val b = ByteBuffer.wrap(context.assets.open("strangers.bin").use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+            val b = pinned(context.assets.open("strangers.bin").use { it.readBytes() }, "strangers.bin", STRANGERS_SHA256).order(ByteOrder.LITTLE_ENDIAN)
             val n = b.int
             val da = b.int
             val skip = 4 * b.int // numbers of a second model (SFace's, before version 5.4): skipped
@@ -379,20 +352,86 @@ class Strangers(val race: ByteArray, val gender: ByteArray, val age: ShortArray,
 }
 
 /** A model from the app's files, copied out of the APK once. A copy of another size (a cut-off copy, or an older model
- *  of the same name after an update) is made again (audit T-H9); the copy is synced to storage before it is used. */
-fun copyAsset(context: Context, name: String): File {
-    val f = File(context.filesDir, name)
-    val size = context.assets.openFd(name).use { it.length } // models are stored uncompressed (build.gradle.kts)
-    if (f.length() != size) {
-        val part = File(context.filesDir, "$name.part")
-        context.assets.open(name).use { i -> java.io.FileOutputStream(part).use { o -> i.copyTo(o); o.fd.sync() } }
+ *  of the same name after an update) is made again (audit T-H9); the copy is synced to storage before it is used. With
+ *  [sha256], the copy is used only when its checksum is that one (checked at every start); otherwise it is deleted. */
+fun copyAsset(context: Context, name: String, sha256: String? = null): File =
+    // models are stored uncompressed (build.gradle.kts), so the asset's length is the file's
+    copyChecked(context.filesDir, name, context.assets.openFd(name).use { it.length }, { context.assets.open(name) }, sha256)
+
+/** copyAsset's work: a copy of another size is made again; with [sha256], a copy with another checksum is made again
+ *  once from the APK and checked again before it is refused (second review, 1 Dec). */
+internal fun copyChecked(dir: File, name: String, size: Long, open: () -> java.io.InputStream, sha256: String?): File {
+    val f = File(dir, name)
+    fun copy() {
+        val part = File(dir, "$name.part")
+        open().use { i -> java.io.FileOutputStream(part).use { o -> i.copyTo(o); o.fd.sync() } }
         check(part.renameTo(f)) { "could not keep $name" }
+    }
+    if (f.length() != size) copy()
+    if (sha256 != null && f.inputStream().use { sha256Hex(it) } != sha256) {
+        f.delete()
+        copy()
+        checkFile(f, sha256)
     }
     return f
 }
 
-/** One frame's reading; [face] (112 x 112, lined up) is kept for AuraFace and released by whoever keeps it. */
-class Reading(val real: Double, val face: Mat)
+/** AuraFace must give its 512 numbers; anything else stops the check. */
+internal fun checkAuraSize(v: FloatArray): FloatArray {
+    check(v.size == AURA_SIZE) { "AuraFace gave ${v.size} numbers, not $AURA_SIZE" }
+    return v
+}
+
+/** [f] is kept only when its SHA-256 is [sha256]; otherwise it is deleted (the next start copies it again) and refused. */
+internal fun checkFile(f: File, sha256: String) {
+    val got = f.inputStream().use { sha256Hex(it) }
+    if (got != sha256) f.delete()
+    check(got == sha256) { "${f.name}: checksum $got is not the pinned one" }
+}
+
+/** The SHA-256 of everything the stream holds, in small letters. */
+internal fun sha256Hex(input: java.io.InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(1 shl 16)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        digest.update(buffer, 0, n)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/** Frees the copies of [OLD_MODELS] in [dir]. */
+internal fun forgetOldModels(dir: File) = OLD_MODELS.forEach { File(dir, it).delete() }
+
+/** MiniFASNet's model must take one picture of 80 x 80 x 3 floats, rows first and B, G, R last (NHWC), and give three
+ *  floats. A channels-first model has the same number of bytes and would run silently on the wrong order: refused. */
+internal fun checkFasShape(name: String, input: IntArray, inputFloat: Boolean, output: IntArray, outputFloat: Boolean) {
+    check(input.contentEquals(intArrayOf(1, FasInput.SIDE, FasInput.SIDE, 3)) && inputFloat) { "$name: input ${input.contentToString()} is not [1, 80, 80, 3] float32" }
+    check(output.contentEquals(intArrayOf(1, 3)) && outputFloat) { "$name: output ${output.contentToString()} is not [1, 3] float32" }
+}
+
+/** MiniFASNet's three numbers to its chance of a live face (softmax, index 1), in double precision. */
+internal fun fasLive(v: FloatArray): Double {
+    val top = v.max()
+    val e = v.map { kotlin.math.exp((it - top).toDouble()) }
+    return e[1] / e.sum()
+}
+
+/** A model from the app's files, used only when its SHA-256 is the pinned one: a changed, cut-off or missing file stops
+ *  the start (a missing one throws the asset manager's FileNotFoundException). */
+internal fun pinnedModel(context: Context, name: String, sha256: String): ByteBuffer =
+    pinned(context.assets.open(name).use { it.readBytes() }, name, sha256)
+
+/** [bytes] in a direct buffer (as LiteRT and MediaPipe take a model), only when their SHA-256 is [sha256]. */
+internal fun pinned(bytes: ByteArray, name: String, sha256: String): ByteBuffer {
+    val got = sha256Hex(bytes.inputStream())
+    check(got == sha256) { "$name: checksum $got is not the pinned one" }
+    return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).also { it.rewind() }
+}
+
+/** One frame's reading: MiniFASNet's chance of a live face, and [face] (112 x 112, lined up, B, G, R) for AuraFace. */
+class Reading(val real: Double, val face: ByteArray)
 
 /** Scale, rotation (row-major 3x3) and shift that best move src onto dst, weighted (Horn's quaternion method). */
 class Sim(val s: Double, val r: DoubleArray, val t: DoubleArray) {
@@ -402,6 +441,19 @@ class Sim(val s: Double, val r: DoubleArray, val t: DoubleArray) {
             out[3 * i + k] = s * (r[3 * k] * p[3 * i] + r[3 * k + 1] * p[3 * i + 1] + r[3 * k + 2] * p[3 * i + 2]) + t[k]
         return out
     }
+}
+
+/** Horn's symmetric 4 x 4 matrix (row by row) of the 3 x 3 sums; its top eigenvector is the rotation's quaternion. */
+internal fun quaternionMatrix(s: Array<DoubleArray>): DoubleArray {
+    val (xx, xy, xz) = s[0]
+    val (yx, yy, yz) = s[1]
+    val (zx, zy, zz) = s[2]
+    return doubleArrayOf(
+        xx + yy + zz, yz - zy, zx - xz, xy - yx,
+        yz - zy, xx - yy - zz, xy + yx, zx + xz,
+        zx - xz, xy + yx, -xx + yy - zz, yz + zy,
+        xy - yx, zx + xz, yz + zy, -xx - yy + zz,
+    )
 }
 
 fun similarity(src: DoubleArray, dst: DoubleArray, w: DoubleArray): Sim {
@@ -419,24 +471,7 @@ fun similarity(src: DoubleArray, dst: DoubleArray, w: DoubleArray): Sim {
             for (q in 0..2) s[p][q] += w[i] * a * (dst[3 * i + q] - mb[q])
         }
     }
-    val (xx, xy, xz) = s[0]
-    val (yx, yy, yz) = s[1]
-    val (zx, zy, zz) = s[2]
-    val nm = Mat(4, 4, CvType.CV_64F)
-    nm.put(
-        0, 0,
-        xx + yy + zz, yz - zy, zx - xz, xy - yx,
-        yz - zy, xx - yy - zz, xy + yx, zx + xz,
-        zx - xz, xy + yx, -xx + yy - zz, yz + zy,
-        xy - yx, zx + xz, yz + zy, -xx - yy + zz,
-    )
-    val vals = Mat()
-    val vecs = Mat()
-    Core.eigen(nm, vals, vecs)
-    val q = DoubleArray(4)
-    vecs.get(0, 0, q)
-    listOf(nm, vals, vecs).forEach { it.release() }
-    val (q0, qx, qy, qz) = q
+    val (q0, qx, qy, qz) = FaceMaths.topEigen(quaternionMatrix(s)).second
     val r = doubleArrayOf(
         q0 * q0 + qx * qx - qy * qy - qz * qz, 2 * (qx * qy - q0 * qz), 2 * (qx * qz + q0 * qy),
         2 * (qy * qx + q0 * qz), q0 * q0 - qx * qx + qy * qy - qz * qz, 2 * (qy * qz - q0 * qx),
@@ -461,22 +496,27 @@ class FaceModel(
     val rigid: BooleanArray,
 ) {
     private val sw = DoubleArray(POINTS * 3) { sqrt(weight[it / 3]) / SIGMA_CM }
+
+    /** Column [k] of the model (identity numbers first, then expressions). */
+    internal fun column(k: Int) = columns[k]
     private val inverse: DoubleArray
 
     init {
         val n = columns.size
-        val m = Mat(n, n, CvType.CV_64F)
+        val m = DoubleArray(n * n)
         for (a in 0 until n) for (b in a until n) {
             var v = 0.0
             for (i in 0 until POINTS * 3) v += columns[a][i] * columns[b][i] * sw[i] * sw[i]
             if (a == b) v += if (a < 100) 1.0 else 0.5 // prior: identity numbers ~ N(0, 1), expressions freer
-            m.put(a, b, v)
-            m.put(b, a, v)
+            m[a * n + b] = v
+            m[b * n + a] = v
         }
-        val inv = Mat()
-        Core.invert(m, inv, Core.DECOMP_CHOLESKY)
-        inverse = DoubleArray(n * n).also { inv.get(0, 0, it) }
-        m.release(); inv.release()
+        // was OpenCV's invert(DECOMP_CHOLESKY); a matrix that is not positive definite is a broken model file
+        inverse = try {
+            FaceMaths.choleskyInverse(m, n)
+        } catch (e: IllegalStateException) { // only the matrix's own refusal; anything else (out of memory) goes on as it is
+            throw IllegalStateException("The face shape model (ict468.bin) is unusable", e)
+        }
     }
 
     /** The 100 identity numbers that best explain a shape (expressions are fitted and set aside), and the rigid-part error in cm. */
@@ -515,8 +555,7 @@ class FaceModel(
 
     companion object {
         fun load(context: Context): FaceModel {
-            val bytes = context.assets.open("ict468.bin").use { it.readBytes() }
-            val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val b = pinned(context.assets.open("ict468.bin").use { it.readBytes() }, "ict468.bin", ICT_SHA256).order(ByteOrder.LITTLE_ENDIAN)
             val expr = b.int
             fun read(n: Int) = DoubleArray(n) { b.float.toDouble() }
             val canon = read(POINTS * 3)
@@ -534,30 +573,29 @@ fun flatScore(frames: List<Frame>, minYaw: Double = 10.0, minPitch: Double = 8.0
     if (frames.size < 4) return null
     val ref = frames.minBy { abs(it.yaw) + abs(it.pitch) }
     val iod = frames.map { it.iod }.sorted()[frames.size / 2]
-    fun pts(f: Frame) = MatOfPoint2f(*Array(POINTS) { Point(f.uv!![2 * it].toDouble(), f.uv[2 * it + 1].toDouble()) })
-    val a = pts(ref)
+    val a = DoubleArray(POINTS * 2) { ref.uv!![it].toDouble() }
     val scores = mutableListOf<Double>()
     for (f in frames) {
         if (abs(f.yaw - ref.yaw) < minYaw && abs(f.pitch - ref.pitch) < minPitch) continue
-        val b = pts(f)
-        val mask = Mat()
-        val h = Geometry.findHomography(a, b, 8, 3.0, mask) // 8 = RANSAC
-        mask.release()
-        if (!h.empty()) {
-            val m = DoubleArray(9)
-            h.get(0, 0, m)
-            val d = DoubleArray(POINTS) { i ->
-                val x = ref.uv!![2 * i].toDouble()
-                val y = ref.uv[2 * i + 1].toDouble()
-                val z = m[6] * x + m[7] * y + m[8]
-                hypot((m[0] * x + m[1] * y + m[2]) / z - f.uv!![2 * i], (m[3] * x + m[4] * y + m[5]) / z - f.uv[2 * i + 1])
-            }.sorted()
-            scores += d[POINTS / 2] / iod
-        }
-        h.release(); b.release()
+        val b = DoubleArray(POINTS * 2) { f.uv!![it].toDouble() }
+        // OpenCV's findHomography(RANSAC, 3.0) before, now deterministic in Kotlin (FaceImageTest: same decisions).
+        val m = FaceMaths.homography(a, b) ?: continue
+        val score = medianDistance(a, b, m) / iod
+        if (score.isFinite()) scores += score // a score that is not a number counts as none (fail closed)
     }
-    a.release()
     return if (scores.isEmpty()) null else scores.sorted()[scores.size / 2]
+}
+
+/** The middle (upper median) of the distances between the points [src] moved by the homography [m] and [dst]. */
+internal fun medianDistance(src: DoubleArray, dst: DoubleArray, m: DoubleArray): Double {
+    val n = src.size / 2
+    val d = DoubleArray(n) { i ->
+        val x = src[2 * i]
+        val y = src[2 * i + 1]
+        val z = m[6] * x + m[7] * y + m[8]
+        hypot((m[0] * x + m[1] * y + m[2]) / z - dst[2 * i], (m[3] * x + m[4] * y + m[5]) / z - dst[2 * i + 1])
+    }.sorted()
+    return d[n / 2]
 }
 
 
@@ -652,7 +690,7 @@ class Session(
     private var said = ""
     private var saidAt = 0L
     private var otherWay = false
-    private val faces = mutableListOf<Mat>() // lined-up faces for AuraFace
+    private val faces = mutableListOf<ByteArray>() // lined-up faces for AuraFace (112 x 112, B, G, R)
     private var auraList: List<FloatArray>? = null // AuraFace numbers of `faces`, made once
     private var auraMs = 0L
     private var againScore: Double? = null // the last straight-on face against the first ones
@@ -726,9 +764,9 @@ class Session(
         reals += r.real // one per reading, so reals.size counts the readings
         auraList = null
         when {
-            register -> if (faces.size < 5) faces += r.face else r.face.release()
+            register -> if (faces.size < 5) faces += r.face
             faces.size < 2 -> faces += r.face
-            else -> { faces[1].release(); faces[1] = r.face }
+            else -> faces[1] = r.face
         }
         if (!register && !cancelled) { // (plan of 1 Dec, addition 6)
             val shot = r.real to photoUrl(bitmap)
@@ -744,7 +782,6 @@ class Session(
         firstShot = null
         latestShot = null
         reals.clear()
-        faces.forEach { it.release() }
         faces.clear()
         auraList = null
         look.clear()
@@ -969,7 +1006,6 @@ class Session(
         val r = engine.read(bitmap, f) ?: run { timeout(now); return }
         show("Checking it is still you", true)
         val last = engine.auraEmbed(r.face)
-        r.face.release()
         val first = embedAll()
         if (first.isEmpty()) { finish(fail = "No face reading before the moves"); return }
         val score = cosine(last, Rules.mean(first))
@@ -1058,7 +1094,6 @@ class Session(
                 .put("label", label).put("tag", tag).put("title", ui.value.text).put("error", t.toString())) }
                 .onFailure { Log.e(TAG, "the error attempt could not be saved", it) }
         } finally {
-            faces.forEach { it.release() }
             faces.clear()
         }
     }

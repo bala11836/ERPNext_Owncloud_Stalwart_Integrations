@@ -426,6 +426,13 @@ Cloud Messaging 26.0.2 (Google) with the Google Play services and Firebase parts
 
 The icons and the app's mark are simple line drawings made for this app (our own work, same licence).
 
+The face code contains code ported from OpenCV 5.0.0 (Apache-2.0, with BSD-3 portions incl. Berkeley SoftFloat):
+`FaceLab.kt` (from color_lab.cpp, clahe.cpp, softfloat.cpp) and the homography in `FaceImage.kt` (from fundam.cpp,
+ptsetreg.cpp), each with its upstream notices. `THIRD-PARTY-NOTICES.md` holds every notice word for word: the ported
+code and OpenCV's COPYRIGHT file, every library in the release build (made by `tools/notices.py` from the Gradle cache),
+ONNX Runtime's third-party notices, the face add-on's files and the Apache License 2.0. The build bundles it, the app
+shows it under More → Licences, and `checkReleaseContents` checks that the release APK carries it.
+
 ## AI-assisted development
 
 Written with Claude Code and checked by the developer.

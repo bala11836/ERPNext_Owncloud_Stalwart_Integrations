@@ -1,3 +1,5 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipFile
 
 plugins {
@@ -12,7 +14,32 @@ plugins {
 // no voice files, and the face screens say the add-on is not on the phone.
 val faceModels: String = providers.gradleProperty("erpFaceModels").getOrElse("")
 // A folder that is not there (a shared folder offline) must stop the build, never give a build without the models.
-require(faceModels.isEmpty() || file("$faceModels/auraface_glintr100.onnx").isFile) { "erpFaceModels names a folder without the face models: $faceModels" }
+require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_float32.tflite", "MiniFASNetV1SE_float32.tflite").all { file("$faceModels/$it").isFile }) {
+    "erpFaceModels names a folder without the face models: $faceModels"
+}
+
+/** Copies mobile-native/THIRD-PARTY-NOTICES.md into a generated assets folder: the app shows it under More → Licences. */
+abstract class CopyNotices : DefaultTask() {
+    @get:InputFile
+    abstract val notices: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+        notices.get().asFile.copyTo(File(dir, "THIRD-PARTY-NOTICES.md"))
+    }
+}
+
+val copyNotices = tasks.register<CopyNotices>("copyNotices") {
+    notices.set(rootProject.file("THIRD-PARTY-NOTICES.md"))
+    outputDir.set(layout.buildDirectory.dir("generated/notices"))
+}
+androidComponents { onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(copyNotices, CopyNotices::outputDir) } }
 
 android {
     namespace = "com.example.erp.app"
@@ -63,9 +90,7 @@ android {
     }
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
     // The models are read straight from the APK: never squeezed.
-    androidResources { noCompress += listOf("task", "onnx", "bin") }
-    // OpenCV and ONNX Runtime each bring the same C++ library.
-    packaging { jniLibs.pickFirsts += "**/libc++_shared.so" }
+    androidResources { noCompress += listOf("task", "onnx", "bin", "tflite") }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -83,16 +108,14 @@ android {
         }
     }
     lint {
+        // One narrow exception, for the test builds' OpenCV only (lint.xml); the 16 KB check stays on for the rest.
+        lintConfig = file("lint.xml")
         abortOnError = true
         warningsAsErrors = true
         // Version nags are handled by the dependency review, not by lint.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
-        // ponytail: OpenCV 5.0.0 ships its C++ library aligned for 4 KB memory pages only (its own engine is aligned
-        // for 16 KB). Phones with 16 KB pages (some Android 15 and newer) cannot load it: the face check then says it
-        // could not start; nothing else breaks. Remove when OpenCV ships an aligned one (cleanup 2.48).
-        disable += "Aligned16KB"
     }
 }
 
@@ -114,11 +137,16 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.5.3")
     implementation("androidx.camera:camera-view:1.5.3")
     implementation("com.google.mediapipe:tasks-vision:1.2.3")
-    // The face trial's engine, copied as it is (MD, 1 Dec 2026): OpenCV runs MiniFASNet and AuraFace and brightens a dark
-    // picture for the face finder; ONNX Runtime runs Kokoro's voice. The same versions the trial ran on the Samsung;
-    // Apache-2.0 and MIT.
-    implementation("org.opencv:opencv:5.0.0")
+    // ONNX Runtime runs AuraFace and Kokoro's voice; the same version the trial ran on the Samsung; MIT.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // OpenCV is out of the app (MD, 1 Dec 2026: "1 a"): every step it did is in Kotlin, proven equal first
+    // (FaceImageTest). Test builds keep it, only for the comparison page that runs the old steps beside the new ones on a
+    // phone; a release has none (checkReleaseContents).
+    debugImplementation("org.opencv:opencv:5.0.0")
+    // MiniFASNet (the photo-or-screen check) in float32 LiteRT (MD, 1 Dec 2026: "2 a"): the 1.x line, whose only
+    // dependency is its own litert-api; the 2.x line pulls Play services' model delivery. Apache-2.0; OSV: none
+    // (1 Dec 2026); no manifest parts, no permissions, its bundled runtime only (never the Play services one).
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).
@@ -135,23 +163,86 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page.
+// A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page, the
+// comparison page and OpenCV; and its 64-bit libraries must suit 16 KB memory pages.
 // ponytail: reads class names in the dex files; needs the mapping file once shrinking renames classes.
 val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
+
+/** Where each entry's data starts in a zip file, read from its central directory; null for a compressed entry. */
+fun storedOffsets(file: File): Map<String, Long?> {
+    val bytes = file.readBytes()
+    val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val end = (bytes.size - 22 downTo maxOf(0, bytes.size - 65557)).first { b.getInt(it) == 0x06054b50 }
+    var at = b.getInt(end + 16).toLong() and 0xFFFFFFFFL
+    val out = LinkedHashMap<String, Long?>()
+    repeat(b.getShort(end + 10).toInt() and 0xFFFF) {
+        val p = at.toInt()
+        check(b.getInt(p) == 0x02014b50) { "not a zip central directory entry at $p" }
+        val method = b.getShort(p + 10).toInt()
+        val nameLength = b.getShort(p + 28).toInt() and 0xFFFF
+        val extra = b.getShort(p + 30).toInt() and 0xFFFF
+        val comment = b.getShort(p + 32).toInt() and 0xFFFF
+        val local = (b.getInt(p + 42).toLong() and 0xFFFFFFFFL).toInt()
+        val name = String(bytes, p + 46, nameLength, Charsets.UTF_8)
+        val data = local + 30L + (b.getShort(local + 26).toInt() and 0xFFFF) + (b.getShort(local + 28).toInt() and 0xFFFF)
+        out[name] = if (method == 0) data else null
+        at += 46L + nameLength + extra + comment
+    }
+    return out
+}
 tasks.register("checkReleaseContents") {
     group = "verification"
-    description = "Fails when test-build material is inside the release APK."
+    description = "Fails when test-build material or OpenCV is inside the release APK, or a 64-bit library is not 16 KB aligned."
     dependsOn("assembleRelease")
     val apks = releaseApks
+    val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
+    val graph = configurations.named("releaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent }
     doLast {
+        // Every module of the release build has its row in the notices' section 2, and no other module does: adding or
+        // bumping a library stops the build until tools/notices.py has made its notices.
+        val inBuild = sortedSetOf<String>()
+        val seen = mutableSetOf<org.gradle.api.artifacts.component.ComponentIdentifier>()
+        fun walk(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
+            if (!seen.add(c.id)) return
+            (c.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)?.let { inBuild += "${it.group}:${it.module}:${it.version}" }
+            c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { walk(it.selected) }
+        }
+        walk(graph.get())
+        val section = notices.readText().substringAfter("## 2. Libraries in the app").substringBefore("## 3.")
+        val inNotices = Regex("""^\| ([\w.\-]+:[\w.\-]+) \| ([^ |]+) \|""", RegexOption.MULTILINE).findAll(section)
+            .map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSortedSet()
+        check(inBuild == inNotices) { "THIRD-PARTY-NOTICES.md is not the release build's: not in the notices ${inBuild - inNotices}, not in the build ${inNotices - inBuild}; run tools/notices.py" }
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         val found = ZipFile(apk).use { zip ->
             val dex = zip.entries().asSequence().filter { it.name.endsWith(".dex") }
                 .joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) }
             // Class names only (Lpackage/Name;): a real setting may be called "standIn" and is false in a real build.
-            Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
-                listOf("madeUpTraces").filter { it in dex }
+            Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
+                listOf("madeUpTraces", "Lorg/opencv/").filter { it in dex }
         }
         check(found.isEmpty()) { "Test material inside the release APK: $found" }
+        // The licences the app shows (More → Licences) are inside, and are the repository's file as it is.
+        ZipFile(apk).use { zip ->
+            val entry = zip.getEntry("assets/THIRD-PARTY-NOTICES.md") ?: error("The open-source notices are not inside the release APK")
+            check(zip.getInputStream(entry).readBytes().contentEquals(notices.readBytes())) { "The notices inside the release APK are not the repository's" }
+        }
+        // OpenCV only in test builds (its comparison page), and every 64-bit engine aligned for 16 KB memory pages: each
+        // loadable segment of each arm64 library starts on a 16 KB boundary (ELF p_align), as Android 15+ phones need.
+        ZipFile(apk).use { zip ->
+            val libs = zip.entries().asSequence().filter { it.name.startsWith("lib/") && it.name.endsWith(".so") }.toList()
+            check(libs.none { "opencv" in it.name }) { "OpenCV inside the release APK: ${libs.filter { "opencv" in it.name }.map { it.name }}" }
+            val unaligned = libs.filter { it.name.startsWith("lib/arm64-v8a/") }.filter { entry ->
+                val b = ByteBuffer.wrap(zip.getInputStream(entry).readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                // An ELF file of 64 bits, little-endian, or it is refused as unaligned.
+                if (b.capacity() < 64 || b.getInt(0) != 0x464c457f || b.get(4).toInt() != 2 || b.get(5).toInt() != 1) return@filter true
+                val phoff = b.getLong(0x20).toInt()
+                val size = b.getShort(0x36).toInt()
+                (0 until b.getShort(0x38).toInt()).any { i -> b.getInt(phoff + i * size) == 1 && b.getLong(phoff + i * size + 0x30) < 16384 }
+            }.map { it.name }
+            check(unaligned.isEmpty()) { "Libraries not aligned for 16 KB pages: $unaligned" }
+            // Each library stored (not compressed) at a 16 KB boundary of the APK, so the phone maps it in place.
+            val misplaced = storedOffsets(apk).filter { (name, at) -> name.startsWith("lib/") && name.endsWith(".so") && (at == null || at % 16384 != 0L) }.keys
+            check(misplaced.isEmpty()) { "Libraries not stored at a 16 KB boundary: $misplaced" }
+        }
     }
 }

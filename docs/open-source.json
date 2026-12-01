@@ -673,7 +673,7 @@
         "P95"
       ],
       "status": "adopted",
-      "note": "the native app's in-app camera finds the face with Face Landmarker (tasks-vision 1.2.3, model sha256 64184e22...0bc9ff); its usage statistics to Google are blocked: the data transport's backend is removed in the manifest and Google's logging addresses are refused by the network security config, for the uploader in its native engine (MD, 30 November 2026); adopted 30 November 2026",
+      "note": "the native app's in-app camera finds the face with Face Landmarker (tasks-vision 1.2.3, model sha256 64184e22...0bc9ff); its usage statistics to Google are blocked: the data transport's backend is removed in the manifest and Google's logging addresses are refused by the network security config, for the uploader in its native engine (MD, 30 November 2026); its engine (libmediapipe_tasks_jni.so, from tasks-core) carries its own OpenCV 5.1.0 (Apache-2.0) and other third-party code, all named in its NOTICE, which mobile-native/THIRD-PARTY-NOTICES.md holds word for word; adopted 30 November 2026",
       "not_watched": "pinned by version (tasks-vision 1.2.3) and checksum in gradle/verification-metadata.xml, the model by SHA-256; a new version only through a pull request, with the statistics blocks checked again (mobile-native/README.md)"
     },
     {
@@ -722,7 +722,7 @@
         "mobile-native (face add-on, test build)"
       ],
       "status": "adopted",
-      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published; the native app runs the same two files on the phone (MD, 1 December 2026), outside the repository like AuraFace",
+      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published; the native app runs the same two models on the phone, converted to float32 LiteRT on the PC with onnx2tf 1.28.8 (MIT; its download of sample pictures blocked with a synthetic stand-in file) and pinned by SHA-256 in the app (MiniFASNetV2_float32.tflite 895b6c1e...a6f6, MiniFASNetV1SE_float32.tflite 4978ad69...50a2; 0 changed decisions against OpenCV DNN on 3,100 synthetic inputs per model; MD, 1 December 2026), outside the repository like AuraFace",
       "watch": [
         "face_anti_spoofing"
       ]
@@ -738,17 +738,28 @@
       "status": "adopted",
       "note": "3,336 synthetic people, kept as AuraFace numbers only (no picture) in the test-site crowd (custom_hr/test_crowd/); credit: ControlFace10K by HuMInGameLab; the native app carries the same numbers on the phone (strangers.bin, sha256 5cab3395...1f32; MD, 1 December 2026), outside the repository",
       "not_watched": "a fixed dataset, used once to make the test crowd (tools/make_face_test_crowd.py)",
-      "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0)"
+      "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no pictures"
     },
     {
       "name": "OpenCV for Android",
       "repo": "https://github.com/opencv/opencv",
+      "licence": "Apache-2.0 (with BSD-3-Clause portions, incl. Berkeley SoftFloat 3c)",
+      "used_in": [
+        "mobile-native (face add-on)"
+      ],
+      "status": "adopted",
+      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): the org.opencv Java library and its .so files are out of the app (MD, 1 December 2026: \"1 a\"); test builds keep them only for the comparison page, and the release check refuses them. Code ported into the release (Apache-2.0, with BSD-3 portions incl. Berkeley SoftFloat): FaceLab.kt (color_lab.cpp, clahe.cpp, softfloat.cpp) and FaceImage.kt (fundam.cpp, ptsetreg.cpp), with the upstream notices in those files and, word for word with OpenCV's COPYRIGHT file, in mobile-native/THIRD-PARTY-NOTICES.md, which the app shows under More, Licences; the other steps are written anew in Kotlin, each proven equal on synthetic inputs first. MediaPipe's engine carries its own OpenCV 5.1.0, credited under MediaPipe; adopted 1 December 2026.",
+      "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
+    },
+    {
+      "name": "LiteRT (TensorFlow Lite runtime for Android)",
+      "repo": "https://github.com/google-ai-edge/LiteRT",
       "licence": "Apache-2.0",
       "used_in": [
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): runs MiniFASNet and AuraFace on the phone and brightens a dark picture for the face finder, as in the face trial; no manifest parts, no network use; its libc++_shared.so is aligned for 4 KB pages only (lint check Aligned16KB off; 16 KB-page phones cannot start the face check); adopted 1 December 2026",
+      "note": "com.google.ai.edge.litert:litert 1.4.2 and its litert-api 1.4.2 (Google Maven; OSV: none, 1 December 2026): runs MiniFASNet (float32) on the phone with its bundled CPU runtime, never the Google Play services runtime (that one sends usage data); the 1.x line has no other dependency, no manifest parts and no permissions, and its engine is aligned for 16 KB pages; the 2.x line was not taken because it pulls Play services' model delivery (MD, 1 December 2026: \"2 a\"); adopted 1 December 2026",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {
@@ -759,7 +770,7 @@
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "com.microsoft.onnxruntime:onnxruntime-android 1.32.0 (OSV: none, 1 December 2026): runs the Kokoro voice on the phone; it starts usage statistics to Microsoft (mobile.events.data.microsoft.com, with the Android ID) from ai.onnxruntime.TelemetryInitializer: the provider is removed in the manifest, the address refused by the network security config and telemetry switched off in code (setTelemetry(false)); it merges ACCESS_NETWORK_STATE; adopted 1 December 2026",
+      "note": "com.microsoft.onnxruntime:onnxruntime-android 1.32.0 (OSV: none, 1 December 2026): runs the Kokoro voice and AuraFace (since 1 December 2026, MD's decision \"b\": the same pinned .onnx, its numbers equal to OpenCV DNN's on the PC) on the phone; it starts usage statistics to Microsoft (mobile.events.data.microsoft.com, with the Android ID) from ai.onnxruntime.TelemetryInitializer: the provider is removed in the manifest, the address refused by the network security config and telemetry switched off in code (setTelemetry(false)); it merges ACCESS_NETWORK_STATE; adopted 1 December 2026",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {

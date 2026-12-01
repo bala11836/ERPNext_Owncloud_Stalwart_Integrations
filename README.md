@@ -77,14 +77,14 @@ MariaDB, PostgreSQL, Redis, Python, Node.js, CoreDNS, Tailscale, Linux kernel, U
 hls.js, OpenVINO Open Model Zoo (SSDLite MobileNet v2), restic, RustFS, Grafana, Loki, Alloy, Prometheus,
 node_exporter, cAdvisor, Expo and Expo Router, React Native, React, MediaPipe (Face Landmarker), OpenCV
 (opencv-python-headless), YuNet (OpenCV Zoo), AuraFace v1, MiniFASNet ONNX weights (face-anti-spoofing),
-ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0), OpenCV for Android, ONNX Runtime for Android,
-Kokoro-82M (int8 ONNX) and voices Heart, Bella, misaki (word sound dictionaries), ICT Face Model (Light),
-Synapse, Matrix Authentication Service, Sygnal, Firebase Cloud Messaging (Google service) and Element Web.
-Used before: Raven (removed from the ERP image in P108 (owner, 27 November 2026); Matrix replaces it as the
-internal chat (P73)), Collabora Online (used until November 2026, replaced by ONLYOFFICE Docs, P42). Thank you
-to their communities. Each remains under its own licence; the full list with licences, where each is used, how
-we track it and what we are evaluating is in [docs/open-source.md](docs/open-source.md) (see also
-LICENSES.md).
+ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no pictures,
+OpenCV for Android, LiteRT (TensorFlow Lite runtime for Android), ONNX Runtime for Android, Kokoro-82M (int8
+ONNX) and voices Heart, Bella, misaki (word sound dictionaries), ICT Face Model (Light), Synapse, Matrix
+Authentication Service, Sygnal, Firebase Cloud Messaging (Google service) and Element Web. Used before: Raven
+(removed from the ERP image in P108 (owner, 27 November 2026); Matrix replaces it as the internal chat (P73)),
+Collabora Online (used until November 2026, replaced by ONLYOFFICE Docs, P42). Thank you to their communities.
+Each remains under its own licence; the full list with licences, where each is used, how we track it and what
+we are evaluating is in [docs/open-source.md](docs/open-source.md) (see also LICENSES.md).
 <!-- OPEN-SOURCE:END -->
 
 ## AI-assisted development
@@ -101,7 +101,9 @@ under the **GNU Affero General Public License v3.0 or later**
 ([LICENSE](LICENSE)): if you run a modified version as a network service, you
 must offer its users the modified source. Upstream products, the app icons
 from frappe/suite and the Bulwark and ONLYOFFICE derived files keep their own
-notices; see [LICENSES.md](LICENSES.md).
+notices; see [LICENSES.md](LICENSES.md). The native app contains code ported
+from OpenCV 5.0.0 (Apache-2.0, with BSD-3 portions incl. Berkeley SoftFloat);
+its notices are in [mobile-native/THIRD-PARTY-NOTICES.md](mobile-native/THIRD-PARTY-NOTICES.md).
 
 Names such as ERPNext, Frappe, ownCloud, ONLYOFFICE, Stalwart, authentik and
 Paperless-ngx are trademarks of their owners and are used here only to say

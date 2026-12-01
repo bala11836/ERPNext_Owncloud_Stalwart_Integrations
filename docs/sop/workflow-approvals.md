@@ -58,9 +58,13 @@ would let them approve their own.
    without an approval are made and matched at once, as before. The same holds for ERPNext's other buttons that make
    a document and submit it straight away: a payment request, a raw material request from a sales order, a stock
    entry made from an item, a subcontracting order, an asset transfer, a project budget and a proforma invoice. The
-   person sees "It was made as a draft and waits for its approval." with a link to the draft. A document that ERPNext
-   makes inside another one's submission (for example an exchange gain or loss entry inside a payment) is not held:
-   it is submitted with the document it belongs to.
+   person sees "It was made as a draft and waits for its approval." with a link to the draft. Also: **splitting a
+   batch** makes the new batch at once, but its Repack stock entry is a draft until approved; a **Production Plan's
+   "Make Material Request"** and a **Job Card's stock entry for a semi-finished item** save what they make as drafts
+   ("What it makes was saved as a draft and waits for its approval."), even when "Submit" was ticked; a
+   **Subcontracting Order** created from a Purchase Order with "Submit" asked is saved as a draft. A document that
+   ERPNext makes inside another one's submission (for example an exchange gain or loss entry inside a payment) is not
+   held: it is submitted with the document it belongs to.
 8. **Data Import cannot submit what needs approval** (owner, 1 December 2026). For a kind of document with an
    approval, the Data Import box **"Submit after import" is refused** when the import is saved or started; the
    person sees '"Submit after import" is off for <document type>: its documents are submitted through their

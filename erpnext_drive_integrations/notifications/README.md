@@ -85,7 +85,10 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   (`not_through_workflow`); saves inside the request are left alone. The Bank Reconciliation Tool's calls that make
   an entry run ERPNext's own code with the submit held back (`hold_submit`) for a document type under such a
   workflow, so the entry is a draft for its approval (`waits_for_approval`); the same for ERPNext's other calls that
-  make and submit one document (`entry_points.WRAPPED`). Only the outermost document is held. Data Import's "Submit
+  make and submit one document (`entry_points.WRAPPED`; positional arguments bound to ERPNext's names, ERPNext's
+  own HTTP methods kept). Only the outermost document is held. A Subcontracting Order asked to be submitted is saved
+  as a draft instead; a split batch's Repack entry is held and the batch still answered; Production Plan's and Job
+  Card's methods (`SUBMIT_SWITCHES`) run with their own submit switch off for a gated type. Data Import's "Submit
   after import" is refused for such a type (`check_data_import`, and again at start), and so is a "Document Status"
   column of 1 (`refuse_import_submit`).
 - `approvals.guard_own_approval` (validate, before submit, before update after submit, before cancel): the people a

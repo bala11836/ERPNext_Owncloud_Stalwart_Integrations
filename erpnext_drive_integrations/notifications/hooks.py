@@ -56,6 +56,7 @@ override_whitelisted_methods = {
     "erpnext.assets.doctype.asset.asset.transfer_asset": _entry + "asset_transfer",
     "erpnext.projects.doctype.project.costing.project_budgets.create_project_budget": _entry + "project_budget",
     "erpnext.selling.doctype.proforma_invoice.proforma_invoice.make_proforma_invoice": _entry + "proforma_invoice",
+    "erpnext.stock.doctype.batch.batch.split_batch": _entry + "split_batch",
 }
 # After Frappe has signed the caller in (token, API key, cookie): the REST routes.
 auth_hooks = [_entry + "check_rest"]

@@ -752,8 +752,20 @@ Made against: v16.60.2 (`2df0425`).
   `create_bulk_payment_entry_and_reconcile`, `payment_request.make_payment_request`,
   `sales_order.make_raw_material_request`, `stock_entry_utils.make_stock_entry`,
   `purchase_order.make_subcontracting_order`, `asset.transfer_asset`, `project_budgets.create_project_budget` and
-  `proforma_invoice.make_proforma_invoice` call ERPNext's own function through `frappe.call` (so every argument
-  Frappe would pass reaches it, `company_bank_account` included), the bulk bank ones once per bank transaction. A
+  `proforma_invoice.make_proforma_invoice` and `batch.split_batch` call ERPNext's own function through
+  `frappe.call` (so every argument Frappe would pass reaches it, `company_bank_account` included; positional
+  arguments, as `frappe.model.mapper.make_mapped_doc` and `map_docs` send them, are bound to ERPNext's parameter names
+  with `inspect.signature(...).bind_partial`), the bulk bank ones once per bank transaction, and keep ERPNext's own
+  HTTP methods (`@frappe.whitelist()` where ERPNext's is, so GET still works). `make_subcontracting_order` catches
+  every error around its own `submit()` and writes "Submit Action Failed" on the order, so for a gated Subcontracting
+  Order it is called with `submit` off and `save` on instead of being held. `split_batch` answers the new batch,
+  read from the held Repack entry's target row (`batch_no`, or its Serial and Batch Bundle's entry). Document
+  methods through `run_doc_method` that submit what they make (`SUBMIT_SWITCHES`: Production Plan
+  `make_material_request`, which reads `submit_material_request` from the document sent and keeps it after
+  `load_from_db`; Job Card `make_stock_entry_for_semi_fg_item(auto_submit)`) run with that switch off for a gated
+  Material Request or Stock Entry; a Production Plan called by name is sent whole (`as_dict`, with its `modified`, so
+  Frappe's `check_if_latest` still holds). Not covered: the same methods through v2's fixed `/api/v2/method/run_doc_method`
+  route, where only submit and cancel are checked. A
   `before_submit` hook (`entry_points.hold_submit`), during the call only, raises before anything of the submission
   is written for the outermost document of a type with an active workflow and a submitted state; it relies on
   `frappe.flags.currently_saving` (Frappe adds a document in `set_user_and_timestamp`, before `before_submit`, and
@@ -767,14 +779,13 @@ Made against: v16.60.2 (`2df0425`).
   (`refuse_import_submit`) fails a row the importer would insert or save with `docstatus` 1 while
   `frappe.flags.in_import` is set (not at a migrate). Cancel All without a list (`docs=None`, which Frappe hands to a
   discovery job) is refused when the root or a document type linking to it (`get_linked_doctypes`) has a workflow with
-  a cancel step. v2's `run_doc_method` reads `document` (a document without a name, or not in the database, counts
+  a cancel step; so is a Cancel All past Frappe's listing cap, found by calling its own `keep_currently_linked` (it
+  raises `frappe.model.delete_doc.LinkedDocumentsOverflow`). v2's `run_doc_method` reads `document` (a document without a name, or not in the database, counts
   as new). Not wrapped, after reading ERPNext 886ab6a and Frappe HR 1b2d7e0 (whitelisted functions that submit):
   the POS calls (`pos_invoice.create_payment_request`, `update_payments`, `point_of_sale.create_opening_voucher`),
   bank statement imports (`insert_transactions`, `create_bank_entries`), Unreconcile Payment, Transaction Deletion
-  Record, the stock reports' repost entries, `batch.split_batch` (its answer is the new batch's name, which a held
-  call cannot give), the document methods called through `run_doc_method` that submit inside (Production Plan
-  `make_material_request`, Workstation `complete_job`, Job Card `make_stock_entry_for_semi_fg_item`, Leave Allocation
-  `create_leave_adjustment`, Appraisal `add_feedback`), Frappe HR's loops (`mark_employee_attendance`,
+  Record, the stock reports' repost entries, the other document methods called through `run_doc_method` that
+  submit inside (Workstation `complete_job`, Leave Allocation `create_leave_adjustment`, Appraisal `add_feedback`), Frappe HR's loops (`mark_employee_attendance`,
   `create_assignment_for_multiple_employees`), `create_interview_feedback` and `review_request`; see the work item. (6) At every migrate, Frappe HR's `HR Settings`
   fields `prevent_self_leave_approval` and `prevent_self_expense_approval` are set to 1 (both exist in Frappe HR
   16.60.0, checked on the test site on 1 December 2026), and a `validate` hook on HR Settings refuses unticking them

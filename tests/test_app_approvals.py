@@ -80,15 +80,30 @@ class Calls:
         save.cancel = lambda *a: record(('form_cancel', a)) or 'ok'
         linked_with = types.ModuleType('frappe.desk.form.linked_with')
         linked_with.cancel_all_linked_docs = lambda docs, **k: record(('cancel_all', docs)) or 'ok'
+        self.overflow = False
+        delete_doc = types.ModuleType('frappe.model.delete_doc')
+        delete_doc.LinkedDocumentsOverflow = type('LinkedDocumentsOverflow', (Exception,), {})
+
+        def keep_currently_linked(docs, action, root_doctype, root_name, ignore=None, limit=None):
+            if self.overflow:
+                raise delete_doc.LinkedDocumentsOverflow()
+            return docs
+        linked_with.keep_currently_linked, linked_with.deduplicated = keep_currently_linked, lambda docs: docs
+        linked_with.MAX_LINKED_DOCUMENTS_LISTED = 500
+        linked_with.get_linked_doctypes = lambda doctype: {'Purchase Order': {}} if doctype == 'Supplier' else {}
+        sys.modules[delete_doc.__name__] = delete_doc
         bulk = types.ModuleType('frappe.desk.doctype.bulk_update.bulk_update')
         bulk.submit_cancel_or_update_docs = lambda *a: record(('bulk', a)) or 'queued'
         handler = types.ModuleType('frappe.handler')
-        handler.run_doc_method = lambda method, **k: record(('run_doc_method', method)) or 'ok'
+        handler.run_doc_method = lambda method, **k: record(('run_doc_method', method, k)) or 'ok'
         form = types.ModuleType('frappe.desk.form')
         form.save, form.linked_with = save, linked_with
         bulk_package = types.ModuleType('frappe.desk.doctype.bulk_update')
         bulk_package.bulk_update = bulk
         fake.client, fake.handler = client, handler
+        model = types.ModuleType('frappe.model')
+        model.__path__ = []
+        sys.modules.setdefault('frappe.model', model)
         for module in (client, save, linked_with, bulk, handler, form, bulk_package):
             sys.modules[module.__name__] = module
         for name in ('frappe.desk', 'frappe.desk.doctype'):
@@ -721,6 +736,44 @@ class EntryPoints(unittest.TestCase):
         self.refused(entry_points.cancel_all_linked_docs, docs=None, root_doctype='Supplier', root_name='S1')
         self.assertEqual(entry_points.cancel_all_linked_docs(docs=None, root_doctype='Item', root_name='I1'), 'ok')
 
+    def test_cancel_all_past_the_listing_cap_is_refused_like_a_discovery(self):
+        self.calls.overflow = True
+        self.refused(entry_points.cancel_all_linked_docs, docs='[]', root_doctype='Supplier', root_name='S1')
+        self.assertEqual(entry_points.cancel_all_linked_docs(docs='[]', root_doctype='Item', root_name='I1'), 'ok')
+        self.calls.overflow = False
+        self.assertEqual(entry_points.cancel_all_linked_docs(docs='[]', root_doctype='Supplier', root_name='S1'), 'ok',
+                         'within the cap every document is checked by name instead')
+
+    def test_document_methods_that_submit_what_they_make_run_with_their_switch_off(self):
+        WORKFLOWS['Material Request'] = WORKFLOWS['Expense Claim']
+        WORKFLOWS['Stock Entry'] = WORKFLOWS['Expense Claim']
+        MODULES['Material Request'] = MODULES['Stock Entry'] = 'Buying'
+        told = []
+        fake.msgprint = lambda message, **k: told.append(message)
+        try:
+            plan = {'doctype': 'Production Plan', 'name': 'PP-1', 'submit_material_request': 1}
+            entry_points.run_doc_method('make_material_request', docs=json.dumps(plan))
+            sent = json.loads(self.calls.ran[-1][2]['docs'])
+            self.assertEqual((sent['name'], sent['submit_material_request']), ('PP-1', 0))
+            self.site.docs[('Production Plan', 'PP-2')] = Doc(doctype='Production Plan', name='PP-2',
+                                                              submit_material_request=1, modified=T0)
+            entry_points.run_doc_method('make_material_request', dt='Production Plan', dn='PP-2')
+            sent = self.calls.ran[-1][2]
+            self.assertEqual((sent['dt'], json.loads(sent['docs'])['submit_material_request']), (None, 0),
+                             'called by name: sent whole, with the switch off')
+            entry_points.run_doc_method('make_stock_entry_for_semi_fg_item',
+                                        docs=json.dumps({'doctype': 'Job Card', 'name': 'JC-1'}),
+                                        args=json.dumps({'auto_submit': 1}))
+            self.assertEqual(json.loads(self.calls.ran[-1][2]['args']), {'auto_submit': False})
+            self.assertEqual(len(told), 3)
+        finally:
+            for name in ('Material Request', 'Stock Entry'):
+                WORKFLOWS.pop(name)
+                MODULES.pop(name)
+        entry_points.run_doc_method('make_material_request', docs=json.dumps(plan))
+        self.assertEqual(json.loads(self.calls.ran[-1][2]['docs']) if isinstance(self.calls.ran[-1][2]['docs'], str)
+                         else self.calls.ran[-1][2]['docs'], plan, 'not gated: passed on unchanged')
+
     def rest(self, method, path, form=None, json_body=None, user='pm@x'):
         fake.session.user = user
         fake.request = types.SimpleNamespace(method=method, path=path, get_json=lambda silent=True: json_body)
@@ -880,7 +933,11 @@ class HeldCalls(unittest.TestCase):
         tool.create_payment_entry_and_reconcile = payment_and_reconcile
         sys.modules[entry_points.BANK_TOOL] = tool
         request = types.ModuleType('erpnext.accounts.doctype.payment_request.payment_request')
-        request.make_payment_request = lambda dt=None, dn=None, submit_doc=None: make('Journal Entry', 'PR-1')
+        def make_payment_request(dt=None, dn=None, submit_doc=None):
+            if not submit_doc:
+                return (dt, dn)
+            return make('Journal Entry', 'PR-1')
+        request.make_payment_request = make_payment_request
         sys.modules[request.__name__] = request
 
     def tearDown(self):
@@ -932,6 +989,66 @@ class HeldCalls(unittest.TestCase):
                 bank_transaction_name='BT-1', payment_entry_doc={'name': 'PE-NEW', 'docstatus': 1})
         self.assertEqual(code(), 'not_through_workflow')
         self.assertNotIn(('PE-NEW', 'inserted'), self.made)
+
+    def test_frappes_mapper_calls_by_position(self):
+        """`make_mapped_doc` calls `method(source_name)`: the wrapper binds it to ERPNext's own names."""
+        answer = entry_points.payment_request('Sales Order', 'SO-1')
+        self.assertEqual(answer, ('Sales Order', 'SO-1'))
+
+    def test_a_gated_subcontracting_order_is_saved_as_a_draft_not_failed(self):
+        order = types.ModuleType('erpnext.buying.doctype.purchase_order.purchase_order')
+        got = []
+
+        def make_subcontracting_order(source_name, target_doc=None, save=False, submit=False, notify=False):
+            got.append((source_name, save, submit))
+            return Doc(doctype='Subcontracting Order', name='SCO-1')
+        order.make_subcontracting_order = make_subcontracting_order
+        sys.modules[order.__name__] = order
+        WORKFLOWS['Subcontracting Order'] = WORKFLOWS['Expense Claim']
+        MODULES['Subcontracting Order'] = 'Buying'
+        try:
+            answer = entry_points.subcontracting_order('PO-1', None, True, True)   # positional, as the mapper may
+            self.assertEqual(got, [('PO-1', True, False)], 'saved, not submitted: no "Submit Action Failed"')
+            self.assertEqual(answer.name, 'SCO-1')
+            self.assertEqual(self.told, [entry_points.WAITS_DOC + ' <a>SCO-1</a>'])
+            entry_points.subcontracting_order('PO-1')                              # no submit asked: as ERPNext
+            self.assertEqual(got[-1], ('PO-1', False, False))
+        finally:
+            WORKFLOWS.pop('Subcontracting Order')
+            MODULES.pop('Subcontracting Order')
+            sys.modules.pop(order.__name__)
+
+    def test_a_split_batch_keeps_its_repack_entry_as_a_draft_and_answers_the_batch(self):
+        batch = types.ModuleType('erpnext.stock.doctype.batch.batch')
+        WORKFLOWS['Stock Entry'] = WORKFLOWS['Expense Claim']
+        MODULES['Stock Entry'] = 'Stock'
+        site, made = self.site, self.made
+
+        def split_batch(batch_no, item_code, warehouse, qty, new_batch_id=None):
+            site.docs[('Batch', 'B-NEW')] = Doc(doctype='Batch', name='B-NEW')
+            entry = Doc(doctype='Stock Entry', name='STE-1', docstatus=0,
+                        items=[Row(s_warehouse='W'), Row(t_warehouse='W', batch_no='B-NEW')])
+            site.docs[('Stock Entry', 'STE-1')] = entry
+            made.append(('STE-1', 'inserted'))
+            fake.flags.currently_saving.append(('Stock Entry', 'STE-1'))
+            entry_points.hold_submit(entry)
+            made.append(('STE-1', 'submitted'))
+            return 'B-NEW'
+        batch.split_batch = split_batch
+        sys.modules[batch.__name__] = batch
+        try:
+            self.assertEqual(entry_points.split_batch(batch_no='B-1', item_code='I', warehouse='W', qty=1), 'B-NEW')
+            self.assertEqual(self.made, [('STE-1', 'inserted')], 'the Repack entry waits for its approval')
+        finally:
+            WORKFLOWS.pop('Stock Entry')
+            MODULES.pop('Stock Entry')
+            sys.modules.pop(batch.__name__)
+
+    def test_erpnexts_own_http_methods_are_kept(self):
+        methods = {name: allowed for _, name, *_, allowed in entry_points.WRAPPED}
+        self.assertIsNone(methods['subcontracting_order'], 'any method, GET included, as ERPNext allows')
+        self.assertIsNone(methods['raw_material_request'])
+        self.assertEqual(methods['bank_journal_entry'], ['POST', 'PUT'])
 
     def test_a_payment_request_made_and_submitted_for_the_person_is_a_draft(self):
         self.site.docs[('Journal Entry', 'PR-1')] = Doc(doctype='Journal Entry', name='PR-1', docstatus=0)

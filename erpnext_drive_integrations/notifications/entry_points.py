@@ -179,6 +179,39 @@ def bulk_submit_cancel_or_update(doctype, docnames, action='submit', data=None, 
     return bulk_update.submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)
 
 
+# Document methods that make and submit other documents: for a gated type, called with their own submit switch off,
+# so what they make stays a draft (no hold inside their loops). (document type, method): (made type, how).
+SUBMIT_SWITCHES = {
+    ('Production Plan', 'make_material_request'): ('Material Request', 'doc_field', 'submit_material_request'),
+    ('Job Card', 'make_stock_entry_for_semi_fg_item'): ('Stock Entry', 'argument', 'auto_submit'),
+}
+SWITCHED_OFF = 'What it makes was saved as a draft and waits for its approval.'
+
+
+def _switch_off(method, docs, dt, dn, args):
+    """(docs, dt, dn, args) with the submit switch off when the method makes a gated document type."""
+    doc = _parse(docs)
+    doctype = doc.get('doctype') if isinstance(doc, dict) else dt
+    switch = SUBMIT_SWITCHES.get((doctype, method))
+    if not switch or not gated(switch[0]):
+        return docs, dt, dn, args, False
+    made, how, field = switch
+    if how == 'argument':
+        values = _parse(args) if args else {}
+        values = dict(values) if isinstance(values, dict) else {}
+        if not values.get(field):
+            return docs, dt, dn, args, False
+        values[field] = False
+        return docs, dt, dn, json.dumps(values), True
+    if not isinstance(doc, dict):
+        # Called by name: Frappe would load it; send it whole instead, with the switch off (its `modified` keeps
+        # Frappe's check that it is the latest).
+        doc = frappe.get_doc(dt, dn).as_dict()
+    if not doc.get(field):
+        return docs, dt, dn, args, False
+    return json.dumps(dict(doc, **{field: 0}), default=str), None, None, args, True
+
+
 @frappe.whitelist(allow_guest=True)
 def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
     """As Frappe's own, which a guest may call: Frappe's inner call still checks the document method's own whitelist
@@ -190,8 +223,12 @@ def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
             check_named(doc.get('doctype'), doc.get('name'), target)
         else:
             check_named(dt, dn, target)
+    docs, dt, dn, args, switched = _switch_off(method, docs, dt, dn, args or arg)
     from frappe import handler
-    return handler.run_doc_method(method, docs=docs, dt=dt, dn=dn, arg=arg, args=args)
+    answer = handler.run_doc_method(method, docs=docs, dt=dt, dn=dn, arg=None if switched else arg, args=args)
+    if switched:
+        frappe.msgprint(_(SWITCHED_OFF), indicator='orange', alert=True)
+    return answer
 
 
 def _check_linked_doctypes(root_doctype):
@@ -206,6 +243,20 @@ def _check_linked_doctypes(root_doctype):
             approvals._refuse(_(REFUSED), 'not_through_workflow', frappe.PermissionError)
 
 
+def _overflows(docs, root_doctype, root_name, ignore_doctypes_on_cancel_all):
+    """Whether Frappe would hand this Cancel All to its discovery job: more links than it lists (its own
+    `keep_currently_linked` raising `LinkedDocumentsOverflow`)."""
+    from frappe.desk.form import linked_with
+    from frappe.model.delete_doc import LinkedDocumentsOverflow
+    try:
+        linked_with.keep_currently_linked(
+            linked_with.deduplicated(_parse(docs) or []), 'cancel', root_doctype, root_name,
+            _parse(ignore_doctypes_on_cancel_all) or [], limit=linked_with.MAX_LINKED_DOCUMENTS_LISTED)
+    except LinkedDocumentsOverflow:
+        return True
+    return False
+
+
 @frappe.whitelist()
 def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_doctype=None, root_name=None):
     """Every document Frappe would cancel (the linked ones and the root), checked before Frappe cancels any of them
@@ -213,6 +264,8 @@ def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_d
     if root_doctype and root_name:
         check_named(root_doctype, root_name, 2)
     if docs is None and root_doctype:
+        _check_linked_doctypes(root_doctype)
+    elif root_doctype and root_name and _overflows(docs, root_doctype, root_name, ignore_doctypes_on_cancel_all):
         _check_linked_doctypes(root_doctype)
     for doc in _parse(docs) or []:
         if isinstance(doc, dict):
@@ -278,6 +331,8 @@ def _held_answer(entry, shape, bank_transaction=None, key=None):
         return {'transaction': transaction, key: frappe.get_doc(entry['doctype'], entry['name']).as_dict(),
                 'waits_for_approval': True, 'entry': entry}
     _tell(entry, WAITS_DOC)
+    if shape == 'split_batch':
+        return _split_batch_answer(entry)
     draft = frappe.get_doc(entry['doctype'], entry['name'])
     if shape == 'name':
         return draft.name
@@ -304,57 +359,104 @@ def held_call(call, shape='doc', bank_transaction=None, key=None):
 
 BANK = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'
 BANK_TOOL = BANK.rstrip('.')
+POST = ['POST', 'PUT']
+ANY = None          # ERPNext's own `@frappe.whitelist()`: every method, GET included
 # (Frappe's dotted path, our name, how the answer looks, the bank transaction argument, the list argument of a bulk
-# call, the key of the entry in the answer)
+# call, the key of the entry in the answer, the HTTP methods ERPNext's own allows)
 WRAPPED = [
-    (BANK + 'create_journal_entry_bts', 'bank_journal_entry', 'bank', 'bank_transaction_name', None, None),
-    (BANK + 'create_payment_entry_bts', 'bank_payment_entry', 'bank', 'bank_transaction_name', None, None),
+    (BANK + 'create_journal_entry_bts', 'bank_journal_entry', 'bank', 'bank_transaction_name', None, None, POST),
+    (BANK + 'create_payment_entry_bts', 'bank_payment_entry', 'bank', 'bank_transaction_name', None, None, POST),
     (BANK + 'create_internal_transfer', 'bank_internal_transfer', 'bank', 'bank_transaction_name', None,
-     'payment_entry'),
+     'payment_entry', POST),
     (BANK + 'create_bulk_internal_transfer', 'bank_bulk_internal_transfer', 'bank', None, 'bank_transaction_names',
-     'payment_entry'),
+     'payment_entry', POST),
     (BANK + 'create_bank_entry_and_reconcile', 'bank_entry_and_reconcile', 'bank', 'bank_transaction_name', None,
-     'journal_entry'),
+     'journal_entry', POST),
     (BANK + 'create_bulk_bank_entry_and_reconcile', 'bank_bulk_entry_and_reconcile', 'bank', None,
-     'bank_transactions', 'journal_entry'),
+     'bank_transactions', 'journal_entry', POST),
     (BANK + 'create_payment_entry_and_reconcile', 'bank_payment_entry_and_reconcile', 'bank', 'bank_transaction_name',
-     None, 'payment_entry'),
+     None, 'payment_entry', POST),
     (BANK + 'create_bulk_payment_entry_and_reconcile', 'bank_bulk_payment_entry_and_reconcile', 'bank', None,
-     'bank_transaction_names', 'payment_entry'),
+     'bank_transaction_names', 'payment_entry', POST),
     ('erpnext.accounts.doctype.payment_request.payment_request.make_payment_request', 'payment_request', 'doc',
-     None, None, None),
+     None, None, None, POST),
     ('erpnext.selling.doctype.sales_order.sales_order.make_raw_material_request', 'raw_material_request', 'doc',
-     None, None, None),
-    ('erpnext.stock.doctype.stock_entry.stock_entry_utils.make_stock_entry', 'stock_entry', 'doc', None, None, None),
-    ('erpnext.buying.doctype.purchase_order.purchase_order.make_subcontracting_order', 'subcontracting_order', 'doc',
-     None, None, None),
-    ('erpnext.assets.doctype.asset.asset.transfer_asset', 'asset_transfer', 'none', None, None, None),
+     None, None, None, ANY),
+    ('erpnext.stock.doctype.stock_entry.stock_entry_utils.make_stock_entry', 'stock_entry', 'doc', None, None, None,
+     ANY),
+    ('erpnext.buying.doctype.purchase_order.purchase_order.make_subcontracting_order', 'subcontracting_order',
+     'subcontracting', None, None, None, ANY),
+    ('erpnext.assets.doctype.asset.asset.transfer_asset', 'asset_transfer', 'none', None, None, None, POST),
     ('erpnext.projects.doctype.project.costing.project_budgets.create_project_budget', 'project_budget', 'name',
-     None, None, None),
+     None, None, None, POST),
     ('erpnext.selling.doctype.proforma_invoice.proforma_invoice.make_proforma_invoice', 'proforma_invoice', 'name',
-     None, None, None),
+     None, None, None, ANY),
+    ('erpnext.stock.doctype.batch.batch.split_batch', 'split_batch', 'split_batch', None, None, None, POST),
 ]
 
 
+def gated(doctype):
+    """Whether a document type's workflow submits it: an active workflow with a submitted state."""
+    workflow = approvals.workflow_of(doctype)
+    return bool(workflow and rules.docstatus_change_refused(0, 1, workflow.get('states'), workflow.get('transitions')))
+
+
+def _arguments(function, args, kwargs):
+    """The call's arguments by name, also when they came by position (Frappe's mapper calls `method(source_name)`
+    and `method(*args)`)."""
+    import inspect
+    try:
+        bound = inspect.signature(function).bind_partial(*args).arguments if args else {}
+    except TypeError:
+        frappe.throw(_('These arguments do not fit {0}.').format(getattr(function, '__name__', function)))
+    return dict(kwargs, **bound)
+
+
+def _subcontracting(call, values):
+    """ERPNext's `make_subcontracting_order` catches any error around its own submit and writes "Submit Action
+    Failed" on the order. So for a gated Subcontracting Order it is not held: it is called with `submit` off (saved
+    instead), which leaves a clean draft, and the person is told it waits for approval."""
+    if not (values.get('submit') and gated('Subcontracting Order')):
+        return call(values)
+    order = call(dict(values, submit=False, save=True))
+    if order is not None and getattr(order, 'name', None):
+        _tell({'doctype': order.doctype, 'name': order.name}, WAITS_DOC)
+    return order
+
+
+def _split_batch_answer(entry):
+    """`split_batch` answers the new batch's name, saved before its Repack Stock Entry: read from the held entry."""
+    stock_entry = frappe.get_doc(entry['doctype'], entry['name'])
+    rows = [row for row in stock_entry.get('items') or [] if row.get('t_warehouse')]
+    bundle = rows[0].get('serial_and_batch_bundle') if rows else None
+    return (rows[0].get('batch_no') if rows else None) or (
+        bundle and frappe.db.get_value('Serial and Batch Entry', {'parent': bundle}, 'batch_no'))
+
+
 def _wrapper(path, shape, bank_arg, bulk_arg, key):
-    def call(**kwargs):
-        def original(**values):
-            return frappe.call(frappe.get_attr(path), **values)
+    def call(*args, **kwargs):
+        function = frappe.get_attr(path)
+        values = _arguments(function, args, kwargs)
+
+        def original(given):
+            return frappe.call(function, **given)
+        if shape == 'subcontracting':
+            return _subcontracting(original, values)
         if bulk_arg:
             out = []
-            for name in _parse(kwargs.get(bulk_arg)) or []:
-                answer = held_call(lambda name=name: original(**dict(kwargs, **{bulk_arg: [name]})), shape, name, key)
+            for name in _parse(values.get(bulk_arg)) or []:
+                answer = held_call(lambda name=name: original(dict(values, **{bulk_arg: [name]})), shape, name, key)
                 out.extend(answer if isinstance(answer, list) else [answer])
             return out
-        return held_call(lambda: original(**kwargs), shape, kwargs.get(bank_arg) if bank_arg else None, key)
+        return held_call(lambda: original(values), shape, values.get(bank_arg) if bank_arg else None, key)
     return call
 
 
-for _path, _name, _shape, _bank_arg, _bulk_arg, _key in WRAPPED:
+for _path, _name, _shape, _bank_arg, _bulk_arg, _key, _methods in WRAPPED:
     _function = _wrapper(_path, _shape, _bank_arg, _bulk_arg, _key)
     _function.__name__ = _name
     _function.__doc__ = f'{_path}, with the submit held back for a document under a workflow (P118).'
-    globals()[_name] = frappe.whitelist(methods=['POST', 'PUT'])(_function)
+    globals()[_name] = (frappe.whitelist(methods=_methods) if _methods else frappe.whitelist())(_function)
 
 
 def refuse_import_submit(doc, method=None):

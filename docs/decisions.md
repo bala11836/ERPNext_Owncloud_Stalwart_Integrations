@@ -69,7 +69,14 @@ discussion that led to a decision is not repeated here.
     document (a payment request, a raw material request, a stock entry, a subcontracting order, an asset transfer, a
     project budget, a proforma invoice). Only the outermost document is held: one submitted inside another's
     submission goes through with it, so nothing is half submitted. The screens get the answer shape they expect, and
-    the Desk shows a link to the draft. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
+    the Desk shows a link to the draft. On the sixth review (owner's rule: an approval is never skipped), three more
+    were closed: splitting a batch keeps its Repack Stock Entry as a draft and still answers the new batch; a
+    Production Plan's "Make Material Request" and a Job Card's semi-finished stock entry run with their own submit
+    switch off when Material Request or Stock Entry has such a workflow, so what they make stays a draft; and a
+    Subcontracting Order asked to be submitted is saved as a draft instead (ERPNext catches errors around its own
+    submit, so holding it would leave a "Submit Action Failed" comment). The wrappers take positional arguments, as
+    Frappe's mapper sends them, and keep ERPNext's own HTTP methods. Cancel All past Frappe's listing cap (which it
+    hands to a discovery job) is refused like one without a list. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
     document status on every save, was dropped: it broke the submits and cancels ERPNext makes inside a request and
     a plain Cancel on a workflow without a cancel step.
   - **A mark can never let a person decide:** saving a workflow refuses "Sends for approval" except on a step out of
@@ -86,9 +93,10 @@ discussion that led to a decision is not repeated here.
 - **Why:** the app's Inbox must decide payments, purchases and leave without sending the person to the Desk, and a
   decision must never be made on something that changed or was already decided while the screen was open. The owner's
   rule must hold however a state is moved, not only through our call.
-- **Where:** `erpnext_drive_integrations/notifications/approvals.py`, `api.py`, `rules.py`, `events.py`,
-  `hooks.py`, `setup.py`, `custom_hr/API.md` ("Other approvals in the app"), the notifications README,
-  `docs/sop/workflow-approvals.md`, register FRAPPE-35, `tests/test_app_approvals.py`. AI-assisted by Claude Code.
+- **Where:** `erpnext_drive_integrations/notifications/approvals.py`, `entry_points.py`, `api.py`, `rules.py`,
+  `events.py`, `hooks.py`, `setup.py`, `custom_hr/API.md` ("Other approvals in the app"), the notifications README,
+  `docs/sop/workflow-approvals.md`, register FRAPPE-35, `tests/test_app_approvals.py`,
+  `tests/test_notification_service.py`. AI-assisted by Claude Code.
 
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 

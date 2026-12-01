@@ -720,6 +720,146 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_native_bootstrap.py`, `tests/test_request_ids.py`, `tests/test_mobile_push.py` (offline;
   Frappe's and Google's side only on the test site).
 
+### FRAPPE-35 The app's approvals stand in front of Frappe's workflow action; nobody moves their own document's state; a person submits or cancels a document under a workflow through it (P118)
+
+- **What:** (1) The phone app decides other approvals (the business apps' documents under a workflow) through
+  `notifications.api.approval_decide`, which calls Frappe's own `frappe.model.workflow.apply_workflow(doc, action)`
+  after its own checks. It relies on `get_workflow_name` (the document type's active workflow), the cached Workflow
+  document (`workflow_state_field`, `states` with `doc_status` and `allow_edit`, `transitions` with `allowed`),
+  `get_transitions(doc)` (the actions the signed-in person may take, by role and condition), `apply_workflow` raising
+  `ValidationError` for a refused action and `TimestampMismatchError` when the document changed, the `Workflow`
+  comment it writes on each transition (its author is who acted), `frappe.get_doc(..., for_update=True)` locking the
+  row (under MariaDB 11.8's `innodb_snapshot_isolation` the database may refuse the wait: `QueryDeadlockError`, or
+  `QueryTimeoutError`, both answered `busy`), a `queue_in_background` type's submission or cancellation being queued,
+  `Document.has_permlevel_access_to`, `precision`, `meta.get_title_field`, and DocType `module` with Module Def
+  `app_name` (only `erpnext`, `hrms`, `india_compliance`, `india_payroll`, `payment_integration_utils` and
+  `razorpayx_integration` document types are decided here). (2) **Two custom fields on Workflow Transition**, made at
+  every migrate (`notifications/setup.py`): `sends_for_approval` ("Sends for approval") and `withdraws_request`
+  ("Withdraws the request"), both off by default. Only the migrate that first makes them ticks "Sends for approval"
+  on the transitions out of a Draft-like first state (status 0) allowed to that state's `allow_edit` role, into
+  another status-0 state that waits for another role's decision. A `validate` hook on Workflow refuses "Sends for
+  approval" except on a step out of the first state into a status-0 state that waits for another role's decision
+  (it has a way out, not itself marked, allowed to a different role), and "Withdraws the request" on a step into a status-1 state; a Property Setter turns
+  on `track_changes` for Workflow at every migrate. (3) **A `doc_events["*"]` guard** (`approvals.guard_own_approval`)
+  on `validate`, `before_submit`, `before_update_after_submit` and `before_cancel`, comparing with
+  `get_doc_before_save`: the people a document belongs to (who made it or an earlier amended version; the employee it
+  is for or pays) may move its workflow state only through a marked transition, into a cancelled state or back into
+  the first state, so Frappe's own Desk buttons, `bulk_workflow_approval` and a direct save of the state field (the
+  form, `frappe.client.set_value`, `PUT /api/resource`) follow the owner's rule; Frappe's own `validate_workflow` has
+  no such check, and the transition's "allow self approval" is overruled. A save that does not move the state is not
+  touched. (4) **The request's entry points** (`notifications/entry_points.py`): `override_whitelisted_methods` for
+  `frappe.client.insert`, `insert_many`, `save`, `submit`, `cancel`, `set_value`, `bulk_update`,
+  `frappe.desk.form.save.savedocs` and `cancel`, `frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs`,
+  `run_doc_method` (also as `runserverobj` and `frappe.handler.run_doc_method`, `allow_guest` as Frappe's own) and
+  `frappe.desk.form.linked_with.cancel_all_linked_docs` (with its root); each takes Frappe's own arguments, checks,
+  then calls Frappe's own function. `savedocs` uses Frappe's map (`Save` 0, `Submit` 1, `Update` 1, `Cancel` 2). An
+  `auth_hooks` entry, which Frappe runs in `validate_auth` after the token, API-key and cookie sign-in, reads
+  `frappe.request` for `/api/resource` and `/api/v1/resource` (the body through `frappe.api.v1.get_request_form_data`,
+  and `run_method`), `/api/v2/document` (the JSON body; `/method/submit` and `/method/cancel`; a name holding "/"),
+  `/api/v2/method/run_doc_method` (a fixed v2 route that no override reaches) and `/api/v2/mcp` (JSON-RPC
+  `tools/call` of `call_document_method`, `create_document`, `update_document`; their argument names `doctype`,
+  `name`, `method`, `data` are read as we expect them, to check against Frappe's MCP code). A caller who is not
+  signed in is answered `not_allowed`. The rule: on a document type with an active workflow, a submission
+  (0 to 1, also an insert with `docstatus` 1) is refused when the workflow has a submitted state, a cancellation
+  (1 to 2) only when it has a transition into a cancelled state (as Frappe's own `can_cancel_document`). Refused
+  with `not_through_workflow`, for everyone but the Administrator. (5) **The Bank Reconciliation Tool, other make-and-submit calls, and Data Import** (owner, 1 December 2026):
+  overrides (`entry_points.WRAPPED`) of ERPNext's `bank_reconciliation_tool.create_journal_entry_bts`,
+  `create_payment_entry_bts`, `create_internal_transfer`, `create_bulk_internal_transfer`,
+  `create_bank_entry_and_reconcile`, `create_bulk_bank_entry_and_reconcile`, `create_payment_entry_and_reconcile`,
+  `create_bulk_payment_entry_and_reconcile`, `payment_request.make_payment_request`,
+  `sales_order.make_raw_material_request`, `stock_entry_utils.make_stock_entry`,
+  `purchase_order.make_subcontracting_order`, `asset.transfer_asset`, `project_budgets.create_project_budget` and
+  `proforma_invoice.make_proforma_invoice` and `batch.split_batch` call ERPNext's own function through
+  `frappe.call` (so every argument Frappe would pass reaches it, `company_bank_account` included; positional
+  arguments, as `frappe.model.mapper.make_mapped_doc` and `map_docs` send them, are bound to ERPNext's parameter names
+  with `inspect.signature(...).bind_partial`), the bulk bank ones once per bank transaction, and keep ERPNext's own
+  HTTP methods (`@frappe.whitelist()` where ERPNext's is, so GET still works). `make_subcontracting_order` catches
+  every error around its own `submit()` and writes "Submit Action Failed" on the order, so for a gated Subcontracting
+  Order it is called with `submit` off and `save` on instead of being held. `split_batch` answers the new batch,
+  read from the held Repack entry's target row (`batch_no`, or its Serial and Batch Bundle's entry). Document
+  methods through `run_doc_method` that submit what they make (`SUBMIT_SWITCHES`: Production Plan
+  `make_material_request`, which reads `submit_material_request` from the document sent and keeps it after
+  `load_from_db`; Job Card `make_stock_entry_for_semi_fg_item(auto_submit)`) run with that switch off for a gated
+  Material Request or Stock Entry; a Production Plan called by name is sent whole (`as_dict`, with its `modified`, so
+  Frappe's `check_if_latest` still holds). On the routes that call Frappe's own document-method runners, which no
+  override reaches (and a body rewritten in an auth hook may not be what they read), these two methods are refused
+  (`not_through_workflow`, pointing to the Desk button) when the switch is on and the type they make is gated: v2's
+  fixed `/api/v2/method/run_doc_method` (`document.submit_material_request`, `kwargs.auto_submit`), v2's
+  `/api/v2/document/<doctype>/<name>/method/<method>` and v1's `/api/resource/<doctype>/<name>` with `run_method`
+  (`execute_doc_method` passes `frappe.form_dict` as the method's arguments; a Production Plan's switch is read as
+  stored), and the MCP tool `call_document_method` (`doctype`, `name`, `method`, `args`). A
+  `before_submit` hook (`entry_points.hold_submit`), during the call only, raises before anything of the submission
+  is written for the outermost document of a type with an active workflow and a submitted state; it relies on
+  `frappe.flags.currently_saving` (Frappe adds a document in `set_user_and_timestamp`, before `before_submit`, and
+  removes it after the save) to tell a nested submission (left alone) from the outermost one, and puts that list
+  back after the call. A document that would be inserted already submitted is refused. The answers keep each
+  caller's shape (the bank transaction; `{transaction, payment_entry|journal_entry}`; the document; its name) with
+  `waits_for_approval`, and `frappe.msgprint` shows a link to the draft (`get_link_to_form`). This relies on each
+  function inserting, then submitting, then matching, as in ERPNext 16.60.0 (`886ab6a`). A `validate` hook on Data
+  Import refuses `submit_after_import` for such a type, an override of
+  `frappe.core.doctype.data_import.data_import.form_start_import` checks again at start, and a `before_submit` hook
+  (`refuse_import_submit`) fails a row the importer would insert or save with `docstatus` 1 while
+  `frappe.flags.in_import` is set (not at a migrate). Cancel All without a list (`docs=None`, which Frappe hands to a
+  discovery job) is refused when the root or a document type linking to it (`get_linked_doctypes`) has a workflow with
+  a cancel step; so is a Cancel All past Frappe's listing cap, found by calling its own `keep_currently_linked` (it
+  raises `frappe.model.delete_doc.LinkedDocumentsOverflow`). v2's `run_doc_method` reads `document` (a document without a name, or not in the database, counts
+  as new). Not wrapped, after reading ERPNext 886ab6a and Frappe HR 1b2d7e0 (whitelisted functions that submit):
+  the POS calls (`pos_invoice.create_payment_request`, `update_payments`, `point_of_sale.create_opening_voucher`),
+  bank statement imports (`insert_transactions`, `create_bank_entries`), Unreconcile Payment, Transaction Deletion
+  Record, the stock reports' repost entries, the other document methods called through `run_doc_method` that
+  submit inside (Workstation `complete_job`, Leave Allocation `create_leave_adjustment`, Appraisal `add_feedback`), Frappe HR's loops (`mark_employee_attendance`,
+  `create_assignment_for_multiple_employees`), `create_interview_feedback` and `review_request`; see the work item. (6) At every migrate, Frappe HR's `HR Settings`
+  fields `prevent_self_leave_approval` and `prevent_self_expense_approval` are set to 1 (both exist in Frappe HR
+  16.60.0, checked on the test site on 1 December 2026), and a `validate` hook on HR Settings refuses unticking them
+  outside a migrate. Made against Frappe 16.60.2 and Frappe HR 16.60.0 on 1 December 2026. The Desk keeps Frappe's
+  own workflow buttons.
+- **How:** our code only; nothing of Frappe's is patched. Our overrides replace Frappe's whitelisted entry points:
+  if another installed app overrides the same method, the last app's override wins (Frappe takes the last hook).
+  The guard and the entry points are part of the notification service and are off when that feature is switched
+  off (`cloud_features`).
+- **Files:** `erpnext_drive_integrations/notifications/approvals.py`, `entry_points.py`, `api.py`, `rules.py`,
+  `events.py`, `hooks.py`, `setup.py`, `docs/sop/workflow-approvals.md`.
+- **Upgrade:** **re-check** that the workflow names above still exist with the same arguments; that
+  `get_transitions` still applies roles and conditions for the session user; that `apply_workflow` still writes its
+  `Workflow` comment; that the guard's four events still run for every save that changes the state field, with
+  `get_doc_before_save` answering there; **that each overridden method still has the arguments our wrapper passes**
+  (`insert(doc)`, `insert_many(docs)`, `save(doc)`, `submit(doc)`, `cancel(doctype, name)`,
+  `set_value(doctype, name, fieldname, value)`, `bulk_update(docs)`, `savedocs(doc, action)`,
+  `save.cancel(doctype, name, workflow_state_fieldname, workflow_state)`,
+  `submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)`,
+  `run_doc_method(method, docs, dt, dn, arg, args)`, `cancel_all_linked_docs(docs, ignore_doctypes_on_cancel_all, root_doctype, root_name)`,
+  the wrapped calls' insert-submit-match order (their arguments pass through `frappe.call`), that
+  `frappe.flags.currently_saving` is still filled before `before_submit` and emptied after the save,
+  `form_start_import(data_import)`, Data Import's `submit_after_import` and its importer still running
+  `before_submit` for a row with `docstatus` 1, `get_linked_doctypes(doctype)`, v2 `run_doc_method(method,
+  document, kwargs)`, and whether a new whitelisted call makes and submits a document (then add it to `WRAPPED`)), that `auth_hooks` still run
+  after the token sign-in, that `get_request_form_data` keeps its name, that v2's fixed routes and the MCP tools keep
+  their names and arguments,
+  and whether a new whitelisted call or REST route can submit or cancel a document (then add it); that Workflow
+  Transition still has `allow_self_approval` (our fields are inserted after it) and Workflow Document State
+  `allow_edit`; and that the two HR Settings fields keep their names. **Loud** if a name or an argument moves (the
+  call fails with an error, so the Desk's Save or Submit breaks: test them first after an upgrade); **silent** if
+  the guard's events stop running for a path, a new entry point appears, or an HR Settings field is renamed.
+- **Test-site check:** a purchase order workflow with two levels of approvers, a Draft first step, a withdraw step and
+  a cancel step. Both approvers see it at their level; one decides; the other gets `decided` with who and when; a
+  changed document is refused with `changed`; the creator gets no actions and `own_document`, also with the Desk's
+  button and with `frappe.client.set_value` on the state field, but can send, withdraw, cancel and take it back to
+  Draft; the form's Submit and its Update on a draft, `frappe.client.submit`, a REST `POST` with `docstatus` 1 (v1 as
+  JSON and as a form, v2), a v2 `/method/submit` on a name holding "/", v2 `run_doc_method`, an MCP
+  `call_document_method` submit, cancel-all-linked from a workflow document, and a bulk submit of 20 are refused with
+  `not_through_workflow` before anything is queued; the same `POST` by an API-key Administrator passes; a Journal
+  Entry and a bulk internal transfer from the Bank Reconciliation Tool, under a workflow, are made as drafts and the
+  answer says they wait for approval, and once approved they can be matched; a Data Import with "Submit after
+  import" for a workflow type is refused on save and at start; a plain Cancel on a type whose workflow has no cancel
+  step works; a gain or loss Journal Entry made by a payment, and a Payroll Entry's submit and cancel (accrual entry,
+  slips), work as before; a single-step workflow that starts at Pending cannot be moved by its own person; saving a
+  workflow with "Sends for approval" on an approving step is refused and the change history lists every mark; a
+  repeat with the same request ID answers the first answer with `repeated`; after the first migrate, the log lists
+  the transitions ticked "Sends for approval" and HR Settings shows both "prevent self approval" boxes ticked, and
+  unticking one is refused.
+- **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
+  test site).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.

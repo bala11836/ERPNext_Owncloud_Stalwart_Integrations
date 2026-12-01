@@ -671,6 +671,96 @@ Any signed-in person. Answers `items[]` (`key`, `label`, `approver`: `Project ma
 `fixed[]` (`key`, `label`, `approver`) for what the code fixes: `attendance` and `face_registration`, the project
 manager's. The admin sets the screen in the Desk (Field Approval Settings).
 
+## Other approvals in the app (P118)
+
+Payments, purchases, leave, petty cash, the store and any other business document under a workflow. These calls
+are in the notification service: `/api/method/erpnext_drive_integrations.notifications.api.<name>`. ERPNext's own
+workflow decides who may act (by role and the workflow's conditions); the Desk keeps its own workflow buttons. Only
+the business apps' document types are decided here (ERPNext, Frappe HR, India Compliance, India Payroll and the
+payment apps): Frappe's own, Insights' and our own modules' documents (attendance, its exceptions, face
+registrations, team assignments, tasks) are refused with `own_screen` and never listed, even when an admin attaches
+a workflow to one of them.
+
+**Nobody decides their own document** (owner, 1 December 2026), whatever the workflow's "allow self approval" says:
+not who made it or an earlier version it was amended from, not the employee it is for (a leave application, an
+expense claim, an Employee record), not the employee a payment goes to (party type Employee). Such a person gets no
+actions, is refused with `own_document`, and the document does not wait for them (it is not in their `waiting` or
+`approvals`). **The same rule holds on every save:** moving a document's workflow state by the Desk's buttons,
+ERPNext's bulk approval or a direct save of the state field is refused the same way (`own_document`, 403). The
+document's own person may only send it (a transition ticked **Sends for approval**), withdraw it (ticked **Withdraws
+the request**), cancel it (into a state of document status 2) or take it back into the workflow's first state; see
+the [workflow approvals SOP](../../docs/sop/workflow-approvals.md). **A document under an active workflow is
+submitted or cancelled through it:** where a person's own request names the document (Frappe's client, form and bulk
+calls, `run_doc_method`, and the REST routes `/api/resource`, `/api/v1/resource` and `/api/v2/document`), on a document type with an active workflow, a submission (also a new document inserted already submitted) is refused when the workflow has a submitted state, and a cancellation only when the workflow has a transition into a cancelled state (as Frappe's own `can_cancel_document`; without one, a plain Cancel is how the document is cancelled)
+(`not_through_workflow`, 403, for everyone). The documents the system submits inside a request are not affected. Frappe HR's own "prevent self approval" settings for leave and expense
+claims are switched on at every migrate, and unticking them is refused.
+
+### `waiting` (GET): the Desk link
+
+Each of `items` now also carries `path`: where the thing opens in the Desk (`/desk/<document-type>/<ID>`, the ID
+URL-encoded), for a thing the app has no screen of its own for (point 4.1).
+
+### `approvals` (GET) and `approval` (GET)
+
+`approvals` takes `after` (optional: the `next` of the page before) and answers `items` (oldest first, at most 100),
+`more` (true when there are others) and `next` (the `after` of the next page, `null` on the last; a marker that is not
+one of ours is refused with `after_invalid`).
+They come from the same waiting records as the numbers of `waiting`; a document the person may no longer read is
+left out, and an item that cannot be shown (a workflow condition that fails) is logged and left out without breaking
+the list. `approval` takes `doctype` and `name` and answers one item. Each item:
+
+| Field | Meaning |
+|:--|:--|
+| `doctype`, `name`, `path` | the document and its Desk link |
+| `about` | `payment`, `purchase`, `leave`, `petty_cash`, `store` or `null` (as the phone alert's code) |
+| `title` | the document's title as its form shows it, or its ID (also when the person may not read the title field) |
+| `state` | the workflow's state now |
+| `version` | the document's `modified`, to send back with the decision |
+| `sent_by` | `{user, name}`: who made the document |
+| `since` | since when it waits for this person (`null` when it does not wait for them) |
+| `amount`, `currency` | the amount as decimal text (`"12500.50"`) and its currency, **read from the document as it is now** (Payment Entry `paid_amount`; Purchase Order and Purchase Invoice `grand_total`; Expense Claim `total_claimed_amount`; the company's currency when the document has none); `null` for other types, and when the person may not read that field (field-level permissions) |
+| `actions` | the workflow's actions this person may take now, in the workflow's order (`[]` on their own document) |
+| `own` | true when it is the person's own document |
+| `others` | `{user, name}` of the others it waits for; only for a person who may decide it themselves |
+| `mark` | (`approvals` only) the mark its phone alert carried |
+
+Refused (`approval`): `not_allowed` (403: the person may not read it, or it does not exist; the two answer the
+same), `no_workflow`, `own_screen`.
+
+### `approval_decide` (POST)
+
+Takes `doctype`, `name`, `action` (one of the item's `actions`), `version` (as the person saw it; required),
+`state` (as the person saw it; optional, lets the answer say `decided` rather than `changed`) and `request_id`
+(required). With the same `request_id` it is carried out once, and a repeat answers the first answer with
+`repeated: true`; the same `request_id` for another document or another action is refused. Answers `code: done`,
+`doctype`, `name`, `action`, `state` (the new state) and `version` (the new one). For a document type that ERPNext
+submits in the background (`queue_in_background`), a decision that submits it answers `code: queued`, `state` (still
+the old one) and `next_state`: the state moves when the job has run, and the app refreshes later. The same for a decision that cancels
+a document in the background. The document is
+locked while it is decided, so a second approver waits for the first.
+
+| Code | When |
+|:--|:--|
+| `decided` (`TimestampMismatchError`) | the state is no longer the `state` sent: someone else decided first. The answer also carries `now`: `state`, `version`, `decided_by` (`{user, name}`: who moved the state last, from the workflow's own comment) and `decided_at` |
+| `busy` (409, `DuplicateEntryError`) | another approver is deciding it at this moment (the database refused the wait); refresh, then the answer is `decided` or the decision can be made |
+| `changed` (`TimestampMismatchError`) | the document changed since it was opened (`version` differs), in the same state; also carries `now` |
+| `own_document` (403) | the person's own document |
+| `not_through_workflow` (403) | (from Frappe's own calls and the REST routes) a submit or cancel beside the workflow |
+| `not_allowed` (403) | an action the workflow does not give this person now, or a document they may not read |
+| `refused` | ERPNext refused the action; the sentence is ERPNext's own (a budget check, a missing field) |
+| `version_needed`, `request_id_needed` | the call came without them |
+| `request_id_mismatch` | this `request_id` was used for another document or another action |
+| `action_missing`, `no_workflow`, `own_screen`, `not_found` (no `doctype` or `name` given) | as the words say |
+
+Refusals carry only their own sentence: messages Frappe collected on the way are cleared, and ERPNext's sentence in
+`refused` is plain text.
+
+### Attendance review (point 4.3), confirmed
+
+`review` and `review_many` already: check each entry's `revision` on the locked entry (`changed`); carry a
+`request_id` out once; answer `review_many` per entry (`done`, `changed`, `not_allowed`, `refused`, with `rule`); and
+refuse one's own entry or submission (`own_record`) and an entry the person verified.
+
 ## Attendance exceptions (the project manager and HR, P156, P159)
 
 Two kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** for the entry (see `review`); a

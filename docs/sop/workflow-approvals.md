@@ -94,8 +94,8 @@ would let them approve their own.
 - **A bank transaction stays unmatched:** its entry was made as a draft for approval (step 7). Approve it through
   its workflow, then match the transaction in the Bank Reconciliation Tool.
 - **Another program is refused with "Use the button in the Desk"** when it asks a Production Plan to make material
-  requests, or a Job Card to make its stock entry, with "Submit" on through the newer interface: do it with the
-  button in the Desk, where what it makes is saved as a draft for its approval.
+  requests, or a Job Card to make its stock entry, with "Submit" on through the programming interface (any of its
+  routes): do it with the button in the Desk, where what it makes is saved as a draft for its approval.
 - **An import with "Submit after import" is refused:** untick the box and import again; approve the drafts
   (step 8).
 - **A person approved their own document:** a deciding transition has a mark. Untick it (step 3), tell the owner,

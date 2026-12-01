@@ -835,6 +835,50 @@ class EntryPoints(unittest.TestCase):
         self.rest('POST', route, json_body={'method': 'make_material_request', 'document': {
             'doctype': 'Production Plan', 'name': 'PP-1', 'submit_material_request': 1}}, user='Administrator')
 
+    def test_a_job_card_method_on_the_other_rest_routes_is_refused_when_it_would_submit(self):
+        """v2's /document/.../method/<m>, v1's run_method and MCP's call_document_method run Frappe's own
+        document-method runners: refused with the Desk sentence when the switch is on and Stock Entry is gated."""
+        WORKFLOWS['Stock Entry'] = WORKFLOWS['Material Request'] = WORKFLOWS['Expense Claim']
+        MODULES['Stock Entry'] = MODULES['Material Request'] = 'Stock'
+        self.site.docs[('Production Plan', 'PP-9')] = Doc(doctype='Production Plan', name='PP-9',
+                                                          submit_material_request=1)
+        call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call'}
+        cases = [
+            ('POST', '/api/v2/document/Job Card/JC-1/method/make_stock_entry_for_semi_fg_item', None,
+             {'auto_submit': 1}),
+            ('POST', '/api/v2/document/Job Card/JC/26/1/method/make_stock_entry_for_semi_fg_item', None,
+             {'auto_submit': 'true'}),
+            ('POST', '/api/resource/Job Card/JC-1', {'run_method': 'make_stock_entry_for_semi_fg_item',
+                                                     'auto_submit': 1}, None),
+            ('POST', '/api/v2/mcp', None, dict(call, params={'name': 'call_document_method', 'arguments': {
+                'doctype': 'Job Card', 'name': 'JC-1', 'method': 'make_stock_entry_for_semi_fg_item',
+                'args': {'auto_submit': 1}}})),
+            ('POST', '/api/v2/document/Production Plan/PP-9/method/make_material_request', None, {}),  # as stored
+        ]
+        try:
+            for method, path, form, body in cases:
+                fake.local.response = {}
+                with self.assertRaises(fake.PermissionError) as caught:
+                    self.rest(method, path, form=form, json_body=body)
+                self.assertEqual(code(), 'not_through_workflow', path)
+                self.assertIn('Use the button in the Desk', str(caught.exception))
+            # The switch off, or another method: left to Frappe.
+            self.rest('POST', '/api/v2/document/Job Card/JC-1/method/make_stock_entry_for_semi_fg_item',
+                      json_body={'auto_submit': 0})
+            self.rest('POST', '/api/resource/Job Card/JC-1', form={'run_method': 'get_items'})
+            self.rest('POST', '/api/v2/mcp', json_body=dict(call, params={
+                'name': 'call_document_method', 'arguments': {'doctype': 'Job Card', 'name': 'JC-1',
+                                                              'method': 'make_stock_entry_for_semi_fg_item',
+                                                              'args': {'auto_submit': 0}}}))
+            self.site.docs[('Production Plan', 'PP-9')]['submit_material_request'] = 0
+            self.rest('POST', '/api/v2/document/Production Plan/PP-9/method/make_material_request', json_body={})
+        finally:
+            for name in ('Stock Entry', 'Material Request'):
+                WORKFLOWS.pop(name)
+                MODULES.pop(name)
+        self.rest('POST', '/api/v2/document/Job Card/JC-1/method/make_stock_entry_for_semi_fg_item',
+                  json_body={'auto_submit': 1})   # Stock Entry without such a workflow
+
     def test_v1_reads_its_body_as_frappe_does(self):
         v1 = types.ModuleType('frappe.api.v1')
         v1.get_request_form_data = lambda: {'docstatus': 1}       # a non-JSON body Frappe still reads
@@ -1232,6 +1276,14 @@ class Rules(unittest.TestCase):
         self.assertFalse(refused(1, 2, leave.states, leave.transitions), 'no cancel transition: a plain Cancel')
         self.assertFalse(refused(0, 0, po_flow.states, po_flow.transitions))
         self.assertFalse(refused(2, 0, po_flow.states, po_flow.transitions), 'amending is not checked here')
+
+    def test_the_document_method_routes(self):
+        self.assertEqual(rules.rest_doc_method('POST', '/api/v2/document/Job Card/JC-1/method/make_x'),
+                         ('Job Card', 'JC-1', 'make_x'))
+        self.assertEqual(rules.rest_doc_method('GET', '/api/v2/document/Job%20Card/JC/26/1/method/make_x'),
+                         ('Job Card', 'JC/26/1', 'make_x'))
+        self.assertIsNone(rules.rest_doc_method('PUT', '/api/v2/document/Job Card/JC-1/method/make_x'))
+        self.assertIsNone(rules.rest_doc_method('POST', '/api/v2/document/Job Card/JC-1'))
 
     def test_the_rest_routes(self):
         target = rules.rest_target

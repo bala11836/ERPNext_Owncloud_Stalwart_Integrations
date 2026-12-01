@@ -388,6 +388,19 @@ def waits_for_someone_else(state, sender_role, transitions):
                and t.get('allowed') and t.get('allowed') != sender_role for t in transitions or [])
 
 
+def rest_doc_method(method, path):
+    """v2's `/api/v2/document/<doctype>/<name>/method/<method>` (GET or POST), any method: (document type, name,
+    method), or None. A name may hold "/"."""
+    from urllib.parse import unquote
+    parts = [unquote(part) for part in str(path or '').split('?', 1)[0].strip('/').split('/')]
+    if str(method or '').upper() not in ('GET', 'POST') or parts[:3] != ['api', 'v2', 'document']:
+        return None
+    rest = parts[3:]
+    if len(rest) >= 4 and rest[-2] == 'method' and rest[0] and rest[-1]:
+        return rest[0], '/'.join(rest[1:-2]), rest[-1]
+    return None
+
+
 def marks_refused(states, transitions):
     """The marks an admin may not set (P118, checked when a workflow is saved). "Sends for approval" only on a
     transition out of the first state, taken by the role that edits the first state, into a state of document

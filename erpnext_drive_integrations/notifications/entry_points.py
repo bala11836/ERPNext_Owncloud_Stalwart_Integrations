@@ -190,15 +190,26 @@ USE_THE_DESK = ('What this makes needs its approval, so it is not submitted from
                 'there it is saved as a draft for its approval.')
 
 
-def switch_on(method, doctype, document, kwargs):
-    """Whether a document method would submit what it makes of a gated type (`SUBMIT_SWITCHES`), for a call given as
-    v2 sends it: the document whole and the method's keyword arguments."""
+def _on(value):
+    """A switch as a request sends it: 1, "1", true, "true", "yes" or "on"."""
+    return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def switch_on(method, doctype, document=None, kwargs=None, name=None):
+    """Whether a document method would submit what it makes of a gated type (`SUBMIT_SWITCHES`): its argument from
+    the call's keyword arguments, or its field from the document sent whole or, when only named, as stored."""
     switch = SUBMIT_SWITCHES.get((doctype, method))
     if not switch or not gated(switch[0]):
         return False
     made, how, field = switch
-    values = _parse(kwargs) if how == 'argument' else _parse(document)
-    return bool(isinstance(values, dict) and values.get(field))
+    if how == 'argument':
+        values = _parse(kwargs)
+        return isinstance(values, dict) and _on(values.get(field))
+    document = _parse(document)
+    if isinstance(document, dict) and field in document:
+        return _on(document.get(field))
+    name = name or (document.get('name') if isinstance(document, dict) else None)
+    return bool(name) and _on(frappe.db.get_value(doctype, name, field))
 
 
 def _switch_off(method, docs, dt, dn, args):
@@ -212,7 +223,7 @@ def _switch_off(method, docs, dt, dn, args):
     if how == 'argument':
         values = _parse(args) if args else {}
         values = dict(values) if isinstance(values, dict) else {}
-        if not values.get(field):
+        if not _on(values.get(field)):
             return docs, dt, dn, args, False
         values[field] = False
         return docs, dt, dn, json.dumps(values), True
@@ -220,7 +231,7 @@ def _switch_off(method, docs, dt, dn, args):
         # Called by name: Frappe would load it; send it whole instead, with the switch off (its `modified` keeps
         # Frappe's check that it is the latest).
         doc = frappe.get_doc(dt, dn).as_dict()
-    if not doc.get(field):
+    if not _on(doc.get(field)):
         return docs, dt, dn, args, False
     return json.dumps(dict(doc, **{field: 0}), default=str), None, None, args, True
 
@@ -599,17 +610,44 @@ def rest_intents(method, path):
 
 
 def _v2_switched_method(method, path):
-    """v2's fixed `/api/v2/method/run_doc_method` calling a document method that would submit what it makes of a
-    gated type (`SUBMIT_SWITCHES` with the switch on)."""
+    """A REST call of a document method that would submit what it makes of a gated type (`SUBMIT_SWITCHES` with the
+    switch on), on the routes that call Frappe's own document-method runners, which no override reaches: v2's fixed
+    `/api/v2/method/run_doc_method` (method, document, kwargs), v2's `/document/<doctype>/<name>/method/<method>`
+    (its arguments are the body), v1's `/resource/<doctype>/<name>` with `run_method` (its arguments are the body),
+    and the MCP tool `call_document_method` (doctype, name, method, args)."""
     path = str(path or '').split('?', 1)[0].rstrip('/')
-    if str(method or '').upper() != 'POST' or path != '/api/v2/method/run_doc_method':
+    upper = str(method or '').upper()
+    if upper == 'POST' and path == '/api/v2/method/run_doc_method':
+        body = _json_body()
+        if not isinstance(body, dict):
+            return False
+        document = _parse(body.get('document'))
+        doctype = document.get('doctype') if isinstance(document, dict) else None
+        return switch_on(body.get('method'), doctype, document, body.get('kwargs'))
+    if upper == 'POST' and path == '/api/v2/mcp':
+        body = _json_body()
+        for message in body if isinstance(body, list) else [body]:
+            if not isinstance(message, dict) or message.get('method') != 'tools/call':
+                continue
+            params = message.get('params') or {}
+            arguments = params.get('arguments') or {}
+            if params.get('name') == 'call_document_method' and isinstance(arguments, dict) and switch_on(
+                    arguments.get('method'), arguments.get('doctype'), None, arguments.get('args'),
+                    name=arguments.get('name') or arguments.get('docname')):
+                return True
         return False
-    body = _json_body()
-    if not isinstance(body, dict):
-        return False
-    document = _parse(body.get('document'))
-    doctype = document.get('doctype') if isinstance(document, dict) else None
-    return switch_on(body.get('method'), doctype, document, body.get('kwargs'))
+    target = rules.rest_doc_method(upper, path)
+    if target:
+        doctype, name, doc_method = target
+        body = _json_body()
+        return switch_on(doc_method, doctype, None, body if isinstance(body, dict) else {}, name=name)
+    target = rules.rest_target(upper, path)
+    if target and target[3] == 'v1' and target[2] in ('read', 'update'):
+        body = _v1_body()
+        run_method = body.get('run_method')
+        if run_method and run_method not in ('submit', 'cancel'):
+            return switch_on(run_method, target[0], None, body, name=target[1])
+    return False
 
 
 def check_rest():

@@ -6,6 +6,17 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Three field answers of the owner (P162, P24, P155)
+
+The owner, 1 December 2026, "all as recommended":
+- **A phone that has not synced for 2 days stops marking** (`days_without_sync_stop`, default 2, range 1 to 3): the
+  owner's answer of 2 ("a site without signal needs a day of slack") replaced the first answer of 1 day.
+- **Correcting or cancelling an approved day:** HR cancels the day's HR attendance with a reason and records it
+  through an attendance exception; the project manager never edits attendance. To be in place before the pilot (P24).
+- **The selfie at one's own check-in stays a site setting** until the phone's fingerprint sign-in (P82) is built.
+
+*Where:* docs/sop/field-phones.md, docs/sop/attendance-exception-review.md, docs/sop/own-check-in.md, docs/guides/field-attendance.md
+
 ### The phone app's first release: one app, what is in it, a pilot, the release key, day one (P50, P137, P141, P158; recorded for P162)
 
 - **Decision (management's decisions, relayed on #212 and #225, and the owner, 1 December 2026: "its only one app.

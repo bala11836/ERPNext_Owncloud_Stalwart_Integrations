@@ -64,6 +64,11 @@ counts, and is reviewed the same way.
      manager never records it. The project manager then links it on the exception (**Attendance recorded by HR**)
      and writes **Why it was recorded** (at most 500 characters). The system checks that it is the same employee and
      date and not cancelled; it never creates attendance itself.
+   - **If an approved day was wrong** (the worker was not there, or the hours were wrong; owner, 1 December 2026,
+     "as recommended"; to be in place before the pilot, P24): **HR cancels** the day's HR attendance in HR's own
+     **Attendance** screen, with the reason in its remarks, and records it through an attendance exception for that
+     entry (cause, action taken, the cancelled attendance linked), so every correction of an approved day has a
+     record. A project manager never cancels or edits attendance; they open the exception.
 7. Set **State** to **Closed** and save. Closing needs a cause and the action taken; **a closed exception is final**.
 
 ## Checks

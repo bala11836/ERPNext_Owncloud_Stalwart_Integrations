@@ -29,8 +29,9 @@ At the start and at the end of each working day.
    choose it.
 2. The phone sends your location and, where the site asks for it, a **selfie**:
    - **"Own check-in without a selfie"** is a site setting, off by default, so every site keeps the selfie until the
-     admin ticks it (owner, 29 November 2026). (The plan to replace the selfie by the fingerprint, 26 November 2026,
-     waits for P82.)
+     admin ticks it (owner, 29 November 2026). **The selfie stays, as this site setting, until the phone's
+     fingerprint sign-in (P82) is built** (owner, 1 December 2026, "as recommended"); only then does the plan of
+     26 November 2026 to replace it by the fingerprint apply.
    - **"Face check at own check-in"** (`own_checkin_face`: Not required, the default; or Required): where it is
      required, the selfie must match your own registered face on the server (owner, 1 December 2026). It is the only
      face switch an admin sets; team marking is always by face.

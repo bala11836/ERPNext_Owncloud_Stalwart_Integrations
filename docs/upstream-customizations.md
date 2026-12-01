@@ -804,6 +804,29 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **How:** `custom_hr/web.py`, `public/custom_hr/launcher.js`.
 - **Upgrade:** none; a candidate for removal.
 
+### HRMS-6 Pay records hidden from a person's manager (decision 13)
+
+- **What:** Frappe HR gives the Employee role read on Salary Slip, filtered by User Permissions. ERPNext's Employee
+  is a tree on `reports_to`, and a User Permission on one's own Employee also allows every record below it unless
+  "hide descendants" is ticked (Frappe 16.60.2 `permissions.has_user_permission` / `get_allowed_docs_for_doctype`).
+  So a manager read the payslips of everyone reporting to them (found on the test site, 1 December 2026). The owner
+  decided (1 December 2026, decision 13): a payslip is seen by the person, HR and the admin only.
+- **How:** our hooks, nothing of Frappe HR is patched: `permission_query_conditions` and `has_permission` for Salary
+  Slip, Salary Structure Assignment and Additional Salary (`custom_hr/pay_privacy.py`, listed in
+  `custom_hr/hooks.py`). For a person without HR Manager, HR User or System Manager, the list shows only records of
+  their own Employee (`user_id`), and opening any other one is refused. The hook answers True where it does not
+  object, because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. "Hide descendants"
+  was not used: it would also hide the team's Employee records, leave and attendance from managers.
+- **Files:** `erpnext_drive_integrations/custom_hr/pay_privacy.py`, `custom_hr/hooks.py`.
+- **Upgrade:** **re-check** that Frappe still calls `permission_query_conditions` hooks with the user and the doctype
+  and ANDs them with the user permissions (`model/db_query.get_permission_query_conditions`), that a falsy
+  `has_permission` answer still refuses, that the three doctypes keep their `employee` link, and whether Frappe HR
+  added other pay doctypes the Employee role can read (Employee Tax Exemption Declaration and Proof Submission,
+  Employee Benefit Claim were not checked). **Silent** if a hook stops being called: managers see their reports'
+  slips again. Test on the test site with two made-up people and their manager: each lists and opens only their own
+  slip; the manager lists only their own and is refused the others' (403); HR and the admin list all.
+- **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`).

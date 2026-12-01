@@ -944,6 +944,11 @@ or older than `attestation_list_max_days`; the admin is alerted), or `phone_revo
 or a phone with this key, and has not lifted it). A refused phone is recorded and gets no face data. Register again
 with a new challenge at any time (a new key replaces the old one).
 
+**Test site only (P144 load test):** with the site's stand-in switched on, a made-up account of the seed's domain
+may send one self-signed certificate instead of Google's chain. The answer then has `attestation_code:
+test_stand_in`, and the phone's record says so. A real person, or any site but a marked test copy, always gets the
+real check. The app never needs this.
+
 ### `face_phone_status` (GET)
 
 Takes `device_id`. Answers `phone_state` and `limits`, so a phone always

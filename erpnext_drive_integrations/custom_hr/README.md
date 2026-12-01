@@ -436,6 +436,12 @@ November 2026 (P95).
   `custom_hr/test_crowd/`, made by `tools/make_face_test_crowd.py`) to every search and reports the closest one
   (`crowd` in the answer). Both work only on the test deployment (`CLOUD_DEPLOYMENT_TIER=test`, set by the
   deployment from its profile): on production they are ignored, whatever the site config says.
+- **Test site only, for the load test** (top-level site config `custom_hr_face_test_stand_in: true`; P144, owner,
+  1 December 2026, decision 12): a stand-in for the phone hardware check, for made-up accounts of the seed's domain
+  only, on a marked test copy only (tier `test` and `cloud_test_copy`). A production profile that sets it is refused
+  and the drift check reports it. Switched on for a run and off after it ([load test](../../docs/sop/load-test.md)).
+- **Pay records** (decision 13): Salary Slip, Salary Structure Assignment and Additional Salary are listed and opened
+  only by the person they are for, HR and the admin, never by a manager through "reports to" (`pay_privacy.py`).
 - **Since 30 November 2026** (follow-ups to #185): a failed live-face reading (no number) at enrolment is refused like
   a print; the engine's failure in identification leaves its Error Log row (written after the rolled-back request; on a
   site whose deferred inserts stay queued, as on the test site (P66), the row may appear late or not at all);

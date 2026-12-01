@@ -42,6 +42,66 @@ ADDON_FOLDER = 'face-addon'
 ADDON_KINDS = ('face', 'voice', 'notice')
 refuse = face_service.refuse
 ROLE_GONE = 'The role no longer uses face attendance.'
+# P144 (owner, 1 December 2026, decision 12): the load test's stand-in for the hardware check, test site only.
+TEST_STAND_IN = 'custom_hr_face_test_stand_in'
+QA_DOMAIN = 'attendance-qa.example.invalid'  # the made-up accounts of the private seed tool (no real person)
+STAND_IN_CODE = 'test_stand_in'
+
+
+# ---------- the test site's stand-in for the hardware check (P144 load test) ----------
+
+def test_stand_in_on():
+    """The stand-in works only on a marked test copy (the same marker as P38's restore checks: the deployment tier
+    `test` and site config `cloud_test_copy`), and only while its own switch is on. The production profile can never
+    carry the switch (operations/bootstrap.configure refuses it) and the drift check reports it."""
+    return (os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
+            and frappe.conf.get(TEST_STAND_IN) is True)
+
+
+def test_stand_in_for(user):
+    """Only made-up accounts of the seed's domain may use it, never a real person, even on the test site."""
+    return test_stand_in_on() and str(user or '').casefold().endswith('@' + QA_DOMAIN)
+
+
+def test_stand_in_state():
+    """Read-only, for the drift check (`bench --site <site> execute ...face_phone.test_stand_in_state`): only
+    yes/no answers, no values. `switch` is true when the key is set at all, whatever the tier."""
+    return {'tier': os.environ.get('CLOUD_DEPLOYMENT_TIER') or '', 'switch': TEST_STAND_IN in frappe.conf,
+            'active': test_stand_in_on()}
+
+
+def _register_stand_in(user, device_id, certificates):
+    """Register a made-up phone without Google's chain: the load test sends one self-signed certificate holding a
+    P-256 or RSA key it made, so the server still seals the face download to a key only that client can open.
+    Every rule after the hardware check is the same as for a real phone. Logged, and marked on the phone's record."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    try:
+        leaf = x509.load_der_x509_certificate(bytes(certificates[0]))
+        public_key_der = leaf.public_key().public_bytes(serialization.Encoding.DER,
+                                                        serialization.PublicFormat.SubjectPublicKeyInfo)
+        kind = face_crypto.key_kind(public_key_der)
+    except (ValueError, TypeError, face_crypto.KeyUnsupported):
+        refuse('This test phone’s key cannot receive face data.', 'phone_key_unsupported')
+    key_sha256 = hashlib.sha256(public_key_der).hexdigest()
+    if revoked_for(key_sha256=key_sha256):
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
+    doc = _phone(user, device_id) or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
+    if doc.get('state') == 'Revoked' and not doc.get('revocation_lifted'):
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
+    doc.update(dict(attestation_code=STAND_IN_CODE, security_level='TestStandIn', verified_boot_state='TestStandIn',
+                    device_locked=0, os_patch_level=None, package=STAND_IN_CODE, attested_at=now_datetime(),
+                    last_contact=now_datetime(), state='Active', face_granted=1,
+                    public_key=face_crypto.b64(public_key_der), key_kind=kind, key_sha256=key_sha256,
+                    chain_serials=json.dumps(chain_serials(certificates)), revoked_at=None, revoked_by=None,
+                    revoked_reason=None, revoked_kind=None, revocation_lifted=0))
+    _save(doc)
+    frappe.logger('custom_hr').warning(f'face phone registered with the test stand-in (no hardware check): '
+                                       f'{user} {hashlib.sha256(device_id.encode()).hexdigest()[:12]}')
+    frappe.local.response['attestation_code'] = STAND_IN_CODE
+    return {'phone': doc.name, **answer_state(doc)}
 
 
 # ---------- who may have the face part ----------
@@ -225,6 +285,8 @@ def register(device_id, chain):
                frappe.PermissionError)
     certificates = _chain(chain)
     value = _take_challenge(user, device_id)
+    if test_stand_in_for(user):
+        return _register_stand_in(user, device_id, certificates)
     config = _attestation_config()
     revoked = current_revocations()
     if revoked is None:

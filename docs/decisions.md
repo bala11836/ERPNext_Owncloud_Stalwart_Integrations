@@ -3561,3 +3561,33 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### The load test's stand-in for the phone hardware check, test site only (P144, decision 12)
+
+- **Decision (owner, 1 December 2026, "all as recommended"):** the face sync accepts only phones that pass Google's
+  hardware check, so 30 to 50 supervisors syncing at the start of a shift cannot be simulated without real phones.
+  The test site gets a stand-in for that check, and the code refuses it anywhere else.
+- **How it is closed:**
+  - it works only on a marked test copy (deployment tier `test` and site config `cloud_test_copy`, the marker P38's
+    restore already uses) and only while its own site config switch `custom_hr_face_test_stand_in` is `true`;
+  - only for made-up accounts of the seed's domain, never a real person, even on the test site;
+  - the made-up phone still sends a key of its own (a self-signed certificate), so the face download stays sealed to
+    a key only that client holds, and every rule after the hardware check is the same;
+  - the phone's record says `test_stand_in`, and the server logs each such registration;
+  - `operations/bootstrap.configure` refuses a production profile that sets the switch and drops it from a production
+    site config; the drift check asks each configured production site (yes or no only) and counts it as drift.
+- **The load test:** `tools/load_test_field.py`, with the made-up accounts and keys from `custom_hr.load_test`; it
+  times `bootstrap`, `team`, `face_download`, `face_sync` and a refused `save_capture` for every account at the same
+  moment and records nothing as attendance. The steps are in `docs/sop/load-test.md`.
+- **Where:** `custom_hr/face_phone.py`, `custom_hr/load_test.py`, `operations/bootstrap.py`, `tools/drift_check.py`,
+  `tools/load_test_field.py`, `docs/sop/load-test.md`. AI-assisted by Claude Code.
+
+### Pay records only for the person, HR and the admin (decision 13)
+
+- **Decision (owner, 1 December 2026, "all as recommended"):** a payslip is seen by the person it is for, HR and the
+  admin, never by a manager through the "reports to" chain. Found on the test site the same day: a project manager
+  listed the payslips of the two made-up people reporting to them.
+- **How:** permission hooks on Salary Slip, Salary Structure Assignment and Additional Salary narrow a person without
+  an HR role to their own Employee's records; nothing else a manager sees changes (register HRMS-6).
+- **Where:** `custom_hr/pay_privacy.py`, `custom_hr/hooks.py`, `docs/upstream-customizations.md` (HRMS-6),
+  `docs/sop/field-roles.md`. AI-assisted by Claude Code.

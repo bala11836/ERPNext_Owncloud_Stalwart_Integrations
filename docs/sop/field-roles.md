@@ -64,6 +64,12 @@ Find your role below.
 |---|---|---|
 | Stands for the face check when the supervisor marks them | Nothing | Withdraws their face (face attendance is part of the employment; the face goes only when they leave) |
 
+### Pay records, for every role
+
+A payslip, a salary structure assignment and an additional salary are seen by the person they are for, HR (HR
+Manager, HR User) and the admin only. A manager never sees the pay records of the people reporting to them (owner,
+1 December 2026, decision 13): the system shows a manager only their own, whatever "reports to" says.
+
 ## Checks
 
 - Nobody holds two roles at one project that the tables above forbid. The system refuses the site otherwise

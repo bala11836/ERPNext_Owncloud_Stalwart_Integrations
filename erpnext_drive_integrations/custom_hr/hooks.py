@@ -36,6 +36,11 @@ has_permission = {doctype: "erpnext_drive_integrations.custom_hr.permissions.has
 ]}
 has_permission["Field Attendance Exception"] = "erpnext_drive_integrations.custom_hr.attendance_exception.has_permission"
 has_permission["Field Team Request"] = "erpnext_drive_integrations.custom_hr.teams.request_permission"
+# Decision 13 (owner, 1 December 2026): pay records only for the person, HR and the admin, never through "reports to".
+# The same list as pay_privacy.PAY_DOCTYPES (a test keeps them equal); written out so the hooks import nothing.
+for _doctype in ("Salary Slip", "Salary Structure Assignment", "Additional Salary"):
+    permission_query_conditions[_doctype] = "erpnext_drive_integrations.custom_hr.pay_privacy.query"
+    has_permission[_doctype] = "erpnext_drive_integrations.custom_hr.pay_privacy.has_permission"
 website_route_rules = [{"from_route": "/field-team", "to_route": "field_team"},
                        {"from_route": "/face-trial", "to_route": "face_trial"}]
 

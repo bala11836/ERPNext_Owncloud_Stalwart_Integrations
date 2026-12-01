@@ -455,13 +455,15 @@
       "readme": "integrations/dms/README.md",
       "paths": [
         "integrations/dms/**",
-        "deployment/stacks/dms.compose.json"
+        "deployment/stacks/dms.compose.json",
+        "tests/test_gotenberg_isolation.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
-        "tests/test_rebuild_templates.py"
+        "tests/test_rebuild_templates.py",
+        "tests/test_gotenberg_isolation.py"
       ],
       "upstream": [
         {

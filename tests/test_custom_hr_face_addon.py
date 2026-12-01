@@ -6,6 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,6 +166,25 @@ class AddOnPins(unittest.TestCase):
         for name, digest in self.NOTE.items():
             self.assertEqual(sums.get(name), digest, name)
 
+    # Owner, 1 December 2026 (decision 14): the live-check LiteRT files are built by us and shipped with our checksums.
+    OURS = {
+        'MiniFASNetV2_float32.tflite': ('a249a01fb3897efa914ebfe2ddd092f8a72d84bf330d5e64d881c171758c7952', 1751068),
+        'MiniFASNetV1SE_float32.tflite': ('b0ddde56117bf7aa4514cd601642122b31d2f1f99630ad0536d0e5ceb36e2ef3', 1749752),
+    }
+
+    def test_the_live_check_files_built_by_us_are_required_face_files_with_our_checksums(self):
+        ours = {f['target']: (s, f) for s, f in phone_files() if f['target'] in self.OURS}
+        self.assertEqual(set(ours), set(self.OURS))
+        for name, (digest, size) in self.OURS.items():
+            source, f = ours[name]
+            self.assertTrue(source.get('built_by_us'), name)
+            self.assertEqual((f['sha256'], f['size'], f['licence']), (digest, size, 'Apache-2.0'), name)
+            self.assertEqual(f['phone'], {'kind': 'face', 'required': True}, name)
+            self.assertEqual(f['repository_copy'], 'deployment/face-models/minifasnet-litert/' + name)
+            copy = ROOT / f['repository_copy']
+            if copy.is_file():  # the files arrive with p135/minifasnet-ours; until then only the pin is checked
+                self.assertEqual(hashlib.sha256(copy.read_bytes()).hexdigest(), digest, name)
+
     def test_every_file_from_its_publisher_at_an_exact_revision_with_size_and_an_accepted_licence(self):
         for source, f in phone_files():
             self.assertRegex(f['sha256'], r'^[0-9a-f]{64}$', f['target'])
@@ -225,6 +245,31 @@ class Fetch(unittest.TestCase):
             self.assertEqual([(f['name'], f['kind'], f['required']) for f in manifest['files']],
                              [('a.bin', 'face', True), ('ours.bin', 'face', False)])
             self.assertEqual(manifest['files'][1]['version'], 'ours-' + hashlib.sha256(content).hexdigest()[:12])
+
+    def test_a_file_built_by_us_comes_from_the_repository_copy_when_there_is_no_local_copy(self):
+        content = b'our model'
+        digest = hashlib.sha256(content).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'checkout'
+            (root / 'models').mkdir(parents=True)
+            (root / 'models' / 'ours.tflite').write_bytes(content)
+            pins = {'model_id': 'm', 'sources': [], 'phone_sources': [{
+                'name': 'ours', 'repository': None, 'commit': None, 'built_by_us': True, 'files': [
+                    {'target': 'ours.tflite', 'sha256': digest, 'licence': 'Apache-2.0', 'source': 'https://x',
+                     'made': 'x', 'repository_copy': 'models/ours.tflite',
+                     'phone': {'kind': 'face', 'required': True}},
+                    {'target': 'missing.tflite', 'sha256': digest, 'licence': 'Apache-2.0', 'source': 'https://x',
+                     'made': 'x', 'repository_copy': 'models/missing.tflite',
+                     'phone': {'kind': 'face', 'required': True}}]}]}
+            with mock.patch.object(fetch_face_addon, 'ROOT', root):
+                out, present = fetch_face_addon.fetch(Path(tmp) / 'addon', pins, None, None)
+            self.assertEqual(present, ['ours.tflite'], 'a missing repository copy is left out, not invented')
+            manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
+            self.assertEqual([f['name'] for f in manifest['files']], ['ours.tflite'])
+            (root / 'models' / 'ours.tflite').write_bytes(b'changed')
+            with mock.patch.object(fetch_face_addon, 'ROOT', root), \
+                    self.assertRaisesRegex(RuntimeError, 'differs from the pin'):
+                fetch_face_addon.fetch(Path(tmp) / 'addon2', pins, None, None)
 
     def test_a_changed_publisher_file_is_refused_and_not_kept(self):
         def get(url, target):

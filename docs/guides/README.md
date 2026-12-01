@@ -32,7 +32,12 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [The backup door](backup-door.md) | Getting in when single sign-on is down |
 | [The Desk](desk-portal.md) | The way in, the top bar, and signing out |
 
-**Field attendance and the phone app:** being written once the build of 1 December (P159) is finished.
+**Field attendance and the phone app** (on #218's line until it merges)
+
+| Guide | Covers |
+|:--|:--|
+| [Field attendance](field-attendance.md) | Own check-in, team marking, faces, teams, approvals and exceptions |
+| [The phone app](phone-app.md) | Sign-in, the start answer, settings, alerts, the outbox and downloads |
 
 **Workspace apps**
 

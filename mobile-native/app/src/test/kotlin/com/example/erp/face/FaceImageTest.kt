@@ -98,4 +98,29 @@ class FaceImageTest {
         assertTrue("largest difference $worst", worst < 1e-9)
         println("shape maths: largest difference from OpenCV $worst")
     }
+
+    /**
+     * flatScore()'s homography against OpenCV's findHomography(RANSAC, 3.0) on 400 seeded point sets (flat pictures and
+     * heads, with and without points elsewhere, 25 of them within 0.003 of the 0.02 line). Allowed: 0.0001 on the score
+     * (the eye distance's share); the decision at FLAT_MIN must be the same in every case.
+     */
+    @Test
+    fun homographyMatchesOpenCvDecisions() {
+        val cases = rows("homography_opencv.txt")
+        assertEquals(400, cases.size)
+        var worst = 0.0
+        val changed = mutableListOf<String>()
+        for ((i, theirs) in cases) {
+            val (src, dst) = FasSynthetic.homographyCase(i.toInt())
+            val m = FaceMaths.homography(src, dst)
+            assertTrue("case $i: OpenCV found one, so must this", m != null || theirs == "-")
+            if (m == null) continue
+            val mine = medianDistance(src, dst, m) / 60
+            worst = maxOf(worst, abs(mine - theirs.toDouble()))
+            if ((mine >= FLAT_MIN) != (theirs.toDouble() >= FLAT_MIN)) changed += "case $i ($mine, $theirs)"
+        }
+        println("homography: largest score difference from OpenCV $worst")
+        assertEquals("decisions changed", emptyList<String>(), changed)
+        assertTrue("largest difference $worst", worst < 1e-4)
+    }
 }

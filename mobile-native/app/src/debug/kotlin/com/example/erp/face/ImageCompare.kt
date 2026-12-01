@@ -7,6 +7,9 @@ import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfDouble
+import org.opencv.core.MatOfPoint2f
+import org.opencv.core.Point
+import org.opencv.geometry.Geometry
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
@@ -23,7 +26,7 @@ import kotlin.math.max
 internal object ImageCompare {
     fun run(): String {
         check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
-        return listOf(quality(), warp(), maths()).joinToString("\n")
+        return listOf(quality(), warp(), maths(), homography()).joinToString("\n")
     }
 
     private fun bitmap(argb: IntArray, w: Int, h: Int) = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
@@ -109,5 +112,33 @@ internal object ImageCompare {
             listOf(m, inv).forEach { it.release() }
         }
         return "Shape maths (eigen, Cholesky inverse): largest difference from this phone's OpenCV ${"%.3g".format(worst)}"
+    }
+
+    /** flatScore()'s homography against this phone's findHomography(RANSAC, 3.0), on the PC test's 400 point sets. */
+    private fun homography(): String {
+        var worst = 0.0
+        var changed = 0
+        var missing = 0
+        for (i in 0 until 400) {
+            val (src, dst) = FasSynthetic.homographyCase(i)
+            fun pts(p: DoubleArray) = MatOfPoint2f(*Array(p.size / 2) { Point(p[2 * it], p[2 * it + 1]) })
+            val a = pts(src)
+            val b = pts(dst)
+            val mask = Mat()
+            val h = Geometry.findHomography(a, b, 8, 3.0, mask)
+            val mine = FaceMaths.homography(src, dst)
+            if (h.empty() || mine == null) {
+                if (h.empty() != (mine == null)) missing++
+            } else {
+                val theirs = DoubleArray(9).also { h.get(0, 0, it) }
+                val x = medianDistance(src, dst, theirs) / 60
+                val y = medianDistance(src, dst, mine) / 60
+                worst = maxOf(worst, abs(x - y))
+                if ((x >= FLAT_MIN) != (y >= FLAT_MIN)) changed++
+            }
+            listOf(a, b, mask, h).forEach { it.release() }
+        }
+        return "Flat-picture check, 400 point sets: largest score difference ${"%.3g".format(worst)}, decisions changed $changed, " +
+            "found by one side only $missing"
     }
 }

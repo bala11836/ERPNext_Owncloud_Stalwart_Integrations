@@ -84,6 +84,40 @@ internal object FasSynthetic {
     /** The lined-up synthetic face of frame case i, as B, G, R bytes (112 x 112). */
     fun face(i: Int): ByteArray = case(i).let { FaceImage.warp(picture(it.seed, it.width, it.height), it.width, it.height, lineUp(i)) }
 
+    /**
+     * Case i of the flat-picture check: 468 points seen by a camera (600 px focal length, 40 cm away), then again after a
+     * turn (pictures 0 to 25 degrees, heads 0 to 4, so the heads' scores cross the 0.02 line) and a tilt of up to 5, with
+     * 0.5 pixels of noise. Kinds by i % 4: a flat picture; a head (depth +-4 cm); a head with 20% of the points
+     * elsewhere; a flat picture with 30% elsewhere. Rounded to float, as the frame's points are. x, y pairs.
+     */
+    fun homographyCase(i: Int): Pair<DoubleArray, DoubleArray> {
+        val kind = i % 4
+        val flat = kind == 0 || kind == 3
+        val turn = (mix(13_000_000L + i) % (if (flat) 2501 else 401)) / 100.0 * Math.PI / 180
+        val tilt = (mix(13_100_000L + i) % 1001 - 500) / 100.0 * Math.PI / 180
+        val depth = if (flat) 0.0 else 4.0
+        val p = Array(POINTS) { k -> DoubleArray(3) { c -> unitish(13_200_000L + i * 2000 + k * 3 + c) * doubleArrayOf(6.0, 8.0, depth)[c] } }
+        val (cy, sy) = Math.cos(turn) to Math.sin(turn)
+        val (cx, sx) = Math.cos(tilt) to Math.sin(tilt)
+        // rx @ ry, row by row
+        val r = doubleArrayOf(cy, 0.0, sy, sx * sy, cx, -sx * cy, -cx * sy, sx, cx * cy)
+        fun seen(x: Double, y: Double, z: Double) = doubleArrayOf(600 * x / (z + 40) + 240, 600 * y / (z + 40) + 320)
+        val src = DoubleArray(POINTS * 2)
+        val dst = DoubleArray(POINTS * 2)
+        val share = when (kind) { 2 -> 200; 3 -> 300; else -> 0 }
+        for (k in 0 until POINTS) {
+            val (x, y, z) = p[k]
+            seen(x, y, z).forEachIndexed { c, v -> src[2 * k + c] = v.toFloat().toDouble() }
+            val q = seen(r[0] * x + r[1] * y + r[2] * z, r[3] * x + r[4] * y + r[5] * z, r[6] * x + r[7] * y + r[8] * z)
+            for (c in 0..1) dst[2 * k + c] = (q[c] + unitish(13_300_000L + i * 2000 + k * 2 + c) * 0.5).toFloat().toDouble()
+            if (mix(13_400_000L + i * 1000 + k) % 1000 < share) {
+                dst[2 * k] = (mix(13_500_000L + i * 2000 + k * 2) % 480).toDouble()
+                dst[2 * k + 1] = (mix(13_500_001L + i * 2000 + k * 2) % 640).toDouble()
+            }
+        }
+        return src to dst
+    }
+
     /** -1 .. 1 in steps of 1/1000 from a number. */
     fun unitish(k: Long) = ((mix(k) % 2001) - 1000) / 1000.0
 

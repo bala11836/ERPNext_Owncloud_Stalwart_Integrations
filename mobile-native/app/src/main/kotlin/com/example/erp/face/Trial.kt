@@ -20,10 +20,7 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
-import org.opencv.core.MatOfPoint2f
-import org.opencv.core.Point
 import org.opencv.core.Size
-import org.opencv.geometry.Geometry
 import org.opencv.imgproc.Imgproc
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -575,30 +572,28 @@ fun flatScore(frames: List<Frame>, minYaw: Double = 10.0, minPitch: Double = 8.0
     if (frames.size < 4) return null
     val ref = frames.minBy { abs(it.yaw) + abs(it.pitch) }
     val iod = frames.map { it.iod }.sorted()[frames.size / 2]
-    fun pts(f: Frame) = MatOfPoint2f(*Array(POINTS) { Point(f.uv!![2 * it].toDouble(), f.uv[2 * it + 1].toDouble()) })
-    val a = pts(ref)
+    val a = DoubleArray(POINTS * 2) { ref.uv!![it].toDouble() }
     val scores = mutableListOf<Double>()
     for (f in frames) {
         if (abs(f.yaw - ref.yaw) < minYaw && abs(f.pitch - ref.pitch) < minPitch) continue
-        val b = pts(f)
-        val mask = Mat()
-        val h = Geometry.findHomography(a, b, 8, 3.0, mask) // 8 = RANSAC
-        mask.release()
-        if (!h.empty()) {
-            val m = DoubleArray(9)
-            h.get(0, 0, m)
-            val d = DoubleArray(POINTS) { i ->
-                val x = ref.uv!![2 * i].toDouble()
-                val y = ref.uv[2 * i + 1].toDouble()
-                val z = m[6] * x + m[7] * y + m[8]
-                hypot((m[0] * x + m[1] * y + m[2]) / z - f.uv!![2 * i], (m[3] * x + m[4] * y + m[5]) / z - f.uv[2 * i + 1])
-            }.sorted()
-            scores += d[POINTS / 2] / iod
-        }
-        h.release(); b.release()
+        val b = DoubleArray(POINTS * 2) { f.uv!![it].toDouble() }
+        // OpenCV's findHomography(RANSAC, 3.0) before, now deterministic in Kotlin (FaceImageTest: same decisions).
+        val m = FaceMaths.homography(a, b) ?: continue
+        scores += medianDistance(a, b, m) / iod
     }
-    a.release()
     return if (scores.isEmpty()) null else scores.sorted()[scores.size / 2]
+}
+
+/** The middle (upper median) of the distances between the points [src] moved by the homography [m] and [dst]. */
+internal fun medianDistance(src: DoubleArray, dst: DoubleArray, m: DoubleArray): Double {
+    val n = src.size / 2
+    val d = DoubleArray(n) { i ->
+        val x = src[2 * i]
+        val y = src[2 * i + 1]
+        val z = m[6] * x + m[7] * y + m[8]
+        hypot((m[0] * x + m[1] * y + m[2]) / z - dst[2 * i], (m[3] * x + m[4] * y + m[5]) / z - dst[2 * i + 1])
+    }.sorted()
+    return d[n / 2]
 }
 
 

@@ -5,6 +5,7 @@
     python -I mobile-native/tools/fas_fixture.py quality  # app/src/test/resources/quality_opencv.txt (grey, sharpness)
     python -I mobile-native/tools/fas_fixture.py warp     # app/src/test/resources/warp_opencv.txt (face line-up, blob)
     python -I mobile-native/tools/fas_fixture.py maths    # app/src/test/resources/maths_opencv.txt (eigen, Cholesky, fit)
+    python -I mobile-native/tools/fas_fixture.py homography  # homography_opencv.txt (flat-picture check)
     python -I mobile-native/tools/fas_fixture.py models   # LiteRT float32 against OpenCV DNN on the same inputs
     python -I mobile-native/tools/fas_fixture.py aura --models DIR  # AuraFace: ONNX Runtime against OpenCV DNN
 
@@ -292,6 +293,51 @@ def maths():
     save('maths_opencv.txt', lines)
 
 
+HOMOGRAPHIES, IOD = 400, 60.0
+
+
+def homography_case(i):
+    """Case i of the flat-picture check (FasSynthetic.homographyCase): 468 points seen by a camera, then again after a
+    turn (pictures 0 to 25 degrees, heads 0 to 4, so their scores cross the 0.02 line), with 0.5 pixels of noise. Kinds by i % 4: a flat picture; a head (depth +-4 cm); a head
+    with 20% of the points elsewhere; a flat picture with 30% elsewhere. float32 points, as MatOfPoint2f holds them."""
+    kind = i % 4
+    turn = (int(mix(13_000_000 + i)) % (2501 if kind in (0, 3) else 401)) / 100 * np.pi / 180  # heads: 0 to 4 degrees
+    tilt = (int(mix(13_100_000 + i)) % 1001 - 500) / 100 * np.pi / 180
+    pts = np.array([[unitish(13_200_000 + i * 2000 + k * 3 + c) * s for c, s in enumerate((6, 8, 0 if kind in (0, 3) else 4))]
+                    for k in range(POINTS)])
+    ry = np.array([[np.cos(turn), 0, np.sin(turn)], [0, 1, 0], [-np.sin(turn), 0, np.cos(turn)]])
+    rx = np.array([[1, 0, 0], [0, np.cos(tilt), -np.sin(tilt)], [0, np.sin(tilt), np.cos(tilt)]])
+
+    def seen(p):
+        return np.stack([600 * p[:, 0] / (p[:, 2] + 40) + 240, 600 * p[:, 1] / (p[:, 2] + 40) + 320], 1)
+
+    src = seen(pts)
+    dst = seen(pts @ (rx @ ry).T) + np.array([[unitish(13_300_000 + i * 2000 + k * 2 + c) * 0.5 for c in range(2)] for k in range(POINTS)])
+    share = {2: 200, 3: 300}.get(kind, 0)  # in 1/1000
+    for k in range(POINTS):
+        if int(mix(13_400_000 + i * 1000 + k)) % 1000 < share:
+            dst[k] = [int(mix(13_500_000 + i * 2000 + k * 2)) % 480, int(mix(13_500_001 + i * 2000 + k * 2)) % 640]
+    return src.astype(np.float32), dst.astype(np.float32)
+
+
+def flat(src, dst, h):
+    """Trial.kt flatScore() for one frame: the median distance of the points moved by h, over the eye distance."""
+    p = np.c_[src.astype(np.float64), np.ones(len(src))] @ h.T
+    d = np.sort(np.hypot(p[:, 0] / p[:, 2] - dst[:, 0], p[:, 1] / p[:, 2] - dst[:, 1]))
+    return float(d[len(d) // 2] / IOD)  # the upper median, as Trial.kt
+
+
+def homography():
+    """findHomography(RANSAC, 3.0) as Trial.kt flatScore() calls it, on the seeded point sets."""
+    lines = ['# Trial.kt flatScore(): findHomography(RANSAC, 3.0) of OpenCV ' + cv2.__version__ + ' on seeded points (FasSynthetic.kt).',
+             '# mobile-native/tools/fas_fixture.py homography. case, score (median distance / 60 px) or -']
+    for i in range(HOMOGRAPHIES):
+        src, dst = homography_case(i)
+        h, _ = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)
+        lines.append(f"{i} {'-' if h is None else repr(flat(src, dst, h))}")
+    save('homography_opencv.txt', lines)
+
+
 def models(folder):
     from ai_edge_litert.interpreter import Interpreter
     folder = pathlib.Path(folder)
@@ -399,7 +445,7 @@ def aura(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'models', 'aura'])
+    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'homography', 'models', 'aura'])
     parser.add_argument('--models', help='for models and aura: the folder with the model files (subfolders are searched)')
     args = parser.parse_args()
     if args.what in ('models', 'aura'):
@@ -407,5 +453,5 @@ if __name__ == '__main__':
             parser.error(args.what + ' needs --models')
         (models if args.what == 'models' else aura)(args.models)
     else:
-        {'write': write, 'quality': quality, 'warp': warp, 'maths': maths}[args.what]()
+        {'write': write, 'quality': quality, 'warp': warp, 'maths': maths, 'homography': homography}[args.what]()
     sys.exit(0)

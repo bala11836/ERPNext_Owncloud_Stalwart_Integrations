@@ -47,7 +47,7 @@ NAMES = {'EMP-MINE': 'Worker Mine', 'EMP-OTHER': 'Worker Other', 'EMP-MINE-2': '
 class Base(unittest.TestCase):
     patched = ('require_enabled', 'require_user', 'require_face_taker', 'engine', 'rules', 'recognise', 'recordable',
                'config', 'is_hr', 'is_manager', 'roster_for', 'site_access', 'supervised_users',
-               'live_step_required', 'worker_site', 'enrolled_templates', 'require_enroller', 'end_consent', 'save_doc',
+               'live_step_required', 'worker_site', 'enrolled_templates', 'require_registrar', 'end_consent', 'save_doc',
                'read', 'now_datetime', 'notify_confirmers', 'deleted_before', 'blocked_faces', 'changed', 'clear_count')
 
     def setUp(self):
@@ -280,7 +280,7 @@ class LookAlike(Base):
         FRAPPE.get_doc = lambda values: (self.records.append(values), Doc(values))[1]
         self.enrolment = Doc()
         FRAPPE.new_doc = lambda doctype: self.enrolment
-        face_service.require_enroller = lambda employee, user: None
+        face_service.require_registrar = lambda employee, user: None
         face_service.worker_site = lambda employee: 'site-1'
         face_service.end_consent = lambda *a: None
         face_service.save_doc = lambda doc: doc

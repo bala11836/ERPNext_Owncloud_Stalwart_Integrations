@@ -26,7 +26,7 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service
-from erpnext_drive_integrations.custom_hr.access import (APPROVER, MANAGER, SUPERVISOR, VERIFIER, is_manager,
+from erpnext_drive_integrations.custom_hr.access import (MANAGER, SUPERVISOR, VERIFIER, is_manager,
                                                          require_user, site_ids)
 
 PHONE = 'Field Face Phone'
@@ -46,12 +46,13 @@ refuse = face_service.refuse
 # ---------- who may have the face part ----------
 
 def needs_face_part(user):
-    """HR, the Field Attendance Manager, or an enabled member of an enabled site as supervisor, engineer or project
-    manager: the people who register faces or take field attendance."""
+    """HR, the Field Attendance Manager, or an enabled member of an enabled site as supervisor or engineer: the people
+    who register faces or take field attendance. Not project managers (the MD and the owner, 1 December 2026): they
+    decide on the server and need no face files. P141 makes this list the admin setting `face_part_roles`."""
     roles = set(frappe.get_roles(user))
     if is_manager(user) or MANAGER in roles or face_service.HR_ROLES & roles:
         return True
-    if not ({SUPERVISOR, VERIFIER, APPROVER} & roles):
+    if not ({SUPERVISOR, VERIFIER} & roles):
         return False
     return bool(site_ids(user))
 

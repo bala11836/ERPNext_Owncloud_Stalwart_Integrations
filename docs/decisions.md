@@ -87,6 +87,11 @@ discussion that led to a decision is not repeated here.
   - Whether a pick that matches counts as a failed attempt is one named switch in `face_offline.py`. The owner settled
     it on 1 December 2026: every picked name counts, a match included, so a worker whose face keeps failing reaches
     re-registration (the MD's rule, asked on #218).
+  - **Project managers do not register faces and get no face files** (the MD and the owner, 1 December 2026):
+    `may_register` (HR, the Field Attendance Manager through `require_registrar`, and the worker's own supervisor or
+    engineer) decides registration; `needs_face_part` no longer includes the approver role. Project managers keep
+    confirming registrations (`may_confirm`), removing a face and seeing a worker's standing (`may_enrol`). P141 makes
+    the face-file list the admin setting `face_part_roles`, with this list as its default.
   - A face registration is decided on the one the person opened (owner, 1 December 2026, A7 on #212):
     `face_registration_decide` takes an optional `version` (the waiting registration's time, given by
     `face_registrations_pending`) and refuses a changed one with `changed`, and an optional `request_id`, so a repeat

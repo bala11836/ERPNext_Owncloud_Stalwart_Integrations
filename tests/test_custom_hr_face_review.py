@@ -170,6 +170,22 @@ class RegistrationDecision(Base):
         self.assertIn("'version': str(row.pending_enrolled_at) if row.pending_enrolled_at else None,", source)
 
 
+class FacePartRoles(Base):
+    """The MD and the owner, 1 December 2026: project managers get no face files; supervisors and engineers of an
+    enabled site, HR and the Field Attendance Manager do."""
+
+    def test_a_project_manager_gets_no_face_files(self):
+        from erpnext_drive_integrations.custom_hr import access
+        p = self.m.phone
+        self.patch(p, 'is_manager', lambda user: False)
+        self.patch(p, 'site_ids', lambda user: ['SITE-1'])
+        self.frappe.roles = {'pm@x': {access.APPROVER}, 'sup@x': {access.SUPERVISOR}, 'eng@x': {access.VERIFIER},
+                             'hr@x': {'HR Manager'}, 'both@x': {access.APPROVER, access.SUPERVISOR}}
+        self.assertFalse(p.needs_face_part('pm@x'))
+        for user in ('sup@x', 'eng@x', 'hr@x', 'both@x'):
+            self.assertTrue(p.needs_face_part(user), user)
+
+
 class Point1PendingReregistration(Base):
     def test_a_pending_re_registration_stays_one_with_its_request(self):
         kind = self.m.offline.registration_kind
@@ -196,7 +212,7 @@ class Point1PendingReregistration(Base):
             return None
         f.db.get_value, f.db.exists = get_value, lambda *a, **k: True
         for name, value in (('require_enabled', lambda: None), ('require_user', lambda: 'sup@x'),
-                            ('require_enroller', lambda e, u: None), ('live_step_passed', lambda s, l: 1),
+                            ('require_registrar', lambda e, u: None), ('live_step_passed', lambda s, l: 1),
                             ('worker_site', lambda e: 'SITE-1'), ('engine', lambda: Row(model_id='m')),
                             ('rules', lambda: self.m.face_service.face.settings({'minimum_angles': 1})),
                             ('read', lambda model, photo: ([1.0, 0.0], 0.99)), ('blocked_faces', lambda m: {}),

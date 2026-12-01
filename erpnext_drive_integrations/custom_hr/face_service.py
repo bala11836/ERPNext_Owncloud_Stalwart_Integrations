@@ -128,8 +128,30 @@ def may_enrol(user, site, supervisor):
     return bool(supervisor) and supervisor in supervised_users(site, user)
 
 
+def may_register(user, site, supervisor):
+    """Who registers a worker's face (the MD and the owner, 1 December 2026): the worker's own team, their responsible
+    supervisor or the engineer assigned to that supervisor at that site; HR and the Field Attendance Manager through
+    `require_registrar`. Not the project manager: they confirm registrations on the server (`may_confirm`), record a
+    wrong face and see a worker's standing (`may_enrol`), and their phone gets no face files (`needs_face_part`)."""
+    if not site:
+        return False
+    if supervisor and supervisor == user and site_access(site, 'Supervisor', user):
+        return True
+    return bool(supervisor) and supervisor in supervised_users(site, user)
+
+
+def require_registrar(employee, user):
+    """HR, a Field Attendance Manager, or the worker's own supervisor or engineer (`may_register`)."""
+    if is_manager(user) or HR_ROLES & set(frappe.get_roles(user)):
+        return
+    if not may_register(user, worker_site(employee), worker_supervisor(employee)):
+        refuse('Only HR or the worker’s own supervisor or engineer can register a face.', 'not_allowed',
+               frappe.PermissionError)
+
+
 def require_enroller(employee, user):
-    """HR, a Field Attendance Manager, or someone `may_enrol` allows for the worker's site and team."""
+    """HR, a Field Attendance Manager, or someone `may_enrol` allows for the worker's site and team: who may remove a
+    face (a project manager too). Registering a face is `require_registrar`."""
     if is_manager(user) or HR_ROLES & set(frappe.get_roles(user)):
         return
     if not may_enrol(user, worker_site(employee), worker_supervisor(employee)):
@@ -366,7 +388,7 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     worker = frappe.db.get_value('Employee', employee, ['name', 'employee_name', 'status'], as_dict=True)
     if not worker or worker.status != 'Active':
         refuse('Choose an active employee.', 'not_active_employee')
-    require_enroller(worker.name, user)
+    require_registrar(worker.name, user)
     agreement = checked(face.validate_consent, consent)
     passed = live_step_passed(worker_site(worker.name), live_step)
     reason = checked(face.validate_override_reason, override_reason)
@@ -846,7 +868,8 @@ def people(site):
                         'site': where.site if where else None, 'face': face_now,
                         # The phone's three states (P135): registered, waiting (for the confirmation), none.
                         'face_state': face_offline.face_state(face_now, row.name in waiting),
-                        'awaiting_confirmation': row.name in waiting, 'may_enrol': True})
+                        'awaiting_confirmation': row.name in waiting,
+                        'may_enrol': manager or bool(where and may_register(user, where.site, where.supervisor))})
     return {'workers': workers}
 
 

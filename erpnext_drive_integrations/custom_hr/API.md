@@ -372,7 +372,8 @@ the registration is then one template, the unit-length mean of the frames, as th
 and the live step's result (`live_step`); the server computes every template itself from the images and runs its own
 live-face check. Numbers the phone computed are never sent or stored.
 
-Who: HR, a manager, an approver of the worker's site, or the worker's own supervisor or engineer.
+Who: HR, a manager, or the worker's own supervisor or engineer. Not the project manager (approver) of the site
+(the MD and the owner, 1 December 2026): they confirm registrations and may remove a face, but do not register one.
 
 Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`,
 `awaiting_confirmation` and `kind`: `first`, `second`, `look_alike`, `reregistration` or `after_deletion`.
@@ -435,7 +436,8 @@ person's own. Answers `sites[]` (`name`, `site_name`, `project`), `match` (the t
 ### `face_people` (GET)
 
 Takes `site`. Who: HR and the Field Attendance Manager see every worker deployed on the site's project; a member of
-the site (supervisor, engineer, approver) sees only the workers they may enrol. Answers `workers[]` (`employee`,
+the site (supervisor, engineer, approver) sees only the workers of their team, or of their site for an approver;
+`may_enrol` is true only where they may register the face (never for a project manager). Answers `workers[]` (`employee`,
 `employee_name`, `designation`, `site`, `face`: `enrolled`, `enrol again`, `awaiting confirmation` or `not
 enrolled`, `awaiting_confirmation`, `may_enrol`, and since P135 `face_state`, the phone's three states: `registered`,
 `waiting` (a registration waits for its confirmation) or `none`). This is the phone's employee list, per site.
@@ -730,7 +732,8 @@ worker's site are told. Answers `name`, `state` (`Unblocked`).
 ### `face_addon_manifest` (GET) and `face_addon_file` (GET)
 
 `face_addon_manifest` answers `files[]` (`name`, `kind`: `face`, `voice` or `notice` (a licence file), `version`,
-`size`, `sha256`, `required`) and `face_part`: the face part's files for people whose role needs them, the voice
+`size`, `sha256`, `required`) and `face_part`: the face part's files for people whose role needs them (HR, the Field Attendance Manager, supervisors
+and engineers of an enabled site; not project managers), the voice
 files and the notices for anyone signed in. The list comes from the publisher pins (`deployment/face-models.json`,
 written into the folder by `tools/fetch_face_addon.py`): the face part is `auraface_glintr100.onnx`,
 `MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`, `face_landmarker.task`, `strangers.bin` and (optional) `ict468.bin`; the

@@ -72,16 +72,24 @@ class WhoMayEnrol(unittest.TestCase):
             else:
                 setattr(FRAPPE, name, value)
 
-    def allowed(self, user, employee='worker'):
+    def allowed(self, user, employee='worker', check='require_registrar'):
         try:
-            face_service.require_enroller(employee, user)
+            getattr(face_service, check)(employee, user)
         except Refused:
             return False
         return True
 
-    def test_hr_the_manager_and_the_sites_project_manager_as_before(self):
-        for user in ('hr', 'hr-manager', 'manager', 'pm'):
+    def test_hr_and_the_manager_register(self):
+        for user in ('hr', 'hr-manager', 'manager'):
             self.assertTrue(self.allowed(user), user)
+
+    def test_the_project_manager_does_not_register_but_may_remove(self):
+        # The MD and the owner, 1 December 2026: project managers do not register faces and get no face files;
+        # they still confirm registrations, record a wrong face and see a worker's standing.
+        self.assertFalse(self.allowed('pm'))
+        self.assertTrue(self.allowed('pm', check='require_enroller'))
+        for user in ('hr', 'manager', 'sup', 'eng'):
+            self.assertTrue(self.allowed(user, check='require_enroller'), user)
 
     def test_the_workers_own_supervisor_and_their_engineer(self):
         self.assertTrue(self.allowed('sup'))
@@ -103,11 +111,13 @@ class WhoMayEnrol(unittest.TestCase):
 
     def test_the_refusal_names_who_may(self):
         with self.assertRaises(Refused) as refused:
-            face_service.require_enroller('worker', 'other-sup')
+            face_service.require_registrar('worker', 'other-sup')
         self.assertIn('own supervisor or engineer', str(refused.exception))
+        self.assertNotIn('project manager', str(refused.exception))
 
-    def test_withdrawal_uses_the_same_rule(self):
+    def test_registration_and_removal_use_their_own_rules(self):
         import inspect
+        self.assertIn('require_registrar(worker.name, user)', inspect.getsource(face_service.enrol))
         self.assertIn('require_enroller(employee, user)', inspect.getsource(face_service.withdraw))
 
 

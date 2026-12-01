@@ -105,12 +105,15 @@ WORKFLOWS = {
         Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Checked', doc_status=0),
         Row(state='Approved', doc_status=1), Row(state='Rejected', doc_status=0), Row(state='Withdrawn', doc_status=0),
         Row(state='Cancelled', doc_status=2)], transitions=[
-        Row(state='Draft', action='Send', next_state='Pending', who={'buyer@x'}, sends_for_approval=1),
-        Row(state='Pending', action='Approve', next_state='Checked', who={'pm@x'}),
-        Row(state='Pending', action='Reject', next_state='Rejected', who={'pm@x'}),
-        Row(state='Pending', action='Withdraw', next_state='Withdrawn', who={'buyer@x'}, withdraws_request=1),
-        Row(state='Checked', action='Approve', next_state='Approved', who={'cfo@x'}),
-        Row(state='Approved', action='Cancel', next_state='Cancelled', who={'cfo@x', 'buyer@x'})]),
+        Row(state='Draft', action='Send', next_state='Pending', who={'buyer@x'}, allowed='Purchase User',
+            sends_for_approval=1),
+        Row(state='Pending', action='Approve', next_state='Checked', who={'pm@x'}, allowed='Projects Manager'),
+        Row(state='Pending', action='Reject', next_state='Rejected', who={'pm@x'}, allowed='Projects Manager'),
+        Row(state='Pending', action='Withdraw', next_state='Withdrawn', who={'buyer@x'}, allowed='Purchase User',
+            withdraws_request=1),
+        Row(state='Checked', action='Approve', next_state='Approved', who={'cfo@x'}, allowed='Accounts Manager'),
+        Row(state='Approved', action='Cancel', next_state='Cancelled', who={'cfo@x', 'buyer@x'},
+            allowed='Accounts Manager')]),
     'Payment Entry': Row(name='Payment Approval', workflow_state_field='workflow_state', states=[
         Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Approved', doc_status=1)],
         transitions=[Row(state='Pending', action='Approve', next_state='Approved', who={'pm@x', 'cfo@x', 'emp@x'})]),
@@ -696,6 +699,69 @@ class EntryPoints(unittest.TestCase):
         self.refused(entry_points.form_cancel, 'Purchase Order', 'PO-1')
         self.refused(entry_points.cancel_all_linked_docs, json.dumps([{'doctype': 'Purchase Order', 'name': 'PO-1'}]))
 
+    def test_the_forms_update_on_a_draft_submits_it_and_is_refused(self):
+        self.refused(entry_points.form_savedocs, json.dumps({'doctype': 'Purchase Order', 'name': 'PO-1',
+                                                             'docstatus': 0}), 'Update')
+
+    def test_cancelling_all_linked_documents_checks_the_root_first(self):
+        self.site.docs[('Purchase Order', 'PO-1')]['docstatus'] = 1
+        self.refused(entry_points.cancel_all_linked_docs, docs=json.dumps([]), root_doctype='Purchase Order',
+                     root_name='PO-1')
+        self.site.docs[('Purchase Order', 'PO-1')]['docstatus'] = 0
+        self.assertEqual(entry_points.cancel_all_linked_docs(docs='[]', root_doctype='Purchase Order',
+                                                             root_name='PO-1'), 'ok')
+        self.assertEqual(self.calls.ran, [('cancel_all', '[]')], 'everything passed on to Frappe')
+
+    def rest(self, method, path, form=None, json_body=None, user='pm@x'):
+        fake.session.user = user
+        fake.request = types.SimpleNamespace(method=method, path=path, get_json=lambda silent=True: json_body)
+        fake.form_dict = form or {}
+        return entry_points.check_rest()
+
+    def test_v2_run_doc_method_and_mcp_are_checked(self):
+        self.refused(self.rest, 'POST', '/api/v2/method/run_doc_method',
+                     json_body={'method': 'submit', 'dt': 'Purchase Order', 'dn': 'PO-1'})
+        self.refused(self.rest, 'POST', '/api/v2/method/run_doc_method',
+                     json_body={'method': 'submit', 'docs': json.dumps({'doctype': 'Purchase Order', 'name': 'PO-1'})})
+        call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call'}
+        self.refused(self.rest, 'POST', '/api/v2/mcp', json_body=dict(call, params={
+            'name': 'call_document_method', 'arguments': {'doctype': 'Purchase Order', 'name': 'PO-1',
+                                                          'method': 'submit'}}))
+        self.refused(self.rest, 'POST', '/api/v2/mcp', json_body=[dict(call, params={
+            'name': 'create_document', 'arguments': {'doctype': 'Purchase Order', 'data': {'docstatus': 1}}})])
+        self.refused(self.rest, 'POST', '/api/v2/mcp', json_body=dict(call, params={
+            'name': 'update_document', 'arguments': {'doctype': 'Purchase Order', 'name': 'PO-1',
+                                                     'data': {'docstatus': 1}}}))
+        self.rest('POST', '/api/v2/mcp', json_body=dict(call, params={
+            'name': 'update_document', 'arguments': {'doctype': 'Purchase Order', 'name': 'PO-1',
+                                                     'data': {'title': 'Cement'}}}))
+        self.rest('POST', '/api/v2/method/run_doc_method', json_body={'method': 'get_items', 'dt': 'Purchase Order',
+                                                                      'dn': 'PO-1'})
+
+    def test_v1_reads_its_body_as_frappe_does(self):
+        v1 = types.ModuleType('frappe.api.v1')
+        v1.get_request_form_data = lambda: {'docstatus': 1}       # a non-JSON body Frappe still reads
+        sys.modules['frappe.api'], sys.modules['frappe.api.v1'] = types.ModuleType('frappe.api'), v1
+        sys.modules['frappe.api'].v1 = v1
+        try:
+            self.refused(self.rest, 'PUT', '/api/resource/Purchase Order/PO-1')
+        finally:
+            del sys.modules['frappe.api'], sys.modules['frappe.api.v1']
+
+    def test_a_name_with_a_slash(self):
+        self.site.docs[('Purchase Order', 'PO/26/001')] = po(name='PO/26/001')
+        self.refused(self.rest, 'POST', '/api/v2/document/Purchase Order/PO/26/001/method/submit')
+
+    def test_after_sign_in_only(self):
+        """It runs as an auth hook: an API-key Administrator is signed in and passes; a caller who is not signed in
+        learns nothing about the document."""
+        self.rest('POST', '/api/resource/Purchase Order', form={'docstatus': 1}, user='Administrator')
+        fake.local.response = {}
+        with self.assertRaises(fake.PermissionError):
+            self.rest('POST', '/api/resource/Purchase Order', form={'docstatus': 1}, user='Guest')
+        self.assertEqual(code(), 'not_allowed')
+        self.rest('POST', '/api/resource/Purchase Order', form={'title': 'a draft'}, user='Guest')
+
     def test_a_bulk_submit_of_twenty_is_refused_before_anything_is_queued(self):
         names = []
         for n in range(20):
@@ -736,6 +802,95 @@ class EntryPoints(unittest.TestCase):
         fake.session.user = 'Administrator'
         self.assertEqual(ep.client_submit({'doctype': 'Purchase Order', 'name': 'PO-1'}), 'ok')
         self.assertEqual(len(self.calls.ran), 8)
+
+
+class BankToolAndDataImport(unittest.TestCase):
+    """Owner, 1 December 2026: the Bank Reconciliation Tool makes drafts for a document type under a workflow with a
+    submitted state, and Data Import's "Submit after import" is refused for one."""
+
+    def setUp(self):
+        self.site = Site()
+        self.made = []
+        WORKFLOWS['Journal Entry'] = WORKFLOWS['Expense Claim']   # a submitted state: Approved
+        MODULES['Journal Entry'] = 'Accounts'
+        tool = types.ModuleType(entry_points.BANK_TOOL)
+        made = self.made
+
+        def make(doctype, name, reconciled):
+            """As ERPNext: insert, submit (which runs the before_submit hooks), then match the bank transaction."""
+            doc = Doc(doctype=doctype, name=name, docstatus=0)
+            made.append((name, 'inserted'))
+            entry_points.hold_submit(doc)
+            made.append((name, 'submitted'))
+            return reconciled
+
+        tool.create_journal_entry_bts = lambda bt, **k: make('Journal Entry', 'JV-' + bt, {'transaction': bt})
+        tool.create_payment_entry_bts = lambda bt, **k: make('Payment Entry', 'PE-' + bt, {'transaction': bt})
+        tool.create_internal_transfer = lambda bt, *a, **k: make('Payment Entry', 'PE-' + bt, {'transaction': bt})
+        tool.create_bulk_internal_transfer = lambda names, account: [
+            make('Payment Entry', 'PE-' + n, {'transaction': n}) for n in names]
+        sys.modules[entry_points.BANK_TOOL] = tool
+
+    def tearDown(self):
+        WORKFLOWS.pop('Journal Entry', None)
+        MODULES.pop('Journal Entry', None)
+        sys.modules.pop(entry_points.BANK_TOOL, None)
+
+    def test_a_journal_entry_under_a_workflow_is_made_as_a_draft_and_waits(self):
+        answer = entry_points.bank_journal_entry('BT-1', entry_type='Bank Entry', second_account='Expenses')
+        self.assertEqual(answer, {'waits_for_approval': True, 'entry': {'doctype': 'Journal Entry', 'name': 'JV-BT-1'},
+                                  'message': entry_points.WAITS})
+        self.assertEqual(self.made, [('JV-BT-1', 'inserted')], 'inserted as a draft, never submitted or matched')
+        self.assertIsNone(getattr(fake.flags, 'approval_held_entries', None), 'the hold ends with the call')
+
+    def test_a_payment_entry_without_a_workflow_is_made_as_before(self):
+        WORKFLOWS.pop('Payment Entry')
+        try:
+            self.assertEqual(entry_points.bank_payment_entry('BT-2', party_type='Supplier', party='S1'),
+                             {'transaction': 'BT-2'})
+            self.assertEqual(entry_points.bank_internal_transfer('BT-3', '2026-12-01', '2026-12-01', 'R1', 'A', 'B'),
+                             {'transaction': 'BT-3'})
+        finally:
+            WORKFLOWS['Payment Entry'] = Row(name='Payment Approval', workflow_state_field='workflow_state', states=[
+                Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0),
+                Row(state='Approved', doc_status=1)],
+                transitions=[Row(state='Pending', action='Approve', next_state='Approved',
+                                 who={'pm@x', 'cfo@x', 'emp@x'})])
+        self.assertEqual(self.made, [('PE-BT-2', 'inserted'), ('PE-BT-2', 'submitted'),
+                                     ('PE-BT-3', 'inserted'), ('PE-BT-3', 'submitted')])
+
+    def test_a_bulk_internal_transfer_holds_each_entry_and_goes_on(self):
+        answer = entry_points.bank_bulk_internal_transfer(json.dumps(['BT-4', 'BT-5']), 'Bank')
+        self.assertEqual([(a['bank_transaction'], a['entry']['name'], a['waits_for_approval']) for a in answer],
+                         [('BT-4', 'PE-BT-4', True), ('BT-5', 'PE-BT-5', True)])
+        self.assertEqual(self.made, [('PE-BT-4', 'inserted'), ('PE-BT-5', 'inserted')])
+
+    def test_the_hold_is_only_for_the_bank_tool(self):
+        entry_points.hold_submit(Doc(doctype='Journal Entry', name='JV-9', docstatus=0))   # no hold: nothing happens
+
+    def test_submit_after_import_is_refused_for_a_document_type_under_a_workflow(self):
+        with self.assertRaises(fake.PermissionError):
+            entry_points.check_data_import(Row(reference_doctype='Purchase Order', submit_after_import=1))
+        self.assertEqual(code(), 'not_through_workflow')
+        entry_points.check_data_import(Row(reference_doctype='Purchase Order', submit_after_import=0))
+        entry_points.check_data_import(Row(reference_doctype='Sales Order', submit_after_import=1))  # no workflow
+
+    def test_an_import_saved_before_the_rule_is_checked_again_at_start(self):
+        started = []
+        module = types.ModuleType('frappe.core.doctype.data_import.data_import')
+        module.form_start_import = started.append
+        package = types.ModuleType('frappe.core.doctype.data_import')
+        package.data_import = module
+        for name in ('frappe.core', 'frappe.core.doctype'):
+            sys.modules[name] = types.ModuleType(name)
+        sys.modules[package.__name__], sys.modules[module.__name__] = package, module
+        imports = {'DI-1': Row(reference_doctype='Purchase Order', submit_after_import=1),
+                   'DI-2': Row(reference_doctype='Purchase Order', submit_after_import=0)}
+        fake.get_doc = lambda doctype, name=None, for_update=False: imports[name]
+        with self.assertRaises(fake.PermissionError):
+            entry_points.data_import_start('DI-1')
+        entry_points.data_import_start('DI-2')
+        self.assertEqual(started, ['DI-2'])
 
 
 class Setup(unittest.TestCase):
@@ -848,17 +1003,27 @@ class Rules(unittest.TestCase):
 
     def test_the_rest_routes(self):
         target = rules.rest_target
-        self.assertEqual(target('POST', '/api/resource/Purchase%20Order'), ('Purchase Order', None, 'insert'))
-        self.assertEqual(target('PUT', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update'))
-        self.assertEqual(target('POST', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update'))
-        self.assertEqual(target('PATCH', '/api/v2/document/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update'))
-        self.assertEqual(target('POST', '/api/v1/resource/Purchase Order'), ('Purchase Order', None, 'insert'))
+        self.assertEqual(target('POST', '/api/resource/Purchase%20Order'), ('Purchase Order', None, 'insert', 'v1'))
+        self.assertEqual(target('PUT', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update', 'v1'))
+        self.assertEqual(target('POST', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update', 'v1'))
+        self.assertEqual(target('GET', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'read', 'v1'))
+        self.assertEqual(target('POST', '/api/v1/resource/Purchase Order'), ('Purchase Order', None, 'insert', 'v1'))
+        self.assertEqual(target('PATCH', '/api/v2/document/Purchase Order/PO-1'),
+                         ('Purchase Order', 'PO-1', 'update', 'v2'))
         self.assertEqual(target('POST', '/api/v2/document/Purchase Order/PO-1/method/submit'),
-                         ('Purchase Order', 'PO-1', 'submit'))
+                         ('Purchase Order', 'PO-1', 'submit', 'v2'))
         self.assertEqual(target('POST', '/api/v2/document/Purchase Order/PO-1/method/cancel'),
-                         ('Purchase Order', 'PO-1', 'cancel'))
-        for method, path in (('GET', '/api/resource/Purchase Order/PO-1'), ('POST', '/api/method/frappe.client.save'),
-                             ('DELETE', '/api/resource/Purchase Order/PO-1'), ('POST', '/app/purchase-order')):
+                         ('Purchase Order', 'PO-1', 'cancel', 'v2'))
+        # A name that holds "/".
+        self.assertEqual(target('PUT', '/api/resource/Purchase Order/PO/26/001'),
+                         ('Purchase Order', 'PO/26/001', 'update', 'v1'))
+        self.assertEqual(target('POST', '/api/v2/document/Purchase Order/PO/26/001/method/submit'),
+                         ('Purchase Order', 'PO/26/001', 'submit', 'v2'))
+        self.assertEqual(target('PUT', '/api/v2/document/Purchase Order/PO%2F26%2F001'),
+                         ('Purchase Order', 'PO/26/001', 'update', 'v2'))
+        for method, path in (('POST', '/api/method/frappe.client.save'), ('DELETE', '/api/resource/Purchase Order/PO-1'),
+                             ('POST', '/app/purchase-order'), ('GET', '/api/resource/Purchase Order'),
+                             ('POST', '/api/v2/document/Purchase Order/PO-1/method/get_items')):
             self.assertIsNone(target(method, path), (method, path))
 
     def test_the_marks_an_admin_may_set(self):
@@ -869,6 +1034,21 @@ class Rules(unittest.TestCase):
                  Row(state='Checked', action='Approve', next_state='Approved', withdraws_request=1)]
         self.assertEqual([(t.state, t.next_state) for t, _ in rules.marks_refused(flow.states, wrong)],
                          [('Pending', 'Checked'), ('Draft', 'Approved'), ('Checked', 'Approved')])
+        # Into an end state, or a state only the sender moves on from: refused.
+        states = [Row(state='Draft', doc_status=0), Row(state='Parked', doc_status=0), Row(state='Ready', doc_status=0),
+                  Row(state='Done', doc_status=1)]
+        end = [Row(state='Draft', next_state='Parked', allowed='Employee', sends_for_approval=1)]
+        own_only = [Row(state='Draft', next_state='Ready', allowed='Employee', sends_for_approval=1),
+                    Row(state='Ready', next_state='Done', allowed='Employee')]
+        for transitions in (end, own_only):
+            self.assertEqual(len(rules.marks_refused(states, transitions)), 1, transitions)
+        good = [Row(state='Draft', next_state='Ready', allowed='Employee', sends_for_approval=1),
+                Row(state='Ready', next_state='Done', allowed='Approver')]
+        self.assertEqual(rules.marks_refused(states, good), [])
+        edited = [Row(states[0], allow_edit='Employee')] + states[1:]
+        self.assertEqual([t.next_state for t in rules.sending_transitions(edited, end + good)], ['Ready'],
+                         'the first migrate ticks only a step into a state someone else decides')
+        self.assertEqual(rules.sending_transitions(edited, own_only), [])
 
     def test_the_desk_link(self):
         self.assertEqual(rules.desk_path('Purchase Order', 'PO/2026/1'), '/desk/purchase-order/PO%2F2026%2F1')

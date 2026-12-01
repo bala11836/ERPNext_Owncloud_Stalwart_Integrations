@@ -10,13 +10,18 @@ doc_events = {
     "*": {"on_update": _events + "on_document_update", "on_trash": _events + "on_document_trash",
           # Nobody approves their own document (owner, 1 December 2026), however its state is moved (P118).
           **{event: _approvals + "guard_own_approval" for event in (
-              "validate", "before_submit", "before_update_after_submit", "before_cancel")}},
+              "validate", "before_update_after_submit", "before_cancel")},
+          # The Bank Reconciliation Tool's entries stay drafts for their approval (owner, 1 December 2026).
+          "before_submit": [_approvals + "guard_own_approval",
+                            "erpnext_drive_integrations.notifications.entry_points.hold_submit"]},
     "HR Settings": {"validate": _setup + "keep_self_approval_blocks"},
+    "Data Import": {"validate": "erpnext_drive_integrations.notifications.entry_points.check_data_import"},
     "Workflow": {"validate": _setup + "check_marks"},
 }
 # A document under a workflow is submitted or cancelled through it: checked where the person's own request names it
 # (P118), never on the saves the system makes inside that request.
 _entry = "erpnext_drive_integrations.notifications.entry_points."
+_bank = "erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool."
 override_whitelisted_methods = {
     "frappe.client.insert": _entry + "client_insert",
     "frappe.client.insert_many": _entry + "client_insert_many",
@@ -32,8 +37,20 @@ override_whitelisted_methods = {
     "runserverobj": _entry + "run_doc_method",
     "frappe.handler.run_doc_method": _entry + "run_doc_method",
     "frappe.desk.form.linked_with.cancel_all_linked_docs": _entry + "cancel_all_linked_docs",
+    "frappe.core.doctype.data_import.data_import.form_start_import": _entry + "data_import_start",
+    # The Bank Reconciliation Tool: entries for a document type under a workflow are made as drafts.
+    **{_bank + name: _entry + ours for name, ours in (
+        ("create_journal_entry_bts", "bank_journal_entry"),
+        ("create_payment_entry_bts", "bank_payment_entry"),
+        ("create_internal_transfer", "bank_internal_transfer"),
+        ("create_bulk_internal_transfer", "bank_bulk_internal_transfer"),
+        ("create_bank_entry_and_reconcile", "bank_entry_and_reconcile"),
+        ("create_bulk_bank_entry_and_reconcile", "bank_bulk_entry_and_reconcile"),
+        ("create_payment_entry_and_reconcile", "bank_payment_entry_and_reconcile"),
+        ("create_bulk_payment_entry_and_reconcile", "bank_bulk_payment_entry_and_reconcile"))},
 }
-before_request = [_entry + "check_rest"]
+# After Frappe has signed the caller in (token, API key, cookie): the REST routes.
+auth_hooks = [_entry + "check_rest"]
 # The marks on workflow transitions, and HRMS's own blocks on approving one's own leave and expense claims (P118).
 after_migrate = "erpnext_drive_integrations.notifications.setup.install"
 scheduler_events = {"hourly": [_service + "remind", _service + "mail_notices"], "daily": [_service + "purge"]}

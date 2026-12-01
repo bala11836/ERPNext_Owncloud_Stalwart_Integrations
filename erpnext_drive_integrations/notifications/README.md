@@ -79,9 +79,13 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `not_allowed`,
   `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
 - `entry_points` (through `override_whitelisted_methods` on Frappe's client, form, bulk and `run_doc_method` calls,
-  and `before_request` on the REST routes): where a person's own request names a document under an active workflow,
+  and an auth hook on the REST, v2 `run_doc_method` and MCP routes, after the caller is signed in): where a person's
+  own request names a document under an active workflow,
   a submission is refused when the workflow has a submitted state and a cancellation when it has a cancel step
-  (`not_through_workflow`); saves inside the request are left alone.
+  (`not_through_workflow`); saves inside the request are left alone. The Bank Reconciliation Tool's calls that make
+  an entry run ERPNext's own code with the submit held back (`hold_submit`) for a document type under such a
+  workflow, so the entry is a draft for its approval (`waits_for_approval`); Data Import's "Submit after import" is
+  refused for such a type (`check_data_import`, and again at start).
 - `approvals.guard_own_approval` (validate, before submit, before update after submit, before cancel): the people a
   document belongs to (who made it or an amended earlier version, the employee it is for or pays) may
   move its state only through a transition ticked "Sends for approval" or "Withdraws the request", into a cancelled

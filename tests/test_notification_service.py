@@ -704,10 +704,17 @@ class Surface(unittest.TestCase):
         guard = [base + 'approvals.guard_own_approval']
         self.assertEqual(hooks.doc_events['*'], dict(
             {'on_update': [base + 'events.on_document_update'], 'on_trash': [base + 'events.on_document_trash']},
-            **{event: guard for event in ('validate', 'before_submit', 'before_update_after_submit', 'before_cancel')}))
+            **{event: guard for event in ('validate', 'before_update_after_submit', 'before_cancel')},
+            before_submit=guard + [base + 'entry_points.hold_submit']))
+        self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import'])
+        bank = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'
+        for name in ('create_journal_entry_bts', 'create_payment_entry_bts', 'create_internal_transfer',
+                     'create_bulk_internal_transfer'):
+            self.assertTrue(hooks.override_whitelisted_methods[bank + name].startswith(base + 'entry_points.'), name)
         self.assertEqual(hooks.doc_events['HR Settings']['validate'], [base + 'setup.keep_self_approval_blocks'])
         self.assertEqual(hooks.doc_events['Workflow']['validate'], [base + 'setup.check_marks'])
-        self.assertIn(base + 'entry_points.check_rest', hooks.before_request)
+        self.assertIn(base + 'entry_points.check_rest', hooks.auth_hooks, 'after the caller is signed in')
+        self.assertNotIn(base + 'entry_points.check_rest', hooks.before_request)
         for method in ('frappe.client.submit', 'frappe.client.cancel', 'frappe.desk.form.save.savedocs',
                        'frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs', 'run_doc_method'):
             target = hooks.override_whitelisted_methods[method]

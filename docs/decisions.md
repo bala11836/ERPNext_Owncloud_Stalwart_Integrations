@@ -53,14 +53,23 @@ discussion that led to a decision is not repeated here.
   - **A document under an active workflow is submitted or cancelled through it** (decided on the reviews of P118),
     checked only where the person's own request names the document, never on the saves the system makes inside that
     request: on a document type with an active workflow, a submission (also a new document inserted already submitted) is refused when the workflow has a submitted state, and a cancellation only when the workflow has a transition into a cancelled state (as Frappe's own `can_cancel_document`; without one, a plain Cancel is how the document is cancelled). The entry points are Frappe's whitelisted calls that insert, save, submit,
-    cancel or set a value (the client calls, the form's save and cancel, bulk update, `run_doc_method`, cancelling
-    all linked documents; every document named is checked before Frappe runs or queues any) and the REST routes
-    (`/api/resource`, `/api/v1/resource`, `/api/v2/document`, including v2's `/method/submit` and `/method/cancel`
-    and v1's `run_method`). The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
+    cancel or set a value (the client calls, the form's save, submit, update and cancel, bulk update,
+    `run_doc_method`, cancelling all linked documents with their root; every document named is checked before Frappe
+    runs or queues any) and, after the caller is signed in (an auth hook), the REST routes (`/api/resource`,
+    `/api/v1/resource`, `/api/v2/document`, including v2's `/method/submit` and `/method/cancel` and v1's
+    `run_method`), v2's `/method/run_doc_method` and the MCP endpoint.
+  - **The Bank Reconciliation Tool makes drafts, and Data Import does not submit** (owner, 1 December 2026, "all as
+    recommended"; the same decision is in #218's decision log, commit `6265197`): for a document type with an active
+    workflow that has a submitted state, the tool's Journal Entries, Payment Entries and internal transfers (single
+    and bulk, and its bank-entry and payment-entry "and reconcile" calls, which do the same) are made by ERPNext's
+    own code as drafts, with only the submit held back, and the answer says which entry waits for approval; the bank
+    transaction is matched after the approval. Data Import's "Submit after import" is refused for such a document
+    type, on save and again at start, so imports stay drafts. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
     document status on every save, was dropped: it broke the submits and cancels ERPNext makes inside a request and
     a plain Cancel on a workflow without a cancel step.
   - **A mark can never let a person decide:** saving a workflow refuses "Sends for approval" except on a step out of
-    the first state into a draft state, and "Withdraws the request" on a step into a submitted state. Every change
+    the first state into a draft state that waits for someone else's decision (not an end state, not a state only
+    the sender moves on from), and "Withdraws the request" on a step into a submitted state. Every change
     to a workflow is kept in its history (change tracking on Workflow). The migrate ticks existing sending steps
     only the first time; later ones are ticked by the admin.
   - Frappe HR's own "prevent self approval" settings for leave and expense claims (which work without a workflow) are

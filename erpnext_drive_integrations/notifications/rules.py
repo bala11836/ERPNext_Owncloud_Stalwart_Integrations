@@ -346,39 +346,62 @@ def docstatus_change_refused(old_docstatus, new_docstatus, states, transitions):
 
 
 def rest_target(method, path):
-    """The document a REST call inserts, saves, submits or cancels, as (document type, name or None, kind), or None.
-    Kinds: `insert` (POST to a document type), `update` (PUT or PATCH to a document; POST to one, which is v1's
-    `run_method`), `submit` and `cancel` (v2's `/method/submit` and `/method/cancel`)."""
+    """The document a REST call inserts, reads, saves, submits or cancels, as (document type, name or None, kind,
+    version), or None. Kinds: `insert` (POST to a document type), `read` (GET of a document: v1 may carry
+    `run_method`), `update` (PUT or PATCH; also POST to a document, which is v1's `run_method`), `submit` and
+    `cancel` (v2's `/method/submit` and `/method/cancel`). A name may hold "/" (PO/26/001): the document type is the
+    first part, the name all the rest, less v2's trailing `method/<name>`."""
     from urllib.parse import unquote
     method = str(method or '').upper()
     parts = [unquote(part) for part in str(path or '').split('?', 1)[0].strip('/').split('/')]
     if len(parts) < 3 or parts[0] != 'api':
         return None
     if parts[1] == 'resource':
-        rest = parts[2:]
-    elif parts[1:3] in (['v1', 'resource'], ['v2', 'document']):
-        rest = parts[3:]
+        version, rest = 'v1', parts[2:]
+    elif parts[1:3] == ['v1', 'resource']:
+        version, rest = 'v1', parts[3:]
+    elif parts[1:3] == ['v2', 'document']:
+        version, rest = 'v2', parts[3:]
     else:
         return None
-    if len(rest) == 1 and method == 'POST':
-        return rest[0], None, 'insert'
-    if len(rest) == 2 and method in ('PUT', 'PATCH', 'POST'):
-        return rest[0], rest[1], 'update'
-    if len(rest) == 4 and rest[2] == 'method' and rest[3] in ('submit', 'cancel') and method == 'POST':
-        return rest[0], rest[1], rest[3]
+    if not rest or not rest[0]:
+        return None
+    doctype = rest[0]
+    if len(rest) == 1:
+        return (doctype, None, 'insert', version) if method == 'POST' else None
+    if version == 'v2' and len(rest) >= 4 and rest[-2] == 'method':
+        if rest[-1] in ('submit', 'cancel') and method == 'POST':
+            return doctype, '/'.join(rest[1:-2]), rest[-1], version
+        return None
+    name = '/'.join(rest[1:])
+    if method in ('PUT', 'PATCH', 'POST'):
+        return doctype, name, 'update', version
+    if method == 'GET':
+        return doctype, name, 'read', version
     return None
 
 
+def waits_for_someone_else(state, sender_role, transitions):
+    """Whether a state waits for a decision by someone other than the sending role: it has a way out that is not
+    itself a sending or withdrawing step, allowed to another role. An end state (no way out) waits for nobody."""
+    return any(t.get('state') == state and not (_flag(t.get(SENDS)) or _flag(t.get(WITHDRAWS)))
+               and t.get('allowed') and t.get('allowed') != sender_role for t in transitions or [])
+
+
 def marks_refused(states, transitions):
-    """The marks an admin may not set (P118, checked when a workflow is saved): "Sends for approval" only on a
-    transition out of the first state into a state of document status 0, and "Withdraws the request" never on a
-    transition into a submitted state (status 1: that approves). Answers (transition, sentence) pairs."""
+    """The marks an admin may not set (P118, checked when a workflow is saved). "Sends for approval" only on a
+    transition out of the first state into a state of document status 0 that waits for someone else's decision (not
+    an end state, not one only the sender moves on from); "Withdraws the request" never on a transition into a
+    submitted state (status 1: that approves). Answers (transition, sentence) pairs."""
     first = (states or [{}])[0].get('state') if states else None
     refused = []
     for t in transitions or []:
         target = state_status(states, t.get('next_state'))
-        if _flag(t.get(SENDS)) and not (t.get('state') == first and target == '0'):
-            refused.append((t, 'Sends for approval only on a step out of the first state into a draft state.'))
+        if _flag(t.get(SENDS)):
+            if not (t.get('state') == first and target == '0'):
+                refused.append((t, 'Sends for approval only on a step out of the first state into a draft state.'))
+            elif not waits_for_someone_else(t.get('next_state'), t.get('allowed'), transitions):
+                refused.append((t, 'Sends for approval only into a state that waits for someone else to decide.'))
         if _flag(t.get(WITHDRAWS)) and target == '1':
             refused.append((t, 'Withdraws the request never on a step into a submitted state.'))
     return refused
@@ -396,7 +419,8 @@ def sending_transitions(states, transitions):
     return [t for t in transitions or []
             if t.get('state') == first.get('state') and t.get('next_state') != first.get('state')
             and t.get('allowed') and t.get('allowed') == first.get('allow_edit')
-            and state_status(states, t.get('next_state')) == '0']
+            and state_status(states, t.get('next_state')) == '0'
+            and waits_for_someone_else(t.get('next_state'), t.get('allowed'), transitions)]
 
 
 # The app decides approvals of the business apps' documents only (an allow-list: ERPNext, Frappe HR and the Indian

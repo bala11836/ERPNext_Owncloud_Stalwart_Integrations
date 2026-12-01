@@ -45,11 +45,23 @@ would let them approve their own.
    Cancel. The documents the system makes inside a person's request (a gain or loss journal, payroll, attendance from
    a leave request) are not affected.
    The system refuses a wrong mark when the workflow is saved: "Sends for approval" only on a step out of the first
-   state into a draft state, "Withdraws the request" never on a step into a submitted state. Every change to a
-   workflow is in its version history: read it when a mark looks wrong.
+   state into a draft state where someone else (another role) decides next, "Withdraws the request" never on a step
+   into a submitted state. Every change to a workflow is in its version history: read it when a mark looks wrong.
 6. **Frappe HR's "prevent self approval"** settings for leave and expense claims (HR Settings) stay ticked. The system
    ticks them at every migrate and refuses unticking them.
-7. The app decides only the business apps' document types (ERPNext, Frappe HR, India Compliance, India Payroll, the
+7. **The Bank Reconciliation Tool makes drafts** (owner, 1 December 2026). When an accountant creates a Journal
+   Entry, a Payment Entry or an internal transfer from a bank transaction (one at a time or in bulk), and that kind of
+   entry has an approval (an active workflow with a submitted state), the entry is made as a **draft**, not
+   submitted. The accountant sees "The entry was made as a draft and waits for its approval. Match the bank
+   transaction once it is approved." The entry then goes through its approval like any other. **After it is
+   approved, the accountant matches the bank transaction with it** in the Bank Reconciliation Tool. Entries of a kind
+   without an approval are made and matched at once, as before.
+8. **Data Import cannot submit what needs approval** (owner, 1 December 2026). For a kind of document with an
+   approval, the Data Import box **"Submit after import" is refused** when the import is saved or started; the
+   person sees '"Submit after import" is off for <document type>: its documents are submitted through their
+   approval. Untick it; the imported documents stay drafts.' The imported documents are drafts and go through their
+   approval one by one, or by the workflow's bulk approval.
+9. The app decides only the business apps' document types (ERPNext, Frappe HR, India Compliance, India Payroll, the
    payment apps). A workflow on one of our own modules' documents (attendance, face registrations, team assignments,
    tasks) is not decided in the app and does not change their own rules.
 
@@ -68,6 +80,10 @@ would let them approve their own.
   Use the workflow's action. If the workflow has no action for it, add the transition (step 5).
 - **A workflow cannot be saved, with a sentence about a mark:** the mark is on a step that decides. Remove it, or
   put it on the sending or withdrawing step instead.
+- **A bank transaction stays unmatched:** its entry was made as a draft for approval (step 7). Approve it through
+  its workflow, then match the transaction in the Bank Reconciliation Tool.
+- **An import with "Submit after import" is refused:** untick the box and import again; approve the drafts
+  (step 8).
 - **A person approved their own document:** a deciding transition has a mark. Untick it (step 3), tell the owner,
   and have another approver review the document. Record it as an incident.
 - **Someone needs to approve their own request in an emergency:** not possible by design; another approver of the role

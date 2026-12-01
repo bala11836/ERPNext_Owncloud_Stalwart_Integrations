@@ -720,8 +720,9 @@ Made against: v16.60.2 (`2df0425`).
   every migrate (`notifications/setup.py`): `sends_for_approval` ("Sends for approval") and `withdraws_request`
   ("Withdraws the request"), both off by default. Only the migrate that first makes them ticks "Sends for approval"
   on the transitions out of a Draft-like first state (status 0) allowed to that state's `allow_edit` role, into
-  another status-0 state. A `validate` hook on Workflow refuses "Sends for approval" except on a step out of the first
-  state into a status-0 state, and "Withdraws the request" on a step into a status-1 state; a Property Setter turns
+  another status-0 state that waits for another role's decision. A `validate` hook on Workflow refuses "Sends for
+  approval" except on a step out of the first state into a status-0 state that waits for another role's decision
+  (it has a way out, not itself marked, allowed to a different role), and "Withdraws the request" on a step into a status-1 state; a Property Setter turns
   on `track_changes` for Workflow at every migrate. (3) **A `doc_events["*"]` guard** (`approvals.guard_own_approval`)
   on `validate`, `before_submit`, `before_update_after_submit` and `before_cancel`, comparing with
   `get_doc_before_save`: the people a document belongs to (who made it or an earlier amended version; the employee it
@@ -732,14 +733,29 @@ Made against: v16.60.2 (`2df0425`).
   touched. (4) **The request's entry points** (`notifications/entry_points.py`): `override_whitelisted_methods` for
   `frappe.client.insert`, `insert_many`, `save`, `submit`, `cancel`, `set_value`, `bulk_update`,
   `frappe.desk.form.save.savedocs` and `cancel`, `frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs`,
-  `run_doc_method` (also as `runserverobj` and `frappe.handler.run_doc_method`) and
-  `frappe.desk.form.linked_with.cancel_all_linked_docs`; each takes Frappe's own arguments, checks, then calls
-  Frappe's own function. A `before_request` check reads `frappe.request` and `frappe.form_dict` for
-  `/api/resource`, `/api/v1/resource` (with v1's `data` and `run_method`) and `/api/v2/document` (with
-  `/method/submit` and `/method/cancel`). The rule: on a document type with an active workflow, a submission
+  `run_doc_method` (also as `runserverobj` and `frappe.handler.run_doc_method`, `allow_guest` as Frappe's own) and
+  `frappe.desk.form.linked_with.cancel_all_linked_docs` (with its root); each takes Frappe's own arguments, checks,
+  then calls Frappe's own function. `savedocs` uses Frappe's map (`Save` 0, `Submit` 1, `Update` 1, `Cancel` 2). An
+  `auth_hooks` entry, which Frappe runs in `validate_auth` after the token, API-key and cookie sign-in, reads
+  `frappe.request` for `/api/resource` and `/api/v1/resource` (the body through `frappe.api.v1.get_request_form_data`,
+  and `run_method`), `/api/v2/document` (the JSON body; `/method/submit` and `/method/cancel`; a name holding "/"),
+  `/api/v2/method/run_doc_method` (a fixed v2 route that no override reaches) and `/api/v2/mcp` (JSON-RPC
+  `tools/call` of `call_document_method`, `create_document`, `update_document`; their argument names `doctype`,
+  `name`, `method`, `data` are read as we expect them, to check against Frappe's MCP code). A caller who is not
+  signed in is answered `not_allowed`. The rule: on a document type with an active workflow, a submission
   (0 to 1, also an insert with `docstatus` 1) is refused when the workflow has a submitted state, a cancellation
   (1 to 2) only when it has a transition into a cancelled state (as Frappe's own `can_cancel_document`). Refused
-  with `not_through_workflow`, for everyone but the Administrator. (5) At every migrate, Frappe HR's `HR Settings`
+  with `not_through_workflow`, for everyone but the Administrator. (5) **The Bank Reconciliation Tool and Data Import** (owner, 1 December 2026):
+  overrides of ERPNext's `bank_reconciliation_tool.create_journal_entry_bts`, `create_payment_entry_bts`,
+  `create_internal_transfer`, `create_bulk_internal_transfer`, `create_bank_entry_and_reconcile`,
+  `create_bulk_bank_entry_and_reconcile`, `create_payment_entry_and_reconcile` and
+  `create_bulk_payment_entry_and_reconcile` call ERPNext's own function (the bulk ones once per bank transaction),
+  with a `before_submit` hook (`entry_points.hold_submit`) that, during the call only, raises before anything of the
+  submission is written for a document type with an active workflow and a submitted state; the draft ERPNext
+  inserted stays, and the bank transaction is not matched until it is approved. This relies on each of these
+  functions inserting, then submitting, then matching, as in ERPNext 16.60.0 (`886ab6a`). A `validate` hook on Data
+  Import refuses `submit_after_import` for such a document type, and an override of
+  `frappe.core.doctype.data_import.data_import.form_start_import` checks again at start. (6) At every migrate, Frappe HR's `HR Settings`
   fields `prevent_self_leave_approval` and `prevent_self_expense_approval` are set to 1 (both exist in Frappe HR
   16.60.0, checked on the test site on 1 December 2026), and a `validate` hook on HR Settings refuses unticking them
   outside a migrate. Made against Frappe 16.60.2 and Frappe HR 16.60.0 on 1 December 2026. The Desk keeps Frappe's
@@ -758,7 +774,11 @@ Made against: v16.60.2 (`2df0425`).
   `set_value(doctype, name, fieldname, value)`, `bulk_update(docs)`, `savedocs(doc, action)`,
   `save.cancel(doctype, name, workflow_state_fieldname, workflow_state)`,
   `submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)`,
-  `run_doc_method(method, docs, dt, dn, arg, args)`, `cancel_all_linked_docs(docs, ignore_doctypes_on_cancel_all)`),
+  `run_doc_method(method, docs, dt, dn, arg, args)`, `cancel_all_linked_docs(docs, ignore_doctypes_on_cancel_all, root_doctype, root_name)`,
+  the eight bank reconciliation calls' arguments and their insert-submit-match order, `form_start_import(data_import)`
+  and Data Import's `submit_after_import`), that `auth_hooks` still run
+  after the token sign-in, that `get_request_form_data` keeps its name, that v2's fixed routes and the MCP tools keep
+  their names and arguments,
   and whether a new whitelisted call or REST route can submit or cancel a document (then add it); that Workflow
   Transition still has `allow_self_approval` (our fields are inserted after it) and Workflow Document State
   `allow_edit`; and that the two HR Settings fields keep their names. **Loud** if a name or an argument moves (the
@@ -768,8 +788,13 @@ Made against: v16.60.2 (`2df0425`).
   a cancel step. Both approvers see it at their level; one decides; the other gets `decided` with who and when; a
   changed document is refused with `changed`; the creator gets no actions and `own_document`, also with the Desk's
   button and with `frappe.client.set_value` on the state field, but can send, withdraw, cancel and take it back to
-  Draft; the form's Submit, `frappe.client.submit`, a REST `POST` with `docstatus` 1 and a bulk submit of 20 are
-  refused with `not_through_workflow` before anything is queued; a plain Cancel on a type whose workflow has no cancel
+  Draft; the form's Submit and its Update on a draft, `frappe.client.submit`, a REST `POST` with `docstatus` 1 (v1 as
+  JSON and as a form, v2), a v2 `/method/submit` on a name holding "/", v2 `run_doc_method`, an MCP
+  `call_document_method` submit, cancel-all-linked from a workflow document, and a bulk submit of 20 are refused with
+  `not_through_workflow` before anything is queued; the same `POST` by an API-key Administrator passes; a Journal
+  Entry and a bulk internal transfer from the Bank Reconciliation Tool, under a workflow, are made as drafts and the
+  answer says they wait for approval, and once approved they can be matched; a Data Import with "Submit after
+  import" for a workflow type is refused on save and at start; a plain Cancel on a type whose workflow has no cancel
   step works; a gain or loss Journal Entry made by a payment, and a Payroll Entry's submit and cancel (accrual entry,
   slips), work as before; a single-step workflow that starts at Pending cannot be moved by its own person; saving a
   workflow with "Sends for approval" on an approving step is refused and the change history lists every mark; a

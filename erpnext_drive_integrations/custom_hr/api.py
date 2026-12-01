@@ -349,9 +349,12 @@ def face_registrations_pending(site=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_registration_decide(employee,decision,reason=None):
+def face_registration_decide(employee,decision,reason=None,version=None,request_id=None):
+    # Optional for older apps: `version` (the waiting registration the person opened) and `request_id` (a repeat
+    # gets the first answer) (P135, owner 1 December 2026).
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.confirm_registration(employee,decision,reason)
+    return request_log.once('face_registration_decide', request_id,
+                            lambda: face_service.confirm_registration(employee,decision,reason,version))
 
 
 @frappe.whitelist(methods=['POST'])

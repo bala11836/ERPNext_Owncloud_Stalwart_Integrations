@@ -184,7 +184,7 @@ class SecondRegistration(unittest.TestCase):
     def test_endpoints(self):
         api = API.read_text(encoding='utf-8')
         self.assertRegex(api, r"@frappe\.whitelist\(methods=\['GET'\]\)\ndef face_registrations_pending\(site=None\):")
-        self.assertRegex(api, r"@frappe\.whitelist\(methods=\['POST'\]\)\ndef face_registration_decide\(employee,decision,reason=None\):")
+        self.assertRegex(api, r"@frappe\.whitelist\(methods=\['POST'\]\)\ndef face_registration_decide\(employee,decision,reason=None,version=None,request_id=None\):")
 
 
 class Agreement(unittest.TestCase):

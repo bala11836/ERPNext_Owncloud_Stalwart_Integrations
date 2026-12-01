@@ -87,6 +87,10 @@ discussion that led to a decision is not repeated here.
   - Whether a pick that matches counts as a failed attempt is one named switch in `face_offline.py`. The owner settled
     it on 1 December 2026: every picked name counts, a match included, so a worker whose face keeps failing reaches
     re-registration (the MD's rule, asked on #218).
+  - A face registration is decided on the one the person opened (owner, 1 December 2026, A7 on #212):
+    `face_registration_decide` takes an optional `version` (the waiting registration's time, given by
+    `face_registrations_pending`) and refuses a changed one with `changed`, and an optional `request_id`, so a repeat
+    gets the first answer. Both are optional, so older apps keep working.
 - **The match line migration:** a site whose config sets `thresholds.match` to 0.40, the server's old default, gets
   the new 0.45 (the owner's line), because the phone now searches every registered worker. Any other value a site
   chose is kept, until an admin sets the line on the settings screen.

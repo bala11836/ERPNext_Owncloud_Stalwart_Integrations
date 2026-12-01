@@ -517,6 +517,7 @@ def registrations_to_confirm(site=None):
         look_alike = bool(row.consent and frappe.db.get_value(CONSENT, row.consent, 'look_alike_of'))
         found.append({'employee': row.employee, 'employee_name': row.employee_name, 'site': row.site,
                       'registered_by': row.pending_enrolled_by, 'registered_at': row.pending_enrolled_at,
+                      'version': str(row.pending_enrolled_at) if row.pending_enrolled_at else None,
                       'look_alike': look_alike, 'replaces_a_face': bool(row.angle_count),
                       'kind': row.pending_kind or ('look_alike' if look_alike else 'second'),
                       'requested_by': request.requested_by if request else None,
@@ -526,9 +527,22 @@ def registrations_to_confirm(site=None):
     return {'registrations': found}
 
 
-def confirm_registration(employee, decision, reason=None):
+def same_registration(waiting_since, version):
+    """Whether the waiting registration is still the one the person opened (P135, owner 1 December 2026): its
+    `version` is the time it was registered, as `registrations_to_confirm` gives it. No version: decided as before."""
+    if version is None or str(version).strip() == '':
+        return True
+    from frappe.utils import get_datetime
+    try:
+        return get_datetime(str(version).strip()) == get_datetime(waiting_since)
+    except (TypeError, ValueError):
+        return False
+
+
+def confirm_registration(employee, decision, reason=None, version=None):
     """Confirm a second registration (its templates replace the ones in use) or reject it with a reason (they are
-    deleted; a look-alike with no face before keeps none)."""
+    deleted; a look-alike with no face before keeps none). With `version`, a registration that changed since the
+    person opened it is not decided (`changed`)."""
     require_enabled()
     user = require_user()
     if not frappe.db.exists(ENROLMENT, employee):
@@ -543,6 +557,9 @@ def confirm_registration(employee, decision, reason=None):
         refuse('Only the project manager of the worker’s site' + ('' if kind in PM_ONLY else ' or an HR manager')
                + ', other than the person who registered the face, can confirm it.', 'not_allowed',
                frappe.PermissionError)
+    if not same_registration(doc.get('pending_enrolled_at'), version):
+        refuse('This registration changed after you opened it. Refresh before deciding.', 'changed',
+               frappe.TimestampMismatchError)
     decision, reason = checked(face.validate_confirmation, decision, reason)
     registered_by, request = doc.pending_enrolled_by, doc.get('reregistration')
     if decision == 'Confirm':

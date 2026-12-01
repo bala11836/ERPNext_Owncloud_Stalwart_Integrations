@@ -39,6 +39,7 @@ def fake_frappe():
     frappe.local = types.SimpleNamespace(response={})
     frappe.session = types.SimpleNamespace(user='sup@x')
     frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError = PermissionError, Refused, LookupError
+    frappe.TimestampMismatchError = Refused
     frappe.queued, frappe.cached, frappe.set_values, frappe.notes = [], {}, [], []
 
     def throw(message, exc=None):
@@ -120,6 +121,53 @@ class Base(unittest.TestCase):
         except (Refused, PermissionError, self.m.domain.RuleError) as error:
             return getattr(error, 'code', None) or self.frappe.local.response.get('code')
         return None
+
+
+class RegistrationDecision(Base):
+    """A7 on #212 (owner, 1 December 2026): a decision on a face registration is made on the one the person opened,
+    and a repeat with the same request ID gets the first answer."""
+
+    def waiting(self, since):
+        fs, f = self.m.face_service, self.frappe
+        doc = Row(name='EMP-1', awaiting_confirmation=1, pending_kind='second', reregistration=None,
+                  pending_enrolled_by='sup@x', pending_enrolled_at=since, pending_model_id='m', pending_angle_count=3,
+                  pending_templates='t', templates='old')
+        doc.update = lambda values: dict.update(doc, values)
+        f.db.exists = lambda *a, **k: True
+        f.get_doc = lambda *a, **k: doc
+        f.session.user = 'pm@x'
+        self.patch(fs, 'require_enabled', lambda: None)
+        self.patch(fs, 'require_user', lambda: 'pm@x')
+        self.patch(fs, 'may_confirm', lambda *a, **k: True)
+        self.patch(fs, 'save_doc', lambda d: self.written.append(dict(d)))
+        self.patch(fs, 'changed', lambda *a, **k: None)
+        self.patch(self.m.service, 'notify', lambda *a, **k: None)
+        return doc
+
+    def test_a_registration_that_changed_since_it_was_opened_is_not_decided(self):
+        fs = self.m.face_service
+        self.waiting(datetime(2026, 12, 1, 10, 0, 5))
+        self.assertEqual(self.code(lambda: fs.confirm_registration('EMP-1', 'Confirm', 'ok', '2026-12-01 09:58:00')),
+                         'changed')
+        self.assertEqual(self.written, [], 'nothing saved')
+
+    def test_the_registration_opened_is_decided_and_no_version_decides_as_before(self):
+        fs = self.m.face_service
+        for version in ('2026-12-01 10:00:05', None, ''):
+            self.written.clear()
+            self.waiting(datetime(2026, 12, 1, 10, 0, 5))
+            self.assertEqual(fs.confirm_registration('EMP-1', 'Confirm', 'ok', version)['decision'], 'Confirm')
+            self.assertEqual(len(self.written), 1, version)
+
+    def test_text_that_is_no_time_is_not_the_registration_opened(self):
+        self.assertFalse(self.m.face_service.same_registration(datetime(2026, 12, 1, 10), 'yesterday'))
+
+    def test_the_endpoint_carries_the_request_id_and_the_list_gives_the_version(self):
+        api = (ROOT / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
+        self.assertIn("request_log.once('face_registration_decide', request_id,", api)
+        self.assertIn("confirm_registration(employee,decision,reason,version)", api)
+        source = (ROOT / 'erpnext_drive_integrations/custom_hr/face_service.py').read_text(encoding='utf-8')
+        self.assertIn("'version': str(row.pending_enrolled_at) if row.pending_enrolled_at else None,", source)
 
 
 class Point1PendingReregistration(Base):

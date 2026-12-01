@@ -78,7 +78,8 @@ Inside `review_many` the code of each entry is in its own result, never at the t
 **Every save answers with the request ID the client sent**, as `request_id`.
 
 - The calls that make an entry (`self_check_in`, `save_capture`) need one and keep it on the entry, as before.
-- The calls that only change an entry (`submit`, `self_check_out`, `verify`, `review`, `review_many`) take
+- The calls that only change an entry (`submit`, `self_check_out`, `verify`, `review`, `review_many`), and
+  `face_registration_decide` for a face registration, take
   `request_id` as an optional argument (`self_check_out`: inside `payload`). With it, the call is carried out
   **once**: a repeat with the same ID changes nothing and answers the first answer again, with `repeated: true`.
   An ID is 16 to 80 characters of `A-Z a-z 0-9 _ -`. It belongs to the person and the call that used it first;
@@ -446,11 +447,14 @@ Takes `site` (optional). Who: an HR manager (every site) or the site's project m
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
 person's own registration), and since P135 `kind` (`second`, `look_alike`, `reregistration`, `after_deletion`),
 `requested_by` and `request_reason` (a re-registration's request), `failed_photos_score` (the new face against the
-failed photos). No templates, no photographs.
+failed photos), and `version` (the waiting registration's time, to send back with the decision). No templates, no
+photographs.
 
 ### `face_registration_decide` (POST)
 
-Takes `employee`, `decision` (`Confirm` or `Reject`) and `reason` (needed for `Reject`; at most 500 characters).
+Takes `employee`, `decision` (`Confirm` or `Reject`) and `reason` (needed for `Reject`; at most 500 characters),
+and, optional (owner, 1 December 2026): `version` from `face_registrations_pending`, so a registration that changed
+since it was opened is not decided (`changed`, 417), and `request_id`, so a repeat gets the first answer.
 Who: the project manager of the worker's site or an HR manager, never the person who registered the face again nor
 the worker; a `reregistration` or `after_deletion` only the project manager (or the Field Attendance Manager for a
 worker without a site). `Confirm` puts the new templates in use, removes the old face's self-update templates and
@@ -768,6 +772,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `attempt_too_old` | an offline attempt dated before the phone's last complete sync |
 | `employment_not_ended` | "Employment ended" for an employee who is still active without a relieving date that has come |
 | `unblock_reason`, `lift_reason` | the reason for lifting a blocked face or a phone's removal |
+| `changed` | the registration changed after it was opened; refresh before deciding |
 | `refused` | any other rule |
 
 ## Not on this page

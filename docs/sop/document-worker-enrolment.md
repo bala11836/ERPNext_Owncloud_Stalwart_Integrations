@@ -53,6 +53,15 @@ Who was enrolled or removed, when, and on whose word: in the private companion. 
 
 ## When it goes wrong
 
+- **A refused worker token** (the worker's log shows `HTTP Error 401` and its health file counts errors): first find
+  which side refuses. A traceback ending in the cycle's Drive call (`/graph/v1.0/me/drives` or `/remote.php/dav/…`)
+  is the person's Drive credential; a DMS call (`/api/…`) is their DMS token. Check the token without showing it,
+  with a call from inside the worker that prints only the status code. The worker renews its own 30-day Drive
+  credential five days before it expires; if Drive still refuses it, or the DMS refuses its token, enrol the person
+  again with `tools/enroll_worker.py` (new tokens go straight into the worker's private configuration), then restart
+  only the worker. On the test site `enroll_worker.py` also deletes every DMS token copied from production, so tell
+  anyone else testing the DMS first. Confirm with the check in step 4, and record it as a manual live change.
+
 - **"Manual review required":** look at both copies with the people concerned and decide which sharing is right;
   never force the shared one.
 - **A document appears shared that should be personal:** remove it from the office group's view at once, tell the

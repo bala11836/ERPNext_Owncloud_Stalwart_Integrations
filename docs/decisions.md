@@ -12,8 +12,10 @@ The owner, 1 December 2026, "all as recommended":
 - **Secrets are rotated** on any exposure, when a person with access leaves, and once a year for every long-lived
   service token.
 - **The owner schedules the licence and contract review** before the first client signs (SOP J5, written now).
-- **The test document worker's refused access token is renewed** on the test site, so its round trip can be checked
-  again (done by the operator; recorded in the private records).
+- **The test document worker's refused access token:** checked on the test site instead of renewed. The DMS token
+  was accepted; the refusals of 26 to 30 November came from the Drive side and stopped after the worker's restart. A
+  full round trip passed (a made-up PDF became a DMS document and was tagged and linked back in Drive). The SOP now
+  says how to tell which side refuses.
 
 *Where:* docs/sop/secret-exposure-and-rotation.md, docs/sop/licence-and-contract-review.md, docs/sop/document-worker-enrolment.md, docs/guides/operations-work-list-and-records.md
 

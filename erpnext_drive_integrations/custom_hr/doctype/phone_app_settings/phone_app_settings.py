@@ -17,10 +17,13 @@ class PhoneAppSettings(Document):
                     if k in app_settings.BY_KEY}
         # The security settings are compared with the newest settings version, not with what the database holds: a
         # value written around the page cannot become official through someone else's save.
-        previous.update(app_settings.version_values('app'))
+        version = app_settings.version_values('app')
+        held = [k for k, v in version.items()
+                if app_settings.effective(app_settings.BY_KEY[k], previous.get(k)) != v]
+        previous.update(version)
         roles = set(frappe.get_all('Role', pluck='name'))
         try:
-            values = app_settings.validate(stored, previous, is_owner(), roles)
+            values = app_settings.validate(stored, previous, is_owner(), roles, held)
             seen = set()
             for row in self.get(app_settings.MODULE_RULES) or []:
                 role, modules = app_settings.module_rule(row.role, row.modules, roles)

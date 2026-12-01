@@ -16,9 +16,11 @@ class FieldFaceSettings(Document):
             self.doctype, cast=False) or {}).items() if k in face_settings.BY_KEY and v not in (None, '')}}
         # The security numbers are compared with the newest settings version (P141 review), not with the database.
         from erpnext_drive_integrations.custom_hr import app_settings
-        previous.update(app_settings.version_values('face'))
+        version = app_settings.version_values('face')
+        held = [k for k, v in version.items() if face_settings.cast(face_settings.BY_KEY[k], previous.get(k)) != v]
+        previous.update(version)
         try:
-            face_settings.validate(stored, previous, is_owner())
+            face_settings.validate(stored, previous, is_owner(), held)
         except face_settings.SettingError as error:
             frappe.throw(str(error))
 

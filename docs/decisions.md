@@ -6,6 +6,26 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Real client addresses are kept from now on: personal data for the privacy notice (P141, P143)
+
+- **Decision (1 December 2026, with the per-address download limit):** the ERP's web server takes each request's
+  address from the proxy's X-Forwarded-For, trusting only the proxy's network, one hop (`UPSTREAM_REAL_IP_*` in the
+  ERP stack). So the ERP now keeps **each person's own address**, no longer the proxy's, in: Frappe's **Access Log**
+  and **Activity Log** (sign-ins, sign-outs, downloads), the **rate limits** (kept for an hour in the cache),
+  **"Restrict IP"** checks on users, and the **onboarding replies'** event rows (`onboarding/respond.py`, `ip`).
+- **Why:** a limit per address must count phones, not the proxy (a whole site downloads the app on its first day);
+  the logs become useful for finding who did what.
+- **Consequences:** these addresses are personal data. They stay under the access and retention those logs already
+  have (Frappe's log settings), are not copied elsewhere, and are named in the privacy notice when it is written
+  (what is kept, why, for how long, who sees it). Before the release that brings this, list the users whose
+  "Restrict IP" names the proxy's network, who would be refused afterwards:
+  `bench --site <site> execute erpnext_drive_integrations.operations.release_checks.users_restricted_to_network
+  --kwargs "{'network': '<workspace network>'}"`.
+- **Where:** `deployment/stacks/erp.compose.json` and `deployment/stacks/inputs.json`
+  (`CI_ERP_FRONTEND_UPSTREAM_REAL_IP_*`), `tools/prepare_runtime.py`, `erpnext_drive_integrations/operations/
+  release_checks.py`, `erpnext_drive_integrations/custom_hr/app_release.py` (the limit), this entry. AI-assisted by
+  Claude Code.
+
 ### The phone app's ERP sign-in returns to `/signed-in`, outside `/app` (P134)
 
 - **Decision (1 December 2026, found by the mail work):** the native app's return link moves from `/app/signed-in` to
@@ -110,6 +130,12 @@ discussion that led to a decision is not repeated here.
     That is personal data: it stays under the same access and retention as those logs, and is named in the privacy
     notice when the notice is written. A user whose "Restrict IP" names the proxy's network would be refused after
     the release: `operations/release_checks.users_restricted_to_network` lists them first (a release step).
+  - **Third review (same day):** every field of a trail row (Team Task Step) is at permlevel 1 too, and trail rows
+    follow their task in lists and single reads (`team_tasks.permissions.step_query`, `step_has_permission`; the
+    child table was not limited before). A held security value is a **critical** alert, and the owners named on the
+    server get a notice and a mail (once per change of what is held). Server scripts are checked hourly. The
+    sessions' `sub` column is added at migrate, with retries on a busy registry; a sign-in before that is stored
+    without it (and proves no owner).
   - **Not done (optional): the address bar's code in the access log.** `/signed-in?code=...` still reaches the proxy's
     and web server's access logs with its query when the link opens in a browser. The code is single-use and bound to
     PKCE, so it is useless without the app's verifier; leaving it out of the logs needs a log format per path, noted

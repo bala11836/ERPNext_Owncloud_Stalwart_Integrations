@@ -113,7 +113,7 @@ class Settings(unittest.TestCase):
         self.assertIn(('System Manager', 1), writers)
         self.assertNotIn(('HR Manager', 1), writers)
         controller = (HR / 'doctype/field_face_settings/field_face_settings.py').read_text(encoding='utf-8')
-        self.assertIn('face_settings.validate(stored, previous, is_owner())', controller)  # P141: the owner is named on the server
+        self.assertIn('face_settings.validate(stored, previous, is_owner(), held)', controller)  # P141: the owner is named on the server
 
     def test_settings_are_put_in_force_at_migrate_and_read_by_the_server(self):
         self.assertIn('face_settings.materialise()', source('setup'))

@@ -289,14 +289,21 @@ def held_back(values, newest):
     return changed
 
 
-def validate(stored, previous=None, owner=False, existing_roles=None):
+HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
+
+
+def validate(stored, previous=None, owner=False, existing_roles=None, held=()):
     """For the doctype's validate(): every value in range, and the security settings changed only by the owner.
-    `previous`: what is stored now (an empty entry stands for the default). Returns the resolved values."""
+    `previous`: what applies now (the newest version's security values; an empty entry stands for the default).
+    `held`: the security keys the database holds differently from that version (written around the page), refused
+    with a message that says so. Returns the resolved values."""
     previous = previous or {}
     if not owner:
         for key in OWNER_ONLY:
             setting = BY_KEY[key]
             if effective(setting, stored.get(key)) != effective(setting, previous.get(key)):
+                if key in held:
+                    raise SettingError(HELD_MESSAGE.format(label=setting.label), 'owner_only_held')
                 raise SettingError(f'{setting.label} is a security setting: only the owner can change it.',
                                    'owner_only')
     return resolve(stored, existing_roles)
@@ -373,14 +380,14 @@ def stricter(then, now):
 
 # ---------- on a site ----------
 
-def alert(key, title, detail, state='open'):
+def alert(key, title, detail, state='open', severity='warning'):
     """An entry in the admin alert inbox (no values, no names), one per key; `state` 'resolved' closes it. Logged when
     the inbox is not there (an open one only)."""
     import frappe
     try:
         from erpnext_drive_integrations.admin_alerts import api as alerts
         if alerts.enabled():
-            alerts.upsert('custom_hr', alerts.validate({'key': key, 'severity': 'warning', 'title': title,
+            alerts.upsert('custom_hr', alerts.validate({'key': key, 'severity': severity, 'title': title,
                                                          'detail': detail, 'state': state}))
             return
     except Exception:  # noqa: BLE001 - an alert never breaks a settings check
@@ -452,25 +459,64 @@ def values(trust_stored=False, report=None):
     return found
 
 
+HELD_SEEN = 'custom_hr_settings_held'  # the held keys the owner was last told about
+
+
+def tell_owners(title, detail):
+    """A notice to every owner named on the server (`custom_hr_owners`): in their ERP notifications and by mail, so
+    an admin who changed a security setting around the page cannot be the only one who hears of it."""
+    import frappe
+    from erpnext_drive_integrations.custom_hr.access import OWNERS_KEY
+    owners = frappe.conf.get(OWNERS_KEY) or []
+    users = sorted({e.get('user') for e in owners if isinstance(e, dict) and e.get('user')}) \
+        if isinstance(owners, (list, tuple)) else []
+    for user in users:
+        if not frappe.db.get_value('User', user, 'enabled'):
+            continue
+        try:
+            frappe.get_doc({'doctype': 'Notification Log', 'subject': title, 'email_content': detail,
+                            'for_user': user, 'type': 'Alert'}).insert(ignore_permissions=True)
+            frappe.sendmail(recipients=[user], subject=title, message=detail, delayed=True)
+        except Exception:  # noqa: BLE001 - the admin alert stands even when a notice fails
+            frappe.log_error(title='The owner could not be told about a security setting')
+
+
 def check_settings():
     """Hourly: tell the admin, once, about a setting written around its page (a security value held at the newest
-    version, or a value out of range), and close the alert when all is well again. The face numbers too."""
+    version, or a value out of range), and close the alert when all is well again. The face numbers too. A held
+    security value is critical, and the owners are told as well (once per change of what is held). Also: server
+    scripts switched on (they can write a page around its checks)."""
+    import frappe
     from erpnext_drive_integrations.custom_hr import face_settings
     forget_newest()
     app, face = {}, {}
     values(report=app)
     face_settings.values(report=face)
     held = app['held'] + face['held']
+    scripts = bool(frappe.conf.get('server_script_enabled'))
     checks = (
         ('phone-app-settings-held', 'A security setting was changed outside its page', held,
          'Not used, because it differs from the newest settings version: {}. Check who changed it; only the owner '
-         'changes these, on the page.'),
+         'can confirm or restore it, on the page.', 'critical'),
         ('phone-app-settings-invalid', 'A phone app setting is out of range', app['bad'],
-         'Stored outside its range, so its default applies: {}. Save Phone App Settings again to correct it.'),
+         'Stored outside its range, so its default applies: {}. Save Phone App Settings again to correct it.',
+         'warning'),
+        ('server-scripts-on', 'Server scripts are switched on', ['server_script_enabled'] if scripts else [],
+         'Server scripts can change records around their pages, including the settings ({}). Switch them off unless '
+         'the owner decided otherwise.', 'warning'),
     )
-    for key, title, keys, text in checks:
-        alert(key, title, text.format(', '.join(keys)) if keys else 'Back to normal.', 'open' if keys else 'resolved')
-    return {'held': held, 'bad': app['bad']}
+    for key, title, keys, text, severity in checks:
+        alert(key, title, text.format(', '.join(keys)) if keys else 'Back to normal.', 'open' if keys else 'resolved',
+              severity)
+    seen = frappe.db.get_default(HELD_SEEN) or ''
+    now = ','.join(sorted(held))
+    if now != seen:
+        if held:
+            tell_owners('A security setting was changed outside its page',
+                        'These security settings differ from the newest settings version and are not used: ' + now
+                        + '. Only you can confirm or restore them, on their settings page.')
+        frappe.db.set_default(HELD_SEEN, now)
+    return {'held': held, 'bad': app['bad'], 'server_scripts': scripts}
 
 
 def version_values(part):

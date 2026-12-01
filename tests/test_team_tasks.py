@@ -469,6 +469,21 @@ class Service(unittest.TestCase):
         self.assertIn("`tabTeam Task`.`department` in ('Assets')", head)
         self.assertIn("`tabTeam Task`.`responsible` in ('clerk@example.net', 'sup@example.net')", head)
         self.assertIn("`tabTeam Task`.`project` in ('Site 2')", permissions.task_query(PM))
+        # P141 review: the trail rows follow their task, in lists and in single reads.
+        self.assertEqual(permissions.step_query(CEO), '')
+        self.assertEqual(permissions.step_query(WORKER), '1=0')
+        self.assertEqual(permissions.step_query(MECH),
+                         "`tabTeam Task Step`.`parenttype` = 'Team Task' and `tabTeam Task Step`.`parent` in "
+                         "(select `tabTeam Task`.`name` from `tabTeam Task` where " + permissions.task_query(MECH) + ")")
+        seen = {user: [n for n, d in SITE.store['Team Task'].items()
+                       if permissions.step_has_permission({'parenttype': 'Team Task', 'parent': n}, 'read', user)]
+                for user in expected}
+        for user, count in expected.items():
+            self.assertEqual(len(seen[user]), count, user)
+        self.assertFalse(permissions.step_has_permission({'parenttype': 'Team Task', 'parent': 'no-such'}, 'read', CEO))
+        self.assertFalse(permissions.step_has_permission({'parenttype': 'Other', 'parent': seen[CEO][0]}, 'read', CEO))
+        self.assertFalse(permissions.step_has_permission({'parenttype': 'Team Task', 'parent': seen[CEO][0]}, 'write',
+                                                         CEO))
         self.as_user(HEAD)
         b = api.board()
         self.assertEqual((b['numbers']['unassigned'], b['by_person'][0]['label']), (1, 'Unassigned'))

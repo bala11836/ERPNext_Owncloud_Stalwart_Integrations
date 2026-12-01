@@ -81,11 +81,17 @@ def init_state():
         ''')
         # P141 review: the sign-in service's subject (`sub`) of each session, so a right bound to a person's sign-in
         # identity (the owner, custom_hr access.is_owner) cannot be taken by renaming or recreating an ERP account.
-        try:
-            db.execute('ALTER TABLE sessions ADD COLUMN sub TEXT')
-        except sqlite3.OperationalError as error:
-            if 'duplicate column name' not in str(error).lower():
-                raise
+        for attempt in range(5):  # once, at migrate and deploy; a busy registry is retried, not fatal
+            try:
+                db.execute('ALTER TABLE sessions ADD COLUMN sub TEXT')
+                break
+            except sqlite3.OperationalError as error:
+                text = str(error).lower()
+                if 'duplicate column name' in text:
+                    break
+                if 'database is locked' not in text or attempt == 4:
+                    raise
+                time.sleep(0.2 * (attempt + 1))
 
 
 def cookie(name, value, *, httponly=True, max_age=None):
@@ -218,15 +224,21 @@ def on_session_creation(login_manager):
     if len(raw) != 64:
         raw = secrets.token_hex(32)
     bid = digest(raw)
-    init_state()  # the registry has the session's `sub` column (P141 review) even where no deploy added it yet
     with registry() as db:
         db.execute("INSERT OR IGNORE INTO browsers(id,user,created) VALUES(?,?,?)", (bid, login_manager.user, int(time.time())))
         old = db.execute("SELECT user,revoked FROM browsers WHERE id=?", (bid,)).fetchone()
         if old["revoked"] or old["user"] != login_manager.user:
             raise frappe.AuthenticationError("Start a new SSO session")
-        db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created,sub) VALUES(?,?,?,?,?,?,?)",
-                   (frappe.local.site, digest(frappe.session.sid), bid, claims["sid"], login_manager.user, int(time.time()),
-                    str(claims.get("sub") or "") or None))
+        row = (frappe.local.site, digest(frappe.session.sid), bid, claims["sid"], login_manager.user, int(time.time()))
+        try:
+            db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created,sub) VALUES(?,?,?,?,?,?,?)",
+                       row + (str(claims.get("sub") or "") or None,))
+        except sqlite3.OperationalError as error:
+            # Before the migrate that adds the `sub` column (init_state): the session without it, as before; such a
+            # session proves no sign-in subject (session_subject answers None), so it is never the owner.
+            if "no column named sub" not in str(error).lower():
+                raise
+            db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created) VALUES(?,?,?,?,?,?)", row)
     cookie(BROWSER_COOKIE, raw)
     cookie(PENDING_COOKIE, "", httponly=False, max_age=0)
 

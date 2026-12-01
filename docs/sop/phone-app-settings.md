@@ -50,10 +50,13 @@ Note why a security setting was changed in the private records.
 
 - Set the value back to the earlier one (the settings version shows what it was) and save. The phones take it at
   their next start.
-- **An admin alert "A security setting was changed outside its page"** (raised by the hourly check): someone wrote a
-  security value without the page. It is not used, and the page refuses other saves until it is back to the newest
-  version's value. Find out who (the database and server logs), tell the owner, and have the owner save the page with
+- **A critical admin alert "A security setting was changed outside its page"** (raised by the hourly check; the
+  owner gets a notice and a mail too): someone wrote a security value without the page. It is not used, and the page
+  refuses other saves ("a security setting was changed outside this page; only the owner can confirm or restore it")
+  until it is back to the newest version's value. Find out who (the database and server logs), tell the owner, and have the owner save the page with
   the right value. The alert closes by itself at the next hourly check.
+- **An admin alert "Server scripts are switched on"** (hourly): scripts can change records around their pages.
+  Switch them off (`server_script_enabled`) unless the owner decided otherwise.
 - **An admin alert "A phone app setting is out of range":** a stored value is outside its range, so its default
   applies. Open the page, correct it and save.
 

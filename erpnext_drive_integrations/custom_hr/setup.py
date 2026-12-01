@@ -31,12 +31,7 @@ def install():
     face_settings.materialise()  # P135: the face limits in force, shown on the settings screen
     from erpnext_drive_integrations.custom_hr import app_settings
     app_settings.record_version('Install or migrate')  # P141: a first settings version (none when nothing changed)
-    if frappe.conf.get('server_script_enabled'):
-        # P141 review: a server script could write a settings page around its checks (the stored security values
-        # are then held at the newest version, but the admin should know scripts are on).
-        app_settings.alert('server-scripts-on', 'Server scripts are switched on',
-                           'Server scripts can change records around their pages, including the settings. Switch them '
-                           'off (server_script_enabled) unless the owner decided otherwise.')
+    app_settings.check_settings()  # P141 review: also hourly; at once after a migrate
     frappe.clear_cache()
 
 

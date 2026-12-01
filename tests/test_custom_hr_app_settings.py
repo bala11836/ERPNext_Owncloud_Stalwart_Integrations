@@ -341,6 +341,15 @@ class Records(unittest.TestCase):
         self.assertEqual(trail.get('permlevel'), 1)
         level_one = [p for p in doc['permissions'] if p.get('permlevel') == 1]
         self.assertEqual([(p['role'], p.get('read'), p.get('write')) for p in level_one], [('System Manager', 1, None)])
+        # Every field of a trail row too, so a list or report with child columns cannot read them.
+        step = json.loads((ROOT / 'erpnext_drive_integrations/team_tasks/doctype/team_task_step/team_task_step.json')
+                          .read_text(encoding='utf-8'))
+        self.assertTrue(step['fields'])
+        self.assertEqual({f['fieldname']: f.get('permlevel') for f in step['fields']},
+                         {f['fieldname']: 1 for f in step['fields']})
+        hooks = (ROOT / 'erpnext_drive_integrations/team_tasks/hooks.py').read_text(encoding='utf-8')
+        self.assertIn('"Team Task Step": "erpnext_drive_integrations.team_tasks.permissions.step_query"', hooks)
+        self.assertIn('"Team Task Step": "erpnext_drive_integrations.team_tasks.permissions.step_has_permission"', hooks)
 
     def test_the_readme_lists_every_setting(self):
         text = (HR / 'README.md').read_text(encoding='utf-8')

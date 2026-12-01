@@ -144,9 +144,10 @@ def between(values):
                            'wipe must not be fewer than the days before marking stops.')
 
 
-def validate(stored, previous=None, owner=False):
+def validate(stored, previous=None, owner=False, held=()):
     """For the doctype's validate(): every value in range, the rules between them, and the security numbers changed
-    only by the owner. Returns the resolved values."""
+    only by the owner. `held`: the security keys the database holds differently from the newest settings version
+    (written around the page), refused with a message that says so. Returns the resolved values."""
     previous = previous or {}
     if not owner:
         for key in OWNER_ONLY:
@@ -156,6 +157,9 @@ def validate(stored, previous=None, owner=False):
             before = setting.default if before is None else before
             after = setting.default if after is None else after
             if after != before:
+                if key in held:
+                    raise SettingError(f'{setting.label}: a security setting was changed outside this page; only the '
+                                       'owner can confirm or restore it.')
                 raise SettingError(f'{setting.label} is a security number: only the owner can change it.')
     return resolve(stored)
 

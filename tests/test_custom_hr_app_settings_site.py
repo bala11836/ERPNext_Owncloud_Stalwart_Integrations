@@ -61,7 +61,7 @@ class Site:
                       'Administrator': {'System Manager'}}
         self.users = {'admin@x': Row(enabled=1, full_name='An Admin'), 'owner@x': Row(enabled=1, full_name='The Owner'),
                       'hr@x': Row(enabled=1, full_name='A Person'), 'gone@x': Row(enabled=0)}
-        self.alerts, self.logged, self.sent = [], [], []
+        self.alerts, self.logged, self.sent, self.notices, self.mails, self.defaults = [], [], [], [], [], {}
         self.folder = folder
         # The sign-in subject of each person's current session (portal.sso.session_subject); none: a password session.
         self.subjects = {'owner@x': 'sub-owner', 'admin@x': 'sub-admin'}
@@ -126,7 +126,8 @@ def install(site, owners=OWNERS, limiter=True):
         return [Row(version=r.version, settings=r.settings) for r in rows]
 
     frappe.db = types.SimpleNamespace(get_singles_dict=lambda doctype, cast=False: dict(site.singles.get(doctype, {})),
-                                      get_value=get_value, sql=sql)
+                                      get_value=get_value, sql=sql, get_default=lambda key: site.defaults.get(key),
+                                      set_default=lambda key, value: site.defaults.__setitem__(key, value))
 
     class Doc(Row):
         def __init__(self, values):
@@ -134,6 +135,9 @@ def install(site, owners=OWNERS, limiter=True):
             self['flags'] = Row()
 
         def insert(self, ignore_permissions=False):
+            if self.doctype == 'Notification Log':
+                site.notices.append((self.for_user, self.subject))
+                return self
             from erpnext_drive_integrations.custom_hr.doctype.phone_app_settings_version.phone_app_settings_version \
                 import PhoneAppSettingsVersion
             PhoneAppSettingsVersion.before_insert(self)  # the real controller's check
@@ -190,7 +194,9 @@ def install(site, owners=OWNERS, limiter=True):
     alerts = types.ModuleType('erpnext_drive_integrations.admin_alerts.api')
     alerts.enabled = lambda: True
     alerts.validate = lambda body: body
-    alerts.upsert = lambda source, body: site.alerts.append((body['key'], body['state']))
+    alerts.upsert = lambda source, body: site.alerts.append((body['key'], body['state'], body['severity']))
+    frappe.sendmail = lambda recipients=None, subject=None, message=None, delayed=True: site.mails.append(
+        (tuple(recipients), subject))
     sso = types.ModuleType('erpnext_drive_integrations.portal.sso')
     sso.session_subject = lambda: site.subjects.get(frappe.session.user)
     modules = {'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.response': response, 'frappe.model': model,
@@ -399,19 +405,32 @@ class AroundThePage(SiteTest):
         self.assertEqual(self.a.values()['lock_misses'], 5)
         self.assertEqual(self.site.alerts, [])  # a read never alerts (it may be rolled back, and it is at every capture)
         self.assertEqual(self.a.check_settings()['held'], ['lock_misses'])
-        self.assertIn(('phone-app-settings-held', 'open'), self.site.alerts)
+        self.assertIn(('phone-app-settings-held', 'open', 'critical'), self.site.alerts)
+        # The owner is told too (not only the admin role), once per change of what is held.
+        self.assertEqual(self.site.notices, [('owner@x', 'A security setting was changed outside its page')])
+        self.assertEqual(self.site.mails, [(('owner@x',), 'A security setting was changed outside its page')])
+        self.a.check_settings()
+        self.assertEqual(len(self.site.notices), 1)
 
     def test_someone_elses_save_cannot_make_the_written_value_official(self):
         self.save_page('Phone App Settings', {'lock_misses': 5}, 'admin@x')
         self.site.singles['Phone App Settings']['lock_misses'] = 10  # a script wrote it
-        with self.assertRaises(Refused):  # compared with the newest version, not with the database
+        with self.assertRaises(Refused) as caught:  # compared with the newest version, not with the database
             self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')
+        self.assertIn('a security setting was changed outside this page; only the owner can confirm or restore it',
+                      str(caught.exception))
         self.save_page('Phone App Settings', {'lock_misses': 5, 'remind_hours': 4}, 'admin@x')  # back to the version
         self.save_page('Phone App Settings', {'lock_misses': 10}, 'owner@x')  # the owner may make it official
         self.assertEqual(self.a.values()['lock_misses'], 10)
         self.a.check_settings()
-        self.assertEqual(self.site.alerts[-2:], [('phone-app-settings-held', 'resolved'),
-                                                ('phone-app-settings-invalid', 'resolved')])
+        self.assertEqual([a[:2] for a in self.site.alerts[-3:]], [('phone-app-settings-held', 'resolved'),
+                                                                 ('phone-app-settings-invalid', 'resolved'),
+                                                                 ('server-scripts-on', 'resolved')])
+
+    def test_server_scripts_switched_on_are_reported_hourly(self):
+        self.frappe.conf['server_script_enabled'] = 1
+        self.assertTrue(self.a.check_settings()['server_scripts'])
+        self.assertIn(('server-scripts-on', 'open', 'warning'), self.site.alerts)
 
     def test_a_face_number_written_without_the_page_too(self):
         self.save_page('Field Face Settings', {'reregistration_days': 9}, 'admin@x')
@@ -419,15 +438,16 @@ class AroundThePage(SiteTest):
         self.a.forget_newest()
         self.assertEqual(self.face.values()['match_line'], 0.45)
         self.assertEqual(self.a.check_settings()['held'], ['match_line'])
-        with self.assertRaises(Refused):
+        with self.assertRaises(Refused) as caught:
             self.save_page('Field Face Settings', {'reregistration_days': 10}, 'admin@x')
+        self.assertIn('changed outside this page', str(caught.exception))
 
     def test_an_out_of_range_value_falls_back_alone(self):
         self.site.singles['Phone App Settings'].update(remind_hours=99, chat_keep_days=9)
         found = self.a.values()
         self.assertEqual((found['remind_hours'], found['chat_keep_days']), (2, 9))
         self.assertEqual(self.a.check_settings()['bad'], ['remind_hours'])
-        self.assertIn(('phone-app-settings-invalid', 'open'), self.site.alerts)
+        self.assertIn(('phone-app-settings-invalid', 'open', 'warning'), self.site.alerts)
 
 
 class StartAnswer(SiteTest):

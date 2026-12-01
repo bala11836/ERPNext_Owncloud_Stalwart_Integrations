@@ -644,9 +644,10 @@ list.
 
 - **Written around the page** (a script, a direct database write): a stored value out of range falls back to its
   default, key by key; a security setting that differs from the newest settings version is not used (the version's
-  value is), and a save of the page is compared with that version. The hourly `app_settings.check_settings` tells the
-  admin once and closes the alert when all is well. A migrate also alerts when server scripts are switched on
-  (`server_script_enabled`).
+  value is), and a save of the page is compared with that version and says so when refused. The hourly
+  `app_settings.check_settings` (also run after a migrate) tells the admin once, as a critical alert for a held security
+  value with a notice and a mail to the owners named on the server, and closes the alert when all is well; it also
+  reports server scripts switched on (`server_script_enabled`).
 - **Enforced where:** `auto_check_out_hours` and `location_max_age_minutes` by the server too (the stricter of the
   setting in force at the capture and now); `trace_visible_to` by the server (a task's trail is answered only to the
   people it names); `key_unused_days` by the app until the server's device keys (P82) are built; `chat_one_to_one`

@@ -174,3 +174,229 @@ object Inbox {
     fun reason(quick: String?, typed: String): String? =
         Mails.oneLine(listOfNotNull(quick, typed.trim().ifEmpty { null }).joinToString(": ")).take(MAX_REASON).ifEmpty { null }
 }
+
+/**
+ * The real Inbox of Release 1 (MD, 1 December 2026; plan `inbox-plan.md`): what waits for the person, from the
+ * server's `notifications.api.waiting`, and the one kind the server can open and decide on the phone, an attendance
+ * entry (`custom_hr.api.entry`, `review`, `verify`). Everything else opens on the web. Nothing here is kept on the
+ * phone, and no amount is read: no call gives one yet.
+ *
+ * Path table (one test per row in InboxTest):
+ *
+ * | Row | What happens                                               | The app                                                             |
+ * |:----|:-----------------------------------------------------------|:--------------------------------------------------------------------|
+ * | W1  | `waiting` answers its items                                | one row each, oldest first; a damaged row makes the list unreadable, never shorter |
+ * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
+ * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, and the web                                          |
+ * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
+ * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
+ * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
+ * | B3  | neither                                                    | no button: "You cannot decide this one here"                        |
+ * | B4  | the entry came without a readable `revision`               | no button, only "Read it again": a decision names the version seen  |
+ * | B5  | any decision                                               | offered only after "I have looked at everything above" (a rejection is final) |
+ * | L1  | the entry's lines                                          | marked, machine, in, out, recorded, remarks; nothing else           |
+ * | L2  | what is out of the ordinary                                | the engineer's flag and remark, no location, by hand or picked, the photo check, each with a warning |
+ * | F1  | the fingerprint question                                   | the decision, the worker, the site's name, the day, the shift; a flag's remark, shortened; no hidden characters |
+ * | F2  | the fields sent                                            | name, decision, revision, request_id; a remark only with Flag       |
+ * | F3  | Flag without a remark, or longer than 2,000 characters     | not sent; the rule says why                                         |
+ * | A1  | accepted                                                   | the decision's own sentence; the ID is spent                        |
+ * | A2  | no connection, a lost answer, signed out, a server failure | Saver's sentence; the ID is kept, so a retry is the same request    |
+ * | A3  | 409 `in_progress`                                          | send again with the same ID                                         |
+ * | A4  | `changed` (the entry changed since it was opened)          | look at it again; the ID is spent                                   |
+ * | A5  | 403 / `not_allowed`                                        | not allowed; nothing decided                                        |
+ * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject: decide it on the web for now |
+ * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
+ * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
+ * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
+ */
+data class WaitingItem(
+    /** The mark the alert carried: how a tap finds its thing. */
+    val mark: String,
+    /** Why it waits: `approval`, `verify` or (from before 1 Dec) `returned`. */
+    val reason: String,
+    val about: About?,
+    val doctype: String,
+    val name: String,
+    val since: LocalDateTime?,
+    val deadline: LocalDateTime?,
+    /** The server's own place of the thing on its web (`/desk/...`, `team_tasks/inbox.py` `path()`), when it sends one. */
+    val path: String? = null,
+)
+
+/** The four decisions on an attendance entry, each with the call it goes to and the word the server takes. */
+enum class Verdict(val word: String, val server: String, val method: String) {
+    APPROVE("Approve", "Approve", Approvals.REVIEW),
+    REJECT("Reject", "Reject", Approvals.REVIEW),
+    VERIFY("Verify", "Verify", Approvals.VERIFY),
+    FLAG("Flag", "Flag", Approvals.VERIFY),
+}
+
+/** What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew. */
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false)
+
+object Approvals {
+    const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
+    const val ENTRY = "erpnext_drive_integrations.custom_hr.api.entry"
+    const val REVIEW = "erpnext_drive_integrations.custom_hr.api.review"
+    const val VERIFY = "erpnext_drive_integrations.custom_hr.api.verify"
+    const val ATTENDANCE = "Field Attendance Entry"
+    const val EXCEPTION = "Field Attendance Exception"
+    private val MARK = Regex("[0-9a-f]{32}")
+    private val HERE = setOf("approval", "verify")
+    private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
+    private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
+    private val DOCNAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,139}")
+    private const val REMARK_SHOWN = 60
+    private const val DESK = "/desk/"
+    private val PATH = Regex("/desk/[a-z0-9-]{1,80}/[A-Za-z0-9._%-]{1,200}")
+
+    /** B4: what the detail says when the entry came without the version a decision must name. */
+    const val NO_VERSION = "This entry came without its version, so it cannot be decided now. Read it again."
+
+    private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** W1: `waiting`'s items, oldest first; null when the answer or any row cannot be read. */
+    fun waiting(answer: Map<String, Any?>): List<WaitingItem>? {
+        val rows = answer["items"] as? List<*> ?: return null
+        return rows.map { row ->
+            row as? Map<*, *> ?: return null
+            WaitingItem(
+                row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("reason") ?: return null, About.of(row.text("about")),
+                row.text("doctype") ?: return null, row.text("docname") ?: return null, Attendance.time(row.text("waiting_since")), Attendance.time(row.text("deadline")),
+                row.text("path"),
+            )
+        }.sortedBy { it.since ?: LocalDateTime.MAX }
+    }
+
+    /** W2, W3: only an attendance entry to approve or to verify is opened and decided on the phone. */
+    fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE
+
+    /** W4: the row an alert's mark stands for. */
+    fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
+
+    /** What a row is, in the app's own words. */
+    fun heading(item: WaitingItem): String {
+        if (item.doctype == EXCEPTION) return "Attendance exception to review"
+        val noun = item.about?.noun ?: return "Approval waiting"
+        return when (item.reason) {
+            "verify" -> "$noun to verify"
+            "returned" -> "$noun returned to you"
+            else -> "$noun to approve"
+        }
+    }
+
+    fun rowLine(item: WaitingItem, now: LocalDateTime): String =
+        listOfNotNull(item.since?.let { "Waiting ${Format.waiting(it, now)}" }, item.deadline?.let { "due ${Format.dateTime(it, now)}" }).joinToString(", ").ifEmpty { "Waiting" }
+
+    /** W3, B3: why it cannot be decided here; null when it can. */
+    fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
+        !opensHere(item) -> "This kind cannot be opened in the app yet. Open it on the web."
+        page != null && choices(item, page).isEmpty() -> "You cannot decide this one here. Open it on the web if you think you should."
+        else -> null
+    }
+
+    /** B1 to B3: the buttons are the server's word for this person, never the app's guess. */
+    fun choices(item: WaitingItem, page: EntryPage): List<Verdict> = when {
+        item.reason == "approval" && page.canReview -> listOf(Verdict.APPROVE, Verdict.REJECT)
+        item.reason == "verify" && page.canVerify -> listOf(Verdict.VERIFY, Verdict.FLAG)
+        else -> emptyList()
+    }
+
+    /** L1: what the entry says, line by line, as the person reads it before deciding. */
+    fun lines(page: EntryPage): List<String> = listOfNotNull(
+        page.status?.let { "Marked: ${it.lowercase()}" },
+        page.workMode?.takeIf { it != Attendance.NOT_APPLICABLE }?.let { "Machine: ${it.lowercase()}" + page.asset?.let { asset -> ", $asset" }.orEmpty() },
+        page.checkInTime?.let { "In: ${Attendance.clock(it)}" },
+        page.checkOutTime?.let { "Out: ${Attendance.clock(it)}" },
+        page.capturedAt?.let { "Recorded: ${Format.date(it.toLocalDate())}, ${Attendance.clock(it)}" },
+        page.remarks?.let { "Remarks: $it" },
+    )
+
+    /** L2: what is out of the ordinary about it, in words: each shown with a warning mark. */
+    fun cautions(page: EntryPage): List<String> = listOfNotNull(
+        page.flagged.takeIf { it }?.let { "Flagged by the engineer: " + (page.flagRemarks ?: "no remark.") },
+        "No location was recorded.".takeIf { page.locationMissing },
+        when (page.chosenBy) {
+            "by_hand" -> "Marked by hand, not by face."
+            "picked" -> "The name was picked after the face was not recognised."
+            else -> null
+        },
+        "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
+    )
+
+    /** The site's name as `bootstrap` gives it; the site's ID when the person's sites do not name it. */
+    fun siteLabel(page: EntryPage, sites: List<TeamSite>): String = sites.firstOrNull { it.name == page.site }?.label ?: page.site
+
+    /** The shift's name ("Day shift"); its ID when the site does not name it. */
+    fun shiftLabel(page: EntryPage, sites: List<TeamSite>): String? {
+        val shift = page.shift ?: return null
+        return sites.firstOrNull { it.name == page.site }?.shifts?.firstOrNull { it.name == shift }?.label?.let { "$it shift" } ?: shift
+    }
+
+    /** B4: a decision names the version the person saw; without one nothing is offered. */
+    fun decidable(page: EntryPage): Boolean = page.revision != null
+
+    /** F1: exactly what the fingerprint signs: who, where, which day and shift, and for a flag what it says. */
+    fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = ""): String {
+        val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+        return "${verdict.word} attendance: " + listOfNotNull(
+            Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
+        ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "")
+    }
+
+    /**
+     * O1: the item's own page on the server, or null when the server or the item cannot be written safely (then the
+     * server's home page opens). Only https, only the app's own server; nothing is encoded or converted. The server's
+     * own path when the item carries one (`team_tasks/inbox.py` `path()`), else written the way `path()` writes it:
+     * `/desk/<doctype in lower case, spaces as hyphens>/<name>`.
+     */
+    fun webAddress(server: String, item: WaitingItem): String? {
+        if (!SERVER.matches(server)) return null
+        item.path?.let { return if (PATH.matches(it)) server + it else null }
+        if (!DOCTYPE.matches(item.doctype) || !DOCNAME.matches(item.name)) return null
+        return server + DESK + item.doctype.lowercase().replace(' ', '-') + "/" + item.name
+    }
+
+    /** F3: why a remark cannot go; null when it can. Only a flag needs one. */
+    fun remarkProblem(verdict: Verdict, remark: String): String? = when {
+        verdict == Verdict.FLAG && remark.isBlank() -> "Write what is wrong. A flag needs a remark."
+        remark.trim().length > Attendance.MAX_REMARKS -> "At most 2,000 characters."
+        else -> null
+    }
+
+    /** F2: the fields of one decision. A remark goes only with a flag; a rejection needs none (P155). */
+    fun args(verdict: Verdict, page: EntryPage, remark: String, requestId: String): Map<String, String?> = listOfNotNull(
+        "name" to page.name, "decision" to verdict.server, "request_id" to requestId,
+        page.revision?.let { "revision" to it.toString() },
+        remark.trim().takeIf { verdict == Verdict.FLAG && it.isNotEmpty() }?.let { "remarks" to it },
+    ).toMap()
+
+    /** Which request ID a retry of the same decision uses: one per entry, version, decision and remark. */
+    fun idKey(verdict: Verdict, page: EntryPage, remark: String): String =
+        listOf(page.name, page.revision?.toString().orEmpty(), verdict.name, if (verdict == Verdict.FLAG) remark.trim() else "").joinToString("\n")
+
+    /** A1 to A8: the answer, for the person. */
+    fun said(verdict: Verdict, result: SaveResult, code: String?): Said = when {
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
+            when (verdict) {
+                Verdict.APPROVE -> "Approved."
+                Verdict.REJECT -> "Rejected. The day is not counted; HR and the admin will review it."
+                Verdict.VERIFY -> "Verified. It goes on to the project manager."
+                Verdict.FLAG -> "Flagged. The project manager is told to look at it."
+            },
+            done = true,
+        )
+        code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
+        code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
+        result.outcome == Outcome.NOT_ALLOWED || code == "not_allowed" -> Said("You may not decide this one. Nothing was decided.", false)
+        // Before #218 the server asked a reason for every rejection; the app asks none (P155): the web has the field.
+        code == "reason_needed" && verdict == Verdict.REJECT -> Said("The server asks for a reason. Decide this one on the web for now.", false, web = true)
+        code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
+        code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
+        code == "return_off" || code == "decision_unknown" -> Said("The server does not take this decision. Nothing was decided. Update the app.", false)
+        code == "request_id_used" -> Said("The server could not take this request. Open it again and decide again.", false)
+        result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
+        // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.
+        else -> Said(result.sentence, false, keepId = true)
+    }
+}

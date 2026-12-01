@@ -35,14 +35,22 @@ enum class Slot(val id: Int, val lead: Lead) {
  * What an approval is about, for the words on a locked phone: "Payment waiting". A kind, never a name or an
  * amount. The words are written here; the signal only chooses among them.
  */
-enum class About(val code: String, val words: String) {
-    ATTENDANCE("attendance", "Attendance waiting"),
-    PAYMENT("payment", "Payment waiting"),
-    PURCHASE("purchase", "Purchase waiting"),
-    LEAVE("leave", "Leave waiting"),
-    PETTY_CASH("petty_cash", "Petty cash waiting"),
-    STORE("store", "Store issue waiting"),
-    MACHINERY("machinery", "Machinery working waiting"),
+enum class About(val code: String, val noun: String) {
+    ATTENDANCE("attendance", "Attendance"),
+    PAYMENT("payment", "Payment"),
+    PURCHASE("purchase", "Purchase"),
+    LEAVE("leave", "Leave"),
+    PETTY_CASH("petty_cash", "Petty cash"),
+    STORE("store", "Store issue"),
+    TASK("task", "Task"),
+    MACHINERY("machinery", "Machinery working");
+
+    val words: String get() = "$noun waiting"
+
+    companion object {
+        /** The server's short code; null when it sent none or one this app does not know. */
+        fun of(code: String?): About? = entries.find { it.code == code }
+    }
 }
 
 sealed interface AlertAction {
@@ -51,8 +59,10 @@ sealed interface AlertAction {
      *   server's mark for an approval (looked up in "what waits for me"), the chat's or the mail's number
      *   otherwise. It is never shown.
      * @param test the phone's own test: it cannot be reminded of, only stopped.
+     * @param about the sort of the one thing, with [item]: it travels with the tap so Inbox can say what it was when
+     *   the thing no longer waits. One of the app's own codes, never text from the signal.
      */
-    data class Show(val slot: Slot, val words: String, val strength: Strength, val item: String? = null, val test: Boolean = false) : AlertAction
+    data class Show(val slot: Slot, val words: String, val strength: Strength, val item: String? = null, val test: Boolean = false, val about: About? = null) : AlertAction
     data class Remove(val slot: Slot) : AlertAction
 
     /** An unknown or broken signal: nothing is shown. */
@@ -98,7 +108,7 @@ object Alerts {
     private fun number(text: String?, max: Int): Int? = text?.takeIf { it.length <= 6 && it.all { c -> c in '0'..'9' } && it.isNotEmpty() }?.toInt()?.coerceIn(0, max)
 
     /** The sort of thing, from the server's short code; null when it sends none or one this app does not know. */
-    fun about(data: Map<String, String>): About? = About.entries.find { it.code == data["about"] }
+    fun about(data: Map<String, String>): About? = About.of(data["about"])
 
     /** "1 hour", "2 hours". */
     private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"
@@ -174,7 +184,7 @@ object Alerts {
                 // When this is the only thing waiting, the alert says its kind and can lead straight to it.
                 val only = mark != null && deciding == setOf(mark)
                 val words = if (only || deciding.isEmpty()) about(data)?.words ?: waitingWords(1) else waitingWords(deciding.size)
-                return state.copy(deciding = deciding) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only })
+                return state.copy(deciding = deciding) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only }, about = about(data).takeIf { only })
             }
             "returned" -> {
                 val mark = mark(data)

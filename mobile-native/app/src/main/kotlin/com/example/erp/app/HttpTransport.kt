@@ -68,6 +68,8 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
+        // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
+        var sent = false
         try {
             connection.requestMethod = if (body == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
@@ -79,15 +81,24 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
             connection.setRequestProperty("X-Request-ID", trackingId)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
+                val bytes = body.toByteArray()
                 connection.doOutput = true
-                connection.outputStream.use { it.write(body.toByteArray()) }
+                // Streamed with its length, so the body really leaves while it is written, not at the answer.
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+                sent = true
             }
             val status = connection.responseCode
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
             return answer(status, text, took(), wrapped)
         } catch (e: IOException) {
-            // No signal, a timeout, an unknown host, a certificate that is not the server's.
-            return Reply.NoConnection(e.javaClass.simpleName, took())
+            // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
+            // went out whole, an answer that never came.
+            return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
+        } catch (e: RuntimeException) {
+            // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
+            // answer, saying whether the request had gone out.
+            return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } finally {
             connection.disconnect()
         }
@@ -129,7 +140,13 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
                 else -> mapOf("value" to plain(message))
             }
             // A refusal's `code` stands at the top of the answer, beside the sentence ([com.example.erp.core.RefusalCodes]).
-            val code = if (status >= 400 && wrapped && json.has("code") && !json.isNull("code")) mapOf("code" to plain(json.get("code"))) else emptyMap()
+            // A decision on a record that changed since it was opened has no code of its own, only its kind (API.md).
+            val code = when {
+                status < 400 || !wrapped -> emptyMap()
+                json.has("code") && !json.isNull("code") -> mapOf("code" to plain(json.get("code")))
+                json.optString("exc_type") == "TimestampMismatchError" -> mapOf("code" to "changed")
+                else -> emptyMap()
+            }
             // A refusal of the sign-in's own calls has no sentence for a person: the app says its own.
             return Reply.Answer(status, if (status >= 400 && wrapped) sentence(json) else null, fields + code, tookMs)
         }

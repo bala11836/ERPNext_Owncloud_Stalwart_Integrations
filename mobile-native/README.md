@@ -40,7 +40,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - `Saver`: the one place every save passes through. It sends, sorts the answer to the point where it failed
     (no connection, signed out, not allowed, refused by a server rule, server failure), reads the record back and
     compares it, writes every step into the trace, and returns a plain sentence for the person. The network itself
-    is an interface until Phase 1, so every path is tested without a server.
+    is an interface until Phase 1, so every path is tested without a server. "No connection. Nothing was sent." is
+    said only when nothing left the phone; when the request went out whole and its answer was lost (the connection
+    notes it, streaming the body with its length), and for a server failure, it says "No answer came back, so the
+    app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
@@ -51,9 +54,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   flash at start in night mode. The app's icon is its own mark, a white key on the accent colour, as one drawing
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
-  owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; only More
-  is finished, the others are in test builds only, against stand-ins, and a real build shows no made-up number on
-  the bar). More is in three groups: Work (Mail and HR, test builds only; More shows the unread mail in words),
+  owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
+  while someone is signed in, Inbox are finished (a real build then opens on Inbox), the others are in test builds
+  only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (Mail and HR, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
@@ -204,6 +207,31 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`InboxPreview.kt`), test builds only, with made-up items; the fingerprint question is the real one. Not built:
   approve many, the history filter, tablet side by side, correcting a rejected item.
 
+- **Inbox in a real build** (Release 1, MD 1 Dec 2026; `core` `Approvals` in `Inbox.kt` with its path table,
+  `app` `ServerInbox.kt`): while someone is signed in, Inbox lists what waits for them from the server
+  (`notifications.api.waiting`, GET), each row in the app's own words ("Attendance to approve", "Payment to
+  approve") with how long it has waited and its deadline. **An attendance entry opens on the phone** (`custom_hr.api.entry`):
+  the worker, the day, what was recorded and what is unusual (the engineer's flag and remark, no location, marked
+  by hand or by a picked name, a photo that does not match), with the server's buttons only: `can_review` gives
+  Approve and Reject (`review`; a rejection needs no reason, P155), `can_verify` gives Verify and Flag (`verify`; a
+  flag needs a remark of at most 2,000 characters; there is no Return). Every decision (a rejection is final) is offered only after
+  "I have looked at everything above", and only for an entry that came with its `revision` (else only "Read it
+  again"). Each decision is signed with the fingerprint, whose question says what is signed ("Approve attendance:
+  Worker, Site A, 1 Dec 2026, Day shift"; a flag also its remark, shortened), and goes through the Saver with the
+  revision seen and one request ID; Back waits while it is asked or sent ("Sending your decision. Wait for the answer." in place of the
+  buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
+  nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
+  so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
+  `changed`) is read again. **Every other kind** (payments, purchases, leave, petty cash, store, tasks, HR's
+  attendance exceptions) shows what is known, its reference and "Open it on the web", which opens the item's own page
+  (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
+  home page): the server has no call to open or decide them yet, so no amount is read or shown. A server that still
+  asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
+  alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
+  looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
+  a mark no longer listed says so. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
+  "Decided by me" and "Sent by me" against the server, the number on the bar, the entry's photo.
+
 - **Attendance, worker by worker** (`core` `Review`, `app` `ReviewScreen.kt`): an attendance approval shows one card
   per worker (what was recorded, what is unusual, the photo on request). All are approved unless marked "Reject";
   a rejected worker needs a reason; the button and the fingerprint question count both sides ("Approve 4, reject
@@ -242,9 +270,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   ("3 approvals waiting"); a reminder says that it is one and for how long; "decided elsewhere" lowers the count
   quietly and the last one removes the alert. Approvals ring (the phone's silent mode wins) and, on a locked phone, show a full page with the
   alert's words, as the earlier app did; the ringing stops after 30 seconds and a quiet entry stays in the list.
-  One thing waiting: the alert says its kind ("Payment waiting", never a name or an amount) and offers "Approve"
-  and "Reject"; both only open that thing in the app, behind the phone's lock and the app's fingerprint, where it
-  is seen first and the decision is signed. **Nothing is decided on the lock screen.** Several waiting: "Open".
+  One thing waiting: the alert says its kind ("Payment waiting", never a name or an amount) and offers "Open"
+  (the test build without a server also "Approve" and "Reject" for its stand-in); it only opens that thing's detail in
+  the app, behind the phone's lock and the app's fingerprint, where it is seen first and the decision is signed.
+  The tap carries the server's mark and the sort's code (one of the app's own), accepted only with the app's own
+  random word. **Nothing is decided on the lock screen.** Several waiting: "Open".
   On a phone in use the phone itself shows only a banner; where the person allowed the app to show over other
   apps (permission `SYSTEM_ALERT_WINDOW`, their own switch, offered on the Alerts screen) the same full page opens
   then too: only for an approval the phone did not know yet or a reminder the person asked for, never during a
@@ -264,10 +294,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   it asks Google for up to 5 seconds. All of this is best effort and never shown: alerts that still come are dropped
   (a phone without its key shows none), and the server moves the address to whoever signs in on this phone next. Test builds have one button per kind of signal and show the
   phone's delivery address for one test from Google's console.
-  **Until Inbox, Chat and Mail are in a real build**, a tapped alert (the list entry, the in-app line, the full
-  page) says "Open this on the web for now." with "Open the web" (the server in the phone's browser) and "OK",
-  instead of opening nothing; a place this person's roles or modules hide says "This is not available for you.", and the full page and the banner offer
-  "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
+  **Until Chat and Mail are in a real build** (and for Inbox while nobody is signed in), a tapped alert (the list
+  entry, the in-app line, the full page) says "Open this on the web for now." with "Open the web" (the server in the
+  phone's browser) and "OK", instead of opening nothing; a place this person's roles or modules hide says "This is
+  not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
   The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
   reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
 
@@ -355,7 +385,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (287), Android lint with warnings as errors, the app's screen, connection and sign-in tests (181) and a
+runs the rules module's unit tests (380), Android lint with warnings as errors, the app's screen, connection and sign-in tests (321) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -130,6 +130,12 @@ class HttpTransportTest {
             assertEquals(Outcome.REFUSED, result.outcome)
             assertEquals("outside_fence", codes.take(id))
         }
+        // A decision on an entry that changed since it was opened (Inbox, A4) carries only its kind: read as "changed".
+        Pretend(417, """{"exc_type": "TimestampMismatchError", "_server_messages": "[\"{\\\"message\\\": \\\"This record changed after you opened it.\\\"}\"]"}""").use { server ->
+            val codes = com.example.erp.core.RefusalCodes(HttpTransport(server.base))
+            Saver(Tracer(), codes).save(id, "Approve", "custom_hr.api.review", mapOf("name" to "FAE-1"))
+            assertEquals("changed", codes.take(id))
+        }
         // A successful answer with a field named code is not a refusal's code.
         Pretend(200, """{"message": {"name": "FAE-1"}, "code": "x"}""").use { server ->
             val reply = HttpTransport(server.base).call("custom_hr.api.self_check_in", emptyMap(), id) as com.example.erp.core.Reply.Answer
@@ -185,6 +191,37 @@ class HttpTransportTest {
         val result = Saver(Tracer(), HttpTransport(base)).save(id, "Check-in", "custom_hr.api.self_check_in", emptyMap())
         assertEquals(Outcome.NO_CONNECTION, result.outcome)
         assertEquals(Point.NETWORK, result.trace.fault?.point)
+        // Nothing left the phone: that may be said.
+        assertEquals("No connection. Nothing was sent. Try again when you have signal.", result.sentence)
+    }
+
+    /** The request went out whole and the answer was lost (review, 1 Dec): "nothing was sent" would be untrue. */
+    @Test
+    fun anAnswerLostAfterTheRequestWentOutSaysItMayHaveBeenDone() {
+        val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val worker = thread {
+            runCatching {
+                socket.accept().use { client ->
+                    val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                    var length = 0
+                    while (true) {
+                        val line = input.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) length = line.substringAfter(":").trim().toInt()
+                    }
+                    repeat(length) { input.read() }
+                    // The whole request arrived; the connection drops before any answer.
+                }
+            }
+        }
+        val base = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+        val reply = HttpTransport(base).call("custom_hr.api.review", mapOf("name" to "FAE-1"), id)
+        worker.join(3000)
+        socket.close()
+        assertTrue(reply is Reply.NoConnection && reply.sent)
+        val result = Saver(Tracer(), { _, _, _ -> reply }).save(id, "Approve", "custom_hr.api.review", mapOf("name" to "FAE-1"))
+        assertEquals(Outcome.NO_CONNECTION, result.outcome)
+        assertEquals(com.example.erp.core.NO_ANSWER, result.sentence)
     }
 
     @Test

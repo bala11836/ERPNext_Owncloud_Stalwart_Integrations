@@ -572,7 +572,7 @@ class AttendanceScreensTest {
 
     @Test
     fun o10_afterALostAnswer_theRequestIsLockedAndTriedAgainUnderTheSameIdOrDiscarded() {
-        val lost = Reply.NoConnection("test")
+        val lost = Reply.NoConnection("test", sent = true) // the request went out; its answer was lost
         val script = Script(lost, checkedIn, lost, checkedIn)
         val draft = AttendanceDraft()
         showOwn(script, draft = draft)
@@ -1028,7 +1028,7 @@ class AttendanceScreensTest {
 
     @Test
     fun t16_aMarkWithoutAnAnswer_isLockedAndTriedAgainWithTheSameIdsAndPayload() {
-        val script = Script(Reply.NoConnection("test"), drafted)
+        val script = Script(Reply.NoConnection("test", sent = true), drafted)
         val draft = AttendanceDraft()
         showTeam(script, team(one), draft)
         tap("Worker One")

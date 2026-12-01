@@ -48,14 +48,15 @@ import java.lang.ref.WeakReference
  * The full page over a locked screen when an approval rings, as in the earlier app (the look of an incoming
  * call): the app's mark, the alert's fixed words, and large buttons.
  *
- * It shows nothing private and decides nothing: nothing is done on the lock screen. "Approve", "Reject", "Delegate"
- * and "Open" are ways in: each asks the phone to unlock and then opens the app, whose own fingerprint lock comes before any
+ * It shows nothing private and decides nothing: nothing is done on the lock screen. "Open" (and, in the test build's
+ * stand-in only, "Approve", "Reject" and "Delegate") are ways in: each asks the phone to unlock and then opens the app, whose own fingerprint lock comes before any
  * detail, and the person sees the thing before deciding and signs the decision there. "Remind me in 2 hours" (the
  * set hours, B47) stops the ringing and brings it back, every so many hours, until nothing waits.
  */
 class RingActivity : ComponentActivity() {
     private var words by mutableStateOf("")
     private var item by mutableStateOf<String?>(null)
+    private var about: com.example.erp.core.About? = null
     private var test by mutableStateOf(false)
 
     /**
@@ -70,6 +71,7 @@ class RingActivity : ComponentActivity() {
     private fun read() {
         words = intent.getStringExtra(AlertCenter.WORDS)?.takeIf { it.isNotEmpty() } ?: Alerts.waitingWords(1)
         item = intent.getStringExtra(AlertCenter.ITEM)
+        about = com.example.erp.core.About.of(intent.getStringExtra(AlertCenter.ABOUT))
         test = intent.getBooleanExtra(AlertCenter.TEST, false)
         shownAt = SystemClock.elapsedRealtime()
         // The page ends with the ringing, so a phone in a pocket does not stay lit. The quiet entry stays in the list.
@@ -113,8 +115,8 @@ class RingActivity : ComponentActivity() {
                 BackHandler(onBack = ::stop) // Back only stops the ringing; the alert stays in the list
                 Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                     RingPage(
-                        // Until Inbox is in a real build, one thing is only opened, as several are (the app then says where).
-                        words, oneThing = item != null && Place.INBOX.shownIn(BuildConfig.DEBUG), test = test, onOpen = { if (settled()) open(InboxJump.Start.ITEM) }, onReject = { if (settled()) open(InboxJump.Start.REJECT) },
+                        // The shortcuts belong to the stand-in only; the real Inbox opens the thing at its detail view.
+                        words, oneThing = item != null && AlertCenter.standInShortcuts(), test = test, onOpen = { if (settled()) open(InboxJump.Start.ITEM) }, onReject = { if (settled()) open(InboxJump.Start.REJECT) },
                         onDelegate = { if (settled()) open(InboxJump.Start.DELEGATE) }, onRemind = { if (settled()) remind() },
                     )
                 }
@@ -139,11 +141,14 @@ class RingActivity : ComponentActivity() {
         finish()
     }
 
+    /** Where a tap on this page leads: the app, at this alert's one thing and its sort, with the app's own word. */
+    internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)
+
     private fun open(start: InboxJump.Start) {
         AlertCenter.stopRing(this, slot)
         val keyguard = getSystemService(KeyguardManager::class.java)
         val go = {
-            startActivity(AlertCenter.openApp(this, slot, item, start))
+            startActivity(openIntent(start))
             finish()
         }
         if (keyguard.isKeyguardLocked) {

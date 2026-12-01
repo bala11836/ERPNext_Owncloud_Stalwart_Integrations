@@ -114,15 +114,17 @@ class AlertsTest {
     @Test
     fun oneWaitingThingSaysItsKindAndCanBeOpenedSeveralCannot() {
         val (_, actions) = run(approval(1, "payment"), approval(2, "leave"), remove(1))
-        assertEquals(AlertAction.Show(Slot.DECIDE, "Payment waiting", Strength.RING, item = mark(1)), actions[0])
+        // The one thing carries its sort, so Inbox can name it when it no longer waits; several carry none.
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Payment waiting", Strength.RING, item = mark(1), about = About.PAYMENT), actions[0])
         // Two wait: the alert cannot know which one is meant, so it names neither.
         assertEquals(AlertAction.Show(Slot.DECIDE, "2 approvals waiting", Strength.RING), actions[1])
         assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), actions[2])
         // The sort of thing comes only from the server's short code; a document type is not read, an unknown code not shown.
         assertEquals(About.MACHINERY, Alerts.about(signal("approval", "about" to "machinery")))
+        assertEquals(About.TASK, Alerts.about(signal("approval", "about" to "task")))
         assertEquals(null, Alerts.about(signal("verify", "doctype" to "Field Attendance Entry")))
         assertEquals(null, Alerts.about(signal("approval", "about" to "Pay A. Example 1,50,000.00")))
-        assertEquals(listOf("Attendance waiting", "Payment waiting", "Purchase waiting", "Leave waiting", "Petty cash waiting", "Store issue waiting", "Machinery working waiting"), About.entries.map { it.words })
+        assertEquals(listOf("Attendance waiting", "Payment waiting", "Purchase waiting", "Leave waiting", "Petty cash waiting", "Store issue waiting", "Task waiting", "Machinery working waiting"), About.entries.map { it.words })
         // The server has no code for some document types: the phone then says only that an approval waits.
         assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.RING, item = mark(3)), Alerts.handle(signal("approval", "v" to "2", "mark" to mark(3)), AlertState()).second)
         // A kind without a reference is said, but there is nothing to open.

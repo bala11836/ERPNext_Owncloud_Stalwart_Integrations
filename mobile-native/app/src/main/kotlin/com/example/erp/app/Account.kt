@@ -477,6 +477,7 @@ class Account(
      * 7. the Data trace list;
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
+     *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
      * 9. the settings in use, back to those of nobody;
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec).
@@ -500,6 +501,7 @@ class Account(
         tracer.clear()
         TestParts.forgetDrafts()
         forgetAttendanceDrafts()
+        InboxIds.clear()
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 

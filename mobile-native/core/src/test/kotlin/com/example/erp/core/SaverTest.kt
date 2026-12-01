@@ -65,6 +65,8 @@ class SaverTest {
         val broken = save(Reply.Answer(500, message = "Traceback (most recent call last) ..."))
         assertEquals(Outcome.SERVER_FAILED, broken.outcome)
         assertFalse(broken.sentence.contains("Traceback")) // never a raw server error on screen
+        // A failure on the server may come after the work was done: never "nothing was saved".
+        assertEquals(NO_ANSWER, broken.sentence)
 
         val silent = save(Reply.Answer(417))
         assertEquals("The server did not accept this, and gave no reason.", silent.sentence)
@@ -73,6 +75,11 @@ class SaverTest {
         assertEquals(Outcome.NO_CONNECTION, offline.outcome)
         assertEquals(Point.NETWORK, offline.trace.fault?.point)
         assertNull(offline.trace.marks.firstOrNull { it.point == Point.GATEWAY })
+        assertEquals("No connection. Nothing was sent. Try again when you have signal.", offline.sentence)
+        // The request went out whole and its answer was lost: it may have been done, and a retry is the same request.
+        val lost = save(Reply.NoConnection("SocketTimeoutException", sent = true))
+        assertEquals(Outcome.NO_CONNECTION, lost.outcome)
+        assertEquals(NO_ANSWER, lost.sentence)
     }
 
     @Test

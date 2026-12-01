@@ -50,8 +50,11 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
     /** The tasks against a stand-in (the owner's draft #169), until sign-in and the tasks server exist. Test builds only. */
     TASKS("Tasks", "Tasks", R.drawable.ic_tasks, testOnly = true, module = "tasks", screen = Screen.TASKS),
 
-    /** Inbox against a stand-in with made-up items, until sign-in exists. Test builds only. */
-    INBOX("Inbox", "Inbox", R.drawable.ic_inbox, testOnly = true, module = "inbox", screen = Screen.INBOX),
+    /**
+     * Inbox: what waits for the person's decision, from the server while someone is signed in (Release 1, MD 1 Dec);
+     * a test build without a server shows the stand-in.
+     */
+    INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX),
 
     /** The chat screens against a stand-in, until the chat server and sign-in exist. Test builds only. */
     CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
@@ -150,6 +153,8 @@ class FrameState(
     /** What the signed-in person may be shown, from the server's facts about them (core Access); null when nobody is
      *  signed in (a test build then shows everything with its stand-ins). */
     val screens: Set<Screen>? = null,
+    /** Inbox against the server, while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val inbox: ServerInbox? = null,
 )
 
 /** How long the line of an alert stays at the top of the open app. */
@@ -186,6 +191,8 @@ fun AppFrame(
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
     onOpenWeb: (() -> Unit)? = null,
+    /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
+    onOpenItem: ((com.example.erp.core.WaitingItem) -> Unit)? = null,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -193,7 +200,9 @@ fun AppFrame(
     // A module the server switched off is not shown (B43); More and its own screens always stay.
     // The person's roles decide too (piece 2): a place or tool whose screen they may not use is not shown.
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
-    val places = Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
+    // A real build has Inbox only with the server's: nobody signed in, nothing to show (never the stand-in).
+    val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }
+    val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
     }
@@ -252,7 +261,7 @@ fun AppFrame(
             } else {
                 // Not in this kind of build at all (Inbox, Chat, Mail in a real build): the web has it. Otherwise this
                 // person's roles or the modules hide it here.
-                val notBuilt = !goTo.shownIn(state.testBuild) || goTool?.let { it.testOnly && !state.testBuild } == true
+                val notBuilt = !goTo.shownIn(state.testBuild) || serverOnly(goTo) || goTool?.let { it.testOnly && !state.testBuild } == true
                 missing = if (notBuilt) WEB_FOR_NOW else NOT_FOR_YOU
                 missingTap++
             }
@@ -290,7 +299,11 @@ fun AppFrame(
                     }
                 })
                 Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
-                Place.INBOX -> TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
+                Place.INBOX -> {
+                    val server = state.inbox
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem)
+                    else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
+                }
                 Place.CHAT -> TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings)
                 Place.MORE -> MoreScreen(
                     state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onSafeNote, onTryConnection, sign,

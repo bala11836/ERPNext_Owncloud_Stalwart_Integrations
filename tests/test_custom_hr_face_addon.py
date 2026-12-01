@@ -124,7 +124,7 @@ class StrangersAndRegistration(unittest.TestCase):
         self.assertIn('templates = [face.mean_template(templates)]', service)
         self.assertIn('read_aligned(model, p, points[i])', service)
         self.assertIn('def face_enrol(employee,photos,consent,live_step=None,override_reason=None,points=None,'
-                      'straight_on=None):', (HR / 'api.py').read_text(encoding='utf-8'))
+                      'straight_on=None,request_id=None):', (HR / 'api.py').read_text(encoding='utf-8'))
 
     def test_the_phones_three_face_states(self):
         self.assertEqual(face_offline.face_state('enrolled', False), 'registered')

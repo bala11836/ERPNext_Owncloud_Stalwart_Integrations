@@ -42,7 +42,7 @@ CODES = (
     'not_registered', 'sync_too_large', 'capture_invalid', 'file_not_found', 'override_reason', 'decision_invalid',
     'settings_invalid', 'clock_invalid', 'time_needed', 'time_future', 'offline_too_old', 'location_needed',
     'location_old', 'mock_location', 'reregistration_needs_photo', 'attestation_list_stale', 'attempt_too_old',
-    'employment_not_ended', 'unblock_reason', 'lift_reason', 'changed', 'refused',
+    'employment_not_ended', 'unblock_reason', 'lift_reason', 'changed', 'request_id_used', 'in_progress', 'refused',
     # P155 (owner, 1 December 2026): field attendance by face, marking by hand only as a small, watched allowance.
     'face_not_registered', 'face_needed', 'mark_by_hand_not_open', 'phone_sync_too_old', 'own_face_not_matched',
     'face_switch_owner_only', 'photo_needed', 'match_not_confirmed',

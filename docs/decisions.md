@@ -86,6 +86,30 @@ discussion that led to a decision is not repeated here.
   `self_capture`), `guards.py`, the Field Site, Field Attendance Entry, Field Face Attempt and Field Face Settings
   records; tests in `tests/test_custom_hr_face_rules.py`.
 
+### Every save happens once, also under a race (P157, first part)
+
+- **Decision (MD and owner, 1 December 2026: "like how Razorpay works"):** the phone resends on a weak signal; a
+  resend with the same request ID is never carried out twice and gets the first answer back, also when it arrives
+  while the first call still runs.
+- **The race (`custom_hr/request_log.py`, `once`):** a resend's insert of its request ID waits at the unique index
+  until the first call commits, then fails as a duplicate. Its earlier plain read cannot see the first call's row:
+  under MariaDB's InnoDB, at REPEATABLE READ, plain reads answer from the transaction's first snapshot, so the
+  resend was refused as "already used" although the save had worked. After the duplicate error the row is now read
+  with a locking read (`LOCK IN SHARE MODE`), which reads the newest committed row and waits while the first call
+  still holds it. Shared, not `FOR UPDATE`: the duplicate error already leaves a shared lock on the row, and several
+  resends upgrading to exclusive locks would deadlock one another. The first read stays a plain one: a locking read
+  of an unused ID locks the index gap, and two first calls would deadlock on their inserts.
+- **When the first call has not finished** (the database's lock wait ran out, a lock cycle among several resends was
+  broken, or the row has no answer yet), the resend is answered 409 with the code `in_progress`: nothing was done by
+  it and the app sends it again. The same answer comes when MariaDB's snapshot isolation (on by default since 11.6;
+  we run 11.8) refuses the locking read of a row newer than the snapshot; the next resend starts with a fresh
+  snapshot and gets the first answer from its plain read. "Already used" (someone else's ID, or another call's) now carries the code
+  `request_id_used`, as the other refusals carry theirs. A call without a request ID works as before.
+- **`face_enrol` takes an optional `request_id`** (`request_log.once('face_enrol', …)`, as
+  `face_registration_decide`): a resend after a lost answer makes no second registration and does not replace the
+  consent just recorded. The contract fingerprint is renewed (additive).
+- **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention.
+
 ## 2026-11-30
 
 ### Face attendance on the phone, offline: the server side (P135)

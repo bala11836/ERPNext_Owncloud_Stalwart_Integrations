@@ -43,6 +43,7 @@ Frappe's standard answers, by the kind of refusal:
 | 401 | Not signed in, or the user is disabled | "Please sign in again." |
 | 403 | Signed in, but not allowed | no access to the site; not the person's own submission; face attendance switched off |
 | 404 | The record named does not exist | an unknown entry name; an entry with no photo |
+| 409 | The same request is still being carried out | a resend with the same `request_id` while the first has not finished (`in_progress`, P157) |
 | 417 | A rule refused the request | outside the fence; location too old; already submitted; record changed |
 
 The sentence is in the answer's `_server_messages` (and `exception`). A client can tell the kinds apart by status.
@@ -68,7 +69,8 @@ location answers `mock_location` too (P136):
 | `checkout_before_check_in`, `closed_automatically`, `no_open_check_in` | check-out |
 | `not_yours`, `not_returned`, `reason_needed` | a correction |
 | `no_employee`, `supervisor_records`, `not_your_site`, `company_mismatch` | who may check in where |
-| `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself |
+| `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
+| `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
 | `refused` | any other rule; the supervisors' screens still answer only this, except `mock_location` (P136) |
 
 Inside `review_many` the code of each entry is in its own result, never at the top.
@@ -79,12 +81,19 @@ Inside `review_many` the code of each entry is in its own result, never at the t
 
 - The calls that make an entry (`self_check_in`, `save_capture`) need one and keep it on the entry, as before.
 - The calls that only change an entry (`submit`, `self_check_out`, `verify`, `review`, `review_many`), and
-  `face_registration_decide` for a face registration, take
+  `face_registration_decide` and `face_enrol` for a face registration, take
   `request_id` as an optional argument (`self_check_out`: inside `payload`). With it, the call is carried out
   **once**: a repeat with the same ID changes nothing and answers the first answer again, with `repeated: true`.
   An ID is 16 to 80 characters of `A-Z a-z 0-9 _ -`. It belongs to the person and the call that used it first;
-  used by someone else or for another call it is refused ("This request identifier is already used."). When a
-  call is refused, its ID is not used up: the same ID can be sent again after the correction. IDs are kept 90 days.
+  used by someone else or for another call it is refused ("This request identifier is already used.", code
+  `request_id_used`). When a call is refused, its ID is not used up: the same ID can be sent again after the
+  correction. IDs are kept 90 days.
+- **A resend while the first call still runs** (P157, owner 1 December 2026: "like how Razorpay works") waits for
+  the first call and then answers its answer, with `repeated: true`; it is never carried out a second time. When
+  the first call has not finished by the time the database stops waiting, or the database cannot show its answer
+  to this resend yet, the resend is answered 409 with the code `in_progress` ("This request is still being carried
+  out. Wait a moment and send it again."): nothing was done by it, and the app sends the same call, with the same
+  ID, again, which then gets the first answer.
 - Without `request_id` these calls behave as before, and their answers are unchanged.
 
 **A decision is made on the revision the person saw.** `approvals`, `verifications`, `team` and `entry` give each
@@ -429,6 +438,10 @@ Who: HR, a manager, or the worker's own supervisor or engineer. Not the project 
 
 Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`,
 `awaiting_confirmation` and `kind`: `first`, `second`, `look_alike`, `reregistration` or `after_deletion`.
+
+Optional (P157, owner 1 December 2026): `request_id` (see "Request IDs and revisions"). A resend with the same ID
+after a lost answer registers nothing again and does not replace the consent just recorded: it answers the first
+answer, with `request_id` and `repeated: true`. Without it the call works as before.
 
 - **A worker whose face is registered** (with the current model) can be registered again only through a
   re-registration: an open request (`face_reregistration_request`) is needed, else `reregistration_not_open`. At
@@ -866,6 +879,8 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `face_switch_owner_only` | P155: only the owner (System Manager) switches "Face attendance at this site" off |
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |
+| `request_id_used` | the request ID was used by someone else or for another call (`face_enrol`, `face_registration_decide`, `face_sync`, `face_reregistration_request`) |
+| `in_progress` | 409: the first call with this request ID has not finished; send it again in a moment |
 | `refused` | any other rule |
 
 ## Not on this page

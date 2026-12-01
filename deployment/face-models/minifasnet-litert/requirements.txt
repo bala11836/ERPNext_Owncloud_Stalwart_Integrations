@@ -1,0 +1,57 @@
+# Exact versions for convert.py (Python 3.11): the converter and everything it imports, no more.
+# Taken from the environment that produced the checksums in SHA256SUMS.
+absl-py==2.5.1
+ai-edge-litert==2.4.1
+astunparse==1.6.3
+backports-strenum==1.3.1
+certifi==2026.11.20
+charset-normalizer==3.5.3
+colorama==0.4.6; sys_platform == "win32"
+coloredlogs==15.0.1
+flatbuffers==25.12.19
+gast==0.7.0
+google-pasta==0.2.0
+grpcio==1.86.0
+h5py==3.11.0
+humanfriendly==10.0
+idna==3.20
+keras==3.15.1
+libclang==18.1.1
+markdown==3.11.4
+markdown-it-py==4.3.0
+markupsafe==3.0.4
+mdurl==0.1.2
+ml-dtypes==0.5.1
+mpmath==1.3.0
+namex==0.1.0
+numpy==1.26.4
+onnx==1.17.0
+onnx-graphsurgeon==0.6.1
+onnx2tf==1.28.8
+onnxruntime==1.18.1
+opt-einsum==3.4.0
+optree==0.20.0
+packaging==26.4
+protobuf==3.20.3
+psutil==5.9.5
+pygments==2.21.0
+pyreadline3==3.5.6; sys_platform == "win32"
+requests==2.34.2
+rich==15.0.0
+setuptools==84.2.1
+six==1.17.0
+sne4onnx==2.0.1
+sng4onnx==2.0.1
+sympy==1.14.0
+tensorboard==2.19.0
+tensorboard-data-server==0.7.2
+tensorflow==2.19.0
+tensorflow-io-gcs-filesystem==0.31.0
+termcolor==3.3.0
+tf-keras==2.19.0
+tqdm==4.70.1
+typing-extensions==4.16.0
+urllib3==2.8.0
+werkzeug==3.1.9
+wheel==0.48.0
+wrapt==2.5.2

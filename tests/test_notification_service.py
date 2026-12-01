@@ -151,8 +151,11 @@ class Site:
         rows = self.rows(doctype, filters)
         return [r[pluck] for r in rows] if pluck else rows
 
-    def get_doc(self, values):
+    def get_doc(self, values, name=None):
         site = self
+        if name is not None:  # a document itself (P118: whose it is)
+            document = self.documents.get(values, {}).get(name) or {}
+            return Row(dict({'owner': 'maker@x'}, **document), doctype=values, name=name)
 
         class Doc:
             def insert(self, ignore_permissions=False):
@@ -603,6 +606,15 @@ class Triggers(unittest.TestCase):
         events.on_workflow_action(action(user='hr@x'))  # named, but may not read it
         self.assertEqual(len(site.records), 2)
 
+    def test_an_approval_never_waits_for_those_the_document_belongs_to(self):
+        """P118: nobody approves their own document, so it does not wait for them either."""
+        site = Site(roles={'pm@x': ['Purchase Manager'], 'clerk@x': ['Purchase Manager']},
+                    readable={('pm@x', 'PO-1'), ('clerk@x', 'PO-1')},
+                    documents={'Purchase Order': {'PO-1': {'owner': 'clerk@x'}}})
+        events.on_workflow_action(action())
+        site.commit()
+        self.assertEqual([r.user for r in site.records.values()], ['pm@x'])
+
     def notice(self, state):
         site = Site(phones={'pm@x'}, documents={rules.ATTENDANCE: {'FAE-1': {'state': state, 'site': 'S1'}}})
         events.on_notification(types.SimpleNamespace(document_type=rules.ATTENDANCE, document_name='FAE-1', for_user='pm@x'))
@@ -676,8 +688,12 @@ class Surface(unittest.TestCase):
         self.assertNotIn('mobile_push.events.on_workflow_action', composed, 'one trigger, or phones ring twice')
         self.assertNotIn('mobile_push.events.on_notification', composed)
         self.assertIn(base + 'events.on_user_update', hooks.doc_events['User']['on_update'])
+        guard = [base + 'approvals.guard_own_approval']
         self.assertEqual(hooks.doc_events['*'], {'on_update': [base + 'events.on_document_update'],
-                                                 'on_trash': [base + 'events.on_document_trash']})
+                                                 'on_trash': [base + 'events.on_document_trash'],
+                                                 'validate': guard, 'before_update_after_submit': guard,
+                                                 'before_cancel': guard})
+        self.assertIn(base + 'setup.install', hooks.after_migrate)
         self.assertIn(base + 'service.remind', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.mail_notices', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.purge', hooks.scheduler_events['daily'])

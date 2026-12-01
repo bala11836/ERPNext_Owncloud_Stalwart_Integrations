@@ -2,7 +2,6 @@
 import frappe
 from frappe import _
 
-from erpnext_drive_integrations.custom_hr import request_log
 from erpnext_drive_integrations.notifications import approvals as approval_calls
 from erpnext_drive_integrations.notifications import service
 
@@ -35,6 +34,6 @@ def approval(doctype, name):
 
 @frappe.whitelist(methods=['POST'])
 def approval_decide(doctype, name, action, version=None, state=None, request_id=None):
-    """Take one of the workflow's actions on the version and state the person saw, once per request ID."""
-    return request_log.once('approval_decide', request_id,
-                            lambda: approval_calls.decide(doctype, name, action, version, state))
+    """Take one of the workflow's actions on the version and state the person saw, once per request ID. `version`
+    and `request_id` are required (refused with `version_needed` and `request_id_needed` without them)."""
+    return approval_calls.decide_once(doctype, name, action, version, state, request_id)

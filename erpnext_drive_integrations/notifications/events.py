@@ -22,7 +22,7 @@ def on_notification(doc, method=None):
 
 def on_workflow_action(doc, method=None):
     """A new ERPNext approval (Workflow Action, Open): every enabled person who holds one of its roles and may read
-    the document. ERPNext still decides who may approve when they open it."""
+    the document, except those the document belongs to. ERPNext still decides who may approve when they open it."""
     if doc.get('status') != 'Open' or not doc.get('reference_doctype') or not doc.get('reference_name'):
         return
     if doc.get('user'):
@@ -31,7 +31,11 @@ def on_workflow_action(doc, method=None):
         roles = [row.role for row in doc.get('permitted_roles') or [] if row.role]
         holders = frappe.get_all('Has Role', filters={'role': ['in', roles], 'parenttype': 'User'}, pluck='parent',
                                  distinct=True) if roles else []
-    allowed = [u for u in holders if frappe.db.get_value('User', u, 'enabled')
+    # Nobody approves their own document (owner, 1 December 2026; P118): it waits for none of those it belongs to, so
+    # "what waits for me" and the app's list of approvals agree.
+    from erpnext_drive_integrations.notifications.approvals import owners_of
+    own = owners_of(frappe.get_doc(doc.reference_doctype, doc.reference_name))
+    allowed = [u for u in holders if u not in own and frappe.db.get_value('User', u, 'enabled')
                and frappe.has_permission(doc.reference_doctype, 'read', doc.reference_name, user=u)]
     service.notify(allowed, rules.DECIDE, doc.reference_doctype, doc.reference_name, reason='approval',
                    state=doc.get('workflow_state'))

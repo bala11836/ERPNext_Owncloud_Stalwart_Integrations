@@ -703,26 +703,43 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_native_bootstrap.py`, `tests/test_request_ids.py`, `tests/test_mobile_push.py` (offline;
   Frappe's and Google's side only on the test site).
 
-### FRAPPE-35 The app's approvals stand in front of Frappe's workflow action (P118)
+### FRAPPE-35 The app's approvals stand in front of Frappe's workflow action; nobody moves their own document's state (P118)
 
-- **What:** the phone app decides other approvals (payment, purchase, leave, petty cash, store and any document under
-  a workflow) through `notifications.api.approval_decide`, which calls Frappe's own
-  `frappe.model.workflow.apply_workflow(doc, action)` after its own checks. It relies on: `get_workflow_name` (the
-  document type's active workflow), `get_transitions(doc)` (the actions the signed-in person may take, by role and
-  condition), the workflow's `workflow_state_field`, `apply_workflow` raising `ValidationError` for a refused action
-  and `TimestampMismatchError` when the document changed, `frappe.get_doc(..., for_update=True)` locking the row, and
-  `Document.get_title`, `precision` and `meta.has_field`. Our own rule on top: nobody decides their own document
-  (the person who made it or the employee it is for), whatever the transition's "allow self approval" says. Made
-  against Frappe 16.60.2 on 1 December 2026. The Desk keeps Frappe's own workflow buttons unchanged.
-- **How:** our code only; nothing of Frappe's is patched.
-- **Files:** `erpnext_drive_integrations/notifications/approvals.py`, `notifications/api.py`, `notifications/rules.py`.
-- **Upgrade:** **re-check** that the five workflow names above still exist with the same arguments and that
-  `get_transitions` still applies roles and conditions for the session user. **Loud** if a name moves (the call fails
-  with an error); **silent** if `get_transitions` stopped filtering by role (the app would offer actions that
-  `apply_workflow` then refuses with `refused`, so nothing wrong is decided). Test on the test site: one purchase
-  order with two approvers; both see it in `approvals`; one decides; the other gets `decided` with who and when; a
-  changed document is refused with `changed`; the creator gets no actions and `own_document`; a repeat with the same
-  request ID answers the first answer with `repeated`.
+- **What:** (1) The phone app decides other approvals (ERPNext and Frappe HR documents under a workflow) through
+  `notifications.api.approval_decide`, which calls Frappe's own `frappe.model.workflow.apply_workflow(doc, action)`
+  after its own checks. It relies on `get_workflow_name` (the document type's active workflow), the cached Workflow
+  document (`workflow_state_field`, `states` with `doc_status`, `transitions`), `get_transitions(doc)` (the actions
+  the signed-in person may take, by role and condition), `apply_workflow` raising `ValidationError` for a refused
+  action and `TimestampMismatchError` when the document changed, the `Workflow` comment it writes on each transition
+  (its author is who acted), `frappe.get_doc(..., for_update=True)` locking the row (under MariaDB 11.8's
+  `innodb_snapshot_isolation` the database may refuse the wait: `QueryDeadlockError`, or `QueryTimeoutError`, both
+  answered `busy`), a `queue_in_background` type's submission being queued, `Document.has_permlevel_access_to`,
+  `precision`, `meta.get_title_field`, and DocType `module` with Module Def `app_name` (only `erpnext` and `hrms`
+  document types are decided here). (2) A `doc_events["*"]` guard on `validate`, `before_update_after_submit` and
+  `before_cancel` (`approvals.guard_own_approval`) refuses a change of a workflow's state by anyone the document
+  belongs to (who made it or an earlier amended version; the employee it is for or pays), so Frappe's own Desk
+  buttons, `bulk_workflow_approval` and a direct save of the state field (the form, `frappe.client.set_value`,
+  `PUT /api/resource`) follow the owner's rule too; Frappe's own `validate_workflow` has no such check, and the
+  transition's "allow self approval" is overruled. It relies on `get_doc_before_save` and on these three events
+  running for every save that moves a state. (3) At every migrate, Frappe HR's `HR Settings` fields
+  `prevent_self_leave_approval` and `prevent_self_expense_approval` are set to 1 when the installed version has them
+  (`notifications/setup.py`). Made against Frappe 16.60.2 and Frappe HR 16.60.0 on 1 December 2026. The Desk keeps
+  Frappe's own workflow buttons.
+- **How:** our code only; nothing of Frappe's is patched. The guard is part of the notification service and is off
+  when that feature is switched off (`cloud_features`).
+- **Files:** `erpnext_drive_integrations/notifications/approvals.py`, `notifications/api.py`, `notifications/rules.py`,
+  `notifications/events.py`, `notifications/hooks.py`, `notifications/setup.py`.
+- **Upgrade:** **re-check** that the workflow names above still exist with the same arguments, that
+  `get_transitions` still applies roles and conditions for the session user, that `apply_workflow` still writes its
+  `Workflow` comment, that `validate` (or `before_update_after_submit` / `before_cancel`) still runs for every save
+  that changes the state field and `get_doc_before_save` still answers there, and that the two HR Settings fields
+  still exist under these names. **Loud** if a name moves (the call fails with an error); **silent** if the guard's
+  events stop running for a path (a person could then approve their own document there) or an HR Settings field is
+  renamed (the block is not set). Test on the test site: one purchase order with two levels of approvers; both see
+  it at their level; one decides; the other gets `decided` with who and when; a changed document is refused with
+  `changed`; the creator gets no actions and `own_document`, also with the Desk's button and with
+  `frappe.client.set_value` on the state field; a repeat with the same request ID answers the first answer with
+  `repeated`; after a migrate, HR Settings shows both "prevent self approval" boxes ticked.
 - **Tests:** `tests/test_app_approvals.py` (offline; Frappe's side only on the test site).
 
 ## ERPNext

@@ -1,12 +1,14 @@
-"""Other approvals in the phone app (P118), on a small fake site: the real `notifications.approvals`, `api` and
-`rules` modules, a fake frappe and a fake ERPNext workflow.
+"""Other approvals in the phone app (P118), on a small fake site: the real `notifications.approvals`, `api`, `rules`
+and `custom_hr.request_log` modules, a fake frappe, a fake App Request store and a fake two-level ERPNext workflow.
 
-These checks fail if a person could approve their own document, take an action the workflow does not give them,
-decide on a document that changed or was decided since they opened it, see a document they may not read, get an
-amount from anywhere but the document as it is now, or have one request ID carried out twice; and if "what waits for
-me" lost its Desk link (point 4.1 of the app's list).
+These checks fail if a person could approve their own document (by the app, the Desk's buttons or a direct save of
+the state), take an action the workflow does not give them at the state the document is in, decide on a document
+that changed or was decided since they opened it, see a document or a field they may not read, get an amount from
+anywhere but the document as it is now, have one request ID carried out twice or used for another decision, or get
+a server error when two approvers decide at once; and if "what waits for me" lost its Desk link (point 4.1).
 """
 import datetime
+import json
 import sys
 import types
 import unittest
@@ -14,30 +16,29 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-HERE = ROOT / 'erpnext_drive_integrations/notifications'
-RECORD = 'Notification Record'
+RECORD, LOG = 'Notification Record', 'App Request'
+SECRET = 'the-test-site-secret'
 
 
 class Row(dict):
     __getattr__ = dict.get
 
 
-class Refused(Exception):
-    pass
-
-
 fake = types.ModuleType('frappe')
 fake.ValidationError = type('ValidationError', (Exception,), {})
 fake.TimestampMismatchError = type('TimestampMismatchError', (fake.ValidationError,), {})
-fake.PermissionError = type('PermissionError', (Exception,), {})
-fake.DoesNotExistError = type('DoesNotExistError', (fake.ValidationError,), {})
-fake.AuthenticationError = type('AuthenticationError', (Exception,), {})
 fake.UniqueValidationError = type('UniqueValidationError', (fake.ValidationError,), {})
+fake.PermissionError = type('PermissionError', (Exception,), {})
+fake.AuthenticationError = type('AuthenticationError', (Exception,), {})
+fake.DuplicateEntryError = type('DuplicateEntryError', (Exception,), {})
+fake.QueryDeadlockError = type('QueryDeadlockError', (Exception,), {})
+fake.QueryTimeoutError = type('QueryTimeoutError', (Exception,), {})
 fake.session = types.SimpleNamespace(user='pm@x')
 fake.local = types.SimpleNamespace(response={})
+fake.flags = Row()
+fake.conf = {}
 fake.whitelist = lambda **_: (lambda f: f)
 fake._ = lambda s: s
-fake.clear_messages = lambda: None
 
 
 def throw(message, error=None):
@@ -48,112 +49,225 @@ fake.throw = throw
 sys.modules['frappe'] = fake
 workflow_module = types.ModuleType('frappe.model.workflow')
 password_module = types.ModuleType('frappe.utils.password')
-password_module.get_encryption_key = lambda: 'the-test-site-secret'
+password_module.get_encryption_key = lambda: SECRET
 utils_module = types.ModuleType('frappe.utils')
-utils_module.get_fullname = lambda user: {'buyer@x': 'Asha Buyer', 'pm@x': 'Pat Manager', 'cfo@x': 'Chris Finance'}.get(
-    user, user)
+NAMES = {'buyer@x': 'Asha Buyer', 'pm@x': 'Pat Manager', 'cfo@x': 'Chris Finance', 'emp@x': 'Eli Worker'}
+utils_module.get_fullname = lambda user: NAMES.get(user, user)
+utils_module.strip_html = lambda text: text.replace('<b>', '').replace('</b>', '')
+utils_module.cint = lambda value: int(value or 0)
 fake.utils = utils_module
 sys.modules['frappe.utils'], sys.modules['frappe.utils.password'] = utils_module, password_module
 sys.modules['frappe.model'], sys.modules['frappe.model.workflow'] = types.ModuleType('frappe.model'), workflow_module
 
-from erpnext_drive_integrations.notifications import api, approvals, rules  # noqa: E402
+from erpnext_drive_integrations.custom_hr import domain  # noqa: E402
+from erpnext_drive_integrations.notifications import api, approvals, rules, setup  # noqa: E402
 
 T0 = datetime.datetime(2026, 12, 1, 9, 0, 0, 120000)
-T1 = datetime.datetime(2026, 12, 1, 9, 30, 0, 450000)
+V0 = '2026-12-01 09:00:00.120000'
+RID, RID2 = 'r' * 24, 's' * 24
+
+# A two-level purchase approval: the project manager first, then finance; a leave approval in one step.
+WORKFLOWS = {
+    'Purchase Order': Row(name='PO Approval', workflow_state_field='workflow_state', states=[
+        Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Checked', doc_status=0),
+        Row(state='Approved', doc_status=1), Row(state='Rejected', doc_status=0)], transitions=[
+        Row(state='Draft', action='Send', next_state='Pending', who={'buyer@x'}),
+        Row(state='Pending', action='Approve', next_state='Checked', who={'pm@x'}),
+        Row(state='Pending', action='Reject', next_state='Rejected', who={'pm@x'}),
+        Row(state='Checked', action='Approve', next_state='Approved', who={'cfo@x'})]),
+    'Payment Entry': Row(name='Payment Approval', workflow_state_field='workflow_state', states=[
+        Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Approved', doc_status=1)],
+        transitions=[Row(state='Pending', action='Approve', next_state='Approved', who={'pm@x', 'cfo@x', 'emp@x'})]),
+    'Expense Claim': Row(name='Expense Approval', workflow_state_field='workflow_state', states=[
+        Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Approved', doc_status=1)],
+        transitions=[Row(state='Pending', action='Approve', next_state='Approved', who={'pm@x', 'emp@x'})]),
+    'Leave Application': Row(name='Leave Approval', workflow_state_field='workflow_state', states=[
+        Row(state='Open', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Approved', doc_status=1)],
+        transitions=[Row(state='Pending', action='Approve', next_state='Approved', who={'pm@x'})]),
+    'Field Worker Assignment': Row(name='Our module', workflow_state_field='workflow_state', states=[], transitions=[]),
+}
+MODULES = {'Purchase Order': 'Buying', 'Payment Entry': 'Accounts', 'Expense Claim': 'HR',
+           'Leave Application': 'HR', 'Sales Order': 'Selling', 'Field Worker Assignment': 'Custom HR'}
+APPS = {'Buying': 'erpnext', 'Accounts': 'erpnext', 'HR': 'hrms', 'Selling': 'erpnext',
+        'Custom HR': 'erpnext_drive_integrations'}
 
 
 class Meta:
-    def __init__(self, fields):
-        self.fields = fields
+    def __init__(self, doctype, fields):
+        self.doctype, self.fields = doctype, fields
+        self.queue_in_background = doctype in QUEUED
 
     def has_field(self, name):
         return name in self.fields
 
+    def get_title_field(self):
+        return 'title' if 'title' in self.fields else 'name'
+
+
+QUEUED = set()
+
 
 class Doc(Row):
     """A document as Frappe gives it, with the few methods the module uses."""
+    hidden = set()      # fields the signed-in person may not read (perm levels)
 
     @property
     def meta(self):
-        return Meta(set(self) - {'doctype', 'name', 'owner', 'modified', 'modified_by'})
+        return Meta(self.doctype, set(self) - {'doctype', 'name', 'owner', 'modified', 'modified_by', 'docstatus'})
 
     def precision(self, field):
         return 2
 
-    def get_title(self):
-        return self.get('title')
+    def has_permlevel_access_to(self, field):
+        return field not in Doc.hidden
+
+    def get_doc_before_save(self):
+        return self.get('_before')
 
     def as_dict(self):
-        return dict(self)
+        return {k: v for k, v in self.items() if k != '_before'}
+
+
+def po(**more):
+    return Doc(dict(doctype='Purchase Order', name='PO-1', owner='buyer@x', modified=T0, modified_by='buyer@x',
+                    docstatus=0, workflow_state='Pending', grand_total=12500.5, currency='INR', company='C1',
+                    title='Cement, 200 bags'), **more)
 
 
 class Site:
-    """Documents, who may read them, the workflow's transitions per person, and the waiting records."""
+    """Documents, who may read them, the workflow, the waiting records, the App Request store and comments."""
 
     def __init__(self):
-        self.docs = {('Purchase Order', 'PO-1'): Doc(
-            doctype='Purchase Order', name='PO-1', owner='buyer@x', modified=T0, modified_by='buyer@x',
-            workflow_state='Pending', grand_total=12500.5, currency='INR', company='C1', title='Cement, 200 bags'),
-            ('Leave Application', 'HR-LAP-1'): Doc(
-                doctype='Leave Application', name='HR-LAP-1', owner='hr@x', modified=T0, modified_by='hr@x',
-                workflow_state='Open', employee='EMP-PM', title='Leave, 2 days')}
-        self.workflows = {'Purchase Order': 'PO Approval', 'Leave Application': 'Leave Approval'}
-        self.readable = {('pm@x', 'PO-1'), ('cfo@x', 'PO-1'), ('pm@x', 'HR-LAP-1')}
-        self.transitions = {('pm@x', 'PO-1'): ['Approve', 'Reject'], ('cfo@x', 'PO-1'): ['Approve', 'Reject'],
-                            ('pm@x', 'HR-LAP-1'): ['Approve']}
-        self.records = [Row(user='pm@x', kind='decide', reference_doctype='Purchase Order', reference_name='PO-1',
-                            open_key='k1', waiting_since=T0),
-                        Row(user='cfo@x', kind='decide', reference_doctype='Purchase Order', reference_name='PO-1',
-                            open_key='k2', waiting_since=T0),
-                        Row(user='pm@x', kind='decide', reference_doctype='Field Attendance Entry',
-                            reference_name='FAE-1', open_key='k3', waiting_since=T0),
-                        Row(user='pm@x', kind='decide', reference_doctype='Leave Application',
-                            reference_name='HR-LAP-1', open_key='k4', waiting_since=T1)]
-        self.applied, self.locked = [], []
-        fake.session.user, fake.local.response = 'pm@x', {}
-        fake.db = types.SimpleNamespace(exists=self.exists, get_value=self.get_value)
+        self.docs = {('Purchase Order', 'PO-1'): po(),
+                     ('Leave Application', 'HR-LAP-1'): Doc(
+                         doctype='Leave Application', name='HR-LAP-1', owner='hr@x', modified=T0, modified_by='hr@x',
+                         docstatus=0, workflow_state='Pending', employee='EMP-PM', title='Leave, 2 days'),
+                     ('Payment Entry', 'PE-1'): Doc(
+                         doctype='Payment Entry', name='PE-1', owner='acc@x', modified=T0, modified_by='acc@x',
+                         docstatus=0, workflow_state='Pending', paid_amount=4200, paid_from_account_currency=None,
+                         company='C1', party_type='Employee', party='EMP-E'),
+                     ('Expense Claim', 'EXP-1'): Doc(
+                         doctype='Expense Claim', name='EXP-1', owner='hr@x', modified=T0, modified_by='hr@x',
+                         docstatus=0, workflow_state='Pending', total_claimed_amount='980.4', company='C1',
+                         employee='EMP-E')}
+        self.employees = {'EMP-PM': 'pm@x', 'EMP-E': 'emp@x'}
+        self.readable = {(u, n) for u in ('pm@x', 'cfo@x', 'emp@x')
+                         for n in ('PO-1', 'HR-LAP-1', 'PE-1', 'EXP-1', 'PO-0')}
+        self.records = [self.record('pm@x', 'Purchase Order', 'PO-1'), self.record('cfo@x', 'Purchase Order', 'PO-1'),
+                        self.record('pm@x', 'Field Attendance Entry', 'FAE-1'),
+                        self.record('pm@x', 'Leave Application', 'HR-LAP-1', T0 + datetime.timedelta(hours=1))]
+        self.log, self.comments, self.applied, self.locked, self.errors = {}, [], [], [], []
+        self.lock_error = None
+        Doc.hidden = set()
+        QUEUED.clear()
+        Site.current = self
+        fake.session.user, fake.local.response, fake.flags = 'pm@x', {}, Row()
+        fake.message_log = ['an earlier message']
+        fake.clear_messages = lambda: setattr(fake, 'message_log', [])
+        fake.db = types.SimpleNamespace(exists=self.exists, get_value=self.get_value, set_value=self.set_value,
+                                        sql=self.sql, get_single_value=self.single, set_single_value=self.set_single)
         fake.get_doc, fake.get_all = self.get_doc, self.get_all
         fake.has_permission = lambda doctype, ptype, name, user: (user, name) in self.readable
         fake.get_cached_value = self.cached
-        workflow_module.get_workflow_name = lambda doctype: self.workflows.get(doctype)
+        fake.get_cached_doc = lambda doctype, name: next(w for w in WORKFLOWS.values() if w.name == name)
+        fake.log_error = lambda *a: self.errors.append(a)
+        workflow_module.get_workflow_name = lambda doctype: WORKFLOWS[doctype].name if doctype in WORKFLOWS else None
         workflow_module.get_transitions = self.get_transitions
         workflow_module.apply_workflow = self.apply_workflow
+        self.hr_settings = {}
+
+    @staticmethod
+    def record(user, doctype, name, since=T0):
+        return Row(user=user, kind='decide', reference_doctype=doctype, reference_name=name, open_key=user + name,
+                   waiting_since=since)
 
     def cached(self, doctype, name, field):
-        if doctype == 'Workflow':
-            return 'workflow_state'
+        if doctype == 'DocType':
+            return MODULES.get(name)
+        if doctype == 'Module Def':
+            return APPS.get(name)
         if doctype == 'Company':
             return 'INR'
         raise AssertionError((doctype, name, field))
 
     def exists(self, doctype, name):
+        if doctype == 'DocType':
+            return name == 'HR Settings' and self.hr_settings is not None
         return (doctype, name) in self.docs
 
     def get_value(self, doctype, name, fields, as_dict=False):
         if doctype == 'Employee':
-            return {'EMP-PM': 'pm@x'}.get(name)
-        doc = self.docs[(doctype, name)]
+            return self.employees.get(name)
+        if doctype == LOG:
+            row = next((r for r in self.log.values() if r.request_id == name['request_id']), None)
+            return Row({f: row.get(f) for f in fields}) if row else None
+        doc = self.docs.get((doctype, name))
+        if doc is None:
+            return None
         return Row({f: doc.get(f) for f in fields}) if as_dict else doc.get(fields)
 
-    def get_doc(self, doctype, name, for_update=False):
+    def set_value(self, doctype, name, values, update_modified=True):
+        assert doctype == LOG
+        self.log[name].update(values)
+
+    def sql(self, query, values, as_dict=False):
+        return [r for r in self.log.values() if r.request_id == values[0]]
+
+    def single(self, doctype, field):
+        return self.hr_settings.get(field)
+
+    def set_single(self, doctype, field, value):
+        self.hr_settings[field] = value
+
+    def get_doc(self, doctype, name=None, for_update=False):
+        if isinstance(doctype, dict):  # the App Request row
+            site, values = self, doctype
+
+            class Entry:
+                flags = types.SimpleNamespace()
+
+                def insert(self, ignore_permissions=False):
+                    self.name = f'AR{len(site.log) + 1}'
+                    site.log[self.name] = Row(values, name=self.name, outcome=None)
+                    return self
+            return Entry()
         if for_update:
             self.locked.append(name)
+            if self.lock_error:
+                raise self.lock_error('Record has changed since last read')
         return Doc(self.docs[(doctype, name)])
 
-    def get_all(self, doctype, filters=None, fields=None, order_by=None):
+    def get_all(self, doctype, filters=None, fields=None, order_by=None, limit=None):
+        if doctype == 'Comment':
+            rows = [c for c in self.comments if c.reference_name == filters['reference_name']]
+            return sorted(rows, key=lambda c: c.creation, reverse=True)[:limit]
         assert doctype == RECORD, doctype
         rows = [r for r in self.records if all(
             (r.get(k) is not None) if v == ['is', 'set'] else r.get(k) == v for k, v in filters.items())]
-        return sorted(rows, key=lambda r: r.waiting_since)
+        return sorted(rows, key=lambda r: r.waiting_since)[:limit]
 
     def get_transitions(self, doc):
-        return [{'action': a, 'next_state': a + 'd'} for a in self.transitions.get((fake.session.user, doc.name), [])]
+        """As ERPNext: the transitions from the state the document is in, for the signed-in person's roles."""
+        flow = WORKFLOWS[doc.doctype]
+        return [Row(action=t.action, next_state=t.next_state) for t in flow.transitions
+                if t.state == doc.workflow_state and fake.session.user in t.who]
 
     def apply_workflow(self, doc, action):
+        """As ERPNext: the transition, then a save that runs the document's validate hooks (our guard), a comment
+        written by whoever acted, and a submission that waits in the queue for a queue_in_background type."""
         stored = self.docs[(doc['doctype'], doc['name'])]
-        stored.update(workflow_state='Approved' if action == 'Approve' else 'Rejected', modified=T1,
-                      modified_by=fake.session.user)
-        self.applied.append((fake.session.user, doc['name'], action))
+        flow = WORKFLOWS[stored.doctype]
+        transition = next(t for t in flow.transitions if t.state == stored.workflow_state and t.action == action)
+        saving = Doc(stored, workflow_state=transition.next_state, _before=Doc(stored))
+        approvals.guard_own_approval(saving)
+        status = next(s.doc_status for s in flow.states if s.state == transition.next_state)
+        if status == 1 and stored.doctype in QUEUED:
+            self.applied.append((fake.session.user, stored.name, action, 'queued'))
+            return Doc(stored)
+        stored.update(workflow_state=transition.next_state, docstatus=status,
+                      modified=stored.modified + datetime.timedelta(minutes=30), modified_by=fake.session.user)
+        self.comments.append(Row(reference_name=stored.name, owner=fake.session.user, creation=stored.modified))
+        self.applied.append((fake.session.user, stored.name, action))
         return Doc(stored)
 
 
@@ -161,15 +275,47 @@ def code():
     return fake.local.response.get('code')
 
 
+def decide(name='PO-1', action='Approve', version=V0, state='Pending', request_id=RID, doctype='Purchase Order'):
+    """The call as a request: when it is refused, Frappe rolls the request back, and with it the request log's row."""
+    try:
+        return api.approval_decide(doctype, name, action, version=version, state=state, request_id=request_id)
+    except Exception:
+        log = Site.current.log
+        for key in [k for k, row in log.items() if row.outcome is None]:
+            del log[key]
+        raise
+
+
 class WhatTheScreenShows(unittest.TestCase):
     def test_one_approval_with_the_amount_from_the_document_and_the_actions_this_person_may_take(self):
         Site()
         self.assertEqual(api.approval('Purchase Order', 'PO-1'), {
             'doctype': 'Purchase Order', 'name': 'PO-1', 'about': 'purchase', 'title': 'Cement, 200 bags',
-            'state': 'Pending', 'version': '2026-12-01 09:00:00.120000',
-            'sent_by': {'user': 'buyer@x', 'name': 'Asha Buyer'}, 'since': '2026-12-01 09:00:00.120000',
+            'state': 'Pending', 'version': V0, 'sent_by': {'user': 'buyer@x', 'name': 'Asha Buyer'}, 'since': V0,
             'amount': '12500.50', 'currency': 'INR', 'actions': ['Approve', 'Reject'], 'own': False,
             'path': '/desk/purchase-order/PO-1', 'others': [{'user': 'cfo@x', 'name': 'Chris Finance'}]})
+
+    def test_the_second_level_sees_no_action_until_the_first_has_decided(self):
+        Site()
+        fake.session.user = 'cfo@x'
+        self.assertEqual(api.approval('Purchase Order', 'PO-1')['actions'], [], 'finance acts after the check')
+        fake.session.user = 'pm@x'
+        decide()
+        fake.session.user = 'cfo@x'
+        view = api.approval('Purchase Order', 'PO-1')
+        self.assertEqual((view['state'], view['actions']), ('Checked', ['Approve']))
+        self.assertEqual(decide(version=view['version'], state='Checked', request_id=RID2)['state'], 'Approved')
+
+    def test_payment_without_its_own_currency_takes_the_companys(self):
+        Site()
+        view = api.approval('Payment Entry', 'PE-1')
+        self.assertEqual((view['about'], view['amount'], view['currency']), ('payment', '4200.00', 'INR'))
+
+    def test_a_field_the_person_may_not_read_is_not_shown(self):
+        Site()
+        Doc.hidden = {'grand_total', 'title'}
+        view = api.approval('Purchase Order', 'PO-1')
+        self.assertEqual((view['amount'], view['currency'], view['title']), (None, None, 'PO-1'))
 
     def test_the_list_leaves_out_attendance_and_what_the_person_may_no_longer_read(self):
         site = Site()
@@ -177,8 +323,31 @@ class WhatTheScreenShows(unittest.TestCase):
         answer = api.approvals()
         self.assertEqual([(i['doctype'], i['name']) for i in answer['items']], [('Purchase Order', 'PO-1')])
         self.assertFalse(answer['more'])
-        self.assertEqual(answer['items'][0]['mark'], rules.mark('the-test-site-secret', 'pm@x', 'Purchase Order',
-                                                                 'PO-1'), 'the same mark as the phone alert')
+        self.assertEqual(answer['items'][0]['mark'], rules.mark(SECRET, 'pm@x', 'Purchase Order', 'PO-1'),
+                         'the same mark as the phone alert')
+
+    def test_one_item_that_cannot_be_shown_does_not_break_the_list(self):
+        site = Site()
+
+        def broken(doc):
+            if doc.name == 'PO-1':
+                raise RuntimeError('a workflow condition that fails')
+            return []
+        workflow_module.get_transitions = broken
+        answer = api.approvals()
+        self.assertEqual([i['name'] for i in answer['items']], ['HR-LAP-1'])
+        self.assertEqual(len(site.errors), 1, 'logged')
+
+    def test_the_list_stops_at_one_hundred_and_says_there_are_more(self):
+        site = Site()
+        site.records = []
+        for n in range(rules.APPROVALS_LIMIT + 1):
+            name = f'PO-{n + 10}'
+            site.docs[('Purchase Order', name)] = po(name=name)
+            site.readable.add(('pm@x', name))
+            site.records.append(site.record('pm@x', 'Purchase Order', name, T0 + datetime.timedelta(seconds=n)))
+        answer = api.approvals()
+        self.assertEqual((len(answer['items']), answer['more']), (rules.APPROVALS_LIMIT, True))
 
     def test_on_ones_own_document_no_action_and_nobody_else_is_named(self):
         Site()
@@ -187,21 +356,22 @@ class WhatTheScreenShows(unittest.TestCase):
                          "the employee's own leave, whatever the workflow allows")
         self.assertIsNone(view['amount'], 'leave has no amount')
 
-    def test_a_document_the_person_may_not_read_is_refused(self):
+    def test_a_missing_document_and_one_the_person_may_not_read_answer_the_same(self):
         Site()
         fake.session.user = 'stranger@x'
-        with self.assertRaises(fake.PermissionError):
-            api.approval('Purchase Order', 'PO-1')
-        self.assertEqual(code(), 'not_allowed')
+        for name in ('PO-1', 'PO-404'):
+            fake.local.response = {}
+            with self.assertRaises(fake.PermissionError):
+                api.approval('Purchase Order', name)
+            self.assertEqual(code(), 'not_allowed')
 
-    def test_attendance_and_documents_without_a_workflow_have_their_own_answer(self):
+    def test_our_own_modules_documents_are_never_decided_here(self):
         Site()
-        with self.assertRaises(fake.ValidationError):
-            api.approval('Field Attendance Entry', 'FAE-1')
-        self.assertEqual(code(), 'own_screen')
-        with self.assertRaises(fake.ValidationError):
-            api.approval('Sales Order', 'SO-1')
-        self.assertEqual(code(), 'no_workflow')
+        for doctype, expected in (('Field Attendance Entry', 'own_screen'), ('Field Worker Assignment', 'own_screen'),
+                                  ('Sales Order', 'no_workflow')):
+            with self.assertRaises(fake.ValidationError):
+                api.approval(doctype, 'X-1')
+            self.assertEqual(code(), expected, doctype)
 
     def test_a_guest_is_turned_away(self):
         Site()
@@ -211,64 +381,119 @@ class WhatTheScreenShows(unittest.TestCase):
 
 
 class Deciding(unittest.TestCase):
-    def test_a_decision_on_what_the_person_saw_is_carried_out_under_a_lock(self):
+    def test_a_decision_on_what_the_person_saw_is_carried_out_once_under_a_lock(self):
         site = Site()
-        answer = api.approval_decide('Purchase Order', 'PO-1', 'Approve', version='2026-12-01 09:00:00.120000',
-                                     state='Pending')
+        answer = decide()
         self.assertEqual(answer, {'code': 'done', 'doctype': 'Purchase Order', 'name': 'PO-1', 'action': 'Approve',
-                                  'state': 'Approved', 'version': '2026-12-01 09:30:00.450000'})
-        self.assertEqual(site.applied, [('pm@x', 'PO-1', 'Approve')])
+                                  'state': 'Checked', 'version': '2026-12-01 09:30:00.120000', 'request_id': RID})
         self.assertEqual(site.locked, ['PO-1'], 'a second approver waits for the first')
+        again = decide()
+        self.assertEqual(again, dict(answer, repeated=True), 'the first answer, again')
+        self.assertEqual(site.applied, [('pm@x', 'PO-1', 'Approve')], 'carried out once')
+
+    def test_a_refused_decision_uses_no_id_and_the_resend_is_carried_out_once(self):
+        site = Site()
+        site.docs[('Purchase Order', 'PO-1')]['modified'] = T0 + datetime.timedelta(minutes=1)
+        with self.assertRaises(fake.TimestampMismatchError):
+            decide()
+        self.assertEqual(site.log, {}, 'a refused call keeps nothing')
+        site.docs[('Purchase Order', 'PO-1')]['modified'] = T0   # the person refreshed and sends again
+        fake.local.response = {}
+        self.assertEqual(decide()['code'], 'done')
+        self.assertEqual(decide()['repeated'], True)
+        self.assertEqual(len(site.applied), 1)
+
+    def test_the_same_id_for_another_document_or_action_is_refused(self):
+        site = Site()
+        decide()
+        for other in (dict(name='PE-1', doctype='Payment Entry'), dict(action='Reject')):
+            fake.local.response = {}
+            with self.assertRaises(fake.ValidationError):
+                decide(**other)
+            self.assertEqual(code(), 'request_id_mismatch', other)
+        self.assertEqual(len(site.applied), 1)
+
+    def test_version_and_request_id_are_required(self):
+        site = Site()
+        with self.assertRaises(fake.ValidationError):
+            decide(request_id=None)
+        self.assertEqual(code(), 'request_id_needed')
+        fake.local.response = {}
+        with self.assertRaises(fake.ValidationError):
+            decide(version=None)
+        self.assertEqual(code(), 'version_needed')
+        self.assertEqual(site.applied, [])
 
     def test_someone_else_decided_first(self):
         site = Site()
-        fake.session.user = 'cfo@x'
-        api.approval_decide('Purchase Order', 'PO-1', 'Approve', version='2026-12-01 09:00:00.120000',
-                            state='Pending')
-        fake.session.user, fake.local.response = 'pm@x', {}
+        site.readable.add(('acc@x', 'PO-1'))
+        decide()                                     # the project manager checks it
+        fake.session.user, fake.local.response = 'cfo@x', {}
         with self.assertRaises(fake.TimestampMismatchError):
-            api.approval_decide('Purchase Order', 'PO-1', 'Reject', version='2026-12-01 09:00:00.120000',
-                                state='Pending')
+            decide(action='Approve', request_id=RID2)  # finance still had the screen from before the check
         self.assertEqual(code(), 'decided')
         self.assertEqual(fake.local.response['now'], {
-            'state': 'Approved', 'version': '2026-12-01 09:30:00.450000',
-            'decided_by': {'user': 'cfo@x', 'name': 'Chris Finance'}, 'decided_at': '2026-12-01 09:30:00.450000'})
-        self.assertEqual(site.applied, [('cfo@x', 'PO-1', 'Approve')], 'the late decision did nothing')
+            'state': 'Checked', 'version': '2026-12-01 09:30:00.120000',
+            'decided_by': {'user': 'pm@x', 'name': 'Pat Manager'}, 'decided_at': '2026-12-01 09:30:00.120000'})
+        self.assertEqual(fake.message_log, [], "Frappe's own messages are not sent with the refusal")
+        self.assertEqual(len(site.applied), 1, 'the late decision did nothing')
 
     def test_a_document_changed_since_it_was_opened_is_not_decided(self):
         site = Site()
-        site.docs[('Purchase Order', 'PO-1')].update(modified=T1, grand_total=99999)
+        site.docs[('Purchase Order', 'PO-1')].update(modified=T0 + datetime.timedelta(minutes=5), grand_total=99999)
         with self.assertRaises(fake.TimestampMismatchError):
-            api.approval_decide('Purchase Order', 'PO-1', 'Approve', version='2026-12-01 09:00:00.120000',
-                                state='Pending')
+            decide()
         self.assertEqual(code(), 'changed')
+        self.assertEqual(site.applied, [])
+
+    def test_two_approvers_at_once_get_busy_not_a_server_error(self):
+        site = Site()
+        for error in (fake.QueryDeadlockError, fake.QueryTimeoutError):
+            site.lock_error, fake.local.response = error, {}
+            with self.assertRaises(fake.DuplicateEntryError):
+                decide()
+            self.assertEqual(code(), 'busy')
         self.assertEqual(site.applied, [])
 
     def test_nobody_approves_their_own_document(self):
         site = Site()
-        with self.assertRaises(fake.PermissionError):
-            api.approval_decide('Leave Application', 'HR-LAP-1', 'Approve')
-        self.assertEqual(code(), 'own_document')
+        cases = (('Leave Application', 'HR-LAP-1', 'pm@x'),   # their own leave
+                 ('Expense Claim', 'EXP-1', 'emp@x'),         # their own expense claim
+                 ('Payment Entry', 'PE-1', 'emp@x'))          # a payment to themselves
+        for doctype, name, user in cases:
+            fake.session.user, fake.local.response = user, {}
+            with self.assertRaises(fake.PermissionError):
+                decide(doctype=doctype, name=name, request_id=('t' + name.replace('-', '')).ljust(20, 'x'))
+            self.assertEqual(code(), 'own_document', name)
         self.assertEqual(site.applied, [], 'even when the workflow would let them')
+
+    def test_whoever_made_an_earlier_amended_version_does_not_decide_it_either(self):
+        site = Site()
+        site.docs[('Purchase Order', 'PO-0')] = po(name='PO-0', owner='pm@x', amended_from=None)
+        site.docs[('Purchase Order', 'PO-1')]['amended_from'] = 'PO-0'
+        with self.assertRaises(fake.PermissionError):
+            decide()
+        self.assertEqual(code(), 'own_document')
 
     def test_an_action_the_workflow_does_not_give_this_person_is_refused(self):
         site = Site()
         with self.assertRaises(fake.PermissionError):
-            api.approval_decide('Purchase Order', 'PO-1', 'Cancel')
+            decide(action='Cancel')
         self.assertEqual(code(), 'not_allowed')
+        fake.local.response = {}
         with self.assertRaises(fake.ValidationError):
-            api.approval_decide('Purchase Order', 'PO-1', '  ')
+            decide(action='  ')
         self.assertEqual(code(), 'action_missing')
         self.assertEqual(site.applied, [])
 
-    def test_erpnext_refusing_comes_back_with_its_sentence(self):
+    def test_erpnext_refusing_comes_back_with_its_sentence_in_plain_text(self):
         site = Site()
 
         def refuse(doc, action):
-            raise fake.ValidationError('Budget exceeded for this cost centre.')
+            raise fake.ValidationError('<b>Budget</b> exceeded for this cost centre.')
         workflow_module.apply_workflow = refuse
         with self.assertRaises(fake.ValidationError) as caught:
-            api.approval_decide('Purchase Order', 'PO-1', 'Approve')
+            decide()
         self.assertEqual((str(caught.exception), code()), ('Budget exceeded for this cost centre.', 'refused'))
         self.assertEqual(site.applied, [])
 
@@ -279,15 +504,73 @@ class Deciding(unittest.TestCase):
             raise fake.TimestampMismatchError('Document has been modified after you have opened it')
         workflow_module.apply_workflow = late
         with self.assertRaises(fake.TimestampMismatchError):
-            api.approval_decide('Purchase Order', 'PO-1', 'Approve')
+            decide()
         self.assertEqual(code(), 'changed')
 
-    def test_the_decision_goes_through_the_request_log_once(self):
-        source = (HERE / 'api.py').read_text(encoding='utf-8')
-        self.assertRegex(source, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*def approval_decide\(")
-        self.assertIn("request_log.once('approval_decide', request_id,", source)
-        for name in ('approvals', 'approval'):
-            self.assertRegex(source, r"@frappe\.whitelist\(methods=\['GET'\]\)\s*def %s\(" % name)
+    def test_a_submission_in_the_background_is_answered_queued(self):
+        site = Site()
+        QUEUED.add('Leave Application')
+        site.docs[('Leave Application', 'HR-LAP-1')]['employee'] = 'EMP-E'
+        answer = decide(doctype='Leave Application', name='HR-LAP-1')
+        self.assertEqual((answer['code'], answer['state'], answer['next_state']), ('queued', 'Pending', 'Approved'))
+        self.assertEqual(site.applied, [('pm@x', 'HR-LAP-1', 'Approve', 'queued')])
+
+
+class TheSaveGuard(unittest.TestCase):
+    """The same rule for every way a state is moved: the Desk's buttons, bulk approval, a direct save."""
+
+    def save(self, user, before, after, owner='buyer@x', **more):
+        fake.session.user = user
+        doc = po(owner=owner, workflow_state=after, _before=po(owner=owner, workflow_state=before), **more)
+        approvals.guard_own_approval(doc)
+
+    def test_ones_own_document_cannot_be_moved_on(self):
+        Site()
+        with self.assertRaises(fake.PermissionError):
+            self.save('buyer@x', 'Pending', 'Checked')
+        self.assertEqual(code(), 'own_document')
+        with self.assertRaises(fake.PermissionError):
+            self.save('emp@x', 'Pending', 'Approved', employee='EMP-E')
+
+    def test_sending_for_approval_and_taking_it_back_are_allowed(self):
+        Site()
+        self.save('buyer@x', 'Draft', 'Pending')
+        self.save('buyer@x', 'Pending', 'Draft')
+        self.save('buyer@x', 'Pending', 'Pending')
+
+    def test_someone_else_new_documents_and_system_work_are_not_checked(self):
+        Site()
+        self.save('pm@x', 'Pending', 'Checked')
+        fake.session.user = 'buyer@x'
+        approvals.guard_own_approval(po(_before=None))
+        for flag in ('in_migrate', 'in_patch', 'in_install', 'in_import'):
+            fake.flags = Row({flag: True})
+            self.save('buyer@x', 'Pending', 'Checked')
+        fake.flags = Row()
+        self.save('Administrator', 'Pending', 'Checked', owner='Administrator')
+
+    def test_a_document_type_without_a_workflow_costs_nothing(self):
+        Site()
+        fake.session.user = 'buyer@x'
+        approvals.guard_own_approval(Doc(doctype='ToDo', name='T1', owner='buyer@x', status='Closed',
+                                         _before=Doc(doctype='ToDo', name='T1', owner='buyer@x', status='Open')))
+
+
+class HRSettings(unittest.TestCase):
+    def test_frappe_hrs_self_approval_blocks_are_switched_on_at_migrate(self):
+        site = Site()
+        fake.get_meta = lambda doctype: Meta(doctype, set(setup.SELF_APPROVAL_BLOCKS))
+        fake.logger = lambda name: types.SimpleNamespace(info=lambda *a: None)
+        site.hr_settings = {'prevent_self_leave_approval': 0}
+        self.assertEqual(setup.install(), list(setup.SELF_APPROVAL_BLOCKS))
+        self.assertEqual(site.hr_settings, {f: 1 for f in setup.SELF_APPROVAL_BLOCKS})
+        self.assertEqual(setup.install(), [], 'nothing to do the second time')
+
+    def test_a_version_without_the_fields_is_left_alone(self):
+        site = Site()
+        fake.get_meta = lambda doctype: Meta(doctype, set())
+        self.assertEqual(setup.install(), [])
+        self.assertEqual(site.hr_settings, {})
 
 
 class Rules(unittest.TestCase):
@@ -296,55 +579,34 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.amount_text('0.005', 2), '0.01')
         self.assertEqual(rules.amount_text(7, 0), '7')
         self.assertIsNone(rules.amount_text(None))
-        self.assertEqual(rules.amount_field('Payment Entry'), ('paid_amount', 'paid_from_account_currency'))
         self.assertEqual(rules.amount_field('Stock Entry'), (None, None))
 
     def test_stale(self):
-        self.assertIsNone(rules.stale(None, None, 'v2', 'Approved'), 'an older app decides as ERPNext does')
         self.assertIsNone(rules.stale('v1', 'Pending', 'v1', 'Pending'))
         self.assertEqual(rules.stale('v1', 'Pending', 'v2', 'Approved'), 'decided')
         self.assertEqual(rules.stale('v1', 'Pending', 'v2', 'Pending'), 'changed')
         self.assertEqual(rules.stale('v1', None, 'v2', 'Approved'), 'changed')
 
-    def test_own_document(self):
-        self.assertTrue(rules.own_document('a@x', 'a@x'))
-        self.assertTrue(rules.own_document('a@x', 'hr@x', 'a@x'))
-        self.assertFalse(rules.own_document('a@x', 'hr@x', None))
-        self.assertFalse(rules.own_document('', '', None))
+    def test_approval_steps(self):
+        self.assertTrue(rules.is_approval_step('Pending', 'Approved', 'Draft'))
+        for old, new in (('Draft', 'Pending'), ('Pending', 'Draft'), ('Pending', 'Pending'), (None, 'Draft')):
+            self.assertFalse(rules.is_approval_step(old, new, 'Draft'), (old, new))
 
     def test_the_desk_link(self):
         self.assertEqual(rules.desk_path('Purchase Order', 'PO/2026/1'), '/desk/purchase-order/PO%2F2026%2F1')
 
 
-
 class AttendanceReview(unittest.TestCase):
-    """Point 4.3 of the app's list, confirmed for attendance: each entry's revision is checked, a request ID decides
-    once, `review_many` answers per entry, and one's own entry is refused."""
-    SERVICE = (ROOT / 'erpnext_drive_integrations/custom_hr/service.py').read_text(encoding='utf-8')
-    API = (ROOT / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
-
-    @staticmethod
-    def body(source, name):
-        return source.split('def %s(' % name, 1)[1].split('\ndef ', 1)[0]
+    """Point 4.3 of the app's list, for attendance: one's own entry or submission is refused (`own_record`). The
+    revision, the request ID and `review_many`'s per-entry answers are covered by `tests/test_request_ids.py`."""
 
     def test_ones_own_entry_or_submission_is_refused(self):
-        from erpnext_drive_integrations.custom_hr import domain
         for actor, captured_by, employee_user in (('pm@x', 'pm@x', 'w@x'), ('pm@x', 'sup@x', 'pm@x')):
             with self.assertRaises(domain.RuleError) as caught:
                 domain.validate_reviewer(actor, captured_by, employee_user, True)
             self.assertEqual(caught.exception.code, 'own_record')
         domain.validate_reviewer('pm@x', 'sup@x', 'w@x', True)
 
-    def test_the_review_checks_the_reviewer_and_the_revision_on_the_locked_entry(self):
-        review = self.body(self.SERVICE, 'review_entry')
-        for step in ('lock_entry_for_submission(name)', 'domain.validate_reviewer', 'check_revision(doc, revision)'):
-            self.assertIn(step, review)
-        self.assertLess(review.index('lock_entry_for_submission'), review.index('domain.validate_reviewer'))
-        self.assertLess(review.index('domain.validate_reviewer'), review.index('check_revision(doc, revision)'))
-        self.assertIn('review_entry(name,decision,remarks,revision)', self.body(self.SERVICE, 'review_many'),
-                      'review_many decides each entry by the same rules and answers per entry')
-        for call in ('review', 'review_many'):
-            self.assertIn("request_log.once('%s', request_id," % call, self.body(self.API, call))
 
 if __name__ == '__main__':
     unittest.main()

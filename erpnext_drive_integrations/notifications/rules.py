@@ -274,8 +274,8 @@ def stamp(moment):
 def stale(seen_version, seen_state, version_now, state_now):
     """Whether a decision is made on what the person saw (P103, P118). None: it is current. `decided`: the
     workflow's state moved on since the person opened it, so someone else decided first. `changed`: the document
-    was changed since, in the same state. Without the version the person saw, nothing can be compared and the
-    call decides as ERPNext does (an older app)."""
+    was changed since, in the same state. The caller refuses a decision without the version (`version_needed`)
+    before it comes here."""
     if seen_version in (None, ''):
         return None
     if seen_state not in (None, '') and str(seen_state) != str(state_now or ''):
@@ -285,10 +285,27 @@ def stale(seen_version, seen_state, version_now, state_now):
     return None
 
 
-def own_document(user, owner, employee_user=None):
-    """Nobody approves their own document (owner, 1 December 2026: approvers never transact, and nobody approves
-    their own request): the person who made it, or the employee it is for (a leave application, an expense claim)."""
-    return bool(user) and user in {owner, employee_user}
+def own_document(user, people):
+    """Nobody approves their own document (owner, 1 December 2026: nobody approves their own request, across the
+    organisation): `people` are those it belongs to (`approvals.owners_of`: who made it or an earlier amended version
+    of it, the employee it is for, the employee it pays)."""
+    return bool(user) and user in {p for p in people or () if p}
+
+
+def is_approval_step(old_state, new_state, first_state):
+    """Whether a change of a document's workflow state is a decision on it. Sending it for approval (out of the
+    workflow's first state) and taking it back there (withdrawing, sending back) are not; a new document is not."""
+    old_state, new_state = old_state or '', new_state or ''
+    if not old_state or old_state == new_state:
+        return False
+    return first_state is None or (old_state != first_state and new_state != first_state)
+
+
+# The app decides approvals of ERPNext and Frappe HR documents only (an allow-list). The documents of our own modules
+# have their own calls and their own rules (attendance, face registration, team assignments: the project manager
+# only); a workflow an admin attaches to one of them is never a way around those rules.
+APPROVAL_APPS = ('erpnext', 'hrms')
+LIST_SCAN = 500   # waiting records looked at for one answer of `approvals`, at most
 
 
 def moved_on(record_state, current_state):

@@ -1,21 +1,25 @@
 """Other approvals in the phone app (P118): payments, purchases, leave, petty cash, the store and any other ERPNext
-document under a workflow.
+or Frappe HR document under a workflow.
 
 The app shows the actions each workflow has (owner, 28 November 2026). ERPNext's own workflow decides who may act,
 by role and by the workflow's conditions; these calls stand in front of it so the app can:
 
 * list what waits for the person, with what its screen shows (`listing`), from the same waiting records as the
-  numbers of "what waits for me" (`service.waiting`), so the two never disagree;
+  numbers of "what waits for me" (`service.waiting`), so the two agree;
 * open one item (`read`): its title, who sent it, since when, the amount from the document as it is now (never from
   an alert), the state, the version (`modified`) and the actions this person may take;
-* decide it (`decide`) on the version the person saw, once per request ID (the request log of P103), with an answer
-  the app can tell apart: `done`, `decided` (someone else decided first: who, when, the state now), `changed` (changed
-  since it was opened), `own_document`, `not_allowed`, `refused` (ERPNext's own sentence).
+* decide it (`decide_once`) on the version the person saw, once per request ID (the request log of P103), with an
+  answer the app can tell apart: `done`, `queued`, `decided` (someone else decided first: who, when, the state now),
+  `changed`, `busy`, `own_document`, `not_allowed`, `refused` (ERPNext's own sentence).
 
-Nobody approves their own document (owner, 1 December 2026): neither the person who made it nor the employee it is
-for, whatever the workflow's "allow self approval" says. Attendance, its exceptions and team tasks have calls of
-their own (`custom_hr.api`, `team_tasks.api`) and are refused here (`own_screen`). The Desk keeps ERPNext's own
-workflow buttons unchanged.
+Nobody approves their own document (owner, 1 December 2026): see `owners_of`. Here it is checked before the
+decision; `guard_own_approval` checks the same on every save, so the Desk's buttons, ERPNext's bulk approval and a
+direct save of the state field are held to it too.
+
+Only ERPNext's and Frappe HR's document types are decided here (`rules.APPROVAL_APPS`). Our own modules' documents
+(attendance, its exceptions, face registrations, team assignments, tasks) have calls and rules of their own and are
+refused (`own_screen`), even when an admin attaches a workflow to one of them. The Desk keeps ERPNext's own workflow
+buttons.
 """
 import frappe
 from frappe import _
@@ -23,8 +27,7 @@ from frappe import _
 from erpnext_drive_integrations.custom_hr import request_log
 from erpnext_drive_integrations.notifications import rules, service
 
-# Decided through their own calls, with their own rules.
-OWN_SCREEN = (rules.ATTENDANCE, 'Field Attendance Exception', 'Team Task')
+AMENDED_DEPTH = 20   # earlier versions of an amended document looked at for who made them
 
 
 def _me():
@@ -34,42 +37,98 @@ def _me():
     return user
 
 
-def _workflow(doctype):
+def _refuse(message, code, exc=None):
+    """A refusal the app tells apart by `code`, without the messages Frappe collected on the way."""
+    frappe.clear_messages()
+    request_log.refuse(message, code, exc)
+
+
+def workflow_of(doctype):
+    """The document type's active workflow (Frappe's own, cached), or None."""
     from frappe.model.workflow import get_workflow_name
-    return get_workflow_name(doctype)
+    name = get_workflow_name(doctype)
+    return frappe.get_cached_doc('Workflow', name) if name else None
+
+
+def _decided_here(doctype):
+    """Whether the app decides this document type here: one of ERPNext's or Frappe HR's."""
+    module = frappe.get_cached_value('DocType', doctype, 'module')
+    app = module and frappe.get_cached_value('Module Def', module, 'app_name')
+    return app in rules.APPROVAL_APPS
 
 
 def _why_not(doctype, name, user):
-    """Why this person cannot open this approval here, as (sentence, code, error), or None when they can."""
+    """Why this person cannot open this approval here, as (sentence, code, error), or None when they can. A document
+    that does not exist and one the person may not read answer the same, so nobody learns what exists."""
     if not doctype or not name:
         return _('Choose the document to open.'), 'not_found', None
-    if doctype in OWN_SCREEN:
+    if not _decided_here(doctype):
         return _('This is decided in its own screen.'), 'own_screen', None
-    if not _workflow(doctype):
+    if not workflow_of(doctype):
         return _('This document has no approval.'), 'no_workflow', None
-    if not frappe.db.exists(doctype, name):
-        return _('This document no longer exists.'), 'not_found', frappe.DoesNotExistError
-    if not frappe.has_permission(doctype, 'read', name, user=user):
+    if not frappe.db.exists(doctype, name) or not frappe.has_permission(doctype, 'read', name, user=user):
         return _('You may not open this document.'), 'not_allowed', frappe.PermissionError
     return None
 
 
-def _open(doctype, name, user, for_update=False):
+def _open(doctype, name, user):
     problem = _why_not(doctype, name, user)
     if problem:
-        request_log.refuse(*problem)
-    return frappe.get_doc(doctype, name, for_update=for_update)
+        _refuse(*problem)
+    return frappe.get_doc(doctype, name)
 
 
-def _state(doc):
-    field = frappe.get_cached_value('Workflow', _workflow(doc.doctype), 'workflow_state_field')
+def _lock(doctype, name, user):
+    """The document, locked for this decision: a second approver waits here until the first has decided. Under
+    MariaDB 11.8 (`innodb_snapshot_isolation`) the waiting one may instead be refused by the database, or its wait
+    may run out; it is then answered `busy` (409), and after a refresh it sees who decided."""
+    problem = _why_not(doctype, name, user)
+    if problem:
+        _refuse(*problem)
+    try:
+        return frappe.get_doc(doctype, name, for_update=True)
+    except request_log._busy():
+        _busy()
+
+
+def _busy():
+    _refuse(_('Someone else is deciding this right now. Refresh in a moment.'), 'busy', frappe.DuplicateEntryError)
+
+
+def _state(doc, workflow=None):
+    workflow = workflow or workflow_of(doc.doctype)
+    field = workflow and workflow.workflow_state_field
     return (doc.get(field) if field else None) or ''
 
 
+def _employee_user(employee):
+    return employee and frappe.db.get_value('Employee', employee, 'user_id')
+
+
+def owners_of(doc):
+    """Everyone a document belongs to, who may therefore never decide it (owner, 1 December 2026): who made it, or
+    any earlier version it was amended from; the employee it is for (a leave application, an expense claim; an
+    Employee record itself); and the employee it pays (a payment to party type Employee)."""
+    people = {doc.get('owner')}
+    if doc.doctype == 'Employee':
+        people.add(doc.get('user_id'))
+    else:
+        people.add(_employee_user(doc.get('employee')))
+    if doc.get('party_type') == 'Employee':
+        people.add(_employee_user(doc.get('party')))
+    previous, seen = doc.get('amended_from'), set()
+    while previous and previous not in seen and len(seen) < AMENDED_DEPTH:
+        seen.add(previous)
+        earlier = frappe.db.get_value(doc.doctype, previous, ['owner', 'amended_from'], as_dict=True)
+        if not earlier:
+            break
+        people.add(earlier.get('owner'))
+        previous = earlier.get('amended_from')
+    return {person for person in people if person}
+
+
 def _own(doc, user):
-    employee = doc.get('employee')
-    employee_user = employee and frappe.db.get_value('Employee', employee, 'user_id')
-    return rules.own_document(user, doc.owner, employee_user)
+    return rules.own_document(user, owners_of(doc))
 
 
 def _actions(doc, user):
@@ -80,6 +139,7 @@ def _actions(doc, user):
     try:
         transitions = get_transitions(doc)
     except frappe.ValidationError:
+        frappe.clear_messages()
         return []
     actions = []
     for transition in transitions or []:
@@ -89,21 +149,29 @@ def _actions(doc, user):
     return actions
 
 
+def _may_read_field(doc, field):
+    """Field-level permission (Frappe's perm levels): a field the person may not read is not shown."""
+    check = getattr(doc, 'has_permlevel_access_to', None)
+    return bool(check and check(field))
+
+
 def _amount(doc):
     field, currency_field = rules.amount_field(doc.doctype)
-    if not field or not doc.meta.has_field(field):
+    if not field or not doc.meta.has_field(field) or not _may_read_field(doc, field):
         return None, None
-    currency = (currency_field and doc.get(currency_field)) or (
+    currency = (currency_field and doc.meta.has_field(currency_field) and doc.get(currency_field)) or (
         doc.get('company') and frappe.get_cached_value('Company', doc.company, 'default_currency'))
     return rules.amount_text(doc.get(field), doc.precision(field)), currency or None
 
 
 def _title(doc):
     try:
-        title = doc.get_title()
+        field = doc.meta.get_title_field()
     except Exception:  # noqa: BLE001 - a document type without a title field
-        title = None
-    return str(title or doc.name)
+        field = None
+    if field and field != 'name' and _may_read_field(doc, field) and doc.get(field):
+        return str(doc.get(field))
+    return str(doc.name)
 
 
 def _person(user):
@@ -133,21 +201,28 @@ def view(doc, user):
 
 
 def listing():
-    """The approvals waiting for the signed-in person (other than attendance and tasks), oldest first, each as `view`
-    gives it, with the mark its phone alert carried."""
+    """The approvals waiting for the signed-in person (ERPNext and Frappe HR documents), oldest first, each as `view`
+    gives it, with the mark its phone alert carried. One item that cannot be shown (a workflow condition that fails,
+    a document gone) is logged and left out; the others are still answered."""
     user = _me()
     rows = frappe.get_all(service.RECORD, filters={'user': user, 'kind': rules.DECIDE, 'open_key': ['is', 'set']},
                           fields=['reference_doctype', 'reference_name', 'waiting_since'],
-                          order_by='waiting_since asc')
-    items, more = [], False
-    for row in rows:
+                          order_by='waiting_since asc', limit=rules.LIST_SCAN + 1)
+    items, more = [], len(rows) > rules.LIST_SCAN
+    for row in rows[:rules.LIST_SCAN]:
         doctype, name = row.get('reference_doctype'), row.get('reference_name')
-        if doctype in OWN_SCREEN or _why_not(doctype, name, user):
-            continue  # attendance and tasks have their own calls; a document the person may no longer open is left out
-        if len(items) == rules.APPROVALS_LIMIT:
-            more = True
-            break
-        item = view(frappe.get_doc(doctype, name), user)
+        try:
+            if _why_not(doctype, name, user):
+                frappe.clear_messages()
+                continue  # attendance and tasks have their own calls; a document the person may not open is left out
+            if len(items) == rules.APPROVALS_LIMIT:
+                more = True
+                break
+            item = view(frappe.get_doc(doctype, name), user)
+        except Exception:  # noqa: BLE001 - one bad item never breaks the person's list
+            frappe.clear_messages()
+            frappe.log_error(f'Approval list: {doctype} {name} could not be shown', 'Approvals in the app')
+            continue
         item['mark'] = service._mark(user, doctype, name)
         items.append(item)
     return {'items': items, 'more': more}
@@ -158,15 +233,28 @@ def read(doctype, name):
     return view(_open(doctype, name, user), user)
 
 
+def _last_decision(doctype, name):
+    """Who last moved the document's workflow state, and when: the comment ERPNext's workflow writes on each
+    transition (its author is who acted); the last change of the document when there is none."""
+    rows = frappe.get_all('Comment', filters={'reference_doctype': doctype, 'reference_name': name,
+                                              'comment_type': 'Workflow'},
+                          fields=['owner', 'creation'], order_by='creation desc', limit=1)
+    if rows:
+        return rows[0].get('owner'), rows[0].get('creation')
+    values = frappe.db.get_value(doctype, name, ['modified', 'modified_by'], as_dict=True) or {}
+    return values.get('modified_by'), values.get('modified')
+
+
 def _now(doctype, name):
     """What the document is now, for a person whose decision came too late."""
-    values = frappe.db.get_value(doctype, name, ['modified', 'modified_by'], as_dict=True) or {}
     doc = frappe.get_doc(doctype, name)
-    return {'state': _state(doc), 'version': rules.stamp(values.get('modified')),
-            'decided_by': _person(values.get('modified_by')), 'decided_at': rules.stamp(values.get('modified'))}
+    who, when = _last_decision(doctype, name)
+    return {'state': _state(doc), 'version': rules.stamp(doc.modified), 'decided_by': _person(who),
+            'decided_at': rules.stamp(when)}
 
 
 def _too_late(code, doctype, name):
+    frappe.clear_messages()
     response = getattr(getattr(frappe, 'local', None), 'response', None)
     if isinstance(response, dict):
         response['now'] = _now(doctype, name)
@@ -175,32 +263,98 @@ def _too_late(code, doctype, name):
     request_log.refuse(sentence, code, frappe.TimestampMismatchError)
 
 
-def decide(doctype, name, action, version=None, state=None):
-    """Take one of the workflow's actions on the document, as the signed-in person, on the version they saw. The
-    caller (`api.approval_decide`) carries it out once per request ID."""
+def _target(workflow, state, action):
+    """The state this action leads to from `state`, and that state's document status ('0', '1' or '2')."""
+    for transition in workflow.get('transitions') or []:
+        if transition.get('state') == state and transition.get('action') == action:
+            target = transition.get('next_state')
+            status = next((row.get('doc_status') for row in workflow.get('states') or []
+                           if row.get('state') == target), None)
+            return target, str(status) if status is not None else None
+    return None, None
+
+
+def _plain(text):
+    try:
+        from frappe.utils import strip_html
+        return strip_html(str(text)).strip()
+    except Exception:  # noqa: BLE001
+        return str(text)
+
+
+def decide(doctype, name, action, version, state=None):
+    """Take one of the workflow's actions on the document, as the signed-in person, on the version they saw.
+    `decide_once` checks the request ID and carries this out once."""
     user = _me()
     action = str(action or '').strip()
     if not action:
-        request_log.refuse(_('Choose what to do.'), 'action_missing')
-    doc = _open(doctype, name, user, for_update=True)   # a second approver waits here until the first has decided
-    late = rules.stale(version, state, rules.stamp(doc.modified), _state(doc))
+        _refuse(_('Choose what to do.'), 'action_missing')
+    if version in (None, ''):
+        _refuse(_('Open the document again before deciding.'), 'version_needed')
+    doc = _lock(doctype, name, user)
+    workflow = workflow_of(doctype)
+    state_now = _state(doc, workflow)
+    late = rules.stale(version, state, rules.stamp(doc.modified), state_now)
     if late:
         _too_late(late, doctype, name)
     if _own(doc, user):
-        request_log.refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)
+        _refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)
     if action not in _actions(doc, user):
-        request_log.refuse(_('You cannot take this action on this document now.'), 'not_allowed',
-                           frappe.PermissionError)
+        _refuse(_('You cannot take this action on this document now.'), 'not_allowed', frappe.PermissionError)
+    target, target_status = _target(workflow, state_now, action)
     from frappe.model.workflow import apply_workflow
     try:
         done = apply_workflow(doc.as_dict(), action)
     except frappe.TimestampMismatchError:
         _too_late('changed', doctype, name)
+    except request_log._busy():
+        _busy()
     except frappe.PermissionError as error:
-        request_log.refuse(str(error) or _('You cannot take this action on this document now.'), 'not_allowed',
-                           frappe.PermissionError)
+        _refuse(_plain(error) or _('You cannot take this action on this document now.'), 'not_allowed',
+                frappe.PermissionError)
     except frappe.ValidationError as error:
-        frappe.clear_messages()
-        request_log.refuse(str(error) or _('ERPNext refused this action.'), 'refused')
-    return {'code': 'done', 'doctype': doctype, 'name': name, 'action': action, 'state': _state(done),
-            'version': rules.stamp(done.modified)}
+        _refuse(_plain(error) or _('ERPNext refused this action.'), 'refused')
+    answer = {'code': 'done', 'doctype': doctype, 'name': name, 'action': action, 'state': _state(done, workflow),
+              'version': rules.stamp(done.modified)}
+    if target_status == '1' and done.docstatus == 0:
+        # A document type that submits in the background (`queue_in_background`): ERPNext queued the submission.
+        # Its state moves when the job has run; the app refreshes later.
+        answer.update(code='queued', state=state_now, next_state=target)
+    return answer
+
+
+def decide_once(doctype, name, action, version, state=None, request_id=None):
+    """`decide`, carried out once per request ID. Both the version the person saw and a request ID are required:
+    this call is new, so no older app sends it without them. A request ID used before for another document or another
+    action is refused (`request_id_mismatch`), never answered with that other decision."""
+    if not request_id:
+        _refuse(_('Missing request identifier. Open the document again.'), 'request_id_needed')
+    answer = request_log.once('approval_decide', request_id, lambda: decide(doctype, name, action, version, state))
+    if answer.get('repeated') and (answer.get('doctype'), answer.get('name'), answer.get('action')) != (
+            doctype, name, str(action or '').strip()):
+        _refuse(_('This request identifier was used for another decision.'), 'request_id_mismatch')
+    return answer
+
+
+def guard_own_approval(doc, method=None):
+    """Every save (`validate`, and for submitted and cancelled documents `before_update_after_submit` and
+    `before_cancel`): when a document under a workflow moves from one state to another, the person moving it may not
+    be one of those it belongs to (`owners_of`). Sending it for approval, out of the workflow's first state, and
+    taking it back there are allowed. This holds the Desk's workflow buttons, ERPNext's bulk approval, a direct save of
+    the state field and this app's call to the same rule. Patches, installs, migrations, imports and the Administrator
+    are not checked."""
+    flags = frappe.flags
+    if (flags.in_install or flags.in_migrate or flags.in_patch or flags.in_import
+            or frappe.session.user in ('Administrator', None)):
+        return
+    workflow = workflow_of(doc.doctype)
+    if not workflow or not workflow.get('workflow_state_field'):
+        return
+    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    if not before:
+        return  # a new document: the workflow gives it its first state
+    field = workflow.workflow_state_field
+    states = workflow.get('states') or []
+    first = states[0].get('state') if states else None
+    if rules.is_approval_step(before.get(field), doc.get(field), first) and _own(doc, frappe.session.user):
+        _refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)

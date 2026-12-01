@@ -6,7 +6,7 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
-### Other approvals decided in the phone app, in front of ERPNext's workflow; a Desk link on every waiting item (P118)
+### Other approvals decided in the phone app, in front of ERPNext's workflow; nobody moves their own document's state; a Desk link on every waiting item (P118)
 
 - **Decision (owner, 28 November 2026: "for other ERPNext approvals the app shows the actions each workflow has";
   1 December 2026: "finish up what's due from your side so the app development is not held up"; the app's points
@@ -14,22 +14,39 @@ discussion that led to a decision is not repeated here.
   - Each item of "what waits for me" carries `path`, its Desk link.
   - Three calls in the notification service: `approvals` (the list, with what each screen shows), `approval` (one)
     and `approval_decide` (take one of the workflow's actions). The list comes from the same waiting records as the
-    numbers, so the two never disagree.
+    numbers.
   - ERPNext's own workflow decides who may act, by role and condition; our call stands in front of it and adds: the
-    version and state the person saw are checked on the locked document (`decided`, someone else decided first,
-    with who and when; `changed`); a request ID is carried out once (P103); and **nobody decides their own
-    document** (the person who made it or the employee it is for), whatever the workflow's "allow self approval"
-    says (owner, 1 December 2026: nobody approves their own request).
-  - The amount comes from the document as it is now, never from an alert: Payment Entry `paid_amount`, Purchase
-    Order and Purchase Invoice `grand_total`, Expense Claim `total_claimed_amount`; no amount for other types (leave,
-    material requests, stock entries). Every person who may read the document sees it, as they would in the Desk.
+    version (required) and state the person saw are checked on the locked document (`decided`, someone else decided
+    first, with who and when from the workflow's own comment; `changed`); two approvers at the same moment get
+    `busy` (409) instead of a server error; a request ID (required) is carried out once (P103), and the same ID for
+    another document or action is refused; a background submission answers `queued`.
+  - Only ERPNext's and Frappe HR's document types are decided here (an allow-list). Our own modules' documents keep
+    their own calls and rules (for example a face registration is the project manager's alone), even when an admin
+    attaches a workflow to one of them.
+  - The amount comes from the document as it is now, never from an alert, and amount and title respect field-level
+    permissions: Payment Entry `paid_amount`, Purchase Order and Purchase Invoice `grand_total`, Expense Claim
+    `total_claimed_amount`; no amount for other types.
   - The Desk keeps ERPNext's own workflow buttons unchanged.
-  - Point 4.3 (attendance review) was already true and is now also checked by a test: revision on the locked entry,
-    request ID once, `review_many` per entry, one's own entry refused.
+  - Point 4.3 (attendance review) was already true: revision on the locked entry, request ID once, `review_many` per
+    entry, one's own entry refused.
+- **Nobody approves their own document, on every path (owner, 1 December 2026: nobody approves their own request,
+  across the organisation).** "Their own" means: who made it or an earlier version it was amended from; the employee
+  it is for (a leave application, an expense claim, an Employee record); the employee a payment goes to.
+  - The app's call refuses it (`own_document`) and shows such a person no actions.
+  - A guard on every save (`validate`, `before_update_after_submit`, `before_cancel`) refuses a change of a
+    workflow's state by such a person, so the Desk's buttons, ERPNext's bulk approval and a direct save of the state
+    field are held to the same rule; Frappe's own workflow check has none, and the workflow's "allow self approval"
+    is overruled. Sending a document for approval (out of the workflow's first state) and taking it back there stay
+    allowed, because neither is a decision. Patches, migrations, installs, imports and the Administrator are not
+    checked.
+  - Such a document does not wait for them either: no alert, not in their numbers or their list.
+  - Frappe HR's own "prevent self approval" settings for leave and expense claims (which work without a workflow)
+    are switched on at every migrate, as business rules rather than an admin's choice.
 - **Why:** the app's Inbox must decide payments, purchases and leave without sending the person to the Desk, and a
-  decision must never be made on something that changed or was already decided while the screen was open.
-- **Where:** `erpnext_drive_integrations/notifications/approvals.py`, `api.py`, `rules.py` (`desk_path`, `AMOUNTS`,
-  `stale`, `own_document`), `custom_hr/API.md` ("Other approvals in the app"), the notifications README, register
+  decision must never be made on something that changed or was already decided while the screen was open. The owner's
+  rule must hold however a state is moved, not only through our call.
+- **Where:** `erpnext_drive_integrations/notifications/approvals.py`, `api.py`, `rules.py`, `events.py`,
+  `hooks.py`, `setup.py`, `custom_hr/API.md` ("Other approvals in the app"), the notifications README, register
   FRAPPE-35, `tests/test_app_approvals.py`. AI-assisted by Claude Code.
 
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)

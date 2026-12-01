@@ -287,7 +287,8 @@ def capture(data,actor=None,evidence=None):
     allowance,session=False,[]
     if status=='Present' and face_rules_on(site):
         allowance,session=team_mark_rules(employee,chosen_by,bool(photo or doc.photo),hand_key,queue=bool(evidence),
-            user=user,site=site.name,session=data.get('session_attempts'),at=None if evidence else moment(data))
+            user=user,site=site.name,session=data.get('session_attempts'),at=None if evidence else moment(data),
+            match=data.get('attempt_id'),match_key=f'{doc.attendance_key}:match')
     if evidence:
         for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
             doc.set(field,evidence[field])
@@ -311,6 +312,9 @@ def capture(data,actor=None,evidence=None):
         attachment=save_file(f'field-{doc.name}-{doc.revision}.jpg',photo,'Field Attendance Entry',doc.name,is_private=1)
         doc.photo=attachment.file_url;save(doc)
     if allowance:hand_marked(doc,user,site.name,chosen_by,score,hand_key,queue=bool(evidence),session=session)
+    elif session:  # the server's match that backs a `matched` mark: used by this mark only
+        from erpnext_drive_integrations.custom_hr import face_attempts
+        face_attempts.use_session(session,employee,f'{doc.attendance_key}:match')
     return {'name':doc.name,'state':doc.state,'revision':doc.revision}
 
 
@@ -323,14 +327,16 @@ def face_rules_on(site):
 ALLOWANCE=('by_hand','picked')
 
 
-def team_mark_rules(employee,chosen_by,has_photo,hand_key,queue=False,user=None,site=None,session=None,at=None):
+def team_mark_rules(employee,chosen_by,has_photo,hand_key,queue=False,user=None,site=None,session=None,at=None,
+                    match=None,match_key=None):
     """Where a site's face rules apply (P155): no mark for a worker without a registered face; a mark says how the
     worker was chosen; by hand or by a picked name only when its capture session's failed face checks in a row
     (`session_attempts`, face_service.session_check) reach the setting, or this worker and shift already used the
     allowance (a correction of the same mark); by hand with a photograph. The face capture queue (`queue`: a capture
     the server matched or re-checked, or the project manager's decision) needs the registered face only; the phone's
-    own hand marks and picks were held to the rule when they were synced. Returns (uses the allowance, the session's
-    counted IDs)."""
+    own hand marks and picks were held to the rule when they were synced. Online, `matched` must name in `match` the
+    `face_identify` the server matched to this worker (face_offline.match_confirmed; `match_not_confirmed`
+    otherwise). Returns (uses the allowance, the attempt IDs the mark uses: its session's, or its match)."""
     from erpnext_drive_integrations.custom_hr import face_attempts, face_offline, face_service
     registered=face_service.registered(employee)
     if queue:
@@ -340,7 +346,14 @@ def team_mark_rules(employee,chosen_by,has_photo,hand_key,queue=False,user=None,
     if registered and chosen_by in ALLOWANCE and not frappe.db.exists(face_attempts.LOG,{'attempt_id':hand_key}):
         counted=face_service.session_check(user,site,employee,session,at or now_datetime(),face_service.all_rules(),
                                            hand_key)
-    return fail_rule(face_offline.team_mark,chosen_by,registered,True,has_photo,0),counted
+    allowance=fail_rule(face_offline.team_mark,chosen_by,registered,True,has_photo,0)
+    if chosen_by=='matched' and not match and frappe.db.exists(face_attempts.LOG,{'used_for':match_key}):
+        return allowance,[]  # a correction of the same matched mark: its match is already this mark's
+    if chosen_by=='matched':
+        fail_rule(face_offline.match_confirmed,face_attempts.match_row(match if isinstance(match,str) else None),user,
+                  site,employee,at or now_datetime(),face_service.all_rules()['attempt_window_minutes'],match_key)
+        counted=[match]
+    return allowance,counted
 
 
 def hand_marked(doc,user,site,chosen_by,score,hand_key,queue=False,session=()):

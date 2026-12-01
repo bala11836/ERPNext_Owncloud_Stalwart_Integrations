@@ -101,8 +101,17 @@ def last_recognition(employee, user, site, before):
     for filters in ({'employee': employee}, {'captured_by': user, 'site': site}):
         found.append(_latest('Field Attendance Entry', dict(filters, face_chosen_by='matched',
                                                             captured_at=['<=', before]), 'captured_at'))
+    # An online check the server matched, by this person at this site, ends the session too.
+    found.append(_latest(LOG, {'kind': face_offline.MATCH, 'recorded_by': user, 'site': site, 'at': ['<=', before]},
+                         'at'))
     found = [m for m in found if m and m <= before]
     return max(found) if found else None
+
+
+def match_row(attempt_id):
+    """The attempt-log row of one online face check, by its ID (P155), for face_offline.match_confirmed."""
+    rows = session_rows([attempt_id]) if attempt_id else []
+    return rows[0] if rows else None
 
 
 def use_session(ids, employee, hand_key):

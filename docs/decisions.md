@@ -47,6 +47,14 @@ discussion that led to a decision is not repeated here.
 - **A recognition clears only the run of failed checks (owner, same decision):** the capture session's run (a
   recognition of the worker, or this person's recognised mark of someone else at the site, ends it) and the existing
   failed-attempt clearing; never the pick block nor the 7-day hand-mark counts, which measure what the supervisor did.
+- **A mark by face is the server's word (the coordinator, 1 December 2026, closing a way around "team marking
+  always by face"):** where the rules apply, an online `save_capture` with `chosen_by: matched` names the
+  `attempt_id` of the `face_identify` whose server answer matched exactly this worker; the server kept that match (a
+  `match` row of Field Face Attempt) and accepts it only from the same person at the same site, within
+  `attempt_window_minutes` before the mark, unused by another mark, then marks it used (`match_not_confirmed`
+  otherwise). Synced captures already go through the server's re-check, the face queue's matches are the server's,
+  and a worker the project manager chooses in the queue is recorded as picked or by hand, so no other online path
+  records `matched` on the app's word.
 - **"Registered" means a confirmed registration:** `face_not_registered` reads the templates in use; a registration
   still waiting for the project manager (P156 makes a first one wait) does not count.
 - **The hourly limit of face checks never opens marking by hand:** `limit_reached` only means wait (owner, same

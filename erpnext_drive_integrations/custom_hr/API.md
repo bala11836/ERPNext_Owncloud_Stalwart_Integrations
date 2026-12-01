@@ -246,6 +246,7 @@ Records or corrects one worker's attendance as a draft. Takes `payload`:
 | `work_mode`, `asset` | when the worker needs a machine | `Operating` with an `asset` of the site, or `Standby`; otherwise `Not applicable` (default) and no asset |
 | `remarks` | when Absent | At most 2,000 characters |
 | `name`, `revision` | when correcting | The entry and the revision the client last saw |
+| `attempt_id` | for `matched` where `face_on` | P155: the `attempt_id` of the `face_identify` whose server answer recognised this worker (see "A capture session") |
 | `session_attempts` | for `by_hand` or `picked` where `face_on` | P155: the attempt IDs of the capture session's failed face checks (see "A capture session") |
 | `chosen_by` | no; **yes for a present worker where `face_on`** | How the worker was chosen: `matched` (the server's face match), `picked` (from the workers `face_identify` offered) or `by_hand`. Kept read-only on the entry as `face_chosen_by`; older apps send nothing (refused with `face_needed` where `face_on`) |
 | `score` | no | The face score (a number from -1 to 1) of the chosen worker, or null; only with `chosen_by`. Kept as `face_score` |
@@ -288,6 +289,17 @@ worker, not used by another mark, at or before the mark and within `attempt_wind
 - **Offline:** the phone sends each failed check as an attempt of `face_sync` (`attempt_id`, `employee`: the worker
   then picked or marked, `device_at`, `clock_offset_s`, and `site`: where it was made), in the same sync as the
   capture or an earlier one, and the capture sends their IDs as `session_attempts`.
+
+**A mark by face is the server's word, not the app's (P155).** Where `face_on`, an online `save_capture` with
+`chosen_by: "matched"` sends `attempt_id`: the `attempt_id` of the `face_identify` call (without `employee`) whose
+answer was `decision: "match"` for this worker. The server kept that match when it answered (a match is above the
+match line and the margin, with the live-face rules of every face check). It counts when it is the server's match of
+exactly this worker, by the same person, at the same site, at or before the mark and within
+`attempt_window_minutes` before it, and not used by another mark; the mark then uses it. The same mark sent again
+(or corrected later, with or without the ID) passes. Otherwise the mark is refused with `match_not_confirmed` ("The
+server has not recognised this worker in this capture. Take the face check again."). A recognition also ends the
+person's capture session. Synced captures are re-checked by the server in `face_sync`, and the face queue's matches
+are the server's own; a worker the project manager chooses in the face queue is recorded as picked or by hand.
 
 ### `submit` (POST)
 
@@ -853,6 +865,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `own_face_not_matched` | P155: the own check-in selfie does not match the person's registered face |
 | `face_switch_owner_only` | P155: only the owner (System Manager) switches "Face attendance at this site" off |
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
+| `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |
 | `refused` | any other rule |
 
 ## Not on this page

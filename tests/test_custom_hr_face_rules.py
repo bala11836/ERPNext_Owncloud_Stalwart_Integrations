@@ -288,7 +288,7 @@ class TeamMark(Base):
         self.assertEqual(self.code(lambda: rule('EMP-1', 'by_hand')), 'mark_by_hand_not_open', 'three of five')
         self.assertEqual(self.frappe.local.response['session_failed_checks'], 3)
         self.assertEqual(self.code(lambda: rule('EMP-1', 'picked')), 'mark_by_hand_not_open')
-        self.assertEqual(rule('EMP-1', 'matched'), (False, []))
+        self.assertEqual(self.code(lambda: rule('EMP-1', 'matched')), 'match_not_confirmed', 'the app’s word alone')
         log.extend(session_log('sup@x', 'SITE-1', 5, start=3))
         allowance, counted = rule('EMP-1', 'by_hand')
         self.assertEqual((allowance, len(counted)), (True, 5))
@@ -303,6 +303,42 @@ class TeamMark(Base):
         self.assertFalse(self.m.fs.registered('EMP-1'))
         self.assertEqual(seen, [('Field Face Enrolment', {'employee': 'EMP-1', 'templates': ['is', 'set']})],
                          'the templates in use, never the pending ones of a registration still waiting')
+
+    def test_online_matched_is_backed_by_the_servers_own_recognition(self):
+        s, f = self.m.service, self.frappe
+        self.patch(self.m.fs, 'registered', lambda e: True)
+        self.patch(self.m.fs, 'all_rules', lambda: rules())
+        rows = {'m' * 20: {'attempt_id': 'm' * 20, 'kind': 'match', 'employee': 'EMP-1', 'recorded_by': 'sup@x',
+                           'site': 'SITE-1', 'at': at(3), 'used_for': None}}
+        self.patch(self.m.attempts, 'session_rows', lambda ids: [rows[i] for i in ids if i in rows])
+        used = set()
+        f.db.exists = lambda doctype, filters=None, **k: bool(filters and filters.get('used_for') in used)
+
+        def mark(match='m' * 20, employee='EMP-1', user='sup@x', site='SITE-1', mark_at=NOW):
+            return s.team_mark_rules(employee, 'matched', True, 'k:hand', user=user, site=site, at=mark_at,
+                                     match=match, match_key='k:match')
+        self.assertEqual(mark(), (False, ['m' * 20]))
+        for kwargs, why in (({'match': None}, 'no match named'), ({'match': 'x' * 20}, 'unknown'),
+                            ({'employee': 'EMP-2'}, 'another worker'), ({'user': 'eng@x'}, 'another person'),
+                            ({'site': 'SITE-2'}, 'another site'), ({'mark_at': at(3) + timedelta(minutes=11)},
+                                                                  'too long before the mark'),
+                            ({'mark_at': at(10)}, 'after the mark')):
+            self.assertEqual(self.code(lambda: mark(**kwargs)), 'match_not_confirmed', why)
+        rows['m' * 20]['used_for'] = 'other:match'
+        self.assertEqual(self.code(mark), 'match_not_confirmed', 'used by another mark')
+        rows['m' * 20]['used_for'] = 'k:match'
+        self.assertEqual(mark(mark_at=NOW + timedelta(hours=2)), (False, ['m' * 20]), 'the same mark sent again')
+        used.add('k:match')
+        self.assertEqual(mark(match=None), (False, []), 'a correction of the same matched mark')
+        rows['m' * 20].update(used_for=None, kind='failed_check')
+        used.clear()
+        self.assertEqual(self.code(mark), 'match_not_confirmed', 'not a match')
+
+    def test_capture_marks_the_match_used(self):
+        capture = (HR / 'service.py').read_text(encoding='utf-8').split('def capture(')[1].split('\ndef ')[0]
+        self.assertIn("match=data.get('attempt_id'),match_key=f'{doc.attendance_key}:match'", capture)
+        self.assertIn("face_attempts.use_session(session,employee,f'{doc.attendance_key}:match')", capture)
+        self.assertLess(capture.rindex('save(doc)'), capture.index('face_attempts.use_session(session,employee,'))
 
     def test_the_face_queue_needs_the_registered_face_only(self):
         s = self.m.service
@@ -391,6 +427,14 @@ class Session(Base):
         self.assertEqual(ids(json.dumps(['a' * 20])), ['a' * 20])
         for bad in ('x', ['short'], [7], ['c' * 20 + '!'], [f'{i:020d}' for i in range(51)]):
             self.assertEqual(self.code(lambda: ids(bad)), 'capture_invalid', bad)
+
+    def test_a_server_match_is_kept_by_its_id(self):
+        recorded = []
+        self.patch(self.m.attempts, 'record', lambda *a, **k: recorded.append((a, k)) or True)
+        self.m.fs.server_match('SITE-1', 'sup@x', 'a' * 20, 'EMP-1', 0.61)
+        (args, kw), = recorded
+        self.assertEqual((args[0], args[1], args[3], args[5], kw['site'], kw['attempt_id']),
+                         ('EMP-1', 'match', False, 'sup@x', 'SITE-1', 'a' * 20))
 
     def test_an_online_check_that_recognised_nobody_is_a_failed_check_of_the_session(self):
         recorded = []
@@ -609,9 +653,19 @@ class OnlinePick(Base):
         self.identify(employee=None)
         self.assertEqual(failed, [('SITE-1', 'sup@x', 'a' * 20, [1.0, 0.0])])
         failed.clear()
+        matched = []
+        self.patch(self.m.fs, 'server_match', lambda site, user, attempt_id, employee, score=None:
+                   matched.append((site, user, attempt_id, employee)))
         self.result.update(decision='match', employee='EMP-1', candidates=[('EMP-1', 0.6)])
         self.identify(employee=None)
         self.assertEqual(failed, [], 'a recognition is no failed check')
+        self.assertEqual(matched, [('SITE-1', 'sup@x', 'a' * 20, 'EMP-1')], 'it is kept to back the mark')
+        matched.clear()
+        self.patch(self.m.fs, 'recordable', lambda site, user, employees, shift=None: set())
+        self.identify(employee=None)
+        self.assertEqual(matched, [], "another team's worker backs nothing")
+        self.assertEqual(len(failed), 1)
+        failed.clear()
         self.on = False
         self.result.update(decision='none', employee=None, candidates=[])
         self.identify(employee=None)

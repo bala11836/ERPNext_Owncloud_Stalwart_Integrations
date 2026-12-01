@@ -37,7 +37,7 @@
       "label": "Kind",
       "fieldtype": "Select",
       "read_only": 1,
-      "options": "failed_check\npick\nhand",
+      "options": "failed_check\npick\nhand\nmatch",
       "reqd": 1,
       "in_list_view": 1
     },

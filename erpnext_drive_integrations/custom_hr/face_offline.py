@@ -45,12 +45,13 @@ CODES = (
     'employment_not_ended', 'unblock_reason', 'lift_reason', 'changed', 'refused',
     # P155 (owner, 1 December 2026): field attendance by face, marking by hand only as a small, watched allowance.
     'face_not_registered', 'face_needed', 'mark_by_hand_not_open', 'phone_sync_too_old', 'own_face_not_matched',
-    'face_switch_owner_only', 'photo_needed',
+    'face_switch_owner_only', 'photo_needed', 'match_not_confirmed',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 
 # Kinds of failure on the server's attempt log.
 FAILED_CHECK = 'failed_check'   # a face check of a worker that did not reach the match line
+MATCH = 'match'                 # an online face check the server matched to a worker (P155): what backs `matched`
 PICK = 'pick'                   # a picked name (each one is also counted for the pick block)
 HAND = 'hand'                   # a team mark by hand, or by a picked name where a site's face rules apply (P155)
 PICK_OUTCOMES = ('match', 'resembles', 'no_match', 'other_worker')
@@ -283,6 +284,24 @@ def session_counted(rows, user, site, employee, mark_at, window_minutes, hand_ke
                  key=lambda r: r['at'])
     counted = [r for r in fit if mark_at - r['at'] <= window]  # the session: within the window before the mark
     return [r['attempt_id'] for r in counted]
+
+
+def match_confirmed(row, user, site, employee, mark_at, window_minutes, key):
+    """An online team mark `matched` where a site's face rules apply is backed by the server's own recognition
+    (P155, the coordinator, 1 December 2026: not the app's word): `row` is the attempt-log row of the `face_identify`
+    the mark names ({kind, employee, recorded_by, site, at, used_for}). It must be the server's match of exactly this
+    worker, by the same person, at the same site, at or before the mark and within `window_minutes` before it, and not
+    used by another mark; the same mark sent again (`used_for` is its own `key`) passes."""
+    if row and row.get('used_for') == key and row.get('employee') == employee:
+        return True
+    ok = bool(row) and row.get('kind') == MATCH and row.get('employee') == employee and \
+        row.get('recorded_by') == user and row.get('site') == site and row.get('used_for') in (None, '') and \
+        row.get('at') is not None and row['at'] <= mark_at + CLOCK_TOLERANCE and \
+        mark_at - row['at'] <= timedelta(minutes=window_minutes)
+    if not ok:
+        raise RuleError('The server has not recognised this worker in this capture. Take the face check again.',
+                        'match_not_confirmed')
+    return True
 
 
 def session_open(counted, needed):

@@ -874,6 +874,15 @@ def session_check(user, site, employee, ids, mark_at, limits, hand_key=None):
     return counted
 
 
+def server_match(site, user, attempt_id, employee, score=None):
+    """One online face check the server matched to a worker the caller records, where the site's face rules apply
+    (P155): kept by its `attempt_id` (once), so a `save_capture` with `chosen_by: matched` is backed by the server's own
+    recognition (face_offline.match_confirmed), never the app's word."""
+    from erpnext_drive_integrations.custom_hr import face_attempts
+    return face_attempts.record(employee, face_offline.MATCH, now_datetime(), False, 'Online', user, site=site,
+                                attempt_id=attempt_id, outcome='match', score=score)
+
+
 def session_failed_check(site, user, attempt_id, probe=None):
     """One online face check that recognised nobody the caller records, where the site's face rules apply (P155):
     a failed face check of the capture session, by its `attempt_id` (once), naming no worker until a mark by hand or
@@ -972,8 +981,11 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
         result['candidates'] = [(e, s) for e, s in result['candidates'] if e in mine]
         if not result['candidates'] and result['decision'] == 'uncertain' and 'note' not in result:
             result['decision'] = 'none'
-    if face_rules and not employee and attempt_id and result['decision'] != 'match':
-        session_failed_check(site, user, attempt_id, result.get('probe'))
+    if face_rules and not employee and attempt_id:
+        if result['decision'] == 'match':
+            server_match(site, user, attempt_id, result['employee'], result.get('score'))
+        else:
+            session_failed_check(site, user, attempt_id, result.get('probe'))
     if not trial_site():
         result.pop('live', None)  # a score to aim at would help someone tune a photo of a screen
     names = dict(frappe.get_all('Employee', filters={'name': ['in', [e for e, _ in result['candidates']] or ['']]},

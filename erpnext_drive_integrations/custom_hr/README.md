@@ -371,7 +371,10 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   `save_capture` and the phone's `face_sync`):
   - is refused for a worker with no registered face (`face_not_registered`): register first; hand marking is only
     for registered workers;
-  - must say how the worker was chosen (`face_needed` otherwise);
+  - must say how the worker was chosen (`face_needed` otherwise); online, `matched` must name (`attempt_id`) the
+    `face_identify` the server itself matched to this worker, by the same person at the same site, within
+    `attempt_window_minutes`, unused by another mark (`match_not_confirmed` otherwise): the server's word, never
+    the app's;
   - by hand, **or by a picked name** (owner, 1 December 2026), only when its **capture session** has
     `failed_checks_mark_by_hand` failed face checks in a row (`mark_by_hand_not_open` otherwise); a hand mark needs a
     photograph. A session is one supervisor capturing one person at one site, until they move on or a face is

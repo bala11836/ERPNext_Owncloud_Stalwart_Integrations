@@ -104,6 +104,10 @@ per person; sessions end after 30 minutes without activity.
 | Sessions end when the browser closes, on sign-out, or after 30 minutes without activity. | Owner, 25 November 2026 (P82). **Decided, not built** (see the gap below). | P82 in the work list |
 | A phone key not used for 7 days is removed by the sign-in server; the admin can set other periods per group. | Owner, 26 November 2026 (P82). **Decided, not built.** | "ERP Mobile keys not used for 7 days…", "Unused-key grace days are set per group…" |
 | Apple users keep Apple Passwords, in an exception group, until the Apple app exists. | Owner, 30 November 2026 (P82, P50). In use by group membership. | "Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)" |
+| Computer sign-in by QR runs through our own app on every Android version, keeping the Bluetooth nearness check; it is retired when no active phone below Android 14 is left. Before any real sign-in, its encryption code is reviewed by a second AI agent (Codex), with the owner accepting the report. | Owner, 26 November 2026 (P82): staff on older phones must sign in on a computer too; temporary, about a year. **Decided, not built.** SOP: [device and session review](../sop/device-and-session-review.md) step 7. | "Computer sign-in by QR runs through our own app on every phone…" |
+| Office computers are bound by company certificates from our own certificate authority, checked against the admin's allow-list; phones need none. | Owner, 26 November 2026 (P82): only free tools; the paid stage was refused. **Decided, not built.** SOP: [office computer certificates](../sop/office-computer-certificates.md) (A17). | "Office computers are bound by company certificates…" |
+| Sign-up in the phone app: full name, the full mail address as the user name, a 6-digit code by our own mail and one over WhatsApp (10 minutes, 5 tries, a new code after 60 seconds). | Owner, 27 November 2026 (P82, P04). **Decided, not built.** SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md) step 1. | "Native app Phase 1 and sign-up…" |
+| After a rebuild or upgrade of the sign-in service, both **Invite users** and **Invitations** must be present. | 24 November 2026 (P49): without them nobody can be invited. SOP: [sign-in check after a deploy](../sop/sign-in-check-after-deploy.md) step 7. | "Invitation controls are part of the Authentik build" |
 | Top-level admin rights for one short session (about an hour), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
 | ~~The business system's sign-in sends `prompt=login` with `max_age=0`.~~ Replaced on 20 November 2026 by the 10-minute window. | — | "Logout ends on the website…" |
 
@@ -186,7 +190,8 @@ per person; sessions end after 30 minutes without activity.
   - [first administrator and emergency sign-in](../sop/first-administrator-and-emergency-sign-in.md) (A3),
     [changing the providers](../sop/passkey-providers-change.md) (A5), [the sign-in check after a
     deploy](../sop/sign-in-check-after-deploy.md) (A8), [device and session review](../sop/device-and-session-review.md)
-    (A12, draft), [dual approval](../sop/super-admin-dual-approval.md) (A13, draft).
+    (A12, draft), [dual approval](../sop/super-admin-dual-approval.md) (A13, draft), [office computer
+    certificates](../sop/office-computer-certificates.md) (A17, draft).
 - **Guides:** [invite and onboard](invite-and-onboard.md), [roles and access](roles-and-access.md),
   [leavers](leavers.md), [the backup door](backup-door.md), [the Desk](desk-portal.md).
 - **Work items:** P08, P25, P49, P56, P77, P78, P79, P82, P83, P133, P139.

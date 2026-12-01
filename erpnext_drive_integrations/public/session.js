@@ -231,3 +231,50 @@
   addEventListener('pointerdown', () => recoverProxy(false), { capture: true, passive: true });
   addEventListener('keydown', () => recoverProxy(false), { capture: true, passive: true });
 })();
+/* P153 (owner, 1 December 2026): Insights at phone width inside the Desk. Its left pane took a quarter of the
+   screen and kept it once opened; like Mail, a menu button at the top left now opens the pane as a drawer from the
+   left, which closes when a page is chosen, the backdrop is tapped or Escape is pressed. Above the phone line
+   Insights keeps its pane as it draws it. Made against Insights 3.50 (its pane is the first child of the app's
+   frame, the page's own bar is a <header>). */
+(() => {
+  if (window.self === window.top || !location.pathname.startsWith('/insights') || window.__ufInsightsNarrow) return;
+  window.__ufInsightsNarrow = true;
+  const PHONE = '(max-width: 767.98px)', root = document.documentElement;
+  const css = document.createElement('style');
+  css.id = 'uf-insights-narrow';
+  css.textContent = '.uf-insights-menu{display:none;align-items:center;justify-content:center;width:32px;height:32px;margin:0 6px 0 -6px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;flex-shrink:0}' +
+    '.uf-insights-menu:hover{background:rgba(128,128,128,.12)}.uf-insights-menu svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}' +
+    '#uf-insights-backdrop{display:none;position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.32)}' +
+    '@media ' + PHONE + '{.uf-insights-menu{display:inline-flex}' +
+    '.uf-insights-pane{position:fixed!important;top:0;left:0;bottom:0;width:min(280px,85vw)!important;max-width:none!important;z-index:50;transform:translateX(-105%);transition:transform .2s ease;box-shadow:0 0 24px rgba(0,0,0,.18)}' +
+    'html.uf-insights-open .uf-insights-pane{transform:none}html.uf-insights-open #uf-insights-backdrop{display:block}}';
+  (document.head || root).append(css);
+  const MENU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>';
+  const close = () => root.classList.remove('uf-insights-open');
+  let path = location.pathname;
+  const arrange = () => {
+    if (location.pathname !== path) { path = location.pathname; close(); }
+    const frame = document.querySelector('#app > div'), pane = frame?.firstElementChild, main = pane?.nextElementSibling;
+    if (!pane || !main || !pane.classList.contains('border-r')) return;
+    if (!pane.classList.contains('uf-insights-pane')) {
+      pane.classList.add('uf-insights-pane');
+      pane.addEventListener('click', e => { if (e.target.closest('a[href]')) setTimeout(close, 50); });
+    }
+    // the backdrop lives in the app's frame, beside the pane, so both share one stacking order
+    if (!frame.querySelector(':scope > #uf-insights-backdrop')) {
+      document.getElementById('uf-insights-backdrop')?.remove();
+      const back = document.createElement('div'); back.id = 'uf-insights-backdrop'; back.addEventListener('click', close); frame.append(back);
+    }
+    const header = main.querySelector(':scope > header');
+    if (header && !header.querySelector(':scope > .uf-insights-menu')) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'uf-insights-menu'; b.title = 'Menu'; b.setAttribute('aria-label', 'Menu');
+      b.innerHTML = MENU; b.addEventListener('click', e => { e.stopPropagation(); root.classList.toggle('uf-insights-open'); });
+      header.prepend(b);
+    }
+  };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  matchMedia(PHONE).addEventListener('change', close);
+  let queued = false;
+  const start = () => new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; arrange(); }); } }).observe(document.body, { childList: true, subtree: true });
+  if (document.body) { start(); arrange(); } else document.addEventListener('DOMContentLoaded', () => { start(); arrange(); });
+})();

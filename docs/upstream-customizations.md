@@ -358,6 +358,12 @@ Made against: v16.60.2 (`2df0425`).
   `open_navigation`, `close_sheet`, `load_expanded_state`, `apply_expanded_state`, `.title-area` or the drawer's
   classes (the button would do nothing, or the bottom panel would come back).
 
+- **Insights at phone width (P153, owner, 1 December 2026; made against Insights 3.50):** a last block of
+  `session.js`, on `/insights` inside the Desk only. Under 768 px the app frame's first child (the left pane, class
+  `border-r`) becomes a drawer (`.uf-insights-pane`, fixed, off-screen until opened), a menu button of ours starts
+  the page's `<header>`, and a backdrop beside the pane closes it; a link in the pane, Escape or a new page closes
+  it too. **Upgrade: re-check** at phone width; **silent** if Insights changes its frame (no button, the pane stays).
+
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
 - **What:** relabels `bootinfo.module_sidebars[*].app` for our modules; filters

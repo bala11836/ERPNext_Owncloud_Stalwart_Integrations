@@ -967,6 +967,13 @@ Takes `device_id`, `since` (the version the phone holds; none or 0 for everythin
 page), `model_id`, `workers` and `deletions` (counts on this page) and `envelope` (null when the phone must wipe).
 A phone that is not attested or whose role ended gets no envelope.
 
+**Only the faces of the person's own sites** (owner, 1 December 2026; P159): a supervisor's, an engineer's (a team
+lead's too) or an HR Exec's phone gets the workers in a team at the sites (and their projects) where that person
+works; the HR Head's and the admin's get every registered face. When that set changes (a site added or removed, a
+worker moved to another site), the next download is `full`, so the phone drops every face no longer in it; until
+then an incremental download sends only the changes inside the set, and lists a changed worker outside it in
+`deletions`. The phone's record keeps a mark of the set delivered (`face_scope`).
+
 **The envelope** (`format` `custom_hr.face-download.v1`; every binary value standard Base64 with padding):
 
 | Field | Meaning |

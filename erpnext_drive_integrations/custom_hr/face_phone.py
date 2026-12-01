@@ -422,9 +422,38 @@ def _number(value, what):
     return number
 
 
+def phone_scope(user):
+    """The workers whose faces this person's phone holds (owner, 1 December 2026, "as recommended"; P159): None for
+    the admin and the HR Head, who cover every project (every registered face); otherwise the workers in a team at
+    the sites (and those sites' projects) where the person is a supervisor, an engineer (a team lead too) or the HR
+    Exec. An empty set: no site, no faces."""
+    from erpnext_drive_integrations.custom_hr import teams
+    if is_manager(user) or teams.is_hr_head(user):
+        return None
+    sites = set(member_site_ids(user, 'Supervisor')) | set(member_site_ids(user, 'Verifier')) | set(
+        teams.hr_exec_sites(user))
+    everywhere = set()
+    for site in sites:
+        everywhere |= set(face_service.project_sites(site))
+    if not everywhere:
+        return set()
+    return set(frappe.get_all('Field Worker Assignment', filters={'site': ['in', sorted(everywhere)]},
+                              pluck='employee', limit=100000))
+
+
+def scope_mark(scope):
+    """A short fixed mark of a phone's scope, kept on its record: when it changes (a site added or removed, a worker
+    moved), the next face download is a full one, so faces outside the new scope are dropped from the phone."""
+    if scope is None:
+        return 'all'
+    return hashlib.sha256('\n'.join(sorted(scope)).encode()).hexdigest()[:32]
+
+
 def download(device_id, since=None, after=None, version=None):
     """One page of the face download for this phone. First page: `since` = the version the phone holds (none or 0 for
-    everything). Next pages: the same `since`, `version` from the first answer and `after` = its `next`."""
+    everything). Next pages: the same `since`, `version` from the first answer and `after` = its `next`. Since P159 the
+    phone holds only the faces of its person's sites (`phone_scope`); a change of that scope makes the download full,
+    and `full` means the phone drops every worker not in it."""
     user = require_user()
     doc = contact(device_id, user)
     limits = face_service.all_rules()
@@ -437,18 +466,31 @@ def download(device_id, since=None, after=None, version=None):
     target = version if (version is not None and after) else current
     if target > current:
         refuse('The download version is not valid. Start the download again.', 'refused')
-    full = not since or since > current or since < oldest_version() - 1
+    scope = phone_scope(user)
+    mark = scope_mark(scope)
+    full = (not since or since > current or since < oldest_version() - 1
+            or (doc.get('face_scope') or '') != mark)  # P159: another scope, so everything again
     model_id = str(face_service.engine().model_id)
     deletions = []
     if full:
         filters = {'model_id': model_id, 'templates': ['is', 'set']}
         if after:
             filters['name'] = ['>', after]
-        page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc', limit=PAGE)
+        if scope is not None:
+            if not scope:
+                filters['name'] = ['in', ['']]
+            elif not after:
+                filters['name'] = ['in', sorted(scope)]
+        page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc',
+                              limit=PAGE if scope is None else 100000)
+        if scope is not None:
+            page = [e for e in page if e in scope and (not after or e > after)][:PAGE]
     else:
         touched = sorted(set(frappe.get_all(CHANGE, filters=[['name', '>', since], ['name', '<=', target]],
                                             pluck='employee', limit=100000)))
         live = set(face_service.active_templates(model_id, employees=touched)) if touched else set()
+        if scope is not None:
+            live &= scope  # P159: only the faces of the person's sites
         if not after:
             deletions = [e for e in touched if e not in live]  # deletions first, on the first page
         page = [e for e in sorted(live) if not after or e > after][:PAGE]
@@ -468,7 +510,7 @@ def download(device_id, since=None, after=None, version=None):
     except face_crypto.KeyUnsupported:
         refuse('This phone’s key cannot receive face data. Register the phone again.', 'phone_key_unsupported')
     if following is None:  # the last page: this version is now delivered (the call is a POST, review of #218)
-        frappe.db.set_value(PHONE, doc.name, 'face_version', target, update_modified=False)
+        frappe.db.set_value(PHONE, doc.name, {'face_version': target, 'face_scope': mark}, update_modified=False)
     return {**state, 'version': target, 'full': full, 'next': following, 'model_id': model_id, 'envelope': envelope,
             'workers': len(names), 'deletions': len(deletions)}
 

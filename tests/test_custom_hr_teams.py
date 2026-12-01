@@ -679,6 +679,84 @@ class OwnersDecisions(More):
                          ['hrx@x', 'hrh@x', 'sm@x'], 'not every HR User')
 
 
+class FacesPerSite(More):
+    """The owner, 1 December 2026: a phone holds only the faces of its person's own sites."""
+
+    def setUp(self):
+        super().setUp()
+        from erpnext_drive_integrations.custom_hr import face_phone
+        self.phone, f, t = face_phone, self.frappe, self.m.teams
+        self.patch(face_phone, 'member_site_ids', lambda user, role=None: {
+            ('sup@x', 'Supervisor'): ['S1'], ('eng@x', 'Verifier'): ['S2']}.get((user, role), []))
+        self.patch(t, 'hr_exec_sites', lambda user: ['S3'] if user == 'hrx@x' else [])
+        self.patch(self.m.fs, 'project_sites', lambda site: [site])
+        self.assignments = {'S1': ['A1', 'A2'], 'S2': ['B1'], 'S3': ['C1']}
+        f.get_all = self.get_all
+        f.roles = {'hrh@x': {'HR Manager'}, 'sm@x': {'System Manager'}}
+
+    def get_all(self, doctype, filters=None, pluck=None, **kw):
+        if doctype == 'Field Worker Assignment':
+            return [e for s in filters['site'][1] for e in self.assignments.get(s, [])]
+        if doctype == self.m.fs.ENROLMENT:
+            everyone = ['A1', 'A2', 'B1', 'C1', 'Z9']
+            wanted = filters.get('name')
+            if wanted and wanted[0] == 'in':
+                return [e for e in everyone if e in wanted[1]]
+            return everyone
+        if doctype == 'Field Face Change':
+            return self.touched
+        return []
+
+    def test_each_person_gets_the_workers_of_their_own_sites(self):
+        scope = self.phone.phone_scope
+        self.assertEqual(scope('sup@x'), {'A1', 'A2'})
+        self.assertEqual(scope('eng@x'), {'B1'}, 'an engineer, a team lead too')
+        self.assertEqual(scope('hrx@x'), {'C1'}, 'an HR Exec, at their sites')
+        self.assertIsNone(scope('hrh@x'), 'the HR Head: every site')
+        self.assertIsNone(scope('sm@x'), 'the admin: every site')
+        self.assertEqual(scope('nobody@x'), set())
+
+    def download(self, user, since=0, stored=None):
+        p, fs = self.phone, self.m.fs
+        doc = Row(name='PH-1', public_key='k', face_scope=stored)
+        written = []
+        self.patch(p, 'require_user', lambda: user)
+        self.patch(p, 'contact', lambda device_id, user=None: doc)
+        self.patch(p, 'answer_state', lambda doc, limits=None: {})
+        self.patch(p, 'allowed', lambda doc: True)
+        self.patch(p, 'current_version', lambda: 9)
+        self.patch(p, 'oldest_version', lambda: 1)
+        self.patch(p, 'standing_list', lambda limits: [])
+        self.patch(fs, 'all_rules', lambda: {})
+        self.patch(fs, 'engine', lambda: Row(model_id='m'))
+        self.patch(fs, 'active_templates', lambda model_id, employees=None: {
+            e: {'employee_name': e, 'registration': [], 'adaptive': []} for e in employees or []})
+        sealed = []
+        self.patch(p.face_crypto, 'seal', lambda plain, key, aad: sealed.append(json.loads(plain)) or {})
+        self.patch(p.face_crypto, 'unb64', lambda text: b'')
+        self.frappe.db.set_value = lambda doctype, name, values, **k: written.append(values)
+        answer = p.download('d' * 16, since)
+        return answer, sealed[0], written
+
+    def test_the_download_holds_only_the_scope_and_a_new_scope_is_a_full_download(self):
+        answer, content, written = self.download('sup@x')
+        self.assertEqual([w['employee'] for w in content['workers']], ['A1', 'A2'])
+        mark = written[0]['face_scope']
+        self.assertEqual(written[0]['face_version'], 9)
+        self.touched = ['A1', 'B1', 'Z9']
+        answer, content, _ = self.download('sup@x', since=5, stored=mark)
+        self.assertFalse(answer['full'])
+        self.assertEqual([w['employee'] for w in content['workers']], ['A1'], 'a change at another site is not sent')
+        self.assertEqual(content['deletions'], ['B1', 'Z9'])
+        self.assignments['S1'] = ['A1']  # A2 moved away
+        answer, content, written = self.download('sup@x', since=5, stored=mark)
+        self.assertTrue(answer['full'], 'the scope changed: the phone drops what is no longer in it')
+        self.assertEqual([w['employee'] for w in content['workers']], ['A1'])
+        self.assertNotEqual(written[0]['face_scope'], mark)
+        answer, content, _ = self.download('hrh@x')
+        self.assertEqual(len(content['workers']), 5, 'the HR Head: every registered face')
+
+
 class ChatRooms(unittest.TestCase):
     """The owner's 1: a site room, a team room per supervisor's or engineer's team, a room per department."""
 

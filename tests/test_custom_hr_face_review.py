@@ -503,7 +503,7 @@ class Point8ClearAndDownload(Base):
         self.assertIn("@frappe.whitelist(methods=['POST'])\ndef face_download(", api)
         import inspect
         download = inspect.getsource(self.m.phone.download)
-        self.assertIn("frappe.db.set_value(PHONE, doc.name, 'face_version', target", download)
+        self.assertIn("frappe.db.set_value(PHONE, doc.name, {'face_version': target, 'face_scope': mark}", download)
         self.assertNotIn("'face_version', since", download)
 
 

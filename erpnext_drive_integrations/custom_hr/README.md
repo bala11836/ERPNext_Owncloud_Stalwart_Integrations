@@ -115,7 +115,9 @@ SOPs: [setting up a project](../../docs/sop/field-project-setup.md), [teams](../
   - a face registered again after a **face-model change** is used at once only when the server finds it is the same
     person as the confirmed old face (the latest approved face-matched attendance photos, read with the new model,
     against the match line); otherwise it waits for the project manager (kind `model_change`);
-  - the **face files** go to supervisors, engineers, HR Execs, the HR Head and the admin only (`needs_face_part`);
+  - the **face files** go to supervisors, engineers, HR Execs, the HR Head and the admin only (`needs_face_part`),
+    and a phone holds only the faces of its person's sites (`face_phone.phone_scope`; the HR Head and the admin
+    every site's); a change of that set makes the next face download full, so faces outside it are dropped;
   - duplicate-face names and a worker's standing are told to the admin, the HR Head and the site's HR Exec (and the
     standing to the worker's project manager and own team), not to every HR User; an HR person's face is registered
     by the HR Head or the admin;

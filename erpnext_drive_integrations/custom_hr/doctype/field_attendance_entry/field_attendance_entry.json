@@ -390,6 +390,10 @@
     {
       "role": "Field Attendance Approver",
       "read": 1
+    },
+    {
+      "role": "HR Manager",
+      "read": 1
     }
   ],
   "autoname": "hash",

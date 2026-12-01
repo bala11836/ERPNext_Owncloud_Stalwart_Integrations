@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, entry_access, self_sites, supervised_users, can_verify, approval_access
-from erpnext_drive_integrations.custom_hr import contract, domain, face_settings, request_log, service
+from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, request_log, service
 
 
 def data(value):
@@ -89,18 +89,25 @@ def team(site,shift,search='',offset=0):
 @frappe.whitelist(methods=['GET','POST'])
 def entry(name):
     require_user();doc=frappe.get_doc('Field Attendance Entry',name)
-    if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
+    if not seen_by(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     fields=['name','employee','employee_name','site','project','attendance_date','shift','attendance_status','state','work_mode','asset',
             'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required',
             'face_chosen_by','face_score','face_registration_unconfirmed']
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
-    # Reject is always offered to a reviewer; Return only where the site allows it (owner, 30 November 2026).
+    # Reject is always offered to a reviewer. There is no Return (owner, 1 December 2026): `can_return` stays in
+    # the answer, always false, so an older app that reads it offers no Return.
     result['can_reject'] = result['can_review']
-    result['can_return'] = result['can_review'] and service.return_allowed(doc.site)
+    result['can_return'] = False
     return result
 
+
+def seen_by(doc, user=None):
+    """Who may look at an entry: as before (entry_access), and HR and the admin for an entry whose rejection opened
+    an attendance exception, to find the cause (P156)."""
+    user = user or frappe.session.user
+    return entry_access(doc, user) or attendance_exception.may_see_entry(doc.name, user)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -109,7 +116,7 @@ def entry_photo(name):
     (/private/files) applies ERPNext's user permissions on Employee, which stop a site's approver from opening another
     employee's photo; this answers from our site rules instead, and only for the file attached to this entry."""
     require_user();doc=frappe.get_doc('Field Attendance Entry',name)
-    if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
+    if not seen_by(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     file_name=doc.photo and frappe.db.get_value('File',{'file_url':doc.photo,'is_private':1,
         'attached_to_doctype':'Field Attendance Entry','attached_to_name':doc.name},'name')
     if not file_name:frappe.throw('This record has no photo.',frappe.DoesNotExistError)
@@ -195,6 +202,24 @@ def review_many(names, decision, remarks='', request_id=None):
     return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks))
 
 
+# Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
+# checks on the server that the person holds a review role (Field Attendance Exception Settings).
+@frappe.whitelist(methods=['GET'])
+def attendance_exceptions(site=None, state=None):
+    return attendance_exception.listing(site, state)
+
+
+@frappe.whitelist(methods=['GET'])
+def attendance_exception_detail(name):
+    return attendance_exception.read(name)
+
+
+@frappe.whitelist(methods=['POST'])
+def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None):
+    return request_log.once('attendance_exception_review', request_id,
+                            lambda: attendance_exception.review(name, cause, action_taken, state, revision))
+
+
 @frappe.whitelist(methods=['POST'])
 def self_check_in(payload):
     payload = data(payload)
@@ -269,7 +294,6 @@ def save_site(payload):
         doc.set(f,p.get(f))
     # Only when sent: a client that does not know the setting must not switch it off by saving the site.
     if 'self_photo_optional' in p:doc.self_photo_optional=cint(p.get('self_photo_optional'))
-    if 'return_for_correction' in p:doc.return_for_correction=cint(p.get('return_for_correction'))
     if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
     if 'team_photo_required' in p:doc.team_photo_required=cint(p.get('team_photo_required'))
     doc.enabled=1;doc.set('members',[]);doc.set('assets',[])

@@ -4,6 +4,52 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-01
+
+### No sending back to correct, a rejection without a reason, and an exception for every rejection (P156)
+
+- **Decision (owner, 1 December 2026):**
+  1. **No return for correction anywhere.** The project manager approves or rejects; `Return` is gone from `review`
+     and `review_many`, and the Field Site setting `return_for_correction` (30 November 2026) is removed. Entries
+     already `Returned` stay readable and are still corrected through the existing paths (`save_capture` and
+     `submit`, `self_correct`). The engineer's check keeps its own send-back (`verify` with `Return`, with a
+     reason); it is not part of this decision.
+  2. **A rejection needs no reason** (this replaces the rule of 30 November 2026 that it did). Remarks stay
+     optional, at most 2,000 characters. A rejection stays final.
+  3. **Every rejection opens an attendance exception** (new work item P156, "A rejected attendance opens an
+     exception, investigated and corrected by HR and the admin"). A rejection is a lapse somewhere (the supervisor,
+     the process or a technical fault) and is reviewed so it does not repeat. The project manager makes no exception
+     themself: the server opens it when they reject.
+- **Why:** sending back invited "approve later" loops and corrections nobody checked; a reason typed under pressure
+  in the field said little. The finding of the cause belongs with HR and the admin, who see across sites and can
+  change the process, train a supervisor or report a technical fault.
+- **How it is built:**
+  - **Field Attendance Exception** (custom_hr doctype, track changes on): the entry (unique), site, project,
+    employee, date, who marked it, who rejected it and when, the remark; then `cause` (Supervisor, Process,
+    Technical, Other), `action_taken`, `reviewed_by`, `reviewed_at`, `state` (Open, Under review, Closed) and a
+    `revision`. Opened in the rejection's transaction (`attendance_exception.open_for`, called by
+    `service.review_entry`, so also by `review_many`), once per entry; a repeated Reject answers the same one, and
+    the answer carries its name (`exception`). Closing needs a cause and the action taken; a closed exception is
+    final. Permissions: HR Manager and System Manager read and write, no create, no delete; a permission hook keeps
+    the rejecting project manager, the person who marked it and the worker out of the review.
+  - **Who is told:** the reviewers, in their bell, as a decision waiting in their Inbox (notification service,
+    reason `verify`, about `attendance`) and in the admin's alert inbox (warning, resolved on close). No person is
+    named in these texts.
+  - **Review:** in the Desk list (filters site, cause, state) and through three calls for the phone app
+    (`attendance_exceptions`, `attendance_exception_detail`, `attendance_exception_review`, with request ID and
+    revision). A reviewer may open the rejected entry and its photograph.
+  - **Admin settings** (Field Attendance Exception Settings; defaults and ranges in `exception_rules.py`, checked on
+    save): `review_roles` (default HR Manager and System Manager; 1 to 10 roles, never the field team's own roles),
+    `reminder_days` (default 3, range 1 to 14: long enough to look into a lapse, short enough not to be forgotten
+    within the week). A daily job reminds the reviewers of an exception still open after those days.
+- **For older apps:** `Return` is refused with `return_off`, the code they already know; `entry` still answers
+  `can_return`, always false. The mobile contract fingerprint is renewed; nothing else an older app calls changed
+  in a way it notices (see `custom_hr/contract.py`).
+- **Where:** `custom_hr/domain.py`, `service.py`, `api.py`, `attendance_exception.py`, `exception_rules.py`,
+  `permissions.py`, the two new doctypes, `custom_hr/README.md`, `API.md`, the SOPs
+  [attendance exception review](sop/attendance-exception-review.md) and
+  [attendance approval](sop/attendance-approval.md); tests in `tests/test_custom_hr_exception.py`.
+
 ## 2026-11-30
 
 ### Face attendance on the phone, offline: the server side (P135)

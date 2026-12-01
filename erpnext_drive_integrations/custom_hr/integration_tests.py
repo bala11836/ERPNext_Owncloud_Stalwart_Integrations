@@ -36,12 +36,12 @@ def run():
         a=user('a',['Field Supervisor','Field Attendance Approver'])
         b=user('b',['Field Supervisor']);c=user('c',['Field Supervisor'])
         boss=user('boss',['Field Attendance Approver'])
+        hr=user('hr',['HR Manager'])  # P156: reviews attendance exceptions
         outsider=user('outside',['Field Attendance Approver'])
         day=frappe.get_doc(dict(doctype='Shift Type',name=token+' Day',start_time='08:00:00',end_time='20:00:00',enable_auto_attendance=0)).insert(ignore_permissions=True)
         night=frappe.get_doc(dict(doctype='Shift Type',name=token+' Night',start_time='20:00:00',end_time='08:00:00',enable_auto_attendance=0)).insert(ignore_permissions=True)
         project=frappe.get_doc(dict(doctype='Project',project_name=token,company=company,status='Open')).insert(ignore_permissions=True)
         site=frappe.get_doc(dict(doctype='Field Site',site_name=token,company=company,project=project.name,day_shift=day.name,night_shift=night.name,enabled=1,maximum_accuracy_m=200,
-            return_for_correction=1,  # these runs send entries back to correct; the setting is off by default
             members=[{'user':u,'team_role':r,'enabled':1} for u,r in [(a,'Supervisor'),(b,'Supervisor'),(c,'Supervisor'),(boss,'Approver'),(a,'Approver')]])).insert(ignore_permissions=True)
         w=worker('one');w2=worker('two');w3=worker('three')
         details=service.shift_details(site,day.name)
@@ -75,13 +75,13 @@ def run():
         denied('other site cannot approve',lambda:service.review_entry(doc.name,'Approve'))
         check('other site cannot read evidence',not entry_access(frappe.get_doc('Field Attendance Entry',doc.name),outsider))
         frappe.set_user(boss)
-        frappe.db.set_value('Field Site',site.name,'return_for_correction',0)
-        denied('Return is refused where the site does not allow it',lambda:service.review_entry(doc.name,'Return','Check remarks'))
-        frappe.db.set_value('Field Site',site.name,'return_for_correction',1)
-        denied('a decision on an older revision is refused',lambda:service.review_entry(doc.name,'Return','Check remarks',revision=0))
-        check('the refused decision changed nothing',frappe.db.get_value('Field Attendance Entry',doc.name,'state')!='Returned')
-        returned=service.review_entry(doc.name,'Return','Check remarks',revision=frappe.db.get_value('Field Attendance Entry',doc.name,'revision'))
-        check('approver returns evidence',returned['state']=='Returned')
+        # No sending back to correct anywhere (owner, 1 December 2026; P156).
+        denied('Return is refused at every site',lambda:service.review_entry(doc.name,'Return','Check remarks'))
+        check('the refusal carries the code older apps know',frappe.local.response.get('code')=='return_off')
+        denied('a decision on an older revision is refused',lambda:service.review_entry(doc.name,'Reject','',revision=0))
+        check('the refused decisions changed nothing',frappe.db.get_value('Field Attendance Entry',doc.name,'state')=='Submitted')
+        # An entry returned before 1 December 2026 is still corrected and sent again as before.
+        frappe.db.set_value('Field Attendance Entry',doc.name,'state','Returned')
         frappe.set_user(a)
         p2=payload(w.name);p2.update(name=doc.name,request_id=doc.request_id,revision=frappe.db.get_value('Field Attendance Entry',doc.name,'revision'),photo=None,remarks='Corrected test remark')
         saved=service.capture(p2);service.submit_entry(doc.name)
@@ -92,9 +92,26 @@ def run():
         # A rejection is final (owner, 30 November 2026): a reason, no HR attendance, and no new capture over it.
         wr=worker('rejected');frappe.set_user(a);rp=payload(wr.name);rejected=service.capture(rp);service.submit_entry(rejected['name'])
         frappe.set_user(boss)
-        denied('a rejection needs a reason',lambda:service.review_entry(rejected['name'],'Reject',''))
-        check('approver rejects',service.review_entry(rejected['name'],'Reject','Not on site')['state']=='Rejected')
+        # P156 (owner, 1 December 2026): a rejection needs no reason and opens one attendance exception.
+        answer=service.review_entry(rejected['name'],'Reject','')
+        check('approver rejects without a reason',answer['state']=='Rejected')
         check('a rejected entry makes no HR attendance',not frappe.db.exists('Attendance',{'custom_field_entry':rejected['name']}))
+        exc=answer.get('exception')
+        check('the rejection opens an attendance exception and names it',
+              exc and frappe.db.get_value('Field Attendance Exception',exc,['entry','state','rejected_by'])==(rejected['name'],'Open',boss))
+        check('a repeated rejection opens no second exception',
+              service.review_entry(rejected['name'],'Reject','')['exception']==exc
+              and frappe.db.count('Field Attendance Exception',{'entry':rejected['name']})==1)
+        check('HR is told, with no name in the text',frappe.db.exists('Notification Log',{'for_user':hr,'document_name':exc})
+              and wr.employee_name not in (frappe.db.get_value('Notification Log',{'for_user':hr,'document_name':exc},'subject') or ''))
+        denied('the project manager cannot review the exception',lambda:api.attendance_exception_review(exc,'Supervisor','Talked to them','Closed'))
+        frappe.set_user(hr)
+        check('HR lists the open exception',exc in [r['name'] for r in api.attendance_exceptions()])
+        check('HR may open the rejected entry',api.entry(rejected['name'])['name']==rejected['name'])
+        denied('closing needs a cause',lambda:api.attendance_exception_review(exc,None,'Talked to them','Closed'))
+        closed=api.attendance_exception_review(exc,'Supervisor','Talked to the supervisor','Closed',revision=1,request_id='rq'+uuid.uuid4().hex)
+        check('HR closes the exception with a cause and the action taken',closed['state']=='Closed' and closed['revision']==2)
+        denied('a closed exception is final',lambda:api.attendance_exception_review(exc,None,'more'))
         frappe.set_user(a)
         denied('a rejected entry cannot be captured again',lambda:service.capture(dict(payload(wr.name),name=rejected['name'],revision=frappe.db.get_value('Field Attendance Entry',rejected['name'],'revision'))))
         frappe.set_user(boss)  # the repeated request below is the approver's own
@@ -194,7 +211,9 @@ def run():
               nl['location_missing'] and ndoc.location_missing==1 and ndoc.latitude in (None,0) and ndoc.state=='Submitted')
         frappe.set_user(boss)
         check('the approver sees the mark',any(r.name==ndoc.name and r.location_missing for r in api.approvals(site.name)))
-        service.review_entry(ndoc.name,'Return','Send your place from the site gate')
+        denied('nobody sends an own check-in back to correct any more',lambda:service.review_entry(ndoc.name,'Return','Send your place from the site gate'))
+        # One returned before 1 December 2026 is still corrected on the same entry.
+        frappe.db.set_value('Field Attendance Entry',ndoc.name,{'state':'Returned','review_remarks':'Send your place from the site gate'})
         frappe.set_user(staff)
         denied('a correction needs a word on what was corrected',lambda:service.self_correct(dict(name=ndoc.name,latitude=17,longitude=78,accuracy_m=10,gps_captured_at=str(now_datetime()))))
         fixed=service.self_correct(dict(name=ndoc.name,remarks='Sent from the gate',latitude=17,longitude=78,accuracy_m=10,gps_captured_at=str(now_datetime())))

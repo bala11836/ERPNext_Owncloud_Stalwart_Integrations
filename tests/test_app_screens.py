@@ -1,5 +1,6 @@
 """What the app's attendance and face screens need from the server (P122; owner, 30 November 2026, on the developer's
-request): a final Reject beside Return, Return and the engineer's check as site settings (both off by default), a
+request; and 1 December 2026): Approve or a final Reject, no Return and no reason needed (P156), the engineer's check
+as a site setting (off by default), a
 final rejection of an own check-in, the team's shift and the face switch per site in `bootstrap`, how a team
 capture's worker was chosen, the confirmation of a second face registration, and the agreement from the server.
 
@@ -42,30 +43,37 @@ SERVICE, API, FACE, QUEUE = HR / 'service.py', HR / 'api.py', HR / 'face_service
 
 
 class Decision(unittest.TestCase):
-    def test_approve_and_reject_always_return_only_where_the_site_allows_it(self):
+    def test_approve_and_reject_only_return_is_refused_everywhere(self):
         for decision in ('Approve', 'Reject'):
-            self.assertEqual(domain.review_decision(decision, False), decision)
-        self.assertEqual(code_of(lambda: domain.review_decision('Return', False)), 'return_off')
-        self.assertEqual(domain.review_decision('Return', True), 'Return')
-        self.assertEqual(code_of(lambda: domain.review_decision('Verify', True)), 'decision_unknown')
+            self.assertEqual(domain.review_decision(decision), decision)
+        self.assertEqual(domain.REVIEW_DECISIONS, ('Approve', 'Reject'))
+        self.assertEqual(code_of(lambda: domain.review_decision('Return')), 'return_off', 'the code older apps know')
+        self.assertEqual(code_of(lambda: domain.review_decision('Verify')), 'decision_unknown')
 
-    def test_both_site_settings_are_off_by_default(self):
+    def test_the_engineer_check_is_off_by_default_and_the_return_setting_is_gone(self):
         site, order = fields('field_site')
-        for name in ('return_for_correction', 'engineer_verification'):
-            self.assertEqual((site[name]['fieldtype'], site[name]['default']), ('Check', '0'), name)
-            self.assertIn(name, order)
-            self.assertIn(f"if '{name}' in p:", API.read_text(encoding='utf-8'), 'saved only when sent')
+        self.assertEqual((site['engineer_verification']['fieldtype'], site['engineer_verification']['default']),
+                         ('Check', '0'))
+        self.assertIn('engineer_verification', order)
+        self.assertIn("if 'engineer_verification' in p:", API.read_text(encoding='utf-8'), 'saved only when sent')
+        self.assertNotIn('return_for_correction', site)
+        self.assertNotIn('return_for_correction', order)
+        for path in (API, SERVICE):
+            self.assertNotIn('return_for_correction', path.read_text(encoding='utf-8'), path.name)
+        self.assertNotIn('def return_allowed', SERVICE.read_text(encoding='utf-8'))
 
-    def test_a_rejection_is_a_state_of_its_own_with_a_reason_and_a_notice(self):
+    def test_a_rejection_is_a_state_of_its_own_with_a_notice_and_no_reason_needed(self):
         entry, _ = fields('field_attendance_entry')
         self.assertIn('Rejected', entry['state']['options'].split('\n'))
+        self.assertIn('Returned', entry['state']['options'].split('\n'), 'entries returned before stay readable')
         review = body(SERVICE, 'review_entry')
-        self.assertIn('fail_rule(domain.review_decision,decision,return_allowed(doc.site))', review)
+        self.assertIn('fail_rule(domain.review_decision,decision)', review)
         self.assertLess(review.index('domain.review_decision'), review.index('hr_attendance(doc)'))
-        self.assertIn("doc.state='Rejected' if decision=='Reject' else 'Returned'", review)
+        self.assertIn("else:doc.state='Rejected'", review)
+        self.assertNotIn("'Returned'", review)
         self.assertIn("'Attendance rejected: the day is not counted'", review)
         self.assertIn("notify(doc.captured_by,", review)
-        self.assertIn("decision == 'Reject' and not remarks", body(SERVICE, 'review_remarks'))
+        self.assertNotIn("decision == 'Reject'", body(SERVICE, 'review_remarks'))
         self.assertIn('review_entry(name,decision,remarks,revision)', body(SERVICE, 'review_many'), 'one rule for both')
 
     def test_a_rejected_entry_is_never_recorded_again(self):
@@ -76,7 +84,7 @@ class Decision(unittest.TestCase):
     def test_the_answer_says_which_decisions_the_reviewer_has(self):
         entry = body(API, 'entry')
         self.assertIn("result['can_reject'] = result['can_review']", entry)
-        self.assertIn("result['can_return'] = result['can_review'] and service.return_allowed(doc.site)", entry)
+        self.assertIn("result['can_return'] = False", entry)
 
 
 class OwnCheckIn(unittest.TestCase):

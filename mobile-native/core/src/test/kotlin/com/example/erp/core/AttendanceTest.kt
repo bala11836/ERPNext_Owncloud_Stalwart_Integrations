@@ -452,7 +452,9 @@ class AttendanceTest {
         assertTrue(Attendance.refusal("mark_by_hand_not_open", "x").sentence.startsWith("Marking by hand is not open yet"))
         assertEquals(After.REFRESH, Attendance.refusal("phone_sync_too_old", "x").after)
         assertEquals(After.BACK, Attendance.refusal("face_needed", "x").after)
-        assertEquals("Only the owner can switch face attendance off at a site.", Attendance.refusal("face_switch_owner_only", "x").sentence)
+        assertEquals("This worker has no site yet. Ask your admin to assign one.", Attendance.refusal("worker_has_no_site", "x").sentence)
+        // Gone from the server (p155/roles-and-switch): an unknown code shows the server's own words.
+        assertEquals("x", Attendance.refusal("face_switch_owner_only", "x").sentence)
     }
 
     @Test

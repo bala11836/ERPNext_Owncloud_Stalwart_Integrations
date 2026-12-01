@@ -100,7 +100,7 @@ import java.util.Locale
  * | T26 | past `days_without_sync_stop`            | nobody is marked, by face or by hand; My team says to sync            |
  * | T27 | the hourly limit of face checks          | only "wait" (`limit_reached`); hand marking never opens               |
  * | T28 | the server's P155 refusals               | `mark_by_hand_not_open`, `match_not_confirmed`, `phone_sync_too_old`, |
- * |     |                                          | `face_needed`, `face_switch_owner_only`: each its sentence            |
+ * |     |                                          | `face_needed`, `worker_has_no_site`: each its sentence                |
  * | T29 | any site, whatever its `face_on`         | face-only: T24-T26 apply everywhere (MD, 1 Dec)                       |
  */
 
@@ -602,7 +602,7 @@ object Attendance {
         "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
         "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
         "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
-        "face_switch_owner_only" -> AttendanceRefusal("Only the owner can switch face attendance off at a site.", After.BACK)
+        "worker_has_no_site" -> AttendanceRefusal("This worker has no site yet. Ask your admin to assign one.", After.BACK)
         else -> AttendanceRefusal(server, After.BACK)
     }
 

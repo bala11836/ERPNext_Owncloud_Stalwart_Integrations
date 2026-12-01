@@ -162,6 +162,13 @@ object FacePicks {
     /** K17: a project manager at any site does no face work at any site (MD, Q1, 1 Dec; core `Access` R12). */
     const val PROJECT_MANAGER_WORDS = "A project manager does not mark by face. Ask HR or another supervisor."
 
+    /** K16: a worker's face as the server's `face_people` gives it (`face_state`): `waiting` is not registered yet. */
+    fun workerFace(faceState: String?): WorkerFace = when (faceState?.trim()) {
+        "registered" -> WorkerFace.REGISTERED
+        "waiting" -> WorkerFace.WAITING_FOR_PM
+        else -> WorkerFace.NOT_REGISTERED
+    }
+
     /** Why a worker with this face cannot be marked (K8, K16), or null when they can. [face] null: no face check here. */
     fun notMarkable(face: WorkerFace?): String? = when (face) {
         null -> "Face marking needs the face part on this phone. Ask your admin."

@@ -182,6 +182,11 @@ class FacePicksTest {
     fun k16AFirstRegistrationWaitingForThePmIsNotRegisteredYet() {
         assertEquals("Not approved yet: waiting for the project manager.", FacePicks.notMarkable(WorkerFace.WAITING_FOR_PM))
         assertEquals(null, FacePicks.notMarkable(WorkerFace.REGISTERED))
+        // The server's `face_people` `face_state` (sir, #225, 13:36): a waiting first registration is not registered.
+        assertEquals(WorkerFace.WAITING_FOR_PM, FacePicks.workerFace("waiting"))
+        assertEquals(WorkerFace.REGISTERED, FacePicks.workerFace("registered"))
+        assertEquals(WorkerFace.NOT_REGISTERED, FacePicks.workerFace("none"))
+        assertEquals(WorkerFace.NOT_REGISTERED, FacePicks.workerFace(null))
     }
 
     @Test

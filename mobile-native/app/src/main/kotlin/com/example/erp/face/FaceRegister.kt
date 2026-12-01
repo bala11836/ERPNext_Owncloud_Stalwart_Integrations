@@ -54,7 +54,9 @@ import java.util.Locale
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null, mayDelete: Boolean = false) {
+fun FaceRegister(list: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null, mayDelete: Boolean = false) {
+    // Nobody registers their own face, HR and the admin included (sir, #225, 13:36): never on the list.
+    val people = remember(list, me) { list.filter { me == null || Rules.key(it.employee) != Rules.key(me) } }
     val context = LocalContext.current
     if (!remember { FaceKit.available(context) }) {
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -95,6 +97,7 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
         if (!online) { offline = true; return } // registration is online only (MD, 30 Nov)
         // Every registration names who made it (P155): without the signed-in person's employee record, none is made.
         if (me.isNullOrBlank()) { noMaker = true; return }
+        if (Rules.key(label) == Rules.key(me)) return // never one's own face
         val e = FaceKit.engine ?: return
         // [me] registers: a first registration then waits for the PM, and [me] may not approve it (P155).
         session = Session(true, label, "Registration", if (front) "front" else "back", e, store, voice, registeredBy = me)
@@ -166,7 +169,9 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me:
                 (problem ?: answer)?.let { Text("✗ Cannot be approved: ${named(it)}", fontSize = 15.sp, color = RED, fontWeight = FontWeight.Bold) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // Never one's own registration (P155): the person who registered it does not see the button.
-                    if (Rules.mayApprove(r, me)) Button(onClick = { answer = store.approve(r); if (answer == null) voice.prepareNames(listOf(r.label)) }, enabled = problem == null) { Text("Approve as PM", fontSize = 16.sp) }
+                    // Only the worker's site PM confirms (sir, p155/roles-and-switch), in the Inbox once it exists; the
+                    // phone's own card is test builds only (cleanup 2.44, 2.52).
+                    if (com.example.erp.app.BuildConfig.DEBUG && Rules.mayApprove(r, me)) Button(onClick = { answer = store.approve(r); if (answer == null) voice.prepareNames(listOf(r.label)) }, enabled = problem == null) { Text("Approve as PM", fontSize = 16.sp) }
                     OutlinedButton(onClick = { store.reject(r) }, enabled = broken == null) { Text("Reject", fontSize = 16.sp) }
                 }
             }

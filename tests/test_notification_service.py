@@ -615,6 +615,19 @@ class Triggers(unittest.TestCase):
         site.commit()
         self.assertEqual([r.user for r in site.records.values()], ['pm@x'])
 
+    def test_a_document_that_cannot_be_read_leaves_nobody_out(self):
+        site = Site(roles={'pm@x': ['Purchase Manager']}, readable={('pm@x', 'PO-1')})
+        plain = site.get_doc
+
+        def failing(values, name=None):
+            if name is not None:
+                raise RuntimeError('cannot be read here')
+            return plain(values)
+        fake.get_doc = failing
+        events.on_workflow_action(action())
+        site.commit()
+        self.assertEqual([r.user for r in site.records.values()], ['pm@x'])
+
     def notice(self, state):
         site = Site(phones={'pm@x'}, documents={rules.ATTENDANCE: {'FAE-1': {'state': state, 'site': 'S1'}}})
         events.on_notification(types.SimpleNamespace(document_type=rules.ATTENDANCE, document_name='FAE-1', for_user='pm@x'))
@@ -689,10 +702,11 @@ class Surface(unittest.TestCase):
         self.assertNotIn('mobile_push.events.on_notification', composed)
         self.assertIn(base + 'events.on_user_update', hooks.doc_events['User']['on_update'])
         guard = [base + 'approvals.guard_own_approval']
-        self.assertEqual(hooks.doc_events['*'], {'on_update': [base + 'events.on_document_update'],
-                                                 'on_trash': [base + 'events.on_document_trash'],
-                                                 'validate': guard, 'before_update_after_submit': guard,
-                                                 'before_cancel': guard})
+        self.assertEqual(hooks.doc_events['*'], dict(
+            {'on_update': [base + 'events.on_document_update'] + guard, 'on_trash': [base + 'events.on_document_trash']},
+            **{event: guard for event in ('validate', 'before_submit', 'on_submit', 'before_update_after_submit',
+                                          'on_update_after_submit', 'before_cancel', 'on_cancel')}))
+        self.assertEqual(hooks.doc_events['HR Settings']['validate'], [base + 'setup.keep_self_approval_blocks'])
         self.assertIn(base + 'setup.install', hooks.after_migrate)
         self.assertIn(base + 'service.remind', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.mail_notices', hooks.scheduler_events['hourly'])

@@ -66,15 +66,19 @@ T0 = datetime.datetime(2026, 12, 1, 9, 0, 0, 120000)
 V0 = '2026-12-01 09:00:00.120000'
 RID, RID2 = 'r' * 24, 's' * 24
 
-# A two-level purchase approval: the project manager first, then finance; a leave approval in one step.
+# A two-level purchase approval: the project manager first, then finance; sending, withdrawing and cancelling; and
+# approvals in one step that start in their waiting state.
 WORKFLOWS = {
     'Purchase Order': Row(name='PO Approval', workflow_state_field='workflow_state', states=[
         Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Checked', doc_status=0),
-        Row(state='Approved', doc_status=1), Row(state='Rejected', doc_status=0)], transitions=[
-        Row(state='Draft', action='Send', next_state='Pending', who={'buyer@x'}),
+        Row(state='Approved', doc_status=1), Row(state='Rejected', doc_status=0), Row(state='Withdrawn', doc_status=0),
+        Row(state='Cancelled', doc_status=2)], transitions=[
+        Row(state='Draft', action='Send', next_state='Pending', who={'buyer@x'}, sends_for_approval=1),
         Row(state='Pending', action='Approve', next_state='Checked', who={'pm@x'}),
         Row(state='Pending', action='Reject', next_state='Rejected', who={'pm@x'}),
-        Row(state='Checked', action='Approve', next_state='Approved', who={'cfo@x'})]),
+        Row(state='Pending', action='Withdraw', next_state='Withdrawn', who={'buyer@x'}, withdraws_request=1),
+        Row(state='Checked', action='Approve', next_state='Approved', who={'cfo@x'}),
+        Row(state='Approved', action='Cancel', next_state='Cancelled', who={'cfo@x', 'buyer@x'})]),
     'Payment Entry': Row(name='Payment Approval', workflow_state_field='workflow_state', states=[
         Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0), Row(state='Approved', doc_status=1)],
         transitions=[Row(state='Pending', action='Approve', next_state='Approved', who={'pm@x', 'cfo@x', 'emp@x'})]),
@@ -158,6 +162,7 @@ class Site:
                         self.record('pm@x', 'Leave Application', 'HR-LAP-1', T0 + datetime.timedelta(hours=1))]
         self.log, self.comments, self.applied, self.locked, self.errors = {}, [], [], [], []
         self.lock_error = None
+        self.record_queries = []
         Doc.hidden = set()
         QUEUED.clear()
         Site.current = self
@@ -178,8 +183,8 @@ class Site:
 
     @staticmethod
     def record(user, doctype, name, since=T0):
-        return Row(user=user, kind='decide', reference_doctype=doctype, reference_name=name, open_key=user + name,
-                   waiting_since=since)
+        return Row(name=f'NR-{user}-{name}', user=user, kind='decide', reference_doctype=doctype, reference_name=name,
+                   open_key=user + name, waiting_since=since)
 
     def cached(self, doctype, name, field):
         if doctype == 'DocType':
@@ -237,14 +242,27 @@ class Site:
                 raise self.lock_error('Record has changed since last read')
         return Doc(self.docs[(doctype, name)])
 
-    def get_all(self, doctype, filters=None, fields=None, order_by=None, limit=None):
+    def get_all(self, doctype, filters=None, fields=None, order_by=None, limit=None, pluck=None):
+        if doctype == 'Workflow':
+            return [d for d in WORKFLOWS if WORKFLOWS[d].get('active', True)] if pluck == 'document_type' else \
+                [w.name for w in WORKFLOWS.values()]
         if doctype == 'Comment':
             rows = [c for c in self.comments if c.reference_name == filters['reference_name']]
             return sorted(rows, key=lambda c: c.creation, reverse=True)[:limit]
         assert doctype == RECORD, doctype
-        rows = [r for r in self.records if all(
-            (r.get(k) is not None) if v == ['is', 'set'] else r.get(k) == v for k, v in filters.items())]
-        return sorted(rows, key=lambda r: r.waiting_since)[:limit]
+
+        def holds(row, key, want):
+            have = row.get(key)
+            if want == ['is', 'set']:
+                return have is not None
+            if isinstance(want, list) and want[0] == 'in':
+                return have in want[1]
+            if isinstance(want, list) and want[0] == '>=':
+                return rules.stamp(have) >= want[1]
+            return have == want
+        self.record_queries.append(filters)
+        rows = [r for r in self.records if all(holds(r, k, v) for k, v in filters.items())]
+        return sorted(rows, key=lambda r: (r.waiting_since, r.name))[:limit]
 
     def get_transitions(self, doc):
         """As ERPNext: the transitions from the state the document is in, for the signed-in person's roles."""
@@ -258,10 +276,10 @@ class Site:
         stored = self.docs[(doc['doctype'], doc['name'])]
         flow = WORKFLOWS[stored.doctype]
         transition = next(t for t in flow.transitions if t.state == stored.workflow_state and t.action == action)
-        saving = Doc(stored, workflow_state=transition.next_state, _before=Doc(stored))
-        approvals.guard_own_approval(saving)
         status = next(s.doc_status for s in flow.states if s.state == transition.next_state)
-        if status == 1 and stored.doctype in QUEUED:
+        approvals.guard_own_approval(Doc(stored, workflow_state=transition.next_state, docstatus=status,
+                                         _before=Doc(stored)))
+        if status in (1, 2) and status != stored.docstatus and stored.doctype in QUEUED:
             self.applied.append((fake.session.user, stored.name, action, 'queued'))
             return Doc(stored)
         stored.update(workflow_state=transition.next_state, docstatus=status,
@@ -337,6 +355,35 @@ class WhatTheScreenShows(unittest.TestCase):
         answer = api.approvals()
         self.assertEqual([i['name'] for i in answer['items']], ['HR-LAP-1'])
         self.assertEqual(len(site.errors), 1, 'logged')
+
+    def test_our_own_modules_are_left_out_in_the_query_itself(self):
+        site = Site()
+        api.approvals()
+        self.assertEqual(site.record_queries[0]['reference_doctype'],
+                         ['in', ['Expense Claim', 'Leave Application', 'Payment Entry', 'Purchase Order']])
+
+    def test_pages_follow_each_other_without_a_gap_or_a_repeat(self):
+        site = Site()
+        site.records = []
+        for n in range(rules.APPROVALS_LIMIT * 2 + 5):
+            name = f'PO-{n + 10:03d}'
+            site.docs[('Purchase Order', name)] = po(name=name)
+            site.readable.add(('pm@x', name))
+            site.records.append(site.record('pm@x', 'Purchase Order', name, T0 + datetime.timedelta(seconds=n // 3)))
+        seen, after = [], None
+        while True:
+            page = api.approvals(after=after)
+            seen += [i['name'] for i in page['items']]
+            if not page['more']:
+                self.assertIsNone(page['next'])
+                break
+            after = page['next']
+        self.assertEqual(seen, sorted(seen))
+        self.assertEqual(len(seen), len(set(seen)))
+        self.assertEqual(len(seen), rules.APPROVALS_LIMIT * 2 + 5)
+        with self.assertRaises(fake.ValidationError):
+            api.approvals(after='not a marker')
+        self.assertEqual(code(), 'after_invalid')
 
     def test_the_list_stops_at_one_hundred_and_says_there_are_more(self):
         site = Site()
@@ -516,27 +563,59 @@ class Deciding(unittest.TestCase):
         self.assertEqual(site.applied, [('pm@x', 'HR-LAP-1', 'Approve', 'queued')])
 
 
+class QueuedCancel(unittest.TestCase):
+    def test_a_cancellation_in_the_background_is_answered_queued(self):
+        site = Site()
+        QUEUED.add('Purchase Order')
+        site.docs[('Purchase Order', 'PO-1')].update(workflow_state='Approved', docstatus=1)
+        fake.session.user = 'cfo@x'
+        answer = decide(action='Cancel', state='Approved')
+        self.assertEqual((answer['code'], answer['state'], answer['next_state']), ('queued', 'Approved', 'Cancelled'))
+
+
 class TheSaveGuard(unittest.TestCase):
-    """The same rule for every way a state is moved: the Desk's buttons, bulk approval, a direct save."""
+    """The same rules for every way a state or a document status is moved: the Desk's buttons, bulk approval, a
+    direct save, an API submit or cancel."""
 
-    def save(self, user, before, after, owner='buyer@x', **more):
+    def save(self, user, before, after, doctype='Purchase Order', owner='buyer@x', docstatus=(0, 0), **more):
         fake.session.user = user
-        doc = po(owner=owner, workflow_state=after, _before=po(owner=owner, workflow_state=before), **more)
-        approvals.guard_own_approval(doc)
+        old = Doc(po(doctype=doctype, owner=owner, workflow_state=before, docstatus=docstatus[0]), **more)
+        new = Doc(old, workflow_state=after, docstatus=docstatus[1], _before=old)
+        approvals.guard_own_approval(new)
 
-    def test_ones_own_document_cannot_be_moved_on(self):
-        Site()
+    def refused(self, expected, *args, **more):
+        fake.local.response = {}
         with self.assertRaises(fake.PermissionError):
-            self.save('buyer@x', 'Pending', 'Checked')
-        self.assertEqual(code(), 'own_document')
-        with self.assertRaises(fake.PermissionError):
-            self.save('emp@x', 'Pending', 'Approved', employee='EMP-E')
+            self.save(*args, **more)
+        self.assertEqual(code(), expected)
 
-    def test_sending_for_approval_and_taking_it_back_are_allowed(self):
+    def test_ones_own_document_cannot_be_decided(self):
         Site()
-        self.save('buyer@x', 'Draft', 'Pending')
-        self.save('buyer@x', 'Pending', 'Draft')
+        self.refused('own_document', 'buyer@x', 'Pending', 'Checked')
+        self.refused('own_document', 'emp@x', 'Pending', 'Approved', doctype='Expense Claim', employee='EMP-E',
+                     docstatus=(0, 1))
+
+    def test_a_workflow_that_starts_in_its_waiting_state_has_no_free_first_move(self):
+        """Payment Entry starts at Draft, but Leave starts at Open and Expense at Draft with no sending step: a move
+        out of the first state is a decision unless it is marked."""
+        Site()
+        self.refused('own_document', 'pm@x', 'Open', 'Pending', doctype='Leave Application', employee='EMP-PM')
+        self.refused('own_document', 'emp@x', 'Draft', 'Pending', doctype='Expense Claim', employee='EMP-E')
+
+    def test_sending_withdrawing_cancelling_and_undoing_are_allowed(self):
+        Site()
+        self.save('buyer@x', 'Draft', 'Pending')                                  # marked "Sends for approval"
+        self.save('buyer@x', 'Pending', 'Withdrawn')                              # marked "Withdraws the request"
+        self.save('buyer@x', 'Approved', 'Cancelled', docstatus=(1, 2))           # into a cancelled state
+        self.save('buyer@x', 'Pending', 'Draft')                                  # back into the first state
         self.save('buyer@x', 'Pending', 'Pending')
+
+    def test_a_submission_or_cancellation_beside_the_workflow_is_refused_for_everyone(self):
+        Site()
+        self.refused('not_through_workflow', 'cfo@x', 'Checked', 'Checked', docstatus=(0, 1))   # an API submit
+        self.refused('not_through_workflow', 'cfo@x', 'Approved', 'Approved', docstatus=(1, 2))  # an API cancel
+        self.refused('not_through_workflow', 'cfo@x', 'Pending', 'Approved', docstatus=(0, 1))   # no such transition
+        self.save('cfo@x', 'Checked', 'Approved', docstatus=(0, 1))                              # the workflow's own
 
     def test_someone_else_new_documents_and_system_work_are_not_checked(self):
         Site()
@@ -545,32 +624,75 @@ class TheSaveGuard(unittest.TestCase):
         approvals.guard_own_approval(po(_before=None))
         for flag in ('in_migrate', 'in_patch', 'in_install', 'in_import'):
             fake.flags = Row({flag: True})
-            self.save('buyer@x', 'Pending', 'Checked')
+            self.save('buyer@x', 'Pending', 'Checked', docstatus=(0, 1))
         fake.flags = Row()
-        self.save('Administrator', 'Pending', 'Checked', owner='Administrator')
+        self.save('Administrator', 'Checked', 'Checked', owner='Administrator', docstatus=(0, 1))
 
     def test_a_document_type_without_a_workflow_costs_nothing(self):
         Site()
         fake.session.user = 'buyer@x'
-        approvals.guard_own_approval(Doc(doctype='ToDo', name='T1', owner='buyer@x', status='Closed',
-                                         _before=Doc(doctype='ToDo', name='T1', owner='buyer@x', status='Open')))
+        approvals.guard_own_approval(Doc(doctype='ToDo', name='T1', owner='buyer@x', status='Closed', docstatus=1,
+                                         _before=Doc(doctype='ToDo', name='T1', owner='buyer@x', status='Open',
+                                                     docstatus=0)))
 
 
-class HRSettings(unittest.TestCase):
-    def test_frappe_hrs_self_approval_blocks_are_switched_on_at_migrate(self):
-        site = Site()
-        fake.get_meta = lambda doctype: Meta(doctype, set(setup.SELF_APPROVAL_BLOCKS))
+class Setup(unittest.TestCase):
+    def setUp(self):
+        self.site = Site()
+        self.fields, self.marked = {}, []
+        custom_field = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
+        custom_field.create_custom_fields = lambda fields, update=False: self.fields.update(fields)
+        for name in ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.custom_field'):
+            sys.modules[name] = types.ModuleType(name)
+        sys.modules[custom_field.__name__] = custom_field
         fake.logger = lambda name: types.SimpleNamespace(info=lambda *a: None)
-        site.hr_settings = {'prevent_self_leave_approval': 0}
-        self.assertEqual(setup.install(), list(setup.SELF_APPROVAL_BLOCKS))
-        self.assertEqual(site.hr_settings, {f: 1 for f in setup.SELF_APPROVAL_BLOCKS})
-        self.assertEqual(setup.install(), [], 'nothing to do the second time')
+        fake.clear_cache = lambda: None
+        made = self.fields
+
+        def exists(doctype, name):
+            if doctype == 'Custom Field':
+                return bool(made)
+            return self.site.exists(doctype, name)
+        fake.db.exists = exists
+        fake.db.set_value = lambda doctype, name, field, value, update_modified=True: self.marked.append(
+            (doctype, name, field, value))
+        flows = {'Old': Row(name='Old', states=[Row(state='Draft', doc_status=0, allow_edit='Employee'),
+                                                  Row(state='Pending', doc_status=0, allow_edit='Approver'),
+                                                  Row(state='Approved', doc_status=1)],
+                            transitions=[Row(name='T1', state='Draft', next_state='Pending', allowed='Employee'),
+                                         Row(name='T2', state='Pending', next_state='Approved', allowed='Approver'),
+                                         Row(name='T3', state='Draft', next_state='Approved', allowed='Employee')])}
+        fake.get_doc = lambda doctype, name=None, for_update=False: flows[name]
+        fake.get_all = lambda doctype, pluck=None, **_: list(flows)
+
+    def test_the_marks_are_made_and_existing_sending_steps_ticked_once(self):
+        fake.get_meta = lambda doctype: Meta(doctype, set())
+        self.assertEqual(setup.install(), {'marked': ['Old: Draft -> Pending'], 'switched': []})
+        self.assertEqual([f['fieldname'] for f in self.fields['Workflow Transition']],
+                         ['sends_for_approval', 'withdraws_request'])
+        self.assertEqual(self.marked, [('Workflow Transition', 'T1', 'sends_for_approval', 1)],
+                         'not the step straight to Approved, which is a decision')
+        self.assertEqual(setup.install(), {'marked': [], 'switched': []}, 'only when the marks are first made')
+
+    def test_frappe_hrs_self_approval_blocks_are_switched_on_at_migrate_and_kept_on(self):
+        fake.get_meta = lambda doctype: Meta(doctype, set(setup.SELF_APPROVAL_BLOCKS))
+        self.site.hr_settings = {'prevent_self_leave_approval': 0}
+        self.assertEqual(setup.install_self_approval_blocks(), list(setup.SELF_APPROVAL_BLOCKS))
+        self.assertEqual(self.site.hr_settings, {f: 1 for f in setup.SELF_APPROVAL_BLOCKS})
+        self.assertEqual(setup.install_self_approval_blocks(), [], 'nothing to do the second time')
+        settings = Doc(doctype='HR Settings', name='HR Settings', prevent_self_leave_approval=0,
+                       prevent_self_expense_approval=1)
+        with self.assertRaises(fake.PermissionError):
+            setup.keep_self_approval_blocks(settings)
+        fake.flags = Row(in_migrate=True)
+        setup.keep_self_approval_blocks(settings)
+        fake.flags = Row()
+        setup.keep_self_approval_blocks(Doc(settings, prevent_self_leave_approval=1))
 
     def test_a_version_without_the_fields_is_left_alone(self):
-        site = Site()
         fake.get_meta = lambda doctype: Meta(doctype, set())
-        self.assertEqual(setup.install(), [])
-        self.assertEqual(site.hr_settings, {})
+        self.assertEqual(setup.install_self_approval_blocks(), [])
+        self.assertEqual(self.site.hr_settings, {})
 
 
 class Rules(unittest.TestCase):
@@ -587,10 +709,24 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.stale('v1', 'Pending', 'v2', 'Pending'), 'changed')
         self.assertEqual(rules.stale('v1', None, 'v2', 'Approved'), 'changed')
 
-    def test_approval_steps(self):
-        self.assertTrue(rules.is_approval_step('Pending', 'Approved', 'Draft'))
-        for old, new in (('Draft', 'Pending'), ('Pending', 'Draft'), ('Pending', 'Pending'), (None, 'Draft')):
-            self.assertFalse(rules.is_approval_step(old, new, 'Draft'), (old, new))
+    def test_what_a_documents_own_person_may_do(self):
+        flow = WORKFLOWS['Purchase Order']
+        may = lambda old, new: rules.own_person_may(old, new, 'Draft', flow.transitions, flow.states)  # noqa: E731
+        self.assertTrue(may('Draft', 'Pending'))
+        self.assertTrue(may('Pending', 'Withdrawn'))
+        self.assertTrue(may('Approved', 'Cancelled'))
+        self.assertTrue(may('Checked', 'Draft'))
+        self.assertFalse(may('Pending', 'Checked'))
+        self.assertFalse(may('Checked', 'Approved'))
+        leave = WORKFLOWS['Leave Application']
+        self.assertFalse(rules.own_person_may('Pending', 'Approved', 'Open', leave.transitions, leave.states))
+
+    def test_through_workflow(self):
+        flow = WORKFLOWS['Purchase Order']
+        self.assertTrue(rules.through_workflow('Checked', 'Approved', 0, 1, flow.transitions, flow.states))
+        self.assertTrue(rules.through_workflow('Pending', 'Checked', 0, 0, flow.transitions, flow.states))
+        self.assertFalse(rules.through_workflow('Checked', 'Checked', 0, 1, flow.transitions, flow.states))
+        self.assertFalse(rules.through_workflow('Pending', 'Approved', 0, 1, flow.transitions, flow.states))
 
     def test_the_desk_link(self):
         self.assertEqual(rules.desk_path('Purchase Order', 'PO/2026/1'), '/desk/purchase-order/PO%2F2026%2F1')

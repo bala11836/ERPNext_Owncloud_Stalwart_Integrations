@@ -517,21 +517,26 @@ where HR puts the day right. The answer also carries `checkout_confirmed` (true 
 
 ## Other approvals in the app (P118)
 
-Payments, purchases, leave, petty cash, the store and any other ERPNext or Frappe HR document under a workflow.
-These calls are in the notification service: `/api/method/erpnext_drive_integrations.notifications.api.<name>`.
-ERPNext's own workflow decides who may act (by role and the workflow's conditions); the Desk keeps its own workflow
-buttons. Only ERPNext's and Frappe HR's document types are decided here: our own modules' documents (attendance,
-its exceptions, face registrations, team assignments, tasks) have their own calls and are refused with `own_screen`,
-even when an admin attaches a workflow to one of them.
+Payments, purchases, leave, petty cash, the store and any other business document under a workflow. These calls
+are in the notification service: `/api/method/erpnext_drive_integrations.notifications.api.<name>`. ERPNext's own
+workflow decides who may act (by role and the workflow's conditions); the Desk keeps its own workflow buttons. Only
+the business apps' document types are decided here (ERPNext, Frappe HR, India Compliance, India Payroll and the
+payment apps): Frappe's own, Insights' and our own modules' documents (attendance, its exceptions, face
+registrations, team assignments, tasks) are refused with `own_screen` and never listed, even when an admin attaches
+a workflow to one of them.
 
 **Nobody decides their own document** (owner, 1 December 2026), whatever the workflow's "allow self approval" says:
 not who made it or an earlier version it was amended from, not the employee it is for (a leave application, an
 expense claim, an Employee record), not the employee a payment goes to (party type Employee). Such a person gets no
 actions, is refused with `own_document`, and the document does not wait for them (it is not in their `waiting` or
 `approvals`). **The same rule holds on every save:** moving a document's workflow state by the Desk's buttons,
-ERPNext's bulk approval or a direct save of the state field is refused the same way (`own_document`, 403). Sending a
-document for approval (out of the workflow's first state) and taking it back there are allowed. Frappe HR's own
-"prevent self approval" settings for leave and expense claims are switched on at every migrate.
+ERPNext's bulk approval or a direct save of the state field is refused the same way (`own_document`, 403). The
+document's own person may only send it (a transition ticked **Sends for approval**), withdraw it (ticked **Withdraws
+the request**), cancel it (into a state of document status 2) or take it back into the workflow's first state; see
+the [workflow approvals SOP](../../docs/sop/workflow-approvals.md). **A document under an active workflow is
+submitted or cancelled only through it:** a submit or cancel beside the workflow (the API, a bulk submit) is refused
+for everyone (`not_through_workflow`, 403). Frappe HR's own "prevent self approval" settings for leave and expense
+claims are switched on at every migrate, and unticking them is refused.
 
 ### `waiting` (GET): the Desk link
 
@@ -540,7 +545,9 @@ URL-encoded), for a thing the app has no screen of its own for (point 4.1).
 
 ### `approvals` (GET) and `approval` (GET)
 
-`approvals` takes nothing and answers `items` (oldest first, at most 100) and `more` (true when there are others).
+`approvals` takes `after` (optional: the `next` of the page before) and answers `items` (oldest first, at most 100),
+`more` (true when there are others) and `next` (the `after` of the next page, `null` on the last; a marker that is not
+one of ours is refused with `after_invalid`).
 They come from the same waiting records as the numbers of `waiting`; a document the person may no longer read is
 left out, and an item that cannot be shown (a workflow condition that fails) is logged and left out without breaking
 the list. `approval` takes `doctype` and `name` and answers one item. Each item:
@@ -571,7 +578,8 @@ Takes `doctype`, `name`, `action` (one of the item's `actions`), `version` (as t
 `repeated: true`; the same `request_id` for another document or another action is refused. Answers `code: done`,
 `doctype`, `name`, `action`, `state` (the new state) and `version` (the new one). For a document type that ERPNext
 submits in the background (`queue_in_background`), a decision that submits it answers `code: queued`, `state` (still
-the old one) and `next_state`: the state moves when the job has run, and the app refreshes later. The document is
+the old one) and `next_state`: the state moves when the job has run, and the app refreshes later. The same for a decision that cancels
+a document in the background. The document is
 locked while it is decided, so a second approver waits for the first.
 
 | Code | When |
@@ -580,6 +588,7 @@ locked while it is decided, so a second approver waits for the first.
 | `busy` (409, `DuplicateEntryError`) | another approver is deciding it at this moment (the database refused the wait); refresh, then the answer is `decided` or the decision can be made |
 | `changed` (`TimestampMismatchError`) | the document changed since it was opened (`version` differs), in the same state; also carries `now` |
 | `own_document` (403) | the person's own document |
+| `not_through_workflow` (403) | (from the save, on any path) a submit or cancel beside the workflow |
 | `not_allowed` (403) | an action the workflow does not give this person now, or a document they may not read |
 | `refused` | ERPNext refused the action; the sentence is ERPNext's own (a budget check, a missing field) |
 | `version_needed`, `request_id_needed` | the call came without them |

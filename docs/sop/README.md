@@ -71,6 +71,7 @@ private companion.
 | C9 | Uncertain matches and the offline queue (P95) | supervisor, project manager | after capture or sync | designed | — | no |
 | C10 | Legal opinion on face attendance (P95) | owner | see P95 | designed | — | yes |
 | C11 | Team tasks: the level of each designation, a person's projects and departments at onboarding, giving and following tasks, leavers' open tasks (P121) | HR manager, managers, everyone | new designation, onboarding, move, daily work, person leaves | partly | [team tasks](team-tasks.md) (draft) | no |
+| C13 | Set up ERPNext workflow approvals: tick "Sends for approval" and "Withdraws the request" on the right transitions, submit and cancel only through the workflow, nobody approves their own request (P118) | admin | every new or changed workflow; after the first P118 migrate | designed | [workflow approvals](workflow-approvals.md) | no |
 | C12 | Review an attendance exception (a rejection, or a supervisor review after many marks by hand): find the cause (supervisor, process, technical, other), record the action taken, link the attendance HR recorded when the worker did work, close it (P156) | HR, admin | each rejection; reminder after the set days | designed | [attendance exception review](attendance-exception-review.md) | no |
 
 ### D. Mail

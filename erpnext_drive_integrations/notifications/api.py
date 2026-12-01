@@ -20,10 +20,11 @@ def waiting():
 
 
 @frappe.whitelist(methods=['GET'])
-def approvals():
+def approvals(after=None):
     """The other approvals waiting for the signed-in person (payment, purchase, leave, petty cash, store and any
-    other document under a workflow; not attendance or tasks), oldest first, with what each screen shows."""
-    return approval_calls.listing()
+    other business document under a workflow; not attendance or tasks), oldest first, with what each screen shows; at
+    most 100 at a time, the next page from `after` (the answer's `next`)."""
+    return approval_calls.listing(after)
 
 
 @frappe.whitelist(methods=['GET'])

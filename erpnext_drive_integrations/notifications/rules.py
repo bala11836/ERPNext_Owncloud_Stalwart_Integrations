@@ -292,20 +292,101 @@ def own_document(user, people):
     return bool(user) and user in {p for p in people or () if p}
 
 
-def is_approval_step(old_state, new_state, first_state):
-    """Whether a change of a document's workflow state is a decision on it. Sending it for approval (out of the
-    workflow's first state) and taking it back there (withdrawing, sending back) are not; a new document is not."""
+# Two marks an admin ticks on a workflow's transitions (custom fields on Workflow Transition, P118): a transition that
+# only sends the document for approval, and one that withdraws the request. Moves through them, a cancellation and a
+# move back into the workflow's first state (an undo) are not decisions, so the document's own person may make them;
+# every other move of the state is a decision, which they may not.
+SENDS, WITHDRAWS = 'sends_for_approval', 'withdraws_request'
+
+
+def _flag(value):
+    try:
+        return int(value or 0) == 1
+    except (TypeError, ValueError):
+        return False
+
+
+def state_status(states, state):
+    """The document status ('0', '1' or '2') a workflow state stands for, or None."""
+    for row in states or []:
+        if row.get('state') == state:
+            value = row.get('doc_status')
+            return None if value is None else str(value)
+    return None
+
+
+def transitions_between(transitions, old_state, new_state):
+    return [t for t in transitions or [] if t.get('state') == old_state and t.get('next_state') == new_state]
+
+
+def own_person_may(old_state, new_state, first_state, transitions, states):
+    """Whether the person a document belongs to may move its workflow state from `old_state` to `new_state`: only
+    through a transition marked "Sends for approval" or "Withdraws the request", into a cancelled state, or back into
+    the workflow's first state. Any other move is a decision on their own document."""
     old_state, new_state = old_state or '', new_state or ''
     if not old_state or old_state == new_state:
+        return True
+    if new_state == first_state or state_status(states, new_state) == '2':
+        return True
+    return any(_flag(t.get(SENDS)) or _flag(t.get(WITHDRAWS))
+               for t in transitions_between(transitions, old_state, new_state))
+
+
+def through_workflow(old_state, new_state, old_docstatus, new_docstatus, transitions, states):
+    """Whether a change of the document status (submit, cancel) of a document under a workflow was made by one of
+    the workflow's transitions: the state moved by a transition into a state that stands for the new status. A
+    submission or cancellation beside the workflow (an API call, a bulk submit) is not."""
+    if int(old_docstatus or 0) == int(new_docstatus or 0):
+        return True
+    if not old_state or old_state == new_state:
         return False
-    return first_state is None or (old_state != first_state and new_state != first_state)
+    return (bool(transitions_between(transitions, old_state, new_state))
+            and state_status(states, new_state) == str(int(new_docstatus or 0)))
 
 
-# The app decides approvals of ERPNext and Frappe HR documents only (an allow-list). The documents of our own modules
-# have their own calls and their own rules (attendance, face registration, team assignments: the project manager
-# only); a workflow an admin attaches to one of them is never a way around those rules.
-APPROVAL_APPS = ('erpnext', 'hrms')
+def sending_transitions(states, transitions):
+    """The transitions to mark "Sends for approval" when the mark is first added (at the migrate that makes it): those
+    out of a Draft-like first state (document status 0), allowed to the role that may edit that state, into another
+    state of status 0. Existing Draft to Pending workflows keep working; an admin ticks it on any new sending step."""
+    if not states:
+        return []
+    first = states[0]
+    if str(first.get('doc_status') or 0) != '0':
+        return []
+    return [t for t in transitions or []
+            if t.get('state') == first.get('state') and t.get('next_state') != first.get('state')
+            and t.get('allowed') and t.get('allowed') == first.get('allow_edit')
+            and state_status(states, t.get('next_state')) == '0']
+
+
+# The app decides approvals of the business apps' documents only (an allow-list: ERPNext, Frappe HR and the Indian
+# compliance, payroll and payment apps we run). Frappe's own document types, reports (Insights) and our own modules'
+# documents are not decided here: ours have their own calls and rules (attendance, face registration, team
+# assignments: the project manager only), and a workflow an admin attaches to one of them is never a way around them.
+APPROVAL_APPS = ('erpnext', 'hrms', 'india_compliance', 'india_payroll', 'payment_integration_utils',
+                 'razorpayx_integration')
 LIST_SCAN = 500   # waiting records looked at for one answer of `approvals`, at most
+
+
+def cursor(waiting_since, record):
+    """Where the next page of `approvals` starts: after this waiting record (its time to the microsecond, then its
+    name, the order the list is read in)."""
+    return '%s|%s' % (stamp(waiting_since), record)
+
+
+def after_cursor(value):
+    """(waiting since, record name) from a cursor, or None when there is none; a malformed cursor is refused."""
+    if value in (None, ''):
+        return None
+    text = str(value)
+    if '|' not in text:
+        raise RuleError('This page marker is not valid.')
+    since, record = text.split('|', 1)
+    try:
+        moment = datetime.datetime.fromisoformat(since)
+    except ValueError:
+        raise RuleError('This page marker is not valid.') from None
+    return stamp(moment), record
 
 
 def moved_on(record_state, current_state):

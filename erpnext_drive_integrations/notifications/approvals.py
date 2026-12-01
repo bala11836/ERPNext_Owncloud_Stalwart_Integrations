@@ -200,24 +200,44 @@ def view(doc, user):
         'others': [_person(row.get('user')) for row in waiting if actions and row.get('user') != user]}
 
 
-def listing():
-    """The approvals waiting for the signed-in person (ERPNext and Frappe HR documents), oldest first, each as `view`
-    gives it, with the mark its phone alert carried. One item that cannot be shown (a workflow condition that fails,
-    a document gone) is logged and left out; the others are still answered."""
+def decided_doctypes():
+    """The document types the app decides here: those with an active workflow, of the allowed apps."""
+    names = frappe.get_all('Workflow', filters={'is_active': 1}, pluck='document_type')
+    return sorted({name for name in names if name and _decided_here(name)})
+
+
+def listing(after=None):
+    """The approvals waiting for the signed-in person (the business apps' documents), oldest first, each as `view`
+    gives it, with the mark its phone alert carried; at most 100, then `more` and `next` (the `after` of the next
+    page). One item that cannot be shown (a workflow condition that fails, a document gone) is logged and left out;
+    the others are still answered."""
     user = _me()
-    rows = frappe.get_all(service.RECORD, filters={'user': user, 'kind': rules.DECIDE, 'open_key': ['is', 'set']},
-                          fields=['reference_doctype', 'reference_name', 'waiting_since'],
-                          order_by='waiting_since asc', limit=rules.LIST_SCAN + 1)
-    items, more = [], len(rows) > rules.LIST_SCAN
+    try:
+        start = rules.after_cursor(after)
+    except rules.RuleError as error:
+        _refuse(str(error), 'after_invalid')
+    doctypes = decided_doctypes()
+    if not doctypes:
+        return {'items': [], 'more': False, 'next': None}
+    filters = {'user': user, 'kind': rules.DECIDE, 'open_key': ['is', 'set'], 'reference_doctype': ['in', doctypes]}
+    if start:
+        filters['waiting_since'] = ['>=', start[0]]
+    rows = frappe.get_all(service.RECORD, filters=filters,
+                          fields=['name', 'reference_doctype', 'reference_name', 'waiting_since'],
+                          order_by='waiting_since asc, name asc', limit=rules.LIST_SCAN + 1)
+    if start:
+        rows = [row for row in rows if (rules.stamp(row.get('waiting_since')), row.get('name') or '') > start]
+    items, more, last = [], len(rows) > rules.LIST_SCAN, None
     for row in rows[:rules.LIST_SCAN]:
         doctype, name = row.get('reference_doctype'), row.get('reference_name')
+        if len(items) == rules.APPROVALS_LIMIT:
+            more = True
+            break
+        last = row
         try:
             if _why_not(doctype, name, user):
                 frappe.clear_messages()
-                continue  # attendance and tasks have their own calls; a document the person may not open is left out
-            if len(items) == rules.APPROVALS_LIMIT:
-                more = True
-                break
+                continue  # a document the person may no longer open is left out
             item = view(frappe.get_doc(doctype, name), user)
         except Exception:  # noqa: BLE001 - one bad item never breaks the person's list
             frappe.clear_messages()
@@ -225,7 +245,8 @@ def listing():
             continue
         item['mark'] = service._mark(user, doctype, name)
         items.append(item)
-    return {'items': items, 'more': more}
+    return {'items': items, 'more': more,
+            'next': rules.cursor(last.get('waiting_since'), last.get('name')) if more and last else None}
 
 
 def read(doctype, name):
@@ -245,19 +266,19 @@ def _last_decision(doctype, name):
     return values.get('modified_by'), values.get('modified')
 
 
-def _now(doctype, name):
-    """What the document is now, for a person whose decision came too late."""
-    doc = frappe.get_doc(doctype, name)
-    who, when = _last_decision(doctype, name)
+def _now(doc):
+    """What the document is now, for a person whose decision came too late: from the document as it was locked
+    for this decision (or read again after ERPNext found it changed)."""
+    who, when = _last_decision(doc.doctype, doc.name)
     return {'state': _state(doc), 'version': rules.stamp(doc.modified), 'decided_by': _person(who),
             'decided_at': rules.stamp(when)}
 
 
-def _too_late(code, doctype, name):
+def _too_late(code, doc):
     frappe.clear_messages()
     response = getattr(getattr(frappe, 'local', None), 'response', None)
     if isinstance(response, dict):
-        response['now'] = _now(doctype, name)
+        response['now'] = _now(doc)
     sentence = (_('Someone else decided this first. Refresh to see it now.') if code == 'decided'
                 else _('This document changed after you opened it. Refresh before deciding.'))
     request_log.refuse(sentence, code, frappe.TimestampMismatchError)
@@ -296,7 +317,7 @@ def decide(doctype, name, action, version, state=None):
     state_now = _state(doc, workflow)
     late = rules.stale(version, state, rules.stamp(doc.modified), state_now)
     if late:
-        _too_late(late, doctype, name)
+        _too_late(late, doc)
     if _own(doc, user):
         _refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)
     if action not in _actions(doc, user):
@@ -306,7 +327,7 @@ def decide(doctype, name, action, version, state=None):
     try:
         done = apply_workflow(doc.as_dict(), action)
     except frappe.TimestampMismatchError:
-        _too_late('changed', doctype, name)
+        _too_late('changed', frappe.get_doc(doctype, name))
     except request_log._busy():
         _busy()
     except frappe.PermissionError as error:
@@ -316,8 +337,8 @@ def decide(doctype, name, action, version, state=None):
         _refuse(_plain(error) or _('ERPNext refused this action.'), 'refused')
     answer = {'code': 'done', 'doctype': doctype, 'name': name, 'action': action, 'state': _state(done, workflow),
               'version': rules.stamp(done.modified)}
-    if target_status == '1' and done.docstatus == 0:
-        # A document type that submits in the background (`queue_in_background`): ERPNext queued the submission.
+    if (target_status == '1' and done.docstatus == 0) or (target_status == '2' and done.docstatus == 1):
+        # A document type that submits or cancels in the background (`queue_in_background`): ERPNext queued it.
         # Its state moves when the job has run; the app refreshes later.
         answer.update(code='queued', state=state_now, next_state=target)
     return answer
@@ -336,16 +357,27 @@ def decide_once(doctype, name, action, version, state=None, request_id=None):
     return answer
 
 
-def guard_own_approval(doc, method=None):
-    """Every save (`validate`, and for submitted and cancelled documents `before_update_after_submit` and
-    `before_cancel`): when a document under a workflow moves from one state to another, the person moving it may not
-    be one of those it belongs to (`owners_of`). Sending it for approval, out of the workflow's first state, and
-    taking it back there are allowed. This holds the Desk's workflow buttons, ERPNext's bulk approval, a direct save of
-    the state field and this app's call to the same rule. Patches, installs, migrations, imports and the Administrator
-    are not checked."""
+def _system_work():
     flags = frappe.flags
-    if (flags.in_install or flags.in_migrate or flags.in_patch or flags.in_import
-            or frappe.session.user in ('Administrator', None)):
+    return bool(flags.in_install or flags.in_migrate or flags.in_patch or flags.in_import
+                or frappe.session.user in ('Administrator', None))
+
+
+def guard_own_approval(doc, method=None):
+    """Every save of a document under a workflow (validate, before and on submit, update after submit, cancel, and
+    on update), compared with the document before the save:
+
+    * **A submission or cancellation is made by the workflow** (owner's decision on the review of P118): changing the
+      document status beside the workflow (an API submit or cancel, a bulk submit) is refused (`not_through_workflow`)
+      for everyone, so nobody gets around the approval by submitting directly.
+    * **Nobody decides their own document** (owner, 1 December 2026): the people it belongs to (`owners_of`) may move
+      its state only through a transition marked "Sends for approval" or "Withdraws the request", into a cancelled
+      state, or back into the first state (an undo). Every other move is a decision on their own document
+      (`own_document`): the Desk's workflow buttons, ERPNext's bulk approval, a direct save of the state field and
+      this app's call alike.
+
+    Patches, installs, migrations, imports and the Administrator are not checked."""
+    if _system_work():
         return
     workflow = workflow_of(doc.doctype)
     if not workflow or not workflow.get('workflow_state_field'):
@@ -354,7 +386,13 @@ def guard_own_approval(doc, method=None):
     if not before:
         return  # a new document: the workflow gives it its first state
     field = workflow.workflow_state_field
-    states = workflow.get('states') or []
+    states, transitions = workflow.get('states') or [], workflow.get('transitions') or []
+    old_state, new_state = before.get(field), doc.get(field)
+    if not rules.through_workflow(old_state, new_state, before.get('docstatus'), doc.get('docstatus'), transitions,
+                                  states):
+        _refuse(_('Submit or cancel this document through its approval.'), 'not_through_workflow',
+                frappe.PermissionError)
     first = states[0].get('state') if states else None
-    if rules.is_approval_step(before.get(field), doc.get(field), first) and _own(doc, frappe.session.user):
+    if (not rules.own_person_may(old_state, new_state, first, transitions, states)
+            and _own(doc, frappe.session.user)):
         _refuse(_('You cannot approve your own document.'), 'own_document', frappe.PermissionError)

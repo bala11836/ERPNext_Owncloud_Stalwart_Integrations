@@ -77,12 +77,16 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   person may take, and who else it waits for. A decision takes one of those actions through ERPNext's own
   `apply_workflow`, on the version (required) and state the person saw, under a row lock, once per request ID
   (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `not_allowed`,
-  `refused`, `request_id_mismatch`. Shapes in `custom_hr/API.md`.
-- `approvals.guard_own_approval` (on every save: `validate`, `before_update_after_submit`, `before_cancel`): nobody
-  moves the workflow state of their own document (who made it or an amended earlier version, the employee it is for
-  or pays), whichever way it is moved. Sending it for approval and taking it back are allowed. `events` leaves such
-  people out of a document's waiting records. `setup.install` (after every migrate) switches on Frappe HR's own
-  "prevent self approval" settings for leave and expense claims.
+  `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
+- `approvals.guard_own_approval` (on every save of a document under a workflow: validate, submit, update after
+  submit, cancel, update): a submit or cancel beside the workflow is refused for everyone (`not_through_workflow`);
+  the people a document belongs to (who made it or an amended earlier version, the employee it is for or pays) may
+  move its state only through a transition ticked "Sends for approval" or "Withdraws the request", into a cancelled
+  state, or back into the first state (`own_document` otherwise), whichever way it is moved. `events` leaves such
+  people out of a document's waiting records. `setup.install` (after every migrate) makes the two marks on Workflow
+  Transition (ticking the existing sending steps the first time) and switches on Frappe HR's own "prevent self
+  approval" settings for leave and expense claims; `setup.keep_self_approval_blocks` refuses unticking them. See
+  `docs/sop/workflow-approvals.md`.
 - `Notification Record` (DocType, System Manager, read only): who, kind, why, about what, the state it was in,
   since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice), reminders, when it was
   closed; for a notice only, its sentence (`subject`), when it was read (`read_at`) and when it was mailed

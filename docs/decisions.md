@@ -2980,7 +2980,10 @@ check themselves in keep their existing workflows.
 - **Decision (owner, 1 December 2026):** "build a search field so users can search with keywords and get into that
   directly. these forms and fields are relevant to the modules and roles of the user logged in". Every ERPNext and
   Frappe HR page gets a search field in its title row, before the page's own buttons; on a phone-width page it is
-  a search button that opens the field across the title row. Typed keywords (every one must match) list the
+  a search button that opens the field across the title row. **Changed (owner, 2 December 2026):** the field is
+  named **Command**; on a desktop it sits in the left pane just above Reload; at phone width it is along the bottom,
+  above the row of buttons, and its results open upwards ("name that field as Command / move it to left pane just
+  above reload / make it appear at the bottom while in mobile size"). Typed keywords (every one must match) list the
   modules, lists, settings, new forms, reports and pages of the application on screen that the person may open.
   Arrow keys and Enter, or a click, open one.
 - **How the lists are limited:** only Frappe's own permission-filtered data is used (what the person can read,

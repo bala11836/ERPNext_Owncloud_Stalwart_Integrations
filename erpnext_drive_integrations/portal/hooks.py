@@ -40,7 +40,7 @@ app_include_js += []
 
 website_route_rules = (globals().get('website_route_rules') or []) + [{'from_route':'/','to_route':'place_holder'}]
 
-app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/module-header-20261115.js?v=7', '/assets/erpnext_drive_integrations/narrow-layout-20261201.js?v=1']
+app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/module-header-20261115.js?v=8', '/assets/erpnext_drive_integrations/narrow-layout-20261201.js?v=2']
 
 website_route_rules += [{'from_route':'/signed-out','to_route':'signed_out'}]
 # P134: the phone app's ERP sign-in return address, when it opens in a browser (www/signed_in); outside /app.

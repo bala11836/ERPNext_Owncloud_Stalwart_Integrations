@@ -1,7 +1,8 @@
-"""The app header leads back to the portal home through the logo; it has no "All apps" item.
+"""The app header's logo is a plain picture; it has no "All apps" item.
 
-A sub-menu opened in a new tab has no history, so the browser's back swipe
-cannot return to the app menu; the header's logo must. The owner removed the
+The logo led back to the portal home until the owner had the link removed (2 December 2026: "all frappe apps
+icons on app pages are linked to .../place_holder / need to remove this link"); the Desk's top bar is the way to
+the other applications. The owner removed the
 "All apps" sidebar item from ERPNext, HRMS, Onboarding and India Compliance;
 it came back once when the repository build replaced the hand-patched files,
 so this test fails if it ever reappears.
@@ -15,11 +16,11 @@ HOOKS = (ROOT / 'erpnext_drive_integrations/portal/hooks.py').read_text()
 
 
 class AppMenuLinkTests(unittest.TestCase):
-    def test_logo_links_to_the_portal_home_in_the_whole_tab(self):
-        self.assertIn("home.href='/place_holder'", HEADER)
+    def test_the_logo_is_a_plain_picture_with_no_link(self):
+        self.assertIn("const home=document.createElement('span');home.className='uf-app-home';", HEADER)
         self.assertIn("home.append(image)", HEADER)
-        # Inside the portal frame the link must replace the whole tab.
-        self.assertIn("home.target='_top'", HEADER)
+        self.assertNotIn("/place_holder'", HEADER)
+        self.assertNotIn("home.href", HEADER)
 
     def test_there_is_no_all_apps_item(self):
         self.assertNotIn('All apps', HEADER)
@@ -35,7 +36,7 @@ class AppMenuLinkTests(unittest.TestCase):
         self.assertIn("'uf-hide-home'", HEADER)
 
     def test_browsers_get_the_new_script_version(self):
-        self.assertIn("module-header-20261115.js?v=7", HOOKS)
+        self.assertIn("module-header-20261115.js?v=8", HOOKS)
 
 
 

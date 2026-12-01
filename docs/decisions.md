@@ -4255,6 +4255,23 @@ check themselves in keep their existing workflows.
   and permissions stay Frappe's; Frappe's phone tab bar stays hidden inside the Desk (owner, 29 November).
 - **Where:** `erpnext_drive_integrations/public/narrow-layout-20261201.js`, `portal/hooks.py`,
   `tests/test_narrow_layout.py`, register entry FRAPPE-5 (phone layout). AI-assisted by Claude Code.
+- **Changed (owner, 2 December 2026, after a second look at the test site):**
+  - **The page title is the menu; no menu button.** "hamburger when clicked is giving just a copy of another dropdown
+    menu ... remove hamburger and make the original dropdown functional ... make sure the dropdown menu shows 1st
+    level menu headers". Tapping the title opens, under it, the module picker and the module's own entries and
+    headers (each header opens its items). It looked dead before because the sidebar closes itself on a click outside
+    it, on the same click; it now opens after that click.
+  - **Every menu is only as big as its items** ("limit hamburger menu's length and width only to the menu items"):
+    the Frappe apps' panel, Documents, Chat in a room, Insights; Drive's details pane is a smaller panel from the
+    right.
+  - **Documents:** "Attributes" is a header of its own between Manage and Administration (Paperless draws it inside
+    Manage's list, so Manage's entries opened under it).
+  - **Drive:** the button beside the menu icon ("Personal ▾") is gone, the menu icon alone opens the menu; Search is
+    drawn like the entries under it.
+  - **Insights:** its own drop-down (Documentation, Join Telegram Group, Switch to Desk, Dark mode) is gone at every
+    width ("it serves no purpose"); at phone width the names stand beside the five icons and the black icon is gone.
+  - **The app icon of every Frappe app is a plain picture.** It linked to the Desk's start page ("need to remove this
+    link"); the Desk's top bar is the way to the other applications.
 
 ### One plain loading screen while an app signs in inside the Desk (P154)
 

@@ -1721,7 +1721,8 @@ Made against: 3.4.2.
 - **MONITORING-1** Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor
   (`integrations/monitoring/observability/compose.yml`): pinned and, since P91, in
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
-  **Re-check** at upgrade.
+  **Re-check** at upgrade. Grafana 13.3.2 and Loki 3.7.11 (P163, 2 December 2026): a start-up check with our config on
+  the test VM (there is no test copy), then a dashboard check on production.
 
 ## Traefik (Coolify's proxy)
 

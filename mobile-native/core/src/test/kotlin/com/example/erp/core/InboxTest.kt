@@ -95,3 +95,160 @@ class InboxTest {
         assertEquals("Rejected by Project manager, V. Example, Yesterday, 07:15. No reason given.", Inbox.sentLine(sent.copy(state = SentState.REJECTED), now))
     }
 }
+
+/** The real Inbox (Release 1): one test per row of the path table above `Waiting` in Inbox.kt. */
+class ApprovalsTest {
+    private val now = LocalDateTime.of(2026, 12, 1, 10, 0)
+    private val mark1 = "0123456789abcdef0123456789abcdef"
+    private val mark2 = "fedcba9876543210fedcba9876543210"
+
+    private fun row(mark: String, reason: String = "approval", doctype: String = Approvals.ATTENDANCE, about: String? = "attendance", since: String? = "2026-12-01 08:00:00") =
+        mapOf("mark" to mark, "reason" to reason, "about" to about, "doctype" to doctype, "docname" to "FAE-1", "waiting_since" to since, "deadline" to null)
+
+    private fun item(reason: String = "approval", doctype: String = Approvals.ATTENDANCE, about: About? = About.ATTENDANCE) =
+        WaitingItem(mark1, reason, about, doctype, "FAE-1", now.minusHours(2), null)
+
+    private val page = EntryPage("FAE-1", "Worker \u202eOne", "SITE-A", "SHIFT-DAY", now.toLocalDate(), "Present", "Submitted", revision = 3, canReview = true)
+
+    private fun result(outcome: Outcome, sentence: String = "x") = SaveResult(outcome, sentence, Trace("t", "a", 0L, emptyList()))
+
+    @Test
+    fun w1_theListIsTheServersOldestFirstAndADamagedRowMakesItUnreadable() {
+        val list = Approvals.waiting(mapOf("items" to listOf(row(mark2, since = "2026-12-01 09:00:00"), row(mark1))))!!
+        assertEquals(listOf(mark1, mark2), list.map { it.mark })
+        assertEquals(About.ATTENDANCE, list[0].about)
+        assertEquals(LocalDateTime.of(2026, 12, 1, 8, 0), list[0].since)
+        assertEquals(emptyList<WaitingItem>(), Approvals.waiting(mapOf("items" to emptyList<Any>())))
+        // Never a shorter list: a row without its mark, a wrong mark or no items at all is "cannot be read".
+        assertNull(Approvals.waiting(mapOf("items" to listOf(row(mark1), row("short")))))
+        assertNull(Approvals.waiting(mapOf("items" to listOf(row(mark1) - "docname"))))
+        assertNull(Approvals.waiting(mapOf("count" to "3")))
+        // An unknown sort is no sort: never text from the server.
+        assertNull(Approvals.waiting(mapOf("items" to listOf(row(mark1, about = "Pay A. Example"))))!![0].about)
+    }
+
+    @Test
+    fun w2_anAttendanceEntryToApproveOrVerifyOpensOnThePhone() {
+        assertTrue(Approvals.opensHere(item("approval")))
+        assertTrue(Approvals.opensHere(item("verify")))
+        assertEquals("Attendance to approve", Approvals.heading(item("approval")))
+        assertEquals("Attendance to verify", Approvals.heading(item("verify")))
+        assertNull(Approvals.notHere(item(), null))
+    }
+
+    @Test
+    fun w3_everyOtherKindIsShownAndOpensOnTheWeb() {
+        for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item("returned"), item(doctype = "Team Task", about = About.TASK))) {
+            assertFalse(other.doctype, Approvals.opensHere(other))
+            assertEquals("This kind cannot be opened in the app yet. Open it on the web.", Approvals.notHere(other, null))
+        }
+        assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
+        assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
+        assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
+        assertEquals("Waiting 2 h", Approvals.rowLine(item(), now))
+    }
+
+    @Test
+    fun w4_anAlertsMarkFindsItsRowOrNothing() {
+        val list = listOf(item(), item().copy(mark = mark2, name = "FAE-2"))
+        assertEquals("FAE-2", Approvals.find(list, mark2)?.name)
+        assertNull(Approvals.find(list, "00000000000000000000000000000000"))
+    }
+
+    @Test
+    fun b1_b2_b3_theButtonsAreTheServersWordForThisPerson() {
+        assertEquals(listOf(Verdict.APPROVE, Verdict.REJECT), Approvals.choices(item("approval"), page))
+        assertEquals(listOf(Verdict.VERIFY, Verdict.FLAG), Approvals.choices(item("verify"), page.copy(canReview = false, canVerify = true)))
+        // The reason and the server's permission must agree; no Return anywhere.
+        assertEquals(emptyList<Verdict>(), Approvals.choices(item("verify"), page))
+        assertEquals(emptyList<Verdict>(), Approvals.choices(item("approval"), page.copy(canReview = false, canVerify = true)))
+        assertEquals("You cannot decide this one here. Open it on the web if you think you should.", Approvals.notHere(item(), page.copy(canReview = false)))
+        assertEquals(listOf("APPROVE", "REJECT", "VERIFY", "FLAG"), Verdict.entries.map { it.name })
+    }
+
+    @Test
+    fun l1_l2_theEntrysLinesAndWhatIsOutOfTheOrdinary() {
+        val full = page.copy(workMode = "Operating", asset = "AST-1", checkInTime = now.withHour(8).withMinute(52), remarks = "Late bus")
+        assertEquals(listOf("Marked: present", "Machine: operating, AST-1", "In: 08:52", "Remarks: Late bus"), Approvals.lines(full))
+        assertEquals(emptyList<String>(), Approvals.cautions(page))
+        assertEquals(
+            listOf("Flagged by the engineer: Not on site", "No location was recorded.", "Marked by hand, not by face.", "The photo does not match the registered face."),
+            Approvals.cautions(page.copy(flagged = true, flagRemarks = "Not on site", locationMissing = true, chosenBy = "by_hand", photoCheck = "Does not match")),
+        )
+        assertEquals(listOf("The name was picked after the face was not recognised."), Approvals.cautions(page.copy(chosenBy = "picked", photoCheck = "Matches")))
+    }
+
+    @Test
+    fun f1_theFingerprintSaysTheDecisionTheWorkerAndTheDay() {
+        assertEquals("Approve attendance: Worker One, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.APPROVE, page))
+        assertEquals("Flag attendance: Worker One, 1 Dec 2026", Approvals.question(Verdict.FLAG, page.copy(shift = null)))
+    }
+
+    @Test
+    fun f2_theFieldsSentAndARemarkOnlyWithAFlag() {
+        assertEquals(
+            mapOf("name" to "FAE-1", "decision" to "Reject", "request_id" to "req-0000000000000001", "revision" to "3"),
+            Approvals.args(Verdict.REJECT, page, "ignored", "req-0000000000000001"),
+        )
+        assertEquals("Flag", Approvals.args(Verdict.FLAG, page, "  Not on site  ", "r")["decision"])
+        assertEquals("Not on site", Approvals.args(Verdict.FLAG, page, "  Not on site  ", "r")["remarks"])
+        assertFalse("revision" in Approvals.args(Verdict.VERIFY, page.copy(revision = null), "", "r"))
+        assertEquals(Approvals.REVIEW, Verdict.APPROVE.method)
+        assertEquals(Approvals.VERIFY, Verdict.FLAG.method)
+        // One request per entry, version, decision and remark: a retry of the same is the same request.
+        assertEquals(Approvals.idKey(Verdict.REJECT, page, "a"), Approvals.idKey(Verdict.REJECT, page, "b"))
+        assertTrue(Approvals.idKey(Verdict.FLAG, page, "a") != Approvals.idKey(Verdict.FLAG, page, "b"))
+        assertTrue(Approvals.idKey(Verdict.APPROVE, page, "") != Approvals.idKey(Verdict.REJECT, page, ""))
+        assertTrue(Approvals.idKey(Verdict.APPROVE, page, "") != Approvals.idKey(Verdict.APPROVE, page.copy(revision = 4), ""))
+    }
+
+    @Test
+    fun f3_aFlagNeedsARemarkOfAtMost2000Characters() {
+        assertEquals("Write what is wrong. A flag needs a remark.", Approvals.remarkProblem(Verdict.FLAG, "  "))
+        assertEquals("At most 2,000 characters.", Approvals.remarkProblem(Verdict.FLAG, "x".repeat(2001)))
+        assertNull(Approvals.remarkProblem(Verdict.FLAG, "x".repeat(2000)))
+        assertNull(Approvals.remarkProblem(Verdict.VERIFY, ""))
+        assertNull(Approvals.remarkProblem(Verdict.REJECT, ""))
+    }
+
+    @Test
+    fun a1_acceptedSaysWhatHappenedAndSpendsTheId() {
+        assertEquals(Said("Approved.", done = true), Approvals.said(Verdict.APPROVE, result(Outcome.SAVED), null))
+        assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.REJECT, result(Outcome.SAVED), null).sentence)
+        assertEquals("Verified. It goes on to the project manager.", Approvals.said(Verdict.VERIFY, result(Outcome.SAVED), null).sentence)
+        assertEquals("Flagged. The project manager is told to look at it.", Approvals.said(Verdict.FLAG, result(Outcome.STORED_DIFFERENTLY), null).sentence)
+    }
+
+    @Test
+    fun a2_aLostAnswerKeepsTheIdSoTheRetryIsTheSameRequest() {
+        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED, Outcome.NOT_SIGNED_IN)) {
+            assertEquals(outcome.name, Said("no", done = false, keepId = true), Approvals.said(Verdict.APPROVE, result(outcome, "no"), null))
+        }
+    }
+
+    @Test
+    fun a3_stillInProgressIsSentAgainWithTheSameId() {
+        val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "in_progress")
+        assertTrue(said.keepId)
+        assertEquals("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", said.sentence)
+    }
+
+    @Test
+    fun a4_aChangedEntryIsLookedAtAgain() {
+        assertEquals(Said("This changed after you opened it. Nothing was decided. Look at it again.", done = false, lookAgain = true), Approvals.said(Verdict.REJECT, result(Outcome.REFUSED), "changed"))
+    }
+
+    @Test
+    fun a5_toA8_eachRefusalSaysItsOwnSentence() {
+        assertEquals("You may not decide this one. Nothing was decided.", Approvals.said(Verdict.APPROVE, result(Outcome.NOT_ALLOWED), null).sentence)
+        assertEquals("You may not decide this one. Nothing was decided.", Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "not_allowed").sentence)
+        assertEquals("Write what is wrong. A flag needs a remark.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "reason_needed").sentence)
+        assertEquals("The remark is too long: at most 2,000 characters.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "remarks_too_long").sentence)
+        for (code in listOf("return_off", "decision_unknown")) assertEquals("The server does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
+        val used = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "request_id_used")
+        assertEquals("The server could not take this request. Open it again and decide again.", used.sentence)
+        assertFalse(used.keepId)
+        // Any other rule: the server's own readable sentence, and the ID is spent.
+        assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
+    }
+}

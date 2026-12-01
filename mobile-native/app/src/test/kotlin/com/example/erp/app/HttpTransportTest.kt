@@ -130,6 +130,12 @@ class HttpTransportTest {
             assertEquals(Outcome.REFUSED, result.outcome)
             assertEquals("outside_fence", codes.take(id))
         }
+        // A decision on an entry that changed since it was opened (Inbox, A4) carries only its kind: read as "changed".
+        Pretend(417, """{"exc_type": "TimestampMismatchError", "_server_messages": "[\"{\\\"message\\\": \\\"This record changed after you opened it.\\\"}\"]"}""").use { server ->
+            val codes = com.example.erp.core.RefusalCodes(HttpTransport(server.base))
+            Saver(Tracer(), codes).save(id, "Approve", "custom_hr.api.review", mapOf("name" to "FAE-1"))
+            assertEquals("changed", codes.take(id))
+        }
         // A successful answer with a field named code is not a refusal's code.
         Pretend(200, """{"message": {"name": "FAE-1"}, "code": "x"}""").use { server ->
             val reply = HttpTransport(server.base).call("custom_hr.api.self_check_in", emptyMap(), id) as com.example.erp.core.Reply.Answer

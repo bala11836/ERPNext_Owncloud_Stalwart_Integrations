@@ -179,6 +179,15 @@ data class EntryPage(
     val verifiedBy: String? = null,
     val locationMissing: Boolean = false,
     val revision: Int? = null,
+    /** What this person may do with it now, as the server says (`can_review`, `can_verify`). Nothing else is offered. */
+    val canReview: Boolean = false,
+    val canVerify: Boolean = false,
+    /** The engineer flagged it, with this remark (`verification_flagged`, `verification_remarks`). */
+    val flagged: Boolean = false,
+    val flagRemarks: String? = null,
+    /** How the worker was chosen (`face_chosen_by`: matched, picked, by_hand) and the server's photo check. */
+    val chosenBy: String? = null,
+    val photoCheck: String? = null,
 )
 
 /** Why the phone has no place. */
@@ -415,6 +424,9 @@ object Attendance {
             answer.text("work_mode"), answer.text("asset"), answer.text("remarks"), answer.text("review_remarks"), answer.text("photo") != null,
             time(answer.text("captured_at")), time(answer.text("check_in_time")), time(answer.text("check_out_time")), answer.text("verified_by"),
             answer.yes("location_missing"), answer.whole("revision"),
+            canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
+            flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
+            chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
         )
     }
 

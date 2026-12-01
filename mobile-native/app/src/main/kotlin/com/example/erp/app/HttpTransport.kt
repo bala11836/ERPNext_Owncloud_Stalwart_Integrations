@@ -129,7 +129,13 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
                 else -> mapOf("value" to plain(message))
             }
             // A refusal's `code` stands at the top of the answer, beside the sentence ([com.example.erp.core.RefusalCodes]).
-            val code = if (status >= 400 && wrapped && json.has("code") && !json.isNull("code")) mapOf("code" to plain(json.get("code"))) else emptyMap()
+            // A decision on a record that changed since it was opened has no code of its own, only its kind (API.md).
+            val code = when {
+                status < 400 || !wrapped -> emptyMap()
+                json.has("code") && !json.isNull("code") -> mapOf("code" to plain(json.get("code")))
+                json.optString("exc_type") == "TimestampMismatchError" -> mapOf("code" to "changed")
+                else -> emptyMap()
+            }
             // A refusal of the sign-in's own calls has no sentence for a person: the app says its own.
             return Reply.Answer(status, if (status >= 400 && wrapped) sentence(json) else null, fields + code, tookMs)
         }

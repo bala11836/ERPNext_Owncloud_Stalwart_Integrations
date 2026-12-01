@@ -62,8 +62,11 @@ class InboxActions(
     val delegateAll: (to: Receiver, until: LocalDateTime) -> DecisionResult,
 )
 
-/** An alert's shortcut into Inbox: the thing to open and the screen to start on. It decides nothing. */
-data class InboxJump(val id: String, val start: Start = Start.ITEM) {
+/**
+ * An alert's shortcut into Inbox: the thing to open and the screen to start on. It decides nothing. [about] is the
+ * sort of the thing, one of the app's own codes, for the words when the thing no longer waits.
+ */
+data class InboxJump(val id: String, val start: Start = Start.ITEM, val about: com.example.erp.core.About? = null) {
     enum class Start { ITEM, REJECT, DELEGATE }
 }
 

@@ -94,8 +94,8 @@ class MobileNativeTests(unittest.TestCase):
         # The owner's bar of 29 November 2026, in the owner's order.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\("(\w+)"', block, re.M),
                          [('COCKPIT', 'Cockpit'), ('TASKS', 'Tasks'), ('INBOX', 'Inbox'), ('CHAT', 'Chat'), ('MORE', 'More')])
-        # Only More is finished; the others exist in test builds only until their real screens do.
-        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'TASKS', 'INBOX', 'CHAT'])
+        # More and Inbox (with the server's, MD 1 Dec) are finished; the others exist in test builds only until their real screens do.
+        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'TASKS', 'CHAT'])
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -326,13 +326,14 @@ class MobileNativeTests(unittest.TestCase):
         places = re.findall(r'^\s+([A-Z_]+)\("', main.split('enum class Place')[1].split('}')[0], re.M)
         self.assertTrue(places)
         for place in places:
-            self.assertRegex(main, rf'Place\.{place} -> (\w+Screen|TestParts\.\w+)\(', f'{place} has no screen')
+            # Inbox: the server's screen while signed in, else the stand-in (test builds).
+            self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) )?(\w+Screen|TestParts\.\w+)\(', f'{place} has no screen')
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         self.assertRegex(frame, r'WELCOME\("Welcome preview", "[^"]+", R\.drawable\.ic_key, Group\.TEST, testOnly = true\)')
         # A test-only place or tool needs a test build; the modules setting can only take away, never add.
-        self.assertIn('Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && mine(it.screen) }', frame)
+        self.assertIn('Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }', frame)
         self.assertIn('(!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null)', frame)
         self.assertEqual(frame.count('.entries.filter {'), 2)
         # The first screen is decided in the rules module, never by the person, and a key on the phone wins.
@@ -570,7 +571,10 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'INBOX\("Inbox", "Inbox", R\.drawable\.ic_inbox, testOnly = true, module = "inbox"(, screen = Screen\.\w+)?\)')
+        # Inbox is in a real build (MD, 1 Dec), but only with the server's: never the stand-in, never without a sign-in.
+        self.assertIn('INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX)', frame)
+        self.assertIn('val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }', frame)
+        self.assertIn('if (server != null) ServerInboxScreen(server, sign, jump = jump', frame)
         # The frame cannot be built without the fingerprint question: it has no default.
         self.assertIn('    sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,', frame)
         self.assertIn('    alertActions: AlertActions,', frame)
@@ -608,6 +612,31 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
         preview = (TEST_ONLY / 'InboxPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
+
+    def test_the_real_inbox_decides_only_after_the_fingerprint_once_per_request(self):
+        screen = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
+        decide = screen.split('fun decide(verdict: Verdict) {')[1].split('\n    }\n')[0]
+        # Nothing is sent before the fingerprint matched; the question says what is signed.
+        self.assertLess(decide.index('if (busy) return'), decide.index('sign(Approvals.question(verdict, entry))'))
+        self.assertLess(decide.index('sign(Approvals.question(verdict, entry))'), decide.index('if (!signed) {'))
+        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, verdict, args)'))
+        self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(screen.count('sign('), 1)
+        # One request ID per decision, kept for a retry until the server answered for good, wiped at sign-out.
+        self.assertIn('val id = InboxIds.of(key)', decide)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
+        self.assertIn('InboxIds.clear()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1])
+        # Nothing of the Inbox is written to the phone, and it reads no setting: approvals are always signed.
+        self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|settings')
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
+        # No Return; a remark goes only with a flag; a rejection needs none (P155); 409 is resent with the same ID.
+        self.assertIn('enum class Verdict(val word: String, val server: String, val method: String) {', rules)
+        self.assertNotRegex(rules.split('enum class Verdict')[1].split('}')[0], r'Return')
+        self.assertIn('remark.trim().takeIf { verdict == Verdict.FLAG && it.isNotEmpty() }?.let { "remarks" to it }', rules)
+        self.assertIn('code == "in_progress" -> Said(', rules)
+        # Only an attendance entry opens on the phone; no amount is read anywhere.
+        self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
+        self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
 
     def test_an_alert_shows_only_the_apps_own_words_and_decides_nothing(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
@@ -653,7 +682,7 @@ class MobileNativeTests(unittest.TestCase):
         ring = (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8')
         # Nothing is done on the lock screen: the page knows no lock, no safe, no signing and no decision.
         self.assertNotRegex(ring, r'actions\.|Decision|PhoneLock|Safe|Session|\.confirm\(|sign\(')
-        self.assertIn('startActivity(AlertCenter.openApp(this, slot, item, start))', ring)
+        self.assertIn('startActivity(AlertCenter.openApp(this, slot, item, start, about))', ring)
         self.assertIn('AlertCenter.receive(this, message.data)', center)
         self.assertIn('PendingIntent.FLAG_IMMUTABLE', center)
         self.assertIn('Intent(context, MainActivity::class.java)', center)
@@ -702,8 +731,9 @@ class MobileNativeTests(unittest.TestCase):
         not_told = account.split('const val NOT_TOLD')[1].split('\n\n')[0]
         self.assertNotIn('the server ends it when it runs out', not_told)
         self.assertIn('this phone shows none of them', not_told)
-        # A real build's banner offers only "Open" until Inbox exists.
-        self.assertIn('alert.item != null && Place.INBOX.shownIn(BuildConfig.DEBUG) -> builder.addAction(0, "Approve"', center)
+        # A real build's banner offers only "Open", which leads to the item's detail; the shortcuts are the stand-in's.
+        self.assertIn('alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve"', center)
+        self.assertIn('BuildConfig.DEBUG && !com.example.erp.core.SignInConfig(', center)
         self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
         self.assertIn('work { account.alertsAt(address) }', main)
         self.assertIn('val tellServer = account.signOut()', main)
@@ -714,10 +744,10 @@ class MobileNativeTests(unittest.TestCase):
         # A tap for a place the build does not have says so in one line.
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         self.assertIn('const val WEB_FOR_NOW = "Open this on the web for now."', frame)
-        self.assertIn('val notBuilt = !goTo.shownIn(state.testBuild) || goTool?.let { it.testOnly && !state.testBuild } == true', frame)
+        self.assertIn('val notBuilt = !goTo.shownIn(state.testBuild) || serverOnly(goTo) || goTool?.let { it.testOnly && !state.testBuild } == true', frame)
         self.assertIn('missing = if (notBuilt) WEB_FOR_NOW else NOT_FOR_YOU', frame)
         self.assertIn('val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }', frame)
-        self.assertIn('oneThing = item != null && Place.INBOX.shownIn(BuildConfig.DEBUG)', (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('oneThing = item != null && AlertCenter.standInShortcuts()', (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8'))
         # The reminder sentence follows the setting; no fixed time of day.
         self.assertNotIn('07:00', (KOTLIN / 'AlertsScreen.kt').read_text(encoding='utf-8'))
 

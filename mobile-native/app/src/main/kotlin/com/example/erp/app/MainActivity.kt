@@ -65,6 +65,9 @@ class MainActivity : FragmentActivity() {
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
     private val serverAttendance by lazy { ServerAttendance(account.reader, account.transport, account.tracer) }
+
+    /** Inbox through the signed-in connection; offered only while someone is signed in. */
+    private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
     private val tracer by lazy { account.tracer }
     private var door by mutableStateOf<Door>(Door.Out())
 
@@ -363,6 +366,7 @@ class MainActivity : FragmentActivity() {
                         // What this person may be shown (piece 2): the server's facts, the face files, the modules.
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
+                        inbox = if (now is Door.In) serverInbox else null,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
                     sign = ::sign,
@@ -388,7 +392,7 @@ class MainActivity : FragmentActivity() {
                         line = null
                         if (open && alert != null) {
                             goTo = Place.INBOX
-                            goItem = alert.item?.let { InboxJump(it) }
+                            goItem = alert.item?.let { InboxJump(it, about = alert.about) }
                         }
                     },
                     onAddSample = { addSample(); traces = tracer.all() },

@@ -24,6 +24,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.example.erp.core.About
 import com.example.erp.core.AlertAction
 import com.example.erp.core.AlertState
 import com.example.erp.core.Alerts
@@ -92,6 +93,8 @@ object AlertCenter {
     const val OPEN_ITEM = "open-item"
     const val OPEN_START = "open-start"
     const val ITEM = "item"
+    const val ABOUT = "about"
+    private const val OPEN_ABOUT = "open-about"
     const val TEST = "test"
     const val RING_MS = 30_000L
 
@@ -144,11 +147,11 @@ object AlertCenter {
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Opens the app itself at a place; the fingerprint is asked there before anything is shown. */
-    fun openApp(context: Context, slot: Slot, item: String? = null, start: InboxJump.Start = InboxJump.Start.ITEM): Intent = Intent(context, MainActivity::class.java)
+    fun openApp(context: Context, slot: Slot, item: String? = null, start: InboxJump.Start = InboxJump.Start.ITEM, about: About? = null): Intent = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra(OPEN_PLACE, slot.lead.name)
-        // A shortcut names one thing and, at most, the screen to start on. It decides nothing by itself.
-        .apply { if (item != null) putExtra(OPEN_ITEM, item).putExtra(OPEN_START, start.name).putExtra(OPEN_TOKEN, token(context)) }
+        // A shortcut names one thing, its sort and, at most, the screen to start on. It decides nothing by itself.
+        .apply { if (item != null) putExtra(OPEN_ITEM, item).putExtra(OPEN_START, start.name).putExtra(OPEN_TOKEN, token(context)).putExtra(OPEN_ABOUT, about?.code) }
 
     /** A random word only this app knows, kept with its alerts. It goes when they are cleared, with every old alert. */
     @Synchronized
@@ -166,7 +169,7 @@ object AlertCenter {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
         val item = intent.getStringExtra(OPEN_ITEM)?.takeIf { it.isNotEmpty() && it.length <= 200 } ?: return null
         if (intent.getStringExtra(OPEN_TOKEN) != token(context)) return null
-        return InboxJump(item, InboxJump.Start.entries.find { it.name == intent.getStringExtra(OPEN_START) } ?: InboxJump.Start.ITEM)
+        return InboxJump(item, InboxJump.Start.entries.find { it.name == intent.getStringExtra(OPEN_START) } ?: InboxJump.Start.ITEM, About.of(intent.getStringExtra(OPEN_ABOUT)))
     }
 
     /** A waiting approval's mark as the server sends it (signal shape v 2). */
@@ -261,13 +264,13 @@ object AlertCenter {
      */
     private fun open(context: Context, alert: AlertAction.Show, start: InboxJump.Start = InboxJump.Start.ITEM): PendingIntent {
         val number = alert.slot.id + if (alert.item == null) 0 else 200 + 100 * start.ordinal
-        return PendingIntent.getActivity(context, number, openApp(context, alert.slot, alert.item, start), FLAGS)
+        return PendingIntent.getActivity(context, number, openApp(context, alert.slot, alert.item, start, alert.about), FLAGS)
     }
 
     /** The full page of a ringing alert: its fixed words and what it may lead to. */
     private fun page(context: Context, alert: AlertAction.Show): Intent =
         Intent(context, RingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
-            .putExtra(WORDS, alert.words).putExtra(SLOT, alert.slot.name).putExtra(ITEM, alert.item).putExtra(TEST, alert.test)
+            .putExtra(WORDS, alert.words).putExtra(SLOT, alert.slot.name).putExtra(ITEM, alert.item).putExtra(ABOUT, alert.about?.code).putExtra(TEST, alert.test)
 
     /** The screen is on and the phone is unlocked: the person is doing something else on it. Never during a call. */
     private fun inUse(context: Context): Boolean =
@@ -314,11 +317,19 @@ object AlertCenter {
         return when {
             alert.test -> builder.addAction(0, "Stop", tap(ACTION_STOP)).addAction(0, "Open", open(context, alert))
             // The phone shows three choices on a banner at most; "Delegate" is on the full page and in the thing itself.
-            // Until Inbox is in a real build, one thing is only opened, like several: "Approve" would promise too much.
-            alert.item != null && Place.INBOX.shownIn(BuildConfig.DEBUG) -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
+            // Only the test build's stand-in has these shortcuts. The real Inbox opens the thing at its detail view,
+            // where its own buttons (Approve and Reject, or Verify and Flag) are: here "Approve" would promise too much.
+            alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
             else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
         }
     }
+
+    /**
+     * Whether the ring page and the banner offer Approve, Reject and Delegate: only in a test build without a server,
+     * whose stand-in Inbox has them. A real build, and a test build signed in to a server, offer "Open".
+     */
+    fun standInShortcuts(): Boolean =
+        BuildConfig.DEBUG && !com.example.erp.core.SignInConfig(BuildConfig.SERVER, BuildConfig.CLIENT_ID, BuildConfig.APP_LINK_HOST, BuildConfig.APP_LINK_PATH).ready
 
     /** A choice was made, or the full page closed: the ringing stops. The quiet entry stays in the list. */
     fun stopRing(context: Context, slot: Slot) = NotificationManagerCompat.from(context).cancel(ringId(slot))

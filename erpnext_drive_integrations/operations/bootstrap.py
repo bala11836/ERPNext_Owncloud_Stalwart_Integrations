@@ -11,6 +11,24 @@ from urllib.parse import urlsplit
 
 import frappe
 
+# Site settings that only a test site may carry (P144: the load test's stand-in for the phone hardware check).
+TEST_ONLY_SETTINGS = frozenset({'custom_hr_face_test_stand_in', 'custom_hr_face_test_stand_in_until'})
+
+
+def refuse_test_only(profile, tier):
+    """P144: the load test's stand-in for the phone hardware check is never in a production profile."""
+    found = TEST_ONLY_SETTINGS & set(profile.get('site_settings') or {})
+    if tier != 'test' and found:
+        raise RuntimeError('This profile sets a test-site-only setting: ' + ', '.join(sorted(found)))
+
+
+def strip_test_only(config):
+    """Every configure (a deploy, a refresh) ends a load run, on every tier: the stand-in is switched on by hand for
+    one run on the test site, never by a profile."""
+    for key in TEST_ONLY_SETTINGS:
+        config.pop(key, None)
+    return config
+
 
 def configure(profile_path):
     profile = json.loads(Path(profile_path).read_text())
@@ -32,7 +50,9 @@ def configure(profile_path):
     if tier=='test':
         config.update({'pause_scheduler':True,'disable_scheduler':True,'mute_emails':True,
                        'cloud_push_enabled':False,'cloud_native_mobile_enabled':False})
+    refuse_test_only(profile, tier)
     config.update(profile.get('site_settings', {}))
+    strip_test_only(config)
     # A private profile cannot turn a production host into a refresh target.
     config['cloud_test_copy'] = tier=='test'
     config['cloud_test_refresh_enabled'] = tier=='test' and profile.get('refresh_ready') is True

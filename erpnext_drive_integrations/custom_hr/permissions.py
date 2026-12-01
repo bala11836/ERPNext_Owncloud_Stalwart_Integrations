@@ -48,11 +48,21 @@ def event_query(user=None):return _site_clause('Field Assignment Event',user or 
 def site_query(user=None):return _site_clause('Field Site',user or frappe.session.user)
 
 
-def has_permission(doc, user=None, permission_type=None):
+READ_LIKE = (None, 'read', 'select', 'print', 'report', 'export')
+
+
+def has_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
+    """Frappe's has_permission hook for the field records. Frappe calls it with keywords (`doc`, `ptype`, `user`,
+    `debug`) and passes only the names this function takes; it used to take `permission_type`, which Frappe never
+    sends, so every check was judged as a read (found 1 December 2026). Reading follows the person's sites. Nothing
+    is written through Frappe's own forms or REST: the services save these records themselves (`ignore_permissions`,
+    `flags.field_service`), so every other kind of access is refused, except the admin's write and create on a Field
+    Site (the site's own form)."""
     user=user or frappe.session.user
+    ptype=ptype or permission_type
     if user=='Guest':return False
-    if permission_type not in (None,'read','select','print','report','export'):
-        return is_manager(user) and doc.doctype=='Field Site'
+    if ptype not in READ_LIKE:
+        return ptype in ('write','create') and doc.doctype=='Field Site' and is_manager(user)
     if doc.doctype=='Field Attendance Entry':
         # P156: HR and the admin also open an entry whose rejection opened an attendance exception (its photograph too).
         from erpnext_drive_integrations.custom_hr import attendance_exception

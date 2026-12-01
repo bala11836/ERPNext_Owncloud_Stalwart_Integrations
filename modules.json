@@ -219,6 +219,8 @@
         "tests/test_custom_hr_app_settings.py",
         "tests/test_custom_hr_app_settings_site.py",
         "tests/test_custom_hr_face_recheck.py",
+        "tests/test_custom_hr_load_and_payslips.py",
+        "tools/load_test_field.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**"
       ],
@@ -252,7 +254,8 @@
         "tests/test_custom_hr_teams.py",
         "tests/test_custom_hr_app_settings.py",
         "tests/test_custom_hr_app_settings_site.py",
-        "tests/test_custom_hr_face_recheck.py"
+        "tests/test_custom_hr_face_recheck.py",
+        "tests/test_custom_hr_load_and_payslips.py"
       ],
       "upstream": [
         {

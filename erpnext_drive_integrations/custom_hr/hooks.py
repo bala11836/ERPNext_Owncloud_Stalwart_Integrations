@@ -36,6 +36,7 @@ has_permission = {doctype: "erpnext_drive_integrations.custom_hr.permissions.has
 ]}
 has_permission["Field Attendance Exception"] = "erpnext_drive_integrations.custom_hr.attendance_exception.has_permission"
 has_permission["Field Team Request"] = "erpnext_drive_integrations.custom_hr.teams.request_permission"
+# Pay records (decisions 13 and 26) are in pay_hooks.py, which the root hooks.py loads always.
 website_route_rules = [{"from_route": "/field-team", "to_route": "field_team"},
                        {"from_route": "/face-trial", "to_route": "face_trial"}]
 

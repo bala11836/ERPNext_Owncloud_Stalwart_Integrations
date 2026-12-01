@@ -1134,6 +1134,19 @@ or older than `attestation_list_max_days`; the admin is alerted), or `phone_revo
 or a phone with this key, and has not lifted it). A refused phone is recorded and gets no face data. Register again
 with a new challenge at any time (a new key replaces the old one).
 
+**Test site only (P144 load test):** while the site's stand-in is on (until a set time, at most 8 hours ahead), a
+made-up account of the seed's domain may send one self-signed certificate instead of Google's chain. The answer then
+has `attestation_code: test_stand_in`, the phone's record says so, and its face download holds made-up workers only.
+When the stand-in ends, such a phone is answered `phone_revoked` and wipes. A real person, or any site but a marked
+test copy, always gets the real check. The app never needs this.
+
+### `my_pay_details` (GET, `erpnext_drive_integrations.custom_hr.pay_privacy.my_pay_details`)
+
+The signed-in person's own salary package and bank details, read-only, for My HR (owner, decision 26: a person still
+sees their own; the Employee form shows these fields to the HR Head and the admin only). Answers `employees`: one
+item per Employee record of the person, with `employee`, `employee_name`, `salary_currency`, `ctc`, `salary_mode`,
+`bank_name`, `bank_ac_no` and `iban`. Never anyone else's; refused for a visitor who is not signed in.
+
 ### `face_phone_status` (GET)
 
 Takes `device_id`. Answers `phone_state` and `limits`, so a phone always

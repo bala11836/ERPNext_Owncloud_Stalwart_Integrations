@@ -67,7 +67,8 @@ def sync(device_id, captures=None, attempts=None, request_id=None, complete=True
     complete = complete not in (False, 0, '0', 'false', 'False')
     return request_log.once('face_sync', request_id, lambda: _sync(phone, user, captures, attempts, started, complete,
                                                                    last_upload),
-                            content=dict(device_id=device_id, captures=captures, attempts=attempts, complete=complete))
+                            content=dict(device_id=device_id, captures=captures, attempts=attempts, complete=complete),
+                            refresh=lambda: face_phone.fresh_state(device_id))
 
 
 def _sync(phone, user, captures, attempts, started=None, complete=True, last_upload=False):

@@ -196,9 +196,10 @@ def limit(key):
     return lambda: value(key)
 
 
-def limited(key):
+def limited(key, method=None, id_of=None, header=True):
     """Frappe's rate limit per person and hour (POST), with the setting's number read at every call, and the code
-    `limit_reached` beside the refusal, as on every face refusal (P125, P135)."""
+    `limit_reached` beside the refusal, as on every face refusal (P125, P135). With `method` and `id_of` (P157), a
+    resend that will only get its kept first answer (request_log.is_repeat) is not counted."""
     def decorate(fn):
         import functools
 
@@ -208,6 +209,10 @@ def limited(key):
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            if method:
+                from erpnext_drive_integrations.custom_hr import request_log
+                if request_log.is_repeat(method, id_of(kwargs), header):
+                    return fn(*args, **kwargs)
             try:
                 return inner(*args, **kwargs)
             except frappe.RateLimitExceededError:

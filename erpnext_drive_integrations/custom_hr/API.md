@@ -74,7 +74,8 @@ location answers `mock_location` too (P136):
 | `not_yours`, `not_returned`, `reason_needed` | a correction |
 | `no_employee`, `supervisor_records`, `not_your_site`, `company_mismatch` | who may check in where |
 | `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
-| `request_id_mismatch` | the same request ID (or `capture_id`) sent again with other content (P157) |
+| `request_id_mismatch` | the same request ID (or `capture_id`) sent again with other content, or a header and an argument that differ (P157) |
+| `payload_invalid` | a `payload` that is no object (P157 review) |
 | `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
 | `return_off`, `decision_unknown` | `review`: `Return` is no longer possible (P156); a decision that is not `Approve` or `Reject` |
 | `not_allowed` | the person may not do this: for example `move` by anyone but HR, the admin or the worker's own supervisor, `review` of a check-in that HR confirms, `hr_confirm` by anyone but HR or the admin (owner, 1 December 2026) |
@@ -122,6 +123,7 @@ phone app makes is carried out once per ID, the same way:
 | Call | The ID it is kept under |
 |:--|:--|
 | `save_capture`, `face_capture` | `capture_id` in `payload` (the attempt; `request_id` names the entry and stays across a Draft's corrections) |
+| `face_identify` | `attempt_id` (a pick, with `employee`, needs it: `attempt_id_needed`; a check without one writes nothing) |
 | `self_check_in`, `self_correct`, `self_check_out` | `request_id` in `payload` |
 | `submit`, `verify`, `review`, `review_many`, `hr_confirm`, `attendance_exception_review` | `request_id` |
 | `face_enrol`, `face_registration_decide`, `face_queue_resolve`, `face_queue_reject` | `request_id` |
@@ -130,9 +132,19 @@ phone app makes is carried out once per ID, the same way:
 | `mobile_push.api.register_device`, `unregister_device` | `request_id` |
 | `drive_store.api.upload_photo` | `client_id` in `payload` |
 
+- **The phone app always sends one** (owner, 1 December 2026: there is no older phone app; the first release is the
+  first). A write from the app (`X-App-Version` sent) without its ID is refused: "This request has no request
+  identifier. Update the app.", code `request_id_needed`. The web pages, which send no app version, work without one,
+  as before. The calls kept under `capture_id`, `client_id` or `attempt_id` refuse a missing one with their own
+  message, as before.
 - **The header:** a call sent without the argument takes its ID from the `X-Request-ID` header, when that is an ID
-  (16 to 80 of `A-Z a-z 0-9 _ -`; anything else in the header is ignored, never refused). The argument wins. One ID
-  belongs to one write: the same ID sent to another call is refused (`request_id_used`).
+  (16 to 80 of `A-Z a-z 0-9 _ -`; anything else in the header is ignored, never refused). **Both sent and different
+  is refused** (`request_id_mismatch`): send the same value in both, or only one. The calls kept under `capture_id`,
+  `client_id` or `attempt_id` do not compare the header with that ID (for `save_capture` and the own check-in calls,
+  the payload's `request_id` is compared). One ID belongs to one write: the same ID sent to another call is refused
+  (`request_id_used`). That refusal tells only that the ID is taken, never by whom or for what; `request_status` of
+  someone else's ID answers exactly as an unknown one. IDs are random, so this tells nobody anything about another
+  person's work.
 - **The content:** a SHA-256 of what the call was sent is kept beside its first answer (only the hash). A repeat
   with the same content answers the **full first answer** with `repeated: true` (also `self_check_in` and
   `save_capture`); the same ID with **other content** is refused: "This request identifier was already used for a
@@ -141,7 +153,21 @@ phone app makes is carried out once per ID, the same way:
 - **How long:** IDs and their first answers are kept `request_keep_days` (admin setting in Field Face Settings,
   default 90, range 90 to 365). After that a repeat is carried out again, and the record's own state decides (an
   own check-in or a capture answers its entry, with `repeated: true`; a decision answers `not_ready` or `changed`).
-- **Still running:** as above, `in_progress` (409).
+- **A resend carries the identical payload.** Keep each write in the outbox exactly as it was first sent (frozen:
+  the same photo bytes, the same times, the same `session_attempts`), and send it again unchanged. A payload rebuilt
+  for the resend is another request (`request_id_mismatch`).
+- **Drop outbox items older than `keep_days`** (in every `request_status` answer): the server has forgotten their IDs,
+  so a resend would be carried out again. Ask `request_status` first, and show the person what was not sent.
+- **Fields that describe now are read again on a repeat** (P157 review): `face_phone_register` and `face_sync`
+  answer a repeat with the first answer, but `phone_state`, `limits`, the clock (`server_now_utc`, `time_zone`),
+  `data_epoch` and the face part's `version` are today's. A phone whose face part was taken away since learns it
+  from the repeat too.
+- **Rate limits count new calls only:** a resend that gets its kept first answer is not counted towards the hourly
+  limits (`face_enrol`, `face_identify`, `face_capture`, `face_sync`, `register_device`, `unregister_device`).
+- **A payload that is no object** (a list, a text, unreadable JSON) is refused plainly: "The request could not be
+  read. Update the app.", code `payload_invalid`, rather than failing as a server error.
+- **Still running:** as above, `in_progress` (409). A row whose answer never came (its call ended without
+  committing it) is treated as abandoned after 10 minutes: it is removed and the resend carries the request out.
 - **Refused:** a refused call keeps nothing, so its ID can be sent again after the correction.
 - **Not yet:** team moves (`move`, `enroll`) and `face_withdraw` are being rebuilt (P159) and get the ID then.
 
@@ -833,7 +859,8 @@ Both answer the capture as `face_capture` does (with `suggested_employee`), with
 Takes `request_id` (for `save_capture`, `face_capture` and `upload_photo`, the `capture_id` or `client_id` they are
 kept under; an own check-in's or a capture's entry is also found by its `request_id`). For the signed-in person's own
 IDs only. Every write in "Every write, once" is covered. Answers `request_id`, `received` (true when the server has
-the ID), `state` (`done` or `not_received`), `keep_days` (how long the server keeps IDs) and `found[]`:
+the ID), `state` (`done`, `in_progress` when the call is written down but its answer is not there yet, or
+`not_received`), `keep_days` (how long the server keeps IDs) and `found[]`:
 
 - `what: "call"`: a call carried out with this ID: `method`, `at`, `entry`, `answer` (what the call answered), and
   `state_now` (the entry's state now);
@@ -1132,7 +1159,9 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |
 | `request_id_used` | the request ID was used by someone else or for another call (`face_enrol`, `face_registration_decide`, `face_sync`, `face_reregistration_request`, and every write since P157) |
-| `request_id_mismatch` | the same request ID with other content (P157) |
+| `request_id_mismatch` | the same request ID with other content, or a header and an argument that differ (P157) |
+| `attempt_id_needed` | `face_identify` with `employee` (a pick) but no `attempt_id` (P157 review) |
+| `payload_invalid` | `face_capture`'s `payload` is no object (P157 review) |
 | `in_progress` | 409: the first call with this request ID has not finished; send it again in a moment |
 | `refused` | any other rule |
 

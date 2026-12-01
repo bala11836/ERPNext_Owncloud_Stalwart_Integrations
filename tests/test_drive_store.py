@@ -175,12 +175,13 @@ class Upload(unittest.TestCase):
         self.user = mock.patch.object(api, 'require_user', return_value='a@example.com')
         self.user.start()
         self.addCleanup(self.user.stop)
-        # The request log runs for real in test_request_ids; here it only carries the call out (P157).
-        from erpnext_drive_integrations.custom_hr import request_log
-        self.once = mock.patch.object(request_log, 'once',
-                                      side_effect=lambda method, rid, action, reference=None, content=None: action())
-        self.logged = self.once.start()
-        self.addCleanup(self.once.stop)
+        # P157 review: the real request log, on an in-memory App Request table (tests/request_log_site.py).
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('request_log_site', Path(__file__).with_name('request_log_site.py'))
+        site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site)
+        self.log = site.RealLog(frappe).start()
+        self.addCleanup(self.log.stop)
 
     def test_a_retry_returns_the_same_photo_and_writes_nothing(self):
         frappe.db.get_value = mock.Mock(return_value=types.SimpleNamespace(name='DP-1', taken_by='a@example.com', site='S1', path='p.jpg'))
@@ -188,9 +189,20 @@ class Upload(unittest.TestCase):
             result = api.upload_photo({'client_id': CLIENT, 'site': 'S1', 'photo': 'x'})
         self.assertEqual(result, {'name': 'DP-1', 'path': 'p.jpg', 'repeated': True})
         put.assert_not_called()
-        method, rid = self.logged.call_args[0][:2]
-        self.assertEqual((method, rid), ('upload_photo', CLIENT), 'kept once per client_id (P157)')
-        self.assertEqual(self.logged.call_args[1]['content']['client_id'], CLIENT)
+        row, = self.log.by_id(CLIENT)
+        self.assertEqual((row.method, row.user), ('upload_photo', 'a@example.com'), 'kept once per client_id (P157)')
+        self.assertEqual(json.loads(row.outcome), {'name': 'DP-1', 'path': 'p.jpg', 'repeated': True})
+        again = api.upload_photo({'client_id': CLIENT, 'site': 'S1', 'photo': 'x'})
+        self.assertEqual(again, {'name': 'DP-1', 'path': 'p.jpg', 'repeated': True})
+        with self.assertRaises(Thrown):  # the same client_id with another photo (P157)
+            api.upload_photo({'client_id': CLIENT, 'site': 'S1', 'photo': 'y'})
+        self.assertEqual(self.log.response.get('code'), 'request_id_mismatch')
+
+    def test_a_payload_that_is_no_object_is_refused_plainly(self):
+        for bad in ('[1, 2]', '"text"', 'not json', 7):
+            with self.assertRaises(Thrown, msg=repr(bad)):
+                api.upload_photo(bad)
+            self.assertEqual(self.log.response.get('code'), 'payload_invalid')
 
     def test_someone_elses_photo_id_is_refused(self):
         frappe.db.get_value = mock.Mock(return_value=types.SimpleNamespace(name='DP-1', taken_by='b@example.com', site='S1', path='p.jpg'))

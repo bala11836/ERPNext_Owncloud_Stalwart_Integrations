@@ -22,8 +22,10 @@ def face_phone_challenge(device_id):
 def face_phone_register(device_id, chain, request_id=None):
     # Optional `request_id` (P157): a resend after a lost answer answers the first answer.
     from erpnext_drive_integrations.custom_hr import face_phone
+    # A repeat re-reads the phone's state now (revoked since? limits changed?), not the state of the first answer.
     return request_log.once('face_phone_register', request_id, lambda: face_phone.register(device_id, data(chain)),
-                            content=dict(device_id=device_id, chain=data(chain)))
+                            content=dict(device_id=device_id, chain=data(chain)),
+                            refresh=lambda: face_phone.fresh_state(device_id))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -60,7 +62,7 @@ def face_download(device_id, since=None, after=None, version=None):
 
 
 @frappe.whitelist(methods=['POST'])
-@face_settings.limited('capture_per_hour')
+@face_settings.limited('capture_per_hour', 'face_sync', lambda kwargs: kwargs.get('request_id'))
 def face_sync(device_id, captures=None, attempts=None, request_id=None, complete=True):
     from erpnext_drive_integrations.custom_hr import face_sync as sync
     return sync.sync(device_id, data(captures), data(attempts), request_id, complete)

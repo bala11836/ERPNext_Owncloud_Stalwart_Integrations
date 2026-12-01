@@ -214,6 +214,18 @@ def _save(doc):
     return doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
 
 
+def record_refused(user, device_id, attested_at, values):
+    """Background job: the phone's record says it was refused, with the check's result, for the admin (P135). A
+    registration that succeeded after this refusal wins: the record is then left as it is."""
+    doc = _phone(user, device_id)
+    if doc and doc.get('state') == 'Active' and str(doc.get('attested_at') or '') > str(attested_at):
+        return
+    doc = doc or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
+    doc.update(dict(values, state='Refused', face_granted=0, public_key='', key_kind=None, key_sha256=None,
+                    attested_at=attested_at, last_contact=attested_at))
+    _save(doc)
+
+
 def register(device_id, chain):
     """Register this phone for the face part with its key's attestation chain (leaf first, Base64 DER each)."""
     user = require_user()
@@ -253,11 +265,18 @@ def register(device_id, chain):
         except face_crypto.KeyUnsupported as error:
             receivable, why = False, str(error)
     if not (verdict.ok and receivable):
-        doc.update(dict(state='Refused', face_granted=0, public_key='', key_kind=None, key_sha256=None,
-                        attestation_code=verdict.code if not verdict.ok else 'key_unsupported'))
-        _save(doc)
-        frappe.db.commit()  # the refusal stays on the phone's record for the admin, although the call fails
-        frappe.local.response['attestation_code'] = doc.attestation_code
+        code = verdict.code if not verdict.ok else 'key_unsupported'
+        # The refusal stays on the phone's record for the admin, although the call fails. It is written by a
+        # background job queued now (not after a commit), never by a commit inside this request: a commit here would
+        # also commit the request ID's row (request_log.once) without its answer, and every resend would then wait
+        # for an answer that never comes (P157 review).
+        frappe.enqueue('erpnext_drive_integrations.custom_hr.face_phone.record_refused', queue='short',
+                       enqueue_after_commit=False, user=user, device_id=device_id, attested_at=str(doc.attested_at),
+                       values=dict(attestation_code=code, security_level=verdict.security_level,
+                                   verified_boot_state=verdict.verified_boot_state,
+                                   device_locked=1 if verdict.device_locked else 0,
+                                   os_patch_level=verdict.os_patch_level, package=verdict.package))
+        frappe.local.response['attestation_code'] = code
         if verdict.ok:
             refuse(f'This phone’s key cannot receive face data ({why}). Update the app.', 'phone_key_unsupported')
         refuse('This phone did not pass the hardware check (a locked, unmodified phone running our app is needed). '
@@ -271,6 +290,15 @@ def register(device_id, chain):
                     revoked_by=None, revoked_reason=None, revoked_kind=None, revocation_lifted=0))
     _save(doc)
     return {'phone': doc.name, **answer_state(doc)}
+
+
+def fresh_state(device_id):
+    """The phone's state, limits, clock and restore marker now, for a repeated answer (P157 review): a resend must
+    not tell a phone it may keep face data that was taken away since, nor give it old limits. The face part's version
+    too, which `face_sync` answers. Nothing when the phone has no record."""
+    from erpnext_drive_integrations.custom_hr.access import require_user
+    doc = _phone(require_user(), _device_id(device_id))
+    return dict(answer_state(doc), version=current_version()) if doc else {}
 
 
 def answer_state(doc, limits=None):

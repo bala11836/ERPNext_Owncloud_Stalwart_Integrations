@@ -199,13 +199,23 @@ def with_id(result, payload):
 
 
 def with_payload_id(payload):
-    """The request ID of a call that takes a `payload`: inside it, or else the `X-Request-ID` header (P157)."""
-    payload = data(payload) or {}
-    if not payload.get('request_id'):
-        header = request_log.given(None)
-        if header:
-            payload['request_id'] = header
+    """The request ID of a call that takes a `payload`: inside it, or else the `X-Request-ID` header; both sent and
+    different is refused (`request_id_mismatch`). A payload that is no object is refused (`payload_invalid`) (P157)."""
+    payload = request_log.payload(payload)
+    request_id = request_log.given(payload.get('request_id'))
+    if request_id:
+        payload['request_id'] = request_id
     return payload
+
+
+def _payload_key(name):
+    """For the rate limits: the ID a payload call is kept under."""
+    def key(kwargs):
+        try:
+            return request_log.payload(kwargs.get('payload')).get(name)
+        except Exception:  # a payload that cannot be read is refused by the call itself
+            return None
+    return key
 
 
 @frappe.whitelist(methods=['POST'])
@@ -222,7 +232,7 @@ def save_capture(payload):
     payload = with_payload_id(payload)
     capture_id = payload.get('capture_id')
     out = request_log.once('save_capture', capture_id if isinstance(capture_id, str) else None,
-                           lambda: service.capture(payload), content=payload)
+                           lambda: service.capture(payload), content=payload, required=False, header=False)
     return dict(out, request_id=payload.get('request_id'), **({'capture_id': capture_id} if capture_id else {}))
 
 
@@ -396,7 +406,7 @@ def my_records():
 # face_phone.py); see face_service.py. Rate limits per person (P125): a face search is a lookup against the project,
 # so nobody may run it without bound; the numbers are admin settings since P135 (Field Face Settings, face_settings.py).
 @frappe.whitelist(methods=['POST'])
-@face_settings.limited('enrol_per_hour')
+@face_settings.limited('enrol_per_hour', 'face_enrol', lambda kwargs: kwargs.get('request_id'))
 def face_enrol(employee,photos,consent,live_step=None,override_reason=None,points=None,straight_on=None,request_id=None):
     # Optional for older apps: `request_id`, so a resend after a lost answer gets the first answer and registers
     # nothing again, nor replaces the consent just recorded (P157, owner 1 December 2026).
@@ -409,10 +419,21 @@ def face_enrol(employee,photos,consent,live_step=None,override_reason=None,point
 
 
 @frappe.whitelist(methods=['POST'])
-@face_settings.limited('identify_per_hour')
+@face_settings.limited('identify_per_hour', 'face_identify', lambda kwargs: kwargs.get('attempt_id'), header=False)
 def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None,points=None,session_attempts=None):
+    # Kept once per `attempt_id` (P157 review): a pick sent again counts once towards the picks and hand-mark limits,
+    # and the project manager is told once. A pick (`employee`) needs its `attempt_id`.
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,photo,shift,live_step,employee,attempt_id,data(points),data(session_attempts))
+    if employee and not attempt_id:
+        request_log.refuse('A picked worker needs the attempt’s identifier. Update the app.', 'attempt_id_needed')
+    out = request_log.once('face_identify', attempt_id if isinstance(attempt_id, str) and attempt_id else None,
+                           lambda: face_service.identify(site,photo,shift,live_step,employee,attempt_id,data(points),
+                                                         data(session_attempts)),
+                           content=dict(site=site,photo=photo,shift=shift,live_step=live_step,employee=employee,
+                                        points=data(points),session_attempts=data(session_attempts)),
+                           required=False, header=False)
+    out.pop('request_id', None)  # kept under the attempt_id; the answer is the check's as before
+    return out
 
 
 @frappe.whitelist(methods=['GET'])
@@ -457,14 +478,14 @@ def face_withdraw(employee,reason,remarks=None):
 
 # Face capture queue (P95): team photographs sent without choosing the worker; see face_queue.py.
 @frappe.whitelist(methods=['POST'])
-@face_settings.limited('capture_per_hour')
+@face_settings.limited('capture_per_hour', 'face_capture', _payload_key('capture_id'), header=False)
 def face_capture(payload):
     # Kept once per `capture_id`, as save_capture (P157).
     from erpnext_drive_integrations.custom_hr import face_queue
-    payload = data(payload) or {}
+    payload = request_log.payload(payload)
     capture_id = payload.get('capture_id')
     out = request_log.once('face_capture', capture_id if isinstance(capture_id, str) else None,
-                           lambda: face_queue.add(payload), content=payload)
+                           lambda: face_queue.add(payload), content=payload, required=False, header=False)
     out.pop('request_id', None)  # kept under the capture_id; the answer names the capture as before
     return out
 

@@ -630,8 +630,6 @@ class Records(unittest.TestCase):
         self.assertNotIn('Return for correction** appears', approval)
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class SupervisorReview(Base):
@@ -871,3 +869,6 @@ class FirstRegistration(Base):
         self.patch(fs, 'tell', lambda people, title, *a, **k: told.append((people, title)))
         fs.notify_confirmers('EMP-1', 'sup@x', 'first')
         self.assertEqual(told, [(['pm@x'], 'A first face registration needs your approval')])
+
+if __name__ == '__main__':
+    unittest.main()

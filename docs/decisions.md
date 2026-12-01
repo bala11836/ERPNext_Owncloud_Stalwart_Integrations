@@ -340,6 +340,29 @@ discussion that led to a decision is not repeated here.
   the same ID.
 - **Not included:** team moves (`move`, `enroll`) and `face_withdraw`, which P159 rebuilds; they get the ID there.
   The leave, delegation, crash-report and workflow-approval writes come with their own items (P145, P110, P150, P118).
+- **After the independent review of `60a28c1`:**
+  - **The phone app must send an ID** (owner's decision, 1 December 2026: there is no older phone app; the first
+    release is the first): a write with `X-App-Version` and no ID is refused `request_id_needed`. The web pages, which
+    send no app version, keep working without one.
+  - **No commit inside a call that keeps its ID.** `face_phone.register` committed its refusal so the admin would see
+    it; that also committed the ID's row without its answer, and every resend would have waited for 90 days. The
+    refused phone's record is now written by a background job queued at once (`record_refused`), and the log treats a
+    row without its answer older than 10 minutes as abandoned (removed, the request carried out), as a net.
+  - **A pick is kept once per `attempt_id`** (`face_identify`), so a resent pick counts once towards the picks and
+    hand-mark limits and the project manager is told once; a pick without one is refused (`attempt_id_needed`).
+  - **Two IDs for one call** (header and argument differ) are refused (`request_id_mismatch`).
+  - **A repeat reads now's fields again** (the phone's state, limits, clock, restore marker, the face part's
+    version), so a resend cannot keep a phone on face data that was taken away.
+  - **Rate limits count new calls only**; a resend that gets its kept answer is not counted.
+  - **Tasks' proof photo is part of the fingerprint** (its hash, not "a photo or none").
+  - **A payload that is no object** is refused `payload_invalid` instead of a server error.
+  - **MariaDB's snapshot-isolation error (1020)** is already raised by the pinned Frappe (v16.60.2) as
+    `QueryDeadlockError` (`frappe/database/mariadb/database.py`, `is_deadlocked`: `ER.LOCK_DEADLOCK` and
+    `ER.CHECKREAD`), which `_busy` catches; nothing to add. A test of two identical calls at once on the test site
+    is still due (P144).
+  - **The tests:** Tasks and the photo store now run the real request log on an in-memory table
+    (`tests/request_log_site.py`); two test files had their `if __name__` block before their last tests, so CI (which
+    runs each file as a script) skipped those tests; fixed.
 
 ### Exceptions for supervisor reviews, a first face registration approved, HR's attendance after a rejection, no send-back in the engineer's check (P156)
 

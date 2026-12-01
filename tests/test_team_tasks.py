@@ -627,35 +627,18 @@ class RequestIds(AppAdditions):
 
     def setUp(self):
         super().setUp()
-        import sys
-        from unittest import mock
-        self.seen = {}
-
-        def once(method, request_id, action, reference=None, content=None):
-            # the contract of custom_hr.request_log.once: first answer kept; same ID, other call or (P157) other
-            # content: refused
-            if request_id in self.seen:
-                first_method, first_content, first = self.seen[request_id]
-                if first_method != method:
-                    raise RuntimeError('This request identifier is already used.')
-                if first_content != content:
-                    raise RuntimeError('This request identifier was already used for a different request.')
-                return dict(first, repeated=True)
-            result = action()
-            self.seen[request_id] = (method, content, result)
-            return result
-        fake_log = mock.Mock(once=once, given=lambda request_id=None: request_id or None)
-        self.patches = [mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.request_log': fake_log}),
-                        mock.patch('erpnext_drive_integrations.custom_hr.request_log', fake_log, create=True)]
-        for p in self.patches:
-            p.start()
-        for name in ('savepoint', 'rollback'):
-            if not hasattr(api.frappe.db, name):
-                setattr(api.frappe.db, name, lambda *a, **k: None)
-
-    def tearDown(self):
-        for p in self.patches:
-            p.stop()
+        # P157 review: the real request log, on an in-memory App Request table (tests/request_log_site.py).
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('request_log_site', Path(__file__).with_name('request_log_site.py'))
+        site = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site)
+        self.log = site.RealLog(api.frappe).start()
+        self.addCleanup(self.log.stop)
+        for name, fn in (('savepoint', self.log.savepoint), ('rollback', self.log.rollback)):
+            original = getattr(api.frappe.db, name, None)
+            setattr(api.frappe.db, name, fn)
+            self.addCleanup(setattr, api.frappe.db, name, original) if original else self.addCleanup(
+                delattr, api.frappe.db, name)
 
     def test_a_retry_with_the_same_id_makes_one_task(self):
         self.as_user(HEAD)
@@ -671,16 +654,23 @@ class RequestIds(AppAdditions):
         self.as_user(HEAD)
         api.add('Fix the gate', project='Site 1', department='Assets', responsible=MECH, due_date='2026-12-05',
                 request_id='rq-fedcba9876543210')
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(Exception) as refused:
             api.add('Paint the gate', project='Site 1', department='Assets', responsible=MECH,
                     due_date='2026-12-05', request_id='rq-fedcba9876543210')
+        self.assertIn('different request', str(refused.exception))
+        self.assertEqual(self.log.response.get('code'), 'request_id_mismatch', 'its own code (P157)')
 
     def test_a_refused_add_keeps_nothing_and_answers_plainly(self):
         self.as_user(HEAD)
         out = api.add('No date', project='Site 1', department='Assets', responsible=MECH,
                       request_id='rq-aaaaaaaaaaaaaaaa')
         self.assertEqual(out['code'], 'date_needed')
-        self.assertNotIn('rq-aaaaaaaaaaaaaaaa', self.seen, 'a refused call is not kept as an answer')
+        self.assertEqual(self.log.by_id('rq-aaaaaaaaaaaaaaaa'), [], 'a refused call is not kept as an answer')
+
+    def test_a_proof_photo_is_part_of_the_content(self):
+        # P157 review: the photo's own fingerprint, not "a photo or none": another proof photo is another request.
+        source = (Path(api.__file__)).read_text(encoding='utf-8')
+        self.assertIn("'photo': hashlib.sha256(str(photo).encode()).hexdigest() if photo else None", source)
 
 if __name__ == '__main__':
     unittest.main()

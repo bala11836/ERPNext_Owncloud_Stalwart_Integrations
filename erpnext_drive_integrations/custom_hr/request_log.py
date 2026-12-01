@@ -15,9 +15,11 @@ takes the ID, as the argument `request_id` or, when that is not sent, the `X-Req
 what was sent is kept beside the first answer, and the same ID with other content is refused
 (`request_id_mismatch`); `status` answers for every write, and says plainly when an ID never arrived.
 """
+import functools
 import hashlib
 import json
 import re
+from datetime import timedelta
 
 import frappe
 
@@ -29,6 +31,13 @@ USED = 'This request identifier is already used.'
 MISMATCH = 'This request identifier was already used for a different request. Make a new one for this request.'
 HEADER = 'X-Request-ID'
 IN_PROGRESS = 'This request is still being carried out. Wait a moment and send it again.'
+NEEDED = 'This request has no request identifier. Update the app.'
+PAYLOAD = 'The request could not be read. Update the app.'
+# A row written down whose answer never came: its call ended without committing an answer (the review of P157 found
+# one path that committed early). No request runs this long (the web server stops a request after a few minutes), so
+# such a row is abandoned: it is removed and the call is carried out, instead of answering `in_progress` for the whole
+# keep time.
+ABANDONED_AFTER = timedelta(minutes=10)
 
 
 def clean(request_id):
@@ -40,16 +49,44 @@ def clean(request_id):
     return request_id
 
 
-def given(request_id=None):
-    """The ID of this call: the argument when sent, else the `X-Request-ID` header (P157, S-I1). A header that is not
-    an ID (some other tool's tracing value) is ignored rather than refused, so it never turns a call away."""
-    if request_id not in (None, ''):
-        return request_id
-    try:
-        header = frappe.get_request_header(HEADER)
-    except Exception:  # no request (a job, a test without one)
-        header = None
+def _header():
+    """The `X-Request-ID` header when it is an ID; None otherwise. Looked up when needed, so a job or a test's small
+    fake Frappe without it still works (as handshake.app_version)."""
+    read = getattr(frappe, 'get_request_header', None)
+    header = read(HEADER) if read else None
     return header if isinstance(header, str) and ID.fullmatch(header) else None
+
+
+def given(request_id=None, header=True):
+    """The ID of this call: the argument when sent, else the `X-Request-ID` header (P157, S-I1). A header that is not
+    an ID (some other tool's tracing value) is ignored rather than refused, so it never turns a call away. When both
+    are sent and differ, the call is refused (`request_id_mismatch`): one of them would be a different request.
+    `header=False` for a call kept under another ID (`capture_id`, `client_id`, `attempt_id`)."""
+    sent = _header() if header else None
+    if request_id not in (None, ''):
+        if sent and isinstance(request_id, str) and sent != request_id:
+            refuse(MISMATCH, 'request_id_mismatch')
+        return request_id
+    return sent
+
+
+def native():
+    """True for a call from the phone app, which always sends `X-App-Version` (P158). The web pages send none."""
+    from erpnext_drive_integrations.custom_hr import handshake
+    return handshake.app_version() is not None
+
+
+def payload(value):
+    """A call's `payload` as an object (a JSON text is read); anything else is refused plainly (`payload_invalid`)
+    rather than failing as a server error."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            value = None
+    if not isinstance(value, dict):
+        refuse(PAYLOAD, 'payload_invalid')
+    return value
 
 
 def fingerprint(content):
@@ -60,12 +97,10 @@ def fingerprint(content):
 
 
 def keep_days():
-    """How long an ID is kept: the admin setting, never below 90 days (a phone may stay offline that long)."""
-    try:
-        from erpnext_drive_integrations.custom_hr import face_settings
-        return max(KEEP_DAYS, int(face_settings.value('request_keep_days')))
-    except Exception:
-        return KEEP_DAYS
+    """How long an ID is kept: the admin setting, never below 90 days (a phone may stay offline that long). Before the
+    settings exist (a site not yet migrated) the settings module answers the default itself."""
+    from erpnext_drive_integrations.custom_hr import face_settings
+    return max(KEEP_DAYS, int(face_settings.value('request_keep_days')))
 
 
 def answer(result, request_id, repeated=False):
@@ -114,6 +149,18 @@ def _same_content(row, method, digest):
     return True
 
 
+def _abandoned(row):
+    """A row written down long ago whose answer never came (see ABANDONED_AFTER)."""
+    created = row.get('creation')
+    if not created:
+        return False
+    try:
+        created = frappe.utils.get_datetime(created)
+        return frappe.utils.now_datetime() - created > ABANDONED_AFTER
+    except (AttributeError, TypeError, ValueError):  # a creation time that cannot be read: not abandoned
+        return False
+
+
 def _earlier(method, request_id, user, current=False, digest=None):
     """The answer the first call with this ID got, or None when there was none. An ID belongs to the person and
     the call that used it first: nobody learns from an ID what someone else did.
@@ -137,12 +184,12 @@ def _earlier(method, request_id, user, current=False, digest=None):
     answer. Either way a resend is never carried out twice and never refused as "already used"."""
     try:
         if current:
-            rows = frappe.db.sql(f'SELECT `user`, `method`, `outcome`, `content_digest` FROM `tab{LOG}` '
-                                 'WHERE `request_id` = %s LOCK IN SHARE MODE', (request_id,), as_dict=True)
+            rows = frappe.db.sql(f'SELECT `name`, `creation`, `user`, `method`, `outcome`, `content_digest` FROM '
+                                 f'`tab{LOG}` WHERE `request_id` = %s LOCK IN SHARE MODE', (request_id,), as_dict=True)
             row = rows[0] if rows else None
         else:
             row = frappe.db.get_value(LOG, {'request_id': request_id},
-                                      ['user', 'method', 'outcome', 'content_digest'], as_dict=True)
+                                      ['name', 'creation', 'user', 'method', 'outcome', 'content_digest'], as_dict=True)
     except _busy():
         in_progress()
     if not row:
@@ -152,13 +199,18 @@ def _earlier(method, request_id, user, current=False, digest=None):
     if not _same_content(row, method, digest):
         refuse(MISMATCH, 'request_id_mismatch')
     if not row.outcome:
+        if _abandoned(row):
+            # Its call ended without its answer long ago: nothing will finish it. Removed, and this call carries the
+            # request out (the review of P157).
+            frappe.db.delete(LOG, {'name': row.name})
+            return None
         # Written down, but its answer is not (yet) there: the first call is still running. A locking read waits for
         # it; when even that finds no answer, the app is told to wait.
         return in_progress() if current else _earlier(method, request_id, user, current=True, digest=digest)
     return answer(json.loads(row.outcome), request_id, repeated=True)
 
 
-def once(method, request_id, action, reference=None, content=None):
+def once(method, request_id, action, reference=None, content=None, required=True, header=True, refresh=None):
     """Carry `action` out once for this request ID and answer the same on every repeat.
 
     The ID is written down first, inside the same transaction as the action: a second call that arrives while the
@@ -169,15 +221,24 @@ def once(method, request_id, action, reference=None, content=None):
 
     `content` is what the call was sent (P157): its fingerprint is kept, and a repeat with other content is refused
     (`request_id_mismatch`) instead of answering the first answer for something else. Without an argument the ID
-    comes from the `X-Request-ID` header (`given`)."""
-    request_id = clean(given(request_id))
+    comes from the `X-Request-ID` header (`given`; `header=False` for a call kept under another ID).
+
+    `required` (owner, 1 December 2026: there is no older phone app; the first release is the first): a write from
+    the phone app (`X-App-Version` sent) without an ID is refused (`request_id_needed`); the web pages, which send no
+    app version, work as before.
+
+    `refresh` gives the fields of an answer that describe now, not then (the clock, the phone's state, the limits,
+    the restore marker): a repeat gets the first answer with them read again (the review of P157)."""
+    request_id = clean(given(request_id, header))
     if not request_id:
+        if required and native():
+            refuse(NEEDED, 'request_id_needed')
         return action()
     user = frappe.session.user
     digest = fingerprint(content)
     earlier = _earlier(method, request_id, user, digest=digest)
     if earlier:
-        return earlier
+        return fresh(earlier, refresh)
     from erpnext_drive_integrations.custom_hr import handshake
     # P158: the app version that sent it (X-App-Version), so a fault can be traced to the app that made it.
     row = frappe.get_doc(dict(doctype=LOG, request_id=request_id, user=user, method=method,
@@ -189,7 +250,8 @@ def once(method, request_id, action, reference=None, content=None):
         # The first call's transaction has ended (InnoDB waited for it): its row is there, but only a locking read
         # sees it.
         frappe.clear_messages()
-        return _earlier(method, request_id, user, current=True, digest=digest) or in_progress()
+        earlier = _earlier(method, request_id, user, current=True, digest=digest)
+        return fresh(earlier, refresh) if earlier else in_progress()
     except _busy():
         in_progress()
     result = action()
@@ -198,6 +260,42 @@ def once(method, request_id, action, reference=None, content=None):
         values.update(reference_doctype=ENTRY, reference_name=reference)
     frappe.db.set_value(LOG, row.name, values, update_modified=False)
     return answer(result, request_id)
+
+
+def fresh(earlier, refresh):
+    """A repeat's first answer with the fields that describe now read again (see `once`)."""
+    if refresh:
+        earlier.update(refresh() or {})
+    return earlier
+
+
+def is_repeat(method, request_id, header=True):
+    """True when this person's call already has a kept answer under this ID: a resend that will only get the first
+    answer. Rate limits do not count it (the review of P157). Never refuses: a bad ID is left for the call itself."""
+    sent = _header() if header else None
+    if request_id not in (None, '') and sent and sent != request_id:
+        return False  # refused by the call itself (request_id_mismatch)
+    request_id = request_id if request_id not in (None, '') else sent
+    if not (isinstance(request_id, str) and ID.fullmatch(request_id)):
+        return False
+    row = frappe.db.get_value(LOG, {'request_id': request_id, 'user': frappe.session.user}, ['method', 'outcome'],
+                              as_dict=True)
+    return bool(row and row.outcome and row.method.split(':', 1)[0] == method)
+
+
+def repeats_unlimited(method, id_of, limited, header=True):
+    """Decorate a call so that `limited` (a rate limit) counts new calls only: a resend with a kept answer goes
+    straight to the call, which answers the first answer. `id_of(kwargs)` finds the call's ID in what it was sent."""
+    def decorate(fn):
+        inner = limited(fn)
+
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            if is_repeat(method, id_of(kwargs), header):
+                return fn(*args, **kwargs)
+            return inner(*args, **kwargs)
+        return wrapper
+    return decorate
 
 
 def status(request_id):
@@ -236,7 +334,10 @@ def status(request_id):
                       'notices': frappe.db.count('Notification Log', {'document_type': ENTRY,
                                                                       'document_name': entry.name})})
     received = bool(found)
-    return {'request_id': request_id, 'received': received, 'state': 'done' if received else 'not_received',
+    # A call written down without its answer yet is still running (or was abandoned; its resend carries it out).
+    running = bool(row) and not row.outcome
+    return {'request_id': request_id, 'received': received,
+            'state': 'in_progress' if running else 'done' if received else 'not_received',
             'keep_days': keep_days(), 'found': found}
 
 

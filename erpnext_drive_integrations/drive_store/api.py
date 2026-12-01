@@ -49,10 +49,11 @@ def upload_photo(payload):
     at the same moment write one photo (the second waits for the first and answers its answer, `repeated: true`),
     and the same `client_id` with another photo is refused (`request_id_mismatch`)."""
     from erpnext_drive_integrations.custom_hr import request_log
-    p = frappe.parse_json(payload) if isinstance(payload, str) else payload
-    client_id = p.get('client_id') if isinstance(p, dict) else None
+    p = request_log.payload(payload)
+    client_id = p.get('client_id')
     valid = isinstance(client_id, str) and request_log.ID.fullmatch(client_id)
-    out = request_log.once('upload_photo', client_id if valid else None, lambda: _upload(p), content=p)
+    out = request_log.once('upload_photo', client_id if valid else None, lambda: _upload(p), content=p,
+                           required=False, header=False)
     out.pop('request_id', None)
     return out
 

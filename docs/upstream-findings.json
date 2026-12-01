@@ -340,10 +340,11 @@
     {
       "finding": "release:stalwartlabs/stalwart@1.1.1:v1.2.2",
       "decided": "2026-12-02",
-      "disposition": "upgrade",
+      "disposition": "wait",
       "item": "P163",
-      "checked": "release notes v1.2.0 (the FoundationDB build removed; spam filter training on APPEND) and v1.2.2 (control characters refused in mailbox names and secrets; push subscription checks); Bulwark 1.22.0 supports Stalwart 1.2",
-      "reason": "fixes on the public mail server; MAIL-1 to -5 re-checked on the test mail server before production"
+      "checked": "release notes v1.2.0 (the FoundationDB build removed; spam filter training on APPEND) and v1.2.2 (control characters refused in mailbox names and secrets; push subscription checks); Bulwark 1.22.0 supports Stalwart 1.2; stalwartlabs/stalwart advisories: none open for 1.1.1 (GitHub, 2 December 2026); 1.2.1 also hardens app passwords (x:AppPassword/set can no longer change the account password or remove TOTP), which concerns our sender accounts (MAIL-2)",
+      "reason": "1.2 reopens the decision of P75, which set 1.2.0 aside: a large feature release with a manual role-permission step (STALWART_UPDATE_ROLE_PERMISSIONS once), new Exchange protocols (MAPI, ActiveSync, EWS, Autodiscover) that the retention policy (P69) would have to cover, and a spam-rule update task after 1.2.2. The owner decides; the recommendation is 1.2.2 with Exchange turned off (x:Exchange enable=false), the permission step, and MAIL-1 to -6 re-checked on the test mail server",
+      "until": "2026-12-09"
     },
     {
       "finding": "release:erpnext@v16.60.0:v16.61.0",

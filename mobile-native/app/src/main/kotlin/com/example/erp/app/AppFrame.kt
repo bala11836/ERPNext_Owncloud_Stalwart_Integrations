@@ -190,10 +190,7 @@ fun AppFrame(
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
-        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
-            // TODO(#218 `face_people`): HR has no team sheet, so its list of workers needs `face_people`; until that is
-            // connected, Faces of the team under More is only for those with a team (cleanup 2.54).
-            (it != Tool.FACES || state.screens == null || Screen.MY_TEAM in state.screens)
+        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }

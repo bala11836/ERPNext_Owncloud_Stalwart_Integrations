@@ -21,8 +21,10 @@ import com.example.erp.face.FaceRegister
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
+import com.example.erp.core.Agreement
 import com.example.erp.core.Enrolled
 import com.example.erp.core.FaceIdentify
+import com.example.erp.core.FacePerson
 import com.example.erp.core.FaceRegistration
 import com.example.erp.core.WorkerFace
 import com.example.erp.core.Identified
@@ -86,18 +88,21 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
     fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified =
         FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
 
-    /** `face_agreement`'s version (P155), or null. */
-    fun agreement(): String? = read(FaceRegistration.AGREEMENT)?.get("version")?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    /** `face_agreement` (P155): its version and English text, or null. */
+    fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
 
-    /** `face_enrol` (P155): its request ID names the call, so a resend is the same registration. */
-    fun enrol(args: Map<String, String?>): Enrolled = FaceRegistration.enrolled(writer.call(FaceRegistration.ENROL, args, args["request_id"] ?: UUID.randomUUID().toString()))
+    /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
+    fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
 
-    /** `face_people` for each of [sites] (P155): every worker's face; null when one could not be read. */
-    fun facePeople(sites: List<String>): Map<String, WorkerFace>? {
-        val all = mutableMapOf<String, WorkerFace>()
-        for (site in sites) all += read(FaceRegistration.PEOPLE, mapOf("site" to site))?.let { FaceRegistration.people(it["workers"]) } ?: return null
-        return all
+    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me]; null when not readable. */
+    fun facePeople(sites: List<String>?, me: String?): List<FacePerson>? {
+        val all = mutableListOf<FacePerson>()
+        for (site in sites ?: faceSites() ?: return null) all += read(FaceRegistration.PEOPLE, mapOf("site" to site))?.let { FaceRegistration.people(it["workers"], me) } ?: return null
+        return all.distinctBy { it.employee }
     }
+
+    /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
+    fun saveFace(method: String, args: Map<String, String?>): Enrolled = FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString()))
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
@@ -151,6 +156,7 @@ internal val ServerTeamDraft = AttendanceDraft()
 internal fun forgetAttendanceDrafts() {
     ServerOwnDraft.clear()
     ServerTeamDraft.clear()
+    ServerFaceIds.clear()
     TestParts.forgetDrafts()
 }
 
@@ -214,8 +220,8 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
-    val registrar = rememberRegistrar(server, sites) { serverFaces = it }
-    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { serverFaces = it } }
+    val registrar = rememberRegistrar(server, sites, facts?.employee) { list -> serverFaces = list?.associate { it.employee to it.face } }
+    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
@@ -231,13 +237,13 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
 
 /** The server's face registration for [sites] (P155); [onPeople] gets every fresh `face_people` answer too. */
 @Composable
-private fun rememberRegistrar(server: ServerAttendance, sites: List<String>, onPeople: (Map<String, WorkerFace>?) -> Unit = {}): FaceRegistrar {
+private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me: String?, onPeople: (List<FacePerson>?) -> Unit = {}): FaceRegistrar {
     val scope = rememberCoroutineScope()
-    return remember(server, sites) {
+    return remember(server, sites, me) {
         FaceRegistrar(
             agreement = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.agreement() }) } },
-            enrol = { args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.enrol(args) }) } },
-            people = { done -> scope.launch { withContext(Dispatchers.IO) { server.facePeople(sites) }.also(onPeople).let(done) } },
+            people = { done -> scope.launch { withContext(Dispatchers.IO) { server.facePeople(sites, me) }.also(onPeople).let(done) } },
+            save = { method, args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.saveFace(method, args) }) } },
         )
     }
 }
@@ -266,28 +272,28 @@ fun rememberTeamFaces(allowed: Boolean): TeamFaces? {
  */
 @Composable
 fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> Unit) {
-    var people by remember { mutableStateOf<List<FaceWho>?>(null) }
+    var loaded by remember { mutableStateOf(false) }
     var online by remember { mutableStateOf(false) }
     var me by remember { mutableStateOf<String?>(null) }
-    var sites by remember { mutableStateOf(emptyList<String>()) }
+    var sites by remember { mutableStateOf<List<String>?>(emptyList()) }
     LaunchedEffect(server) {
         val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
         online = facts?.online == true
         me = facts?.employee
-        sites = facts?.sites.orEmpty().filter { everywhere || it.supervisor || it.verifier }.map { it.name }
-        people = facts?.let { f -> Attendance.facePeople(f, everywhere).map { FaceWho(it.employee, it.employeeName) } }.orEmpty()
+        // HR and the admin: every site of `face_sites`, so HR registers staff at the office (R5); others their own.
+        sites = if (everywhere) null else facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
+        loaded = true
     }
-    val registrar = server?.let { rememberRegistrar(it, sites) }
-    val shown = people
+    val registrar = server?.let { rememberRegistrar(it, sites, me) }
     when {
-        shown == null -> Reading("the workers")
-        // TODO(#218 `face_people`): HR's list of every worker it may register, with `may_enrol`, once the call is there.
-        shown.isEmpty() -> AttendancePage {
+        // Nobody signed in (a test build): there is no server to list the workers.
+        registrar == null -> AttendancePage {
             TopBar(onBack = onLeave)
             Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
         }
-        // Only HR and the admin remove a face (sir, #225, 1 Dec).
-        else -> FaceRegister(shown, online, onBack = onLeave, me = me, mayDelete = everywhere, registrar = registrar, hrOrAdmin = everywhere)
+        !loaded -> Reading("the workers")
+        // The workers come from `face_people` (R5); only HR and the admin remove a face (sir, #225, 1 Dec).
+        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, mayDelete = everywhere, registrar = registrar, hrOrAdmin = everywhere)
     }
 }

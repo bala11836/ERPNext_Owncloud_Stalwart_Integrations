@@ -42,6 +42,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.erp.app.FaceRegistrar
+import com.example.erp.app.ServerFaceIds
+import com.example.erp.core.Agreement
+import com.example.erp.core.EnrolShot
+import com.example.erp.core.FacePerson
 import com.example.erp.app.FaceWho
 import com.example.erp.core.Enrolled
 import com.example.erp.core.FacePicks
@@ -84,7 +88,7 @@ fun FaceRegister(
     }
     remember { FaceKit.start(context); true }
     if (registrar != null) {
-        ServerFaceRegister(people, online, onBack, me, registrar, hrOrAdmin)
+        ServerRegistration(online, onBack, me, registrar, hrOrAdmin)
         return
     }
     // A real build registers through the server only (P155).
@@ -257,100 +261,193 @@ fun FaceRegister(
 
 private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date(t))
 
+/** One capture for `face_enrol`: the straight-on frames with their points, the live step's moves and whether it passed. */
+class EnrolCapture(val shots: List<EnrolShot>, val liveActions: List<String>, val passed: Boolean)
+
 /**
- * Registering faces through the server (P155; core `FaceRegistration` R1-R9): the live face and its photo are taken
- * here, `face_enrol` registers them with the worker's ticked consent and a request ID, and each worker's state comes
- * from `face_people`. The project manager confirms on the server (their screen comes with the Inbox). Nothing is
- * decided or kept on this phone. Nobody registers their own face; without a connection nothing is registered.
+ * Registering, re-registering and removing faces through the server (P155; core `FaceRegistration` R1-R12). The
+ * workers and their states come from `face_people`; nobody is listed who is the person signed in. A registration is
+ * for one named worker at a time: the agreement shown (English) and the two ticks belong to that worker and are cleared
+ * after each registration and when another worker is started. Every save keeps its request ID in [ids] (for the
+ * session, cleared at sign-out) until a final answer, so "Send again" is the same request. The project manager
+ * confirms on the server; nothing is decided or kept on this phone. [status]: why the face check is not ready, or
+ * null; [broken]: the face store cannot be trusted. [capture] takes the live face of one worker (the face trial's
+ * registration capture); it is a stand-in in the screen tests.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ServerFaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String?, registrar: FaceRegistrar, hrOrAdmin: Boolean) {
-    val store = FaceKit.store
-    val voice = FaceKit.voice
-    val state by FaceKit.status.collectAsState()
-    val ready = FaceKit.ready(state)
-    var version by remember { mutableStateOf<String?>(null) }
-    var loaded by remember { mutableStateOf(false) }
-    var faces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
-    var consent by remember { mutableStateOf(false) }
-    var session by remember { mutableStateOf<Session?>(null) }
-    var front by remember { mutableStateOf(false) }
+internal fun ServerFaceRegister(
+    online: Boolean, onBack: () -> Unit, me: String?, registrar: FaceRegistrar, hrOrAdmin: Boolean,
+    status: String?, broken: String?, ids: MutableMap<String, String>,
+    capture: (employee: String, done: (EnrolCapture?) -> Unit) -> Unit,
+) {
+    var agreement by remember { mutableStateOf<Agreement?>(null) }
+    var agreementFailed by remember { mutableStateOf(false) }
+    var people by remember { mutableStateOf<List<FacePerson>?>(null) }
+    var peopleFailed by remember { mutableStateOf(false) }
+    var consentFor by remember { mutableStateOf<String?>(null) }
+    var accepted by remember { mutableStateOf(false) }
+    var idChecked by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<String?>(null) } // a re-registration being asked for
+    var reason by remember { mutableStateOf("") }
+    var removing by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val said = remember { mutableStateMapOf<String, String>() }
-    // One request ID per worker until the server answered it (R4: a resend is the same registration).
-    val ids = remember { mutableMapOf<String, String>() }
-    fun reload() = registrar.people { faces = it }
-    LaunchedEffect(registrar) {
-        registrar.agreement { version = it; loaded = true }
-        reload()
-    }
-    fun start(label: String) {
-        FaceRegistration.blocked(me, label, deletedBefore = false, hrOrAdmin = hrOrAdmin)?.let { said[label] = it; return }
-        if (!online) { said[label] = FaceRegistration.NEEDS_SERVER; return }
-        val e = FaceKit.engine ?: return
-        session = Session(true, label, "Registration", if (front) "front" else "back", e, store, voice, registeredBy = me, forServer = true)
-    }
-    session?.let { s ->
-        Dialog(onDismissRequest = { s.cancel(); session = null }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
-            key(s) {
-                var answer by remember { mutableStateOf<String?>(null) }
-                FaceCapture(s, front, onClose = { s.cancel(); session = null }, onAgain = { s.cancel(); start(s.label) }, failed = {}, card = { r ->
-                    val photo = s.photo
-                    LaunchedEffect(r) {
-                        val v = version
-                        if (!r.ok || photo == null || v == null || answer != null) return@LaunchedEffect
-                        answer = "Sending."
-                        val id = ids.getOrPut(s.label) { java.util.UUID.randomUUID().toString() }
-                        registrar.enrol(FaceRegistration.enrolArgs(s.label, photo, v, id, s.liveActions, s.live == true)) { e ->
-                            answer = when (e) {
-                                is Enrolled.Waiting -> { ids.remove(s.label); reload(); FaceRegistration.SENT }
-                                is Enrolled.Refused -> { ids.remove(s.label); e.sentence }
-                                Enrolled.NoConnection -> FaceRegistration.NEEDS_SERVER
-                            }
-                            said[s.label] = answer!!
-                        }
-                    }
-                    val good = r.ok && answer == FaceRegistration.SENT
-                    Text(if (good) "✓" else if (r.ok) "…" else "✗", fontSize = 64.sp, color = if (good) GREEN else if (r.ok) Color.Black else RED)
-                    Text(if (r.ok) (answer ?: "Sending.") else r.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = if (good) GREEN else Color.Black)
-                    if (!r.ok) for (line in r.lines) Text(line, fontSize = 17.sp, color = Color.Black)
-                    Button(onClick = { s.cancel(); start(s.label) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Again", fontSize = 18.sp) }
-                    OutlinedButton(onClick = { s.cancel(); session = null }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Done", fontSize = 18.sp) }
-                })
+    // What was sent and got no final answer: sent again exactly, under the same request ID (R4).
+    val again = remember { mutableStateMapOf<String, Pair<String, Map<String, String?>>>() }
+    fun loadAgreement() { agreementFailed = false; registrar.agreement { agreement = it; agreementFailed = it == null } }
+    fun loadPeople() { peopleFailed = false; registrar.people { people = it?.filter { p -> FaceRegistration.blocked(me, p.employee, false, true) != FaceRegistration.OWN_FACE }; peopleFailed = it == null } }
+    LaunchedEffect(registrar) { loadAgreement(); loadPeople() }
+
+    /** One save: its ID kept until a final answer; [key] names it (the call and the worker). */
+    fun save(key: String, employee: String, method: String, args: Map<String, String?>, done: () -> Unit = {}) {
+        busy = true
+        registrar.save(method, args) { answer ->
+            busy = false
+            said[employee] = when (answer) {
+                is Enrolled.Done -> { ids.remove(key); again.remove(employee); done(); loadPeople(); if (method == FaceRegistration.ENROL) FaceRegistration.sentence(answer) else "Done." }
+                is Enrolled.Refused -> { ids.remove(key); again.remove(employee); done(); answer.sentence }
+                is Enrolled.TryAgain -> { again[employee] = method to args; answer.sentence }
             }
         }
     }
+
+    fun register(p: FacePerson) {
+        val a = agreement ?: return
+        capture(p.employee) { taken ->
+            if (taken == null) return@capture
+            val key = "enrol|${p.employee}"
+            val id = ids.getOrPut(key) { java.util.UUID.randomUUID().toString() }
+            val args = FaceRegistration.enrolArgs(p.employee, taken.shots, a, accepted, idChecked, id, taken.liveActions, taken.passed)
+            if (args == null) { said[p.employee] = FaceRegistration.TOO_FEW; return@capture }
+            // The ticks belong to this one registration (R10).
+            save(key, p.employee, FaceRegistration.ENROL, args) { consentFor = null; accepted = false; idChecked = false }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BackHandler { onBack() }
         TopBar(onBack = onBack)
         Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+        if (broken != null) Text(if (com.example.erp.app.BuildConfig.DEBUG) "⚠ $broken" else "Sign out and sign in again; this deletes the face data on this phone.", fontSize = 16.sp, color = RED)
+        else if (status != null) Text(status, fontSize = 16.sp, color = RED)
         if (!online) Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
         if (me.isNullOrBlank()) Text(FaceRegistration.NO_RECORD, fontSize = 16.sp, color = RED)
-        if (loaded && version == null) Text("The face agreement could not be loaded. " + FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
-        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = consent, onCheckedChange = { consent = it })
-            Text("The worker accepted the face agreement" + version?.let { " (version $it)" }.orEmpty() + ", and I checked their identity document.", fontSize = 16.sp, color = Color.Black)
+        if (agreementFailed) {
+            Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
+            OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !front, onClick = { front = false }, label = { Text("Back camera", fontSize = 16.sp) })
-            FilterChip(selected = front, onClick = { front = true }, label = { Text("Front (selfie)", fontSize = 16.sp) })
+        val list = people
+        when {
+            peopleFailed -> {
+                Text("The workers could not be loaded. " + FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
+                OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
+            }
+            list == null -> Text("Reading the workers from the server.", fontSize = 16.sp, color = Color.Black)
+            list.isEmpty() -> Text("Nobody is on the list to register.", fontSize = 16.sp, color = Color.Black)
         }
-        HorizontalDivider()
-        for (p in people) {
-            val face = faces?.get(p.employee)
-            val what = when (face) {
+        for (p in list.orEmpty()) {
+            val shown = p.name ?: p.employee
+            val what = when (p.face) {
                 WorkerFace.REGISTERED -> "registered"
                 WorkerFace.WAITING_FOR_PM -> FacePicks.WAITING_FOR_PM_WORDS
                 WorkerFace.NOT_REGISTERED -> "not registered"
-                null -> if (faces == null) "the server's state is not loaded" else "not registered"
             }
-            Text("${p.name ?: p.employee} · $what", fontSize = 17.sp, color = Color.Black)
-            val blocked = FaceRegistration.blocked(me, p.employee, deletedBefore = false, hrOrAdmin = hrOrAdmin)
-            if (face != WorkerFace.REGISTERED && blocked == null)
-                Button(onClick = { start(p.employee) }, enabled = ready && online && consent && version != null) { Text("Register", fontSize = 16.sp) }
-            (said[p.employee] ?: blocked)?.let { Text(it, fontSize = 15.sp, color = Color.DarkGray) }
             HorizontalDivider()
+            Text("$shown · $what", fontSize = 17.sp, color = Color.Black)
+            val blocked = FaceRegistration.blocked(me, p.employee, deletedBefore = false, hrOrAdmin = hrOrAdmin)
+            val canSave = online && !busy && status == null && broken == null
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (p.face != WorkerFace.REGISTERED && p.mayEnrol && blocked == null)
+                    OutlinedButton(onClick = { if (consentFor != p.employee) { accepted = false; idChecked = false }; consentFor = p.employee; said.remove(p.employee) }, modifier = Modifier.height(56.dp)) { Text("Register $shown", fontSize = 16.sp) }
+                // A re-registration is asked by the worker's supervisor or engineer, with a reason (R11).
+                if (p.face == WorkerFace.REGISTERED && !hrOrAdmin && blocked == null)
+                    OutlinedButton(onClick = { asking = p.employee; reason = "" }, modifier = Modifier.height(56.dp)) { Text("Ask for re-registration", fontSize = 16.sp) }
+                // Removing a face: HR and the admin only, for the two reasons (R12; sir, #225, 1 Dec).
+                if (hrOrAdmin && p.face != WorkerFace.NOT_REGISTERED)
+                    OutlinedButton(onClick = { removing = p.employee }, modifier = Modifier.height(56.dp)) { Text("Remove the face", fontSize = 16.sp) }
+                again[p.employee]?.let { (method, args) ->
+                    Button(onClick = { save(if (method == FaceRegistration.ENROL) "enrol|${p.employee}" else method + "|" + p.employee, p.employee, method, args) { consentFor = null; accepted = false; idChecked = false } },
+                        enabled = online && !busy, modifier = Modifier.height(56.dp)) { Text("Send again", fontSize = 16.sp) }
+                }
+            }
+            (said[p.employee] ?: blocked)?.let { Text(it, fontSize = 15.sp, color = Color.DarkGray) }
+            if (consentFor == p.employee) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val a = agreement
+                Text("Registering $shown", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                when {
+                    a == null -> Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
+                    a.text.isEmpty() -> Text(FaceRegistration.NO_AGREEMENT_TEXT, fontSize = 16.sp, color = RED)
+                    else -> {
+                        Text("The face agreement (version ${a.version})", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                        Text(a.text, fontSize = 16.sp, color = Color.Black)
+                        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = accepted, onCheckedChange = { accepted = it })
+                            Text(FaceRegistration.ACCEPTED_TICK, fontSize = 16.sp, color = Color.Black)
+                        }
+                        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = idChecked, onCheckedChange = { idChecked = it })
+                            Text(FaceRegistration.ID_TICK, fontSize = 16.sp, color = Color.Black)
+                        }
+                        Button(onClick = { register(p) }, enabled = canSave && accepted && idChecked, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Take the face of $shown", fontSize = 18.sp) }
+                    }
+                }
+                OutlinedButton(onClick = { consentFor = null; accepted = false; idChecked = false }, modifier = Modifier.height(56.dp)) { Text("Do not register", fontSize = 16.sp) }
+            }
+            if (asking == p.employee) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = reason, onValueChange = { reason = it.take(300) }, label = { Text("Why the face must be registered again (10 to 300 characters)") }, modifier = Modifier.fillMaxWidth())
+                val key = "rereg|${p.employee}"
+                Button(onClick = {
+                    val args = FaceRegistration.reregistrationArgs(p.employee, reason, ids.getOrPut(key) { java.util.UUID.randomUUID().toString() }) ?: return@Button
+                    save(key, p.employee, FaceRegistration.REREGISTRATION, args) { asking = null }
+                }, enabled = canSave && reason.trim().length in 10..300, modifier = Modifier.height(56.dp)) { Text("Ask for re-registration", fontSize = 16.sp) }
+                OutlinedButton(onClick = { asking = null }, modifier = Modifier.height(56.dp)) { Text("Do not ask", fontSize = 16.sp) }
+            }
+            if (removing == p.employee) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Remove $shown's face? Only for one of these reasons.", fontSize = 16.sp, color = Color.Black)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((code, label) in FaceRegistration.REMOVE_REASONS) Button(onClick = {
+                        FaceRegistration.withdrawArgs(p.employee, code)?.let { save("$code|${p.employee}", p.employee, FaceRegistration.WITHDRAW, it) { removing = null } }
+                    }, enabled = canSave, modifier = Modifier.height(56.dp)) { Text(label, fontSize = 15.sp) }
+                    OutlinedButton(onClick = { removing = null }, modifier = Modifier.height(56.dp)) { Text("Do not remove", fontSize = 15.sp) }
+                }
+            }
         }
-        if (people.isEmpty()) Text("Nobody is on the list to register.", fontSize = 16.sp, color = Color.Black)
     }
+}
+
+/** [ServerFaceRegister] on the phone: the face trial's registration capture for the server (forServer, no record). */
+@Composable
+private fun ServerRegistration(online: Boolean, onBack: () -> Unit, me: String?, registrar: FaceRegistrar, hrOrAdmin: Boolean) {
+    val state by FaceKit.status.collectAsState()
+    val broken by FaceKit.store.broken.collectAsState()
+    var asked by remember { mutableStateOf<Pair<String, (EnrolCapture?) -> Unit>?>(null) }
+    var session by remember { mutableStateOf<Session?>(null) }
+    fun open(label: String) {
+        val e = FaceKit.engine ?: return
+        session = Session(true, label, "Registration", "back", e, FaceKit.store, FaceKit.voice, record = false, registeredBy = me, forServer = true)
+    }
+    val ask = asked
+    val s = session
+    if (ask != null && s != null) {
+        val (label, done) = ask
+        fun close(answer: EnrolCapture?) { s.cancel(); session = null; asked = null; done(answer) }
+        Dialog(onDismissRequest = { close(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+            key(s) {
+                FaceCapture(s, false, onClose = { close(null) }, onAgain = { s.cancel(); open(label) }, failed = {}, card = { r ->
+                    Text(if (r.ok) "✓" else "✗", fontSize = 64.sp, color = if (r.ok) GREEN else RED)
+                    Text(r.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (r.ok) GREEN else RED)
+                    for (line in r.lines) Text(line, fontSize = 17.sp, color = Color.Black)
+                    if (r.ok) Button(onClick = { close(EnrolCapture(s.enrolShots, s.liveActions, s.live == true)) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Send to the server", fontSize = 18.sp) }
+                    OutlinedButton(onClick = { s.cancel(); open(label) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Again", fontSize = 18.sp) }
+                    OutlinedButton(onClick = { close(null) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Back", fontSize = 18.sp) }
+                })
+            }
+        }
+    }
+    ServerFaceRegister(
+        online, onBack, me, registrar, hrOrAdmin,
+        status = state.takeIf { !FaceKit.ready(it) }, broken = broken, ids = ServerFaceIds,
+        capture = { employee, done -> asked = employee to done; open(employee) },
+    )
 }

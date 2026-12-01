@@ -69,7 +69,8 @@ object FaceIdentify {
     /** The answer, read. A pick's `pick` object comes as JSON text; it is read with plain string steps (no JSON here). */
     fun read(reply: Reply, picked: Boolean): Identified {
         if (reply !is Reply.Answer) return Identified.NoConnection
-        if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], reply.message ?: "The server did not accept this face check.")
+        if (reply.status >= 500) return Identified.Refused(reply.fields["code"], "The server has a problem right now. Nothing was counted. Try again in a few minutes.")
+        if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], readable(reply.message) ?: "The server did not accept this face check.")
         if (picked) {
             val pick = reply.fields["pick"] ?: return Identified.NoConnection
             fun flag(name: String) = Regex("\"$name\"\\s*:\\s*true").containsMatchIn(pick)

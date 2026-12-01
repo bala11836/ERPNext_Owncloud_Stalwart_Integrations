@@ -196,8 +196,8 @@ object SignIn {
     const val RENEW_BEFORE_MS = 60_000L
 
     /** The `contract` fingerprints of the server versions this app was built against (P104). */
-    // efcb14974f4d: #218's p155/roles-and-switch (1 Dec 2026): bootstrap's shape is unchanged.
-    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d")
+    // efcb14974f4d and 5d654d7d7377 (912e282): #218's p155/roles-and-switch (1 Dec 2026); bootstrap's shape is unchanged.
+    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377")
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
 

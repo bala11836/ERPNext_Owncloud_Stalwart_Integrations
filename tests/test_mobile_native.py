@@ -820,6 +820,30 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun report(withValues: Boolean = false)', trace)
         self.assertIn('if (withValues && mark.detail != null)', trace)
 
+    def test_the_face_registration_passes_the_servers_own_validators(self):
+        """The `face_enrol` arguments the app builds (FaceRegistrationTest's ENROL-FIXTURE, which the Kotlin test
+        proves the app sends) pass the server's own rules: the consent and the live step through `face.py`, at least
+        `minimum_angles` photos, and five points per photo inside 0 to 20,000 (`face_offline.phone_points`)."""
+        import json
+        import sys
+        import types
+        fixture = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/FaceRegistrationTest.kt').read_text(encoding='utf-8')
+        block = fixture.split('// ENROL-FIXTURE-BEGIN')[1].split('// ENROL-FIXTURE-END')[0]
+        values = dict(re.findall(r'private val (\w+) = """(.*?)"""', block))
+        frappe = sys.modules.setdefault('frappe', types.ModuleType('frappe'))
+        if not hasattr(frappe, 'conf'):
+            frappe.conf = {}
+        from erpnext_drive_integrations.custom_hr import face
+        self.assertEqual(face.validate_consent(json.loads(values['consent'])), {'agreement_version': 'v2', 'language': 'English'})
+        self.assertEqual(face.validate_live_step(values['liveStep']), (('blink', 'turn_left'), True))
+        photos, points = json.loads(values['photos']), json.loads(values['points'])
+        self.assertGreaterEqual(len(photos), face.DEFAULTS['minimum_angles'])
+        self.assertLessEqual(len(photos), face.MAXIMUM_ANGLES)
+        self.assertEqual(len(points), len(photos))
+        for each in points:
+            self.assertEqual(len(each), 5)
+            self.assertTrue(all(len(p) == 2 and 0 <= float(v) <= 20000 for p in each for v in p))
+
     def test_versions_and_checksums_are_pinned(self):
         text = (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8') + (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for line in re.findall(r'(?:implementation|testImplementation)\("([^"]+)"\)', text):

@@ -28,9 +28,10 @@ import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.Capture
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.FaceMark
+import com.example.erp.core.Agreement
 import com.example.erp.core.Enrolled
+import com.example.erp.core.FacePerson
 import com.example.erp.core.Identified
-import com.example.erp.core.WorkerFace
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
 import com.example.erp.core.NoPlace
@@ -81,15 +82,18 @@ fun interface FaceIdentifier {
 }
 
 /**
- * Registering faces through the server (P155; `core` `FaceRegistration`), each answer on the main thread:
- * [agreement] the agreement's version (null: none); [enrol] `face_enrol` with its arguments; [people] each worker's
- * face from `face_people` for the caller's sites (null: not readable).
+ * A worker's face through the server (P155; `core` `FaceRegistration`), each answer on the main thread: [agreement]
+ * (null: not loaded); [people] the workers of the caller's sites from `face_people` (null: not readable); [save] one
+ * saving face call (`face_enrol`, `face_reregistration_request`, `face_withdraw`) with its arguments.
  */
 class FaceRegistrar(
-    val agreement: (done: (String?) -> Unit) -> Unit,
-    val enrol: (args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
-    val people: (done: (Map<String, WorkerFace>?) -> Unit) -> Unit,
+    val agreement: (done: (Agreement?) -> Unit) -> Unit,
+    val people: (done: (List<FacePerson>?) -> Unit) -> Unit,
+    val save: (method: String, args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
 )
+
+/** The request IDs of face saves not answered finally yet, per worker (R4): for the session, cleared at sign-out. */
+internal val ServerFaceIds: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 
 /**
  * The capture session of My team (`core` `Capture`), held by the screen and counted into by the face check, with the

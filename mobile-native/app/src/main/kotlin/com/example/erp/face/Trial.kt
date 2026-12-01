@@ -1,5 +1,7 @@
 package com.example.erp.face
 
+import com.example.erp.core.EnrolShot
+import com.example.erp.core.FaceRegistration
 import kotlin.random.asKotlinRandom
 import androidx.core.graphics.createBitmap
 import android.content.Context
@@ -718,6 +720,11 @@ class Session(
     /** `data:image/jpeg;base64,...` of the best reading of an attendance check, or null. Cleared by [cancel]. */
     val photo: String? get() = if (cancelled) null else bestPhoto
 
+    private val shots = mutableListOf<EnrolShot>()
+
+    /** The straight-on frames for `face_enrol` (forServer), each with its five points; empty when cancelled. */
+    val enrolShots: List<EnrolShot> get() = if (cancelled) emptyList() else shots.toList()
+
     fun cancel() { cancelled = true; done = true; bestPhoto = null }
 
     /** Registration keeps up to 5 faces. Attendance keeps the first and the latest, so a face that changed during
@@ -730,7 +737,7 @@ class Session(
             faces.size < 2 -> faces += r.face
             else -> { faces[1].release(); faces[1] = r.face }
         }
-        if ((!register || forServer) && !cancelled) { // (plan of 1 Dec, addition 6; and the photo for `face_enrol`)
+        if (!register && !cancelled) { // (plan of 1 Dec, addition 6)
             val shot = r.real to photoUrl(bitmap)
             if (reals.size == 1) firstShot = shot else latestShot = shot
             bestPhoto = listOfNotNull(firstShot, latestShot).maxBy { it.first }.second
@@ -738,6 +745,7 @@ class Session(
     }
 
     private fun resetReadings() {
+        shots.clear()
         // The readings are thrown away, so is their photo: the photo is always of the face that is decided on.
         bestPhoto = null
         firstShot = null
@@ -907,7 +915,11 @@ class Session(
         baseTurn += f.turn
         baseNod += f.nod
         val need = if (register) 5 else 3
-        if (frames % 2 == 0) engine.read(bitmap, f)?.let { keepReading(it, bitmap) }
+        if (frames % 2 == 0) engine.read(bitmap, f)?.let {
+            keepReading(it, bitmap)
+            // `face_enrol` (P155): each straight-on frame's photo and its five points, in the photo's pixels.
+            if (register && forServer && !cancelled && shots.size < FaceRegistration.MOST_SHOTS) enrolShot(bitmap, f)?.let { s -> shots += s }
+        }
         show("Look straight at the phone  (${reals.size} of $need)", true)
         if (reals.size >= need) {
             if (register) {
@@ -1113,7 +1125,7 @@ class Session(
             result = Result(stop.title, false, stop.lines)
         } else if (register && forServer) {
             this.failed = !live && failTitle != null
-            result = if (live && bestPhoto != null) Result("Face taken.", true, listOf(liveLine))
+            result = if (live && shots.size >= FaceRegistration.FEWEST_SHOTS) Result("Face taken.", true, listOf(liveLine))
             else Result(failTitle ?: "Not taken. Try again.", false, listOfNotNull(fail, liveLine))
         } else if (register) {
             val reg = if (live && auraTemplate != null && alpha != null) decideRegistration(alpha) else null
@@ -1226,6 +1238,24 @@ internal fun checkTitle(title: String, failTitle: String?, template: Boolean, st
 internal fun photoSize(width: Int, height: Int): Pair<Int, Int> {
     val scale = minOf(1.0, PHOTO_SIDE.toDouble() / maxOf(width, height))
     return if (scale >= 1.0) width to height else (width * scale).roundToInt() to (height * scale).roundToInt()
+}
+
+/**
+ * One straight-on frame for `face_enrol` (P155; API.md "The phone's alignment points"): the photo as sent and MediaPipe's
+ * five points scaled into its pixels, in the server's order: the eye centre on the picture's left (33/133), the other
+ * eye centre (362/263), the nose tip (1), the mouth corner on the left (61), the one on the right (291).
+ */
+internal fun enrolShot(bitmap: Bitmap, f: Frame): EnrolShot? {
+    val uv = f.uv ?: return null
+    val (w, _) = photoSize(bitmap.width, bitmap.height)
+    val k = w.toDouble() / bitmap.width
+    fun p(x: Float, y: Float) = x * k to y * k
+    fun px(i: Int) = uv[2 * i]
+    fun py(i: Int) = uv[2 * i + 1]
+    return EnrolShot(photoUrl(bitmap), listOf(
+        p((px(33) + px(133)) / 2, (py(33) + py(133)) / 2), p((px(362) + px(263)) / 2, (py(362) + py(263)) / 2),
+        p(px(1), py(1)), p(px(61), py(61)), p(px(291), py(291)),
+    ))
 }
 
 /** The analysed frame (upright, unmirrored) as `data:image/jpeg;base64,...`, quality 85. [bitmap] is not changed. */

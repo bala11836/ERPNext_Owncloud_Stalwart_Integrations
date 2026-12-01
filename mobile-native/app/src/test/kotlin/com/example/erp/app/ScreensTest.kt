@@ -1306,11 +1306,11 @@ class ScreensTest {
     }
 
     /**
-     * Rule 5 (P155): a supervisor reaches Faces of the team under More; HR, who has no team, not until `face_people` is
-     * connected (cleanup 2.54); a project manager never, also one who supervises elsewhere (R12).
+     * Rule 5 (P155): a supervisor and HR (who has no team; the list comes from `face_people`) reach Faces of the team
+     * under More; a project manager never, also one who supervises elsewhere (R12).
      */
     @Test
-    fun facesOfTheTeamUnderMore_forASupervisor_notYetForHr_neverForAProjectManager() {
+    fun facesOfTheTeamUnderMore_forASupervisorAndHr_neverForAProjectManager() {
         fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
         val supervisor = screens("employee" to "E2", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true)))
         val hr = screens("employee" to "E3", "roles" to listOf("HR User"))
@@ -1328,7 +1328,7 @@ class ScreensTest {
         compose.onNodeWithContentDescription("Back").performClick()
         who = hr
         compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+        assertEquals("HR registers staff at the office", 1, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
         assertEquals("HR has no Team entry", 0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
         who = pm
         compose.waitForIdle()

@@ -1,5 +1,5 @@
 {
-  "_comment": "P130: the decision on every upstream-watch finding that asks for action (hold, upgrade now, schedule), so none waits unseen. One entry per finding id, as the digest prints it (or an advisory id). disposition: not affected, false positive, upgrade (with the P item), wait (with the P item and an until date), accepted (a risk the owner accepts in writing, with an until date and by: owner). checked: what was read, the source and the version reviewed. The watch shows the decision beside the finding; one still without a decision after decide_within_days (profile setting, 7 by default) is an alert. A finding id names our version, so an upgrade starts a new finding and an old decision lapses by itself.",
+  "_comment": "P130: the decision on every upstream-watch finding that asks for action (hold, upgrade now, schedule), so none waits unseen. One entry per finding id, as the digest prints it (or an advisory id). disposition: not affected, false positive, upgrade (with the P item), wait (with the P item and an until date), mitigated (a workaround is in place, with the P item and a re-check date), accepted (a risk the owner accepts in writing, with an until date and by: owner). checked: what was read, the source and the version reviewed. The watch shows the decision beside the finding; one still without a decision after decide_within_days (profile setting, 7 by default) is an alert. A finding id names our version, so an upgrade starts a new finding and an old decision lapses by itself.",
   "decisions": [
     {
       "finding": "release:rustfs@1.0.4:1.0.7",
@@ -172,56 +172,56 @@
     {
       "finding": "GHSA-2m5g-g83x-jqp7",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
       "checked": "gotenberg/gotenberg advisories published 2026-11-10 and 2026-11-22: v8 \">= 8.x, <= 8.40.0\" with no patch, v9 fixed in 9.4.0 to 9.9.3; we run 8.40.0, reachable only on the workspace network (Paperless and the processing stack)",
-      "reason": "high: a denial of service on the Markdown routes, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Until Paperless supports 9: limit what Gotenberg can reach (P164)",
-      "until": "2026-12-31"
+      "reason": "high: a denial of service on the Markdown routes, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround",
+      "until": "2026-12-16"
     },
     {
       "finding": "GHSA-2hmf-8jxv-q3p7",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
       "checked": "gotenberg/gotenberg advisories published 2026-11-10 and 2026-11-22: v8 \">= 8.x, <= 8.40.0\" with no patch, v9 fixed in 9.4.0 to 9.9.3; we run 8.40.0, reachable only on the workspace network (Paperless and the processing stack)",
-      "reason": "a response sent to the wrong request after a hard timeout, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Until Paperless supports 9: limit what Gotenberg can reach (P164)",
-      "until": "2026-12-31"
+      "reason": "a response sent to the wrong request after a hard timeout, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround",
+      "until": "2026-12-16"
     },
     {
       "finding": "GHSA-7wvh-7j69-w56q",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
       "checked": "gotenberg/gotenberg advisories published 2026-11-10 and 2026-11-22: v8 \">= 8.x, <= 8.40.0\" with no patch, v9 fixed in 9.4.0 to 9.9.3; we run 8.40.0, reachable only on the workspace network (Paperless and the processing stack)",
-      "reason": "the DevTools endpoint is reachable from conversion content; JavaScript is off here, but there is no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Until Paperless supports 9: limit what Gotenberg can reach (P164)",
-      "until": "2026-12-31"
+      "reason": "the DevTools endpoint is reachable from conversion content; JavaScript is off here, but there is no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround",
+      "until": "2026-12-16"
     },
     {
       "finding": "GHSA-vx35-gjgc-xcch",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
       "checked": "gotenberg/gotenberg advisories published 2026-11-10 and 2026-11-22: v8 \">= 8.x, <= 8.40.0\" with no patch, v9 fixed in 9.4.0 to 9.9.3; we run 8.40.0, reachable only on the workspace network (Paperless and the processing stack)",
-      "reason": "Windows file names in ZIP answers, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Until Paperless supports 9: limit what Gotenberg can reach (P164)",
-      "until": "2026-12-31"
+      "reason": "Windows file names in ZIP answers, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround",
+      "until": "2026-12-16"
     },
     {
       "finding": "GHSA-f47w-2mr6-4rwm",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
       "checked": "gotenberg/gotenberg advisories published 2026-11-10 and 2026-11-22: v8 \">= 8.x, <= 8.40.0\" with no patch, v9 fixed in 9.4.0 to 9.9.3; we run 8.40.0, reachable only on the workspace network (Paperless and the processing stack)",
-      "reason": "low: the LibreOffice HTTPS deny list, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Until Paperless supports 9: limit what Gotenberg can reach (P164)",
-      "until": "2026-12-31"
+      "reason": "low: the LibreOffice HTTPS deny list, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround",
+      "until": "2026-12-16"
     },
     {
       "finding": "GHSA-g85v-3gpx-4gw5",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
       "checked": "gotenberg/gotenberg advisories published 2026-11-10 and 2026-11-22: v8 \">= 8.x, <= 8.40.0\" with no patch, v9 fixed in 9.4.0 to 9.9.3; we run 8.40.0, reachable only on the workspace network (Paperless and the processing stack)",
-      "reason": "low: cookie values in error logs, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Until Paperless supports 9: limit what Gotenberg can reach (P164)",
-      "until": "2026-12-31"
+      "reason": "low: cookie values in error logs, with no fix in 8.x. The fix is only in 9.x, and Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes). Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround",
+      "until": "2026-12-16"
     },
     {
       "finding": "GHSA-w3mr-8whx-jc49",
@@ -396,11 +396,11 @@
     {
       "finding": "GHSA-3v3v-7mvv-p8cw",
       "decided": "2026-12-02",
-      "disposition": "wait",
+      "disposition": "mitigated",
       "item": "P164",
-      "until": "2026-12-09",
+      "until": "2026-12-16",
       "checked": "GHSA-3v3v-7mvv-p8cw (critical, published 2026-12-01 18:33 UTC): a signed document makes LibreOffice fetch its certificate issuer URL outside the deny lists, with line injection; v8 <= 8.40.0 no fix, v9 fixed in 9.11.1. On the test VM Gotenberg shares the workspace network with 21 containers, including the mail server (SMTP) and internal HTTP services; no Redis or database (docker network inspect, 2 December 2026)",
-      "reason": "critical, and documents reach Gotenberg through Paperless uploads. Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes), so the upgrade cannot go first. Proposed to the owner now: move Gotenberg off the shared network onto one shared with Paperless only (the advisory's workaround), on test and then production"
+      "reason": "critical, and documents reach Gotenberg through Paperless uploads. Gotenberg 9.11.1 breaks Paperless 3.4.2 and 3.5.1 (tested on the test VM, 2 December 2026, throwaway container: /forms/pdfengines/merge answers 404 and the pdfa field 400; Paperless issue #14839 closed without support, gotenberg-client 1.2.0 still calls the 8.x routes), so the upgrade cannot go first. Mitigated by P164 (public #236): Gotenberg is reachable only by Paperless, on an internal network of its own, with no way out and no access to the mail server, the ERP or the other apps (the advisory's workaround). Live on the test site with P164; in production with the next batch. Re-check at the date: whether Paperless supports Gotenberg 9 (Paperless #14839), so the fix can replace the workaround"
     }
   ]
 }

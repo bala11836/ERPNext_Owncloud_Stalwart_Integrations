@@ -51,6 +51,8 @@ an existing site also gets at the migrate that adds it.
 | Own check-in without a selfie (`self_photo_optional`) | off | On: place and time are enough for a person's own check-in (P122) |
 | A worker marked present needs a photograph (`team_photo_required`) | **on** | Off: a supervisor or engineer marking a worker present needs no photograph; the place and time are still taken. `bootstrap` gives it per site (P134) |
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
+| Face attendance at this site (`face_attendance`) | off | On (where the deployment's face attendance is on): team marking fully by face, marking by hand only as a small, watched allowance (P155, below). Once on, only the owner (System Manager) switches it off. `bootstrap`'s `face_on` is true only where both are on |
+| Face check at own check-in (`own_checkin_face`) | Not required | Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server (P155) |
 | Approvers may send attendance back to correct (`return_for_correction`) | off | On: Return beside Approve and Reject |
 | Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval |
 
@@ -348,17 +350,62 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   connection; at least one photo of a failed attempt the server checked is needed (`reregistration_needs_photo`) and
   the new face must match those photos; the project manager approves it (`face_registration_decide`), never the
   person who asked or registered; the old face stays in use until then. Registering again while it waits replaces it
-  as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks within `failed_checks_minutes` mean "mark by hand", and the project
-  manager is told.
+  as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks **in a row** mean
+  "mark by hand" (P155: of a capture session where a site's face rules apply, see below; elsewhere the worker's own,
+  since their last recorded recognition, last hand mark or last confirmed registration, with no time window), and the
+  project manager is told. `hand_marks_before_reregistration` marks by hand in a rolling 7 days open
+  re-registration too.
 - **Self-update:** a capture the server confirms as a strong, live match (above the match line plus the margin, a
   live-face reading at or above `live_ok`, and above the match line against the registration's own templates) is
   added as a self-update template, up to `adaptive_templates`, the oldest replaced first. The registration's templates
   are never replaced or removed by it; a picked name never changes a face; a confirmed re-registration removes the old
   face's self-update templates. Matching uses both.
-- **Supervisor watch:** picked names above `supervisor_watch_percent` of a supervisor's team in 7 days alert HR, the
-  project manager (notices) and the admin (the alert inbox, `admin_alerts`), once a week per supervisor; no face data
-  in the text.
+- **Supervisor review** (P155; it replaces the older picks watch and its `supervisor_watch_percent`, owner 1 December
+  2026: "one supervisor review, not two"): see "Field attendance fully by face" below. A value a site stored for the
+  old setting is no field any more and is never read.
 - **Codes on every face refusal** (`face_offline.CODES`), as attendance has.
+- **Field attendance fully by face (P155; owner, 1 December 2026: "my objective is to fully automate field
+  attendance so manual errors or lapses can be minimized. at the same time a small allowance is given to supervisor
+  to avoid workers suffering from a genuine issues").** At a site where the deployment's face switch and the site's
+  **Face attendance at this site** (`face_attendance`) are both on, every team mark of a present worker (online
+  `save_capture` and the phone's `face_sync`):
+  - is refused for a worker with no registered face (`face_not_registered`): register first; hand marking is only
+    for registered workers;
+  - must say how the worker was chosen (`face_needed` otherwise); online, `matched` must name (`attempt_id`) the
+    `face_identify` the server itself matched to this worker, by the same person at the same site, within
+    `attempt_window_minutes`, unused by another mark (`match_not_confirmed` otherwise): the server's word, never
+    the app's;
+  - by hand, **or by a picked name** (owner, 1 December 2026), only when its **capture session** has
+    `failed_checks_mark_by_hand` failed face checks in a row (`mark_by_hand_not_open` otherwise); a hand mark needs a
+    photograph. A session is one supervisor capturing one person at one site, until they move on or a face is
+    recognised (the developer's review, settled by the coordinator, 1 December 2026: before the pick the phone does
+    not know who is in front of it). The mark sends the session's attempt IDs (`session_attempts`); the server counts
+    those that are recorded failed checks, each once, by the same person at the same site, of no worker yet or of
+    this worker, unused by another mark, within `attempt_window_minutes` before the mark. Online, a `face_identify`
+    with an `attempt_id` that recognises nobody the person records is such a check (no worker yet); offline, the
+    phone's synced attempts are. A mark that uses them makes them the worker's and that mark's. Each mark by hand or
+    by a picked name is a `hand` row of **Field Face Attempt**, counted towards re-registration and the supervisor
+    review. A worker counts as registered only with a confirmed registration (one still waiting for the project
+    manager does not). The pick block and the SOP's pick table work as before. The hourly limit of face checks never opens
+    marking by hand: it only means wait;
+  - from a phone, is refused when it was taken more than `days_without_sync_stop` days after the phone's previous
+    complete sync (`phone_sync_too_old`): a phone that has not synced for that long marks nobody.
+
+  A mark by hand **always** waits for the project manager's approval, at every site, even one that approves
+  automatically; one by a picked name too where the rules apply. Its photo is compared afterwards on the server with
+  the worker's registered face (a background job): below the match line, or with no clear face, the entry is marked
+  **Hand-mark photo does not look like the worker** (`hand_photo_mismatch`, `hand_photo_check`) and the site's project
+  managers are told, with no face data; without the face engine it is recorded as "Not checked". The **supervisor
+  review**: when a supervisor's marks by hand (and by a picked name) in a rolling 7 days reach
+  `hand_mark_review_percent` of their team marks in those days, HR, the project manager and the admin (the alert
+  inbox) are told, at most once in 7 days per supervisor, with no names and no face data; it acts in one function,
+  `face_sync.supervisor_review_due(supervisor, site, hand_marks, team_marks, percent, window_from, window_to)`. A
+  recognition ends only the run of failed checks; it never clears the pick block nor the 7-day hand-mark counts. A site not yet switched on keeps today's behaviour
+  (only the always-approved hand mark applies there).
+- **Own check-in by face (P155):** where the site's **Face check at own check-in** (`own_checkin_face`) is Required
+  and the deployment's face switch is on, a selfie is always needed and `self_check_in` checks it against the
+  person's own registered face on the server: `face_not_registered` without one, `own_face_not_matched` below the
+  match line, `not_live`, `no_clear_face` or `engine_off` as for every face check. The entry keeps the score.
 - **The add-on files and the voice file** (`face_addon_manifest`, `face_addon_file`): read-only, from the site's
   private folder `sites/<site>/private/face-addon/` (a deployment mounts the files there read-only, or places them
   there; nothing is in this repository and Frappe's backups of private files do not include them). **The files are
@@ -418,10 +465,10 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `reregistration_min_hours` | 1 | 0 to 48 | hours between the first and the last attempt |
 | `attempt_window_minutes` | 10 | 1 to 120 | tries within these minutes are one attempt |
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
-| `failed_checks_mark_by_hand` | 5 | 2 to 20 | failed checks of one worker before "mark by hand" |
-| `failed_checks_minutes` | 10 | 1 to 60 | the minutes for those failed checks |
-| `supervisor_watch_percent` | 10 | 1 to 100 | picked names, % of the supervisor's team in a week, before the alert |
-| `days_without_sync_stop` (owner) | 3 | 1 to 14 | days without a sync before the phone stops face marking |
+| `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and, where a site's face rules apply, a picked name); P155 |
+| `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker in a rolling 7 days that open re-registration; P155 |
+| `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) in a rolling 7 days, % of their team marks, that put them on review; P155 |
+| `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
 | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above | days without server contact before the phone wipes its face data |
 | `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
 | `identify_per_hour` | 120 | 10 to 600 | face checks an hour per person |
@@ -473,7 +520,7 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_attestation.py` (offline: synthetic chains under a test root reach every failure code; a real chain
   from Google's sample library, `tests/attestation/`, Apache-2.0, checks the pinned roots and the reader)
 - `tests/test_custom_hr_face_offline.py` (offline, P135: the settings and their ranges, failed attempts and
-  re-registration, the picked-name table, the re-check of synced captures, the self-update, the supervisor watch,
+  re-registration, the picked-name table, the re-check of synced captures, the self-update, the supervisor review,
   deletion for two reasons, refusal codes, the download format with RSA and EC keys, key purposes)
 - `tests/test_custom_hr_face_sync_mock.py` (offline, P135 with P136: a synced capture with a made-up location is
   refused, noted once and counted nowhere; the sync runs for real on a faked Frappe)
@@ -481,6 +528,10 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
   #218, each failing without its fix; the services run for real on a faked Frappe)
 - `tests/test_custom_hr_face_addon.py` (offline, P135: the phone's alignment points, one match line in every answer,
   the add-on pinned from its publishers and the fetch tool)
+- `tests/test_custom_hr_face_rules.py` (offline, P155: field attendance fully by face; the services run for real on a
+  faked Frappe: the settings, the site switches, the team-mark rules online and synced, the picked name as part of
+  the allowance, the phone without a sync, the hand-mark photo check, the approval, the supervisor review, the own
+  check-in face)
 - `erpnext_drive_integrations/custom_hr/test_checkout.py`
 - `erpnext_drive_integrations/custom_hr/integration_tests.py` (needs a live test site)
 

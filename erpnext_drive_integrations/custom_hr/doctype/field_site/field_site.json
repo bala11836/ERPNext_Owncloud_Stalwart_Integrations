@@ -18,6 +18,8 @@
     "self_photo_optional",
     "team_photo_required",
     "face_live_step_required",
+    "face_attendance",
+    "own_checkin_face",
     "return_for_correction",
     "engineer_verification",
     "members",
@@ -113,6 +115,21 @@
       "fieldtype": "Check",
       "default": "0",
       "description": "Face identification, face captures and enrolment at this site need the phone app's live-person step (a random blink or head turn). Off: older apps keep working."
+    },
+    {
+      "fieldname": "face_attendance",
+      "label": "Face attendance at this site",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Ticked (where the deployment's face attendance is on): supervisors mark their workers by face; a worker without a registered face is not marked; marking by hand or by a picked name only after failed face checks in a row (Field Face Settings), always approved by the project manager. Register every worker's face before ticking it. Once ticked, only the owner (System Manager) can untick it. Unticked: team marking as before."
+    },
+    {
+      "fieldname": "own_checkin_face",
+      "label": "Face check at own check-in",
+      "fieldtype": "Select",
+      "options": "Not required\nRequired",
+      "default": "Not required",
+      "description": "Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server; a selfie is then always needed. Not required: as before."
     },
     {
       "fieldname": "return_for_correction",

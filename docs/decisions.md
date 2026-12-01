@@ -4,6 +4,88 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-01
+
+### Field attendance fully by face; marking by hand only as a small, watched allowance (P155)
+
+- **Decision (owner, 1 December 2026):** "my objective is to fully automate field attendance so manual errors or
+  lapses can be minimized. at the same time a small allowance is given to supervisor to avoid workers suffering from
+  a genuine issues." Business rules in code; every number an admin setting (Field Face Settings) with a default and a
+  range checked on save.
+- **A per-site rollout switch:** Field Site **Face attendance at this site** (`face_attendance`, off by default). The
+  rules below apply where the deployment's face switch (site config) and the site's switch are both on, so a
+  deployment is switched on site by site, after its workers are registered; `bootstrap`'s `face_on` reflects both.
+  Once on, only the owner (System Manager) switches a site off, enforced in the Field Site controller.
+- **Team marking by face** (online `save_capture` and the phone's `face_sync`), for a present worker: no mark at all
+  for a worker without a registered face (`face_not_registered`): hand marking is only for registered workers; the
+  mark says how the worker was chosen (`face_needed`); a mark by hand only after `failed_checks_mark_by_hand` (default
+  5, range 1 to 5) **failed face checks in a row** (`mark_by_hand_not_open` otherwise), with a photo. The 10-minute
+  window (`failed_checks_minutes`) is removed. An absent worker is marked as before (nobody is photographed absent).
+- **"In a row" is per capture session, not per worker** (the developer's review, settled by the coordinator on
+  1 December 2026): before the pick or the hand mark the phone does not know who is in front of it. A session is one
+  supervisor capturing one person at one site; it ends when they move to the next person or a face is recognised.
+  The mark sends its session's attempt IDs (`session_attempts`); the server counts those recorded as failed face
+  checks, each once by its ID, by the same person at the same site, of no worker yet or of this worker, not used by
+  another mark, within `attempt_window_minutes` (default 10) before the mark. Online, a `face_identify` with an
+  `attempt_id` that recognises nobody the person records is kept as such a check; offline, the phone's synced
+  attempts are (with the site they were made at). A mark that uses them makes them that worker's and that mark's. The
+  per-worker counts (re-registration, the supervisor review, the standing) stay per worker, since the mark names
+  the worker. The standing's `mark_by_hand` keeps the per-worker count in a row, the rule where a site's face rules do
+  not apply.
+- **Picking a name is part of the allowance (owner, 1 December 2026, "all as recommended"):** where the rules apply,
+  a picked name (`chosen_by: picked` online and synced, and `face_identify` with a picked `employee`) is allowed only
+  when its capture session's failed checks open it, and is then treated exactly like a hand mark (counted, its photo
+  compared, always approved by the project manager); the pick block and the SOP's pick table keep working. Where the
+  rules do not apply, picking stays as today.
+- **One supervisor review, not two (owner, 1 December 2026, "all as recommended"):** the older picks watch
+  (`face_sync.watch`, setting `supervisor_watch_percent`) is removed, now that picks count as hand marks; its field is
+  removed from Field Face Settings (a stored value stays in the database unread). The review acts in one function,
+  `supervisor_review_due(supervisor, site, hand_marks, team_marks, percent, window_from, window_to)`, which today
+  sends the notices and the inbox alert (once per supervisor in a rolling 7 days, no names in the texts) and after the
+  merge with P156 opens a "Supervisor review" exception with the same arguments. Where a site's face rules do not
+  apply, picks are no hand marks and nothing watches them any more.
+- **A recognition clears only the run of failed checks (owner, same decision):** the capture session's run (a
+  recognition of the worker, or this person's recognised mark of someone else at the site, ends it) and the existing
+  failed-attempt clearing; never the pick block nor the 7-day hand-mark counts, which measure what the supervisor did.
+- **A mark by face is the server's word (the coordinator, 1 December 2026, closing a way around "team marking
+  always by face"):** where the rules apply, an online `save_capture` with `chosen_by: matched` names the
+  `attempt_id` of the `face_identify` whose server answer matched exactly this worker; the server kept that match (a
+  `match` row of Field Face Attempt) and accepts it only from the same person at the same site, within
+  `attempt_window_minutes` before the mark, unused by another mark, then marks it used (`match_not_confirmed`
+  otherwise). Synced captures already go through the server's re-check, the face queue's matches are the server's,
+  and a worker the project manager chooses in the queue is recorded as picked or by hand, so no other online path
+  records `matched` on the app's word.
+- **"Registered" means a confirmed registration:** `face_not_registered` reads the templates in use; a registration
+  still waiting for the project manager (P156 makes a first one wait) does not count.
+- **The hourly limit of face checks never opens marking by hand:** `limit_reached` only means wait (owner, same
+  decision). Nothing on the server treated it otherwise; it is now written down in API.md.
+- **Each hand mark is watched:** it is a `hand` row of Field Face Attempt;
+  `hand_marks_before_reregistration` (default 3, range 3 to 5) of them in a rolling 7 days open
+  re-registration of the face; its photo is compared afterwards on the server with the worker's registered face (a
+  background job; below the match line or no clear face: the entry is marked `hand_photo_mismatch` and the site's
+  project managers are told, with no face data; no engine: "Not checked", never a failed mark); the entry **always
+  waits for the project manager's approval**, even at a site that approves automatically (a hand mark at every site;
+  a picked name where the rules apply); and the **supervisor review**: when a supervisor's hand marks in a rolling
+  7 days reach `hand_mark_review_percent` (default 10, range 5 to 15) of their team marks in the same days, HR, the
+  project manager and the admin inbox are alerted, at most once in 7 days per supervisor, modelled on the supervisor
+  watch. "A week" in both rules is a rolling 7 days, never a calendar week (the coordinator, 1 December 2026).
+- **A phone that has not synced for `days_without_sync_stop` days marks nobody**, by face or by hand: default 2,
+  range 1 to 3 (was 3, 1 to 14), owner-only; the server refuses a synced capture taken more than that after the
+  phone's previous complete sync (`phone_sync_too_old`). The wipe after `days_without_contact_wipe` (7) must still not
+  come before it.
+- **Own check-in by face:** Field Site **Face check at own check-in** (`own_checkin_face`: Not required, the default,
+  or Required). Required, a selfie is always needed and must match the person's own registered face on the server
+  (`face_not_registered`, `own_face_not_matched`); a missing engine refuses (`engine_off`) rather than letting an
+  unchecked check-in through.
+- **Defaults chosen:** the owner's numbers (5 in a row, 3 hand marks, 10 %, 2 days); the rolling 7 days of both
+  weekly rules fixed, as decided; the session's span is the existing `attempt_window_minutes` setting.
+- **Where:** `face_offline.py` (`standing`, `team_mark`, `session_counted`, `sync_fresh`, `review_reached`,
+  `site_face_switch`),
+  `face_attempts.py`, `face_sync.py` (`_face_rules`, `hand_review`), `face_service.py` (`site_face_on`,
+  `identify`, `session_check`, `session_failed_check`, `check_hand_photo`, `check_own_face`), `service.py` (`capture`, `hand_needs_approval`,
+  `self_capture`), `guards.py`, the Field Site, Field Attendance Entry, Field Face Attempt and Field Face Settings
+  records; tests in `tests/test_custom_hr_face_rules.py`.
+
 ## 2026-11-30
 
 ### Face attendance on the phone, offline: the server side (P135)

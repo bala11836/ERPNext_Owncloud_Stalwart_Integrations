@@ -48,14 +48,19 @@ SETTINGS = (
             'each other are one attempt'),
     Setting('picks_before_block', 5, 1, 20, 'Picked names before picking that worker is blocked', 'until the worker '
             'is registered again; then only marking by hand, to the project manager'),
-    Setting('failed_checks_mark_by_hand', 5, 2, 20, 'Failed checks before "mark by hand"', 'failed face checks of one '
-            'worker within the minutes below'),
-    Setting('failed_checks_minutes', 10, 1, 60, 'Minutes for the failed checks above', 'the window for "mark by '
-            'hand"'),
-    Setting('supervisor_watch_percent', 10, 1, 100, 'Supervisor watch: picked names, % of the team in a week',
-            'above it HR, the project manager and the admin are alerted'),
-    Setting('days_without_sync_stop', 3, 1, 14, 'Days without a sync before face marking stops', 'on the phone, '
-            'until it syncs again', owner_only=True),
+    # P155 (owner, 1 December 2026): marking by hand (or by a picked name, where a site's face rules apply) is a small
+    # allowance, opened only by failed face checks in a row of its capture session.
+    Setting('failed_checks_mark_by_hand', 5, 1, 5, 'Failed checks in a row before "mark by hand"', 'failed face checks '
+            'in a row of one capture session (one supervisor capturing one person, within the minutes above); where '
+            "a site's face rules apply, a picked name needs them too"),
+    Setting('hand_marks_before_reregistration', 3, 3, 5, 'Hand marks that open re-registration', 'marks by hand (or '
+            'by a picked name) of one worker in a rolling 7 days'),
+    # The older picks watch (`supervisor_watch_percent`) is replaced by this review (owner, 1 December 2026: one
+    # supervisor review, not two); a value a site stored for it is no field any more and is never read.
+    Setting('hand_mark_review_percent', 10, 5, 15, 'Supervisor review: hand marks, % of the team marks in 7 days',
+            'from here HR, the project manager and the admin are alerted, at most once in 7 days per supervisor'),
+    Setting('days_without_sync_stop', 2, 1, 3, 'Days without a sync before the phone marks nobody', 'by face or by '
+            'hand, until it syncs again; the server refuses what it marked later', owner_only=True),
     Setting('days_without_contact_wipe', 7, 1, 30, 'Days without server contact before the phone wipes face data',
             'the phone deletes the face numbers and waiting photos', owner_only=True),
     Setting('attestation_list_max_days', 3, 1, 14, 'Days the revocation list may be old', 'Google\'s list of revoked '

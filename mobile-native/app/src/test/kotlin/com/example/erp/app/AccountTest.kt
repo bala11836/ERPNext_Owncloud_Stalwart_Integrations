@@ -757,8 +757,9 @@ class AccountTest {
         java.io.File(folder, "people.json").writeText("x")
         val account = signedInAndOpen(server)
         until("the start answer is asked") { SignIn.BOOTSTRAP in server.asked }
-        // An answer that says who: until it is used. One that does not stays waiting (Busy): given time to do anything.
-        if (readable) until("the start answer is used") { account.door is Door.In } else Thread.sleep(500)
+        // An answer that says who: until it is used. One that does not was used at once (sign-in and opening run the
+        // start answer on this thread): the door waits (Busy) for a start answer that names the person.
+        if (readable) until("the start answer is used") { account.door is Door.In } else assertTrue("nobody known: the door waits", account.door is Door.Busy)
         account to folder.exists()
     }
 

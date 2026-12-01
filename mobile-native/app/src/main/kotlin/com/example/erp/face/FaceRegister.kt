@@ -74,6 +74,8 @@ fun FaceRegister(
     /** The server's registration (P155); null: not wired here, so a test build registers on this phone (test mode). */
     registrar: FaceRegistrar? = null,
     hrOrAdmin: Boolean = mayDelete,
+    /** The page's heading: the test page under More says it is on this phone only (walk F1). */
+    title: String = "Faces of the team",
 ) {
     // Nobody registers their own face, HR and the admin included (sir, #225, 13:36): never on the list.
     val people = remember(list, me) { list.filter { me == null || Rules.key(it.employee) != Rules.key(me) } }
@@ -82,7 +84,7 @@ fun FaceRegister(
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BackHandler { onBack() }
             TopBar(onBack = onBack)
-            Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             Text(FaceKit.NOT_HERE, fontSize = 16.sp, color = RED)
         }
         return
@@ -97,7 +99,7 @@ fun FaceRegister(
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BackHandler { onBack() }
             TopBar(onBack = onBack)
-            Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
         }
         return
@@ -158,7 +160,7 @@ fun FaceRegister(
     Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BackHandler { onBack() }
         TopBar(onBack = onBack)
-        Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+        Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
         Text("TEST: faces are registered on this phone only, locked with its key, and wiped before production. Registration through the server needs signal.", fontSize = 15.sp, color = Color.DarkGray)
         Text(state, fontSize = 16.sp, color = if (state.startsWith("Self-check passed")) GREEN else RED)
         broken?.let {

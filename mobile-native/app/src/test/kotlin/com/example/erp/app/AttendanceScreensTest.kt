@@ -161,7 +161,9 @@ class AttendanceScreensTest {
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
         )
-        val entryPages = EntryPages(entry = { name, done -> done(pages[name]) }, photo = { _, done -> done(null) })
+        /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
+        val photoEntries = mutableSetOf<String>()
+        val entryPages = EntryPages(entry = { name, done -> done(pages[name]) }, photo = { name, done -> done(if (name in photoEntries) androidx.compose.ui.graphics.ImageBitmap(8, 8) else null) })
     }
 
     private var ownFacts by mutableStateOf(OwnFacts("EMP-ME", listOf(ownSite), emptyList()))
@@ -181,9 +183,12 @@ class AttendanceScreensTest {
         syncedAt = android.os.SystemClock.elapsedRealtime(),
     )
 
-    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces()) {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces) } }
+    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces(), records: Boolean = false) {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces, openFaces = { facesOpened++ }, records = records) } }
     }
+
+    /** How often My team asked for the server's Faces screen (walk F1). */
+    private var facesOpened = 0
 
     /** Face marking on this phone (the face files and a role with face work), every worker registered unless said. */
     private val handMarked = mutableListOf<String>()
@@ -332,8 +337,9 @@ class AttendanceScreensTest {
 
         // T13: no return for correction (P155): the rejected entry is opened, says so and offers nothing to change.
         tap("Worker C")
-        shown("Rejected. HR and the admin will review it.")
-        shown("A rejection is final.")
+        // Walk F4: one line, said once.
+        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        absent("A rejection is final")
         for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
         checkLayout("$name / rejected entry")
         if (wide) tap("Close") else back()
@@ -380,8 +386,9 @@ class AttendanceScreensTest {
         heading("Worker A")
         shown("Approved.")
         shown("Recorded: 29 Nov 2026, 08:52")
-        tap("Show the photo")
-        reach(compose.onNodeWithContentDescription("The photo of this entry")).assertIsDisplayed()
+        // Walk F12: the stand-in keeps no picture, and says so instead of an empty black area.
+        shown("No photo was kept.")
+        absent("Show the photo")
         checkLayout("$name / entry")
         if (wide) tap("Close") else back()
         heading("My sent records")
@@ -845,8 +852,43 @@ class AttendanceScreensTest {
         val script = Script()
         showTeam(script, team(one, site = faceSite), faces = faces())
         canBeTapped("Mark by face")
-        canBeTapped("Faces of the team")
         canBeTapped("Worker One")
+        // Walk F1: the button opens the server's Faces screen (the one More opens), never an on-phone list.
+        tap("Faces of the team")
+        assertEquals(1, facesOpened)
+    }
+
+    /** Coordinator A (T30): a project manager with drafts waiting is told why there is no "Send". */
+    @Test
+    fun t30_aProjectManagerWithDraftsWaiting_isToldWhyThereIsNoSend() {
+        showTeam(Script(), team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), site = faceSite).copy(marks = false), faces = faces())
+        shown(PM_SENDS_NOTHING)
+        absent("for approval")
+    }
+
+    /** Walk F12: a shown photo can be hidden again. */
+    @Test
+    fun aShownPhotoCanBeHidden() {
+        val script = Script()
+        script.pages["FAE-1"] = EntryPage("FAE-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Present", "Approved", hasPhoto = true)
+        script.photoEntries += "FAE-1"
+        showTeam(script, team(one, records = listOf(SentRecord("FAE-1", "EMP-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Approved"))))
+        tap("My sent records")
+        tap("Worker One")
+        tap("Show the photo")
+        reach(compose.onNodeWithContentDescription("The photo of this entry")).assertIsDisplayed()
+        tap("Hide the photo")
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of this entry")).fetchSemanticsNodes().size)
+        canBeTapped("Show the photo")
+    }
+
+    /** Walk F5: the Cockpit's "Rejected" card opens My team at "My sent records". */
+    @Test
+    fun myTeamCanOpenAtMySentRecords() {
+        showTeam(Script(), team(one, records = listOf(SentRecord("FAE-1", "EMP-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Rejected"))), records = true)
+        heading("My sent records")
+        back()
+        heading("My team")
     }
 
     @Test
@@ -1219,8 +1261,8 @@ class AttendanceScreensTest {
         absent("to correct")
         cannotBeTapped("for approval")
         tap("Worker One")
-        shown("Rejected. HR and the admin will review it.")
-        shown("A rejection is final. The day is not counted for this worker, and nothing can be changed here.")
+        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        absent("A rejection is final")
         absent("Photo unclear")
         for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
         assertTrue("nothing was sent", script.sent.isEmpty())
@@ -1233,10 +1275,10 @@ class AttendanceScreensTest {
         showTeam(script, others())
         shown("Rejected: final. The day is not counted.")
         tap("Worker Five")
-        shown("A rejection is final. The day is not counted for this worker, and nothing can be changed here.")
+        shown("Rejected. The day is not counted. HR and the admin will review it.")
         // A rejection shows no reason (P155), even when the server still sends one.
         absent("Was not on site")
-        shown("This entry has no photo.")
+        shown("No photo was kept.")
         for (button in listOf("Correct this entry", "Change this entry", "Save as a draft", "Show the photo")) absent(button)
     }
 
@@ -1359,7 +1401,7 @@ class AttendanceScreensTest {
         shown("Marked: absent")
         // An older returned entry reads as rejected, with no reason and no correction (P155).
         absent("Which day?")
-        shown("A rejection is final. The day is not counted for this worker, and nothing can be changed here.")
+        shown("Rejected. The day is not counted. HR and the admin will review it.")
         absent("Correct this entry")
         tap("Show the photo")
         shown("The photo could not be loaded.")

@@ -229,8 +229,9 @@ class AlertCenterTest {
             SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS.with(com.example.erp.core.AppSettings.REMIND_HOURS, 3)!!
             AlertCenter.receive(app, payment)
             val choices = app.getSystemService(NotificationManager::class.java).activeNotifications.flatMap { it.notification.actions.orEmpty().map { a -> a.title.toString() } }
-            assertEquals(true, "Remind in 3 hours" in choices)
-            assertEquals(false, "Remind in 2 hours" in choices)
+            // A test build waits minutes, and its button says so (walk F8).
+            assertEquals(true, "Remind in 3 minutes (test)" in choices)
+            assertEquals(false, choices.any { it.startsWith("Remind in 2") })
             val start = System.currentTimeMillis()
             AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
             val waited = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.single().triggerAtMs - start

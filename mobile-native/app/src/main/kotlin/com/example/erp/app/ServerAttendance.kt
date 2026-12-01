@@ -227,7 +227,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, openFaces: (() -> Unit)? = null, records: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -250,8 +250,8 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
             else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                 val known = serverFaces
-                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, registrar = registrar)
-            })
+                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked)
+            }, openFaces = openFaces, records = records)
         }
         senses.Camera()
     }

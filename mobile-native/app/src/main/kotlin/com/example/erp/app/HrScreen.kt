@@ -309,7 +309,8 @@ private fun HomeView(facts: HrFacts, today: LocalDate, settings: AppSettings, on
                 "On leave: ${count.onLeave}",
                 "Holidays: ${count.holiday}",
             )) Text(line, style = MaterialTheme.typography.bodyLarge)
-            Text("Counted up to yesterday; today counts once you check in.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            // Said only before today's check-in (walk F14).
+            if (facts.checkIns.orEmpty().none { it.date == today && it.checkIn != null }) Text("Counted up to yesterday; today counts once you check in.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
     }
 

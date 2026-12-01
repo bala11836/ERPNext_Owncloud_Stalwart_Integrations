@@ -11,7 +11,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceState
+import com.example.erp.core.EntryState
 import com.example.erp.core.Lead
 import com.example.erp.core.MyRequest
 import com.example.erp.core.OwnAttendance
@@ -47,11 +49,30 @@ enum class Day(val label: String, val who: String) {
     QUIET("Nothing waiting", "Staff · Site A"),
 }
 
+/**
+ * The supervisor's own day, team and rejected entries as the attendance stand-in has them now, so Cockpit says what My
+ * attendance and My team show (walk F16). The other roles stay made up.
+ */
+private fun standInSupervisor(now: LocalDateTime): TodayFacts {
+    val today = StandInServer.ownFacts(true).days.orEmpty().firstOrNull { it.attendanceDate == now.toLocalDate() }
+    val own = today?.checkOutTime?.let { OwnAttendance(AttendanceState.OUT, it.toLocalTime()) }
+        ?: today?.checkInTime?.let { OwnAttendance(AttendanceState.IN, it.toLocalTime()) }
+        ?: OwnAttendance(AttendanceState.NOT_IN)
+    val team = StandInServer.teamFacts(true)
+    val counts = team.teams.values.firstNotNullOfOrNull { it }?.let(Attendance::counts)
+    return TodayFacts(
+        attendance = own,
+        team = counts?.let { TeamDay(it.marked, it.total, if (it.sent < it.total) TeamState.NOT_SENT else TeamState.WITH_ENGINEER) },
+        returned = team.records.orEmpty().count { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED },
+        facesMissing = 3, chatUnread = 3,
+    )
+}
+
 private fun facts(day: Day, now: LocalDateTime): TodayFacts {
     val checkedIn = OwnAttendance(AttendanceState.IN, LocalTime.of(8, 57))
-    val supervisor = TodayFacts(attendance = checkedIn, team = TeamDay(18, 24, TeamState.NOT_SENT), returned = 2, facesMissing = 3, chatUnread = 3)
+    val supervisor = standInSupervisor(now)
     val manager = TodayFacts(
-        attendance = checkedIn, toApprove = Waiting(8, oldestSince = now.minusHours(2)), faceQueue = 4, accessRequests = 1,
+        attendance = checkedIn, toApprove = Waiting(8, oldestSince = now.minusHours(2)),
         sites = SitesDay(notSent = 1, verified = 1, approved = 1), facesMissing = 6, chatUnread = 5, mailUnread = 12,
     )
     return when (day) {
@@ -61,13 +82,13 @@ private fun facts(day: Day, now: LocalDateTime): TodayFacts {
         )
         Day.PROJECT_MANAGER -> manager
         Day.HR -> TodayFacts(attendance = checkedIn, toApprove = Waiting(3, oldestSince = now.minusHours(26)), facesMissing = 14, mailUnread = 7)
-        Day.ADMIN -> TodayFacts(attendance = checkedIn, accessRequests = 2, sites = SitesDay(notSent = 2, sent = 1, verified = 1, approved = 3), mailUnread = 4)
+        Day.ADMIN -> TodayFacts(attendance = checkedIn, sites = SitesDay(notSent = 2, sent = 1, verified = 1, approved = 3), mailUnread = 4)
         Day.MANAGEMENT -> TodayFacts(toApprove = Waiting(5, oldestSince = now.minusHours(5)), sites = SitesDay(notSent = 2, sent = 1, verified = 1, approved = 3), chatUnread = 2, mailUnread = 9)
         Day.STAFF -> TodayFacts(attendance = OwnAttendance(AttendanceState.NOT_IN, outsideSite = true), myRequest = MyRequest(RequestKind.LEAVE, RequestState.WAITING), chatUnread = 2)
         Day.EVENING -> TodayFacts(attendance = OwnAttendance(AttendanceState.OUT, LocalTime.of(17, 32)), team = TeamDay(24, 24, TeamState.APPROVED))
         Day.NEW_PERSON -> TodayFacts(setUp = false)
         Day.HOLIDAY -> supervisor.copy(holiday = true, returned = 0, facesMissing = 0, chatUnread = 0)
-        Day.OFFLINE -> supervisor.copy(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3, team = TeamDay(21, 24, TeamState.NOT_SENT))
+        Day.OFFLINE -> supervisor.copy(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3)
         Day.FAILED -> manager.copy(failed = listOf(Source.PURCHASES, Source.LEAVE), keyUnusedDays = 5)
         Day.QUIET -> TodayFacts(attendance = null, clockOffMinutes = -12)
     }

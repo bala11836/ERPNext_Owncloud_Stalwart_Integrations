@@ -203,6 +203,8 @@ class TasksTest {
         assertEquals(Tone.GOOD to "Confirmed", Tasks.badge(due.copy(state = TaskState.DONE, needsCheck = true, checkedBy = "d"), today))
         assertEquals("Was due 30 Nov 2026 · Worker A", Tasks.rowLine(due, today.plusDays(1), mapOf("a" to "Worker A"), withPerson = true))
         assertEquals("No due date · No person yet", Tasks.rowLine(due.copy(dueDate = null, responsible = null), today, emptyMap(), withPerson = true))
+        // Walk F14: "Due today" once per card (the pill says it; the line does not).
+        assertEquals("Worker A", Tasks.rowLine(due, today, mapOf("a" to "Worker A"), withPerson = true))
     }
 
     @Test

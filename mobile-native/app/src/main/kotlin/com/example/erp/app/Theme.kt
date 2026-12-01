@@ -72,6 +72,10 @@ fun ErpTheme(palette: Palette, content: @Composable () -> Unit) {
     val scheme = (if (palette == Palettes.DARK) darkColorScheme() else lightColorScheme()).copy(
         primary = palette.accent.color,
         onPrimary = palette.onAccent.color,
+        // The bar's selected label is drawn in "secondary": the accent, which LookTest holds to 7:1 (10:1 outdoors) on a
+        // card; Material's own purple-grey failed outdoors (walk F15).
+        secondary = palette.accent.color,
+        onSecondary = palette.onAccent.color,
         secondaryContainer = palette.soft.color,
         onSecondaryContainer = palette.text.color,
         background = palette.ground.color,

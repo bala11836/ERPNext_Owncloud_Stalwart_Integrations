@@ -63,7 +63,8 @@ data class Item(
 )
 
 /** Something I decided, for "Decided by me". [since] says what became of it afterwards. */
-data class Decided(val item: Item, val decision: Decision, val at: LocalDateTime, val reason: String? = null, val since: String? = null)
+/** [latest]: what became of it after my decision (presented again and decided), shown instead of my own decision. */
+data class Decided(val item: Item, val decision: Decision, val at: LocalDateTime, val reason: String? = null, val since: String? = null, val latest: Decision? = null)
 
 enum class SentState { WAITING, APPROVED, REJECTED }
 
@@ -105,24 +106,28 @@ object Inbox {
     private fun dueNow(item: Item, now: LocalDateTime) = item.deadline != null && !item.deadline.toLocalDate().isAfter(now.toLocalDate())
 
     /**
-     * "Waiting for me", in order: what was rejected back to me (I am holding someone up), what is due today or
-     * already missed, then each kind with its oldest first, then what I delegated (someone else has it, I still
+     * "Waiting for me" ([forMe]), in order: what is due today or already missed, then each kind with its oldest first, then what I delegated (someone else has it, I still
      * can decide it).
      */
     fun sections(items: List<Item>, now: LocalDateTime): List<Section> {
-        val rejected = items.filter { it.rejection != null }.sortedBy { it.waitingSince }
-        val rest = items.filter { it.rejection == null }
+        val rest = forMe(items)
         val passed = rest.filter { it.delegatedTo != null }.sortedBy { it.waitingSince }
         val open = rest.filter { it.delegatedTo == null }
         val due = open.filter { dueNow(it, now) }.sortedBy { it.deadline }
         val byKind = ItemKind.entries.map { kind -> Section(kind.heading, open.filter { it.kind == kind && !dueNow(it, now) }.sortedBy { it.waitingSince }) }
-        return (listOf(Section("Rejected", rejected), Section("Due today", due)) + byKind + Section("Delegated by you", passed))
+        return (listOf(Section("Due today", due)) + byKind + Section("Delegated by you", passed))
             .filter { it.items.isNotEmpty() }
             .map { it.copy(heading = "${it.heading} (${it.items.size})") }
     }
 
-    /** The number on Inbox: what I must decide myself, and what was rejected. */
-    fun count(items: List<Item>): Int = items.count { it.rejection != null || (canDecide(it) && it.delegatedTo == null) }
+    /**
+     * "Waiting for me" holds only what others sent me (walk F6): what I sent, and what was rejected back to me, are
+     * under "Sent by me".
+     */
+    fun forMe(items: List<Item>): List<Item> = items.filter { !it.sentByMe && it.rejection == null }
+
+    /** The number on Inbox: exactly the items "Waiting for me" lists (walk F6). */
+    fun count(items: List<Item>): Int = forMe(items).size
 
     /** I never decide what I sent myself, and what was rejected is mine to read, not to decide. */
     fun canDecide(item: Item): Boolean = !item.sentByMe && item.rejection == null && !amountUnreadable(item) && !workersMissing(item)

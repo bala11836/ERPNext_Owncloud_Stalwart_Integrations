@@ -149,15 +149,24 @@ class ScreensTest {
         // Inbox: the three views; every waiting item opens, and so do "Reject" and "Decide later"; all lead back.
         place(Place.INBOX).performClick()
         for (view in listOf("Done", "Sent", "Waiting")) {
-            tap(view)
+            inboxView(view)
             checkLayout("$name / inbox, $view")
         }
-        for (item in listOf("Purchase request: cement", "Attendance, Site A, 6 workers", "Payment to a supplier", "Purchase request: steel", "Leave, 3 days", "Advance for site expenses")) {
+        for (item in listOf("Attendance, Site A, 6 workers", "Payment to a supplier", "Purchase request: steel", "Leave, 3 days")) {
             tap(item)
             reach(compose.onNode(hasText(item) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / inbox item $item")
             reach(compose.onNodeWithContentDescription("Back")).performClick()
         }
+        // Walk F12: what I sent opens its own page.
+        tap("Sent")
+        for (item in listOf("Purchase request: cement", "Advance for site expenses")) {
+            tap(item)
+            reach(compose.onNode(hasText(item) and !hasClickAction())).assertIsDisplayed()
+            checkLayout("$name / inbox sent $item")
+            reach(compose.onNodeWithContentDescription("Back")).performClick()
+        }
+        inboxView("Waiting")
         tap("Payment to a supplier")
         tap("Reject")
         shown("Accounts, S. Example is told. A reason is not required")
@@ -170,7 +179,8 @@ class ScreensTest {
         checkLayout("$name / inbox, a past decision")
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         // Everything behind More opens its own screen and leads back to More.
-        for (tool in Tool.entries) {
+        // Faces of the team is listed under More for HR and the admin only (walk F1); a test build has neither.
+        for (tool in Tool.entries - Tool.FACES) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -236,10 +246,9 @@ class ScreensTest {
         tap("Folder: Sent")
         tap("Received")
         tap("Project manager")
-        tap("pour-checklist.pdf")
-        shown("Attachments open here, inside the app.")
-        checkLayout("$name / attachment")
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        // Walk F12: an attachment that cannot open says so on its row and is no silent button.
+        shown("This file cannot be opened on the phone yet.")
+        assertEquals(0, compose.onAllNodes(hasText("pour-checklist.pdf") and hasClickAction()).fetchSemanticsNodes().size)
         reach(compose.onNode(hasText("Reply") and hasClickAction())).assertIsDisplayed()
     }
 
@@ -263,10 +272,11 @@ class ScreensTest {
         // The link says where it leads, asks, and "do not open" opens nothing.
         tap("Link to portal.supplier-example.net")
         shown("It leads to portal.supplier-example.net.")
-        tap("Do not open")
+        // Walk F13: the question is a dialog, on screen wherever the link was.
+        inDialog("Do not open").performClick()
         shown("Stand-in: nothing is sent.")
         tap("Link to portal.supplier-example.net")
-        tap("Open portal.supplier-example.net")
+        inDialog("Open portal.supplier-example.net").performClick()
         shown("the browser would open portal.supplier-example.net")
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         // Opening read it. The company's name in front of another domain is shown as what it is.
@@ -343,6 +353,11 @@ class ScreensTest {
     }
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+
+    /** One of Inbox's three view buttons (a Sent row can carry the same word as its pill). */
+    private fun inboxView(label: String) = reach(compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button))).performClick()
+
+    private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
 
     /** Every button of the Welcome screens leads to the situation it names; none is a dead end. */
     @Test
@@ -601,15 +616,16 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        absent(Tool.FACES.title)
     }
 
     @Test
     fun approvingNeedsTheEvidenceSeenAndTheFingerprintAndSaysWhatIsSigned() {
         show(Palettes.LIGHT)
         place(Place.INBOX).performClick()
-        // What came back to me is first; what is due today comes before the rest.
-        shown("REJECTED (1)")
+        // What is due today comes before the rest; what came back to me is under Sent (walk F6).
+        absent("REJECTED (")
         shown("DUE TODAY (1)")
         tap("Payment to a supplier")
         shown("₹1,50,000.00")
@@ -656,12 +672,19 @@ class ScreensTest {
         tap("Payment to a supplier")
         shown("Rejected by you")
         shown("Reason: Amount is wrong: Invoice says less")
-        // What was rejected back to me says by whom and why, can be presented again, and offers no decision.
+        // Walk F3: a rejected one presented again and approved shows its last state, not "Rejected".
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        tap("Waiting")
+        reach(compose.onNode(hasText("Purchase request: sand") and hasText("Approved") and hasClickAction())).assertIsDisplayed()
+        // Walk F6: what was rejected back to me is not "Waiting for me"; it is under Sent, says by whom and why, what to
+        // do next in plain words, and offers no decision.
+        inboxView("Waiting")
+        absent("Purchase request: cement")
+        absent("Advance for site expenses")
+        tap("Sent")
         tap("Purchase request: cement")
         shown("Rejected by Management, R. Example")
-        shown("Where its kind allows, it can be presented again.")
+        shown("Rejected. Make a new request if it is still needed.")
+        absent("orrect")
         assertEquals(0, compose.onAllNodes(hasText("Reject") and hasClickAction()).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(hasText("Decide later") and hasClickAction()).fetchSemanticsNodes().size)
     }
@@ -779,7 +802,9 @@ class ScreensTest {
         tap("Approve with your fingerprint")
         shown("This was changed after you opened it. Nothing was decided.")
         tap("Look at it again")
-        shown("Changed by the sender")
+        // Walk F7: the body shows the new values, and what changed.
+        shown("Steel bars, 25.5 t, for Site B.")
+        shown("Changed after you opened it: it was 25 t.")
         assertEquals(0, compose.onAllNodes(hasText("Approve with your fingerprint") and hasClickAction()).fetchSemanticsNodes().size)
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         // Someone else was faster.
@@ -788,11 +813,8 @@ class ScreensTest {
         tap("Approve 3 with your fingerprint")
         shown("Already approved by Admin, P. Example")
         tap("Back to the list")
-        // I do not decide what I sent myself.
-        tap("Advance for site expenses")
-        shown("You sent this. Someone else must decide it.")
-        assertEquals(0, compose.onAllNodes(hasText("Reject") and hasClickAction()).fetchSemanticsNodes().size)
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        // I do not decide what I sent myself: it is not in "Waiting for me" at all (walk F6).
+        absent("Advance for site expenses")
         // Without a connection the item can be read and nothing can be decided.
         tap("Signal: on (stand-in)")
         shown("Deciding needs a connection.")
@@ -1069,14 +1091,14 @@ class ScreensTest {
     @Test
     fun thePlacesShowHowMuchWaitsAndTheNumberFollowsWhatIsDone() {
         show(Palettes.LIGHT)
-        // Made-up numbers of the stand-ins: 7 to decide or correct, 3 unread messages, 2 unread mails.
-        for (badge in listOf("Inbox: 7", "Chat: 3", "More: 2")) compose.onNodeWithContentDescription(badge, useUnmergedTree = true).assertExists()
+        // Made-up numbers of the stand-ins: the 6 that "Waiting for me" lists (walk F6), 3 unread messages, 2 unread mails.
+        for (badge in listOf("Inbox: 6", "Chat: 3", "More: 2")) compose.onNodeWithContentDescription(badge, useUnmergedTree = true).assertExists()
         place(Place.INBOX).performClick()
         tap("Leave, 3 days")
         tap("Reject")
         tap("Reject with your fingerprint")
         compose.waitForIdle()
-        compose.onNodeWithContentDescription("Inbox: 6", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("Inbox: 5", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -1278,13 +1300,29 @@ class ScreensTest {
     @Test
     fun todayShowsEachRoleItsOwnDayInCountsOnly() {
         show(Palettes.LIGHT)
-        // The supervisor: own attendance, the team, what came back. None of these screens exists yet, so none is a button.
+        // The supervisor: own attendance, the team, what came back, as the attendance stand-in has them (walk F16).
         shown("Site supervisor · Site A")
         shown("Up to date.")
-        shown("Marked 18 of 24. Not sent yet.")
         shown("2 entries were rejected.")
-        assertEquals(0, compose.onAllNodes(hasText("My team today") and hasClickAction()).fetchSemanticsNodes().size)
         absent("To approve")
+        // Walk F5: every card opens its place. My team today says what My team says.
+        val marked = Regex("Marked \\d+ of \\d+").find(compose.onNode(hasText("My team today") and hasClickAction()).fetchSemanticsNode().config.toString())!!.value
+        tap("My team today")
+        shown(marked)
+        heading("My team")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        day(Day.SUPERVISOR)
+        tap("Rejected")
+        heading("My sent records")
+        day(Day.SUPERVISOR)
+        tap("My attendance")
+        heading("My attendance")
+        day(Day.SUPERVISOR)
+        tap("Faces missing")
+        shown("Not available yet.")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
+        day(Day.SUPERVISOR)
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.
         day(Day.ENGINEER)
         // The deadline's words depend on the clock (after 23:30 it is past): checked with a fixed time below.
@@ -1297,6 +1335,9 @@ class ScreensTest {
         day(Day.PROJECT_MANAGER)
         shown("8 waiting, the oldest for 2 h.")
         shown("3 sites: 1 approved, 1 verified, 1 not sent yet.")
+        // No face queue or access request card: Inbox holds neither (walk F5).
+        absent("Face queue")
+        absent("Access requests")
         reach(compose.onNode(hasText("12 unread.") and hasClickAction())).performClick()
         shown("Folder: Received")
         day(Day.PROJECT_MANAGER)
@@ -1329,7 +1370,8 @@ class ScreensTest {
         // A failed check is named and never hidden behind "nothing waiting"; "Try again" leads somewhere.
         day(Day.FAILED)
         shown("Could not check: purchases, leave.")
-        shown("Your key was not used for 5 days.")
+        shown("You have not opened the app for 5 days.")
+        absent("Up to date.")
         absent("Nothing is waiting")
         tap("Try again") // the same day again, now with every check answered
         compose.onNodeWithText("Role: ${Day.FAILED.label}").assertIsDisplayed()
@@ -1451,21 +1493,26 @@ class ScreensTest {
         val hr = screens("employee" to "E3", "hr" to true)
         val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true), mapOf("name" to "S2", "approver" to true)))
         var who by mutableStateOf(supervisor)
+        var everywhere by mutableStateOf(false)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = who), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = who, faceEverywhere = everywhere), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
             }
         }
+        compose.waitForIdle()
+        // Walk F1: a supervisor reaches Faces of the team from My team, not from More's list.
+        assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+        who = hr
+        everywhere = true
         compose.waitForIdle()
         tap(Tool.FACES.title)
         // Nobody signed in to a server here: the list is the server's, and the screen says so.
         shown("Not available yet.")
         compose.onNodeWithContentDescription("Back").performClick()
-        who = hr
-        compose.waitForIdle()
         assertEquals("HR registers staff at the office", 1, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
         assertEquals("HR has no Team entry", 0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
         who = pm
+        everywhere = false
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
         // A PM anywhere marks nobody (#218 c27242c1, G1): no My team either.
@@ -1536,5 +1583,52 @@ class ScreensTest {
         place(Place.MORE).performClick()
         absent("unread")
         assertEquals(0, compose.onAllNodes(hasText(Tool.MAIL.title) and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * Walk F1: My team's "Faces of the team" opens the server's Faces screen (the one More opens for HR), and Back
+     * returns to My team; the on-phone test screen is under the test builds as "Face test (this phone only)".
+     */
+    @Test
+    fun facesOfTheTeamIsNotListedForASupervisor_andTheOnPhoneTestIsUnderTestBuilds() {
+        show(Palettes.LIGHT)
+        place(Place.MORE).performClick()
+        absent(Tool.FACES.title)
+        // (My team's button itself: AttendanceScreensTest; here the phone has no face files, so My team offers none.)
+        // The on-phone test screen keeps its own data and says what it is.
+        tap(Tool.FACE_PHONE.title)
+        heading(Tool.FACE_PHONE.title)
+    }
+
+    /** Walk F8: an alert's line never moves what is under a finger. */
+    @Test
+    fun anAlertLineDoesNotMoveTheScreen() {
+        var line by mutableStateOf<String?>(null)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, line = line)
+            }
+        }
+        val role = compose.onNode(hasText("Role:", substring = true) and hasClickAction())
+        val before = role.fetchSemanticsNode().boundsInRoot
+        line = "An approval waits for you."
+        compose.waitForIdle()
+        shown("An approval waits for you.")
+        assertEquals(before, role.fetchSemanticsNode().boundsInRoot)
+    }
+
+    /** Walk F11: no status is marked with a dash, which reads as a minus. */
+    @Test
+    fun noStatusMarkIsADash() {
+        for (kind in StatusKind.entries) assertTrue(kind.name, kind.mark.none { it == '-' || it == '\u2013' || it == '\u2014' })
+    }
+
+    /** Walk F15: without a light sensor there is no automatic Outdoor switch, and the page says why. */
+    @Test
+    fun withoutALightSensorThereIsNoAutomaticOutdoorSwitch() {
+        compose.setContent { ErpTheme(Palettes.OUTDOOR) { DisplayScreen(Palettes.OUTDOOR, hasLightSensor = false, automatic = true, forced = true, lux = null, onAutomatic = {}, onForced = {}) } }
+        absent("Outdoor mode in bright light")
+        shown("This phone has no light sensor")
+        reach(compose.onNode(hasText("Outdoor mode now") and hasClickAction())).assertIsDisplayed()
     }
 }

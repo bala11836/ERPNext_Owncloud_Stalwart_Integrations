@@ -66,8 +66,12 @@ object TestParts {
         AttendancePreviewScreen(sign, onLeave = onLeave, settings = settings, camera = true)
 
     @Composable
-    fun Team(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) =
-        TeamPreviewScreen(sign, onLeave = onLeave, camera = true)
+    fun Team(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, openFaces: () -> Unit, records: Boolean) =
+        TeamPreviewScreen(sign, onLeave = onLeave, camera = true, openFaces = openFaces, records = records)
+
+    /** The face registration kept on this phone only (test mode), for the stand-in's workers: More, "Face test (this phone only)" (walk F1). */
+    @Composable
+    fun FacePhone(onBack: () -> Unit) = StandInFaceTest(onBack)
 
     @Composable
     fun Welcome() = WelcomePreviewScreen()

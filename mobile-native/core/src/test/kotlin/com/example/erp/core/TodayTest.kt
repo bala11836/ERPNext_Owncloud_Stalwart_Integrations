@@ -18,7 +18,7 @@ class TodayTest {
         assertEquals(emptyList<CardKind>(), kinds(TodayFacts()))
         assertEquals(listOf(CardKind.MY_ATTENDANCE), kinds(TodayFacts(attendance = OwnAttendance(AttendanceState.NOT_IN), chatUnread = 0, mailUnread = 0)))
         // Zero of something is no card, and a person without a mailbox has no Mail card.
-        val nothing = TodayFacts(returned = 0, toVerify = Waiting(0), toApprove = Waiting(0), sites = SitesDay(), faceQueue = 0, mailUnread = null)
+        val nothing = TodayFacts(returned = 0, toVerify = Waiting(0), toApprove = Waiting(0), sites = SitesDay(), mailUnread = null)
         assertEquals(emptyList<CardKind>(), kinds(nothing))
     }
 
@@ -38,7 +38,7 @@ class TodayTest {
         // Two deadlines: the nearer one first. A missed one says so.
         val both = TodayFacts(toVerify = Waiting(2, deadline = now.withHour(10).withMinute(0)), toApprove = Waiting(4, deadline = now.withHour(9).withMinute(0)))
         assertEquals(listOf(CardKind.TO_APPROVE, CardKind.TO_VERIFY), kinds(both))
-        assertEquals("4 waiting. Was due Today, 09:00.", Today.cards(both, now).first().line)
+        assertEquals("4 waiting. Was due today, 09:00.", Today.cards(both, now).first().line)
         // A deadline on a later day does not jump the queue: my own work for today stays first.
         val later = TodayFacts(attendance = OwnAttendance(AttendanceState.NOT_IN), toVerify = Waiting(2, deadline = now.plusDays(4)))
         assertEquals(listOf(CardKind.MY_ATTENDANCE, CardKind.TO_VERIFY), kinds(later))
@@ -66,23 +66,21 @@ class TodayTest {
         assertEquals("Checked out.", Today.cards(TodayFacts(attendance = OwnAttendance(AttendanceState.OUT)), now).single().line)
         assertEquals(emptyList<CardKind>(), kinds(TodayFacts(team = TeamDay(0, 0, TeamState.NOT_SENT))))
         assertEquals(emptyList<CardKind>(), kinds(TodayFacts(team = TeamDay(30, 24, TeamState.NOT_SENT))))
-        // Cards whose screens are not built lead nowhere, so they are not buttons.
-        assertTrue(cards.all { it.lead == null })
+        // Walk F5: every card opens its place; a card whose screen is not built leads nowhere.
+        assertEquals(listOf(Lead.MY_ATTENDANCE, Lead.MY_TEAM, Lead.TEAM_RECORDS, null, Lead.FACES), cards.map { it.lead })
     }
 
     @Test
     fun theProjectManagerSeesWhatWaitsAndHowTheSitesStand() {
         val facts = TodayFacts(
             toApprove = Waiting(8, oldestSince = now.minusHours(2)),
-            faceQueue = 4,
-            accessRequests = 1,
             sites = SitesDay(notSent = 1, verified = 1, approved = 1),
         )
+        // No face queue or access request card until their own lists exist: Inbox holds neither (walk F5).
         val cards = Today.cards(facts, now)
-        assertEquals(listOf(CardKind.TO_APPROVE, CardKind.FACE_QUEUE, CardKind.ACCESS_REQUESTS, CardKind.MY_SITES), cards.map { it.kind })
+        assertEquals(listOf(CardKind.TO_APPROVE, CardKind.MY_SITES), cards.map { it.kind })
         assertEquals("8 waiting, the oldest for 2 h.", cards[0].line)
-        assertEquals("1 person waits for you.", cards[2].line)
-        assertEquals("3 sites: 1 approved, 1 verified, 1 not sent yet.", cards[3].line)
+        assertEquals("3 sites: 1 approved, 1 verified, 1 not sent yet.", cards[1].line)
         assertEquals("All approved", Today.cards(TodayFacts(sites = SitesDay(approved = 2)), now).single().word)
     }
 
@@ -90,7 +88,7 @@ class TodayTest {
     fun countsOnlyNeverAnAmountOrAName() {
         val full = TodayFacts(
             attendance = OwnAttendance(AttendanceState.OUT, LocalTime.of(17, 32)), team = TeamDay(24, 24, TeamState.APPROVED), returned = 1, waitingToSend = 3,
-            toVerify = Waiting(1), toApprove = Waiting(1), faceQueue = 1, accessRequests = 2, sites = SitesDay(sent = 1), facesMissing = 1,
+            toVerify = Waiting(1), toApprove = Waiting(1), sites = SitesDay(sent = 1), facesMissing = 1,
             myRequest = MyRequest(RequestKind.LEAVE, RequestState.WAITING), chatUnread = 1, mailUnread = 1,
         )
         val cards = Today.cards(full, now)
@@ -126,13 +124,15 @@ class TodayTest {
     fun theStatusLineAndTheWarnings() {
         assertEquals(Tone.GOOD to "Up to date.", Today.status(TodayFacts(), now))
         assertEquals(Tone.GOOD to "Up to date.", Today.status(TodayFacts(clockOffMinutes = 4), now))
+        // Walk F14: a check that failed is never "Up to date".
+        assertEquals(Tone.CARE to "Some numbers could not be checked.", Today.status(TodayFacts(failed = listOf(Source.LEAVE)), now))
         assertEquals(Tone.CARE to "Your phone's clock is 12 minutes behind. Attendance uses the server's time.", Today.status(TodayFacts(clockOffMinutes = -12), now))
         val offline = TodayFacts(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3)
-        assertEquals(Tone.PLAIN to "No connection: 3 things wait to be sent. The numbers are as of Today, 08:57.", Today.status(offline, now))
+        assertEquals(Tone.PLAIN to "No connection: 3 things wait to be sent. The numbers are as of today, 08:57.", Today.status(offline, now))
         assertEquals(listOf("Without a connection the app opens for 3 more hours."), Today.warnings(offline))
-        assertEquals(listOf("Your key was not used for 5 days. Open the app again within 2 days, or the key is removed."), Today.warnings(TodayFacts(keyUnusedDays = 5)))
+        assertEquals(listOf("You have not opened the app for 5 days. Open it again within 2 days, or you will have to set it up again."), Today.warnings(TodayFacts(keyUnusedDays = 5)))
         assertEquals(emptyList<String>(), Today.warnings(TodayFacts(keyUnusedDays = 2, offlineHoursLeft = 8)))
-        assertEquals(listOf("Your key was not used for 9 days and can be removed at any moment. Use the app with a connection today."), Today.warnings(TodayFacts(keyUnusedDays = 9)))
+        assertEquals(listOf("You have not opened the app for 9 days. Open it with a connection today, or you will have to set it up again."), Today.warnings(TodayFacts(keyUnusedDays = 9)))
         assertEquals(listOf("Without a connection the app will not open again. Connect before you close it."), Today.warnings(TodayFacts(online = false, offlineHoursLeft = 0)))
     }
 }

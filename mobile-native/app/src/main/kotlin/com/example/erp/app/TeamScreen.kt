@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import com.example.erp.face.FaceRegister
 import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
@@ -65,11 +64,15 @@ class TeamFaces(
     val handMarks: (employee: String) -> List<Long> = { emptyList() },
     /** A hand mark was saved for this worker. */
     val handMarked: (employee: String) -> Unit = {},
-    /** Registering faces through the server (P155); null: not wired here. */
-    val registrar: FaceRegistrar? = null,
 )
 
-private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS, FACES }
+private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS }
+
+/**
+ * A rejected entry in one line (walk F4). No reason and no name: a rejection shows no reason (P155), and the server's
+ * `entry` names nobody who rejected.
+ */
+private const val REJECTED_LINE = "Rejected. The day is not counted. HR and the admin will review it."
 
 private fun stateLine(state: EntryState) = when (state) {
     EntryState.NOT_RECORDED -> "Not marked yet."
@@ -78,7 +81,7 @@ private fun stateLine(state: EntryState) = when (state) {
     EntryState.SUBMITTED, EntryState.VERIFIED -> "With the approver."
     EntryState.APPROVED -> "Approved."
     // No return for correction (P155): an older returned entry reads as rejected.
-    EntryState.RETURNED, EntryState.REJECTED -> "Rejected. HR and the admin will review it."
+    EntryState.RETURNED, EntryState.REJECTED -> REJECTED_LINE
     EntryState.UNKNOWN -> "The server gave a state this app does not know. Nothing can be done with it here."
 }
 
@@ -95,7 +98,8 @@ private fun stateLine(state: EntryState) = when (state) {
  * "Discard". Without a connection nothing is marked or sent. Tablet (wide): the team on the left, the worker or the
  * entry on the right.
  *
- * Always by face (P155): "Mark by face" and "Faces of the team" only with [faces] and only at a site where the person
+ * Always by face (P155): "Mark by face" and "Faces of the team" (which opens [openFaces], the server's Faces screen,
+ * the same as under More; walk F1) only with [faces] and only at a site where the person
  * is the supervisor or the engineer; an unregistered worker, or one whose first registration waits for the PM, is never
  * marked; marking by hand (a pick included) only after the failed face checks of one capture session, and it waits
  * for the PM; a phone past `days_without_sync_stop` marks nobody. Every site is face-only for the team (MD, 1 Dec).
@@ -104,9 +108,13 @@ private fun stateLine(state: EntryState) = when (state) {
 fun TeamScreen(
     facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() },
     faces: TeamFaces? = null, settings: AppSettings = SettingsInUse.now,
+    /** Opens Faces of the team; null: not offered here. */
+    openFaces: (() -> Unit)? = null,
+    /** Start on "My sent records" (a Cockpit card, walk F5). */
+    records: Boolean = false,
 ) {
     var siteName by rememberSaveable { mutableStateOf<String?>(null) }
-    var view by rememberSaveable { mutableStateOf(TeamView.LIST) }
+    var view by rememberSaveable { mutableStateOf(if (records) TeamView.RECORDS else TeamView.LIST) }
     var openWorker by rememberSaveable { mutableStateOf<String?>(null) }
     var openEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var entryFromRecords by rememberSaveable { mutableStateOf(false) }
@@ -306,7 +314,7 @@ fun TeamScreen(
                     } else if (verdict != null) note = verdict.words
                 }
             }) else null,
-            onFaces = if (siteFaces != null && sheet != null) ({ note = null; view = TeamView.FACES }) else null,
+            onFaces = if (siteFaces != null && sheet != null && openFaces != null) ({ note = null; openFaces() }) else null,
             notConnected = notConnected && siteFaces != null && !stopped,
         )
     }
@@ -356,10 +364,6 @@ fun TeamScreen(
                     OutlineButton("Back to the team", ::list)
                 }
             }
-            view == TeamView.FACES && sheet != null && siteFaces != null -> {
-                // Registering faces (plan of 1 Dec; test mode: on this phone). The team's workers, never oneself.
-                FaceRegister(Attendance.facePeople(sheet.workers, facts.employee).map { FaceWho(it.employee, it.employeeName) }, facts.online, onBack = ::list, me = facts.employee, registrar = siteFaces.registrar)
-            }
             view == TeamView.RECORDS -> {
                 BackHandler(onBack = ::list)
                 RecordsView(facts.records, sites, onBack = ::list, onOpen = { openEntry = it; entryFromRecords = true; view = TeamView.ENTRY })
@@ -371,6 +375,9 @@ fun TeamScreen(
         }
     }
 }
+
+/** Why a project manager sees drafts and no "Send" (T30). */
+internal const val PM_SENDS_NOTHING = "A project manager approves in Inbox and sends nothing from here."
 
 private fun entries(count: Int) = if (count == 1) "1 entry" else "$count entries"
 
@@ -439,8 +446,9 @@ private fun TeamList(
                     }
                     when {
                         counts.toSend == 0 -> Text("Nothing to send: none of your drafts is waiting.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                        // Nothing is offered that cannot be sent now; a PM anywhere sends nothing (T30).
-                        !facts.online || !facts.marks -> Unit
+                        // Nothing is offered that cannot be sent now; a PM anywhere sends nothing (T30), and is told so.
+                        !facts.marks -> Notice(StatusKind.INFO, PM_SENDS_NOTHING)
+                        !facts.online -> Unit
                         else -> MainButton("Send ${counts.toSend} for approval", onSend, forward = true)
                     }
                     OutlineButton("Refresh", onRefresh)
@@ -594,6 +602,7 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
             val state = EntryState.of(entry.state)
             Text(entry.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text("${Format.date(entry.attendanceDate)}, ${sites.firstOrNull { it.name == entry.site }?.label ?: entry.site}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            val rejected = state == EntryState.REJECTED || state == EntryState.RETURNED
             Status(attendanceKind(state.tone), stateLine(state))
             Panel {
                 for (line in listOfNotNull(
@@ -606,16 +615,15 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
                     entry.remarks?.let { "Remarks: $it" },
                 )) Text(line, style = MaterialTheme.typography.bodyLarge)
             }
-            when {
-                state == EntryState.REJECTED || state == EntryState.RETURNED -> Text("A rejection is final. The day is not counted for this worker, and nothing can be changed here.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                editable != null -> OutlineButton("Change this entry", { onChange(editable) })
-                else -> Unit
-            }
+            if (!rejected && editable != null) OutlineButton("Change this entry", { onChange(editable) })
             Eyebrow("Photo")
             val shown = picture
             when {
-                !entry.hasPhoto -> Text("This entry has no photo.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-                shown != null -> Image(shown, contentDescription = "The photo of this entry", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                !entry.hasPhoto -> Text("No photo was kept.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+                shown != null -> {
+                    Image(shown, contentDescription = "The photo of this entry", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                    OutlineButton("Hide the photo", { picture = null; pictureAsked = false })
+                }
                 else -> {
                     if (pictureFailed) Status(StatusKind.BAD, "The photo could not be loaded.")
                     if (pictureAsked && !pictureFailed) Status(StatusKind.WAIT, "Loading the photo.")

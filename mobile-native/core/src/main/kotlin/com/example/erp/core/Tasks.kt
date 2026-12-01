@@ -461,7 +461,8 @@ object Tasks {
     fun name(user: String?, names: Map<String, String>): String = user?.let { names[it] ?: it } ?: "No person yet"
 
     fun rowLine(task: TeamTask, today: LocalDate, names: Map<String, String>, withPerson: Boolean): String =
-        listOfNotNull(dueLine(task, today), name(task.responsible, names).takeIf { withPerson }).joinToString(" · ")
+        // The pill already says "Due today": the line does not say it again (walk F14).
+        listOfNotNull(dueLine(task, today).takeIf { it != badge(task, today).second }, name(task.responsible, names).takeIf { withPerson }).joinToString(" · ")
 
     /** One line of the trail in words. */
     fun stepLine(step: TaskStep, names: Map<String, String>, now: LocalDateTime): String {

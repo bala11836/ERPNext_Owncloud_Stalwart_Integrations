@@ -1,9 +1,11 @@
 # Face registration of field workers, face attendance and deleting a face
 
 **Status:** draft, applies when built (P95; the server part is in progress) · **Owner of this SOP:** HR · **Last
-reviewed:** 1 December 2026. This version carries the MD's decisions of 30 November 2026 for the native app, with the
-owner's review of 30 November (#212): the acceptance at registration, every limit an admin setting, the registered
-face never replaced. They replace the earlier text where it differs:
+reviewed:** 1 December 2026. This version carries the MD's decisions of 30 November and 1 December 2026 for the
+native app, with the owner's review of 30 November (#212) and his answers of 1 December (#218 `d57a342`, P155, P156):
+the acceptance at registration, every limit an admin setting, the registered face never replaced, project managers
+registering no faces, hand marking only after failed face checks, no return for correction, and an exception for
+every rejected attendance entry. They replace the earlier text where it differs:
 - face attendance is part of the employment contract;
 - recognition runs on the phone as well, because most sites have no signal;
 - registration only with a connection;
@@ -17,17 +19,24 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
 
 ## Who
 
-- **Registers a worker's face:** HR, the **project manager** of the worker's site, or the worker's own
-  **supervisor** or **engineer** (the engineer assigned to that supervisor; owner, 27 November 2026). The system
-  refuses another team's supervisor or engineer, and records who registered each worker.
+- **Registers a worker's face:** HR, the admin (Field Attendance Manager), or the worker's own **supervisor** or
+  **engineer** (the engineer assigned to that supervisor; owner, 27 November 2026). **Project managers do not
+  register faces** (the server refuses them) **and get no face part** (the MD and the owner, 1 December 2026). Who
+  gets the face part is an admin setting, `face_part_roles`, with this list as its default (P141). The system refuses
+  anyone else, and records who registered each worker.
 - **Worker:** is told what face attendance is and what is kept, and accepts the agreement themselves, before the face
   is registered.
-- **Supervisor:** marks attendance by face, and by hand for a worker who has no face registered yet.
-- **Project manager:** approves every re-registration, and looks only at the cases the phone or the server could
-  not confirm (step 8).
-- **Field attendance phones:** only the people who register faces or take field attendance get the app's face
-  part (the add-on). It is removed from their phone when they no longer need it.
+- **Supervisor:** marks attendance by face, and by hand only after 5 failed face checks in a row (step 8). A worker whose onboarding (face registration) is not finished does not
+  start work, so is never marked (the MD, 1 December 2026). A phone that has not synced for the days the admin set
+  (default 2 days, from 1 to 3; owner, P155) marks nobody, by face or by hand.
+- **Project manager:** approves new registrations, every re-registration and every hand mark, may remove a face,
+  and looks at the cases the phone or the server could not confirm (step 8). Registers none.
+- **Field attendance phones:** only the people who register faces or take field attendance (supervisors,
+  engineers, HR and the admin) get the app's face part (the add-on). It is removed from their phone when they no
+  longer need it.
 - **Admin:** sets the limits, receives the supervisor alerts with HR and the project manager.
+- **HR and the admin:** review every exception (a rejected attendance entry) and close it with the cause, the action
+  and the outcome (P156).
 
 ## When
 
@@ -92,13 +101,16 @@ recorded.
    in the middle, sharp, a live face) and matches on the best of them.
    - **Recognised:** the app shows the worker's name. The supervisor accepts it, and it is recorded.
    - **Not recognised, or the wrong name:** take the photo again with the app's tips (light, face in the middle, cap
-     or mask off). If it still fails, the supervisor picks the worker's name. **The phone then checks the photo
-     against that worker's face by itself:**
+     or mask off). Only after **5 failed face checks in a row** on that worker (admin setting; default 5, from 1 to 5)
+     may the supervisor pick the worker's name. **A picked name is a hand mark** (owner, P155): it always waits for the
+     project manager's approval, the server checks its photo against the worker's registered face again, and it counts
+     towards the 3 hand marks a week and the 10 % review below. **The phone first checks the photo against that
+     worker's face by itself:**
 
      | The photo against the picked worker | What happens | To the project manager |
      |:--|:--|:--|
-     | Matches (from the match line; owner-only admin setting, default 0.45, the owner's line of 1 December 2026 for phone and server) | Accepted, and counted as a **failed attempt** (step 9) | No |
-     | Resembles them, below the match line (from the floor; owner-only admin setting, default 0.30) | Accepted, and counted as a **failed attempt** (step 9) | No |
+     | Matches (from the match line; owner-only admin setting, default 0.45, the owner's line of 1 December 2026 for phone and server) | Accepted as a hand mark, and counted as a **failed attempt** (step 9) | Yes, for approval (every hand mark) |
+     | Resembles them, below the match line (from the floor; owner-only admin setting, default 0.30) | Accepted as a hand mark, and counted as a **failed attempt** (step 9) | Yes, for approval (every hand mark) |
      | Does not resemble them (below the floor) | Not accepted as that worker | **Yes** |
      | The phone recognised **another** registered worker, and the supervisor picked a different name | Not accepted | **Yes, and HR** (possible wrong face or ghost worker) |
 
@@ -107,32 +119,41 @@ recorded.
        attempts in 7 days (admin settings; defaults 3 and 7 days) open re-registration (step 9), and the worker shows
        "Must re-register" on the supervisor's list;
      - after **5** picks for one worker without re-registration (admin setting; default 5), picking that worker's
-       name is blocked. The worker can then only be marked by hand with a photo, which goes to the project manager,
-       until re-registered. Even then a photo that does not resemble the worker is not accepted as that worker, and
-       the project manager is told (the row above);
-     - after **5 failed checks on one worker within 10 minutes** (admin settings; defaults 5 and 10 minutes), the
-       worker is marked by hand with a photo; the project manager sees it;
-     - a phone whose date and time are earlier than a recorded pick or registration stops picking until they are set
-       right, so setting the clock back never undoes these limits (the app's rule, told to the MD on 1 December 2026).
+       name is blocked, and the worker cannot be marked until registered again;
+     - **every hand mark (a picked name) always waits for the project manager's approval**, also at a site that
+       approves automatically, and the server compares its photo with the worker's registered face and tells the
+       project manager when it is not the same person (owner, P155). Only a registered worker is ever marked by hand;
+     - **3 hand marks of one worker in a week** (admin setting; default 3, from 3 to 5) open re-registration;
+     - a phone whose date and time are earlier than a recorded pick, hand mark or registration stops picking and
+       marking by hand until they are set right, so setting the clock back never undoes these limits (the app's rule, told to the MD on 1 December 2026).
        The server holds the counts as well.
    - **A watch on each supervisor:** when a supervisor's picked names pass **10 %** of their team in a week (admin
      setting; default 10 %), **HR, the project manager and the admin** are alerted. Picking much more often than other
-     supervisors may mean misuse.
+     supervisors may mean misuse. When a supervisor's hand marks pass **10 %** of their marks in a week (admin setting;
+     default 10 %, from 5 to 15 %), the supervisor goes on review (owner, P155).
+   - **Approval:** the project manager approves or rejects. There is no return for correction, and a rejection needs
+     no reason. Every rejected attendance entry opens an exception that HR and the admin review: they record the cause
+     (the supervisor, the process or a technical fault), the action and the outcome, so the lapse does not repeat (the
+     MD and the owner, 1 December 2026; P155, P156). The exception's alert carries no names. A rejected registration or
+     re-registration opens no exception: it goes to HR or the project manager.
    - **Afterwards:** when the phone has signal again, it sends everything, and the server checks every face again.
-     Only an entry where the server and the phone disagree, and the two "Yes" rows above, go to the project manager.
+     An entry where the server and the phone disagree, and every hand mark (all the rows above), go to the project
+     manager.
    - **The face keeps itself up to date:** a capture the server confirms as a strong match (high score, live face)
      is added to that worker's face, up to a small limit per worker (admin setting; default 3). A slowly growing beard or hair is
      then followed. A picked name never changes a face. **The faces taken at registration are never replaced**, so the
      face cannot drift towards another person (owner, 30 November 2026).
    - **Limits:** 120 face checks and 120 offline captures an hour per person, 40 registrations an hour (admin
-     settings; defaults 120, 120 and 40). At a limit, the app says so and offers marking by hand.
+     settings; defaults 120, 120 and 40). At a limit, the app says so and waits; a limit never opens marking by
+     hand.
 
 ## Steps: re-registration and deleting a face
 
-9. **Re-registration** (MD, 30 November 2026) is possible only when:
-   - the worker's face failed at attendance in **3 attempts within 7 days** (admin settings; defaults 3 and 7 days);
-   - the last of those attempts was **at least 1 hour after the first** (admin setting; default 1 hour);
-   - tries within 10 minutes count as one attempt (admin setting; default 10 minutes).
+9. **Re-registration** (MD, 30 November 2026) is possible only when either:
+   - the worker's face failed at attendance in **3 attempts within 7 days** (admin settings; defaults 3 and 7 days),
+     the last of those attempts **at least 1 hour after the first** (admin setting; default 1 hour), tries within 10
+     minutes counting as one attempt (admin setting; default 10 minutes); or
+   - the worker was marked by hand **3 times in a week** (admin setting; default 3, from 3 to 5; owner, P155).
 
    How it works:
    - The app tells the supervisor "try again in about N minutes", and shows a greyed "Re-register" button from the
@@ -143,7 +164,8 @@ recorded.
    - **The project manager approves** the re-registration, after seeing the worker in person or by a video call
      against their identity document. Until then the old face stays in use.
    - A successful recognition clears the count of failed attempts.
-10. **Deleting a face** is possible only for two reasons:
+10. **Deleting a face** (HR, the admin, the worker's own supervisor or engineer, or the project manager) is possible only
+    for two reasons:
     - **"Employment ended"**;
     - **"Wrong face found"**.
 
@@ -165,12 +187,14 @@ recorded.
   - when the person's sign-in or role is removed, at the next contact with the server;
   - after 7 days without server contact (admin setting; default 7 days).
 - **The phone syncs** at the start of the shift, whenever it has signal, and at the end. Deletions and
-  re-registrations reach it first. Face marking stops after **3 days** without a sync (admin setting; default 3
-  days), until it syncs again, and the face data on the phone is wiped after **7 days** without contact with the
-  server (admin setting; default 7 days).
+  re-registrations reach it first. After **2 days** without a sync (admin setting; default 2 days, from 1 to 3;
+  owner, P155) the phone marks nobody, by face or by hand, until it syncs again, and the face data on the phone is
+  wiped after **7 days** without contact with the server (admin setting; default 7 days).
 
 ## Checks
 
+- Every open exception (a rejected attendance entry) is reviewed and closed by HR and the admin with its cause, action
+  and outcome.
 - Identity document seen in original.
 - The worker was told what is kept and why, in a language they understand, and ticked the acceptance box themselves
   (step 4).
@@ -192,9 +216,13 @@ recorded.
 
 ## When it goes wrong
 
+- The phone says it has not synced for too long and marks nobody: go where there is signal, let it sync, and tell the
+  project manager.
+- Picking a worker's name is blocked: ask for re-registration (step 9) and tell HR.
+- The hourly limit is reached: wait; the app says when it can check again.
 - The worker does not match their document, or someone else answers for them: stop and tell HR.
 - The app keeps refusing the angles: improve the light, remove caps and dark glasses, and try again. If it still
-  fails, mark the worker by hand and tell HR.
+  fails, stop and tell HR: the worker starts work only once registered.
 - No connection for a registration: do not try to register offline. Arrange a connection (step 2).
 - A phone is lost or stolen: tell HR and the admin at once. The admin removes the person's sign-in and the face part
   from that phone at its next contact, and the phone wipes itself after the days without contact the admin set.

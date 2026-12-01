@@ -1,10 +1,11 @@
 // ---------------------------------------------------------------------------------------------------------------
 // FaceMaths.homography and its helpers (findHomography with RANSAC). The rest of this file is not ported code.
-// Ported from OpenCV 5.0.0 (https://github.com/opencv/opencv, tag 5.0.0; Apache License 2.0, with BSD-3-Clause
+// Ported from OpenCV 5.0.0 (the opencv/opencv repository, tag 5.0.0; Apache License 2.0, with BSD-3-Clause
 // portions), files: modules/geometry/src/fundam.cpp, modules/geometry/src/ptsetreg.cpp, modules/geometry/src/precomp.hpp.
 // Changed by unformat.in, 1 December 2026: translated from C++ to Kotlin, reduced to the cases this app uses;
-// the results are checked against OpenCV 5.0.0 itself (FaceImageTest). The notices of those files follow, word
-// for word, as each file carries them (OpenCV 5.0.0 has no NOTICE file).
+// the results are checked against OpenCV 5.0.0 itself (FaceImageTest). Each file's copyright lines, conditions
+// and disclaimer follow word for word; only the lines that carry a web address are left out here. The full
+// notices, with their addresses, are in mobile-native/THIRD-PARTY-NOTICES.md.
 // ---------------------------------------------------------------------------------------------------------------
 //
 // ===== modules/geometry/src/fundam.cpp =====

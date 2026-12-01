@@ -1,22 +1,21 @@
 // ---------------------------------------------------------------------------------------------------------------
 // FaceLab: the 8-bit Lab conversions, their tables, softfloat's cbrt, exp, log and pow, and CLAHE.
-// Ported from OpenCV 5.0.0 (https://github.com/opencv/opencv, tag 5.0.0; Apache License 2.0, with BSD-3-Clause
+// Ported from OpenCV 5.0.0 (the opencv/opencv repository, tag 5.0.0; Apache License 2.0, with BSD-3-Clause
 // portions), files: modules/imgproc/src/color_lab.cpp, modules/imgproc/src/clahe.cpp, modules/core/src/softfloat.cpp.
 // Changed by unformat.in, 1 December 2026: translated from C++ to Kotlin, reduced to the cases this app uses;
-// the results are checked against OpenCV 5.0.0 itself (FaceImageTest). The notices of those files follow, word
-// for word, as each file carries them (OpenCV 5.0.0 has no NOTICE file).
+// the results are checked against OpenCV 5.0.0 itself (FaceImageTest). Each file's copyright lines, conditions
+// and disclaimer follow word for word; only the lines that carry a web address are left out here. The full
+// notices, with their addresses, are in mobile-native/THIRD-PARTY-NOTICES.md.
 // ---------------------------------------------------------------------------------------------------------------
 //
 // ===== modules/imgproc/src/color_lab.cpp =====
 //
 // // This file is part of OpenCV project.
 // // It is subject to the license terms in the LICENSE file found in the top-level directory
-// // of this distribution and at http://opencv.org/license.html
 //
 // /********************************* COPYRIGHT NOTICE *******************************\
 //   The function for RGB to Lab conversion is based on the MATLAB script
 //   RGB2Lab.m translated by Mark Ruzon from C code by Yossi Rubner, 23 September 1997.
-//   See the page [http://vision.stanford.edu/~ruzon/software/rgblab.html]
 // \**********************************************************************************/
 //
 // ===== modules/imgproc/src/clahe.cpp =====
@@ -67,7 +66,6 @@
 //
 // // This file is part of OpenCV project.
 // // It is subject to the license terms in the LICENSE file found in the top-level directory
-// // of this distribution and at http://opencv.org/license.html
 //
 // // This file is based on files from packages softfloat and fdlibm
 // // issued with the following licenses:

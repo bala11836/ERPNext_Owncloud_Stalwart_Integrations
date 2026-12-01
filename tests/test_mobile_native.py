@@ -835,12 +835,7 @@ class MobileNativeTests(unittest.TestCase):
         for path in list(NATIVE.rglob('*.kt')) + list(NATIVE.rglob('*.kts')):
             if 'build' in path.parts:
                 continue
-            text = path.read_text(encoding='utf-8')
-            # Code ported from upstream keeps its licence notices word for word in a comment above `package` (their
-            # addresses are licence references, not servers the app talks to); everything from `package` on is checked.
-            if text.startswith('//') and '\npackage ' in text:
-                text = text[text.index('\npackage '):]
-            for host in re.findall(r'https?://([A-Za-z0-9.-]+)', text):
+            for host in re.findall(r'https?://([A-Za-z0-9.-]+)', path.read_text(encoding='utf-8')):
                 self.fail(f'{path.relative_to(ROOT)} names {host}')
 
 

@@ -1156,6 +1156,20 @@ every authentik upgrade.**
 - Production logs `property_mapping_exception` once or twice a day; not investigated.
 - **Upgrade:** **re-check.**
 
+### AUTHENTIK-15 Sign-in clients: authorization code only; one mail client for the webmail and the phone app (P148)
+
+- **What:** in `integrations/authentik/configuration.json` no OAuth client offers the `password` grant and nothing
+  is listed twice. `office-mail` serves both the webmail and the phone app: it keeps `issuer_mode: per_provider`
+  (one issuer, because Stalwart has `lenientIssuerMatch: False`) and gains the app's return link
+  `https://<ERP host>/app/mail-signed-in` (strict), the App Link on the ERP's host where `assetlinks.json` is
+  served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
+  private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
+  (`ProxyProvider.set_oauth_defaults`).
+- **How:** the fresh-install graph above; on the live production instance the provider is changed by hand in the
+  admin with the release batch (promotion plan of #226).
+- **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly.
+- **Tests:** `tests/test_signin_clients.py`.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -1524,6 +1538,23 @@ Made against: 1.1.1.
 ## Bulwark webmail
 
 Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
+
+### MAIL-8 Webhook to the ERP for mail alerts (P149; made against Stalwart 1.1.1)
+
+- **What:** `alert_webhook` in `integrations/mail/stalwart_bootstrap.py` makes one `x:WebHook` (found by its
+  address) when the profile has `alerts`: the events `message-ingest.ham` and `jmap.method-call` only,
+  `eventsPolicy` `include` (Stalwart's default is `exclude`, which would send every other event), level `trace`,
+  `throttle` 1 s, a `Value` signature key, and the header `X-Frappe-Site-Name`. The ERP checks the signature
+  (`X-Signature`: base64 of HMAC-SHA256 over the body), reads `accountId` (and `command` for `Email/set`) and turns
+  the numeric account ID into the JMAP ID with Stalwart's numeral alphabet (`abcdefghijklmnopqrstuvwxyz792013`).
+  It lists accounts with `x:Account/get` through a login that holds only `sysAccountGet`.
+- **Seen on the test server (1 December 2026):** the stored object's fields and their defaults
+  (`eventsPolicy` `exclude`, `throttle` 1000, `timeout` 30000, `discardAfter` 300000); account IDs `b`, `c`, `d`
+  for users 1 to 3 and `d333333` for the system account. **Not yet seen:** a delivery. An enabled webhook made
+  through the API had delivered nothing after 20 seconds without a restart, so a change restarts the server.
+- **Upgrade:** **re-check.** **Silent** if event names, the payload keys (`events[].type`, `data.accountId`,
+  `data.command`), the signature header or the ID alphabet change: alerts would stop without an error. The test
+  `tests/test_mail_alerts.py` pins what we rely on.
 
 ### WEBMAIL-1 Whole-file overlay on upstream's source (re-apply every upgrade)
 

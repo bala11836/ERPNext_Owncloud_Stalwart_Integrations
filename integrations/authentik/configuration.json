@@ -403,6 +403,11 @@
             "matching_mode": "strict",
             "url": "https://mail.example.com/en/auth/callback",
             "redirect_uri_type": "authorization"
+          },
+          {
+            "matching_mode": "strict",
+            "url": "https://erp.example.com/app/mail-signed-in",
+            "redirect_uri_type": "authorization"
           }
         ],
         "logout_uri": "",

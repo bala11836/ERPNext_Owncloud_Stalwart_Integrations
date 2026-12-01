@@ -121,8 +121,22 @@ setting never stops the service (`rules.Timing`, `rules.timing`, `service.timing
 | Mail unread notices once | on | |
 | Mail after (hours) | 4 | 1 to 48 |
 | Not when older than (days) | 2 | 1 to 14, and longer than "Mail after" |
-| Keep closed records (days) | 90 | 30 to 3650 | Switch the service off with
-`cloud_features: {"notifications": false}`; then nothing triggers a phone alert either.
+| Keep closed records (days) | 90 | 30 to 3650 |
+| Alert phones about new mail (P149) | on | |
+| Silent outside the day window (new mail without a sound at night) | on | |
+
+Switch the service off with `cloud_features: {"notifications": false}`; then nothing triggers a phone alert either.
+
+### Mail alerts (P149; owner, 1 December 2026)
+
+`mail.stalwart_events` takes the mail server's signed webhook (POST only; refused unless signed with the shared key;
+the body is never stored or logged) and sends the phones of everyone who reaches the mailbox one content-free alert:
+the kind `mail` (new mail from outside) or `read` (mail changed elsewhere, at most once per mailbox in 30 seconds,
+always silent) and the mailbox's JMAP account ID as the mark. Mailboxes may be shared (owner, 26 November 2026): every
+person who reaches a group mailbox is told. The rules are in `mail_rules.py`; the set-up is in
+`integrations/mail/README.md` ("Setting up the alerts"). Private site config: `cloud_mail_alerts`
+(`signature_key_file`, `jmap_url`, `account_reader_file`) and, optionally, `cloud_mail_logins`.
+`cloud_features: {"mail_alerts": false}` switches it off.
 
 On a test site, mail follows the test site's own rules for outgoing mail (see the work list, test-site items).
 
@@ -134,6 +148,9 @@ content, if a document, a site or its name could go to a phone, if a phone could
 anywhere but its record for the Inbox and, unread after 4 hours, one mail (never at night, never twice, never
 when read, never older than 2 days), if a decision or work could keep a text, if a reminder could go out at night or more often than every
 4 hours per person, if a decided thing could stay on a phone, or if a waiting record could be removed.
+`python tests/test_mail_alerts.py`: the mail alerts. They fail if an unsigned webhook were taken, if anything of a
+message could reach a phone, if a member of a shared mailbox were left out, if `read` could ring or repeat within 30
+seconds, or if the mail server were set to send more than its two events.
 
 ## Licenses
 

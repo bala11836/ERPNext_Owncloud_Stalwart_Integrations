@@ -90,13 +90,59 @@ Webmail matches the policy:
 - the built-in User role, which people hold, is denied those protocols and the making of app passwords, API keys or a password (added to its denials, next to mail retention's);
 - people's accounts hold none.
 
-Set `extra_client_ids` in the private profile to accept the phone app's sign-ins next to the webmail's (`client_id`). The renderer refuses to publish the other mail apps' ports. The webmail hides its "Security" settings page. Register entry MAIL-6.
+`extra_client_ids` in the private profile accepts further clients' sign-ins next to the webmail's (`client_id`). The phone app needs none: it signs in through the webmail's own client (below). The renderer refuses to publish the other mail apps' ports. The webmail hides its "Security" settings page. Register entry MAIL-6.
+
+## The phone app (P148, P149; owner, 1 December 2026)
+
+The app has a small JMAP client of its own (no library). What the server side gives it:
+
+- **Sign-in:** the app signs in through the same sign-in client as the webmail (`office-mail`), because the mail
+  server accepts one issuer (`lenientIssuerMatch: False`). It comes back through the verified https App Link
+  `https://<ERP host>/app/mail-signed-in`, on the ERP's host where `/.well-known/assetlinks.json` is served
+  (P134). Scopes `openid email profile offline_access office_mail`; PKCE S256; no `password` grant on any client.
+  On the test site, `app_return_host` (the test ERP's https address) in the private profile of
+  `integrations/authentik/configure_test_clients.py` adds the same path to the test mail client.
+- **The mail address** for the app (the JMAP session `https://<mail host>/.well-known/jmap`) goes only into the
+  app's private build settings, never into this repository.
+- **Mailboxes are shared** in the present setup (owner, 26 November 2026): a person reaches one or more mailboxes,
+  which may be group accounts. The JMAP session lists every account the person reaches; the app shows each.
+- **Limits** are the mail server's, read from the JMAP session as the webmail reads them: `maxSizeUpload` (core) and
+  `maxSizeAttachmentsPerEmail` (mail). On the test server both are 50 000 000 bytes (Stalwart's defaults, read on
+  1 December 2026). "Save to phone" for attachments is an admin setting of the app (P141, default off).
+- **Delete** moves mail to Trash, and a replaced draft is moved to Trash; nothing is destroyed (mail retention above).
+  The app does the same.
+- **Alerts (P149):** the mail server posts two events to the ERP as a signed webhook (register MAIL-8): new mail from
+  outside (`message-ingest.ham`) and changed mail (`jmap.method-call` with `Email/set`, for example read in the
+  webmail). The ERP sends the phones of everyone who reaches that mailbox the kind `mail` or `read` and the mailbox's
+  JMAP account ID, nothing else: no sender, no subject, no text (`erpnext_drive_integrations/notifications/mail.py`).
+  The phone then asks the mail server what is new, as the signed-in person.
+
+### Setting up the alerts (test first, then production)
+
+1. Make a key of at least 32 random characters in a file on the mail host and the same key in a file on the ERP
+   host, each readable by the service's own user only and outside any folder that is backed up or copied to test.
+2. Make a mail-server account for the ERP that may only list accounts: a role with only `sysAccountGet`, an account
+   with that role and an app password. Keep its `login:secret` in a file on the ERP host, as in step 1.
+3. Mail profile (`stalwart_bootstrap.py`): `alerts` with `url` (the ERP method
+   `/api/method/erpnext_drive_integrations.notifications.mail.stalwart_events`, as the mail server reaches the ERP
+   on the internal network, never through the public sign-in gate), `site` (the ERP site name, sent as
+   `X-Frappe-Site-Name`) and `signature_key_file`. Run the set-up; it restarts the mail server when the webhook
+   changes.
+4. ERP site config: `cloud_mail_alerts` with `signature_key_file`, `jmap_url` (the mail server's address as the ERP
+   reaches it) and `account_reader_file`; and, when people's mail logins are not their own addresses,
+   `cloud_mail_logins` ({ERP user: mail login}, the same table as the sign-in service's mail scope).
+5. Check: mail from outside to a made-up mailbox rings the test phone; reading it in the webmail clears its count.
+
+The admin switches (Notification Service Settings): "Alert phones about new mail" (on) and "Silent outside the day
+window" (on). `cloud_features: {"mail_alerts": false}` switches it off for the site.
 
 ## Tests
 
 - `tests/test_rebuild_templates.py`
 - `tests/test_mail_retention.py` (retention tool against a fake server, webmail texts and policy)
 - `tests/test_mail_clients_only.py`
+- `tests/test_mail_alerts.py` (the alert webhook's set-up; the alerts themselves are the notification service's)
+- `tests/test_signin_clients.py` (the mail sign-in client, also for the phone app)
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 

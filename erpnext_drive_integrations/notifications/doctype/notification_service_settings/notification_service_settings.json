@@ -20,7 +20,11 @@
   "column_notices",
   "notice_mail_within_days",
   "section_keep",
-  "keep_days"
+  "keep_days",
+  "section_mail",
+  "mail_alerts",
+  "column_mail",
+  "mail_quiet_at_night"
  ],
  "fields": [
   {
@@ -105,6 +109,29 @@
    "default": "90",
    "reqd": 1,
    "description": "30 to 3650. What still waits is never removed."
+  },
+  {
+   "fieldname": "section_mail",
+   "fieldtype": "Section Break",
+   "label": "Mail alerts on phones"
+  },
+  {
+   "fieldname": "mail_alerts",
+   "fieldtype": "Check",
+   "label": "Alert phones about new mail",
+   "default": "1",
+   "description": "Everyone who reaches a mailbox (also a shared one) gets a \"New mail\" alert on their phone, without sender, subject or text (P149)."
+  },
+  {
+   "fieldname": "column_mail",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "mail_quiet_at_night",
+   "fieldtype": "Check",
+   "label": "Silent outside the day window",
+   "default": "1",
+   "description": "Outside the day window above, new mail arrives without a sound; the count still changes."
   }
  ],
  "permissions": [
@@ -116,7 +143,7 @@
   }
  ],
  "creation": "2026-11-30 17:00:00.000000",
- "modified": "2026-11-30 17:00:00.000000",
+ "modified": "2026-12-01 18:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "sort_field": "modified",

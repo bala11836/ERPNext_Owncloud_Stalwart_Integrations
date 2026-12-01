@@ -106,6 +106,34 @@ def restrict_people(client,tier):
             'restart_needed':changed}
 
 
+# P149 (owner, 1 December 2026): the mail server tells the ERP about new mail and changed mail, and the ERP sends
+# content-free alerts to the phones (erpnext_drive_integrations/notifications/mail.py). Only these two events, signed
+# with a shared key; the ERP reads nothing else from them.
+ALERT_EVENTS={'message-ingest.ham':True,'jmap.method-call':True}
+
+
+def alert_webhook(client,alerts):
+    """Create or update the one webhook to the ERP (found by its address). Returns True when it changed. The key is
+    read from a file on the deployment host and sent to the mail server only; it is never printed."""
+    url=alerts['url']
+    if not url.startswith(('https://','http://')) or '/api/method/' not in url:
+        raise ValueError('The alert webhook must point at the ERP method')
+    key=Path(alerts['signature_key_file']).read_text().strip()
+    if len(key)<32:raise ValueError('The alert webhook key must be at least 32 characters')
+    headers={'X-Frappe-Site-Name':alerts['site']} if alerts.get('site') else {}
+    wanted={'enable':True,'url':url,'level':'trace','events':ALERT_EVENTS,'eventsPolicy':'include',
+        'lossy':False,'throttle':1000,'timeout':10000,'httpHeaders':headers,
+        'signatureKey':{'@type':'Value','secret':key}}
+    current=[row for row in client.call('x:WebHook/get',{})['list'] if row.get('url')==url]
+    if not current:
+        client.call('x:WebHook/set',{'create':{'alerts':wanted}});return True
+    row=current[0]
+    same=all(row.get(k)==v for k,v in wanted.items() if k!='signatureKey')
+    # The stored key is not read back (the server may not return it); it is written again every run.
+    client.call('x:WebHook/set',{'update':{row['id']:wanted}})
+    return not same
+
+
 def configure(profile):
     if profile['tier'] not in {'test','production'}:raise ValueError('Unknown deployment tier')
     client=Client(profile['admin_url'],profile['recovery_credential'])
@@ -168,6 +196,12 @@ def configure(profile):
         client.call('x:Account/set',{'update':{by_name[account['name']]['id']:{'memberGroupIds':membership}}})
     client.call('x:Authentication/set',{'update':{'singleton':{'directoryId':ident}}})
     policy=restrict_people(client,profile['tier'])
+    if profile.get('alerts'):
+        # Telemetry sinks are built when the server loads its settings. A webhook made through the API had delivered
+        # nothing after 20 seconds on the test server without a restart (1 December 2026; the cause, a reload or the
+        # network, is not yet known), so a change restarts the server, as for listeners.
+        policy['alert_webhook_changed']=alert_webhook(client,profile['alerts'])
+        policy['restart_needed']=policy['restart_needed'] or policy['alert_webhook_changed']
     if policy['restart_needed'] and profile['tier']=='production':
         subprocess.run(['docker','restart',profile['container']],check=True,stdout=subprocess.DEVNULL)
         for attempt in range(30):

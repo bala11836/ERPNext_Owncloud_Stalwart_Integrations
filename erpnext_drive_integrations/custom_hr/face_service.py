@@ -576,6 +576,14 @@ def may_confirm(employee, user, enrolled_by, kind=None, requested_by=None):
     return bool(site and site_access(site, 'Approver', user))
 
 
+def may_confirm_somewhere(employee, user, enrolled_by, requested_by=None):
+    """A project manager (an approver of an enabled site) who is not the registrar, the one who asked or the worker:
+    the person to tell that a worker without a site must first be assigned to one (`worker_has_no_site`)."""
+    if user in (enrolled_by, requested_by) or frappe.db.get_value('Employee', employee, 'user_id') == user:
+        return False
+    return bool(site_ids(user, 'Approver'))
+
+
 def registrations_to_confirm(site=None):
     """The registrations waiting for this person: a project manager sees those of the workers of their sites (owner,
     1 December 2026: only the project manager confirms). No templates and no photographs."""
@@ -636,12 +644,14 @@ def confirm_registration(employee, decision, reason=None, version=None):
     kind = doc.get('pending_kind')
     requested_by = frappe.db.get_value(REREGISTRATION, doc.reregistration, 'requested_by') \
         if doc.get('reregistration') else None
-    if not worker_site(employee):
+    if not may_confirm(employee, user, doc.pending_enrolled_by, kind, requested_by):
+        # The permission first: only a project manager (an approver of some site) other than the registrar, the one
+        # who asked and the worker learns that the worker has no site.
+        if worker_site(employee) or not may_confirm_somewhere(employee, user, doc.pending_enrolled_by, requested_by):
+            refuse('Only the project manager of the worker’s site, other than the person who registered the face, '
+                   'can confirm it.', 'not_allowed', frappe.PermissionError)
         refuse('This worker has no site, so no project manager can confirm the face. Assign the worker to a site '
                'first.', 'worker_has_no_site')
-    if not may_confirm(employee, user, doc.pending_enrolled_by, kind, requested_by):
-        refuse('Only the project manager of the worker’s site, other than the person who registered the face, can '
-               'confirm it.', 'not_allowed', frappe.PermissionError)
     if not same_registration(doc.get('pending_enrolled_at'), version):
         refuse('This registration changed after you opened it. Refresh before deciding.', 'changed',
                frappe.TimestampMismatchError)

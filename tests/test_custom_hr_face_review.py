@@ -175,7 +175,9 @@ class RegistrationDecision(Base):
         # nobody else decides in their place.
         fs = self.m.face_service
         self.waiting(datetime(2026, 12, 1, 10, 0, 5))
+        self.patch(fs, 'may_confirm', type(self).real_may_confirm)
         self.patch(fs, 'worker_site', lambda employee: None)
+        self.patch(fs, 'site_ids', lambda user, role=None: ['SITE-1'] if user == 'pm@x' else [])
         self.frappe.local.response.clear()
         with self.assertRaises(Refused) as refused:
             fs.confirm_registration('EMP-1', 'Confirm', 'ok')
@@ -183,6 +185,14 @@ class RegistrationDecision(Base):
         self.assertEqual(str(refused.exception), 'This worker has no site, so no project manager can confirm the '
                                                  'face. Assign the worker to a site first.')
         self.assertEqual(self.written, [], 'nothing saved')
+        # The permission comes first (the coordinator, 1 December 2026): someone who is no project manager, or the
+        # person who registered the face, learns nothing about the worker's site.
+        for user in ('hr@x', 'sup@x'):
+            self.patch(fs, 'require_user', lambda u=user: u)
+            self.assertEqual(self.code(lambda: fs.confirm_registration('EMP-1', 'Confirm', 'ok')), 'not_allowed', user)
+        self.patch(fs, 'site_ids', lambda user, role=None: ['SITE-1'])
+        self.assertEqual(self.code(lambda: fs.confirm_registration('EMP-1', 'Confirm', 'ok')), 'not_allowed',
+                         'the registrar, though a project manager elsewhere')
 
     def test_an_hr_manager_neither_confirms_nor_sees_the_list(self):
         fs, f = self.m.face_service, self.frappe

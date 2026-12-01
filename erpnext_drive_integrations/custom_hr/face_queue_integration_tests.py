@@ -99,6 +99,13 @@ def run():
         def item(name):
             return frappe.get_doc('Field Face Capture', name)
 
+        def confirmed(employee):
+            # A first registration waits for the project manager of the worker's site (owner, 1 December 2026), who
+            # confirms it; until then nothing of it is matched.
+            frappe.set_user(boss)
+            face_service.confirm_registration(employee, 'Confirm', 'Synthetic check')
+            frappe.set_user('Administrator')
+
         # 0. Face attendance switched off (owner, 27 November 2026; production's state until the legal opinion):
         #    every face intake refuses and nothing is stored; withdrawal still works.
         frappe.conf['custom_hr_face'] = {'engine': ENGINE}  # an engine alone does not switch it on
@@ -116,8 +123,9 @@ def run():
         check('switched off: no capture, file, enrolment or consent was stored',
               (frappe.db.count('Field Face Capture'), frappe.db.count('File'), frappe.db.count('Field Face Enrolment'),
                frappe.db.count('Biometric Consent')) == before)
-        check('switched off: withdrawing consent still works',
-              face_service.withdraw(plain.name, 'test withdrawal')['templates_deleted'] is False)
+        # Only the two reasons (P135); a worker with no face yet: nothing to delete, and nothing is blocked.
+        check('switched off: removing a face still works',
+              face_service.withdraw(plain.name, 'wrong_face')['templates_deleted'] is False)
 
         # 1. Face recognition off (switched on, no engine): the capture waits for the project manager.
         frappe.conf['custom_hr_face'] = {'enabled': True}
@@ -168,6 +176,7 @@ def run():
         frappe.set_user('Administrator')
         consent = {'accepted': True, 'agreement_version': 'test', 'language': 'English', 'identity_checked': True}
         face_service.enrol(second.name, [photo, photo, photo], consent)
+        confirmed(second.name)
         frappe.set_user(b)
         matched = face_queue.add(payload())
         doc = item(matched['name'])
@@ -178,8 +187,12 @@ def run():
 
         # 4. Recognised, but a rule needs a person (machine allocation): it waits, and the project manager completes it.
         frappe.set_user('Administrator')
-        face_service.withdraw(second.name, 'Synthetic check')
+        # "Employment ended" needs an ended employment: a relieving date that has come (rolled back at the end).
+        # Not "Wrong face found", which would block the stand-in engine's one face under every name.
+        frappe.db.set_value('Employee', second.name, 'relieving_date', nowdate())
+        face_service.withdraw(second.name, 'employment_ended')
         face_service.enrol(operator.name, [photo, photo, photo], consent)
+        confirmed(operator.name)
         frappe.set_user(b)
         waiting = item(face_queue.add(payload())['name'])
         files.append(waiting.photo)
@@ -209,7 +222,8 @@ def run():
         # same numbers, so while the operator is enrolled, the same "face" cannot be enrolled as another worker.
         denied('a face already enrolled as another employee is refused',
                lambda: face_service.enrol(plain.name, three, consent))
-        face_service.withdraw(operator.name, 'Synthetic check')
+        frappe.db.set_value('Employee', operator.name, 'relieving_date', nowdate())
+        face_service.withdraw(operator.name, 'employment_ended')
         frappe.set_user(c)
         denied("another team's supervisor cannot enrol a worker", lambda: face_service.enrol(plain.name, three, consent))
         frappe.set_user(other_eng)

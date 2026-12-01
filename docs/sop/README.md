@@ -60,18 +60,19 @@ private companion.
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| C1 | Set up a Field Site (fence, accuracy, members, engineer, approval box, check-in block) | admin, HR | new or changed site | in use | — | yes |
-| C2 | Worker assignments and shift allocation | HR, supervisor | worker joins or moves | in use, not described | — | yes |
+| C1 | Set up a project for field attendance from scratch: the Field Site (one per project, its fence), shifts, members and their roles with departments, the site settings, the approval screen, the hand-marking and exception settings, then teams and faces (P159) | admin, HR Head, HR Exec, project manager | new or changed project | designed | [project setup](field-project-setup.md) | yes |
+| C2 | Teams by department: the HR Exec asks for a worker's first team and team changes, the approver the screen names decides; marking another team's worker of the department, flagged for the project manager (P159) | HR Exec, HR Head, project manager, supervisor | worker joins or moves | designed | [teams](field-teams.md) | yes |
+| C13 | Who does what in field attendance, by role: admin, HR Head, HR Exec, project manager, engineer, supervisor, worker (P159) | everyone | taking a role | designed | [roles](field-roles.md) | yes |
 | C3 | Team capture and engineer verification | supervisor, engineer | every shift | in use | — | no |
 | C4 | Attendance approval (single and bulk, offline-marked entries) | project manager | daily | in use | [attendance approval](attendance-approval.md) | no |
 | C5 | Self check-in and check-out (selfie today; biometric when P82 is built) | employee | every shift | in use; change designed | — | no |
 | C6 | Corrections, returns, void and cancel (P24) | supervisor, project manager, HR | errors | **gap**: rules not agreed | — | no |
-| C7 | Face enrolment of field workers with one good phone (P95) | HR, project manager, or the worker's supervisor or engineer | onboarding, model change | designed | [face enrolment](field-face-enrolment-and-consent.md) | yes |
-| C8 | Face consent, withdrawal, and attendance without a face (P95); [agreement draft](face-attendance-agreement.md) | HR, project manager, supervisor or engineer, worker | onboarding, any time | designed | [face enrolment](field-face-enrolment-and-consent.md) | yes |
+| C7 | Face enrolment of field workers with one good phone (P95); since P159 the HR Exec of the project (or the HR Head or the admin) registers, the project manager alone confirms | HR Exec, HR Head, project manager | onboarding, model change | designed | [face enrolment](field-face-enrolment-and-consent.md) (being rewritten, #212) | yes |
+| C8 | Face consent and attendance without a registered face (P95); no withdrawal by the worker, and since P159 no removal by hand: the face goes when the employee is set to Left; [agreement draft](face-attendance-agreement.md) | HR Exec, HR Head, project manager, worker | onboarding, leaving | designed | [face enrolment](field-face-enrolment-and-consent.md) (being rewritten, #212) | yes |
 | C9 | Uncertain matches and the offline queue (P95) | supervisor, project manager | after capture or sync | designed | — | no |
 | C10 | Legal opinion on face attendance (P95) | owner | see P95 | designed | — | yes |
 | C11 | Team tasks: the level of each designation, a person's projects and departments at onboarding, giving and following tasks, leavers' open tasks (P121) | HR manager, managers, everyone | new designation, onboarding, move, daily work, person leaves | partly | [team tasks](team-tasks.md) (draft) | no |
-| C12 | Review an attendance exception (a rejection, or a supervisor review after many marks by hand): find the cause (supervisor, process, technical, other), record the action taken, link the attendance HR recorded when the worker did work, close it (P156) | HR, admin | each rejection; reminder after the set days | designed | [attendance exception review](attendance-exception-review.md) | no |
+| C12 | Review an attendance exception (a rejection, or a supervisor review after many marks by hand): find the cause (supervisor, process, technical, other), record the action taken, link the attendance HR recorded when the worker did work, close it (P156; since P159 a rejection's by the project manager, a supervisor review's by whom the approval screen names) | project manager, HR Head, HR Exec | each rejection; reminder after the set days | designed | [attendance exception review](attendance-exception-review.md) | no |
 
 ### D. Mail
 

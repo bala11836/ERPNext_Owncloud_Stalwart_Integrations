@@ -1,0 +1,87 @@
+# Who does what in field attendance
+
+**Status:** draft, applies when built (P159; on #218's line, not yet on production) · **Owner of this SOP:** HR ·
+**Last reviewed:** 1 December 2026
+
+## Purpose
+
+One page per role, so that everyone knows what is theirs, what they approve and what they must never do. The rule
+behind it is the owner's, for the whole organisation, every department and every module: **the approving authority
+never does transactional work**. A project manager approves; HR and the admin do the transactions. The system
+enforces every line below; this page explains them.
+
+## Who
+
+Every role in field attendance. Roles are given by the admin ([project setup](field-project-setup.md)).
+
+## When
+
+Read it when you take a role, and whenever your role changes.
+
+## Steps
+
+Find your role below.
+
+### Admin (role System Manager)
+
+| Does | Approves | Never |
+|---|---|---|
+| Sets up projects: sites, fences, shifts, members, site settings, the approval screen; gives roles; may ask for team setups and changes and register faces anywhere | Nothing in attendance | Approves attendance, confirms a face registration or a project manager's away check-in; removes a face by hand; registers their own face |
+
+### HR Head (role HR Manager)
+
+| Does | Approves | Never |
+|---|---|---|
+| Works across every project: asks for team setups and changes, registers faces, records a corrected day's attendance by hand while a rejection's exception is open | What the approval screen gives the HR Head: by default teams (either one), a project manager's check-in or check-out away from the site, supervisor reviews (either one) | Approves attendance (the project manager's alone); confirms a face registration; approves their own request; removes a face by hand; registers their own face |
+
+### HR Exec (role HR User, named "HR Exec" on a project)
+
+| Does | Approves | Never |
+|---|---|---|
+| Works for their project only: asks for every worker's first team and team changes, registers faces, records a corrected day's attendance by hand while a rejection's exception is open; may also be a supervisor there and mark a few support employees | Nothing | Approves anything; is the project manager of the same project; registers their own face; removes a face by hand |
+
+### Project manager (role Field Attendance Approver, Approver on the site)
+
+| Does | Approves | Never |
+|---|---|---|
+| Their own check-in (no fence: away from the site it waits for the HR Head) | **All attendance** of the project (approve, reject, the face queue); every face registration and re-registration; a rejection's exception review; teams and supervisor reviews when the approval screen says so | Marks anyone's attendance; registers or removes a face; asks for a team change; is a supervisor, engineer or HR Exec, of any project; approves their own attendance or request |
+
+### Engineer (role Field Attendance Verifier, Verifier on the site)
+
+| Does | Approves | Never |
+|---|---|---|
+| Marks the teams of the supervisors assigned to them and, flagged, other teams' workers of their departments; where the site uses the engineer's check, verifies or flags the supervisors' marks | Nothing (a verification is a check, not an approval) | Verifies their own marks (they go to the project manager's bulk report); marks another department; moves workers; registers or removes a face |
+
+### Supervisor (role Field Supervisor, Supervisor on the site)
+
+| Does | Approves | Never |
+|---|---|---|
+| Marks their own team by face (by hand only after the failed face checks the settings allow) and, flagged for the project manager, other teams' workers of their department | Nothing | Marks another department; moves a worker, even for one shift; registers or removes a face; marks themselves (their own check-in is separate) |
+
+### Worker
+
+| Does | Approves | Never |
+|---|---|---|
+| Stands for the face check when the supervisor marks them | Nothing | Withdraws their face (face attendance is part of the employment; the face goes only when they leave) |
+
+## Checks
+
+- Nobody holds two roles at one project that the tables above forbid. The system refuses the site otherwise
+  (`pm_also_marks`).
+- Every project has a project manager and an HR Exec.
+
+## Record
+
+Who holds which role is kept in the users' roles and the sites' member lists, with their history. Who did what is
+kept on each record (entries, team requests, registrations, exceptions).
+
+## When it goes wrong
+
+- **Someone needs a right their role does not give:** do not lend an account or add a role "for now". Tell the
+  admin; a change of role is the owner's or the HR Head's decision.
+- **An approver is away:** the approval screen names who else may approve where it allows "either". Stand-ins for
+  attendance come with the delegation matrix (P110).
+
+## Private companion
+
+Who holds which role at which project is in the private operations repository.

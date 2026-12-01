@@ -244,6 +244,10 @@ def mine(site):
 def _decide(name, user):
     doc = _lock(name)
     require_site(doc.site, 'Approver')
+    # Deciding a capture decides a day's attendance: the project manager of the site only, not the admin (P159).
+    from erpnext_drive_integrations.custom_hr import teams
+    if not teams.is_project_manager(doc.site, user):
+        frappe.throw('Only the project manager of the site decides this capture.', frappe.PermissionError)
     if doc.state != 'Needs review':
         frappe.throw('This capture has already been decided.')
     if doc.captured_by == user:

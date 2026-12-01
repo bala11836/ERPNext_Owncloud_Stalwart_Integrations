@@ -6,6 +6,10 @@ from frappe import _
 # nothing here.
 ADMIN_ROLE = 'System Manager'
 HR_ROLES = frozenset({'HR Manager', 'HR User'})
+# HR has two levels (owner, 1 December 2026; P159): the HR Head (the role HR Manager) sees every project; an HR Exec
+# (the role HR User, named on a project's member list as "HR Exec") works for that project only.
+HR_HEAD_ROLE = 'HR Manager'
+HR_EXEC = 'HR Exec'
 SUPERVISOR = 'Field Supervisor'
 APPROVER = 'Field Attendance Approver'
 VERIFIER = 'Field Attendance Verifier'
@@ -18,7 +22,8 @@ def is_manager(user=None):
 
 
 def is_hr_or_admin(user=None):
-    """HR (HR Manager, HR User) or the admin (owner, 1 December 2026): who removes a face and moves workers."""
+    """HR (HR Manager, HR User) or the admin. Since P159 no right rests on this alone: faces are removed only when an
+    employee leaves, and team changes are requests (teams.py)."""
     user = user or frappe.session.user
     return is_manager(user) or bool(HR_ROLES & set(frappe.get_roles(user)))
 
@@ -36,9 +41,19 @@ def is_hr(user=None):
     return bool(HR_ROLES & set(frappe.get_roles(user)))
 
 
+def is_hr_head(user=None):
+    """The HR Head: the role HR Manager (P159). Sees every project; approves what the approval screen gives the HR
+    Head (approval_rules); never approves attendance, which is the project manager's alone."""
+    user = user or frappe.session.user
+    return bool(user) and user != 'Guest' and HR_HEAD_ROLE in set(frappe.get_roles(user))
+
+
 def site_ids(user=None, role=None):
+    """The sites the person may open: the admin every enabled site; the HR Head too, but only for what any member
+    may see (`role` None) or an HR Exec's work, never as a supervisor, engineer or project manager (P159); everyone
+    else the sites where they are a member in that role."""
     user = user or require_user()
-    if is_manager(user):
+    if is_manager(user) or (role in (None, 'HR Exec') and is_hr_head(user)):
         return frappe.get_all('Field Site', filters={'enabled': 1}, pluck='name')
     return member_site_ids(user, role)
 
@@ -55,6 +70,8 @@ def member_site_ids(user, role=None):
         permitted.append('Approver')
     if VERIFIER in roles and role in (None, 'Verifier'):
         permitted.append('Verifier')
+    if HR_ROLES & roles and role in (None, 'HR Exec'):
+        permitted.append(HR_EXEC)  # P159: an HR Exec's project
     if not permitted:
         return []
     return frappe.db.sql('''SELECT DISTINCT m.parent FROM `tabField Site Member` m
@@ -111,9 +128,10 @@ def has_membership(site, user, member_role, user_role):
 
 
 def approval_access(doc, user):
-    if doc.state == 'Verified' or doc.verification_required:
-        return has_membership(doc.site, user, 'Approver', APPROVER)
-    return site_access(doc.site, 'Approver', user)
+    """Approving attendance is the project manager's alone (owner, 1 December 2026: "attendance is the exclusive
+    authority of PM because PM runs the project"; P159): an enabled project manager (Approver) of the entry's site.
+    Not the admin and not HR; only the delegation matrix (P110) may later hand it to someone else."""
+    return has_membership(doc.site, user, 'Approver', APPROVER)
 
 
 def verifier_for(site, supervisor):
@@ -170,8 +188,10 @@ def entry_access(doc, user=None):
         return True
     if doc.get('entry_type') == 'Self' and doc.captured_by == user:
         return True
-    if doc.get('hr_confirmation_required') and is_hr_or_admin(user):
-        return True  # a project manager's check-in away from the site, which HR or the admin confirm
+    if doc.get('hr_confirmation_required'):
+        from erpnext_drive_integrations.custom_hr import teams
+        if teams.may_approve('away_check_in', doc.site, user):
+            return True  # a project manager's check-in away from the site, for whom the approval screen names
     return doc.state != 'Draft' and site_access(doc.site, 'Approver', user)
 
 

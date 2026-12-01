@@ -212,7 +212,7 @@ class RemovedSupervisor(More):
         capture = source('service', 'capture')
         self.assertIn("removed=bool(evidence and evidence.get('removed_member'))", capture)
         self.assertIn('if not (supervisor_access or verifier_access or removed):', capture)
-        self.assertIn('if not (can_capture_own_team or can_capture_subteam or removed):', capture)
+        self.assertIn('if not (can_capture_own_team or can_capture_subteam or removed or other_team):', capture)
         self.assertIn('doc.captured_by_removed=cint(removed)', capture)
         submit = source('service', 'submit_entry')
         self.assertIn("removed = bool(doc.get('captured_by_removed'))", submit)
@@ -234,7 +234,7 @@ class OwnCheckOut(More):
         self.patch(s, 'has_membership', lambda site, user, role, user_role: approver)
         self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'save', lambda doc: doc)
-        self.patch(s, 'hr_confirmers', lambda skip=None: ['hr@x'])
+        self.patch(s, 'hr_confirmers', lambda site=None, skip=None: ['hr@x'])
         self.told = []
         self.patch(s, 'notify', lambda user, title, doc=None: self.told.append((user, title)))
         return s.self_checkout(dict(name='FAE-9', latitude=latitude, longitude=78, accuracy_m=10, no_location=no_location))
@@ -265,7 +265,8 @@ class OwnCheckOut(More):
 
     def confirm(self, user, decision='Approve', doc=None):
         s, f = self.m.service, self.frappe
-        f.roles = {'hr@x': {'HR User'}, 'sm@x': {'System Manager'}}
+        # P159: the approval screen's default for a project manager's away check-in or check-out: the HR Head.
+        f.roles = {'hr@x': {'HR Manager'}, 'hr2@x': {'HR Manager'}, 'sm@x': {'System Manager'}}
         f.db.get_value = lambda doctype, name, field=None, **k: 'pm@x' if doctype == 'Employee' else None
         self.patch(s, 'require_user', lambda: user)
         self.patch(s, 'lock_entry_for_submission', lambda name: doc)
@@ -291,7 +292,9 @@ class OwnCheckOut(More):
 
     def test_a_rejected_check_out_keeps_the_day_and_opens_an_exception(self):
         doc = self.approved_day()
-        out = self.confirm('sm@x', 'Reject', doc=doc)
+        self.assertEqual(self.code(lambda: self.confirm('sm@x', 'Reject', doc=self.approved_day())), 'not_allowed',
+                         'the admin is no HR Head (P159)')
+        out = self.confirm('hr2@x', 'Reject', doc=doc)
         self.assertEqual((out['state'], out['exception'], out['checkout_confirmed'], doc.attendance),
                          ('Approved', 'EXC-9', False, 'ATT-1'))
         self.assertEqual(self.told, [('pm@x', 'Your check-out away from the site was not accepted: HR puts the day right')])
@@ -302,7 +305,7 @@ class OwnCheckOut(More):
         with self.assertRaises(d.RuleError):
             d.may_hr_confirm('hr@x', True, True, 'Approved', 'pm@x', 'pm@x')
         s, f = self.m.service, self.frappe
-        f.roles = {'hr@x': {'HR User'}}
+        f.roles = {'hr@x': {'HR Manager'}}
         self.patch(s, 'require_user', lambda: 'hr@x')
         calls = []
 

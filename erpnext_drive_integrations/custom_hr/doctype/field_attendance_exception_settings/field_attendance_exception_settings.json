@@ -4,25 +4,17 @@
   "module": "Custom HR",
   "issingle": 1,
   "track_changes": 1,
-  "description": "Attendance exceptions (P156): who reviews a rejected attendance and when they are reminded. Each setting has a default and an allowed range checked on save; every change is kept in the version history.",
+  "description": "Attendance exceptions (P156): when an open exception is reminded of. Who reviews is no setting (P159): the project manager reviews a rejection's exception; Field Approval Settings names who reviews a supervisor review. Each setting has a default and an allowed range checked on save; every change is kept in the version history.",
   "field_order": [
-    "review_roles",
     "reminder_days"
   ],
   "fields": [
-    {
-      "fieldname": "review_roles",
-      "label": "Roles that review attendance exceptions",
-      "fieldtype": "Small Text",
-      "default": "HR Manager\nSystem Manager",
-      "description": "One role per line. Default HR Manager and System Manager; 1 to 10 roles, never Field Supervisor, Field Attendance Approver, Field Attendance Verifier, Guest, All or Desk User. Empty means the default. A role added here reviews through the app; give it read and write on Field Attendance Exception in the Role Permission Manager to use the Desk list too."
-    },
     {
       "fieldname": "reminder_days",
       "label": "Days an exception may stay open before a reminder",
       "fieldtype": "Int",
       "default": "3",
-      "description": "Default 3; allowed 1 to 14. An exception still open (Open or Under review) this many days after the rejection, and again every so many days, is reminded of to HR and the admin (checked daily)."
+      "description": "Default 3; allowed 1 to 14. An exception still open (Open or Under review) this many days after the rejection, and again every so many days, is reminded of to its reviewers (checked daily)."
     }
   ],
   "permissions": [

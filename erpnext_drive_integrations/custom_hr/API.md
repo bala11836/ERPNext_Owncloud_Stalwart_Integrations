@@ -76,9 +76,14 @@ location answers `mock_location` too (P136):
 | `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
 | `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
 | `return_off`, `decision_unknown` | `review`: `Return` is no longer possible (P156); a decision that is not `Approve` or `Reject` |
-| `not_allowed` | the person may not do this: for example `move` by anyone but HR, the admin or the worker's own supervisor, `review` of a check-in that HR confirms, `hr_confirm` by anyone but HR or the admin (owner, 1 December 2026) |
+| `not_allowed` | the person may not do this: for example `move` or `team_request` by anyone but the project's HR Exec, the HR Head or the admin (P159), `review` of a check-in that is confirmed through `hr_confirm`, `hr_confirm` by anyone the approval screen does not name, `team_request_decide` by anyone it does not name (owner, 1 December 2026) |
+| `no_team` | `save_capture`, `face_capture`: the worker has no approved team yet (P159) |
+| `other_department`, `not_your_team` | `save_capture` (and the face calls that mark): the worker belongs to another department than the ones the person marks for; or neither side names a department and the worker is not in the person's team (P159) |
+| `already_marked` | `save_capture`: another supervisor recorded this worker for the shift first (P159) |
+| `shift_moves_off` | `move` with `This shift`: workers are not moved for one shift any more (P159) |
+| `no_department`, `same_team`, `supervisor_needed`, `request_pending`, `other_site`, `company_mismatch`, `site_disabled`, `already_assigned`, `own_request`, `approver_unknown` | team requests (P159, see `team_request`) |
 | `not_for_hr`, `already_decided` | `hr_confirm`: the check-in needs no HR confirmation; it was decided already |
-| `pm_also_marks` | `save_site` (and the Field Site form): one person is the site's project manager and also a supervisor or engineer (owner, 1 December 2026) |
+| `pm_also_marks` | `save_site` (and the Field Site form): one person is the site's project manager and also a supervisor, engineer or HR Exec (owner, 1 December 2026; HR Exec since P159) |
 | `changed` | `review`, `verify`, `self_correct`: the entry changed since the person opened it (417, `TimestampMismatchError`; P158) |
 | `not_allowed` (also) | `verify` (403): not the engineer assigned to the entry's supervisor (P158) |
 | `not_approver`, `own_record` | `review`: not an approver of the site; the person's own attendance, own submission, or an entry they verified (P158) |
@@ -165,6 +170,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `manager` | true for the admin: a System Manager, or the user Administrator (the role "Field Attendance Manager" is retired, owner 1 December 2026) |
 | `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
+| `hr_head` | true for the HR Head: the role HR Manager, who works across every project (P159) |
 | `server_now` | The server's clock (the site's local time, `YYYY-MM-DD HH:MM:SS`) |
 | `server_now_utc` | The same moment in UTC, ISO 8601 with its offset: `2026-12-01T03:30:00+00:00` (P158) |
 | `time_zone` | The site's time zone (System Settings), for example `Asia/Kolkata`; null if it cannot be read (P158) |
@@ -172,7 +178,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `version` | The deployed release (P158): the version of these calls with the commit the server was built from, `0.2.0+<12 characters>` (for example `0.2.0+421473d0c1a2`); plain `0.2.0` when the deployment names no commit |
 | `contract` | A 12-character fingerprint of what the apps depend on (the calls and the fields of the attendance records); it changes when they change |
 | `minimum_app_version` | The oldest app version this site accepts (`number.number.number`; `0.0.0` without the site setting). The app applies it; the server refuses no call by version |
-| `sites[]` | Sites where the person has a team role (all enabled sites for a manager; see `managed`) |
+| `sites[]` | Sites where the person has a team role (all enabled sites for a manager; see `managed`), and since P159 the sites where they do HR's work: every enabled site for the HR Head, their project's for an HR Exec |
 | `check_in_sites[]` | Sites where the person may check in themselves; empty when they have no employee record or a supervisor records them |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
@@ -183,7 +189,12 @@ only as manager, with no team role of their own there; a manager may still act t
 `check_in_sites[]`; null for a site without shifts), `team_photo_required` (true unless the site's setting
 "A worker marked present needs a photograph" is off; P134), `face_on` (always true: team marking is by face at every site, see `save_capture`. Owner, 1 December 2026:
 there is no per-site switch ("Face attendance at this site" is gone) and, after the legal opinion, no server-wide
-switch either; kept in the answer for the apps that read it), `supervisors[]` (`user`, `label`), `assets[]` (`name`, `label`).
+switch either; kept in the answer for the apps that read it), `supervisors[]` (`user`, `label`), `assets[]` (`name`, `label`),
+and since P159 (owner, 1 December 2026): `hr_exec` (the person is the site's HR Exec), `may_register` (they register
+faces here: the site's HR Exec, the HR Head or the admin, never a project manager), `may_request_team` (they ask for
+team setups and changes here: the same people), `may_approve_team` (the approval screen names them for team setups
+or changes here), `departments[]` (the departments they mark for here; a worker of another team of these departments
+is marked too, flagged for the project manager; empty for a project manager).
 
 Each of `check_in_sites[]`: `name`, `label`, `project`, `latitude`, `longitude`, `radius_m`, `maximum_accuracy_m`,
 `shifts[]`, `shift_now` (the shift the server would take for a check-in now; null for a site without shifts),
@@ -278,8 +289,9 @@ is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_
 
 Takes `site`, `shift`, and optionally `search` (part of a name or an Employee ID). `offset` is accepted but not used.
 
-Who: anyone with a team role at the site, and HR and the admin (owner, 1 December 2026, since they move workers).
-A supervisor or engineer sees their own workers; an approver, HR and the admin see all.
+Who: anyone with a team role at the site, and the project's HR Exec, the HR Head and the admin (P159: they ask for
+team changes). A supervisor or engineer sees their own workers and, since P159, every worker of the departments they
+mark for (`other_team`); an approver, the HR Exec, the HR Head and the admin see all.
 
 Answers `workers[]` (at most 500, by name), `total`, `truncated` (true when more than 500), `attendance_date`,
 `missing` (workers with no entry, a draft or a returned one).
@@ -287,9 +299,11 @@ Answers `workers[]` (at most 500, by name), `total`, `truncated` (true when more
 Each worker: `employee`, `employee_name`, `designation`, `machine_required`, `supervisor`, `locked` (HR or the
 admin reserved this assignment; before 1 December 2026 an approver did), `assignment_source` (`Approver` for a
 reserved one, the value older apps know), `entry` (the entry's name, or null when there is none or the person may not
-open it), `state`, `revision`, and what the person may do: `can_capture`, `can_edit`, `can_transfer` (HR and the
-admin: every worker; the worker's own supervisor: when not reserved; a project manager: never, owner 1 December
-2026).
+open it), `state`, `revision`, and what the person may do: `can_capture`, `can_edit`, `can_transfer` (P159: the
+project's HR Exec, the HR Head and the admin may **ask** for a team change; nobody moves a worker directly). Since
+P159 also `department`, `other_team` (true for another team's worker of a department the person marks for: they may
+mark them, and the entry is flagged for the project manager) and `team_request_pending` (a team request for the worker
+waits for approval).
 
 ### `save_capture` (POST)
 
@@ -399,7 +413,9 @@ person may do now: `can_review`, `can_verify`, `can_reject` (the same as `can_re
 Since 1 December 2026 also `outside_fence`, `hr_confirmation_required`, `hr_confirmed_by` and `hr_confirmed_at`
 (see `self_check_in` and `hr_confirm`), `checkout_outside_fence` (see `self_check_out`) and `captured_by_removed`
 (G4: marked offline by someone who no longer marks at this site, decided by the project manager in the face queue;
-`captured_by` says who).
+`captured_by` says who), and since P159 `other_team_mark` (a supervisor or engineer marked a worker of another team
+of their department: a normal face mark, flagged for the project manager; `responsible_supervisor` is the worker's
+own supervisor, `captured_by` who marked).
 
 ### `entry_photo` (GET)
 
@@ -436,13 +452,15 @@ flag without a remark), `remarks_too_long`.
 
 ### `approvals` (any)
 
-Takes `site`, and optionally `shift` (then only that shift's current attendance date). Who: an approver at the site.
+Takes `site`, and optionally `shift` (then only that shift's current attendance date). Who: an approver at the site;
+deciding (`can_review`) is the project manager's alone, as a member of the site's list (P159: not the admin, not HR).
 
 Answers the entries ready for approval, oldest first, at most 200: `name`, `site`, `employee`, `employee_name`,
 `attendance_date`, `shift`, `attendance_status`, `state`, `work_mode`, `asset`, `captured_by`, `submitted_at`,
 `entry_type` (`Self` for a self check-in), `captured_offline`, `check_in_time`, `accuracy_m`,
 `verification_required`, `verified_by`, `verification_method`, `revision`, `face_chosen_by`, `face_score`,
-`face_registration_unconfirmed`, `verification_flagged`, and `can_review` (false for the
+`face_registration_unconfirmed`, `verification_flagged`, since P159 `other_team_mark`, `responsible_supervisor` and
+`captured_by_removed` (to flag them as a hand mark is), and `can_review` (false for the
 person's own submission, own attendance, or an entry they verified). A project manager's check-in that needs HR's
 confirmation is not listed here (see `hr_confirm`).
 
@@ -493,8 +511,9 @@ attendance for that worker, date and shift already exists; nothing is overwritte
 ### `hr_confirmations` (GET) and `hr_confirm` (POST)
 
 Owner, 1 December 2026: a project manager's own check-in away from the site or without a location
-(`hr_confirmation_required`, see `self_check_in`) is decided by **HR (HR Manager, HR User) or the admin (System
-Manager, Administrator)**, never by the person themselves and never by a site approver.
+(`hr_confirmation_required`, see `self_check_in`) is decided by **whom the approval screen names** (P159; Field
+Approval Settings, `away_check_in_approver`: by default **the HR Head**, the role HR Manager; it may be set to the
+site's project manager or either), never by the person themselves. The admin decides it no more.
 
 `hr_confirmations` takes nothing and answers those waiting (`Submitted`), and since 1 December 2026 the approved days
 whose check-out away from the site HR has not decided yet (`checkout_only: true`), oldest first, at most 200: `name`,
@@ -507,7 +526,7 @@ person's own). Anyone else: 403, `not_allowed`.
 characters), and optionally `revision` and `request_id` (a repeat answers the first answer). It answers as `review`:
 `name`, `state` (`Approved` or `Rejected`), `attendance`, `revision`, and for `Reject` the `exception` it opened (P156:
 every rejection opens one). `hr_confirmed_by` and `hr_confirmed_at` are kept on the entry, and the project manager is
-told. Refused: `not_allowed` (not HR or the admin, or their own check-in), `not_for_hr` (the entry needs no HR
+told. Refused: `not_allowed` (not named by the approval screen, or their own check-in), `not_for_hr` (the entry needs no HR
 confirmation), `already_decided`, `changed` (an older `revision`), and as `review` when HR attendance already exists.
 
 For a day already approved (`checkout_only`, Q5), `hr_confirm` decides the check-out only: `Approve` confirms it;
@@ -515,16 +534,67 @@ For a day already approved (`checkout_only`, Q5), `hr_confirm` decides the check
 where HR puts the day right. The answer also carries `checkout_confirmed` (true or false); `state` stays
 `Approved`.
 
-## Attendance exceptions (HR and the admin, P156)
+## Team requests and the approval screen (P159)
+
+Owner, 1 December 2026: nobody moves workers from one team to another. A worker's first team (`Setup`) and every
+change of team (`Change`) is a **request** by the project's **HR Exec**, the **HR Head** or the admin, decided by
+whom the approval screen names; never by the person who asked. Until then nothing changes. Teams never cross
+departments: the new supervisor must mark for the worker's department at the site.
+
+### `team_request` (POST)
+
+Takes `payload`: `site`, `supervisor` (the new team's supervisor), `employees` (1 to 100) or `employee`, optional
+`remarks` (at most 2,000 characters) and `request_id` (a repeat gets the first answer). Answers `requests[]`, one per
+worker (see `team_requests`). Refused: `not_allowed` (not the site's HR Exec, the HR Head or the admin; a project
+manager never), `request_pending` (one waits for this worker already; the same request again answers it),
+`other_department` (the supervisor does not mark for the worker's department here), `no_department` (the worker's
+employee record names none), `same_team`, `supervisor_needed`, `other_site` (the worker is in a team at another
+project), `company_mismatch`, `site_disabled`, `selection_size`, `employee_inactive`.
+
+`move` (scope `Ongoing`) and `enroll` now make the same requests and move or assign nobody: `move` answers `moved: []`,
+`requested[]` (the requests' names), `requests[]`, `pending: true`; `enroll` answers the requests. `move` with
+`This shift` is refused (`shift_moves_off`), and by a supervisor (`not_allowed`). **Not additive** for an app that
+expects the move to happen at once.
+
+### `team_requests` (GET)
+
+Takes `site` and `state` (`Pending` by default, `Approved` or `Rejected`), both optional. Answers at most 200, oldest
+first, those the person may see (the admin and the HR Head all; a project manager or HR Exec their sites'; everyone
+their own): `name`, `site`, `employee`, `employee_name`, `department`, `kind` (`Setup` or `Change`),
+`current_supervisor`, `new_supervisor`, `machine_required`, `state`, `remarks`, `requested_by`, `requested_at`,
+`decided_by`, `decided_at`, `decision_remarks`, `revision`, `version` (the same number: send it back with the
+decision) and `can_decide`.
+
+### `team_request_decide` (POST)
+
+Takes `name`, `decision` (`Approve` or `Reject`), optional `remarks`, `version` and `request_id`. Approved, the team
+is set or changed at once (the worker's shift allocations from today follow; Field Assignment Event keeps the
+history) and the new supervisor is told; the person who asked is told either way. Answers the request as in
+`team_requests`. Refused: `not_allowed` (the approval screen does not name the person: `team_setup_approver` or
+`team_change_approver`, by default the site's project manager or the HR Head), `own_request`, `already_decided`,
+`decision_unknown`, `changed` (an older `version`, or the worker's team changed since the request), `not_found`, and
+the department rule again.
+
+### `approval_settings` (GET)
+
+Any signed-in person. Answers `items[]` (`key`, `label`, `approver`: `Project manager`, `HR Head` or `Either`,
+`default`) for the four items on the screen (`team_setup`, `team_change`, `away_check_in`, `supervisor_review`) and
+`fixed[]` (`key`, `label`, `approver`) for what the code fixes: `attendance` and `face_registration`, the project
+manager's. The admin sets the screen in the Desk (Field Approval Settings).
+
+## Attendance exceptions (the project manager and HR, P156, P159)
 
 Two kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** for the entry (see `review`); a
 **Supervisor review** is opened by the server when a supervisor marked many workers by hand in a rolling seven days
 (at most one per supervisor in seven days; no entry). A **rejected face capture** (`face_queue_reject`; owner,
 1 December 2026) opens a Rejection too: a capture is no entry, so it names the capture (`face_capture`) and, as
-`employee`, the worker the server suggested (or none). The people holding a review role
-review it: HR Manager and System Manager by default (Field Attendance Exception Settings, `review_roles`). Every
-call below checks that role on the server; anyone else is refused with 403 and the code `not_allowed`. Nobody
-reviews an exception they rejected or marked, or one about their own attendance (403, `not_allowed`).
+`employee`, the worker the server suggested (or none). Since P159 (owner, 1 December 2026) a **rejection's**
+exception is reviewed by the **project manager of the site** (attendance is theirs alone; the one who rejected
+included), and a **supervisor review** by whom the approval screen names (`supervisor_review_approver`, by default
+the project manager or the HR Head). The admin and the HR Head see every exception, a project manager and an HR Exec
+their sites' ones; anyone else is refused with 403 and the code `not_allowed`. Nobody reviews an exception they
+marked, one about their own attendance, or their own supervisor review (403, `not_allowed`). HR (the site's HR Exec
+or the HR Head), never a project manager, records the corrected day's attendance; the project manager links it.
 
 **An exception** is: `name`, `kind` (`Rejection` or `Supervisor review`), `opened_at`, `site`, `project`;
 for a rejection `entry` (the Field Attendance Entry) or `face_capture` (the Field Face Capture), `employee`, `employee_name`, `attendance_date`,
@@ -533,9 +603,8 @@ for a supervisor review `supervisor` (a user), `window_from`, `window_to`, `hand
 `hand_mark_percent` (the others `null`); then `state` (`Open`, `Under review` or `Closed`), `cause` (`Supervisor`,
 `Process`, `Technical`, `Other` or `null`), `action_taken`, `attendance_record` (the HR Attendance HR recorded
 after the rejection, or `null`), `correction_reason`, `reviewed_by` (a user or `null`), `reviewed_at`, `revision`
-(1 when opened, one more at every review), `can_review` (this person may review it now: a review role, not closed,
-not about their own rejection, marking, attendance or supervision) and `days_open` (whole days since it was
-opened).
+(1 when opened, one more at every review), `can_review` (this person may review it now, as above, and it is not
+closed) and `days_open` (whole days since it was opened).
 
 ### `attendance_exceptions` (GET)
 
@@ -611,10 +680,13 @@ the registration is then one template, the unit-length mean of the frames, as th
 and the live step's result (`live_step`); the server computes every template itself from the images and runs its own
 live-face check. Numbers the phone computed are never sent or stored.
 
-Who: HR, the admin, or the worker's own supervisor or engineer; **nobody registers their own face**, HR and the
-admin included (the MD, 1 December 2026: "You cannot register your own face. HR registers it.", 403, `not_allowed`;
-HR registers staff faces at the office). Not the project manager (approver) of the site
-(the MD and the owner, 1 December 2026): they confirm registrations, and neither register nor remove a face.
+Who (P159; owner, 1 December 2026): the **HR Exec of the worker's project**, the **HR Head** or the admin; a worker
+whose first team waits for approval is registered at that team's site; one with no team and none asked for by the
+HR Head or the admin only. Never a supervisor or engineer as such (they mark attendance), never a project manager at
+any site, whatever other roles they hold (403, `not_allowed`: "Only the HR Exec of the worker’s project, the HR Head
+or the admin registers a face."). **Nobody registers their own face**, HR and the admin included (the MD, 1 December
+2026: "You cannot register your own face. HR registers it.", 403, `not_allowed`; HR registers staff faces at the
+office). The project manager of the worker's site confirms every registration (`face_registration_decide`).
 
 Answers `employee`, `angles`, `consent` (the consent record), `live_step_passed`, `look_alike_override`,
 `awaiting_confirmation` and `kind`: `first`, `second`, `look_alike`, `reregistration` or `after_deletion`.
@@ -694,12 +766,17 @@ person's own. Answers `sites[]` (`name`, `site_name`, `project`), `match` (the t
 
 ### `face_people` (GET)
 
-Takes `site`. Who: HR and the admin see every worker deployed on the site's project; a member of
-the site (supervisor, engineer, approver) sees only the workers of their team, or of their site for an approver;
-`may_enrol` is true only where they may register the face (never for a project manager). Answers `workers[]` (`employee`,
-`employee_name`, `designation`, `site`, `face`: `enrolled`, `enrol again`, `awaiting confirmation` or `not
-enrolled`, `awaiting_confirmation`, `may_enrol`, and since P135 `face_state`, the phone's three states: `registered`,
-`waiting` (a registration waits for its confirmation) or `none`). This is the phone's employee list, per site.
+Takes `site`. Who: the HR Head, the admin and (P159) the project's HR Exec see every worker deployed on the site's
+project; a member of the site (supervisor, engineer, approver) sees only the workers of their team, or of their site
+for an approver; `may_enrol` is true only where they may register the face (P159: the site's HR Exec, the HR Head or
+the admin; never a supervisor, engineer or project manager). Answers `workers[]` (`employee`, `employee_name`,
+`designation`, `site`, `face`: `enrolled`, `enrol again`, `awaiting confirmation` or `not enrolled`,
+`awaiting_confirmation`, `may_enrol`, since P135 `face_state`, the phone's three states: `registered`, `waiting` (a
+registration waits for its confirmation) or `none`, and since P159 `face_event` (`replaced` when a confirmed
+re-registration replaced the face, else null) with `face_event_at`). Since P159 also `removed[]`: the workers of the
+project whose face was removed in the last 30 days because they left (`employee`, `employee_name`, `site`,
+`face_state` `none`, `face_event` `removed`, `code` `employment_ended`, `face_event_at`), for the same people who see
+them. No reason text beyond the code. This is the phone's employee list, per site.
 
 ### `face_registrations_pending` (GET)
 
@@ -719,7 +796,7 @@ photographs.
 Takes `employee`, `decision` (`Confirm` or `Reject`) and `reason` (needed for `Reject`; at most 500 characters),
 and, optional (owner, 1 December 2026): `version` from `face_registrations_pending`, so a registration that changed
 since it was opened is not decided (`changed`, 417), and `request_id`, so a repeat gets the first answer.
-Who: only the project manager (approver) of the worker's site, for every kind (`first`, `second`, `look_alike`,
+Who: only the project manager (approver) of the worker's site, as a member of its list (P159: never the admin), for every kind (`first`, `second`, `look_alike`,
 `reregistration`, `after_deletion`; owner, 1 December 2026: confirming is an approval, the project manager's job),
 never the person who registered the face nor the one who asked for the re-registration nor the worker
 (`not_allowed`). A worker without a site is refused with `worker_has_no_site` ("This worker has no site, so no project
@@ -738,22 +815,13 @@ the `version` and the language shown back in `face_enrol`'s `consent`.
 
 ### `face_withdraw` (POST)
 
-Deletes a worker's face. Takes `employee`, `reason`: **only** `employment_ended` or `wrong_face` (the labels
-"Employment ended" and "Wrong face found" are accepted too; anything else is refused with `deletion_reason`; owner,
-30 November 2026: face attendance is part of the employment contract, there is no withdrawal by the worker), and
-optional `remarks` (at most 300 characters). Who: **only HR** (HR Manager, HR User) **and the admin** (System
-Manager, or Administrator), for either reason (owner, 1 December 2026: "face will be removed only on certain
-conditions, not at will ... HR and Admin only can do that. Project Manager as an approving authority can never do
-transactional operations such as enrolling and removing"). A supervisor, engineer or project manager is refused with
-`not_allowed` ("Only HR or the admin can remove a face. Tell HR."). `employment_ended` only for an employee who is no
-longer Active or whose relieving date has come (`employment_not_ended`).
-A re-registration removes nothing: when the project manager confirms it, the new face replaces the earlier one by
-itself (`face_registration_decide`).
-Who, when and why are kept on the registration record; HR managers and the project managers of the worker's site are
-told. A wrong face is kept, encrypted, as a **Blocked Face** and can never be registered again under any name. A
-later registration of the worker needs HR and the project manager (see `face_enrol`). Answers `employee`,
-`templates_deleted`, `reason` (the code) and `face_blocked`. A leaver's face is deleted automatically, as
-"Employment ended".
+**Always refused since P159** (owner, 1 December 2026: "there's no removing a face. It happens only upon
+resignation or termination"): 403 with the code `no_manual_removal` for everyone, HR and the admin included. Takes
+`employee`, `reason` and `remarks` as before, so an older app gets a clear refusal. **Not additive** for an app that
+removed faces. A face is removed by itself when the employee's status becomes **Left** (the consent is ended with the
+code `employment_ended`, and the phones delete it at their next face download; `face_people` lists it in `removed[]`);
+Inactive or Suspended keep it. A wrong face is put right by re-registration: when the project manager confirms it,
+the new face replaces the earlier one (`face_registration_decide`). Faces blocked before stay blocked.
 
 ### `face_capture` (POST)
 

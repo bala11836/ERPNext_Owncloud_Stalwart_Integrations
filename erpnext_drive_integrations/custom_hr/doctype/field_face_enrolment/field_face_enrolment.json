@@ -33,7 +33,8 @@
     "pick_blocked",
     "adaptive_count",
     "adaptive_updated_at",
-    "adaptive_templates"
+    "adaptive_templates",
+    "face_replaced_at"
   ],
   "fields": [
     {
@@ -224,6 +225,13 @@
       "read_only": 1,
       "print_hide": 1,
       "report_hide": 1
+    },
+    {
+      "fieldname": "face_replaced_at",
+      "label": "Face replaced at",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "description": "When a confirmed registration last replaced a face in use (P159)."
     }
   ],
   "permissions": [

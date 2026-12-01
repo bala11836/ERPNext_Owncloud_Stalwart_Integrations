@@ -199,6 +199,8 @@ class RegistrationDecision(Base):
         self.patch(fs, 'may_confirm', type(self).real_may_confirm)
         self.patch(fs, 'require_user', lambda: 'hr@x')
         self.patch(fs, 'site_access', lambda site, role, user: user == 'pm@x' and role == 'Approver')
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_project_manager', lambda site, user: user == 'pm@x')  # P159: the site's member
         f.roles = {'hr@x': {'HR Manager'}}
         self.assertEqual(self.code(lambda: fs.confirm_registration('EMP-1', 'Confirm', 'ok')), 'not_allowed')
         f.get_all = lambda *a, **k: [Row(employee='EMP-1', site='SITE-1', pending_kind=kind,
@@ -449,7 +451,8 @@ class Point7Minor(Base):
     def test_the_one_who_asked_for_a_re_registration_cannot_confirm_it(self):
         fs = self.m.face_service
         self.patch(fs, 'worker_site', lambda e: 'SITE-1')
-        self.patch(fs, 'site_access', lambda site, role, user: True)
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_project_manager', lambda site, user: True)  # P159: the site's member
         self.assertTrue(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', 'reregistration', 'eng@x'))
         self.assertFalse(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', 'reregistration', 'pm@x'))
 

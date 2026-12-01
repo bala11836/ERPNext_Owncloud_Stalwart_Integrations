@@ -68,8 +68,8 @@ def validate_transfer(actor, current_supervisor, destination, approver, base_loc
             raise RuleError('HR or the admin reserved this assignment. Ask HR to reassign it.', 'not_allowed')
 
 
-PM_ALSO_MARKS = ('A project manager approves and does not mark attendance: the same person cannot be the project '
-                 'manager and a supervisor or engineer of a site.')
+PM_ALSO_MARKS = ('A project manager approves and does not mark attendance or do HR’s work: the same person cannot be '
+                 'the project manager and a supervisor, engineer or HR Exec of a site.')
 
 
 def project_managers_who_mark(members):
@@ -81,7 +81,7 @@ def project_managers_who_mark(members):
         get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
         if get('enabled') and get('user'):
             roles.setdefault(get('user'), set()).add(get('team_role'))
-    return sorted(u for u, r in roles.items() if 'Approver' in r and r & {'Supervisor', 'Verifier'})
+    return sorted(u for u, r in roles.items() if 'Approver' in r and r & {'Supervisor', 'Verifier', 'HR Exec'})
 
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):
@@ -155,11 +155,13 @@ def checkin_allowed(blocked, allowed_roles, user_roles, user=None):
 
 
 def may_hr_confirm(user, hr_or_admin, required, state, captured_by, employee_user, checkout_only=False):
-    """Who confirms a project manager's own check-in that needs it (owner, 1 December 2026): HR or the admin, never
+    """Who confirms a project manager's own check-in that needs it (owner, 1 December 2026; P159: the approver the
+    approval screen names, by default the HR Head; `hr_or_admin` is whether this person is one), never
     the person themselves, and only while it waits (Submitted), or, for a check-out away from the site on a day
     already approved (`checkout_only`, Q5), until HR has decided it."""
     if not hr_or_admin:
-        raise RuleError('Only HR or the admin confirms this check-in.', 'not_allowed')
+        raise RuleError('Only the approver the admin set (the HR Head unless changed) confirms this check-in.',
+                        'not_allowed')
     if not required:
         raise RuleError('This check-in does not need HR’s confirmation.', 'not_for_hr')
     if user in (captured_by, employee_user):

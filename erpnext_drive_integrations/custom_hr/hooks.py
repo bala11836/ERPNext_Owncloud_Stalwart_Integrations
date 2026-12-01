@@ -28,11 +28,14 @@ permission_query_conditions = {
     "Field Face Capture": "erpnext_drive_integrations.custom_hr.permissions.face_capture_query",
     # P156: only the roles that review attendance exceptions see them
     "Field Attendance Exception": "erpnext_drive_integrations.custom_hr.attendance_exception.query",
+    # P159: a project manager or HR Exec sees their sites' team requests
+    "Field Team Request": "erpnext_drive_integrations.custom_hr.teams.request_query",
 }
 has_permission = {doctype: "erpnext_drive_integrations.custom_hr.permissions.has_permission" for doctype in [
     "Field Attendance Entry", "Field Worker Assignment", "Field Shift Allocation", "Field Assignment Event", "Field Site", "Field Face Capture"
 ]}
 has_permission["Field Attendance Exception"] = "erpnext_drive_integrations.custom_hr.attendance_exception.has_permission"
+has_permission["Field Team Request"] = "erpnext_drive_integrations.custom_hr.teams.request_permission"
 website_route_rules = [{"from_route": "/field-team", "to_route": "field_team"},
                        {"from_route": "/face-trial", "to_route": "face_trial"}]
 

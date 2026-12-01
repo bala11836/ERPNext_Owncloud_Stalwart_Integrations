@@ -55,13 +55,63 @@ an existing site also gets at the migrate that adds it.
 | A worker marked present needs a photograph (`team_photo_required`) | **on** | Off: a supervisor or engineer marking a worker present needs no photograph; the place and time are still taken. `bootstrap` gives it per site (P134) |
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
 | Face check at own check-in (`own_checkin_face`) | Not required | Required: a person's own check-in selfie must match their own registered face on the server (P155) |
-| Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval |
+| Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval. Smaller projects leave it off. An engineer's own marks, and another team's worker marked by a supervisor of the department (P159), skip it and go to the project manager |
 
 **P134, the native app (30 November 2026):** `bootstrap`, `team`, `entry` and `my_records` answer GET (and POST,
 for older apps; `my_attendance` stays GET only); saves stay POST. A site with only a day or only a night shift (or
 none) no longer fails `bootstrap` (it asked for the empty shift and failed the whole sign-in); `shifts[]` lists only
 the site's shifts and `shift_now` is null without one. An account with no site of its own, no manager role and no
 active employee record gets **403** from `bootstrap` (code `no_access`). Details in `API.md`.
+
+### Teams by department, HR's two levels and who approves what (P159; owner, 1 December 2026)
+
+SOPs: [setting up a project](../../docs/sop/field-project-setup.md), [teams](../../docs/sop/field-teams.md),
+[who does what](../../docs/sop/field-roles.md).
+
+- **Roles.** The **HR Head** is the role **HR Manager** and works across every project. An **HR Exec** is the role
+  **HR User**, named **"HR Exec"** on a project's Field Site member list, and works for that project only. The
+  admin is the System Manager. A project manager (Approver) is never also a supervisor, engineer or HR Exec of the
+  same site (`pm_also_marks` when the site is saved); an HR Exec may also be a supervisor there (the owner: they
+  mark a few support employees), and their marks go to the project manager like anyone's.
+- **Teams by department.** A worker belongs to one ERPNext **Department** (the employee record). Each supervisor
+  and engineer row of a site names the department they mark for (`department`; one row per department for someone
+  who marks for two). They mark their own team as before, and a worker of **another team of one of their
+  departments** too: a normal face mark, **never a hand mark** and not counted in any hand-marking limit, flagged
+  `other_team_mark` on the entry (the worker's own supervisor stays `responsible_supervisor`). Such an entry skips
+  the engineer's check and always waits for the project manager, who sees it flagged as a hand mark is, until the
+  worker's team is matched again. **Another department is refused** (`other_department`). A row without a
+  department marks only its own team, as before (`not_your_team`).
+- **Nobody moves workers.** A worker's first team and every change of team is a **request** (Field Team Request) by
+  the project's HR Exec, the HR Head or the admin (`team_request`, and `move` / `enroll`, which now ask instead of
+  moving), decided by whom the approval screen names (`team_request_decide`); never by the person who asked. Until
+  then nothing changes: the worker stays in the old team, and a new worker with no approved team cannot be marked
+  (`no_team`). Teams never cross departments (`other_department`, `no_department`). A move for one shift is gone
+  (`shift_moves_off`); a supervisor's own move is refused (`not_allowed`). A new managed worker's first team named
+  on the employee record (import or form) is asked for the same way, never assigned directly.
+- **Faces.** The HR Exec of the worker's project, the HR Head or the admin registers a face; never a supervisor or
+  engineer as such, never a project manager, nobody their own. The project manager of the worker's site alone
+  confirms it. A new worker whose first team waits may be registered at that team's site meanwhile. **Nobody
+  removes a face by hand** (`face_withdraw` answers `no_manual_removal`): it is removed by itself when the
+  employee's status becomes **Left** (Inactive or Suspended keep it). `face_people` shows a face replaced by a
+  confirmed re-registration (`face_event: replaced`, with `face_event_at`) and, for 30 days, the workers whose face
+  was removed because they left (`removed[]`, code `employment_ended`).
+- **Approving attendance is the project manager's alone**, in the code: approving or rejecting entries, the face
+  queue's captures, and reviewing a rejection's exception. Not the admin, not HR; only the delegation matrix (P110)
+  may later change it.
+
+**The approval screen** (Single doctype **Field Approval Settings**, `/app/field-approval-settings`; the System
+Manager changes it; version history on; defaults and ranges in one place, `approval_rules.py`, checked on save):
+
+| Setting | Default | Range | What |
+|---|---|---|---|
+| `team_setup_approver` | Either | Project manager, HR Head, Either | who approves a worker's first team |
+| `team_change_approver` | Either | Project manager, HR Head, Either | who approves a change of team |
+| `away_check_in_approver` | HR Head | Project manager, HR Head, Either | who confirms a project manager's own check-in or check-out away from the site or without a location |
+| `supervisor_review_approver` | Either | Project manager, HR Head, Either | who reviews a supervisor review (many hand marks) |
+
+Fixed in the code, not on the screen: approving attendance and reviewing a rejection's exception, and confirming a
+face registration (the project manager). Every item always has an approver (an empty field means the default; a
+value written around the form gives way to it), and nobody approves their own request.
 
 ### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
@@ -111,12 +161,15 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   who rejected it and when, the rejection remark (may be empty); then the review: `cause` (Supervisor, Process,
   Technical, Other), `action_taken`, `reviewed_by`, `reviewed_at`, `state` (Open, Under review, Closed) and a
   `revision`. Track changes is on.
-- **Who reviews:** the people holding a review role (setting below; HR Manager and System Manager by default),
-  never the project manager who rejected it, the person who marked it, or the worker. The doctype's permissions are
-  HR Manager and System Manager (read and write, no create, no delete); a permission hook and a list condition
-  (`attendance_exception.has_permission`, `query`) narrow that to the review roles and keep the rejecting project
-  manager out of editing. In the Desk form a reviewer changes only the review (`desk_review`): what the rejection
-  wrote is fixed.
+- **Who reviews (P159):** a **rejection's** exception is reviewed by the **project manager of the site**, the one
+  who rejected included (attendance is theirs alone); a **supervisor review** by whom the approval screen names
+  (`supervisor_review_approver`, default either the project manager or the HR Head). Never the person who marked it,
+  the worker, or the supervisor under review. The admin and the HR Head see every exception, a project manager and
+  an HR Exec their sites' ones (`attendance_exception.has_permission`, `query`); the doctype's permissions add read
+  and write for Field Attendance Approver and read for HR User, which the hook narrows. In the Desk form a reviewer
+  changes only the review (`desk_review`): what the rejection wrote is fixed. HR (the site's HR Exec or the HR
+  Head), never a project manager, records the corrected day's attendance by hand while the exception is open; the
+  project manager links it in the review.
 - **Closing** needs a cause and the action taken; a closed exception is final. The first review of an open one
   puts it Under review.
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
@@ -138,11 +191,10 @@ on save; version history on):
 
 | Setting | Default | Range | What |
 |---|---|---|---|
-| `review_roles` | HR Manager, System Manager | 1 to 10 existing roles, one per line; never Field Supervisor, Field Attendance Approver, Field Attendance Verifier, Guest, All or Desk User | who reviews attendance exceptions (the app's calls, the Desk form, who is told). A role added here also needs read and write on Field Attendance Exception in the Role Permission Manager for the Desk list |
 | `reminder_days` | 3 | 1 to 14 | days an exception may stay open before the reviewers are reminded, and again every so many days |
 
 An empty field means the default; a stored value somehow out of range (written around the form) falls back to the
-defaults rather than leaving exceptions without reviewers.
+default. Who reviews is no setting since P159 (see above; the former review-roles setting is gone).
 
 ### Engineer verification (where the site's `engineer_verification` is on)
 

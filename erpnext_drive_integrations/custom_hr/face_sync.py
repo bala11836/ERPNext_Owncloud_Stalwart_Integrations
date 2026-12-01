@@ -304,7 +304,8 @@ def removed_from(site_name, user, phone):
     rows = frappe.get_all('Field Site Member', filters={'parent': site_name, 'parenttype': 'Field Site', 'user': user,
                                                          'team_role': ['in', ['Supervisor', 'Verifier']]},
                           fields=['enabled', 'modified'], limit=20)
-    if not rows and not face_phone.role_withdrawn(phone):
+    # P159 (G4 gap): a row deleted from the site, not just switched off, is known from the site's history.
+    if not rows and not face_phone.role_withdrawn(phone) and not row_deleted_at(site_name, user):
         return None
     if not rows and not frappe.db.exists('Field Attendance Entry', {'site': site_name, 'captured_by': user}):
         return None  # never marked here
@@ -319,7 +320,30 @@ def removal_bound(site, user, phone):
     changed = [get_datetime(r.modified) for r in frappe.get_all(
         'Field Site Member', filters={'parent': site.name, 'parenttype': 'Field Site', 'user': user, 'enabled': 0,
                                       'team_role': ['in', ['Supervisor', 'Verifier']]}, fields=['modified'], limit=20)]
+    deleted = row_deleted_at(site.name, user)
+    if deleted:
+        changed.append(deleted)
     return max(changed) if changed else None
+
+
+def row_deleted_at(site_name, user):
+    """When this person's supervisor or engineer row was last deleted from the site (P159, the G4 gap): the time of
+    the site's saved version that removed it (Field Site keeps its version history), or None."""
+    import json
+    latest = None
+    for version in frappe.get_all('Version', filters={'ref_doctype': 'Field Site', 'docname': site_name},
+                                  fields=['creation', 'data'], order_by='creation desc', limit=200):
+        try:
+            removed = (json.loads(version.data or '{}') or {}).get('removed') or []
+        except (TypeError, ValueError):
+            continue
+        for entry in removed:
+            row = entry[1] if isinstance(entry, (list, tuple)) and len(entry) > 1 else None
+            if (isinstance(row, dict) and row.get('user') == user
+                    and row.get('team_role') in ('Supervisor', 'Verifier')):
+                at = get_datetime(version.creation)
+                latest = at if latest is None or at > latest else latest
+    return latest
 
 
 def _removed_capture(item, claim, capture_id, user, phone, site, limits, model):

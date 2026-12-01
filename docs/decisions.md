@@ -6,6 +6,68 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Teams by department, HR's two levels, team requests, one approval screen, no manual face removal (P159)
+
+- **Two levels of HR (owner, 1 December 2026: "there'll be 2 levels in HR. HR Head that see all projects and HR exec
+  that controls only one project").** The HR Head is the existing role **HR Manager** (every project); an HR Exec is
+  the existing role **HR User**, named **"HR Exec"** on a project's Field Site member list (that project only;
+  `access.HR_EXEC`, `teams.is_hr_exec`). No new roles. The admin stays the System Manager. A site's project manager is
+  never also its HR Exec (`pm_also_marks`); an HR Exec may also be a supervisor there ("HR exec need to mark
+  attendance for few support employees. lets allow it and it goes to PM anyways for approval"). For this deployment
+  a project has one geofence, so one Field Site per project.
+- **Teams by department, and a mark of another team's worker (owner: "the supervisor or the engineer within the dept
+  will take care of attendance of his team within that dept"; "no need to downgrade them to hand marking just
+  because their supervisor has changed ... dont jump across departments").** A worker belongs to one ERPNext
+  Department; each supervisor and engineer row names the department they mark for (`Field Site Member.department`,
+  one row per department). They mark their own team and, as a normal face mark flagged `other_team_mark` for the
+  project manager, a worker of another team of their departments; another department is refused
+  (`approval_rules.mark_scope`, `other_department`). Such a mark is not a hand mark and counts in no hand-marking
+  limit ("ofcourse not, its not even a real hand mark"); it skips the engineer's check and always waits for the
+  project manager, who sees it flagged as a hand mark is, until the team is matched again. The first mark of a
+  worker and shift wins (`already_marked`). Why: the team is whoever stands at the site that day, face proves the
+  worker is there, and the department line keeps the supervisors' responsibility clear.
+- **Nobody moves workers; teams are requests (owner: "nobody moves workers from one team to other"; "this team and
+  supervisor binding will be one time process and HR Exec will does it and PM or HR Head can approve it.
+  occasionally if any member jumps teams, HR exec will change the teams and it'll go to approval").** A worker's
+  first team and every change is a Field Team Request (`teams.request`, calls `team_request`, `team_requests`,
+  `team_request_decide`) by the project's HR Exec, the HR Head or the admin, decided by whom the approval screen
+  names, never by the person who asked (`own_request`). Until approved nothing changes; a worker without an approved
+  team cannot be marked (`no_team`). `move` and `enroll` now ask instead of moving; a move for one shift and a
+  supervisor's own move are gone (`shift_moves_off`, `not_allowed`). The first team named on a new worker's employee
+  record is asked for the same way, never assigned directly. HR attendance by hand is blocked for a managed worker
+  without a team too. This replaces the decision of the same morning that HR or the admin move workers directly.
+- **One approval screen (owner: "i suggest we move this approval matrix to admin screen ... like what kind need PM's
+  approval and what goes to HR Head"; the three fixed rules: "PERFECT").** Field Approval Settings (System Manager;
+  version history on; `approval_rules.py`): for a worker's first team and a change of team (default either the
+  project manager or the HR Head), a project manager's own check-in or check-out away from the site (default the HR
+  Head; the admin no longer confirms it), and a supervisor review (default either), the admin chooses the project
+  manager, the HR Head or either. Every item always has an approver, nobody approves their own request, every change
+  is logged.
+- **Attendance is the project manager's alone, in the code (owner: "attendance is the exclusive authority of PM
+  because PM runs the project and HR Head is not ... that can be changed with delegation matrix if required").**
+  Approving or rejecting entries, deciding the face queue's captures and reviewing a rejection's exception are the
+  site's project manager's as a member of its list (`access.approval_access`, `face_queue._decide`,
+  `attendance_exception.may_review`): not the admin, not HR, not on the screen; only the delegation matrix (P110) may
+  change it. HR (the site's HR Exec or the HR Head), never a project manager, records a corrected day's attendance by
+  hand while a rejection's exception is open; the project manager links it. The Field Attendance Exception Settings
+  lose `review_roles`.
+- **Faces (owner: "Registering or re-registering a face => HR Exec => pm ONLY").** The HR Exec of the worker's
+  project, the HR Head or the admin registers a face; supervisors and engineers no longer do. The project manager of
+  the worker's site alone confirms it, as a member (not the admin). A new worker whose first team waits is registered
+  at that team's site.
+- **No face is removed by hand (owner: "there's no removing a face. It happens only upon resignation or
+  termination").** `face_withdraw` is refused for everyone (`no_manual_removal`); the `wrong_face` reason is gone (a
+  wrong face is put right by re-registration; faces blocked before stay blocked). The face is removed by itself only
+  when the employee's status becomes **Left**; Inactive or Suspended keep it (before, any status but Active removed
+  it). `face_people` shows a face replaced by a confirmed re-registration and, for 30 days, the workers whose face
+  was removed because they left, with the date and a code only (the developer's point 5.4).
+- **A deleted member row (the G4 gap).** A supervisor or engineer removed by deleting their row from the site,
+  not by switching it off, still has the offline captures they took before go to the project manager: the time of
+  the removal comes from the Field Site's version history (`face_sync.row_deleted_at`).
+- **Not changed, for the owner:** a face registered again after the face model changed is still used at once
+  without the project manager's confirmation, as before (P135); an engineer is still no team's own supervisor (a team
+  belongs to a supervisor; the engineer marks the teams assigned to them and, flagged, the department's others).
+
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 
 - **No face switch (owner, 1 December 2026, the legal opinion being done: "remove it. Face is always on, and a

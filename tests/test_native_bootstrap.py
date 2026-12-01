@@ -78,12 +78,13 @@ def site(name, day='Day Shift', night=None, **extra):
 
 class Fixture(unittest.TestCase):
     def given(self, sites, team=(), own=(), employee=None, manager=False, assigned=False, hr=False, members=None,
-              engineer=(), epoch=None):
+              engineer=(), epoch=None, hr_sites=(), hr_head=False, departments=None):
         """`members`: {site: roles the person really holds there}; without it, every team site as supervisor and
         approver (the person is no admin there)."""
         self.sites = {s.name: s for s in sites}
         frappe.local.response.clear()
         members = {name: {'Supervisor', 'Approver'} for name in team} if members is None else members
+        departments = departments or {}
         api.require_user = lambda: 'person@x'
         api.site_ids = lambda user, role=None: list(team)
         api.self_sites = lambda user: list(own)
@@ -93,6 +94,13 @@ class Fixture(unittest.TestCase):
         api.engineer_at = lambda name, user: name in engineer
         api.site_access = lambda name, role=None, user=None: name in team
         api.supervised_users = lambda name, user: []
+        # P159: the HR Exec's and the HR Head's sites and rights, and the departments marked for (teams.py).
+        api.teams.hr_sites = lambda user: list(hr_sites)
+        api.teams.is_hr_head = lambda user=None: hr_head
+        api.teams.is_hr_exec = lambda name, user: name in hr_sites and not hr_head
+        api.teams.may_register_at = api.teams.may_request = lambda name, user: name in hr_sites
+        api.teams.may_approve = lambda item, name, user: False
+        api.teams.marking_departments = lambda name, user: set(departments.get(name, ()))
 
         def get_value(doctype, filters, fields=None, as_dict=False):
             if doctype == 'Shift Type':
@@ -178,6 +186,21 @@ class HrWithoutEmployee(Fixture):
         self.given([site('A')], hr=True)
         answer = api.bootstrap()
         self.assertEqual((answer['employee'], answer['check_in_sites'], answer['hr']), (None, [], True))
+
+    def test_the_hr_exec_gets_their_project_with_what_they_may_do(self):
+        # P159: an HR Exec sees their project's site (registration, team requests); the HR Head is flagged.
+        self.given([site('A'), site('B')], hr=True, hr_sites=['B'], departments={'A': ['Civil']})
+        answer = api.bootstrap()
+        self.assertEqual([s['name'] for s in answer['sites']], ['B'])
+        b = answer['sites'][0]
+        self.assertEqual((b['hr_exec'], b['may_register'], b['may_request_team'], b['may_approve_team'],
+                          b['departments'], b['supervisor']), (True, True, True, False, [], False))
+        self.assertFalse(answer['hr_head'])
+        self.given([site('A')], team=['A'], members={'A': {'Supervisor'}}, departments={'A': ['Civil', 'Survey']},
+                   hr_head=True)
+        a = api.bootstrap()
+        self.assertEqual((a['hr_head'], a['sites'][0]['departments'], a['sites'][0]['hr_exec']),
+                         (True, ['Civil', 'Survey'], False))
 
     def test_the_rule(self):
         domain.may_use_app(False, [], [], None, True)

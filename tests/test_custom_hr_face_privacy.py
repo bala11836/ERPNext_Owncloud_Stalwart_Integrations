@@ -48,7 +48,8 @@ class Base(unittest.TestCase):
     patched = ('require_user', 'require_face_taker', 'engine', 'rules', 'recognise', 'recordable',
                'config', 'is_hr', 'is_manager', 'roster_for', 'site_access', 'supervised_users',
                'live_step_required', 'worker_site', 'enrolled_templates', 'require_registrar', 'end_consent', 'save_doc',
-               'read', 'now_datetime', 'notify_confirmers', 'deleted_before', 'blocked_faces', 'changed', 'clear_count')
+               'read', 'now_datetime', 'notify_confirmers', 'deleted_before', 'blocked_faces', 'changed', 'clear_count',
+               'is_hr_head')
 
     def setUp(self):
         self.saved = {n: getattr(face_service, n) for n in self.patched}
@@ -76,6 +77,12 @@ class Base(unittest.TestCase):
         face_service.config = lambda: self.conf
         face_service.is_hr = lambda user: user == 'hr'
         face_service.is_manager = lambda user: user == 'manager'
+        # P159: `hr` is the HR Head; HR's registrars are the HR Exec of the site, the HR Head and the admin.
+        face_service.is_hr_head = lambda user: user == 'hr'
+        from erpnext_drive_integrations.custom_hr import teams
+        self.saved_teams = {n: getattr(teams, n) for n in ('is_hr_exec', 'may_register_at')}
+        teams.is_hr_exec = lambda site, user: False
+        teams.may_register_at = lambda site, user: user in ('hr', 'manager')
         face_service.recordable = lambda site, user, employees, shift=None: {'EMP-MINE', 'EMP-MINE-2'} & set(employees)
         self.required = False
         face_service.live_step_required = lambda site: self.required
@@ -83,6 +90,9 @@ class Base(unittest.TestCase):
     def tearDown(self):
         for n, v in self.saved.items():
             setattr(face_service, n, v)
+        from erpnext_drive_integrations.custom_hr import teams
+        for n, v in self.saved_teams.items():
+            setattr(teams, n, v)
         for n, v in self.saved_frappe.items():
             if v is None:
                 if hasattr(FRAPPE, n):
@@ -205,12 +215,16 @@ class People(Base):
         face_service.site_access = lambda site, role, user: (role in (None, 'Supervisor') and user == 'sup') or (
             role in (None, 'Approver') and user == 'pm-other')
         face_service.supervised_users = lambda site, user: []
-        rows = {'Field Face Enrolment': [], 'Field Worker Assignment': [
+        rows = {'Field Face Enrolment': [], 'Field Face Change': [], 'Field Worker Assignment': [
             types.SimpleNamespace(employee='EMP-MINE', site='site-1', supervisor='sup'),
             types.SimpleNamespace(employee='EMP-OTHER', site='site-2', supervisor='sup-2')],
             'Employee': [types.SimpleNamespace(name=e, employee_name=NAMES[e], designation='Mason')
                          for e in ('EMP-MINE', 'EMP-OTHER')]}
         FRAPPE.get_all = lambda doctype, **kw: rows[doctype]
+        FRAPPE.db = types.SimpleNamespace(get_value=lambda *a, **k: None)  # a site with no project: itself
+        self.rows = rows
+        from datetime import datetime
+        face_service.now_datetime = lambda: datetime(2026, 12, 1, 9)
 
     def test_a_supervisor_sees_only_whom_they_may_enrol(self):
         self.assertEqual([w['employee'] for w in face_service.people('site-1')['workers']], ['EMP-MINE'])
@@ -218,6 +232,25 @@ class People(Base):
     def test_hr_sees_the_whole_project(self):
         self.user = 'hr'
         self.assertEqual([w['employee'] for w in face_service.people('site-1')['workers']], ['EMP-MINE', 'EMP-OTHER'])
+
+    def test_a_removed_or_replaced_face_is_shown_with_its_date(self):
+        # P159 (the developer's 5.4): a face removed when the worker left, or replaced by a confirmed
+        # re-registration, is shown with the date and a code only, to whom may see the worker.
+        self.rows['Field Face Enrolment'] = [types.SimpleNamespace(
+            employee='EMP-MINE', model_id='m', angle_count=1, awaiting_confirmation=0,
+            face_replaced_at='2026-11-30 10:00:00', get=lambda k: '2026-11-30 10:00:00' if k == 'face_replaced_at' else None)]
+        self.rows['Field Worker Assignment'].append(types.SimpleNamespace(employee='EMP-LEFT', site='site-1', supervisor='sup'))
+        self.rows['Field Face Change'] = [types.SimpleNamespace(employee='EMP-LEFT', changed_at='2026-11-29 08:00:00')]
+        employees = self.rows['Employee']
+        FRAPPE.get_all = lambda doctype, **kw: ([types.SimpleNamespace(name='EMP-LEFT', employee_name='Worker Left')]
+                                                if doctype == 'Employee' and kw.get('filters', {}).get('status')
+                                                else employees if doctype == 'Employee' else self.rows[doctype])
+        answer = face_service.people('site-1')
+        mine = answer['workers'][0]
+        self.assertEqual((mine['face_event'], mine['face_event_at']), ('replaced', '2026-11-30 10:00:00'))
+        self.assertEqual(answer['removed'], [{'employee': 'EMP-LEFT', 'employee_name': 'Worker Left', 'site': 'site-1',
+                                              'face_state': 'none', 'face_event': 'removed',
+                                              'code': 'employment_ended', 'face_event_at': '2026-11-29 08:00:00'}])
 
     def test_someone_without_the_site_is_refused(self):
         self.user = 'stranger'

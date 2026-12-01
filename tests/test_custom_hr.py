@@ -215,7 +215,7 @@ class SelfAttendanceSurface(unittest.TestCase):
             self.assertIn(name, entry.get('field_order', list(fields)))
         member = json.loads((HR / 'doctype/field_site_member/field_site_member.json').read_text(encoding='utf-8'))
         role = next(f for f in member['fields'] if f['fieldname'] == 'team_role')
-        self.assertEqual(role['options'], 'Supervisor\nApprover\nStaff\nVerifier')
+        self.assertEqual(role['options'], 'Supervisor\nApprover\nStaff\nVerifier\nHR Exec')  # HR Exec: P159
 
     def test_self_check_in_rules_are_in_the_service(self):
         service = (HR / 'service.py').read_text(encoding='utf-8')

@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, handshake, request_log, service
+from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, handshake, request_log, service, teams
 
 
 def data(value):
@@ -14,7 +14,9 @@ def bootstrap():
     account that may not use the app at all (no site, no manager or HR role, no employee record) is refused with 403
     (PermissionError, code `no_access`). HR and the admin need no Employee record (P158)."""
     user=require_user();sites=[]
-    team_site_names=site_ids(user)
+    # P159: also the sites where the person does HR's work (the HR Head every site, an HR Exec their project's).
+    hr_names=set(teams.hr_sites(user))
+    team_site_names=list(dict.fromkeys(list(site_ids(user))+sorted(hr_names)))
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     own_names=self_sites(user) if employee and not frappe.db.exists('Field Worker Assignment',{'employee':employee}) else []
     manager=is_manager(user);hr=is_hr(user)
@@ -39,6 +41,12 @@ def bootstrap():
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
             supervisor=name in supervising,approver=name in approving,
             verifier=marks and engineer_at(name,user),managed=manager and name not in member_of,
+            # P159: what the person may do at this site for HR's work and team approvals, and the departments they
+            # mark for (a worker of another team of these departments is marked too, flagged for the PM).
+            hr_exec=teams.is_hr_exec(name,user),may_register=teams.may_register_at(name,user),
+            may_request_team=teams.may_request(name,user),
+            may_approve_team=teams.may_approve('team_setup',name,user) or teams.may_approve('team_change',name,user),
+            departments=sorted(teams.marking_departments(name,user)) if marks else [],
             shift_now=service.current_shift(doc),face_on=face_on,
             team_photo_required=service.team_photo_required(doc),
             shifts=service.site_shifts(doc),
@@ -55,6 +63,7 @@ def bootstrap():
             own_face_required=face_service.own_face_required(doc),
             shifts=service.site_shifts(doc)))
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
+        hr_head=teams.is_hr_head(user),
         sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
         # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
         version=handshake.release(),**handshake.clock(),data_epoch=handshake.data_epoch(),
@@ -65,10 +74,14 @@ def bootstrap():
 
 @frappe.whitelist(methods=['GET','POST'])
 def team(site,shift,search='',offset=0):
-    user=require_user();may_move=is_hr_or_admin(user)  # owner, 1 December 2026: HR and the admin move workers
+    user=require_user()
+    # P159: the HR Exec of the project, the HR Head and the admin ask for team changes (teams.request); nobody moves
+    # a worker directly. They and the project manager see the whole site's team.
+    may_move=teams.may_request(site,user)
     location=frappe.get_doc('Field Site',site) if may_move and not site_access(site,None,user) else require_site(site)
     details=service.shift_details(location,shift)
     can_approve=site_access(site,'Approver',user) or may_move  # who sees the whole site's team
+    departments=sorted(teams.marking_departments(site,user))
     values={'site':site,'day':details['attendance_date'],'shift':shift,'user':user,'q':'%'+str(search or '')[:100]+'%'}
     join="""FROM `tabField Worker Assignment` a JOIN `tabEmployee` e ON e.name=a.employee
         LEFT JOIN `tabField Shift Allocation` x ON x.employee=a.employee AND x.attendance_date=%(day)s AND x.shift=%(shift)s
@@ -77,13 +90,20 @@ def team(site,shift,search='',offset=0):
     subteam = supervised_users(site, user)
     if not can_approve:
         values['supervisors'] = [user, *subteam]
-        join += " AND COALESCE(x.supervisor,a.supervisor) IN %(supervisors)s"
+        if departments:  # P159: and every worker of the departments they mark for
+            values['departments'] = departments
+            join += " AND (COALESCE(x.supervisor,a.supervisor) IN %(supervisors)s OR e.department IN %(departments)s)"
+        else:
+            join += " AND COALESCE(x.supervisor,a.supervisor) IN %(supervisors)s"
     counts=frappe.db.sql("SELECT COUNT(*) AS total,SUM(CASE WHEN f.state IS NULL OR f.state IN ('Draft','Returned') THEN 1 ELSE 0 END) AS missing "+join,values,as_dict=True)[0]
-    rows=frappe.db.sql("""SELECT a.employee,a.machine_required,e.employee_name,e.designation,
+    rows=frappe.db.sql("""SELECT a.employee,a.machine_required,e.employee_name,e.designation,e.department,
         COALESCE(x.supervisor,a.supervisor) AS supervisor,
         COALESCE(NULLIF(a.locked_by,''),NULLIF(x.locked_by,'')) AS locked_by,
         f.name AS entry,f.state,f.captured_by,f.responsible_supervisor,f.revision """+join+' ORDER BY e.employee_name LIMIT 500',values,as_dict=True)
     can_capture=site_access(site,'Supervisor',user)
+    marks_here=(can_capture or site_access(site,'Verifier',user)) and not teams.project_manager_anywhere(user)
+    waiting=set(frappe.get_all('Field Team Request',filters={'employee':['in',[r.employee for r in rows] or ['']],
+                                                              'state':'Pending'},pluck='employee')) if rows else set()
     for row in rows:
         own=row.supervisor==user
         row.locked=bool(row.pop('locked_by',None));row.assignment_source='Approver' if row.locked else 'Supervisor'
@@ -92,10 +112,14 @@ def team(site,shift,search='',offset=0):
             row.entry = None
         row.state = row.state or 'Not recorded'
         row.can_capture = (own and can_capture) or row.supervisor in subteam
+        # P159: another team's worker of a department this person marks for: marked, flagged for the PM.
+        row.other_team = bool(not row.can_capture and marks_here and row.department and row.department in departments)
+        row.can_capture = row.can_capture or row.other_team
+        row.team_request_pending = row.employee in waiting
         row.can_edit = bool(row.entry and row.captured_by == user and row.state in ('Draft', 'Returned')
                             and (can_capture and row.responsible_supervisor == user
                                  or row.supervisor == row.responsible_supervisor and row.supervisor in subteam))
-        row.can_transfer = may_move or (own and can_capture and not row.locked)
+        row.can_transfer = may_move  # P159: asks for a team change; it waits for approval
         row.pop('responsible_supervisor', None)
         row.pop('captured_by',None)
     return dict(workers=rows,total=counts.total,truncated=counts.total>500,attendance_date=details['attendance_date'],missing=cint(counts.missing))
@@ -111,6 +135,7 @@ def entry(name):
             'verification_flagged','verification_remarks']
     fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
     fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
+    fields+=['other_team_mark']  # P159: another team's worker, marked by a supervisor of their department
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
@@ -164,7 +189,7 @@ def approvals(site,shift=None):
         'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline', 'location_missing',
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
-        'verification_flagged',
+        'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -294,7 +319,38 @@ def my_attendance():
 
 @frappe.whitelist(methods=['POST'])
 def move(employees,site,destination,scope,shift,remarks=''):
+    # P159: no direct moves; an HR Exec's (HR Head's, admin's) ongoing move becomes team requests (see transfer).
     return service.transfer(data(employees),site,destination,scope,shift,remarks)
+
+
+# Team requests (P159; owner, 1 December 2026): the HR Exec of the project (or the HR Head or the admin) asks for a
+# worker's first team or a change; the approver the approval screen names decides it.
+@frappe.whitelist(methods=['POST'])
+def team_request(payload):
+    payload=data(payload)
+    employees=payload.get('employees') or [payload.get('employee')]
+    return request_log.once('team_request',payload.get('request_id'),lambda:{'requests':teams.request(
+        data(employees),payload.get('site'),payload.get('supervisor'),payload.get('remarks') or '')})
+
+
+@frappe.whitelist(methods=['GET'])
+def team_requests(site=None,state=None):
+    return teams.requests(site,state)
+
+
+@frappe.whitelist(methods=['POST'])
+def team_request_decide(name,decision,remarks='',version=None,request_id=None):
+    return request_log.once('team_request_decide',request_id,lambda:teams.decide(name,decision,remarks,version),name)
+
+
+@frappe.whitelist(methods=['GET'])
+def approval_settings():
+    """Who approves what (P159): the approval screen's items with their approver, and the items fixed in the code."""
+    require_user()
+    from erpnext_drive_integrations.custom_hr import approval_rules
+    values=teams.settings()
+    return dict(items=[dict(key=k,label=label,approver=values[k],default=default) for k,label,default in approval_rules.ITEMS],
+                fixed=[dict(key=k,label=label,approver=who) for k,label,who in approval_rules.FIXED])
 
 
 @frappe.whitelist()
@@ -330,29 +386,35 @@ def save_site(payload):
     if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
     if 'team_photo_required' in p:doc.team_photo_required=cint(p.get('team_photo_required'))
     doc.enabled=1;doc.set('members',[]);doc.set('assets',[])
-    for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier')))
+    for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier'),department=row.get('department')))
     for asset in p.get('assets',[]):doc.append('assets',dict(asset=asset))
     doc.save(ignore_permissions=True)
     return {'name':doc.name}
 
 
 @frappe.whitelist()
-def unassigned(search=''):
-    require_manager()
+def unassigned(search='',site=None):
+    # P159: the HR Exec of the site (with `site`), the HR Head and the admin, who ask for a new worker's first team.
+    user=require_user()
+    if not (is_manager(user) or teams.is_hr_head(user) or (site and teams.may_request(site,user))):
+        service.stop('Only the HR Exec of the project, the HR Head or the admin sets up teams.','not_allowed',frappe.PermissionError)
     join="""FROM `tabEmployee` e LEFT JOIN `tabField Worker Assignment` a ON a.employee=e.name
         WHERE e.status='Active' AND a.name IS NULL AND (e.user_id IS NULL OR e.user_id='')
         AND (e.employee_name LIKE %s OR e.name LIKE %s)"""
     values=('%'+str(search or '')[:100]+'%','%'+str(search or '')[:100]+'%')
-    rows=frappe.db.sql('SELECT e.name,e.employee_name,e.company,e.designation '+join+' ORDER BY e.employee_name LIMIT 500',values,as_dict=True)
+    if site:
+        join+=' AND e.company=%s';values+=(frappe.db.get_value('Field Site',site,'company'),)
+    rows=frappe.db.sql('SELECT e.name,e.employee_name,e.company,e.designation,e.department '+join+' ORDER BY e.employee_name LIMIT 500',values,as_dict=True)
+    waiting=set(frappe.get_all('Field Team Request',filters={'employee':['in',[r.name for r in rows] or ['']],'state':'Pending'},pluck='employee')) if rows else set()
+    for row in rows:row.team_request_pending=row.name in waiting
     total=frappe.db.sql('SELECT COUNT(*) '+join,values)[0][0]
     return dict(workers=rows,total=total,truncated=total>500)
 
 
 @frappe.whitelist(methods=['POST'])
 def enroll(employees,site,supervisor,machine_required=0,locked=0):
-    require_manager();employees=sorted(set(data(employees)))
-    if not employees or len(employees)>100:frappe.throw('Select between 1 and 100 workers.')
-    return [service.enroll_employee(e,site,supervisor,cint(machine_required),locked=cint(locked)) for e in employees]
+    # P159: a new worker's first team is asked for and waits for approval (teams.request); `locked` is gone.
+    return teams.request(sorted(set(data(employees))),site,supervisor,'',cint(machine_required))
 
 
 @frappe.whitelist(methods=['GET','POST'])

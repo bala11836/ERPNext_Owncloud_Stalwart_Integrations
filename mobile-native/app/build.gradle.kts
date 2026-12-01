@@ -1,3 +1,5 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.zip.ZipFile
 
 plugins {
@@ -66,8 +68,6 @@ android {
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
     // The models are read straight from the APK: never squeezed.
     androidResources { noCompress += listOf("task", "onnx", "bin", "tflite") }
-    // OpenCV and ONNX Runtime each bring the same C++ library.
-    packaging { jniLibs.pickFirsts += "**/libc++_shared.so" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -85,16 +85,14 @@ android {
         }
     }
     lint {
+        // One narrow exception, for the test builds' OpenCV only (lint.xml); the 16 KB check stays on for the rest.
+        lintConfig = file("lint.xml")
         abortOnError = true
         warningsAsErrors = true
         // Version nags are handled by the dependency review, not by lint.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
         // The app is for phones only (see abiFilters): no Chromebook build.
         disable += "ChromeOsAbiSupport"
-        // ponytail: OpenCV 5.0.0 ships its C++ library aligned for 4 KB memory pages only (its own engine is aligned
-        // for 16 KB). Phones with 16 KB pages (some Android 15 and newer) cannot load it: the face check then says it
-        // could not start; nothing else breaks. Remove when OpenCV ships an aligned one (cleanup 2.48).
-        disable += "Aligned16KB"
     }
 }
 
@@ -116,14 +114,16 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.5.3")
     implementation("androidx.camera:camera-view:1.5.3")
     implementation("com.google.mediapipe:tasks-vision:1.2.3")
-    // The face trial's engine, copied as it is (MD, 1 Dec 2026): OpenCV runs AuraFace and brightens a dark picture for
-    // the face finder; ONNX Runtime runs Kokoro's voice. The same versions the trial ran on the Samsung; Apache-2.0 and MIT.
-    implementation("org.opencv:opencv:5.0.0")
+    // ONNX Runtime runs AuraFace and Kokoro's voice; the same version the trial ran on the Samsung; MIT.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
+    // OpenCV is out of the app (MD, 1 Dec 2026: "1 a"): every step it did is in Kotlin, proven equal first
+    // (FaceImageTest). Test builds keep it, only for the comparison page that runs the old steps beside the new ones on a
+    // phone; a release has none (checkReleaseContents).
+    debugImplementation("org.opencv:opencv:5.0.0")
     // MiniFASNet (the photo-or-screen check) in float32 LiteRT (MD, 1 Dec 2026: "2 a"): the 1.x line, whose only
     // dependency is its own litert-api; the 2.x line pulls Play services' model delivery. Apache-2.0; OSV: none
     // (1 Dec 2026); no manifest parts, no permissions, its bundled runtime only (never the Play services one).
     implementation("com.google.ai.edge.litert:litert:1.4.2")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).
@@ -140,12 +140,13 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page.
+// A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page, the
+// comparison page and OpenCV; and its 64-bit libraries must suit 16 KB memory pages.
 // ponytail: reads class names in the dex files; needs the mapping file once shrinking renames classes.
 val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
 tasks.register("checkReleaseContents") {
     group = "verification"
-    description = "Fails when test-build material is inside the release APK."
+    description = "Fails when test-build material or OpenCV is inside the release APK, or a 64-bit library is not 16 KB aligned."
     dependsOn("assembleRelease")
     val apks = releaseApks
     doLast {
@@ -158,5 +159,18 @@ tasks.register("checkReleaseContents") {
                 listOf("madeUpTraces").filter { it in dex }
         }
         check(found.isEmpty()) { "Test material inside the release APK: $found" }
+        // OpenCV only in test builds (its comparison page), and every 64-bit engine aligned for 16 KB memory pages: each
+        // loadable segment of each arm64 library starts on a 16 KB boundary (ELF p_align), as Android 15+ phones need.
+        ZipFile(apk).use { zip ->
+            val libs = zip.entries().asSequence().filter { it.name.startsWith("lib/") && it.name.endsWith(".so") }.toList()
+            check(libs.none { "opencv" in it.name }) { "OpenCV inside the release APK: ${libs.filter { "opencv" in it.name }.map { it.name }}" }
+            val unaligned = libs.filter { it.name.startsWith("lib/arm64-v8a/") }.filter { entry ->
+                val b = ByteBuffer.wrap(zip.getInputStream(entry).readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+                val phoff = b.getLong(0x20).toInt()
+                val size = b.getShort(0x36).toInt()
+                (0 until b.getShort(0x38).toInt()).any { i -> b.getInt(phoff + i * size) == 1 && b.getLong(phoff + i * size + 0x30) < 16384 }
+            }.map { it.name }
+            check(unaligned.isEmpty()) { "Libraries not aligned for 16 KB pages: $unaligned" }
+        }
     }
 }

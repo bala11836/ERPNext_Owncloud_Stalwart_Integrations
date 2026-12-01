@@ -6,7 +6,6 @@ import android.util.Log
 import com.example.erp.app.Safe
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import org.opencv.android.OpenCVLoader
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -78,7 +77,6 @@ object FaceKit {
         started = true
         worker.execute {
             status.value = try {
-                check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
                 val e = Engine(app)
                 // Every identity rule, on this phone, before anything can be registered (lesson E20).
                 val rules = RulesCheck.summary(RulesCheck.run(e.strangers.aura))

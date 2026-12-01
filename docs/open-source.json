@@ -748,7 +748,7 @@
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): brightens a dark picture for the face finder and runs the flat-picture check (findHomography); MiniFASNet moved to LiteRT, AuraFace to ONNX Runtime and the other image steps to Kotlin on 1 December 2026, each proven equal first (OpenCV is being removed step by step, MD's decision of 1 December 2026) and brightens a dark picture for the face finder, as in the face trial; no manifest parts, no network use; its libc++_shared.so is aligned for 4 KB pages only (lint check Aligned16KB off; 16 KB-page phones cannot start the face check); adopted 1 December 2026",
+      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): no longer in the app (MD, 1 December 2026: \"1 a\"). Every step it did is now in Kotlin, ported from its 5.0.0 source and proven equal on synthetic inputs first: MiniFASNet's crop and resize, the sharpness numbers, the face line-up, AuraFace's input, the shape maths, the flat-picture homography and the dim-light brightening. MiniFASNet runs on LiteRT and AuraFace on ONNX Runtime. Test builds keep OpenCV only for the comparison page, which runs the old steps beside the new ones on a phone; the release check refuses it; adopted 1 December 2026, out of the release the same day.",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {

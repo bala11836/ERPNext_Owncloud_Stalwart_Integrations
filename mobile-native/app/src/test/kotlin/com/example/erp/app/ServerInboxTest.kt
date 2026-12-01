@@ -46,6 +46,11 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
 class ServerInboxTest {
+    private companion object {
+        /** The longest wait for a real condition; each wait ends as soon as its condition holds (a full checkAll is busy). */
+        const val WAIT_MS = 30_000L
+    }
+
     @get:Rule
     val compose = createComposeRule()
 
@@ -65,13 +70,20 @@ class ServerInboxTest {
 
     private class Call(val method: String, val args: Map<String, String?>)
 
-    private val read = mutableListOf<Call>()
-    private val sent = mutableListOf<Call>()
-    private val answers = ArrayDeque<Reply>()
+    // The pretend server is called from the app's reading threads, two at once (the entry and the sites' names are
+    // read side by side): its logs must take concurrent writes and be read safely from the test (a plain list lost a
+    // read under load, and a4 waited for ever; review, 1 Dec).
+    private val read = java.util.concurrent.CopyOnWriteArrayList<Call>()
+    private val sent = java.util.concurrent.CopyOnWriteArrayList<Call>()
+    private val answers = java.util.concurrent.ConcurrentLinkedQueue<Reply>()
+    @Volatile
     private var listReply: Reply? = null
 
     /** The server has a new approval from the second reading of the list on (an alert just rang for it). */
+    @Volatile
     private var newOneFromRead: Int? = null
+
+    @Volatile
     private var revision: Int? = 3
 
     private fun row(mark: String, reason: String, doctype: String, name: String, about: String) =
@@ -112,12 +124,13 @@ class ServerInboxTest {
     }
 
     /** Set: the server's answer to a decision waits until the test opens it. */
+    @Volatile
     private var gate: java.util.concurrent.CountDownLatch? = null
 
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
         gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
-        answers.removeFirstOrNull() ?: Reply.Answer(200, fields = mapOf("name" to args["name"], "state" to "Approved"))
+        answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to args["name"], "state" to "Approved"))
     }
 
     private var goTo by mutableStateOf<Place?>(null)
@@ -141,7 +154,7 @@ class ServerInboxTest {
         }
     }
 
-    private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
@@ -167,7 +180,7 @@ class ServerInboxTest {
         compose.waitForIdle()
     }
 
-    private fun waitSent(n: Int) = compose.waitUntil(5_000) { sent.size >= n }
+    private fun waitSent(n: Int) = compose.waitUntil(WAIT_MS) { sent.size >= n }
 
     @Test
     fun aRealBuildHasInboxOnlyWhenSignedIn() {
@@ -204,7 +217,7 @@ class ServerInboxTest {
         assertTrue((call.args["request_id"]?.length ?: 0) in 16..80)
         assertNull(call.args["remarks"])
         // The list is read again: what was decided is no longer there once the server says so.
-        compose.waitUntil(5_000) { read.count { it.method == Approvals.WAITING } >= 2 }
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 2 }
         tap("Back to the list")
         shown("Waiting for me")
     }
@@ -281,7 +294,7 @@ class ServerInboxTest {
         shown("Sending your decision")
         // A new alert while the answer is on its way: it waits.
         tapAlert(fresh)
-        compose.waitUntil(5_000) { read.count { it.method == Approvals.WAITING } >= 2 }
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 2 }
         compose.waitForIdle()
         shown("Worker Two")
         absent("Worker Four")
@@ -328,7 +341,7 @@ class ServerInboxTest {
         waitFor("This changed after you opened it")
         revision = 4
         tap("Look at it again")
-        compose.waitUntil(5_000) { read.count { it.method == Approvals.ENTRY } >= 2 }
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.ENTRY } >= 2 }
         waitFor("I have looked at everything above")
         look()
         tap("Reject with your fingerprint")

@@ -1141,4 +1141,13 @@ class AccountTest {
         assertEquals("oops", Account.startMap(Account.startText(mapOf("settings" to "oops")))["settings"])
         assertEquals(nothing, Account.startMap("not json"))
     }
+
+    /** Sign-out forgets every face save that got no answer (registrations, re-registration requests). */
+    @Test
+    fun signOutForgetsTheUnansweredFaceSaves() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        ServerFaceUnanswered["face_reregistration_request|EMP-1"] = com.example.erp.core.Unanswered("face_reregistration_request", "EMP-1", mapOf("reason" to "Failed again and again"))
+        account.signOut()()
+        assertTrue(ServerFaceUnanswered.isEmpty())
+    }
 }

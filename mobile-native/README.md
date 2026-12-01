@@ -18,7 +18,8 @@ a test build without a server address runs against stand-ins.
   the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
   frame is good, in memory only, at most 1280 px, never a file). **Not yet:** an entry's
   photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
-  attendance, working without a connection.
+  attendance, working without a connection. Re-registration is asked from My team by the worker's own supervisor
+  only (the team row's `supervisor`): an engineer cannot ask it there until the server gives a per-row flag.
 
 ## Purpose
 

@@ -12,16 +12,31 @@ CARD_FIELDS = ['name', 'label', 'type', 'document_type', 'function', 'aggregate_
                'show_percentage_stats']
 
 
+def _settings_exist():
+    return frappe.db.exists('DocType', rules.SETTINGS_DOCTYPE)
+
+
 def rows():
     """The setting's rows as (role, card, sequence): the defaults until the admin ticks "Use my own table" (a
     setting never saved reads as unticked, so a new site has the defaults), then the admin's table."""
-    if not frappe.db.exists('DocType', rules.SETTINGS_DOCTYPE):
+    if not _settings_exist():
         return rules.default_rows()
     if not int(frappe.db.get_single_value(rules.SETTINGS_DOCTYPE, 'use_own_cards') or 0):
         return rules.default_rows()
     table = frappe.get_all(rules.ROW_DOCTYPE, filters={'parenttype': rules.SETTINGS_DOCTYPE},
                            fields=['role', 'number_card', 'sequence', 'idx'], order_by='idx asc')
     return [(row.role, row.number_card, row.sequence) for row in table]
+
+
+def allowed_methods():
+    """The methods the admin allows a Custom card to name (none by default). A stored list that no longer passes the
+    check counts as empty."""
+    if not _settings_exist():
+        return ()
+    try:
+        return rules.parse_methods(frappe.db.get_single_value(rules.SETTINGS_DOCTYPE, 'allowed_custom_methods'))
+    except ValueError:
+        return ()
 
 
 def may_read(card, user):
@@ -34,17 +49,24 @@ def may_read(card, user):
 
 def cards(user):
     """The person's cards: {cards: [...], skipped: [{name, reason}]}. A card the person may not read is left out
-    silently (it is not theirs); a card the phone cannot read is listed under `skipped`, so the admin can see why."""
+    silently (it is not theirs) before the twelve are counted; a card the phone cannot read is listed under
+    `skipped`, so the admin can see why."""
     names = rules.cards_for(frappe.get_roles(user), rows())
+    methods = allowed_methods()
     out, skipped = [], []
     for name in names:
+        if len(out) >= rules.MAX_CARDS:
+            break
         card = frappe.db.get_value('Number Card', name, CARD_FIELDS, as_dict=True)
         if not card:
             skipped.append({'name': name, 'reason': 'no_card'})
             continue
+        if card.get('document_type') and not frappe.db.exists('DocType', card['document_type']):
+            skipped.append({'name': name, 'reason': 'no_doctype'})
+            continue
         if not may_read(card, user):
             continue
-        described, reason = rules.describe(card)
+        described, reason = rules.describe(card, methods)
         if reason:
             skipped.append({'name': name, 'reason': reason})
         else:
@@ -52,22 +74,44 @@ def cards(user):
     return {'cards': out, 'skipped': skipped}
 
 
+def _made():
+    if not _settings_exist():
+        return set()
+    try:
+        value = json.loads(frappe.db.get_single_value(rules.SETTINGS_DOCTYPE, 'defaults_made') or '[]')
+    except ValueError:
+        return set()
+    return set(value) if isinstance(value, list) else set()
+
+
 def ensure_default_cards():
-    """At migrate: make each default card whose document type exists and that no card of that name has yet. An
-    existing card is never changed, so the admin's edits in ERPNext's Number Card screen stay."""
+    """At migrate: make each default card once, where its document type exists. A card of that name that is there
+    already is left as it is; a default made before and deleted by the admin since stays deleted (the made ones are
+    remembered in Cockpit Settings). One card that cannot be made is logged and never stops the migrate."""
     if not frappe.db.exists('DocType', 'Number Card'):
         return []
-    made = []
+    done, made = _made(), []
     currency = frappe.db.get_default('currency') or ''
     for spec in rules.DEFAULT_CARDS:
-        if frappe.db.exists('Number Card', spec['label']) or not frappe.db.exists('DocType', spec['document_type']):
+        label = spec['label']
+        if label in done or not frappe.db.exists('DocType', spec['document_type']):
             continue
-        doc = frappe.get_doc({
-            'doctype': 'Number Card', 'label': spec['label'], 'type': 'Document Type',
-            'document_type': spec['document_type'], 'function': spec['function'],
-            'aggregate_function_based_on': spec.get('aggregate_function_based_on'),
-            'filters_json': json.dumps(spec['filters']), 'dynamic_filters_json': '[]', 'is_public': 1,
-            'currency': currency if spec.get('money') else None, 'show_percentage_stats': 0})
-        doc.insert(ignore_permissions=True)
-        made.append(spec['label'])
+        if frappe.db.exists('Number Card', label):
+            done.add(label)
+            continue
+        try:
+            frappe.get_doc({
+                'doctype': 'Number Card', 'label': label, 'type': 'Document Type',
+                'document_type': spec['document_type'], 'function': spec['function'],
+                'aggregate_function_based_on': spec.get('aggregate_function_based_on'),
+                'filters_json': json.dumps(spec['filters']), 'dynamic_filters_json': '[]', 'is_public': 1,
+                'currency': currency if spec.get('money') else None, 'show_percentage_stats': 0,
+            }).insert(ignore_permissions=True)
+        except Exception:
+            frappe.log_error(title=f'Cockpit default card not made: {label}')
+            continue
+        done.add(label)
+        made.append(label)
+    if _settings_exist():
+        frappe.db.set_single_value(rules.SETTINGS_DOCTYPE, 'defaults_made', json.dumps(sorted(done)))
     return made

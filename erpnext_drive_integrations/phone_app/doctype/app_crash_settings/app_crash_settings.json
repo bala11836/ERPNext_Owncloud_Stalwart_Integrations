@@ -17,7 +17,8 @@
   "retention_days",
   "max_report_kb",
   "reports_per_person_hour",
-  "rising_per_hour"
+  "rising_per_hour",
+  "new_kind_alerts_per_hour"
  ],
  "fields": [
   {
@@ -51,6 +52,14 @@
    "default": "20",
    "reqd": 1,
    "description": "5 to 1000, from all phones together. The alert goes to the admin inbox and is resolved when an hour stays below the line."
+  },
+  {
+   "fieldname": "new_kind_alerts_per_hour",
+   "fieldtype": "Int",
+   "label": "New kinds of crash with an alert each, in an hour",
+   "default": "5",
+   "reqd": 1,
+   "description": "1 to 50. Above it, one alert says how many more new kinds came that hour."
   }
  ],
  "permissions": [

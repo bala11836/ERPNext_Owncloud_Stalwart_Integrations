@@ -35,36 +35,51 @@ the defaults that name this app's records are made only where those records exis
 
 ## Crash reports
 
-`POST /api/method/erpnext_drive_integrations.phone_app.api.report_crash` with `report` (a JSON object), signed in.
-The app keeps a report from before sign-in and sends it after the person signs in: there is no open endpoint.
+`POST /api/method/erpnext_drive_integrations.phone_app.api.report_crash` with `report` (a JSON object), signed in
+with an account that uses the app: a desk account (System User) that is an employee or holds one of the app's roles
+(Field Supervisor, Field Attendance Verifier, Field Attendance Approver, HR Manager, HR User, System Manager).
+Website and portal accounts are refused (`not_allowed`). The app keeps a report from before sign-in and sends it after
+the person signs in: there is no open endpoint.
 
 | Field | Need | What |
 |:--|:--|:--|
 | `report_id` | yes | a UUID the app makes for this report; a resend with the same ID answers `repeated: true` |
 | `kind` | no | `crash` (default), `anr` or `native` |
 | `app_version` | yes | for example `0.4.1+ab12cd` (letters, digits, `. + _ -`, up to 40) |
-| `app_build` | no | the version code, a whole number |
+| `app_build` | no | the version code, a whole number below 2^31 |
 | `android_sdk` | yes | the Android API level, 21 to 60 |
-| `device` | no | maker and model only, for example `Samsung SM-A155F` |
+| `device` | no | `Build.MANUFACTURER` + " " + `Build.MODEL` only, for example `Samsung SM-A155F`; never the device name the person set, nor the Bluetooth name |
 | `occurred_at` | yes | ISO 8601 with a zone, for example `2026-12-01T10:15:00Z` |
-| `screen` | no | the screen's code name, for example `team.mark` |
+| `screen` | no | the screen's code name, for example `team.mark`; no number of three or more digits (it could be an ID) |
 | `stack` | yes | the stack trace |
 
 **Nothing personal is kept:**
 - Any other field is refused (`crash_field_not_allowed`).
-- Of the stack, only lines that name code are kept: the exception's class, the frames and native frames. Messages
-  are cut after the class name; every other line is dropped, and the count of dropped lines is kept.
-- The sender is not stored. They are counted for the hourly limit by a one-way hash, kept in the cache for an hour.
+- Of the stack, only lines that name code are kept: the exception's class (only as the first line or after
+  "Caused by:" or "Suppressed:"), the frames and native frames. Messages are cut after the class name, and every other
+  line is dropped (the count of dropped lines is kept). A frame's location is kept only when it is a file name
+  (`File.kt:12`, `SourceFile:12`, `Unknown Source`, `Native Method`); anything else becomes `?`. A kept line is at
+  most 300 characters.
+- Android's random install folders in native paths (`/data/app/~~…==/package-…==/`) become `~~*` and `package-*`,
+  before the report is stored and grouped.
+- The sender is not stored, not even as the record's owner: the record is written as Administrator, and its times are
+  rounded down to the hour. The person is counted for the hourly limit by an HMAC keyed with the site's encryption
+  key, kept in the cache for an hour. Every report counts, refused ones too.
+- The fingerprint that tells a repeat from a mismatch is taken of the cleaned report only, so a cut message cannot be
+  guessed against it.
 
 **Answer:** `{ok, report_id, repeated, group}`. `group` is the crash group: one fingerprint per kind of failure (the
 kind, the exception class and the first six frames without line numbers).
 
 **Refusals** carry a `code`: `crash_invalid` (a field is wrong; the sentence says which), `crash_field_not_allowed`,
 `crash_too_large`, `crash_rate_limited`, `request_id_mismatch` (the same report ID with other content),
-`not_signed_in`.
+`not_signed_in`, `not_allowed` (not an account that uses the app), `not_available` (the feature switch is off).
+Two copies of one report arriving at the same moment: the second answers `repeated: true`.
 
 **Alerts** go to the admin inbox (source `phone-app`), naming code and versions only:
-- a **new kind of crash** (the first report of a group) opens one alert, `crash.<group>`;
+- a **new kind of crash** (the first report of a group) opens one alert, `crash.<group>`, up to the hourly cap;
+  above it, one alert (`crashes.new_kinds`) says how many new kinds came that hour, so a made-up flood cannot fill the
+  inbox;
 - **crashes are rising** (`crashes.rising`) opens when the reports in the last hour reach the setting, and the
   hourly check resolves it when an hour stays below.
 
@@ -79,9 +94,10 @@ kind). To let another role read them, the admin gives that role read in ERPNext'
 | Largest crash report in KB (`max_report_kb`) | 64 | 8 to 256 |
 | Crash reports one person may send in an hour (`reports_per_person_hour`) | 20 | 1 to 120 |
 | Crash reports in an hour that raise the "rising" alert (`rising_per_hour`) | 20 | 5 to 1000 |
+| New kinds of crash with an alert each, in an hour (`new_kind_alerts_per_hour`) | 5 | 1 to 50 |
 
 The defaults and ranges are in one place, `crash_rules.py`, and are checked on save. A stored value outside its
-range reads as the default. Old reports are deleted every day, for good.
+range reads as the default. Old reports are deleted every day, for good, in one statement.
 
 The crash library inside the app is the app developer's choice, through "Choosing a tool"; the app maps its report
 to the fields above.
@@ -92,13 +108,16 @@ to the fields above.
 
 Answers `{cards: [...], skipped: [...]}`. Each card carries `name`, `label`, `type`, `function`, `currency`,
 `money`, `color`, `show_percentage_stats`, and `call` with `args`. The phone asks ERPNext for the figure by calling
-`call` with `args`, signed in as the person, usually `frappe.desk.doctype.number_card.number_card.get_result`, or a
-Custom card's own method. ERPNext's permissions decide what is counted, so each person sees only their own slice.
-No call of ours computes a figure.
+`call` with `args`, signed in as the person: `frappe.desk.doctype.number_card.number_card.get_result`, or a Custom
+card's own method only when the admin has listed that method in Cockpit Settings. ERPNext's permissions decide what is
+counted, so each person sees only their own slice. No call of ours computes a figure.
 
-- A card the person may not read (no read on its document type, ERPNext's own rule for Number Cards) is left out.
+- A card the person may not read (no read on its document type, ERPNext's own rule for Number Cards) is left out,
+  before the twelve places are counted.
 - Cards the phone cannot read are listed in `skipped` with a reason: `report_card`, `dynamic_filters` (Desk
-  JavaScript), `filters_invalid`, `no_method`, `no_card`.
+  JavaScript), `custom_card` (a Custom card whose method the admin has not allowed: a Dashboard Manager may edit
+  Number Cards, so the phone never calls a method only because a card names it), `filters_invalid`, `no_method`,
+  `no_card`, `no_doctype` (the card's document type is gone).
 - At most 12 cards per person.
 - `money` is true for a card with a currency. Managers' Cockpit may show amounts (owner, 1 December 2026). Alerts,
   the locked screen and the phone's stored copy carry no amounts.
@@ -108,11 +127,14 @@ No call of ours computes a figure.
   defaults below.
 - **Cards per role**: a role, a Number Card and an order. Each pair is allowed once, and Guest or All are never
   allowed.
+- **Methods a Custom card may name** (default: none): one dotted method path per line, at most 20. Only the admin can
+  change it.
 
 The cards themselves are edited in ERPNext's own **Number Card** screen.
 
 **Default cards**, made once at migrate when their document type exists. An existing card of the same name is never
-changed:
+changed, and the made ones are remembered (a hidden field in Cockpit Settings), so a default the admin deletes stays
+deleted. A card that cannot be made is logged and never stops the migrate:
 
 | Card | Counts |
 |:--|:--|
@@ -135,13 +157,17 @@ changed:
 | Field Attendance Verifier (engineer) | waiting for the engineer |
 | Field Attendance Approver (project manager) | waiting for approval; face captures waiting |
 | HR Manager | check-ins waiting for HR; open exceptions; leave waiting; active employees |
-| HR User | check-ins waiting for HR; leave waiting |
+| HR User | leave waiting (HR confirmations are the HR Head's, HR Manager) |
 | Accounts Manager | paid this month |
 | System Manager (admin) | open admin alerts; crashes this week; open exceptions; paid this month |
 
 ## Tests
 
-`python -m unittest tests.test_phone_app_crash tests.test_phone_app_cockpit`.
+Each file runs on its own, as CI runs them (`tools/run_unit_tests.py`): each fakes Frappe for itself, so the two do
+not run together in one process.
+
+    PYTHONPATH=. python tests/test_phone_app_crash.py
+    PYTHONPATH=. python tests/test_phone_app_cockpit.py
 
 ### Not tested here
 

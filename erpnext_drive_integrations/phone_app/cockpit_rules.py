@@ -12,7 +12,9 @@ module makes once at migrate (never changed afterwards, so the admin may edit th
 screen) and a list per role.
 
 Cards the phone cannot read are left out with a reason: a **Report** card (the phone would have to run the whole
-report) and a card with **dynamic filters** (they are JavaScript that only the Desk evaluates). Alerts, the locked
+report), a card with **dynamic filters** (they are JavaScript that only the Desk evaluates), and a **Custom** card
+whose method the admin has not listed in Cockpit Settings (a Dashboard Manager may edit Number Cards; the phone calls
+only ERPNext's `get_result` or a method the admin allowed). Alerts, the locked
 screen and the phone's stored copy carry no amounts (the app's rule; the cards carry `currency` so the app knows
 which figures are money).
 """
@@ -23,6 +25,8 @@ ROW_DOCTYPE = 'Cockpit Card'
 GET_RESULT = 'frappe.desk.doctype.number_card.number_card.get_result'
 MAX_CARDS = 12  # per person: a phone screen shows about eight; more is a list nobody reads
 READABLE_TYPES = ('Document Type', 'Custom')
+METHODS_MAX = 20
+METHOD = __import__('re').compile(r'[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*){2,}')  # a dotted Python path
 
 # The roles of the field organisation as they are in the system (no other names): supervisor, engineer, project
 # manager, HR, the admin; and the accounts managers, who see money.
@@ -74,7 +78,7 @@ DEFAULT_ROLE_CARDS = (
     (ENGINEER, (WAITING_ENGINEER,)),
     (PROJECT_MANAGER, (WAITING_APPROVAL, FACES_WAITING)),
     (HR_MANAGER, (HR_CHECKS, EXCEPTIONS_OPEN, LEAVE_OPEN, ACTIVE_EMPLOYEES)),
-    (HR_USER, (HR_CHECKS, LEAVE_OPEN)),
+    (HR_USER, (LEAVE_OPEN,)),  # HR confirmations are the HR Head's (HR Manager) under P159
     (ACCOUNTS, (PAID_THIS_MONTH,)),
     (ADMIN, (ALERTS_OPEN, CRASHES_WEEK, EXCEPTIONS_OPEN, PAID_THIS_MONTH)),
 )
@@ -105,9 +109,22 @@ def check_rows(rows, existing_roles=None, existing_cards=None):
     return rows
 
 
+def parse_methods(text):
+    """The admin's allowed methods for Custom cards: one dotted Python path per line, each once, at most 20."""
+    methods = tuple(dict.fromkeys(line.strip() for line in str(text or '').replace(',', '\n').splitlines()
+                                  if line.strip()))
+    if len(methods) > METHODS_MAX:
+        raise ValueError(f'List at most {METHODS_MAX} methods.')
+    for method in methods:
+        if not METHOD.fullmatch(method):
+            raise ValueError(f'{method} is not a method path (for example erpnext.module.file.function).')
+    return methods
+
+
 def cards_for(roles, rows):
-    """The card names a person with these roles sees, each once, by the rows' sequence then the rows' order, at most
-    MAX_CARDS."""
+    """The card names a person with these roles sees, each once, by the rows' sequence then the rows' order. The
+    caller drops the cards the person may not read and only then keeps MAX_CARDS, so an unreadable card never takes a
+    place."""
     roles = set(roles or ())
     ordered = sorted(((sequence or 0, index, card) for index, (role, card, sequence) in enumerate(rows)
                       if role in roles), key=lambda item: (item[0], item[1]))
@@ -115,7 +132,7 @@ def cards_for(roles, rows):
     for _sequence, _index, card in ordered:
         if card not in out:
             out.append(card)
-    return out[:MAX_CARDS]
+    return out
 
 
 def _filters(text):
@@ -126,9 +143,10 @@ def _filters(text):
     return value if isinstance(value, (list, dict)) else None
 
 
-def describe(card):
+def describe(card, allowed_methods=()):
     """What the phone needs for one card (a dict of the Number Card's fields), or (None, reason) when the phone cannot
-    read it. The figure itself is asked from ERPNext with `call` and `args`, as the person."""
+    read it. The figure itself is asked from ERPNext with `call` and `args`, as the person: always `get_result`, or a
+    Custom card's method only when the admin listed it (`allowed_methods`)."""
     kind = card.get('type') or 'Document Type'
     if kind not in READABLE_TYPES:
         return None, 'report_card'
@@ -141,6 +159,8 @@ def describe(card):
     if kind == 'Custom':
         if not card.get('method'):
             return None, 'no_method'
+        if card['method'] not in tuple(allowed_methods or ()):
+            return None, 'custom_card'
         call, args = card['method'], {'filters': filters}
     else:
         call = GET_RESULT

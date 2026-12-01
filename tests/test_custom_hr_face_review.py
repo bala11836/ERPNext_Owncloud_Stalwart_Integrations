@@ -486,9 +486,9 @@ class Point8ClearAndDownload(Base):
         self.assertEqual(len(f.set_values), 1)
 
     def test_a_recognition_clears_only_once_recorded(self):
+        # The synced side is a behaviour test now (tests/test_custom_hr_face_recheck.py, "a recognition whose
+        # recording is refused clears nothing"); the online check never clears by count.
         import inspect
-        capture = inspect.getsource(self.m.sync._decide_team)  # P158 6(b): the decision runs in the background
-        self.assertLess(capture.index("doc.state, doc.employee = 'Matched'"), capture.index('face_attempts.clear('))
         self.assertNotIn('clear_count(', inspect.getsource(self.m.face_service.identify))
 
     def test_the_download_is_a_post_and_records_the_version_delivered(self):

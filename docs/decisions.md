@@ -9,37 +9,44 @@ discussion that led to a decision is not repeated here.
 ### The server's re-check of a synced face capture runs in the background (P158 point 6(b))
 
 - **Decision (owner, 1 December 2026: P158 "as you recommended", the developer's S11 on #225; built, then corrected
-  after an independent review the same day):** `face_sync` no longer reads the photos itself. Each capture is checked
+  after two independent reviews the same day):** `face_sync` no longer reads the photos itself. Each capture is checked
   against every rule that needs no photo (who may mark whom, the sync limit, a registered face, the hand-mark
   allowance and its capture session), stored with the state **`Checking`**, and answered at once. The server then
   reads the stored photo in the background with the same model, the same alignment and the same verdict
   (`face_offline.recheck`) and decides it once: `Matched` (recorded in the supervisor's name) or `Needs review` (the
   project manager's face queue, with its `reason`).
-  - **One job per site, not per capture.** A sync queues one drain job for each site it touched
-    (`face_sync.drain_site`, on the `short` queue, after the request commits; at most one per site and minute). The
-    job takes every capture that is due there, oldest first (`FOR UPDATE SKIP LOCKED`, so two jobs never take the
-    same one), each with its own lock and commit, builds the face engine once, and after four minutes hands the
-    rest to a new job. Frappe refuses new jobs once its queue holds 500 (plus 50 per site); with one job per capture,
+  - **One job per site, not per capture.** A sync asks for one drain job for each site it touched
+    (`face_sync.drain_site`, on the `short` queue). The ask is made after the request commits: a drain of that site
+    still waiting takes the new captures, and one already running (it may have looked for due captures before they
+    were committed) gets a follow-up under its own ID. The job reads at READ COMMITTED, takes every capture that is
+    due there, oldest first (`FOR UPDATE SKIP LOCKED`, so two jobs never take the same one; an index on site,
+    state and due time serves the question), each with its own lock and commit, builds the face engine once, and
+    after four minutes, or when the due list cannot be read, always asks for the next job. Frappe refuses new jobs once its queue holds 500 (plus 50 per site); with one job per capture,
     30 to 50 supervisors syncing 20 captures at once would have reached it and lost captures. If Frappe refuses the
     job anyway, the captures stay `Checking` and the sweep queues the job again; nothing is refused.
   - **The rules at the time of the capture (G7):** the face settings in force when the capture arrived (match line,
-    margin, live line, pick limits, self-update count and the rest) are kept with it and used by the job; a setting
-    added since takes its current value.
+    margin, live line, pick limits, self-update count and the rest) are kept with it and used by the job, each
+    clamped to its allowed range today; a setting added since takes its current value.
   - **Nothing of the rules changes.** The hand mark is counted when the capture arrives, as before, so its allowance
     cannot be used twice; the job adds the server's face numbers and score to its row. Picks, failed checks, the
     pick block, HR's notice and the project manager's notice follow the job's verdict. Marks of a removed supervisor
-    (G4) go through the same job. A person who became a project manager anywhere, or whose phone lost its face part,
-    between the capture's arrival and its check goes the G4 way too, and its hand mark is taken back.
+    (G4) go through the same job. A person who, between the capture's arrival and its check, became a project
+    manager anywhere, lost the face part on their phone, or stopped supervising (or verifying for) the site goes the
+    G4 way too, and its hand mark is marked withdrawn (kept, and counted nowhere).
   - **Counts while a capture is being checked:** a recognition still `Checking` ends that person's run of failed
     checks at that site (the phone recognised the worker and the supervisor moved on); the supervisor review counts
-    the person's captures still `Checking` among their team marks, so their hand marks are not measured against too
-    few marks.
-  - **One worker at a time:** the job locks the worker's face record before deciding, so two captures of the same
-    worker decided at once cannot both miss the pick block, lose a self-update or move the cleared failures back.
+    the person's captures still `Checking` among their team marks (marks by hand left out: they are the hand marks
+    themselves), so their hand marks are not measured against too few marks.
+  - **One worker at a time:** the job locks the capture and then the worker's face record before it reads anything
+    else, so two captures of the same worker decided at once cannot both miss the pick block, lose a self-update or
+    move the cleared failures back.
   - **Safe to repeat, and the try limit holds:** the try is counted and committed before the photo is read, so a job
     that dies (a timeout, memory, a restart) still uses it up; `next_check_at` leases the capture to that job and
-    delays the next try (`recheck_stale_minutes` times the tries so far). A deadlock or a lock timeout goes back to
-    Frappe, which runs the job again. After `recheck_tries` the capture waits for the project manager with the
+    delays the next try (`recheck_stale_minutes` times the tries so far), and is cleared once the capture is
+    decided. Any failure, a deadlock or a lock wait timeout included (Frappe raises them as its own
+    `QueryDeadlockError` and `QueryTimeoutError`, which its job retry does not cover), is rolled back and logged; the
+    try stays counted and the lease brings the capture back after its wait. A capture that cannot even be counted is
+    moved on and the drain goes on. After `recheck_tries` the capture waits for the project manager with the
     reason **`server_check_failed`** and no suggestion (so it can only be rejected and the worker marked again), and
     the admin alert inbox gets "A synced face capture could not be checked by the server".
   - **Lost jobs:** a capture still `Checking` `recheck_stale_minutes` after it was due is queued again every five
@@ -54,7 +61,9 @@ discussion that led to a decision is not repeated here.
   - **Settings:** `recheck_tries` (default 3, 1 to 5) and `recheck_stale_minutes` (default 5, 2 to 30) in Field Face
     Settings, checked on save.
   - **Release:** `bench migrate` must run with the new image before it serves (the promotion map says so): a sync
-    served by the new code before the migrate would be refused for every capture (the new state is unknown).
+    served by the new code before the migrate would be refused for every capture (the new state is unknown). The
+    test site must show what unit tests cannot (the promotion map lists it): two drains of one site at once, a
+    worker with a long history, and a forced deadlock.
 - **Why:** reading a photo takes the server about half a second per capture; a phone syncing 20 captures at the
   start of a shift waited ten seconds or more, and 30 to 50 supervisors syncing at once held every web worker
   (P144's load test). The sync now answers in the time of its database writes. The load test on the test site
@@ -64,7 +73,8 @@ discussion that led to a decision is not repeated here.
   scheduler the five-minute sweep does not run there, so a lost or failed check is queued again at the person's
   next sync or state question.
 - **Where:** `custom_hr/face_sync.py` (`queue_recheck`, `drain_site`, `check_capture`, `_decide`, `_decide_team`,
-  `_decide_removed`, `sweep_checking`, `capture_states`), `face_attempts.py` (`last_recognition`), `face_service.py`
+  `_decide_removed`, `sweep_checking`, `capture_states`), `face_attempts.py` (`last_recognition`, `withdraw_hand`),
+  the Field Face Attempt doctype (`withdrawn`), the Field Face Capture controller (the due index), `face_service.py`
   (`engine_configured`), `face_settings.py`, `face_api.py` (`face_capture_states`), `face_queue_rules.py`, the Field
   Face Capture and Field Face Settings doctypes, `handshake.py`, `hooks.py`, `deployment/promotion-map.json`,
   `API.md`, `tests/test_custom_hr_face_recheck.py`. AI-assisted by Claude Code.

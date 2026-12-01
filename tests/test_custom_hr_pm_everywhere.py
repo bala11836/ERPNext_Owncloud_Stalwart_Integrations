@@ -16,6 +16,7 @@ import ast
 import json
 import sys
 import unittest
+from types import SimpleNamespace
 from datetime import timedelta
 from pathlib import Path
 
@@ -181,8 +182,14 @@ class RemovedSupervisor(More):
         self.frappe.get_doc = lambda values, *a: Doc(values, name='FFC-9')
         claim = {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.7, 'picked_score': None}
         site = Row(name='SITE-1', latitude=17, longitude=78, radius_m=100, maximum_accuracy_m=200)
+        callbacks = []
+        self.frappe.db.after_commit = SimpleNamespace(add=callbacks.append)  # what Frappe runs after the commit
+        self.frappe.local.face_recheck_queued = None
+        self.patch(sync, '_job_status', lambda job_id: None)
         out = sync._removed_capture({'photo': 'x', 'offline': True}, claim, 'c' * 20, 'gone@x',
                                     Doc(name='PH-1', synced_up_to=NOW - timedelta(days=1)), site, rules(), None)
+        for callback in callbacks:
+            callback()
         self.checking = (out, list(self.frappe.queued))
         if out.get('state') != 'Checking':
             return out

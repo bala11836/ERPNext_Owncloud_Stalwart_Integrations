@@ -1,13 +1,16 @@
 """custom-hr: the server's re-check of a synced face capture runs in the background (P158 point 6(b), the developer's
-S11 on #225), with the fixes of its independent review.
+S11 on #225), with the fixes of its two independent reviews.
 
-face_sync checks every rule that needs no photo, stores each capture as `Checking` and answers at once. One drain
-job per site (`drain_site`, frappe.enqueue on the `short` queue after the request commits; no scheduler needed)
-takes every capture that is due there, each with its own lock and commit, reads the stored photo with the same model
-and the rules in force when the capture arrived, and decides it once. The try is counted and committed before the
-photo is read; after `recheck_tries` the capture waits for the project manager (`server_check_failed`) and the admin
-is alerted. A full job queue loses nothing: the sweep queues the job again. The services run for real with Frappe and
-the records faked (the harness of test_custom_hr_face_rules.py); the live part runs on the test site.
+face_sync checks every rule that needs no photo, stores each capture as `Checking` and answers at once. After the
+request commits, one drain job per site is asked for (`drain_site`, the `short` queue; no scheduler needed); a drain
+still waiting takes the new captures, and one already running gets a follow-up. The job takes every capture that is
+due there, each with its own lock and commit, locks the capture and its worker before reading anything else, reads
+the stored photo with the same model and the rules in force when the capture arrived, and decides it once. The try
+is counted and committed before the photo is read; any failure, a deadlock included, keeps the try counted and the
+lease brings the capture back; after `recheck_tries` it waits for the project manager (`server_check_failed`) and
+the admin is alerted. The services run for real with Frappe and the records faked (the harness of
+test_custom_hr_face_rules.py). What only the test site can show (two drains at once, a long history, a forced
+deadlock) is listed in the promotion plan.
 """
 import json
 import sys
@@ -23,6 +26,9 @@ from tests.test_custom_hr_face_rules import Base, Doc, NOW, Refused, Row, rules,
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 DRAIN = 'erpnext_drive_integrations.custom_hr.face_sync.drain_site'
 QUEUE = 'Field Face Capture'
+ENROLMENT = 'Field Face Enrolment'
+CLAIM = {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.9, 'picked_score': None}
+AGREES = {'decision': 'match', 'employee': 'EMP-1', 'score': 0.9, 'registration_score': 0.9, 'live': 0.95}
 
 
 class Overloaded(Refused):
@@ -43,27 +49,44 @@ class Harness(Base):
         f.flags = Doc()
         f.set_user = lambda user: setattr(f.session, 'user', user)
         f.session.user = 'sup@x'
-        f.db.is_deadlocked = lambda error: getattr(error, 'deadlock', False)
-        f.db.is_timedout = lambda error: False
-        f.db.delete = lambda *a, **k: self.deleted.append(a)
-        self.deleted, self.saved, self.told, self.alerts = [], [], [], []
+        f.generate_hash = lambda length=10: 'h' * length
+        self.callbacks, self.saved, self.told, self.alerts = [], [], [], []
+        f.db.after_commit = types.SimpleNamespace(add=self.callbacks.append)
         self.patch(self.m.fs, 'all_rules', lambda: rules())
         self.patch(self.m.queue, '_save', lambda doc: self.saved.append(dict(doc)) or doc)
         self.patch(self.m.queue, 'tell_approvers', lambda doc, user: self.told.append(user))
         self.patch(self.m.phone, 'alert', lambda key, title, detail, **k: self.alerts.append(key))
         self.patch(self.m.sync, 'add_to_date', lambda d, hours=0, minutes=0, **k: d + timedelta(hours=hours,
                                                                                                minutes=minutes))
+        self.status = {}
+        self.patch(self.m.sync, '_job_status', lambda job_id: self.status.get(job_id))
+
+    def commit(self):
+        """What Frappe runs after the request commits."""
+        for callback in list(self.callbacks):
+            callback()
+        self.callbacks.clear()
 
     def kept(self, call):
         """The values written with db.set_value (no version row) for the capture, merged."""
         out = {}
         for args in call:
-            if args[0] == QUEUE and isinstance(args[2], dict):
+            if args[0] == QUEUE and len(args) > 2 and isinstance(args[2], dict):
                 out.update(args[2])
         return out
 
+    def capture(self, **values):
+        claim = values.pop('claim', CLAIM)
+        base = dict(name='FFC-1', capture_id='c' * 20, state='Checking', captured_by='sup@x', site='SITE-1',
+                    captured_at=NOW - timedelta(hours=1), claimed_employee=claim['employee'], reason=None, note='',
+                    check_tries=1, face_phone='PHONE-1', taken_long_ago=0, entry=None, employee=None, result=None,
+                    phone_claim=json.dumps({'claim': claim, 'app_version': '1.4.0',
+                                            'limits': {'match_line': 0.5}}), phone_points=None)
+        base.update(values)
+        return Doc(base)
 
-# ---------- the sync's part: stored as Checking, one job per site ----------
+
+# ---------- the sync's part: stored as Checking, one drain asked for per site ----------
 
 class Arrival(Harness):
     def setUp(self):
@@ -89,7 +112,6 @@ class Arrival(Harness):
         self.frappe.db.exists = lambda doctype, filters=None, **k: doctype == 'Employee'
         names = iter(f'FFC-{i}' for i in range(1, 100))
         self.frappe.get_doc = lambda values, *a: Doc(values, name=next(names))
-        self.frappe.handshake_version = None
 
     def item(self, phone, cid='c', site='SITE-1', session=None):
         taken = NOW - timedelta(hours=1)
@@ -119,15 +141,18 @@ class Arrival(Harness):
         self.assertEqual(json.loads(kept['phone_points']), [[1.0, 2.0]] * 5)
         self.assertTrue(all('phone_claim' not in d for d in self.saved),
                         'never written through the document, so its history keeps no copy')
+        self.assertEqual(self.frappe.queued, [], 'nothing is queued before the commit')
+        self.commit()
         (method, kw), = self.frappe.queued
-        self.assertEqual((method, kw['site_name'], kw['queue'], kw['enqueue_after_commit'], kw['deduplicate']),
-                         (DRAIN, 'SITE-1', 'short', True, True))
+        self.assertEqual((method, kw['site_name'], kw['queue'], kw['job_id']),
+                         (DRAIN, 'SITE-1', 'short', 'face-recheck-SITE-1-202612010900'))
 
-    def test_twenty_captures_at_one_site_queue_one_job(self):
+    def test_twenty_captures_at_one_site_ask_for_one_job(self):
         for cid in 'abcdefghij':
             self.assertEqual(self.sync_one(self.item({'recognised': 'EMP-1', 'score': 0.9}, cid=cid))['state'],
                              'Checking')
         self.sync_one(self.item({'recognised': 'EMP-1', 'score': 0.9}, cid='k', site='SITE-2'))
+        self.commit()
         self.assertEqual(sorted(kw['site_name'] for _, kw in self.frappe.queued), ['SITE-1', 'SITE-2'])
 
     def test_a_full_job_queue_refuses_nothing(self):
@@ -136,6 +161,7 @@ class Arrival(Harness):
         self.patch(self.frappe, 'enqueue', full)
         self.patch(self.m.sync, 'OVERLOADED', Overloaded)
         out = self.sync_one(self.item({'recognised': 'EMP-1', 'score': 0.9}))
+        self.commit()
         self.assertEqual(out['state'], 'Checking', 'left for the sweep, not refused as capture_invalid')
 
     def test_the_sync_does_not_build_the_face_engine(self):
@@ -158,116 +184,131 @@ class Arrival(Harness):
         self.assertIsNone(self.code(fs.engine_configured))
 
 
+class AskingForTheJob(Harness):
+    def test_a_waiting_drain_takes_the_new_captures_a_running_one_gets_a_follow_up(self):
+        sync, f = self.m.sync, self.frappe
+        base = 'face-recheck-SITE-1-202612010900'
+        self.status[base] = 'queued'
+        self.assertEqual(sync._queue_drain('SITE-1'), 'waiting')
+        self.assertEqual(f.queued, [])
+        self.status[base] = 'started'
+        self.assertEqual(sync._queue_drain('SITE-1'), 'queued')
+        self.assertEqual(f.queued[-1][1]['job_id'], base + '-hhhhhhhh',
+                         'a drain may already have looked for due captures: a follow-up under its own ID')
+        self.status[base] = 'finished'
+        sync._queue_drain('SITE-1')
+        self.assertEqual(f.queued[-1][1]['job_id'], base)
+
+    def test_one_request_asks_once_per_site_after_its_commit(self):
+        sync = self.m.sync
+        for _ in range(3):
+            sync.queue_recheck('SITE-1')
+        sync.queue_recheck('SITE-2')
+        self.assertEqual(len(self.callbacks), 2)
+        self.assertFalse(sync.queue_recheck(None))
+
+
 # ---------- the job's part ----------
 
 class Job(Harness):
-    def capture(self, **values):
-        claim = values.pop('claim', {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.9,
-                                     'picked_score': None})
-        base = dict(name='FFC-1', capture_id='c' * 20, state='Checking', captured_by='sup@x', site='SITE-1',
-                    captured_at=NOW - timedelta(hours=1), claimed_employee=claim['employee'], reason=None, note='',
-                    check_tries=1, face_phone='PHONE-1', taken_long_ago=0, entry=None, employee=None, result=None,
-                    phone_claim=json.dumps({'claim': claim, 'app_version': '1.4.0',
-                                            'limits': {'match_line': 0.5}}), phone_points=None)
-        base.update(values)
-        return Doc(base)
-
-    def rows(self, state='Checking', tries=0):
-        """db.get_value: the capture's row (locked) in order, then None for anything else."""
-        calls = []
+    def reads(self, tries_seen=(0, 1), state='Checking'):
+        """db.get_value: the capture's locking reads in turn (with the tries each sees), and every lock taken."""
+        f, seen = self.frappe, list(tries_seen)
+        self.locks = []
 
         def get_value(doctype, name, fields=None, **k):
-            calls.append((doctype, name, k.get('for_update')))
+            self.locks.append((doctype, name, k.get('for_update')))
             if doctype == QUEUE and isinstance(fields, list):
-                return Row(state=state, captured_by='sup@x', check_tries=tries)
+                return Row(state=state, captured_by='sup@x', claimed_employee='EMP-1',
+                           check_tries=seen.pop(0) if len(seen) > 1 else seen[0])
             return None
-        self.frappe.db.get_value = get_value
-        return calls
+        f.db.get_value = get_value
 
-    def test_the_try_is_counted_and_committed_before_the_photo_is_read(self):
+    def test_the_try_is_counted_and_committed_before_the_capture_and_its_worker_are_read(self):
         f, sync = self.frappe, self.m.sync
-        self.rows(tries=0)
+        self.reads((0, 1))
         order = []
         f.db.commit = lambda: order.append('commit')
         f.db.set_value = lambda *a, **k: order.append(('set', a[2] if len(a) > 2 else None))
-        f.get_doc = lambda doctype, name: self.capture()
+        f.get_doc = lambda doctype, name: order.append('read') or self.capture()
         self.patch(sync, '_decide', lambda doc, engine: order.append('decide'))
-        self.patch(self.m.sync, 'check_capture', self.m.sync.check_capture)
-        # the second read sees the try this job counted
-        state = {'n': 0}
-
-        def get_value(doctype, name, fields=None, **k):
-            state['n'] += 1
-            return Row(state='Checking', captured_by='sup@x', check_tries=0 if state['n'] == 1 else 1)
-        f.db.get_value = get_value
         self.assertEqual(sync.check_capture('FFC-1'), 'decided')
         counted = order[0][1]
         self.assertEqual((counted['check_tries'], counted['next_check_at']), (1, NOW + timedelta(minutes=5)),
                          'leased for the stale minutes, times the tries')
-        self.assertEqual(order[1:], ['commit', 'decide', 'commit'])
+        self.assertEqual(order[1:], ['commit', 'read', 'decide', 'commit'])
+        self.assertEqual([lock for lock in self.locks if lock[2]],
+                         [(QUEUE, 'FFC-1', True), (QUEUE, 'FFC-1', True), (ENROLMENT, 'EMP-1', True)],
+                         'M4: the capture and then its worker, both locked before the first plain read')
 
     def test_a_capture_decided_or_taken_by_another_job_is_left_alone(self):
-        f, sync = self.frappe, self.m.sync
+        sync = self.m.sync
         self.patch(sync, '_decide', lambda doc, engine: self.fail('decided twice'))
-        self.rows(state='Matched')
+        self.reads((0,), state='Matched')
         self.assertEqual(sync.check_capture('FFC-1'), 'done')
-        state = {'n': 0}
-
-        def get_value(doctype, name, fields=None, **k):
-            state['n'] += 1
-            return Row(state='Checking', captured_by='sup@x', check_tries=0 if state['n'] == 1 else 2)
-        f.db.get_value = get_value
+        self.reads((0, 2))
         self.assertEqual(sync.check_capture('FFC-1'), 'taken', 'another job counted a try since')
 
     def test_after_the_tries_it_waits_for_the_project_manager_and_the_admin_is_alerted(self):
         f, sync, q = self.frappe, self.m.sync, self.m.queue
-        self.rows(tries=3)
-        doc = self.capture(check_tries=3)
-        f.get_doc = lambda doctype, name: doc
+        self.reads((3,))
+        f.get_doc = lambda doctype, name: self.capture(check_tries=3)
         self.patch(sync, '_decide', lambda doc, engine: self.fail('no fourth try'))
         self.assertEqual(sync.check_capture('FFC-1'), 'to_pm')
         last = self.saved[-1]
         self.assertEqual((last['state'], last['reason'], last['suggested_employee']),
                          ('Needs review', 'server_check_failed', None))
         self.assertIsNone(q.suggestion(Doc(last, source='Phone sync')), 'nothing to approve, only to reject')
-        self.assertEqual(self.kept(f.set_values), {'phone_claim': None, 'phone_points': None})
+        self.assertEqual(self.kept(f.set_values), {'phone_claim': None, 'phone_points': None, 'next_check_at': None})
         self.assertEqual((self.told, self.alerts), (['sup@x'], ['face-recheck-failed']))
 
-    def test_a_failure_is_logged_and_retried_later_a_deadlock_goes_to_frappe(self):
+    def test_any_failure_a_deadlock_included_is_rolled_back_and_the_try_stays_counted(self):
         f, sync = self.frappe, self.m.sync
-        state = {'n': 0}
-
-        def get_value(doctype, name, fields=None, **k):
-            state['n'] += 1
-            return Row(state='Checking', captured_by='sup@x', check_tries=(state['n'] - 1) % 2)
-        f.db.get_value = get_value
         f.get_doc = lambda doctype, name: self.capture()
         rolled, logged = [], []
         f.db.rollback = lambda **k: rolled.append(1)
         f.log_error = lambda **k: logged.append(k)
-        self.patch(sync, '_decide', lambda doc, engine: (_ for _ in ()).throw(RuntimeError('model crashed')))
-        self.assertEqual(sync.check_capture('FFC-1'), 'retry')
-        self.assertEqual((len(rolled), len(logged)), (1, 1))
-        error = RuntimeError('deadlock')
-        error.deadlock = True
-        self.patch(sync, '_decide', lambda doc, engine: (_ for _ in ()).throw(error))
-        with self.assertRaises(RuntimeError):
-            sync.check_capture('FFC-1')
+        deadlock = type('QueryDeadlockError', (Exception,), {})
+        self.patch(f, 'QueryDeadlockError', deadlock) if hasattr(f, 'QueryDeadlockError') else setattr(
+            f, 'QueryDeadlockError', deadlock)
+        for error in (RuntimeError('model crashed'), deadlock('Deadlock found')):
+            self.reads((0, 1))
+            self.patch(sync, '_decide', lambda doc, engine, e=error: (_ for _ in ()).throw(e))
+            self.assertEqual(sync.check_capture('FFC-1'), 'retry', type(error).__name__)
+        self.assertEqual((len(rolled), len(logged)), (2, 2))
 
-    def test_one_job_drains_the_site_and_hands_over_when_its_time_is_up(self):
+    def test_a_capture_that_cannot_even_be_counted_is_moved_on(self):
         f, sync = self.frappe, self.m.sync
-        due = ['FFC-1', 'FFC-2']
-        f.db.sql = lambda query, values: [[due.pop(0)]] if due else []
+
+        def broken(*a, **k):
+            raise RuntimeError('lock wait timeout')
+        f.db.get_value = broken
+        self.assertEqual(sync.check_capture('FFC-1'), 'moved_on')
+        self.assertEqual(self.kept(f.set_values), {}, 'set with a field name, not a dict')
+        self.assertEqual(f.set_values[-1][:3], (QUEUE, 'FFC-1', 'next_check_at'))
+
+    def test_one_job_drains_the_site_and_always_hands_over(self):
+        f, sync = self.frappe, self.m.sync
+        due, queries = ['FFC-1', 'FFC-2'], []
+
+        def sql(query, values=None):
+            queries.append(query)
+            return [[due.pop(0)]] if values and due else []
+        f.db.sql = sql
         engines, checked = [], []
         self.patch(sync, 'check_capture', lambda name, engine: checked.append(name) or engines.append(id(engine)))
         self.assertEqual(sync.drain_site('SITE-1'), 'drained')
+        self.assertEqual(queries[0], 'SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED')
         self.assertEqual((checked, len(set(engines))), (['FFC-1', 'FFC-2'], 1), 'one engine for the whole job')
         clock = iter([0, 10_000])
         self.patch(sync, 'time', types.SimpleNamespace(monotonic=lambda: next(clock)))
-        due[:] = ['FFC-3']
         self.assertEqual(sync.drain_site('SITE-1'), 'more')
-        (method, kw), = f.queued
-        self.assertTrue(kw['job_id'].endswith('-again'))
+        self.assertEqual(len(self.callbacks), 1, 'the next job is asked for')
+        self.patch(sync, 'time', types.SimpleNamespace(monotonic=lambda: 0))
+        f.db.sql = lambda query, values=None: (_ for _ in ()).throw(RuntimeError('gone')) if values else []
+        f.db.rollback = lambda **k: None
+        self.assertEqual(sync.drain_site('SITE-1'), 'more', 'the due list could not be read')
+        self.assertEqual(len(self.callbacks), 2)
 
     def test_the_due_query_skips_captures_another_job_holds(self):
         f, sync = self.frappe, self.m.sync
@@ -278,7 +319,7 @@ class Job(Harness):
         self.assertIn('FOR UPDATE SKIP LOCKED', query)
         self.assertEqual(values, ('SITE-1', 'Checking', NOW))
 
-    def test_the_decision_uses_the_kept_rules_and_one_engine(self):
+    def test_the_decision_uses_the_kept_rules_clamped_and_one_engine(self):
         f, sync, fs, q = self.frappe, self.m.sync, self.m.fs, self.m.queue
         self.patch(q, '_photo_file', lambda d: Row(get_content=lambda: b'jpeg'))
         built = []
@@ -290,22 +331,32 @@ class Job(Harness):
         self.patch(sync, '_decide_team', lambda d, claim, server, probe, limits: decided.append(limits) or 'ok')
         engine = {}
         sync._decide(self.capture(), engine)
-        sync._decide(self.capture(), engine)
-        self.assertEqual((views, len(built)), ([('MODEL', 0.5), ('MODEL', 0.5)], 1))
-        self.assertEqual(decided[0]['recheck_tries'], 3, 'a setting added since takes its current value')
         self.assertEqual(f.flags.app_version, '1.4.0', 'the entry still says which app made it')
-        self.assertEqual(self.kept(f.set_values), {'phone_claim': None, 'phone_points': None}, 'cleared after')
+        narrowed = self.capture(phone_claim=json.dumps({'claim': CLAIM, 'limits': {'match_line': 0.1,
+                                                                                    'live_ok': 0.8}}))
+        sync._decide(narrowed, engine)
+        self.assertEqual((views, len(built)), ([('MODEL', 0.5), ('MODEL', 0.38)], 1),
+                         'a kept value is clamped to the setting’s allowed range today')
+        self.assertEqual(decided[0]['recheck_tries'], 3, 'a setting added since takes its current value')
+        self.assertEqual(self.kept(f.set_values), {'phone_claim': None, 'phone_points': None, 'next_check_at': None},
+                         'cleared after, and due for nothing')
 
     def test_without_its_photo_the_capture_fails_and_is_tried_again(self):
         self.patch(self.m.queue, '_photo_file', lambda d: None)
         with self.assertRaises(ValueError):
             self.m.sync._decide(self.capture())
 
-    def decide_team(self, claim, server, **values):
+    def decide_team(self, claim, server, record_error=None, **values):
         sync, q, a, fs = self.m.sync, self.m.queue, self.m.attempts, self.m.fs
-        locks = self.rows()
+        self.reads()
         self.records, self.cleared, self.adaptive, self.recorded = [], [], [], []
-        self.patch(q, '_record', lambda doc, employee, **k: self.records.append((employee, k)) or 'FAE-1')
+
+        def record(doc, employee, **k):
+            if record_error:
+                raise record_error
+            self.records.append((employee, k))
+            return 'FAE-1'
+        self.patch(q, '_record', record)
         self.patch(q, '_drop_photo', lambda doc: None)
         self.patch(a, 'clear', lambda employee, at: self.cleared.append(employee))
         self.patch(a, 'record', lambda *args, **k: self.recorded.append((args[1], args[3])) or True)
@@ -314,30 +365,36 @@ class Job(Harness):
         self.patch(sync, 'after_pick', lambda *args: None)
         self.patch(fs, 'add_adaptive', lambda *args: self.adaptive.append(args[0]))
         doc = self.capture(claim=claim, **values)
-        out = sync._decide_team(doc, claim, server, [0.1] * 4, rules())
-        return out, doc, locks
+        return sync._decide_team(doc, claim, server, [0.1] * 4, rules()), doc
 
     def test_a_recognition_the_server_agrees_with_is_recorded_with_the_real_rules(self):
-        claim = {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.9, 'picked_score': None}
-        out, doc, locks = self.decide_team(claim, {'decision': 'match', 'employee': 'EMP-1', 'score': 0.9,
-                                                   'registration_score': 0.9, 'live': 0.95})
+        out, doc = self.decide_team(CLAIM, AGREES)
         self.assertEqual((out['state'], out['entry'], out['result']), ('Matched', 'FAE-1', 'agrees'))
         self.assertEqual((self.cleared, self.adaptive), (['EMP-1'], ['EMP-1']))
-        self.assertIn(('Field Face Enrolment', 'EMP-1', True), locks, 'M4: the worker is locked first')
         self.assertTrue(all(d.get('phone_claim') for d in self.saved),
                         'L8: never cleared through the document, so its history keeps no copy')
 
+    def test_a_recognition_whose_recording_is_refused_clears_nothing(self):
+        out, doc = self.decide_team(CLAIM, AGREES, record_error=Refused('Another entry exists'))
+        self.assertEqual((out['state'], out['reason'], self.cleared, self.adaptive),
+                         ('Needs review', 'not_recorded', [], []))
+
+    def test_the_only_suggestion_is_the_servers_own_match(self):
+        claim = dict(CLAIM, how='picked', recognised=None, picked_score=0.7)
+        out, doc = self.decide_team(claim, dict(AGREES, employee='EMP-2', score=0.2))
+        self.assertEqual((out['state'], self.saved[-1]['suggested_employee']), ('Needs review', 'EMP-2'))
+        out, doc = self.decide_team(claim, {'decision': 'uncertain', 'employee': 'EMP-2', 'score': 0.2})
+        self.assertIsNone(self.saved[-1]['suggested_employee'], 'no match, no suggestion')
+
     def test_an_older_recognition_waits_for_the_project_manager(self):
-        claim = {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.9, 'picked_score': None}
-        out, doc, _ = self.decide_team(claim, {'decision': 'match', 'employee': 'EMP-1', 'score': 0.9,
-                                               'registration_score': 0.9, 'live': 0.95}, taken_long_ago=1)
+        out, doc = self.decide_team(CLAIM, AGREES, taken_long_ago=1)
         self.assertEqual((out['state'], out['reason']), ('Needs review', 'older_than_a_day'))
         self.assertEqual(self.records, [])
 
     def test_a_picked_name_counts_its_pick_from_the_servers_verdict(self):
         claim = {'employee': 'EMP-1', 'recognised': None, 'how': 'picked', 'score': None, 'picked_score': 0.35}
-        out, doc, _ = self.decide_team(claim, {'decision': 'none', 'employee': None, 'score': 0.35,
-                                               'registration_score': 0.35, 'live': 0.95})
+        out, doc = self.decide_team(claim, {'decision': 'none', 'employee': None, 'score': 0.35,
+                                            'registration_score': 0.35, 'live': 0.95})
         self.assertIn(('pick', True), self.recorded, 'a pick that only resembles counts as a failed attempt')
         self.assertEqual(out['state'], 'Matched', 'accepted, as before the move to the background')
 
@@ -346,48 +403,46 @@ class Job(Harness):
         claim = {'employee': 'EMP-1', 'recognised': None, 'how': 'by_hand', 'score': None, 'picked_score': None}
         probes = []
         self.patch(self.m.attempts, 'keep_probe', lambda attempt_id, probe: probes.append(attempt_id))
-        calls = self.rows()
-
-        def get_value(doctype, name, fields=None, **k):
-            if doctype == 'Field Face Attempt':
-                return 'FFA-1' if isinstance(name, dict) else 'k:hand'
-            return None
-        out, doc, _ = self.decide_team(claim, {'decision': 'match', 'employee': 'EMP-1', 'score': 0.7,
-                                               'registration_score': 0.7, 'live': 0.9})
-        f.db.get_value = get_value
+        out, doc = self.decide_team(claim, dict(AGREES, score=0.7))
         self.assertEqual((out['state'], out['reason'], out['result']), ('Needs review', 'marked_by_hand', 'by_hand'))
+        f.db.get_value = lambda doctype, name, fields=None, **k: ('FFA-1' if isinstance(name, dict) else 'k:hand') \
+            if doctype == 'Field Face Attempt' else None
         self.m.sync._complete_hand_row(doc, [0.1], 0.7)
         self.assertEqual(probes, ['k:hand'])
 
-    def test_a_person_who_became_a_project_manager_since_goes_the_g4_way(self):
-        sync, f = self.m.sync, self.frappe
-        self.patch(sync, 'project_manager_anywhere', lambda user: True)
+    def test_who_no_longer_marks_here_goes_the_g4_way_and_the_hand_mark_is_withdrawn(self):
+        sync, f, a = self.m.sync, self.frappe, self.m.attempts
+        withdrawn = []
+        self.patch(a, 'withdraw_hand', lambda capture: withdrawn.append(capture))
+        state = {'supervises': True, 'pm': False, 'gone': False, 'phone': True}
+        self.patch(sync, 'site_access', lambda site, role, user: state['supervises'])
+        self.patch(sync, 'supervised_users', lambda site, user: [])
+        self.patch(sync, 'project_manager_anywhere', lambda user: state['pm'])
+        self.patch(self.m.phone, 'role_withdrawn', lambda phone: state['gone'])
+        f.db.exists = lambda doctype, name=None, **k: state['phone']
         f.get_doc = lambda doctype, name: Row(name=name)
-        self.patch(self.m.phone, 'role_withdrawn', lambda phone: False)
-        self.assertTrue(sync._no_longer_marks(self.capture()))
-        self.assertEqual(self.deleted, [('Field Face Attempt', {'capture': 'FFC-1', 'kind': 'hand'})],
-                         'its hand mark no longer counts')
-        self.patch(sync, 'project_manager_anywhere', lambda user: False)
         self.assertFalse(sync._no_longer_marks(self.capture()))
-        self.patch(self.m.phone, 'role_withdrawn', lambda phone: True)
-        self.assertTrue(sync._no_longer_marks(self.capture()), 'the phone lost its face part')
+        for key, value in (('pm', True), ('gone', True), ('supervises', False)):
+            state.update({'supervises': True, 'pm': False, 'gone': False, key: value})
+            self.assertTrue(sync._no_longer_marks(self.capture()), key)
+        self.assertEqual(withdrawn, ['FFC-1'] * 3, 'marked withdrawn, never deleted')
+        state.update(supervises=True, pm=False, gone=True, phone=False)
+        self.assertFalse(sync._no_longer_marks(self.capture()), 'a phone record that is gone is no reason')
 
 
 # ---------- the sweep, the state call, and the counts that see captures still being checked ----------
 
 class Around(Harness):
-    def test_the_sweep_queues_sites_overdue_by_the_set_minutes_and_never_fails(self):
+    def test_the_sweep_asks_for_sites_overdue_by_the_set_minutes_and_never_fails(self):
         f, sync = self.frappe, self.m.sync
         asked = []
         f.get_all = lambda doctype, **k: asked.append(k) or [Row(site='SITE-1'), Row(site='SITE-1'), Row(site='S2')]
         self.assertEqual(sync.sweep_checking('sup@x', 20), 2)
         filters = asked[0]['filters']
-        self.assertEqual((filters['state'], filters['captured_by'], filters['next_check_at'][0]),
-                         ('Checking', 'sup@x', '<='))
+        self.assertEqual((filters['state'], filters['captured_by'], filters['next_check_at']),
+                         ('Checking', 'sup@x', ['<=', NOW - timedelta(minutes=5)]))
         f.get_all = lambda doctype, **k: (_ for _ in ()).throw(RuntimeError('database gone'))
         self.assertEqual(sync.sweep_checking('sup@x'), 0, 'a sync is never failed by its sweep')
-        hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
-        self.assertIn('"*/5 * * * *": ["erpnext_drive_integrations.custom_hr.face_sync.sweep_checking"]', hooks)
 
     def test_the_states_answer_only_the_persons_own_and_standing_only_for_their_workers(self):
         f, sync = self.frappe, self.m.sync
@@ -412,11 +467,22 @@ class Around(Harness):
                 sync.capture_states(bad)
 
     def test_the_state_call_is_post_only(self):
-        text = (HR / 'face_api.py').read_text(encoding='utf-8')
-        self.assertIn("@frappe.whitelist(methods=['POST'])\ndef face_capture_states(", text)
+        f = self.frappe
+        f.whitelist = lambda methods=None, **k: (lambda fn: setattr(fn, 'methods', methods) or fn)
+        limiter = types.ModuleType('frappe.rate_limiter')
+        limiter.rate_limit = lambda **k: (lambda fn: fn)
+        sys.modules['frappe.rate_limiter'] = limiter
+        sys.modules.pop('erpnext_drive_integrations.custom_hr.face_api', None)
+        try:
+            from erpnext_drive_integrations.custom_hr import face_api
+            self.assertEqual(face_api.face_capture_states.methods, ['POST'])
+        finally:
+            sys.modules.pop('erpnext_drive_integrations.custom_hr.face_api', None)
+            sys.modules.pop('frappe.rate_limiter', None)
+            del f.whitelist
 
     def test_a_recognition_still_being_checked_ends_the_run_of_failed_checks(self):
-        a, f = self.m.attempts, self.frappe
+        a = self.m.attempts
         asked = []
         self.patch(a, '_enrolment', lambda employee: Row())
         self.patch(a, '_latest', lambda doctype, filters, field: asked.append((doctype, filters)) or (
@@ -426,20 +492,45 @@ class Around(Harness):
         self.assertEqual((filters['captured_by'], filters['site'], filters['state'], filters['phone_how']),
                          ('sup@x', 'SITE-1', 'Checking', 'recognised'))
 
-    def test_the_supervisor_review_counts_captures_still_being_checked_as_marks(self):
+    def test_the_supervisor_review_counts_captures_still_being_checked_but_not_hand_marks(self):
         f, sync = self.frappe, self.m.sync
         counted = []
-        f.db.count = lambda doctype, filters=None: counted.append(doctype) or (18 if doctype == QUEUE else 2)
+        f.db.count = lambda doctype, filters=None: counted.append((doctype, filters)) or (18 if doctype == QUEUE else 2)
         self.patch(self.m.attempts, 'hand_count', lambda user, since: 2)
         due = []
         self.patch(sync, 'supervisor_review_due', lambda *a: due.append(a) or True)
         sync.hand_review('sup@x', 'SITE-1')
-        self.assertIn(QUEUE, counted)
+        filters = next(fl for doctype, fl in counted if doctype == QUEUE)
+        self.assertEqual((filters['state'], filters['phone_how']), ('Checking', ['!=', 'by_hand']))
         self.assertEqual(due[0][3], 20, '2 entries + 18 captures still being checked')
         f.db.count = lambda doctype, filters=None: 0 if doctype == QUEUE else 2
         due.clear()
         sync.hand_review('sup@x', 'SITE-1')
         self.assertEqual(due[0][3], 2, 'without them 2 of 2 would put the supervisor on review')
+
+    def test_a_withdrawn_hand_mark_counts_nowhere(self):
+        a, f = self.m.attempts, self.frappe
+        counted, marked = [], []
+        f.db.count = lambda doctype, filters=None: counted.append(filters) or 0
+        a.hand_count('sup@x', NOW)
+        self.assertEqual(counted[0]['withdrawn'], 0)
+        f.get_all = lambda doctype, **k: ['FFA-1'] if k.get('filters', {}).get('kind') == 'hand' else []
+        f.db.set_value = lambda *args, **k: marked.append(args)
+        a.withdraw_hand('FFC-1')
+        self.assertEqual(marked, [('Field Face Attempt', 'FFA-1', 'withdrawn', 1)])
+        self.patch(a, '_enrolment', lambda employee: Row())
+        rows = [Row(kind='hand', at=NOW - timedelta(hours=1), counts_as_failure=0, withdrawn=1),
+                Row(kind='hand', at=NOW - timedelta(hours=2), counts_as_failure=0, withdrawn=0)]
+        seen = {}
+        self.patch(a, '_latest', lambda doctype, filters, field: seen.setdefault('last', filters) and None)
+
+        def get_all(doctype, **k):
+            return rows if 'fields' in k and 'withdrawn' in k['fields'] else []
+        f.get_all = get_all
+        f.db.exists = lambda *args, **k: False
+        standing = a.standing('EMP-1', rules())
+        self.assertEqual(standing['hand_marks'], 1, 'only the one not withdrawn')
+        self.assertEqual(seen['last']['withdrawn'], 0)
 
     def test_the_two_numbers_are_admin_settings_with_ranges(self):
         s = self.m.settings
@@ -460,7 +551,28 @@ class Around(Harness):
         finally:
             del f.get_request_header
 
-    def test_the_record_and_the_promotion_step(self):
+    def test_the_due_index_is_made_at_migrate(self):
+        f = self.frappe
+        made = []
+        f.db.add_index = lambda doctype, fields, name: made.append((doctype, fields))
+        guards = types.ModuleType('erpnext_drive_integrations.custom_hr.guards')
+        guards.ControlledDocument = object
+        name = 'erpnext_drive_integrations.custom_hr.doctype.field_face_capture.field_face_capture'
+        saved = sys.modules.get('erpnext_drive_integrations.custom_hr.guards')
+        sys.modules['erpnext_drive_integrations.custom_hr.guards'] = guards
+        try:
+            sys.modules.pop(name, None)
+            from erpnext_drive_integrations.custom_hr.doctype.field_face_capture import field_face_capture
+            field_face_capture.on_doctype_update()
+        finally:
+            sys.modules.pop(name, None)
+            if saved is None:
+                sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
+            else:
+                sys.modules['erpnext_drive_integrations.custom_hr.guards'] = saved
+        self.assertEqual(made, [(QUEUE, ['site', 'state', 'next_check_at'])])
+
+    def test_the_record_and_the_promotion_steps(self):
         definition = json.loads((HR / 'doctype' / 'field_face_capture' / 'field_face_capture.json')
                                 .read_text(encoding='utf-8'))
         fields = {f['fieldname']: f for f in definition['fields']}
@@ -470,6 +582,7 @@ class Around(Harness):
         self.assertEqual(fields['next_check_at']['fieldtype'], 'Datetime')
         steps = json.loads((ROOT / 'deployment' / 'promotion-map.json').read_text(encoding='utf-8'))['rules'][0]
         self.assertIn('bench migrate with the new image', steps['steps'][0])
+        self.assertIn('two drain jobs of one site at once', steps['steps'][1])
 
 
 if __name__ == '__main__':

@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # so it also runs as a script (python tests/test_custom_hr_face_switch.py)
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 
 

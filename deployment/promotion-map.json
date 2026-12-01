@@ -5,7 +5,7 @@
       "name": "Field face capture record (P158 6(b))",
       "paths": ["erpnext_drive_integrations/custom_hr/doctype/field_face_capture/**"],
       "stacks": ["erp"],
-      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the capture's state Checking and its re-check fields exist when face_sync stores a capture; a sync served by the new code before the migrate is refused for every capture"]
+      "steps": ["before the new image serves any request: run bench migrate with the new image (a one-off container), so the capture's state Checking and its re-check fields exist when face_sync stores a capture; a sync served by the new code before the migrate is refused for every capture", "on the test site before promotion (P144), the checks no unit test can make: two drain jobs of one site at once (no capture decided twice, none left Checking), a worker with a long attempt history (the drain's time and the locks), and a forced deadlock or lock wait timeout during a decision (rolled back, the try counted, the capture decided on a later try)"]
     },
     {
       "name": "ERP add-on",

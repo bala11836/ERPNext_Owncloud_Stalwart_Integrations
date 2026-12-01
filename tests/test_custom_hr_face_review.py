@@ -248,6 +248,10 @@ class FacePartRoles(Base):
         # Supervisor memberships: sup@x and both@x. Engineers with a supervisor assigned: eng@x.
         self.patch(p, 'site_ids', lambda user, role=None: ['SITE-1'] if user in ('sup@x', 'both@x') else [])
         self.patch(p, 'engineer_anywhere', lambda user: user == 'eng@x')
+        # P159: no HR Exec here, and no engineer who leads a team of their own.
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'hr_exec_sites', lambda user: [])
+        self.patch(p, 'member_site_ids', lambda user, role=None: [])
         # G1 (owner, 1 December 2026): a project manager (an approver member) at any site gets no face files, whatever
         # other roles they hold; holding the approver role without being any site's project manager changes nothing.
         self.patch(p, 'project_manager_anywhere', lambda user: user in ('pm@x', 'both@x', 'hrpm@x'))

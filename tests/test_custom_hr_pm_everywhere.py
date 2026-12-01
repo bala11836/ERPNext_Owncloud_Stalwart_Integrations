@@ -217,7 +217,7 @@ class RemovedSupervisor(More):
         self.assertIn('doc.captured_by_removed=cint(removed)', capture)
         submit = source('service', 'submit_entry')
         self.assertIn("removed = bool(doc.get('captured_by_removed'))", submit)
-        self.assertIn('if engineer_capture and not removed:', submit)
+        self.assertIn('if engineer_capture and not removed and not own_engineer_team:', submit)
 
 
 # ---------- Q5: a project manager's check-out away from the site ----------

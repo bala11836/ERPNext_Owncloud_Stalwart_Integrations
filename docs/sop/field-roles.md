@@ -26,31 +26,31 @@ Find your role below.
 
 | Does | Approves | Never |
 |---|---|---|
-| Sets up projects: sites, fences, shifts, members, site settings, the approval screen; gives roles; may ask for team setups and changes and register faces anywhere | Nothing in attendance | Approves attendance, confirms a face registration or a project manager's away check-in; removes a face by hand; registers their own face |
+| Sets up projects: sites, fences, shifts, members, site settings, the approval screen; gives roles; may ask for team setups and changes and register faces anywhere; sets a field worker to Left | Nothing in attendance | Approves attendance, confirms a face registration or a project manager's away check-in; removes a face by hand; registers their own face; adds themselves to a site's member list (another admin does) |
 
 ### HR Head (role HR Manager)
 
 | Does | Approves | Never |
 |---|---|---|
-| Works across every project: asks for team setups and changes, registers faces, records a corrected day's attendance by hand while a rejection's exception is open | What the approval screen gives the HR Head: by default teams (either one), a project manager's check-in or check-out away from the site, supervisor reviews (either one) | Approves attendance (the project manager's alone); confirms a face registration; approves their own request; removes a face by hand; registers their own face |
+| Works across every project: asks for team setups and changes, registers faces (also HR people's), records a corrected day's attendance by hand while a rejection's exception is open, sets a field worker to Left; is told of every change of a site's project manager | What the approval screen gives the HR Head: by default teams (either one), a project manager's check-in or check-out away from the site, supervisor reviews (either one) | Approves attendance (the project manager's alone); confirms a face registration; approves their own request; removes a face by hand; registers their own face |
 
 ### HR Exec (role HR User, named "HR Exec" on a project)
 
 | Does | Approves | Never |
 |---|---|---|
-| Works for their project only: asks for every worker's first team and team changes, registers faces, records a corrected day's attendance by hand while a rejection's exception is open; may also be a supervisor there and mark a few support employees | Nothing | Approves anything; is the project manager of the same project; registers their own face; removes a face by hand |
+| Works for their project only: asks for every worker's first team and team changes, registers faces (not an HR person's: the HR Head or the admin does), records a corrected day's attendance by hand while a rejection's exception is open, sets a field worker of the project to Left; may also be a supervisor there and mark a few support employees; checks in at that site | Nothing | Approves anything; is the project manager of the same project; registers their own face; removes a face by hand |
 
 ### Project manager (role Field Attendance Approver, Approver on the site)
 
 | Does | Approves | Never |
 |---|---|---|
-| Their own check-in (no fence: away from the site it waits for the HR Head) | **All attendance** of the project (approve, reject, the face queue); every face registration and re-registration; a rejection's exception review; teams and supervisor reviews when the approval screen says so | Marks anyone's attendance; registers or removes a face; asks for a team change; is a supervisor, engineer or HR Exec, of any project; approves their own attendance or request |
+| Their own check-in (no fence: away from the site it waits for the HR Head) | **All attendance** of the project (approve, reject, the face queue); every face registration and re-registration (including one after a face-model change the server could not confirm as the same person); a rejection's exception review; teams and supervisor reviews when the approval screen says so | Marks anyone's attendance; registers or removes a face; asks for a team change; is a supervisor, engineer or HR Exec, of any project (refused when they act); approves their own attendance, request or away check-in |
 
 ### Engineer (role Field Attendance Verifier, Verifier on the site)
 
 | Does | Approves | Never |
 |---|---|---|
-| Marks the teams of the supervisors assigned to them and, flagged, other teams' workers of their departments; where the site uses the engineer's check, verifies or flags the supervisors' marks | Nothing (a verification is a check, not an approval) | Verifies their own marks (they go to the project manager's bulk report); marks another department; moves workers; registers or removes a face |
+| May lead a team of their own, like a supervisor (its marks go straight to the project manager); marks the teams of the supervisors assigned to them and, flagged, other teams' workers of their departments; where the site uses the engineer's check, verifies or flags the supervisors' marks | Nothing (a verification is a check, not an approval) | Verifies their own marks (they go to the project manager's bulk report); marks another department; moves workers; registers or removes a face |
 
 ### Supervisor (role Field Supervisor, Supervisor on the site)
 
@@ -69,6 +69,10 @@ Find your role below.
 - Nobody holds two roles at one project that the tables above forbid. The system refuses the site otherwise
   (`pm_also_marks`).
 - Every project has a project manager and an HR Exec.
+- Only supervisors, engineers, HR Execs, the HR Head and the admin get the face files on their phone; a project
+  manager and an HR User who is no HR Exec get none (owner, 1 December 2026).
+- Each site has a chat room, a room per team (with its workers who have a login) and a room per department; they
+  follow the approved teams by themselves.
 
 ## Record
 

@@ -50,9 +50,13 @@ told where that is possible; steps 2 and 3 first.
 8. **Face data (P95, when in use):** it is deleted **automatically when the employee's status is set to Left**
    (resignation or termination), and only then: nobody removes a face by hand, HR and the admin included (owner,
    1 December 2026: "there's no removing a face. It happens only upon resignation or termination"; P159). Inactive
-   or Suspended keep the face. So set the status to **Left** on the last working day, then check that the worker no
-   longer appears under Field Face Enrolment; the phones delete the face at their next face download, and the
-   supervisors see it as removed in their people list for 30 days.
+   or Suspended keep the face. For a field worker, only the **HR Exec of the project, the HR Head or the admin**
+   sets the status to Left (P159). Set it on the last working day: the worker's team ends and their waiting team
+   requests close, and the project manager and the HR Head are told. Then the **HR Head** (who reads Field Face
+   Enrolment) checks that the worker no longer appears there; the phones delete the face at their next face
+   download, and the supervisors see it as removed in their people list for 30 days. An employee record with a
+   registered face cannot be deleted before it is set to Left. **A rehire is a new onboarding:** a new first team
+   asked for and approved, and a new face registered (with HR's identity check in person) and confirmed.
 9. **Check from outside:** try the person's sign-in the next day (it must be refused), and look at the sign-in
    service's device and session list for anything left.
 

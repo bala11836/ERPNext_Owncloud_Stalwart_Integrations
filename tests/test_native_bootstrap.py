@@ -78,7 +78,7 @@ def site(name, day='Day Shift', night=None, **extra):
 
 class Fixture(unittest.TestCase):
     def given(self, sites, team=(), own=(), employee=None, manager=False, assigned=False, hr=False, members=None,
-              engineer=(), epoch=None, hr_sites=(), hr_head=False, departments=None):
+              engineer=(), epoch=None, hr_sites=(), hr_head=False, departments=None, led=()):
         """`members`: {site: roles the person really holds there}; without it, every team site as supervisor and
         approver (the person is no admin there)."""
         self.sites = {s.name: s for s in sites}
@@ -101,6 +101,7 @@ class Fixture(unittest.TestCase):
         api.teams.may_register_at = api.teams.may_request = lambda name, user: name in hr_sites
         api.teams.may_approve = lambda item, name, user: False
         api.teams.marking_departments = lambda name, user: set(departments.get(name, ()))
+        api.teams.led_sites = lambda user: set(led)
 
         def get_value(doctype, filters, fields=None, as_dict=False):
             if doctype == 'Shift Type':

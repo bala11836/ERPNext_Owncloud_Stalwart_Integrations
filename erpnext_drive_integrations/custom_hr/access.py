@@ -41,11 +41,17 @@ def is_hr(user=None):
     return bool(HR_ROLES & set(frappe.get_roles(user)))
 
 
+def holds_role(user, role):
+    """Whether a real person holds this role (P159 review, M2). Frappe answers every role for the user
+    Administrator, so Administrator holds none here; for anyone else `get_roles` is read from their Has Role rows.
+    Used wherever a role decides an approval (the HR Head, the project manager, the HR Exec)."""
+    return bool(user) and user not in ('Administrator', 'Guest') and role in set(frappe.get_roles(user))
+
+
 def is_hr_head(user=None):
     """The HR Head: the role HR Manager (P159). Sees every project; approves what the approval screen gives the HR
-    Head (approval_rules); never approves attendance, which is the project manager's alone."""
-    user = user or frappe.session.user
-    return bool(user) and user != 'Guest' and HR_HEAD_ROLE in set(frappe.get_roles(user))
+    Head (approval_rules); never approves attendance, which is the project manager's alone. Never Administrator."""
+    return holds_role(user or frappe.session.user, HR_HEAD_ROLE)
 
 
 def site_ids(user=None, role=None):
@@ -111,14 +117,28 @@ def require_site(site, role=None):
 
 
 def eligible_supervisor(site, user):
-    return bool(user and frappe.db.get_value('User', user, 'enabled') and
-                SUPERVISOR in frappe.get_roles(user) and frappe.db.exists('Field Site Member', {
-                    'parent': site, 'parenttype': 'Field Site', 'user': user,
-                    'team_role': 'Supervisor', 'enabled': 1}))
+    """Who may lead a team at this site: an enabled supervisor, or since the owner's decision of 1 December 2026
+    (P159, "an engineer may lead a team, like a supervisor") an enabled engineer of the site."""
+    if not user or not frappe.db.get_value('User', user, 'enabled'):
+        return False
+    roles = set(frappe.get_roles(user))
+    for member_role, user_role in (('Supervisor', SUPERVISOR), ('Verifier', VERIFIER)):
+        if user_role in roles and frappe.db.exists('Field Site Member', {
+                'parent': site, 'parenttype': 'Field Site', 'user': user, 'team_role': member_role, 'enabled': 1}):
+            return True
+    return False
+
+
+def engineer_leads(site, user):
+    """An engineer (not a supervisor) of the site leading a team of their own (P159): nobody checks their own marks,
+    so that team's marks go straight to the project manager, as an engineer's own capture always did."""
+    return bool(user) and has_membership(site, user, 'Verifier', VERIFIER) and not has_membership(
+        site, user, 'Supervisor', SUPERVISOR)
 
 
 def has_membership(site, user, member_role, user_role):
-    return (bool(user) and user_role in frappe.get_roles(user)
+    """An enabled member of the enabled site in this role, holding the role (never Administrator: holds_role)."""
+    return (holds_role(user, user_role)
             and bool(frappe.db.get_value('User', user, 'enabled'))
             and bool(frappe.db.get_value('Field Site', site, 'enabled'))
             and bool(frappe.db.exists('Field Site Member', {

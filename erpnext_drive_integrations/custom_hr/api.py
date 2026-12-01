@@ -31,6 +31,7 @@ def bootstrap():
     # G1 (owner, 1 December 2026): a project manager at any site marks nobody at any site, so the app is told they
     # are no supervisor or engineer anywhere (the server refuses it in any case).
     marks=not approving
+    supervising|=teams.led_sites(user)  # P159: an engineer leading a team marks it as a supervisor does
     if not marks:supervising=set()
     from erpnext_drive_integrations.custom_hr import face_service
     # Each site's face_on is always true (owner, 1 December 2026, after the legal opinion: face attendance is always
@@ -50,8 +51,9 @@ def bootstrap():
             shift_now=service.current_shift(doc),face_on=face_on,
             team_photo_required=service.team_photo_required(doc),
             shifts=service.site_shifts(doc),
-            supervisors=[dict(user=m.user,label=frappe.db.get_value('User',m.user,'full_name') or m.user)
-                for m in doc.members if m.enabled and m.team_role=='Supervisor'],
+            # The people who may lead a team here: supervisors and, since P159, engineers (once each).
+            supervisors=[dict(user=u,label=frappe.db.get_value('User',u,'full_name') or u)
+                for u in dict.fromkeys(m.user for m in doc.members if m.enabled and m.team_role in ('Supervisor','Verifier'))],
             assets=[dict(name=r.asset,label=frappe.db.get_value('Asset',r.asset,'asset_name') or r.asset) for r in doc.assets]))
     # Sites for the person's own check-in, with the fence so the app can warn before sending (the server decides).
     check_in_sites=[]
@@ -111,7 +113,9 @@ def team(site,shift,search='',offset=0):
                 and not (row.responsible_supervisor in subteam and row.state != 'Draft')):
             row.entry = None
         row.state = row.state or 'Not recorded'
-        row.can_capture = (own and can_capture) or row.supervisor in subteam
+        row.can_capture = (own and marks_here) or row.supervisor in subteam  # P159: an engineer's own team too
+        if departments and row.department and row.department not in departments:
+            row.can_capture = False  # their department changed since the team was approved (review, H1)
         # P159: another team's worker of a department this person marks for: marked, flagged for the PM.
         row.other_team = bool(not row.can_capture and marks_here and row.department and row.department in departments)
         row.can_capture = row.can_capture or row.other_team
@@ -330,7 +334,8 @@ def team_request(payload):
     payload=data(payload)
     employees=payload.get('employees') or [payload.get('employee')]
     return request_log.once('team_request',payload.get('request_id'),lambda:{'requests':teams.request(
-        data(employees),payload.get('site'),payload.get('supervisor'),payload.get('remarks') or '')})
+        data(employees),payload.get('site'),payload.get('supervisor'),payload.get('remarks') or '',
+        department=payload.get('department'))})
 
 
 @frappe.whitelist(methods=['GET'])
@@ -340,7 +345,9 @@ def team_requests(site=None,state=None):
 
 @frappe.whitelist(methods=['POST'])
 def team_request_decide(name,decision,remarks='',version=None,request_id=None):
-    return request_log.once('team_request_decide',request_id,lambda:teams.decide(name,decision,remarks,version),name)
+    # A repeated request ID answers only the same decision of the same request (teams.same_decision).
+    return teams.same_decision(request_log.once('team_request_decide',request_id,
+        lambda:teams.decide(name,decision,remarks,version),name,reference_doctype='Field Team Request'),name,decision)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -412,9 +419,11 @@ def unassigned(search='',site=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def enroll(employees,site,supervisor,machine_required=0,locked=0):
-    # P159: a new worker's first team is asked for and waits for approval (teams.request); `locked` is gone.
-    return teams.request(sorted(set(data(employees))),site,supervisor,'',cint(machine_required))
+def enroll(employees,site,supervisor,machine_required=None,locked=0):
+    # P159: a new worker's first team is asked for and waits for approval (teams.request); `locked` is gone. The
+    # machine setting is the admin's: not given, the worker's own is kept (review M5).
+    return teams.request(sorted(set(data(employees))),site,supervisor,'',
+        None if machine_required in (None,'') else cint(machine_required))
 
 
 @frappe.whitelist(methods=['GET','POST'])

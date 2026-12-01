@@ -11,7 +11,7 @@ import frappe
 from frappe.utils import get_datetime, getdate, now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, eligible_supervisor, site_access, is_manager, is_hr_or_admin, site_ids, self_sites
 from erpnext_drive_integrations.custom_hr.access import approval_access, can_verify, supervised_users, verifier_for, has_membership, APPROVER
-from erpnext_drive_integrations.custom_hr.access import refuse_project_manager, member_site_ids
+from erpnext_drive_integrations.custom_hr.access import refuse_project_manager, member_site_ids, engineer_leads
 from erpnext_drive_integrations.custom_hr import domain
 
 
@@ -175,8 +175,32 @@ def project_managers_who_mark_anywhere():
     for user in domain.project_managers_who_mark(rows):
         mine=[r for r in rows if r.user==user]
         found.append({'user':user,'approver_at':sorted({r.parent for r in mine if r.team_role=='Approver'}),
-                      'marks_at':sorted({r.parent for r in mine if r.team_role in ('Supervisor','Verifier')})})
+                      'marks_at':sorted({r.parent for r in mine if r.team_role in ('Supervisor','Verifier','HR Exec')})})
     return found
+
+
+def teams_outside_departments():
+    """Read-only (for the release check, `bench --site <site> execute
+    erpnext_drive_integrations.custom_hr.service.teams_outside_departments`; review of P159, M4): active workers in
+    a team whose department is not one their supervisor marks for at that site, and active managed workers with no
+    department. Changes nothing. Answers {outside: [{employee, site, supervisor, department}], no_department:
+    [employee]}."""
+    rows=frappe.get_all('Field Worker Assignment',fields=['employee','site','supervisor'],limit=100000)
+    members=frappe.get_all('Field Site Member',filters={'parenttype':'Field Site','enabled':1,
+        'team_role':['in',['Supervisor','Verifier']]},fields=['parent','user','department'],limit=100000)
+    marks={}
+    for m in members:
+        if m.department:marks.setdefault((m.parent,m.user),set()).add(m.department)
+    outside,missing=[],[]
+    for row in rows:
+        worker=frappe.db.get_value('Employee',row.employee,['status','department'],as_dict=True) or frappe._dict()
+        if worker.get('status')!='Active':continue
+        if not worker.get('department'):
+            missing.append(row.employee)
+        elif worker.department not in marks.get((row.site,row.supervisor),set()):
+            outside.append({'employee':row.employee,'site':row.site,'supervisor':row.supervisor,
+                            'department':worker.department})
+    return {'outside':outside,'no_department':sorted(missing)}
 
 
 def transfer(employees,site,destination,scope,shift,remarks=''):
@@ -263,7 +287,8 @@ def capture(data,actor=None,evidence=None):
     details=shift_details(site,data.get('shift'),evidence['captured_at'] if evidence else moment(data));day=details['attendance_date']
     base,extra,effective=assignment(employee,site.name,day,details['name'],lock=True)
     supervisor = effective['supervisor']
-    can_capture_own_team = supervisor_access and supervisor == user
+    # P159: an engineer may lead a team like a supervisor; their own team is theirs to mark.
+    can_capture_own_team = (supervisor_access or verifier_access) and supervisor == user
     can_capture_subteam = supervisor in supervised_users(site.name, user)
     request_id=str(data.get('request_id') or '')
     if not re.fullmatch(r'[A-Za-z0-9_-]{16,80}',request_id):frappe.throw('Missing request identifier. Reopen the capture screen.')
@@ -273,11 +298,12 @@ def capture(data,actor=None,evidence=None):
     digest=hashlib.sha256(json.dumps(data,sort_keys=True,default=str).encode()).hexdigest()
     # P159: a worker of another team in one of the marker's departments is marked too, flagged; another department
     # is refused (approval_rules.mark_scope). The first mark of a worker and shift wins.
+    # Checked for the own team too: a worker whose department changed is no longer marked by it (review, H1).
     other_team=False
-    if not (can_capture_own_team or can_capture_subteam or removed) and (supervisor_access or verifier_access):
+    if not removed and (supervisor_access or verifier_access):
         from erpnext_drive_integrations.custom_hr import approval_rules, teams
-        other_team=fail_rule(approval_rules.mark_scope,False,worker.get('department'),
-                             teams.marking_departments(site.name,user))==approval_rules.OTHER_TEAM
+        other_team=fail_rule(approval_rules.mark_scope,can_capture_own_team or can_capture_subteam,
+                             worker.get('department'),teams.marking_departments(site.name,user))==approval_rules.OTHER_TEAM
     if existing:
         doc=lock_doc('Field Attendance Entry',existing)
         if doc.captured_by!=user:stop('Another supervisor has already recorded this worker for the shift.','already_marked')
@@ -431,7 +457,9 @@ def submit_entry(name, actor=None):
     # P159: a mark of another team's worker of the marker's department goes straight to the project manager,
     # flagged (`other_team_mark`): no engineer's check, never approved without the project manager.
     other_team = bool(doc.get('other_team_mark'))
-    engineer_capture = not other_team and doc.captured_by != doc.responsible_supervisor
+    # P159: an engineer's own team (an engineer leading a team) counts as an engineer's capture: straight to the PM.
+    own_engineer_team = doc.captured_by == doc.responsible_supervisor and engineer_leads(doc.site, doc.captured_by)
+    engineer_capture = not other_team and (doc.captured_by != doc.responsible_supervisor or own_engineer_team)
     role = 'Verifier' if engineer_capture else 'Supervisor'
     removed = bool(doc.get('captured_by_removed'))  # G4: decided by the project manager in the face queue
     may_send = removed or site_access(doc.site, role, user) or (other_team and site_access(doc.site, 'Verifier', user))
@@ -439,7 +467,7 @@ def submit_entry(name, actor=None):
         frappe.throw('This is not your submission.', frappe.PermissionError)
     if doc.state in ('Pending Verification', 'Submitted', 'Verified', 'Approved'):
         return {'name': doc.name, 'state': doc.state}
-    if engineer_capture and not removed:
+    if engineer_capture and not removed and not own_engineer_team:
         _, _, effective = assignment(doc.employee, doc.site, doc.attendance_date, doc.shift, lock=True)
         if (effective['supervisor'] != doc.responsible_supervisor
                 or doc.responsible_supervisor not in supervised_users(doc.site, user)):

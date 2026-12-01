@@ -107,7 +107,7 @@ def _earlier(method, request_id, user, current=False):
     return answer(json.loads(row.outcome), request_id, repeated=True)
 
 
-def once(method, request_id, action, reference=None):
+def once(method, request_id, action, reference=None, reference_doctype=None):
     """Carry `action` out once for this request ID and answer the same on every repeat.
 
     The ID is written down first, inside the same transaction as the action: a second call that arrives while the
@@ -139,7 +139,8 @@ def once(method, request_id, action, reference=None):
     result = action()
     values = {'outcome': json.dumps(result, default=str)}
     if reference:
-        values.update(reference_doctype=ENTRY, reference_name=reference)
+        # The record the call was about: an attendance entry, or what the caller names (P159: a team request).
+        values.update(reference_doctype=reference_doctype or ENTRY, reference_name=reference)
     frappe.db.set_value(LOG, row.name, values, update_modified=False)
     return answer(result, request_id)
 

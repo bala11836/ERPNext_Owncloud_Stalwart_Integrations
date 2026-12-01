@@ -27,7 +27,7 @@ from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service, handshake
 from erpnext_drive_integrations.custom_hr.access import (SUPERVISOR, VERIFIER, engineer_anywhere, is_manager,
-                                                         project_manager_anywhere, require_user, site_ids)
+                                                         project_manager_anywhere, require_user, site_ids, member_site_ids)
 
 PHONE = 'Field Face Phone'
 CHANGE = 'Field Face Change'
@@ -53,13 +53,18 @@ def needs_face_part(user):
     hold (owner, 1 December 2026, G1). P141 makes this list the admin setting `face_part_roles`."""
     if project_manager_anywhere(user):
         return False
-    roles = set(frappe.get_roles(user))
-    if is_manager(user) or face_service.HR_ROLES & roles:
+    # Owner, 1 December 2026 (P159, 11): supervisors, engineers, HR Execs (at their sites), the HR Head and the
+    # admin only; not every HR User.
+    from erpnext_drive_integrations.custom_hr import teams
+    if is_manager(user) or teams.is_hr_head(user) or teams.hr_exec_sites(user):
         return True
+    roles = set(frappe.get_roles(user))
     if not ({SUPERVISOR, VERIFIER} & roles):
         return False
-    # P158 (R7): an engineer only where a supervisor is assigned to them, the same rule as bootstrap's `verifier`.
-    return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user)
+    # P158 (R7): an engineer where a supervisor is assigned to them, the same rule as bootstrap's `verifier`; since
+    # P159 also an engineer who leads a team of their own.
+    return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user) or bool(
+        member_site_ids(user, 'Verifier') and frappe.db.exists('Field Worker Assignment', {'supervisor': user}))
 
 
 def _attestation_config():

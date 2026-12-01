@@ -23,7 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.test_custom_hr_face_rules import Base, Doc, NOW, Row  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tests'))  # the bench has a top-level `tests` package of its own, which wins over ours
+from test_custom_hr_face_rules import Base, Doc, NOW, Row  # noqa: E402
 
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 
@@ -169,7 +170,12 @@ class Roles(More):
 class Departments(More):
     def test_the_scope_of_a_mark(self):
         r = self.m.rules
-        self.assertEqual(r.mark_scope(True, 'Civil', {'Mechanical'}), 'own', 'their own team, as before')
+        self.assertEqual(r.mark_scope(True, 'Civil', {'Civil'}), 'own', 'their own team, as before')
+        self.assertEqual(r.mark_scope(True, 'Civil', set()), 'own', 'a row without a department: as before')
+        self.assertEqual(r.mark_scope(True, None, {'Civil'}), 'own')
+        with self.assertRaises(self.m.domain.RuleError) as caught:  # review H1: the department changed since
+            r.mark_scope(True, 'Mechanical', {'Civil'})
+        self.assertEqual(caught.exception.code, 'other_department')
         self.assertEqual(r.mark_scope(False, 'Civil', {'Civil', 'Survey'}), 'other_team')
         with self.assertRaises(self.m.domain.RuleError) as caught:
             r.mark_scope(False, 'Crusher', {'Civil'})
@@ -189,7 +195,7 @@ class Departments(More):
 
     def test_capture_flags_another_teams_worker_and_never_counts_it_as_a_hand_mark(self):
         capture = source('service', 'capture')
-        self.assertIn('approval_rules.mark_scope,False,worker.get(\'department\')', capture)
+        self.assertIn('approval_rules.mark_scope,can_capture_own_team or can_capture_subteam', capture)
         self.assertIn('other_team_mark=cint(other_team)', capture)
         self.assertIn('verification_required=0 if other_team else', capture)
         self.assertIn("stop('Another supervisor has already recorded this worker for the shift.','already_marked')",
@@ -204,7 +210,7 @@ class Departments(More):
         self.patch(s, 'hr_attendance', lambda doc: self.fail('approved without the project manager'))
         self.assertFalse(s.approve_without_review(Doc(site='S1', other_team_mark=1, captured_offline=0)))
         submit = source('service', 'submit_entry')
-        self.assertIn('engineer_capture = not other_team and doc.captured_by != doc.responsible_supervisor', submit)
+        self.assertIn('engineer_capture = not other_team and (doc.captured_by != doc.responsible_supervisor', submit)
         self.assertIn('doc.verification_required = 0 if other_team else', submit)
 
     def test_the_team_screen_lists_the_departments_workers_flagged(self):
@@ -309,7 +315,7 @@ class Requests(More):
         self.docs['TR-1'] = doc
         return doc
 
-    def decide(self, user, decision='Approve', version=None):
+    def decide(self, user, decision='Approve', version=1):
         self.frappe.session.user = user
         return self.m.teams.decide('TR-1', decision, '', version)
 
@@ -318,15 +324,17 @@ class Requests(More):
         self.assertEqual(self.code(lambda: self.decide('hrh@x')), 'own_request', 'even the HR Head')
         self.assertEqual(self.code(lambda: self.decide('sup@x')), 'not_allowed')
         self.assertEqual(self.code(lambda: self.decide('pm@x', version=7)), 'changed')
+        self.assertEqual(self.code(lambda: self.decide('pm@x', version=None)), 'version_needed', 'review L3')
         self.base = Row(name='FWA-1', site='S1', supervisor='sup@x', machine_required=0)
         self.docs['FWA-1'] = self.base
+        self.docs['S1'] = self.site
         self.patch(self.m.service, 'lock_doc', lambda doctype, name: self.docs[name])
         self.frappe.get_all = lambda *a, **k: []
         answer = self.decide('pm@x', version=1)
         self.assertEqual((answer['state'], answer['decided_by'], answer['version']), ('Approved', 'pm@x', 2))
         self.assertEqual(self.base.supervisor, 'sup2@x', 'approved: the team changes at once')
         self.assertEqual(self.events[0][2:4], ('sup@x', 'sup2@x'), 'the history keeps the move')
-        self.assertEqual(self.code(lambda: self.decide('pm@x')), 'already_decided')
+        self.assertEqual(self.code(lambda: self.decide('pm@x', version=2)), 'already_decided')
 
     def test_a_first_team_is_made_when_approved_and_a_rejection_changes_nothing(self):
         self.request(kind='Setup', current_supervisor=None)
@@ -430,6 +438,268 @@ class DeletedRow(More):
         self.assertIsNone(sync.row_deleted_at('S1', 'other@x'))
         self.assertIn('row_deleted_at(site.name, user)', source('face_sync', 'removal_bound'))
         self.assertIn('not row_deleted_at(site_name, user)', source('face_sync', 'removed_from'))
+
+
+# ---------- the review of P159 (behaviour) ----------
+
+class EmployeeRecord(More):
+    """H1 (a department change), H2 (the employee form asks only for whom may ask), M1 (Left), L9 (deleting)."""
+
+    def setUp(self):
+        super().setUp()
+        t, s, f = self.m.teams, self.m.service, self.frappe
+        f.session.user = 'hrx@x'
+        self.before = Row(department='Civil', status='Active')
+        self.base = Row(site='S1', supervisor='sup@x')
+        self.pending = None
+        self.departments = {'sup@x': {'Civil'}}
+
+        def get_value(doctype, filters=None, fields=None, as_dict=False, **k):
+            if doctype == 'Employee':
+                return self.before
+            if doctype == 'Field Worker Assignment':
+                return self.base
+            return None
+        f.db.get_value = get_value
+        self.patch(t, 'pending_for', lambda employee: self.pending)
+        self.patch(t, 'marking_departments', lambda site, user: self.departments.get(user, set()))
+        self.patch(t, 'is_hr_exec', lambda site, user: (site, user) == ('S1', 'hrx@x'))
+        self.patch(s, 'stop', lambda message, code='refused', exc=None: (_ for _ in ()).throw(
+            self.m.domain.RuleError(message, code)))
+
+    def employee(self, **kw):
+        values = dict(name='EMP-1', status='Active', department='Civil', custom_field_attendance_required=1)
+        values.update(kw)
+        doc = Doc(values)
+        doc.is_new = lambda: False
+        doc.flags = Row()
+        return doc
+
+    def test_a_department_changes_only_to_one_the_supervisor_marks_for(self):
+        check = self.m.teams.check_employee_change
+        self.assertEqual(self.code(lambda: check(self.employee(department='Mechanical'))), 'other_department')
+        self.departments['sup@x'] = {'Civil', 'Mechanical'}
+        self.assertIsNone(self.code(lambda: check(self.employee(department='Mechanical'))))
+
+    def test_no_department_change_while_a_team_request_waits(self):
+        self.pending = Row(name='TR-1', site='S1')
+        self.departments['sup@x'] = {'Civil', 'Mechanical'}
+        self.assertEqual(self.code(lambda: self.m.teams.check_employee_change(self.employee(department='Mechanical'))),
+                         'request_pending')
+
+    def test_only_the_hr_exec_the_hr_head_or_the_admin_sets_a_field_worker_to_left(self):
+        check, f = self.m.teams.check_employee_change, self.frappe
+        f.roles = {'hrh@x': {'HR Manager'}, 'sm@x': {'System Manager'}, 'pm@x': {'Field Attendance Approver'}}
+        for user, allowed in (('hrx@x', True), ('hrh@x', True), ('sm@x', True), ('pm@x', False), ('clerk@x', False)):
+            f.session.user = user
+            self.assertEqual(self.code(lambda: check(self.employee(status='Left'))) is None, allowed, user)
+
+    def test_leaving_ends_the_team_closes_requests_and_tells_the_pm_and_the_hr_head(self):
+        t, s, f = self.m.teams, self.m.service, self.frappe
+        base = Doc(name='FWA-1', site='S1', supervisor='sup@x')
+        request = Doc(name='TR-1', site='S1', state='Pending', revision=1)
+        self.patch(s, 'lock_doc', lambda doctype, name: base if doctype == 'Field Worker Assignment' else request)
+        events, deleted, told, cleared = [], [], [], []
+        self.patch(s, 'event', lambda *a: events.append(a))
+        self.patch(s, 'save', lambda doc: doc)
+        self.patch(s, 'notify', lambda user, title, doc=None: told.append((user, title)))
+        self.patch(t, 'site_project_managers', lambda site: ['pm@x'])
+        self.patch(t, 'hr_heads', lambda: ['hrh@x'])
+        f.db.get_value = lambda doctype, filters=None, field=None, **k: 'FWA-1'
+        f.db.set_value = lambda doctype, name, values, **k: cleared.append(values)
+        f.get_all = lambda doctype, **kw: ['TR-1'] if doctype == 'Field Team Request' else []
+        f.delete_doc = lambda doctype, name, **kw: deleted.append((doctype, name))
+        t.on_employee_left(self.employee(status='Left'))
+        self.assertEqual(deleted, [('Field Worker Assignment', 'FWA-1')])
+        self.assertEqual(events[0][2:4], ('sup@x', None), 'the history keeps the end of the team')
+        self.assertEqual((request.state, request.decision_remarks), ('Closed', 'Closed: the employee left'))
+        self.assertEqual(cleared[0], {'custom_field_initial_site': None, 'custom_field_initial_supervisor': None},
+                         'a rehire is a new onboarding: a new first team')
+        self.assertEqual(sorted(u for u, _ in told), ['hrh@x', 'pm@x'])
+        self.assertTrue(all('left' in title and 'EMP' not in title for _, title in told))
+
+    def test_the_employee_form_asks_only_for_whom_may_ask(self):
+        t, f = self.m.teams, self.frappe
+        self.patch(t, 'may_request', lambda site, user: user == 'hrx@x')
+        f.db.exists = lambda *a, **k: False
+        asked = []
+        self.patch(t, 'request', lambda *a, **k: asked.append((a, k)) or [{'name': 'TR-1'}])
+        f.session.user = 'hrx@x'
+        self.assertEqual(t.request_initial('EMP-1', 'S1', 'sup@x'), {'name': 'TR-1'})
+        self.assertEqual(asked[0][1]['actor'], 'hrx@x', 'asked as the person saving the record')
+
+    def test_someone_who_may_not_ask_is_refused_on_the_employee_form(self):
+        t, f = self.m.teams, self.frappe
+        f.session.user = 'clerk@x'
+        f.db.exists = lambda *a, **k: False
+        self.patch(t, 'require_user', lambda: 'clerk@x')
+        self.patch(t, 'may_request', lambda site, user: False)
+        self.assertEqual(self.code(lambda: t.request_initial('EMP-1', 'S1', 'sup@x')), 'not_allowed')
+
+    def test_a_record_with_a_face_is_deleted_only_once_the_employee_left(self):
+        fs, f = self.m.fs, self.frappe
+        f.db.exists = lambda *a, **k: True
+        self.patch(fs, 'delete_templates', lambda e: None)
+        self.patch(fs, 'end_consent', lambda *a, **k: None)
+        self.assertEqual(self.code(lambda: fs.on_employee_trash(Row(name='EMP-1', status='Active'))), 'not_allowed')
+        self.assertIsNone(self.code(lambda: fs.on_employee_trash(Row(name='EMP-1', status='Left'))))
+
+
+class Administrator(More):
+    """M2: Frappe answers every role for Administrator; Administrator approves nothing here."""
+
+    def test_administrator_is_no_hr_head_project_manager_or_hr_exec(self):
+        a, t, f = self.m.access, self.m.teams, self.frappe
+        f.get_roles = lambda user=None: {'HR Manager', 'HR User', 'Field Attendance Approver', 'System Manager'}
+        f.db.get_value = lambda *a, **k: 1
+        f.db.exists = lambda *a, **k: True
+        try:
+            self.assertFalse(a.is_hr_head('Administrator'))
+            self.assertFalse(a.has_membership('S1', 'Administrator', 'Approver', a.APPROVER))
+            self.assertFalse(t.is_hr_exec('S1', 'Administrator'))
+            self.assertFalse(t.may_approve('away_check_in', 'S1', 'Administrator'))
+            self.assertTrue(a.is_hr_head('hrh@x'), 'a real person holding the role')
+        finally:
+            f.get_roles = lambda user=None: f.roles.get(user, set())
+
+
+class Decisions(More):
+    """L1: a repeated request ID answers only the same decision of the same request; M5: the machine setting."""
+
+    def test_a_repeated_id_for_another_decision_is_refused(self):
+        t = self.m.teams
+        same = {'name': 'TR-1', 'state': 'Approved', 'repeated': True}
+        self.assertIs(t.same_decision(same, 'TR-1', 'Approve'), same)
+        self.assertEqual(self.code(lambda: t.same_decision(same, 'TR-1', 'Reject')), 'request_id_used')
+        self.assertEqual(self.code(lambda: t.same_decision(same, 'TR-2', 'Approve')), 'request_id_used')
+        first = {'name': 'TR-1', 'state': 'Approved'}
+        self.assertIs(t.same_decision(first, 'TR-9', 'Reject'), first, 'a first answer is never compared')
+
+    def test_the_request_log_keeps_the_team_request_as_its_record(self):
+        self.assertIn("reference_doctype='Field Team Request'", source('api', 'team_request_decide'))
+        once = source('request_log', 'once')
+        self.assertIn('reference_doctype=reference_doctype or ENTRY', once)
+
+    def test_only_the_admin_sets_machine_required_and_enroll_keeps_the_workers_own(self):
+        self.assertIn("None if machine_required in (None,'') else cint(machine_required)", source('api', 'enroll'))
+        request = source('teams', 'request')
+        self.assertIn('if machine_required is not None and not is_manager(user):', request)
+        self.assertNotIn('machine_required', source('teams', 'apply').split('if not name:')[1],
+                         'a change never alters the machine setting')
+
+
+class SiteMembers(More):
+    """M4 (a department row a team needs) and the owner's 9 (nobody adds themselves; a PM change is told)."""
+
+    def test_nobody_adds_themselves(self):
+        d = self.m.domain
+        before = [Row(user='a@x', team_role='Supervisor', enabled=1, department='Civil')]
+        after = before + [Row(user='admin@x', team_role='Approver', enabled=1)]
+        self.assertEqual(d.members_added_by_self(before, after, 'admin@x'), [('admin@x', 'Approver', None)])
+        self.assertEqual(d.members_added_by_self(before, after, 'other@x'), [])
+        self.assertEqual(d.members_added_by_self(after, after, 'admin@x'), [], 'a row they already had may stay')
+        guards = (HR / 'guards.py').read_text(encoding='utf-8')
+        self.assertIn("frappe.local.response['code']='self_added'", guards)
+
+    def test_a_change_of_project_manager_is_found_and_told_to_the_hr_head(self):
+        d, t, s, f = self.m.domain, self.m.teams, self.m.service, self.frappe
+        before = [Row(user='pm@x', team_role='Approver', enabled=1)]
+        after = [Row(user='pm2@x', team_role='Approver', enabled=1)]
+        self.assertEqual(d.project_managers_changed(before, after), (['pm@x'], ['pm2@x']))
+        self.assertEqual(d.project_managers_changed(before, before), ([], []))
+        told = []
+        self.patch(t, 'hr_heads', lambda: ['hrh@x'])
+        self.patch(s, 'notify', lambda user, title, doc=None: told.append((user, title, doc.doctype)))
+        f.conf = {'cloud_features': {'notifications': False, 'admin_alerts': False}}
+        t.tell_project_manager_change(Row(name='S1'), ['pm@x'], ['pm2@x'])
+        self.assertEqual(told, [('hrh@x', 'The project manager of a site was changed', 'Field Site')])
+
+    def test_a_department_row_a_team_still_needs_is_kept(self):
+        d = self.m.domain
+        before = [Row(user='sup@x', team_role='Supervisor', enabled=1, department='Civil'),
+                  Row(user='sup@x', team_role='Supervisor', enabled=1, department='Survey')]
+        after = before[:1]
+        self.assertEqual(d.departments_removed(before, after), {('sup@x', 'Survey')})
+        guards = (HR / 'guards.py').read_text(encoding='utf-8')
+        self.assertIn('departments_removed(before.members if before else [],self.members)', guards)
+
+    def test_the_release_check_lists_teams_outside_their_departments(self):
+        s, f = self.m.service, self.frappe
+        f.get_all = lambda doctype, **kw: (
+            [Row(employee='E1', site='S1', supervisor='sup@x'), Row(employee='E2', site='S1', supervisor='sup@x'),
+             Row(employee='E3', site='S1', supervisor='sup@x')] if doctype == 'Field Worker Assignment' else
+            [Row(parent='S1', user='sup@x', department='Civil')])
+        workers = {'E1': Row(status='Active', department='Civil'), 'E2': Row(status='Active', department='Survey'),
+                   'E3': Row(status='Active', department=None)}
+        f.db.get_value = lambda doctype, name, fields=None, **k: workers[name]
+        f.db.set_value = lambda *a, **k: self.fail('read only')
+        self.assertEqual(s.teams_outside_departments(),
+                         {'outside': [{'employee': 'E2', 'site': 'S1', 'supervisor': 'sup@x', 'department': 'Survey'}],
+                          'no_department': ['E3']})
+
+
+class OwnersDecisions(More):
+    """The owner's 8, 10 and 11 (1 December 2026, "all as recommended")."""
+
+    def test_a_face_again_after_a_model_change_is_used_at_once_only_when_it_is_the_same_person(self):
+        fs, f = self.m.fs, self.frappe
+        f.get_all = lambda doctype, **kw: ['/private/files/a.jpg'] if doctype == 'Field Attendance Entry' else []
+        f.db.get_value = lambda *a, **k: 'FILE-1'
+        f.get_doc = lambda doctype, name=None: Row(get_content=lambda: b'jpeg')
+        self.patch(fs, 'examine', lambda model, jpeg: ([1.0, 0.0], 0.9))
+        self.assertTrue(fs.same_person_after_upgrade(None, 'EMP-1', [[1.0, 0.0]], 0.45))
+        self.assertFalse(fs.same_person_after_upgrade(None, 'EMP-1', [[0.0, 1.0]], 0.45), 'another person')
+        f.get_all = lambda *a, **k: []
+        self.assertFalse(fs.same_person_after_upgrade(None, 'EMP-1', [[1.0, 0.0]], 0.45), 'no photo: it waits')
+        enrol = source('face_service', 'enrol')
+        self.assertIn('kind = MODEL_CHANGE', enrol)
+
+    def test_an_engineer_may_lead_a_team_and_its_marks_go_straight_to_the_pm(self):
+        a, f = self.m.access, self.frappe
+        f.roles = {'eng@x': {'Field Attendance Verifier'}}
+        f.db.get_value = lambda *a, **k: 1
+        f.db.exists = lambda doctype, filters=None, **k: doctype == 'Field Site Member' and filters.get('team_role') == 'Verifier'
+        self.assertTrue(a.eligible_supervisor('S1', 'eng@x'))
+        self.assertTrue(a.engineer_leads('S1', 'eng@x'))
+        submit = source('service', 'submit_entry')
+        self.assertIn('own_engineer_team = doc.captured_by == doc.responsible_supervisor and engineer_leads(', submit)
+        self.assertIn('engineer_capture = not other_team and (doc.captured_by != doc.responsible_supervisor or own_engineer_team)', submit)
+
+    def test_the_face_files_go_to_supervisors_engineers_hr_execs_the_hr_head_and_the_admin_only(self):
+        f = self.frappe
+        from erpnext_drive_integrations.custom_hr import face_phone
+        t = self.m.teams
+        self.patch(face_phone, 'project_manager_anywhere', lambda user: False)
+        self.patch(face_phone, 'site_ids', lambda user, role=None: [])
+        self.patch(face_phone, 'engineer_anywhere', lambda user: False)
+        self.patch(face_phone, 'member_site_ids', lambda user, role=None: [])
+        self.patch(t, 'hr_exec_sites', lambda user: ['S1'] if user == 'hrx@x' else [])
+        f.roles = {'hru@x': {'HR User'}, 'hrx@x': {'HR User'}, 'hrh@x': {'HR Manager'}, 'sm@x': {'System Manager'}}
+        self.assertEqual([u for u in ('hru@x', 'hrx@x', 'hrh@x', 'sm@x') if face_phone.needs_face_part(u)],
+                         ['hrx@x', 'hrh@x', 'sm@x'], 'not every HR User')
+
+
+class ChatRooms(unittest.TestCase):
+    """The owner's 1: a site room, a team room per supervisor's or engineer's team, a room per department."""
+
+    def test_the_rooms_follow_the_approved_teams_and_departments(self):
+        from erpnext_drive_integrations.chat_rooms import rules
+        site = {'name': 'S1', 'label': 'Site', 'enabled': True, 'labels': {},
+                'members': [{'user': 'sup', 'team_role': 'Supervisor', 'enabled': True, 'department': 'D1'},
+                            {'user': 'eng', 'team_role': 'Verifier', 'enabled': True, 'department': 'D2'},
+                            {'user': 'pm', 'team_role': 'Approver', 'enabled': True}],
+                'workers': [{'user': 'w1', 'supervisor': 'sup', 'department': 'D1'},
+                            {'user': 'w2', 'supervisor': 'eng', 'department': 'D2'}]}
+        names = {u: u + '.x' for u in ('sup', 'eng', 'pm', 'w1', 'w2')}
+        rooms = rules.wanted_rooms([site], names)
+        self.assertEqual(rooms['site-s1']['members'], ['eng.x', 'pm.x', 'sup.x'])
+        self.assertEqual(rooms['team-s1-sup.x']['members'], ['pm.x', 'sup.x', 'w1.x'], 'with the team\'s worker')
+        self.assertEqual(rooms['team-s1-eng.x']['members'], ['eng.x', 'pm.x', 'w2.x'], 'an engineer leading a team')
+        self.assertEqual(rooms['dept-s1-d1']['members'], ['sup.x', 'w1.x'])
+        self.assertEqual(rooms['dept-s1-d2']['members'], ['eng.x', 'w2.x'])
+        self.assertEqual(rooms['dept-s1-d1']['kind'], 'department')
+        hooks = (ROOT / 'erpnext_drive_integrations' / 'chat_rooms' / 'hooks.py').read_text(encoding='utf-8')
+        self.assertIn('"Field Worker Assignment"', hooks)
 
 
 if __name__ == '__main__':

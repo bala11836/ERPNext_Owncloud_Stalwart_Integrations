@@ -569,6 +569,10 @@ def worker_standing(employee):
     """Where one worker stands, for their supervisor, engineer, project manager, HR or the manager."""
     user = require_user()
     site, supervisor = face_service.worker_site(employee), face_service.worker_supervisor(employee)
-    if not (face_service.is_manager(user) or face_service.is_hr(user) or face_service.may_enrol(user, site, supervisor)):
+    # Review of P159 (L6): the admin, the HR Head, the HR Exec of the worker's site, and as before the project
+    # manager and the worker's own team (may_enrol); not every HR User.
+    from erpnext_drive_integrations.custom_hr import teams
+    if not (face_service.is_manager(user) or face_service.is_hr_head(user) or teams.is_hr_exec(site, user)
+            or face_service.may_enrol(user, site, supervisor)):
         refuse('You cannot see this worker.', 'not_your_worker', frappe.PermissionError)
     return face_attempts.standing(employee, face_service.all_rules())

@@ -68,13 +68,25 @@ departments change.
    - **Staff** who check in themselves (office staff with an employee record and a login).
 6. The system refuses, and you must not try to work around:
    - **the project manager as a supervisor, engineer or HR Exec of the same site** (`pm_also_marks`): a project
-     manager approves, never marks or does HR's work. They are not a supervisor or engineer anywhere else either;
+     manager approves, never marks or does HR's work. At **another** site the save is not refused, but a project
+     manager anywhere is refused every mark, registration and team request everywhere when they try to act, so do
+     not list them as a supervisor, engineer or HR Exec anywhere (the release check
+     `project_managers_who_mark_anywhere` lists anyone who is);
+   - **you adding yourself** to the member list, in any role (`self_added`): another admin adds you;
    - a person listed twice for the same role and department;
-   - a supervisor whose engineer is not an engineer of this site.
+   - a supervisor whose engineer is not an engineer of this site;
+   - removing a supervisor's or engineer's department row while their team still has workers of that department
+     (ask for those workers' team changes first).
+
+   Every change of the site's **project manager** is told to the HR Head (bell, Inbox, admin alert inbox): expect a
+   question from them if it was not agreed.
+
+   An **engineer may lead a team** of their own, like a supervisor (owner, 1 December 2026); that team's marks go
+   straight to the project manager, since nobody checks their own marks.
 
    An **HR Exec may also be a supervisor** of the site (for a few support employees); their marks go to the project
-   manager like anyone's. Nobody registers their own face, so an HR Exec's own face is registered by the HR Head or
-   another HR Exec.
+   manager like anyone's. Nobody registers their own face, and an HR person's face (an HR Exec's) is registered by
+   the **HR Head or the admin**.
 
 **4. The site's settings (admin), each with its default.**
 
@@ -104,8 +116,12 @@ departments change.
     | A supervisor review (many hand marks) | Either |
 
     Fixed and not on the screen: **approving attendance** and **confirming a face registration** are the project
-    manager's alone. Nobody approves their own request, whatever the screen says. Every change to the screen is kept
-    in its history.
+    manager's alone. Nobody approves their own request, whatever the screen says, and a project manager never
+    confirms their own away check-in. Every change to the screen is kept in its history.
+
+    **Mind the HR Head's own requests:** where an item is set to **HR Head** and there is only one HR Head, that
+    person's own requests (a team they asked for) can be approved by nobody. Set such an item to **Either**, or have a
+    second HR Head.
 
 **6. The hand-marking and exception settings, once for all projects (the owner decides the numbers).**
 
@@ -120,16 +136,25 @@ departments change.
 13. Desk, **Field Attendance Exception Settings**: days before an open exception is reminded of (default 3, range 1
     to 14).
 
-**7. Teams, then faces (HR Exec, then the approvers).**
+**7. Check the departments (admin).**
 
-14. The **HR Exec** asks for every worker's first team: the worker, and the supervisor of the worker's department
-    ([teams](field-teams.md)). A team never crosses departments.
-15. The **project manager** or the **HR Head** (as the approval screen says) approves the teams. Until a worker's
+14. Run the read-only release check `teams_outside_departments` (the module README: `bench --site <site> execute
+    erpnext_drive_integrations.custom_hr.service.teams_outside_departments`): it lists workers whose department their
+    supervisor does not mark for, and workers with no department. Settle every row before day one.
+
+**8. Teams, then faces (HR Exec, then the approvers).**
+
+15. The **HR Exec** asks for every worker's first team: the worker, and the supervisor (or engineer) of the
+    worker's department ([teams](field-teams.md)). A team never crosses departments.
+16. The **project manager** or the **HR Head** (as the approval screen says) approves the teams. Until a worker's
     team is approved, nobody can mark them (`no_team`).
-16. The **HR Exec** registers each worker's face ([face enrolment](field-face-enrolment-and-consent.md)); the
+17. The **HR Exec** registers each worker's face ([face enrolment](field-face-enrolment-and-consent.md)); the
     **project manager** confirms each one. A worker can be registered while their first team waits; until the face
     is confirmed they cannot be marked.
-17. Day one: the supervisors mark their teams by face.
+18. Day one: the supervisors mark their teams by face.
+
+Chat rooms follow by themselves: a site room, a room per supervisor's or engineer's team (with the team's workers who
+have a login) and a room per department at the site. Nobody makes them by hand.
 
 ## Checks
 

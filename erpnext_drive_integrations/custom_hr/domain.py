@@ -73,15 +73,57 @@ PM_ALSO_MARKS = ('A project manager approves and does not mark attendance or do 
 
 
 def project_managers_who_mark(members):
-    """The users a site lists, enabled, both as project manager (Approver) and as supervisor or engineer (Supervisor,
-    Verifier), sorted (owner, 1 December 2026: a project manager approves and never does transactional work such as
-    marking). `members` are rows with `user`, `team_role` and `enabled`."""
+    """The users a site lists, enabled, both as project manager (Approver) and as supervisor, engineer or HR Exec
+    (Supervisor, Verifier, HR Exec; P159), sorted (owner, 1 December 2026: a project manager approves and never does
+    transactional work such as marking). `members` are rows with `user`, `team_role` and `enabled`."""
     roles = {}
     for m in members:
         get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
         if get('enabled') and get('user'):
             roles.setdefault(get('user'), set()).add(get('team_role'))
     return sorted(u for u, r in roles.items() if 'Approver' in r and r & {'Supervisor', 'Verifier', 'HR Exec'})
+
+
+def _enabled_rows(rows):
+    found = set()
+    for m in rows or ():
+        get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
+        if get('enabled') and get('user'):
+            found.add((get('user'), get('team_role'), get('department') or None))
+    return found
+
+
+SELF_ADDED = 'Nobody adds themselves to a site’s member list: another admin does (owner, 1 December 2026).'
+
+
+def members_added_by_self(before, after, actor):
+    """The rows this person adds (or switches on) for themselves in a save of a site's members (P159, 9): refused,
+    whatever their role. A row they already had may stay."""
+    if not actor or actor == 'Administrator':
+        return []
+    return sorted(r for r in _enabled_rows(after) - _enabled_rows(before) if r[0] == actor)
+
+
+def project_managers_changed(before, after):
+    """(removed, added) project managers of a site in one save (P159, 9: every change alerts the HR Head)."""
+    def pms(rows):
+        return {r[0] for r in _enabled_rows(rows) if r[1] == 'Approver'}
+    old, new = pms(before), pms(after)
+    return sorted(old - new), sorted(new - old)
+
+
+def departments_removed(before, after):
+    """{(user, department)} that the site's supervisor and engineer rows named before a save and no longer name (an
+    enabled row deleted, switched off or given another department). Rows have `user`, `team_role`, `enabled`,
+    `department` (review of P159, M4)."""
+    def named(rows):
+        found = set()
+        for m in rows or ():
+            get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
+            if get('enabled') and get('team_role') in ('Supervisor', 'Verifier') and get('department'):
+                found.add((get('user'), get('department')))
+        return found
+    return named(before) - named(after)
 
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):

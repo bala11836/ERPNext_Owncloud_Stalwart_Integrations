@@ -81,7 +81,8 @@ location answers `mock_location` too (P136):
 | `other_department`, `not_your_team` | `save_capture` (and the face calls that mark): the worker belongs to another department than the ones the person marks for; or neither side names a department and the worker is not in the person's team (P159) |
 | `already_marked` | `save_capture`: another supervisor recorded this worker for the shift first (P159) |
 | `shift_moves_off` | `move` with `This shift`: workers are not moved for one shift any more (P159) |
-| `no_department`, `same_team`, `supervisor_needed`, `request_pending`, `other_site`, `company_mismatch`, `site_disabled`, `already_assigned`, `own_request`, `approver_unknown` | team requests (P159, see `team_request`) |
+| `no_department`, `same_team`, `supervisor_needed`, `request_pending`, `other_site`, `company_mismatch`, `site_disabled`, `already_assigned`, `own_request`, `approver_unknown`, `version_needed` | team requests (P159, see `team_request`) |
+| `self_added` | `save_site` (and the Field Site form): the person saving adds themselves to the member list; another admin does it (P159) |
 | `not_for_hr`, `already_decided` | `hr_confirm`: the check-in needs no HR confirmation; it was decided already |
 | `pm_also_marks` | `save_site` (and the Field Site form): one person is the site's project manager and also a supervisor, engineer or HR Exec (owner, 1 December 2026; HR Exec since P159) |
 | `changed` | `review`, `verify`, `self_correct`: the entry changed since the person opened it (417, `TimestampMismatchError`; P158) |
@@ -543,8 +544,11 @@ departments: the new supervisor must mark for the worker's department at the sit
 
 ### `team_request` (POST)
 
-Takes `payload`: `site`, `supervisor` (the new team's supervisor), `employees` (1 to 100) or `employee`, optional
-`remarks` (at most 2,000 characters) and `request_id` (a repeat gets the first answer). Answers `requests[]`, one per
+Takes `payload`: `site`, `supervisor` (the new team's lead: a supervisor or, since the owner's decision of
+1 December 2026, an engineer of the site), `employees` (1 to 100) or `employee`, optional `remarks` (at most 2,000
+characters), `department` (a team change only: the worker's new department, one the new lead marks for; written on
+the employee record when the change is approved) and `request_id` (a repeat gets the first answer). The machine
+setting is the admin's: anyone else's request keeps the worker's own. Answers `requests[]`, one per
 worker (see `team_requests`). Refused: `not_allowed` (not the site's HR Exec, the HR Head or the admin; a project
 manager never), `request_pending` (one waits for this worker already; the same request again answers it),
 `other_department` (the supervisor does not mark for the worker's department here), `no_department` (the worker's
@@ -558,16 +562,19 @@ expects the move to happen at once.
 
 ### `team_requests` (GET)
 
-Takes `site` and `state` (`Pending` by default, `Approved` or `Rejected`), both optional. Answers at most 200, oldest
+Takes `site` and `state` (`Pending` by default, `Approved`, `Rejected` or `Closed`: closed without a decision because
+the employee left), both optional. Answers at most 200, oldest
 first, those the person may see (the admin and the HR Head all; a project manager or HR Exec their sites'; everyone
 their own): `name`, `site`, `employee`, `employee_name`, `department`, `kind` (`Setup` or `Change`),
-`current_supervisor`, `new_supervisor`, `machine_required`, `state`, `remarks`, `requested_by`, `requested_at`,
+`new_department`, `current_supervisor`, `new_supervisor`, `machine_required`, `state`, `remarks`, `requested_by`, `requested_at`,
 `decided_by`, `decided_at`, `decision_remarks`, `revision`, `version` (the same number: send it back with the
 decision) and `can_decide`.
 
 ### `team_request_decide` (POST)
 
-Takes `name`, `decision` (`Approve` or `Reject`), optional `remarks`, `version` and `request_id`. Approved, the team
+Takes `name`, `decision` (`Approve` or `Reject`), `version` (required: `version_needed` without it), optional
+`remarks` and `request_id` (a repeat answers the first answer only for the same decision of the same request;
+otherwise `request_id_used`). Approved, the team
 is set or changed at once (the worker's shift allocations from today follow; Field Assignment Event keeps the
 history) and the new supervisor is told; the person who asked is told either way. Answers the request as in
 `team_requests`. Refused: `not_allowed` (the approval screen does not name the person: `team_setup_approver` or
@@ -786,7 +793,8 @@ worker without a site is listed for nobody). Answers
 `registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
 person's own registration), and since P135 `kind` (`first` since 1 December 2026, `second`, `look_alike`,
-`reregistration`, `after_deletion`),
+`reregistration`, `after_deletion`, and since P159 `model_change`: registered again after the face model changed,
+when the server could not confirm it is the same person as the confirmed old face),
 `requested_by` and `request_reason` (a re-registration's request), `failed_photos_score` (the new face against the
 failed photos), and `version` (the waiting registration's time, to send back with the decision). No templates, no
 photographs.

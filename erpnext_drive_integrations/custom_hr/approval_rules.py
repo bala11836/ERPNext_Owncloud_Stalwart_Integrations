@@ -83,10 +83,13 @@ NOT_YOURS = 'This worker is no longer assigned to you. Refresh your team.'
 def mark_scope(own_team, worker_department, marker_departments):
     """Whom a supervisor or engineer may mark at their project (P159): their own team (`OWN`); a worker of another
     team in one of their departments (`OTHER_TEAM`, flagged for the project manager); never another department
-    (`other_department`). Without departments on both sides only their own team, as before (`not_your_team`)."""
-    if own_team:
-        return OWN
+    (`other_department`), not even one of their own team whose department changed since the team was approved
+    (review of P159, H1). Without departments on both sides only their own team, as before (`not_your_team`)."""
     departments = {d for d in (marker_departments or ()) if d}
+    if own_team:
+        if worker_department and departments and worker_department not in departments:
+            raise RuleError(OTHER_DEPARTMENT, 'other_department')
+        return OWN
     if worker_department and worker_department in departments:
         return OTHER_TEAM
     if worker_department and departments:
@@ -96,8 +99,8 @@ def mark_scope(own_team, worker_department, marker_departments):
 
 SETUP, CHANGE = 'Setup', 'Change'
 KINDS = (SETUP, CHANGE)
-PENDING, APPROVED, REJECTED = 'Pending', 'Approved', 'Rejected'
-STATES = (PENDING, APPROVED, REJECTED)
+PENDING, APPROVED, REJECTED, CLOSED = 'Pending', 'Approved', 'Rejected', 'Closed'
+STATES = (PENDING, APPROVED, REJECTED, CLOSED)  # Closed: without a decision, when the employee left
 DECISIONS = ('Approve', 'Reject')
 REMARKS_LIMIT = 2000
 

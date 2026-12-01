@@ -45,8 +45,11 @@ always sees attendance that did not come from the worker's own team.
 
 **Changing a team (HR Exec).**
 
-4. Choose the worker and the new supervisor, of the **same department**: teams never cross departments
-   (`other_department`). Send the request.
+4. Choose the worker and the new supervisor (or engineer) of the **same department**: teams never cross
+   departments (`other_department`). A worker who really moves to **another department** goes with a team change
+   that names the new department: the new supervisor must mark for it, and the department is written on the
+   employee record when the change is approved. The department on the employee record cannot be changed by hand to
+   one the worker's supervisor does not mark for, nor while a request for the worker waits. Send the request.
 5. One request waits per worker at a time (`request_pending`). Until it is approved, the worker **stays in the old
    team**.
 
@@ -61,11 +64,14 @@ always sees attendance that did not come from the worker's own team.
 **Marking another supervisor's worker (supervisor or engineer).**
 
 8. On any day a supervisor or engineer may mark a worker of **another team of their own department**, by face as
-   usual. It is a normal face mark: not a hand mark, and it does not count towards any hand-marking limit.
+   usual. A face mark of such a worker is a normal face mark: not a hand mark, and it does not count towards any
+   hand-marking limit. A **real hand mark or a picked name** of such a worker (after the failed face checks) is a hand
+   mark like any other: it counts towards that worker's and that supervisor's limits.
 9. The entry is **flagged** ("marked by another team's supervisor of the department") and goes straight to the
    project manager. It skips the engineer's check and is never approved by itself.
-10. A worker of **another department** is refused (`other_department`). The first supervisor to mark a worker for
-    a shift wins; a second is refused (`already_marked`).
+10. A worker of **another department** is refused (`other_department`), and so is a worker of your own team
+    whose department was changed since. The first supervisor to mark a worker for a shift wins; a second is refused
+    (`already_marked`).
 
 **The project manager's view.**
 
@@ -94,6 +100,11 @@ entry. Nothing else needs to be written down.
 - **A request was approved by mistake:** ask for a change back; the history keeps both.
 - **The approver is away:** the approval screen says who else may approve (either, by default). Stand-ins come with
   the delegation matrix (P110).
+- **The only HR Head asked for it and the item says "HR Head":** nobody can approve their own request. Ask the admin
+  to set the item to Either, or have a second HR Head.
+- **A worker left:** setting them to Left (the HR Exec, the HR Head or the admin only) ends their team and closes
+  their waiting requests. If they are rehired, it is a new onboarding: a new first team asked for and approved, and
+  a new face registered and confirmed.
 
 ## Private companion
 

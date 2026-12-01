@@ -97,7 +97,29 @@ SOPs: [setting up a project](../../docs/sop/field-project-setup.md), [teams](../
   was removed because they left (`removed[]`, code `employment_ended`).
 - **Approving attendance is the project manager's alone**, in the code: approving or rejecting entries, the face
   queue's captures, and reviewing a rejection's exception. Not the admin, not HR; only the delegation matrix (P110)
-  may later change it.
+  may later change it. The user Administrator holds none of the roles that decide approvals (`access.holds_role`).
+- **After the review of P159 and the owner's further decisions (1 December 2026):**
+  - a worker's own team no longer marks them once their department is not one the marker marks for; the employee
+    record refuses such a department, and any department change while a team request waits; a team change may carry
+    the worker's new department (`department`, written on the record when approved);
+  - removing a department row a team still needs is refused when the site is saved; the read-only release check
+    `bench --site <site> execute erpnext_drive_integrations.custom_hr.service.teams_outside_departments` lists teams
+    outside their departments and workers with no department;
+  - the employee form's first team becomes a request only for someone who may ask at that site (`not_allowed`
+    otherwise); only the HR Exec of the project, the HR Head or the admin sets a field worker to Left, which ends the
+    team (Field Assignment Event), closes waiting requests (state Closed) and tells the project manager and the HR
+    Head; a rehire is a new onboarding; an employee with a registered face is deleted only once Left;
+  - an **engineer may lead a team** like a supervisor; its marks go straight to the project manager;
+  - **nobody adds themselves** to a site's member list (`self_added`); every change of a site's project manager is
+    told to the HR Head (bell, Inbox, admin alert inbox);
+  - a face registered again after a **face-model change** is used at once only when the server finds it is the same
+    person as the confirmed old face (the latest approved face-matched attendance photos, read with the new model,
+    against the match line); otherwise it waits for the project manager (kind `model_change`);
+  - the **face files** go to supervisors, engineers, HR Execs, the HR Head and the admin only (`needs_face_part`);
+  - duplicate-face names and a worker's standing are told to the admin, the HR Head and the site's HR Exec (and the
+    standing to the worker's project manager and own team), not to every HR User; an HR person's face is registered
+    by the HR Head or the admin;
+  - `team_request_decide` needs `version`; a repeated request ID answers only the same decision of the same request.
 
 **The approval screen** (Single doctype **Field Approval Settings**, `/app/field-approval-settings`; the System
 Manager changes it; version history on; defaults and ranges in one place, `approval_rules.py`, checked on save):

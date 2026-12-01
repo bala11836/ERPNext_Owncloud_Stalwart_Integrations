@@ -4,8 +4,9 @@ first face registration waits for the project manager, HR links the attendance i
 the engineer's check has no send-back either (Verify or Flag). One test (or more) per point, each failing without
 its code.
 
-The services run for real here (service.review_entry and review_many, attendance_exception, exception_rules); only
-Frappe, the records, the notification service and the admin alert inbox are faked. The live part runs on the test
+The services run for real here (service.review_entry and review_many, attendance_exception, exception_rules, and
+since the review of P159 (L12) the notification service and the admin alert inbox too); only Frappe and the records
+are faked. The live part runs on the test
 site in custom_hr/integration_tests.py.
 """
 import json
@@ -20,8 +21,10 @@ sys.path.insert(0, str(ROOT))
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 NOW = datetime(2026, 12, 1, 9)
 EXCEPTION = 'Field Attendance Exception'
-FAKED = ('frappe', 'frappe.utils', 'frappe.utils.password', 'erpnext_drive_integrations.notifications.service',
+FAKED = ('frappe', 'frappe.utils', 'frappe.utils.password', 'frappe.rate_limiter',
+         'erpnext_drive_integrations.notifications.service', 'erpnext_drive_integrations.notifications.rules',
          'erpnext_drive_integrations.admin_alerts.api')
+RECORD, ALERT = 'Notification Record', 'System Alert'  # the real modules' records, kept in the test's stores
 # The people of the tests, by name, so a test can say that none of them is named in an alert.
 NAMES = ('Asha Worker', 'Sam Supervisor', 'Pat Manager', 'sup@x', 'pm@x', 'EMP-1')
 
@@ -46,13 +49,21 @@ class Record(Row):
 
     def insert(self, **kw):
         store = self['_store']
-        self['name'] = self.get('name') or f'exc{len(store) + 1:03d}'
+        prefix = {RECORD: 'rec', ALERT: 'alert'}.get(self.get('doctype'), 'exc')
+        self['name'] = self.get('name') or f'{prefix}{len(store) + 1:03d}'
         store[self['name']] = self
+        if self.get('_written') is not None:
+            self['_written'].append(dict(self))
         return self
 
     def save(self, **kw):
         self['_saved'] = self.get('_saved', 0) + 1
+        if self.get('_written') is not None:
+            self['_written'].append(dict(self))
         return self
+
+    def update(self, values=None, **kw):
+        dict.update(self, values or {}, **kw)
 
 
 def fake_frappe():
@@ -92,6 +103,8 @@ def matches(record, filters):
             op, arg = wanted
             if (op == 'in' and value not in arg) or (op == '>=' and (value is None or value < arg)):
                 return False
+            if op == 'is' and (arg == 'set') != bool(value):
+                return False
         elif value != wanted:
             return False
     return True
@@ -104,13 +117,20 @@ class Base(unittest.TestCase):
         cls.frappe, utils = fake_frappe()
         password = types.ModuleType('frappe.utils.password')
         password.encrypt = password.decrypt = lambda value: value
-        cls.notices = types.ModuleType('notifications.service')
-        cls.alerts = types.ModuleType('admin_alerts.api')
+        limiter = types.ModuleType('frappe.rate_limiter')
+        limiter.rate_limit = lambda **kw: (lambda fn: fn)
+        cls.frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+        utils.escape_html = lambda text: str(text)
+        utils.get_url = lambda path='': 'https://erp.example' + str(path or '')
         sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils, 'frappe.utils.password': password,
-                            'erpnext_drive_integrations.notifications.service': cls.notices,
-                            'erpnext_drive_integrations.admin_alerts.api': cls.alerts})
-        for name in [m for m in sys.modules if m.startswith('erpnext_drive_integrations.custom_hr')]:
+                            'frappe.rate_limiter': limiter})
+        for name in [m for m in sys.modules if m.startswith(('erpnext_drive_integrations.custom_hr',
+                                                             'erpnext_drive_integrations.notifications',
+                                                             'erpnext_drive_integrations.admin_alerts'))]:
             del sys.modules[name]
+        from erpnext_drive_integrations.admin_alerts import api as alerts
+        from erpnext_drive_integrations.notifications import service as notices
+        cls.alerts, cls.notices = alerts, notices
         from erpnext_drive_integrations.custom_hr import (attendance_exception, domain, exception_rules, face_service,
                                                           service)
         cls.m = types.SimpleNamespace(exc=attendance_exception, rules=exception_rules, domain=domain,
@@ -123,8 +143,42 @@ class Base(unittest.TestCase):
                 sys.modules.pop(key, None)
             else:
                 sys.modules[key] = module
-        for name in [m for m in sys.modules if m.startswith('erpnext_drive_integrations.custom_hr')]:
+        for name in [m for m in sys.modules if m.startswith(('erpnext_drive_integrations.custom_hr',
+                                                             'erpnext_drive_integrations.notifications',
+                                                             'erpnext_drive_integrations.admin_alerts'))]:
             del sys.modules[name]
+
+    # What the real notification service and alert inbox wrote, read back from the test's stores.
+    @property
+    def inbox(self):
+        """[(sorted users, kind, doctype, name, {reason, site})], one per thing told, in order."""
+        groups = {}
+        for row in self.records.values():
+            key = (row.get('kind'), row.get('reference_doctype'), row.get('reference_name'))
+            entry = groups.setdefault(key, [set(), {'reason': row.get('reason'), 'site': row.get('site')}])
+            entry[0].add(row.get('user'))
+        return [(sorted(users), *key, more) for key, (users, more) in groups.items()]
+
+    @property
+    def raised(self):
+        """[(source, {key, severity, state, title, detail, link})], one per write of an alert."""
+        out = []
+        for row in self.alert_writes:
+            source, key = row['alert_key'].split(':', 1)
+            out.append((source, {'key': key, 'severity': row.get('severity'), 'title': row.get('title'),
+                                 'detail': row.get('detail'), 'link': row.get('link'),
+                                 'state': 'resolved' if row.get('status') == 'Resolved' else 'open'}))
+        return out
+
+    @property
+    def resolved(self):
+        """[(doctype, name)] whose waiting records were closed, each once."""
+        out = []
+        for row in self.records.values():
+            pair = (row.get('reference_doctype'), row.get('reference_name'))
+            if row.get('closed') and pair not in out:
+                out.append(pair)
+        return out
 
     def setUp(self):
         f, m = self.frappe, self.m
@@ -134,17 +188,17 @@ class Base(unittest.TestCase):
         f.roles = {'hr@x': {'HR Manager'}, 'admin@x': {'System Manager'}, 'pm@x': {'Field Attendance Approver'},
                    'pmhr@x': {'Field Attendance Approver', 'HR Manager'}, 'sup@x': {'Field Supervisor'},
                    'clerk@x': {'Employee'}, 'hrx@x': {'HR User'}}
-        self.patched, self.exceptions, self.bells, self.inbox, self.resolved, self.raised = [], {}, [], [], [], []
+        self.patched, self.exceptions, self.bells = [], {}, []
+        self.records, self.alert_store, self.alert_writes = {}, {}, []
         self.entries, self.singles, self.saved_entries, self.attendance, self.locked = {}, {}, [], {}, []
         self.employees = {'EMP-1': None}
-        self.notices.notify = lambda users, kind, doctype, name, **kw: self.inbox.append(
-            (sorted(users), kind, doctype, name, kw))
-        self.notices.resolve = lambda doctype, name, current_state=None: self.resolved.append((doctype, name))
-        self.alerts.enabled = lambda: True
-        self.alerts.validate = lambda body: dict(body)
-        self.alerts.upsert = lambda source, alert: self.raised.append((source, alert))
+        f.enqueue = lambda *a, **k: None
+        f.UniqueValidationError = type('UniqueValidationError', (Exception,), {})
 
         def get_value(doctype, filters=None, fields=None, as_dict=False, **kw):
+            if doctype == ALERT:
+                row = next((d for d in self.alert_store.values() if matches(d, filters)), None)
+                return Row(name=row['name'], status=row.get('status')) if row else None
             if doctype == EXCEPTION and isinstance(filters, dict):
                 return next((n for n, d in self.exceptions.items() if matches(d, filters)), None)
             if doctype == 'Attendance':
@@ -165,22 +219,38 @@ class Base(unittest.TestCase):
                 return [u for u, held in f.roles.items() if held & roles]
             if doctype == EXCEPTION:
                 return [Row(d) for d in self.exceptions.values() if matches(d, filters)]
+            if doctype == RECORD:
+                return [Row(d) for d in self.records.values() if matches(d, filters)]
             return []
 
         def get_doc(arg, name=None):
             if isinstance(arg, dict):
+                if arg.get('doctype') == RECORD:
+                    return Record(arg, _store=self.records)
+                if arg.get('doctype') == ALERT:
+                    return Record(arg, _store=self.alert_store, _written=self.alert_writes)
                 return Record(arg, _store=self.exceptions, flags=types.SimpleNamespace(field_service=False))
             if arg == EXCEPTION:
                 return self.exceptions[name]
+            if arg == ALERT:
+                return self.alert_store[name]
             raise LookupError(name)
+
+        def set_value(doctype, name, field, value=None, **kw):
+            store = {RECORD: self.records, ALERT: self.alert_store}.get(doctype, self.exceptions)
+            values = field if isinstance(field, dict) else {field: value}
+            store[name].update(values)
+            if doctype == RECORD and 'open_key' in values and values['open_key'] is None:
+                store[name]['closed'] = True
 
         f.db = types.SimpleNamespace(
             get_value=get_value, exists=lambda doctype, name=None: (
                 name in self.exceptions if doctype == EXCEPTION and isinstance(name, str)
                 else any(matches(d, name) for d in self.exceptions.values())
-                if doctype == EXCEPTION else False),
+                if doctype == EXCEPTION
+                else any(matches(d, name) for d in self.records.values()) if doctype == RECORD else False),
             get_singles_dict=lambda doctype, cast=False: dict(self.singles),
-            set_value=lambda doctype, name, field, value=None, **kw: self.exceptions[name].__setitem__(field, value),
+            set_value=set_value,
             savepoint=lambda name: None, rollback=lambda **k: None, sql=lambda *a, **k: self.locked.append(a))
         f.get_all, f.get_doc = get_all, get_doc
         f.db.escape = lambda value: f"'{value}'"
@@ -401,7 +471,9 @@ class Alerts(Base):
     def test_the_exception_waits_in_the_inbox_of_the_reviewers(self):
         name = self.rejected()['exception']
         users, kind, doctype, docname, more = self.inbox[0]
-        self.assertEqual((users, kind, doctype, docname), (['pm@x', 'pmhr@x'], 'decide', EXCEPTION, name))
+        # The real notification service gives the person whose action caused it no Inbox item: the project manager
+        # who rejected has the exception in their bell and list, the other project manager in the Inbox.
+        self.assertEqual((users, kind, doctype, docname), (['pmhr@x'], 'decide', EXCEPTION, name))
         self.assertEqual(more['reason'], 'verify')
         from erpnext_drive_integrations.notifications import rules as notice_rules
         self.assertEqual(notice_rules.about(EXCEPTION), 'attendance', 'the phone says "Attendance waiting"')
@@ -415,7 +487,7 @@ class Alerts(Base):
     def test_a_broken_alert_inbox_does_not_undo_the_rejection(self):
         def broken(source, alert):
             raise RuntimeError('inbox down')
-        self.alerts.upsert = broken
+        self.patch(self.alerts, 'upsert', broken)
         self.assertEqual(self.rejected()['state'], 'Rejected')
         self.assertEqual(len(self.exceptions), 1)
 

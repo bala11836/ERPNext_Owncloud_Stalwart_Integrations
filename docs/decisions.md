@@ -6,6 +6,63 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### P159 after its review, and the owner's further decisions on chat rooms, faces, members, engineers and face files
+
+- **Who approves teams stays on the screen, as built (review M3).** The owner put both on the approval screen:
+  "Setting up a team ... HR EXEC CAN ALSO DO IT BUT PM OR HR HEAD WILL APPROVE" and "Changing a worker's team =>
+  HR Exec => HR Head or PM". Nobody approves their own request (`own_request`), and a project manager never confirms
+  their own away check-in, whatever the screen says. With an item set to the HR Head and only one HR Head, that
+  person's own requests need "Either" or a second HR Head (the setup SOP says so).
+- **A department follows the team, never the other way round (review H1).** A worker's own team no longer marks
+  them once their department is not one the marker marks for (`other_department`); the employee record refuses a
+  department the worker's supervisor does not mark for, and any department change while a team request waits. A
+  worker who really moves to another department goes with a team change that names the new department
+  (`team_request` `department`, Field Team Request `new_department`), written on the record when approved. Removing
+  a supervisor's or engineer's department row that their team still needs is refused when the site is saved (M4);
+  a read-only release check lists teams outside their departments and workers with no department
+  (`service.teams_outside_departments`, also in the promotion plan).
+- **The employee form asks only for whom may ask (review H2).** The first team named on an employee record becomes
+  a request only when the person saving it may ask at that site (the HR Exec, the HR Head, the admin); anyone else
+  who edits Employees is refused (`not_allowed`).
+- **Leaving and rehiring (review M1, L9).** Only the HR Exec of the worker's project, the HR Head or the admin sets
+  a field worker to Left. That ends the team (the assignment goes; a Field Assignment Event, with no new supervisor,
+  keeps the history), closes waiting team requests (new state Closed), clears the first team named on the record,
+  and tells the project manager and the HR Head. A rehire is a new onboarding: a new first team asked for and
+  approved, a new face registered and confirmed. An employee record with a registered face cannot be deleted
+  before it is Left.
+- **Administrator approves nothing (review M2).** Frappe answers every role for the user Administrator, so
+  `access.holds_role` gives Administrator none of the roles that decide approvals (HR Head, project manager, HR
+  Exec); for anyone else the roles come from their Has Role rows.
+- **Smaller points of the review.** The machine setting stays the admin's (M5): `enroll` keeps the worker's own
+  when none is given, and a team change never alters it. A repeated request ID answers only the same decision of
+  the same team request (L1), and the request log names the team request as its record. One bad value on the
+  approval screen falls back item by item (L2). `team_request_decide` needs the version (L3). Requests and decisions
+  lock the employee, then the request, then the site, then the user (L4). Whose face a duplicate is, and a worker's
+  standing, are told to the admin, the HR Head, the HR Exec of the worker's site and (standing) the worker's project
+  manager and own team, no longer to every HR User (L6). An HR person's face (an HR Exec's) is registered by the HR
+  Head or the admin (L11). An HR Exec row also lets that person check in at the site (L7, intended). A real hand mark
+  or a picked name of another team's worker counts as a hand mark (L8).
+- **Chat rooms follow the teams (owner, 1 December 2026, "all as recommended", 1).** Each site keeps its site room
+  and one room per supervisor's team, now also per engineer who leads a team, with the team's workers who have a
+  login; and gets one room per department (its supervisors, engineers and workers there). The rooms follow approved
+  teams by themselves (a team's change, or its end when the worker leaves, starts the site's room sync). Department
+  names come from the records; the production layout stays in the private settings.
+- **A face registered again after a face-model upgrade (owner, 8).** It is used at once only when the server finds
+  it is the same person as the confirmed old face: the photos of the worker's latest approved, face-matched
+  attendance entries are read with the new model and the best must reach the match line (Field Face Settings).
+  Otherwise, or without such a photo, it waits for the project manager (kind `model_change`). The old face's own
+  numbers are of the old model and cannot be compared.
+- **Nobody adds themselves to a site (owner, 9).** A save that adds or switches on a member row for the person saving
+  it is refused (`self_added`): another admin does it. Every change of a site's project manager is told to the HR
+  Head: bell, Inbox (`inform`, when the notification service is on) and the admin alert inbox.
+- **An engineer may lead a team (owner, 10).** A team's lead is a supervisor or an engineer of the site; an
+  engineer's own team's marks count as the engineer's capture and go straight to the project manager (nobody checks
+  their own marks).
+- **Face files on phones (owner, 11).** Only supervisors, engineers (also one who leads a team), HR Execs, the HR Head
+  and the admin get the face part (the download and the add-on manifest follow it); not every HR User. A project
+  manager still gets none. The download itself is still the company's registered faces for every one of them; making
+  it per site is not part of this.
+
 ### Teams by department, HR's two levels, team requests, one approval screen, no manual face removal (P159)
 
 - **Two levels of HR (owner, 1 December 2026: "there'll be 2 levels in HR. HR Head that see all projects and HR exec
@@ -64,9 +121,8 @@ discussion that led to a decision is not repeated here.
 - **A deleted member row (the G4 gap).** A supervisor or engineer removed by deleting their row from the site,
   not by switching it off, still has the offline captures they took before go to the project manager: the time of
   the removal comes from the Field Site's version history (`face_sync.row_deleted_at`).
-- **Not changed, for the owner:** a face registered again after the face model changed is still used at once
-  without the project manager's confirmation, as before (P135); an engineer is still no team's own supervisor (a team
-  belongs to a supervisor; the engineer marks the teams assigned to them and, flagged, the department's others).
+- **Then decided by the owner the same day** (see the entry above): a face registered again after a model change
+  waits unless the server confirms the same person, and an engineer may lead a team.
 
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 

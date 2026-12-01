@@ -9,6 +9,13 @@
       "restart": ["every ERP service"]
     },
     {
+      "name": "Field attendance: read-only release checks (P159)",
+      "paths": ["erpnext_drive_integrations/custom_hr/**"],
+      "stacks": ["erp"],
+      "steps": ["before and after the migrate, run the read-only checks and settle every row they list: bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark, ...service.project_managers_who_mark_anywhere and ...service.teams_outside_departments (workers whose department their supervisor does not mark for, and workers with no department)"],
+      "restart": []
+    },
+    {
       "name": "ERP core and pinned apps",
       "paths": ["deployment/upstream-lock.json", "deployment/build-lock.json", "deployment/python-constraints.txt", "tools/prepare_erp_image.py", "tools/build_erp_core.py"],
       "stacks": ["erp"],

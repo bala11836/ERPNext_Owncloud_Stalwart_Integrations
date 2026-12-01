@@ -6,7 +6,7 @@ runs them as ONNX files (pinned in [`../../face-models.json`](../../face-models.
 exact script and tool versions that made them, and the evidence that they give the same answers as the ONNX files.
 
 The files are not yet listed in `face-models.json`. That entry is added after an independent rebuild has
-confirmed the checksums below.
+confirmed the files. A rebuild on another machine can differ in a few bits of one weight (see "Reproducibility").
 
 ## Files
 
@@ -64,7 +64,9 @@ commands below run from the checkout's root and use a folder next to it, `../min
        -r deployment/face-models/minifasnet-litert/requirements.txt
    ```
 
-   (On Windows the interpreter is `conv\Scripts\python.exe`.)
+   (On Windows the interpreter is `conv\Scripts\python.exe`.) On Windows, TensorFlow 2.19 installs only with long
+   paths enabled (`LongPathsEnabled` = 1 under `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem`) or from a short
+   folder such as `C:\b`; otherwise pip stops on a path that is too long.
 
 2. Put the two original ONNX files in the working folder's `models/` subfolder. The repository's fetch tool
    downloads every pinned face model (also the larger AuraFace file) and refuses any file whose checksum differs;
@@ -75,8 +77,8 @@ commands below run from the checkout's root and use a folder next to it, `../min
    cp deployment/face-models/minifasnet-litert/convert.py ../minifasnet-build/
    ```
 
-3. Run the conversion from the working folder, once per model. The script blocks all network access before it
-   imports any conversion library, and refuses an ONNX file whose checksum differs from the pin:
+3. Run the conversion from the working folder, once per model. The script blocks all network access and the
+   starting of other programs before it imports any conversion library, and refuses an ONNX file whose checksum differs from the pin:
 
    ```
    cd ../minifasnet-build
@@ -88,7 +90,8 @@ commands below run from the checkout's root and use a folder next to it, `../min
    with an error if it does not match). The results are `out/<model>/<model>_float32.tflite`. onnx2tf also writes a
    float16 file and a SavedModel there; they are not used.
 
-4. Compare with this folder: `sha256sum out/*/*_float32.tflite` against `SHA256SUMS`.
+4. Compare with this folder: `sha256sum out/*/*_float32.tflite` against `SHA256SUMS`. On another machine the
+   checksum can differ (and `convert.py` then exits with "SHA-256 differs"); compare as in "Reproducibility".
 
 What `convert.py` takes care of, so the steps above stay simple:
 
@@ -105,18 +108,22 @@ What `convert.py` takes care of, so the steps above stay simple:
 - **No other programs.** onnx2tf can start other programs, which the network block does not cover:
   onnx-simplifier when it is on `PATH`, and `flatc` plus `curl` (which downloads a schema) when
   `copy_onnx_input_output_names_to_tflite` is on and `flatc` is installed. The script switches both features off
-  (`not_use_onnxsim=True`, `copy_onnx_input_output_names_to_tflite=False`). It also replaces `subprocess.Popen` with a
-  class that raises, before it imports onnx2tf, so starting any program fails, also during the import. (A class,
-  not a function: Python's own `asyncio` subclasses `Popen` when TensorFlow imports it.) A test run that logged every attempt
-  recorded none. The original conversion ran without onnx-simplifier and without `flatc` on `PATH`, so both settings
+  (`not_use_onnxsim=True`, `copy_onnx_input_output_names_to_tflite=False`). Right after importing `subprocess`, before numpy
+  and onnx2tf are imported, it also makes these raise: `subprocess.Popen` (replaced by a class, because Python's own
+  `asyncio` subclasses `Popen` when TensorFlow imports it), `os.system`, `os.execl`, `os.execle`, `os.execlp`,
+  `os.execlpe`, `os.execv`, `os.execve`, `os.execvp`, `os.execvpe`, `os.spawnl`, `os.spawnle`, `os.spawnlp`,
+  `os.spawnlpe`, `os.spawnv`, `os.spawnve`, `os.spawnvp`, `os.spawnvpe`, `os.posix_spawn`, `os.posix_spawnp` and
+  `os.startfile` (each only where the platform has it), and `_winapi.CreateProcess` on Windows. `os.popen`,
+  `subprocess.run` and the other `subprocess` helpers go through `Popen`. A test run that logged every attempt recorded none. The original conversion ran without onnx-simplifier and without `flatc` on `PATH`, so both settings
   give the same bytes as the published files.
 - Everything else is the original call: `batch_size=1` and `check_onnx_tf_outputs_elementwise_close_full=True`
   (onnx2tf compares every intermediate tensor with ONNX Runtime; all of them matched).
 
 ## Reproducibility
 
-The conversion is **deterministic**. On Windows x86-64 with Python 3.11.3, every rebuild gave exactly the checksums
-above:
+The conversion is **deterministic on one machine**, but **not byte-identical across machines**. On the machine that
+made the files (Windows x86-64, AMD Ryzen 7 5800H: AVX2, no AVX-512; Python 3.11.3), every rebuild gave exactly the
+checksums above:
 
 | Rebuild | Result |
 |:--|:--|
@@ -131,9 +138,28 @@ The environments before 1 December 2026 were installed with `uv pip install`, wh
 bound of a package's `Requires-Python`; it installed `backports-strenum` 1.3.1 (`<3.11`), which pip refuses on 3.11.
 `requirements.txt` now pins 1.2.8 (`<4.0`), the version pip accepts; with it the bytes are the same.
 
-The files contain no timestamp or path. Not tested: Linux, macOS or ARM. The converter's output is expected to be the
-same there, but this has not been shown. If a rebuild on another system gives a different checksum, the cause is the
-platform's build of TensorFlow, not the script, and the numeric check below decides whether the file is acceptable.
+The files contain no timestamp or path. **On another machine the bytes can differ**, so `SHA256SUMS` identifies the
+files that ship, not what every rebuild gives. An independent rebuild on another Windows x86-64 machine (Python
+3.11.3, the same `requirements.txt` and `convert.py`, 1 December 2026; its processor also has AVX2 and no AVX-512)
+gave the same bytes on two clean runs there, but different from ours:
+
+| Model | Shipped (`SHA256SUMS`) | Another machine's rebuild |
+|:--|:--|:--|
+| V2 | `895b6c1e…a6f6` | `a249a01f…7952` |
+| V1SE | `4978ad69…50a2` | `b0ddde56…2ef3` |
+
+The sizes, graph, operators, tensors, names, shapes and metadata were identical. Exactly one buffer differed in each
+model: the `[128, 512]` weight of the second-to-last `FULLY_CONNECTED` (the MatMul with its BatchNormalization folded
+in), by at most 3.7e-9 (V2) and 1.9e-9 (V1SE), against weights of about 0.02. The cause is most likely the order of
+floating-point operations when TensorFlow folds the constants on that processor; it is not proven, and AVX-512 is
+not the difference, since neither machine has it. On 500 seeded random inputs in LiteRT 2.4.1 (one thread), the
+largest output difference was 4.8e-7 and in the live score 1.2e-7: far under the 2.5e-6 to 2.8e-6 measured against
+the ONNX files below, so no decision changes.
+
+**How to compare a rebuild from another machine:** if the SHA-256 matches, it is the same file. If not, check that
+(1) the size and the model structure (operators, tensors, names, shapes, metadata) are identical, (2) only constant
+buffers differ, each by no more than about 1e-8, and (3) on the same seeded inputs the outputs stay within about
+3e-6 of the shipped file's. Not tested: Linux, macOS or ARM.
 
 ## Evidence that the answers do not change
 

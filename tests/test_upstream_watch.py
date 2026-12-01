@@ -319,6 +319,28 @@ class RepositoryInventoryTests(unittest.TestCase):
         found = [f['id'] for f in uw.check(Fake(), {**c, 'advisories_only': True}, TODAY, set(), {}, False)]
         self.assertEqual(found, ['advisory:onnx@1.17.0:GHSA-open-1'])
 
+    def test_a_tool_pinned_on_purpose_still_reports_licence_changes_and_end_of_life(self):
+        class Fake(uw.Watch):
+            def github(self, path):
+                if path == '/repos/onnx/onnx/license?ref=1.17.0':  # the tag is v1.17.0
+                    raise urllib.error.HTTPError(path, 404, 'Not Found', {}, None)
+                return {'/repos/onnx/onnx/releases?per_page=50': [{'tag_name': 'v1.23.2', 'body': ''}],
+                        '/repos/onnx/onnx/security-advisories?per_page=100&state=published': [],
+                        '/repos/onnx/onnx': {'license': {'spdx_id': 'AGPL-3.0'}},
+                        '/repos/onnx/onnx/license?ref=v1.17.0': {'license': {'spdx_id': 'Apache-2.0'}},
+                        '/repos/onnx/onnx/license?ref=v1.23.2': {'license': {'spdx_id': 'Apache-2.0'}}}[path]
+        policy = json.loads((ROOT / 'deployment/licence-policy.json').read_text())
+        real = uw.fetch
+        uw.fetch = lambda url, data=None, headers=None: [{'cycle': '1', 'latest': '1.23.2', 'eol': '2026-01-01'}]
+        try:
+            c = {'key': 'onnx', 'name': 'ONNX', 'github': 'onnx/onnx', 'endoflife': 'onnx', 'version': '1.17.0',
+                 'exposure': 'build', 'advisories_only': True}
+            found = {f['id']: f for f in uw.check(Fake(), c, TODAY, set(), {}, True, policy)}
+        finally:
+            uw.fetch = real
+        self.assertEqual(sorted(found), ['eol:onnx@1.17.0:1', 'licence:onnx@1.17.0:default-branch:AGPL-3.0'])
+        self.assertIn('our version is under Apache-2.0', found['licence:onnx@1.17.0:default-branch:AGPL-3.0']['title'])
+
     def test_service_runs_unprivileged_and_daily(self):
         service = (ROOT / 'deployment/upstream-watch.service.example').read_text()
         timer = (ROOT / 'deployment/upstream-watch.timer.example').read_text()

@@ -437,7 +437,8 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
             return (answer.get('license') or {}).get('spdx_id') or 'none'
 
         pinned = c.get('commit') or version
-        ours_spdx = (at(pinned) if pinned else None) or old or spdx
+        # a version's tag is often 'v' + version (TensorFlow, ONNX, LiteRT); a commit pin has no such variant
+        ours_spdx = (pinned and (at(pinned) or (not c.get('commit') and at('v' + pinned)))) or old or spdx
         places = [('default branch', spdx, 'https://github.com/' + c['github'])]
         if newest.get('tag'):
             places.append(('release ' + newest['tag'], at(newest['tag']),

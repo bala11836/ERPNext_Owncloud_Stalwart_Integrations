@@ -130,7 +130,7 @@ object Inbox {
     /** An attendance sheet without its workers: there is nothing to look at, so nothing is decided as a whole. */
     fun workersMissing(item: Item): Boolean = item.entries.isEmpty() && (item.kind == ItemKind.ATTENDANCE_VERIFY || item.kind == ItemKind.ATTENDANCE_APPROVE)
 
-    fun amount(item: Item): String? = item.amount?.let { runCatching { Money.indian(Money.parse(it)) }.getOrNull() }
+    fun amount(item: Item): String? = item.amount?.let { runCatching { Money.rupees(Money.parse(it)) }.getOrNull() }
 
     /**
      * The server sent an amount this app cannot read, or none for a payment or a purchase. Nobody signs an amount

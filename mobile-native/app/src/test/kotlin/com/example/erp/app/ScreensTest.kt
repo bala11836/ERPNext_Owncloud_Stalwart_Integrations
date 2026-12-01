@@ -612,7 +612,7 @@ class ScreensTest {
         shown("REJECTED (1)")
         shown("DUE TODAY (1)")
         tap("Payment to a supplier")
-        shown("1,50,000.00")
+        shown("₹1,50,000.00")
         shown("Prepared by Accounts, S. Example")
         // No Approve until the person says they have looked at it.
         assertEquals(0, compose.onAllNodes(hasText("Approve with your fingerprint") and hasClickAction()).fetchSemanticsNodes().size)
@@ -621,7 +621,7 @@ class ScreensTest {
         fingerprintMatches = false
         tap("Approve with your fingerprint")
         shown("Not signed. 4 tries left. After 5 misses in a row the key is erased.")
-        assertEquals(listOf("Approve 1,50,000.00: Payment to a supplier"), signed)
+        assertEquals(listOf("Approve ₹1,50,000.00: Payment to a supplier"), signed)
         fingerprintMatches = true
         tap("Approve with your fingerprint")
         shown("Approved. It moves on to the next step.")
@@ -1037,7 +1037,7 @@ class ScreensTest {
     @Test
     fun delegateOnAnAlertOpensTheDelegateScreenOfThatThingAndSignsNothingByItself() {
         show(Palettes.LIGHT, goTo = Place.INBOX, goItem = InboxJump("payment", InboxJump.Start.DELEGATE))
-        shown("Payment to a supplier · 1,50,000.00")
+        shown("Payment to a supplier · ₹1,50,000.00")
         shown("Only this one")
         checkLayout("delegate, from an alert")
         assertEquals(emptyList<String>(), signed)

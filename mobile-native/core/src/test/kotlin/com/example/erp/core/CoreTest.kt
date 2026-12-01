@@ -15,6 +15,8 @@ class MoneyTest {
         assertEquals("999.00", Money.indian(BigDecimal("999")))
         assertEquals("1,000.00", Money.indian(BigDecimal("1000")))
         assertEquals("1,50,000.00", Money.indian(BigDecimal("150000")))
+        assertEquals("₹1,50,000.00", Money.rupees(BigDecimal("150000")))
+        assertEquals("-₹1,000.00", Money.rupees(BigDecimal("-1000")))
         assertEquals("12,34,56,789.50", Money.indian(BigDecimal("123456789.5")))
         assertEquals("-1,50,000.25", Money.indian(BigDecimal("-150000.25")))
         assertEquals("1,00,000", Money.indian(BigDecimal("100000"), decimals = 0))

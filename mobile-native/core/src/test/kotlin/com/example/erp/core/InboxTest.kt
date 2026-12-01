@@ -47,10 +47,10 @@ class InboxTest {
     @Test
     fun theFingerprintQuestionSaysExactlyWhatIsSigned() {
         val payment = item("p", ItemKind.PAYMENT).copy(title = "Payment to a supplier", amount = "150000")
-        assertEquals("Approve 1,50,000.00: Payment to a supplier", Inbox.question(Decision.APPROVED, payment))
-        assertEquals("Reject 1,50,000.00: Payment to a supplier", Inbox.question(Decision.REJECTED, payment))
+        assertEquals("Approve ₹1,50,000.00: Payment to a supplier", Inbox.question(Decision.APPROVED, payment))
+        assertEquals("Reject ₹1,50,000.00: Payment to a supplier", Inbox.question(Decision.REJECTED, payment))
         // The sender writes the title: it cannot push the amount away, and it is cut to one short line.
-        assertEquals("Approve 1,50,000.00: " + "T".repeat(80), Inbox.question(Decision.APPROVED, payment.copy(title = "T".repeat(300))))
+        assertEquals("Approve ₹1,50,000.00: " + "T".repeat(80), Inbox.question(Decision.APPROVED, payment.copy(title = "T".repeat(300))))
         // An amount this app cannot read is never signed.
         assertNull(Inbox.amount(payment.copy(amount = "12x")))
         assertFalse(Inbox.canDecide(payment.copy(amount = "12x")))
@@ -58,12 +58,12 @@ class InboxTest {
         assertFalse(Inbox.canDecide(payment.copy(amount = null)))
         assertTrue(Inbox.canDecide(item("leave")))
         // Line breaks and invisible direction marks never reach the question.
-        assertEquals("Approve 1,50,000.00: Tea 00.005", Inbox.question(Decision.APPROVED, payment.copy(title = "Tea\n\u202E00.005")))
+        assertEquals("Approve ₹1,50,000.00: Tea 00.005", Inbox.question(Decision.APPROVED, payment.copy(title = "Tea\n\u202E00.005")))
         assertEquals(null, LockRules.missWords(0))
         assertEquals("Not signed. 1 try left. After 5 misses in a row the key is erased.", LockRules.missWords(4))
         assertEquals("Approve: Item a", Inbox.question(Decision.APPROVED, item("a")))
-        assertEquals("1,25,00,000.50", Inbox.amount(payment.copy(amount = "12500000.5")))
-        assertEquals("From Engineer, A. Example · waiting 1 h · 1,50,000.00", Inbox.rowLine(payment, now))
+        assertEquals("₹1,25,00,000.50", Inbox.amount(payment.copy(amount = "12500000.5")))
+        assertEquals("From Engineer, A. Example · waiting 1 h · ₹1,50,000.00", Inbox.rowLine(payment, now))
     }
 
     @Test

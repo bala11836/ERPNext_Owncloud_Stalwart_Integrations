@@ -64,6 +64,18 @@ replaced, closed when done, and tied to the decision log, the SOPs and these gui
   (decision log, "Design decisions about use are written into the SOPs in the same change (P96)").
 - **Every decision written down as a guide: workflow, logic, code.** Owner, 1 December 2026 (working agreements):
   without it, setting up becomes trial and error. These guides are that rule.
+- **Every decision since day one is in its SOP** (owner, 1 December 2026: "not from today … we need to reflect all
+  decisions in the SOP … I'll not remind you on this"; P162). Each decision-log entry carries a Where line naming the
+  SOP or guide that holds it, or "no manual step: <reason>".
+- **Every decision is checked for its record** (owner, 1 December 2026: "build the check"; P161).
+  `tools/check_decisions_documented.py` runs on every push and pull request, forks included. A pull request fails
+  when:
+  - a decision entry it adds or changes names no SOP or guide in its Where line (or "no manual step: <reason>");
+  - a named file is missing;
+  - an SOP or guide it changes has an open point without a P item;
+  - it changes behaviour without changing its SOP or guide, unless its description says "No doc change: <reason>".
+
+  `--all` lists the older entries still to bring in (P162); when P162 is done, the check covers every entry.
 
 ## 5. In the code
 
@@ -72,6 +84,7 @@ replaced, closed when done, and tied to the decision log, the SOPs and these gui
 | Public copy | `docs/p-list.md`, `docs/p-list/<app>.md`, `docs/p-closed.md` |
 | Private tools (operations repository) | `tools/p_index.py`, `tools/publish_p_list.py` (`--public-docs`, `--report`), `tools/p_close.py` (`--finished`, `--item`, `--outcome`, `--reason`, `--dry-run`) |
 | Records here | `docs/decisions.md`, `docs/sop/`, `docs/guides/` |
+| The record check (P161) | `tools/check_decisions_documented.py` (`--base origin/<branch>` in a pull request, `--all` for the worklist), run by `.github/workflows/check.yml` |
 | Session routine | `CLAUDE.md`, `AGENTS.md` |
 
 **Settings:** none.

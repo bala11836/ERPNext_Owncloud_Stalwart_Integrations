@@ -344,6 +344,20 @@ Made against: v16.60.2 (`2df0425`).
   re-check** the three rows in each Desk application and Insights' left pane; **silent** if the framework renames
   those entries or Insights changes the control (a row would do nothing or be hidden, the Collapse would show).
 
+- **Phone layout like Mail (P153, owner, 1 December 2026; made against Frappe 16.60.2):**
+  `public/narrow-layout-20261201.js` (after the module header). Under 768 px, a menu button of ours
+  (`.uf-menu-button`) at the start of every page's `.page-head .title-area` opens Frappe's own sidebar as a drawer
+  from the left: our CSS gives `.body-sidebar-container.expanded .body-sidebar` and `.overlay` a fixed position and a
+  height (Frappe 16.60's drawer sizing, `Sidebar.set_height()`, is no longer called). The page title's tap,
+  `frappe.ui.mobile_nav.open_navigation` (Frappe's bottom panel), is replaced on the instance by the same drawer. The
+  module header's rows move to a bar of ours along the bottom (`.uf-bottom-bar`); each button clicks its row. On
+  crossing 768 px either way it calls `frappe.ui.mobile_nav.close_sheet()`, `Sidebar.load_expanded_state()` and
+  `apply_expanded_state()`, because Frappe decides the drawer or the full sidebar only when a page loads. On a
+  desktop the folded sidebar (the rail) shows our rows as icons only. **Upgrade: re-check** in each Desk
+  application at phone width and full width, widening and narrowing without a reload; **silent** if Frappe renames
+  `open_navigation`, `close_sheet`, `load_expanded_state`, `apply_expanded_state`, `.title-area` or the drawer's
+  classes (the button would do nothing, or the bottom panel would come back).
+
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
 - **What:** relabels `bootinfo.module_sidebars[*].app` for our modules; filters

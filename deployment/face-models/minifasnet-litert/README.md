@@ -106,7 +106,8 @@ What `convert.py` takes care of, so the steps above stay simple:
   onnx-simplifier when it is on `PATH`, and `flatc` plus `curl` (which downloads a schema) when
   `copy_onnx_input_output_names_to_tflite` is on and `flatc` is installed. The script switches both features off
   (`not_use_onnxsim=True`, `copy_onnx_input_output_names_to_tflite=False`). It also replaces `subprocess.Popen` with a
-  function that raises before it calls onnx2tf, so starting any program fails. A test run that logged every attempt
+  class that raises, before it imports onnx2tf, so starting any program fails, also during the import. (A class,
+  not a function: Python's own `asyncio` subclasses `Popen` when TensorFlow imports it.) A test run that logged every attempt
   recorded none. The original conversion ran without onnx-simplifier and without `flatc` on `PATH`, so both settings
   give the same bytes as the published files.
 - Everything else is the original call: `batch_size=1` and `check_onnx_tf_outputs_elementwise_close_full=True`
@@ -120,11 +121,15 @@ above:
 | Rebuild | Result |
 |:--|:--|
 | Fresh folder, original ONNX copies, the environment that made the files | identical bytes, both models |
-| Fresh folder, a **new** environment installed only from `requirements.txt` (`--require-hashes`) and this `convert.py` | identical bytes, both models |
+| Fresh folder, a **new** environment installed with `python -m pip install --require-hashes -r requirements.txt` (pip 22.3.1, 1 December 2026) and this `convert.py` | identical bytes, both models |
 | onnx-simplifier on `PATH` and switched off | identical bytes |
 | Tensor-name copying on (no `flatc` installed) and off | identical bytes |
 | A different random calibration file | identical bytes |
 | Repeated clean runs (output deleted first) | identical bytes |
+
+The environments before 1 December 2026 were installed with `uv pip install`, which does not apply the upper
+bound of a package's `Requires-Python`; it installed `backports-strenum` 1.3.1 (`<3.11`), which pip refuses on 3.11.
+`requirements.txt` now pins 1.2.8 (`<4.0`), the version pip accepts; with it the bytes are the same.
 
 The files contain no timestamp or path. Not tested: Linux, macOS or ARM. The converter's output is expected to be the
 same there, but this has not been shown. If a rebuild on another system gives a different checksum, the cause is the

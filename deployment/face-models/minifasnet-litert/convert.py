@@ -70,15 +70,19 @@ import numpy as np  # noqa: E402
 if not os.path.isfile(CALIBRATION):
     np.save(CALIBRATION, np.random.default_rng(0).random((20, 128, 128, 3), dtype=np.float32))
 
+
+class _NoProgram(subprocess.Popen):
+    """Replaces subprocess.Popen. A class, because libraries subclass Popen when imported (asyncio)."""
+
+    def __init__(self, *args, **kwargs):
+        raise OSError("starting another program is refused during the conversion")
+
+
+# onnx2tf can start other programs (onnxsim; flatc and curl for tensor renaming); none may run,
+# also not while onnx2tf and its libraries are being imported.
+subprocess.Popen = _NoProgram
+
 import onnx2tf  # noqa: E402
-
-
-def _no_program(*args, **kwargs):
-    raise OSError("starting another program is refused during the conversion")
-
-
-# onnx2tf can start other programs (onnxsim; flatc and curl for tensor renaming); none may run.
-subprocess.Popen = _no_program
 
 onnx2tf.convert(
     input_onnx_file_path=work,

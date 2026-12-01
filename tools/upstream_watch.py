@@ -222,6 +222,10 @@ def inventory(source, profile):
         for models in read('deployment/face-models.json')['sources']:
             if models.get('watch'):  # Hugging Face sources have no feed the watch reads (watch: null)
                 add(models['watch'], github=repo(models['repository']), commit=models['commit'])
+    for key, spec in sources.items():  # build tools pinned in a requirements file (P95 LiteRT conversion)
+        if spec.get('requirements'):
+            pins = re.findall(r'^([A-Za-z0-9._-]+)==([^\s;]+)', (source / spec['requirements']).read_text(), re.M)
+            add(key, version=dict((n.lower(), v) for n, v in pins)[spec['osv']['name']])
 
     files = sorted((source / 'deployment/stacks').glob('*.json')) + [source / 'deployment/build-lock.json']
     files += sorted(p for d in ('deployment', 'integrations') for p in (source / d).rglob('Dockerfile*'))
@@ -460,6 +464,8 @@ def check(watch, c, today, kev, licences, licence_due, policy=None):
         step('GitHub compare', branch)
     if c.get('github') and licence_due:
         step('GitHub licence', licence)
+    if c.get('advisories_only'):  # pinned on purpose: a newer release is no finding, only advisories and licence
+        out = [f for f in out if f['id'].split(':', 1)[0] not in ('release', 'major')]
     if hold:  # a recorded licence hold: newer releases are not for us (P124)
         for f in out:
             if f['id'].split(':', 1)[0] in ('release', 'major'):

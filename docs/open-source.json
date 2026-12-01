@@ -733,7 +733,9 @@
       ],
       "status": "adopted",
       "note": "1.28.8, the ONNX to LiteRT converter, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt; run with the network blocked (it would download sample images); includes onnx-tensorflow code (Apache-2.0, IBM and LeapMind); licences read from the installed package, 1 December 2026",
-      "not_watched": "a build tool run by hand for one conversion, pinned with hashes; a new version only through a pull request that rebuilds the models and compares their checksums"
+      "watch": [
+        "onnx2tf"
+      ]
     },
     {
       "name": "TensorFlow",
@@ -744,7 +746,9 @@
       ],
       "status": "adopted",
       "note": "2.19.0, the LiteRT converter onnx2tf calls, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt; licence read from the installed package",
-      "not_watched": "a build tool run by hand for one conversion, pinned with hashes; a new version only through a pull request that rebuilds the models and compares their checksums"
+      "watch": [
+        "tensorflow"
+      ]
     },
     {
       "name": "LiteRT (ai-edge-litert)",
@@ -755,7 +759,9 @@
       ],
       "status": "adopted",
       "note": "2.4.1, the Python interpreter onnx2tf imports and the runtime of the equivalence check, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt; licence read from the installed package",
-      "not_watched": "a build tool run by hand for one conversion, pinned with hashes; a new version only through a pull request that rebuilds the models and compares their checksums"
+      "watch": [
+        "ai-edge-litert"
+      ]
     },
     {
       "name": "ONNX",
@@ -766,7 +772,9 @@
       ],
       "status": "adopted",
       "note": "1.17.0, reads the model for onnx2tf, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt; licence read from the installed package",
-      "not_watched": "a build tool run by hand for one conversion, pinned with hashes; a new version only through a pull request that rebuilds the models and compares their checksums"
+      "watch": [
+        "onnx"
+      ]
     },
     {
       "name": "ONNX Runtime",
@@ -777,7 +785,9 @@
       ],
       "status": "adopted",
       "note": "1.18.1, the reference in onnx2tf's ONNX-against-TensorFlow check, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt; licence read from the installed package",
-      "not_watched": "a build tool run by hand for one conversion, pinned with hashes; a new version only through a pull request that rebuilds the models and compares their checksums"
+      "watch": [
+        "onnxruntime"
+      ]
     },
     {
       "name": "ControlFace10K",

@@ -67,9 +67,23 @@ tested.
   merging first put untested code on the branch production is built from, and production-only settings once broke
   Mail inside the portal.
 - **Code → repository → test → production, always.** Owner, 17 November 2026 (project principles).
+- **Another author's work reaches `main` only with its own acceptance; no branch is built on an unaccepted pull
+  request.** Decision log, 29 November 2026, "Another author's work reaches main only with its own acceptance (P123)",
+  after a colleague's pull request reached `main` inside one of ours without its own review.
+- **The outside-work check reads the pull request's own commits, and only a maintainer's "Accepted outside work"
+  line counts.** Decision log, 30 November 2026, "The outside-work check reads only a maintainer's acceptance, on the
+  pull request's own commits (P123)" (owner: "review and rectify"): a contributor can edit their own pull request's
+  text, and GitHub's merge commit changes on every run. How a reviewer does it: the
+  [pull request review SOP](../sop/pull-request-review.md).
 - **Every pull request carries its promotion plan; a release is finished only when the drift check is clean.**
   Decision log, "Every release lists the stacks it reaches and ends with a clean drift check (P59)" (owner,
   21 November 2026): a release missed the website stack.
+- **Deployments move to GitHub Actions (decided, built in part):** a pull request deploys its branch to test and
+  records it; closing without merging resets test (built); a merge promotes the same tested build to production after
+  the owner's approval in a protected environment; public job logs stay neutral, secrets stay on the servers, forks
+  never run on our runners, and a break-glass procedure covers GitHub being down. Decision log, 21 November 2026,
+  "Deployments move to GitHub Actions … (P71)" (owner: "lets go with this github ci/cd"). Until it is built, the
+  [production release SOP](../sop/production-release.md) is done by hand.
 - **The drift check also compares mounted runtime files, and runs its own code from `main`.** Decision log,
   26 November 2026, "The drift check compares mounted runtime files, and runs its own code from main (P99)".
 - **Security before features:** advisories checked before every promotion; a known high or critical flaw blocks

@@ -37,6 +37,8 @@ discussion that led to a decision is not repeated here.
   backup, release, monitoring, sign-in, roles and leavers guides), `integrations/monitoring/https_probe.py` (`CERTIFICATE_DAYS`) and `tests/test_https_monitor.py`;
   P28 in the work list for the admin-rights rule, P160 for the 90-day deletion.
 
+*Where:* `docs/sop/offline-usb-copy.md`, `docs/sop/restore-one-item.md`, `docs/sop/production-approval-and-break-glass.md`, `docs/sop/certificate-expiry.md`, `docs/sop/admin-impersonation.md`, `docs/sop/super-admin-dual-approval.md`, `docs/guides/operations-backups-and-recovery.md`, `docs/guides/operations-release-and-promotion.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
 
 - **Owner (1 December 2026):** "rc9 is running on test now. we move this to production. when 9 arrives, we install
@@ -105,6 +107,8 @@ discussion that led to a decision is not repeated here.
   by the check itself.
 - **Where:** `tools/check_foreign_commits.py`, `.github/maintainers.txt`, `.github/workflows/check.yml`,
   `CONTRIBUTING.md`, `tests/test_foreign_commits.py`. AI-assisted by Claude Code.
+
+*Where:* `docs/sop/pull-request-review.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### The chat's sign-in and sign-out page is plain, not Element's photo (P129)
 
@@ -476,6 +480,8 @@ discussion that led to a decision is not repeated here.
   network change waits for a person who sees the whole picture.
 - **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md` (P162).
 
+*Where:* `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
 
 - **Decision (owner, 30 November 2026):** the Drive stays on ownCloud Infinite Scale (oCIS). The next Drive move is
@@ -548,6 +554,8 @@ discussion that led to a decision is not repeated here.
   contributors; `tests/test_foreign_commits.py`.
 - **Why a list of authors and not "commits of another pull request":** our own stacked pull requests (a branch on
   another of ours) are fine; what must not slip through is someone else's work.
+
+*Where:* `docs/sop/pull-request-review.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off (P123)
 
@@ -912,6 +920,8 @@ replaced by its default, so the service never stops over a setting.
   (P111).
 - **Where:** GitHub repository settings; this entry. AI-assisted by Claude Code.
 
+*Where:* `docs/guides/operations-work-list-and-records.md` (no manual step: a one-time rename; working copies use the new address)
+
 ### A person is named by the user in approvals and delegation (P110)
 
 - **Decision (owner, 28 November 2026):** The user (the sign-in ID) is the one
@@ -1206,6 +1216,8 @@ replaced by its default, so the service never stops over a setting.
   `deployment/host-checks.example.json`, `docs/production-moves.md`, `tests/test_host_checks.py`.
 - **Where (SOP, guide):** `docs/sop/mail-sender-accounts.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md`, `docs/guides/mail.md` (P162).
 
+*Where:* `docs/sop/host-checks-install.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ## 2026-11-26
 
 ### Unformat is the default brand, public and replaceable (P85)
@@ -1221,6 +1233,8 @@ replaced by its default, so the service never stops over a setting.
   production and the test site, see no change.
 - **Where:** `branding/`, `erpnext_drive_integrations/public/company-*`, `tools/prepare_runtime.py`, `README.md`,
   `LICENSES.md`, `tests/test_branding.py`.
+
+*Where:* `docs/sop/replace-branding.md`, `docs/guides/operations-branding-and-client-identity.md`
 
 ### After a reboot every container that ran before must run again; the admin is mailed (P57)
 
@@ -1240,6 +1254,8 @@ replaced by its default, so the service never stops over a setting.
   `tests/test_host_checks.py`.
 - **Where (SOP, guide):** `docs/sop/planned-reboot.md`, `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/admin-alerts.md` (P162).
 
+*Where:* `docs/sop/planned-reboot.md`, `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/operations-build-and-deploy.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### The ERP web server clears two forwarded headers now; trusted forwarding waits for the frappe_docker bump (P98)
 
 - **Decision:** our ERP web server template clears `X-Forwarded-SSL` and `X-Forwarded-Protocol` before requests go
@@ -1253,6 +1269,8 @@ replaced by its default, so the service never stops over a setting.
   frontend is published only on the server's loopback address, and Gunicorn trusts only the frontend (owner,
   26 November 2026: the recommended options).
 - **Where:** `deployment/erp/frappe.conf.template`, register entry BUILD-2, `tests/test_realtime_origin.py`.
+
+*Where:* `docs/sop/upgrade-checklist.md`, `docs/guides/operations-build-and-deploy.md` (no manual step today; the switch is taken at the frappe_docker bump through register entry BUILD-2)
 
 ### The drift check compares mounted runtime files, and runs its own code from main (P99)
 
@@ -1270,6 +1288,8 @@ replaced by its default, so the service never stops over a setting.
 - **Where:** `tools/drift_check.py`, `tools/runtime_mounts.py` (shared with `tools/prepare_runtime.py`),
   `deployment/drift-check.service.example`, `deployment/README.md`, `docs/sop/production-release.md`,
   `tests/test_drift_mounts.py`.
+
+*Where:* `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### The Android app is rebuilt natively; Phase 0 lays the foundation (P50)
 
@@ -1345,6 +1365,8 @@ replaced by its default, so the service never stops over a setting.
 - **Why:** owner, 26 November 2026: our decisions already contain how we plan to use the app; if that stays in the
   decision log and the work list, the people who use the system never read it.
 - **Where:** `docs/sop/README.md` (rule), `docs/sop/how-we-use-the-system.md`.
+
+*Where:* `docs/sop/README.md`, `docs/sop/how-we-use-the-system.md`, `docs/guides/operations-work-list-and-records.md`
 
 ### Face capture queue: recorded in the supervisor's name, decided by another approver (P95)
 
@@ -1464,6 +1486,8 @@ replaced by its default, so the service never stops over a setting.
   been archived since 2020.
 - **Where:** `docs/open-source.json`, `tools/open_source.py`, `tests/test_open_source.py`, `README.md`, `AGENTS.md`.
 
+*Where:* `docs/sop/security-advisories-and-adoption.md`, `docs/guides/operations-upstream-changes-and-posts.md`
+
 ### Every upstream post is listed and checked for replies until we stop using that project (P35)
 
 - **Decision:** our bug reports, feature requests, comments and workarounds on other projects are listed in
@@ -1476,6 +1500,8 @@ replaced by its default, so the service never stops over a setting.
   is in the working agreements for every project.
 - **Where:** `tools/upstream_posts.py`, `docs/upstream-posts.json` and `.md`, `tools/upstream_watch.py`,
   `AGENTS.md`, `tests/test_upstream_posts.py`.
+
+*Where:* `docs/sop/upstream-posts.md`, `docs/guides/operations-upstream-changes-and-posts.md`
 
 ### Computer sign-in by QR runs through our own app on every phone, keeping the Bluetooth check (P82)
 
@@ -1542,6 +1568,8 @@ replaced by its default, so the service never stops over a setting.
 - **Replaced:** the widget by an Alerts entry on the Desk (26 November 2026, "One alert inbox for the admin"), and that entry on 29 November 2026 by the Inbox ("One Inbox is the home of the Desk and the phone"). The admin still receives the alerts.
 - **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/admin-alerts.md` (P162).
 
+*Where:* `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### ERP Mobile keys not used for 7 days are removed by the sign-in server (P82)
 
 - **Decision:** the sign-in server removes a person's ERP Mobile passkey when it has not been used for 7 days; the
@@ -1604,6 +1632,8 @@ replaced by its default, so the service never stops over a setting.
   differently by each person or forgotten. The rule also applies to all the owner's projects (working agreements).
 - **Where:** SOP `docs/sop/README.md`; guide `docs/guides/invite-and-onboard.md`, `docs/guides/operations-work-list-and-records.md`. Also: P96 in the P list (`docs/p-list/general.md`); `docs/sop/` once the first SOP is written.
 
+*Where:* `docs/sop/README.md`, `docs/guides/operations-work-list-and-records.md`
+
 ### Keep logs and images across releases: archive container logs, no forced image cleanup (P59)
 
 - **Decision:** before any stack is recreated, `tools/archive_container_logs.py` saves every container's logs on the
@@ -1615,6 +1645,8 @@ replaced by its default, so the service never stops over a setting.
   (P72). Switching Docker's log driver was not chosen: it restarts every container.
 - **Where:** `tools/archive_container_logs.py`, `tools/promotion_plan.py`, `deployment/README.md`; Coolify server
   setting on production (live change, private record).
+
+*Where:* `docs/sop/production-release.md`, `docs/sop/test-site-deployment.md`, `docs/guides/operations-build-and-deploy.md`
 
 ### Coolify's proxy runs a pinned Traefik image: 3.7.20 (P90)
 
@@ -1628,6 +1660,8 @@ replaced by its default, so the service never stops over a setting.
   same day) is a separate step once it has a patch release.
 - **Where:** `deployment/coolify-proxy.json`, `tools/coolify_proxy_image.py`, `tests/test_coolify_proxy_image.py`,
   `deployment/README.md`, `deployment/promotion-map.json`.
+
+*Where:* `docs/sop/upgrade-checklist.md`, `docs/guides/operations-build-and-deploy.md`
 
 ### Client identity stays out of the public repository, checked by fingerprints (P84)
 
@@ -1646,6 +1680,8 @@ replaced by its default, so the service never stops over a setting.
   words; this is accepted, as the check is a guard against accidents, not a secret store.
 - **Where:** `tools/check_client_identity.py`, `.client-identity-fingerprints`, `.github/workflows/check.yml`,
   `tests/test_client_identity.py`, `tools/rehearse_cripple.py`, `AGENTS.md`, `CONTRIBUTING.md`.
+
+*Where:* `docs/sop/client-identity-guard.md`, `docs/guides/operations-branding-and-client-identity.md`
 
 ### No offline web app: offline work is built in the native mobile app (P23 closed, P50)
 
@@ -1937,6 +1973,32 @@ administrator's mailbox. Production enrollment and recovery retain their
 own policies, hosts and mail transport.
 - **Where:** SOP `docs/sop/sign-in-check-after-deploy.md`, `docs/sop/invite-a-user.md`; guide `docs/guides/invite-and-onboard.md`, `docs/guides/sign-in.md`.
 
+## 2026-11-21
+
+### Deployments move to GitHub Actions: test on every pull request, production after the owner's approval (P71)
+
+- **Decision (owner, 21 November 2026, "lets go with this github ci/cd"; plan settled the same day; scheduled for
+  later, built in part):** GitHub's standard practice replaces the hand-run deploy steps.
+  1. A pull request opened or updated (branches of this repository only) deploys that branch to the test site and
+     records the deployment (commit, time, result) on the pull request, so "tested on test" is enforced by GitHub.
+  2. A pull request closed without merging puts the test site back on `main` (built: "Forward the test reset from
+     trusted pull-request closure events").
+  3. A merge to `main` promotes the same tested build (build once, promote that image) to production, waiting in a
+     protected GitHub "production" environment for the owner's approval; rollback is approving the previous version.
+  4. Self-hosted GitHub runners on the test host and on production connect out to GitHub, so nothing depends on
+     where the test site runs.
+- **Conditions agreed with it:** job logs are public, so jobs print neutral output only and a leak check fails the
+  job; secrets stay on the servers, never in GitHub beyond what GitHub itself needs; the GitHub account becomes a key
+  to production (two-factor, protected `main`, the owner's approval, a production runner that can only deploy); fork
+  pull requests never run on our runners and never see secrets; a written break-glass deploy and rollback for when
+  GitHub is unavailable; production-only parts keep their post-release check; runners are watched and updated like any
+  component. Until it is built, the hand-run steps of the production release SOP apply. Central secrets management
+  was added to the same item on 22 November 2026.
+- **Why:** the first sketch (polling and our own scripts) had too many failure points; the owner asked for standard
+  practice.
+
+*Where:* `docs/sop/production-approval-and-break-glass.md`, `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`, `docs/guides/operations-test-site.md`
+
 ## 2026-11-20
 
 ### A reboot must bring everything back by itself (P57)
@@ -1958,6 +2020,8 @@ own policies, hosts and mail transport.
   `tools/host_check.py`, `tools/render_host_checks.py`,
   [procedures](production-moves.md), `tests/test_reboot_resilience.py`,
   `tests/test_host_checks.py`.
+
+*Where:* `docs/sop/planned-reboot.md`, `docs/sop/host-checks-install.md`, `docs/guides/operations-build-and-deploy.md`
 
 ### Logout ends on the website; one passkey prompt per sign-in (P56)
 - **Decision:** every logout (ERP, Drive, Mail, DMS, the portal, idle logout)
@@ -2036,6 +2100,8 @@ own policies, hosts and mail transport.
   `erpnext_drive_integrations/www/place_holder.*`, `tests/test_brand_assets.py`.
 - **Replaced in part** by "The portal page keeps its name; only the logo changed": the portal page is not named Desk. The rest of this entry stands.
 
+*Where:* `docs/sop/replace-branding.md`, `docs/sop/client-identity-guard.md`, `docs/guides/operations-branding-and-client-identity.md`
+
 ### The order of work: branch, test, merge, main, production
 - **Decision:** every change follows branch → test → merge → `main` →
   production. The branch itself is deployed to the test site and validated
@@ -2051,6 +2117,8 @@ own policies, hosts and mail transport.
   portal once. GitHub cannot verify a test happened, so a written record is the
   control.
 - **Where:** `AGENTS.md`, `CONTRIBUTING.md`, the pull request template.
+
+*Where:* `docs/sop/pull-request-review.md`, `docs/sop/production-release.md`, `docs/sop/test-site-deployment.md`, `docs/guides/operations-release-and-promotion.md`
 
 ## 2026-11-19
 
@@ -2068,6 +2136,18 @@ own policies, hosts and mail transport.
 - **Why:** the DMS must not show anyone a document they could not see in Drive.
 - Recorded on 1 December 2026: these rules were in the code only (found by the workflow guides, P162).
 - **Where (SOP, guide):** `docs/sop/document-worker-enrolment.md`, `docs/guides/documents-dms.md` (P162).
+
+### A data refresh runs between 8 pm and 8 am, and only if it can finish by 8 am (P51; decided, not built)
+
+- **Decision (owner, 19 November 2026; recorded until now only in the private work list):** scrambling the production
+  copy is heavy, so "Refresh data" queues its request for the window 8 pm to 8 am (Asia/Kolkata). A request before
+  8 pm waits for 8 pm; one inside the window runs at once only if it is expected to finish by 8 am (from earlier runs
+  plus a safety margin), otherwise it waits for the next 8 pm. Repeated presses merge into one run; the page shows who
+  asked, when it runs and its progress; a queued run can be cancelled. The scheduling is a setting per button: on for
+  "Refresh data". A developer's own branch deploys are never scheduled.
+- **Why:** a refresh pauses production briefly and loads both servers; it must never run into working hours.
+
+*Where:* `docs/sop/test-data-refresh.md`, `docs/guides/operations-test-site.md`
 
 ### Test refresh: separate code and data buttons; crippled 60-day data
 - **Decision:** the test site gets two buttons. "Refresh code" resets test to
@@ -2092,6 +2172,8 @@ own policies, hosts and mail transport.
   [test-refresh module](modules/test-refresh.md).
 - **Replaced in part** by "Keep only data refresh on the test Desk" (P71): the "Refresh code" button is retired; the code baseline is restored when an unmerged test pull request closes. The data refresh and its rules stand.
 
+*Where:* `docs/sop/test-data-refresh.md`, `docs/guides/operations-test-site.md`
+
 ### Test access through one flat "Testers" group
 - **Decision:** the test site's applications admit only members of one flat
   authentik group, "Testers", bound directly to each test application. No
@@ -2104,6 +2186,8 @@ own policies, hosts and mail transport.
   on test).
 - **Where:** SOP `docs/sop/sign-in-groups.md`; guide `docs/guides/roles-and-access.md`. Also: authentik application bindings (production sign-in serves both
   sites); operations record in the private repository.
+
+*Where:* `docs/sop/sign-in-groups.md`, `docs/sop/test-data-refresh.md`, `docs/guides/operations-test-site.md`
 
 ### Public repository under AGPL-3.0, operations records private (P35)
 - **Decision:** publish the code as a new public repository,
@@ -2123,6 +2207,8 @@ own policies, hosts and mail transport.
   scrub of the current files would not remove.
 - **Where:** `LICENSE`, `LICENSES.md`, `README.md`, `CONTRIBUTING.md`,
   [method for moving services](production-moves.md).
+
+*Where:* `docs/sop/client-identity-guard.md`, `docs/guides/operations-branding-and-client-identity.md`
 
 ## 2026-11-18
 
@@ -2204,6 +2290,8 @@ own policies, hosts and mail transport.
 - **Where:** `session.js`, `place_holder.html`, Drive `workspace.js`, the
   ONLYOFFICE start page, the DMS adapter, the Mail overlay; `prepare_runtime.py`.
 
+*Where:* `docs/guides/operations-test-site.md` (no manual step: the marker comes from the test profile at render)
+
 ### Sign-in rebuilt from the repository with production's secret key (P44)
 - **Decision:** after a loss, rebuild authentik from the repository
   `identity` stack and reuse production's `AUTHENTIK_SECRET_KEY` and database
@@ -2214,6 +2302,8 @@ own policies, hosts and mail transport.
   VPS: same users, applications, providers and identifiers as production.
 - **Where:** SOP `docs/sop/full-restore.md`; guide `docs/guides/backup-door.md`, `docs/guides/operations-backups-and-recovery.md`. Also: `tools/restore_identity.py`, `deployment/stacks/identity.compose.json`,
   [disaster recovery](disaster-recovery.md), P44.
+
+*Where:* `docs/sop/full-restore.md`, `docs/guides/operations-backups-and-recovery.md`
 
 ### Backups: Restic to S3 storage on a home NAS, protected by ZFS snapshots
 - **Decision:** nightly Restic backups of production (databases dumped
@@ -2231,6 +2321,8 @@ own policies, hosts and mail transport.
   snapshots beyond 60; no data move or RustFS downtime needed.
 - **Where:** `integrations/backup/`, [disaster recovery](disaster-recovery.md), P02, P40.
 
+*Where:* `docs/sop/full-restore.md`, `docs/sop/backup-store-rollback.md`, `docs/sop/offline-usb-copy.md`, `docs/guides/operations-backups-and-recovery.md`
+
 ### Recovery essentials kept by the owner
 - **Decision:** encryption password, TrueNAS admin, SSH keys and the
   provider/registrar/GitHub/Tailscale/Meta/authentik logins with recovery
@@ -2238,11 +2330,15 @@ own policies, hosts and mail transport.
 - **Why:** everything else is reproducible from Git and the backups; these
   are the only things that are not. **Where:** [disaster recovery](disaster-recovery.md), `AGENTS.md`, P41.
 
+*Where:* `docs/sop/quarterly-recovery-check.md`, `docs/guides/operations-backups-and-recovery.md`
+
 ### Full restore rehearsal on a spare machine
 - **Decision:** restore production from backup onto the idle old VPS on
   private names, quarantined, and time it.
 - **Why:** a database drill proves dumps import; only a full restore proves
   the business can be recovered and how long it takes. **Where:** P39.
+
+*Where:* `docs/sop/full-restore.md`, `docs/guides/operations-backups-and-recovery.md`
 
 ### Portal deep links: app pages always open inside the portal
 - **Decision:** Desk, Raven and Insights pages opened on their own (new tab,
@@ -2270,8 +2366,15 @@ own policies, hosts and mail transport.
   open production connection for any covered hostname, so test requests
   arrived inside connections opened for other names and production answered
   them itself (503). HTTP/3 (UDP) likewise reached production's own 503 page.
+- **Also decided with it (16 November 2026, recorded until now only in the private hand-off for the move):** the
+  test VM runs its **own Coolify**, installed in the VM with Coolify's standard installer, never shared with
+  production's and not as a TrueNAS catalog app (Coolify manages Docker over SSH and would bypass TrueNAS's app
+  management); the four-app one-way refresh (ERP, Drive, documents, mail) is kept; the old test server was retired
+  after acceptance, its rollback archives discarded (owner).
 - **Where:** `tools/prepare_test_relay.py`, `tools/coolify_proxy_hosts.py`,
   `tools/coolify_proxy_http3.py`, `tools/prepare_auth_bridge.py`.
+
+*Where:* `docs/guides/operations-test-site.md` (no manual step in daily use; building the test host is in docs/test-rebuild-runbook.md)
 
 ### Production ERP built from the repository (P37)
 - **Decision:** production ERP runs the image built from a tested release on
@@ -2280,11 +2383,15 @@ own policies, hosts and mail transport.
 - **Why:** reproducible from Git, same code as validated on test, about two
   minutes of downtime, data untouched. **Where:** [method](production-moves.md).
 
+*Where:* `docs/sop/production-release.md`, `docs/guides/operations-build-and-deploy.md`
+
 ### Short production pause for test refreshes
 - **Decision:** the export copies files while production runs, then only the
   changes during a bounded pause; dumps are compressed after resuming.
 - **Why:** the store grew and the old exporter exceeded its 100-second
   consistency limit; the pause is now about 45 seconds. **Where:** `tools/export_snapshot.py`.
+
+*Where:* `docs/sop/test-data-refresh.md`, `docs/guides/operations-test-site.md`
 
 ### Test-only app access and safe contributions (P38)
 - **Decision:** an app under test is blocked on production (unusable OAuth
@@ -2293,6 +2400,8 @@ own policies, hosts and mail transport.
   changes only after test validation and owner confirmation.
 - **Why:** forks keep write access with the owner; since the public release
   (P35) the main branch is also protected on GitHub. **Where:** `CONTRIBUTING.md`, P38.
+
+*Where:* `docs/sop/test-site-deployment.md`, `docs/guides/operations-test-site.md`
 
 ### WhatsApp through frappe_whatsapp with signature checks
 - **Decision:** use frappe_whatsapp (MIT) with Meta's Cloud API, wrapped to
@@ -2325,6 +2434,8 @@ own policies, hosts and mail transport.
   Production-only setting: it cannot be exercised on the test site; it is checked in a browser right after it is
   applied. **Where:** `tools/sso_proxy_trust.py`, `tools/prepare_auth_bridge.py`, the test rebuild runbook, P65.
 
+*Where:* `docs/guides/operations-test-site.md` (no manual step: the proxy settings come from the repository)
+
 ### A standing session routine, written into CLAUDE.md
 - **Decision:** `CLAUDE.md` tells every session (and every contributor's AI agent) to
   read the latest handover and the priority list in the private operations
@@ -2335,6 +2446,8 @@ own policies, hosts and mail transport.
   re-asking, and records that never lag behind production (a stack was missed in one
   promotion and an incident went unrecorded until asked on 21 November 2026).
   **Where:** `CLAUDE.md`, P59.
+
+*Where:* `docs/sop/session-records.md`, `docs/guides/operations-work-list-and-records.md`
 
 ### Work is organised in numbered P items, related ones taken up together
 - **Decision:** every piece of planned work is a **P item**: a numbered, self-contained
@@ -2352,6 +2465,8 @@ own policies, hosts and mail transport.
   times. **Where:** `docs/pending.md` in the operations repository (priority order and
   usage at its top), `AGENTS.md` for the release order.
 
+*Where:* `docs/sop/work-items.md`, `docs/guides/operations-work-list-and-records.md`
+
 ### The P list is published in full, with identifiers replaced
 - **Decision:** the work list is kept in two forms: the private `docs/pending.md` in the
   operations repository (source of truth) and the public `docs/p-list.md`, generated from
@@ -2366,6 +2481,8 @@ own policies, hosts and mail transport.
   translation, and nothing identifying may leave the private repository. **Where:**
   `docs/p-list.md`, `CLAUDE.md` (session routine, step 5), the private `tools/publish_p_list.py`.
 
+*Where:* `docs/sop/publish-p-list.md`, `docs/guides/operations-work-list-and-records.md`
+
 ### The P list is organised by app
 - **Decision:** the work list is split into one list per app (ERP, portal, sign-in, Drive, editor, mail,
   DMS, Raven and Insights, mobile, test site) plus `general` for platform and security items that belong to
@@ -2376,6 +2493,8 @@ own policies, hosts and mail transport.
   being worked on; related items are taken up together per app, and the roadmap is easier to read for people
   who work on one app. **Where:** `docs/p-list.md` (index) and `docs/p-list/<app>.md`; the private source is
   `docs/pending.md` and `docs/pending/` in the operations repository.
+
+*Where:* `docs/sop/work-items.md`, `docs/guides/operations-work-list-and-records.md`
 
 ### HR additions live in the one app as `custom_hr` (formerly the field-attendance part)
 - **Decision:** our customisations stay in the single app `erpnext_drive_integrations`. Everything Frappe HR lacks
@@ -2418,6 +2537,8 @@ the biometric and the location fence, no selfie" above).
   holds test secrets and a restricted route to the production export. **Where:** P54, P67; asked for on
   21 November 2026 when the mobile app branch could not reach the test site.
 
+*Where:* `docs/sop/test-site-deployment.md`, `docs/guides/operations-test-site.md`
+
 ### Tests import the real module under test
 - **Decision:** unit tests may fake Frappe and external services, but not the project's own modules that the code
   under test imports; and the repository checks resolve imports of the project's own names.
@@ -2426,6 +2547,8 @@ the biometric and the location fence, no selfie" above).
   `tests/portal/test_mobile.py` (PR #15), P64, P68; the import check is `check_imports` in
   `tools/check_repository.py` (every import of the project's own modules, also inside functions, must name an
   existing module and name; it finds the P64 import when run on the code before its fix), rule in `AGENTS.md`.
+
+*Where:* `docs/guides/operations-build-and-deploy.md` (no manual step: the repository check enforces it)
 
 ### The native app: owner decisions, one build guide, and a review workflow for agents (P50)
 - **Decision:** the app's tabs are Today, Inbox, My HR and Menu; Chat, Mail and Drive stay separate apps and are
@@ -2445,6 +2568,8 @@ the biometric and the location fence, no selfie" above).
   reused; its full text stays in the git history and the work itself in the release log and this file.
 - **Why:** the lists are what people work from; finished items made them long and hid what is still open. **Where:**
   `docs/p-closed.md`, `docs/p-list/`, `CLAUDE.md` (session routine, step 6); the private `tools/p_close.py`.
+
+*Where:* `docs/sop/work-items.md`, `docs/guides/operations-work-list-and-records.md`
 
 ### Sign-in settings the ERP depends on are one setting each, and tested against authentik (P49)
 - **Decision:** the approval claim's name is one setting (`APPROVED_CLAIM` in the ERP, overridable per site), and a
@@ -2490,6 +2615,8 @@ the biometric and the location fence, no selfie" above).
   change. **Where:** `tools/upstream_watch.py`, `deployment/upstream-watch.json`, `deployment/upstream-watch.*.example`,
   `deployment/upstream-watch.example.json`, `tests/test_upstream_watch.py`, `deployment/README.md`.
 
+*Where:* `docs/sop/upstream-findings-decisions.md`, `docs/sop/security-advisories-and-adoption.md`, `docs/guides/operations-upstream-watch-and-copies.md`
+
 ### Production and test have separate asset sets
 - **Decision:** each site's look (logo, favicons, names, landing page options and the portal page's look) comes from
   that site's own private settings and assets; shared code carries no site-specific look. The portal page reads its
@@ -2500,6 +2627,8 @@ the biometric and the location fence, no selfie" above).
   renders the page as production sees it and checks that every site-specific part sits inside its setting.
   **Where:** `erpnext_drive_integrations/www/place_holder.*`, `public/test-refresh.css`, `tools/prepare_test_profiles.py`,
   `tests/test_portal_site_look.py`.
+
+*Where:* `docs/sop/replace-branding.md`, `docs/guides/operations-branding-and-client-identity.md`
 
 ### Every release lists the stacks it reaches and ends with a clean drift check (P59)
 - **Decision:** a map in the repository says which stacks, setup steps, live settings and restarts each file
@@ -2517,6 +2646,8 @@ the biometric and the location fence, no selfie" above).
   checker uses the current ownership map. Treat unmapped changed files as
   unknown. Compare public bytes against the live container asset where the
   deployed stack serves the file from its image.
+
+*Where:* `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### Private sheet views isolate filters; every person is kept in their own view (P61)
 - **Decision:** a private sheet view exists only to keep each person's filters and sorting out of everyone
@@ -2539,6 +2670,8 @@ the biometric and the location fence, no selfie" above).
 - **Why:** on 21 November 2026 releases were promoted with Frappe v16.56.0 although a high-severity advisory
   (GHSA-vwqr-4mjv-ffrm, unauthorised sending of email, fixed in 16.60.1) had been published on 19 November; it was found
   only on 22 November by the first run of the upstream watch (P62). **Where:** `AGENTS.md`, the release log, P62.
+
+*Where:* `docs/sop/security-advisories-and-adoption.md`, `docs/guides/operations-release-and-promotion.md`
 
 ### Editor file safety: see failed saves within minutes, never lose or delete edits (P61)
 - **Decision:** a five-minute watch on the editor host raises an alarm on failed saves to Drive, edits the editor
@@ -2578,12 +2711,16 @@ check themselves in keep their existing workflows.
   no advisory matched in GitHub Security Advisories or OSV.
 - **Where:** `.github/workflows/test-pr-close.yml`. Development was assisted by Codex.
 
+*Where:* `docs/guides/operations-test-site.md` (no manual step: GitHub Actions restores the code when an unmerged test pull request closes)
+
 ### Keep only data refresh on the test Desk (P71)
 
 - **Decision:** GitHub Actions restores the test code baseline after an unmerged
   test PR closes. Retire the Desk's code refresh button and its worker command.
   The one-way data refresh and its last successful refresh timestamp stay in use.
 - **Where:** the test Desk, the test refresh API, and the data refresh worker.
+
+*Where:* `docs/sop/test-data-refresh.md`, `docs/guides/operations-test-site.md`
 
 ### Private metrics and monitoring logs (P72)
 
@@ -2601,6 +2738,8 @@ check themselves in keep their existing workflows.
   fixes in 3.11.3. No OSV commit match was returned for the six pins.
 - **Where:** `integrations/monitoring/observability/`. AI-assisted by Codex.
 
+*Where:* `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### One register of our changes to upstream apps, walked on every upgrade (P89)
 
 - **Decision:** Keep every change we make to software we did not write in
@@ -2616,6 +2755,8 @@ check themselves in keep their existing workflows.
   setting made by hand that no code reproduces. A CI check that the register
   is updated is deferred until the register has settled.
 - **Where:** `docs/upstream-customizations.md`, `AGENTS.md`. AI-assisted by Claude Code.
+
+*Where:* `docs/sop/upgrade-checklist.md`, `docs/guides/operations-upstream-changes-and-posts.md`
 
 ### Upgrade checks fail loudly on a changed upstream file, image or commit (P91)
 
@@ -2640,6 +2781,8 @@ check themselves in keep their existing workflows.
   `deployment/upstream-watch.json`, their tests and module READMEs. AI-assisted by
   Claude Code.
 
+*Where:* `docs/sop/upgrade-checklist.md`, `docs/guides/operations-upstream-watch-and-copies.md`
+
 ### Retired Collabora material removed; private operational names checked like client identity (P92)
 
 - **Decision:** The Drive and deployment READMEs describe deploying ONLYOFFICE, not
@@ -2656,6 +2799,8 @@ check themselves in keep their existing workflows.
   `tools/prepare_ingress.py`, `.client-identity-fingerprints`, `docs/retained.md`,
   register entry OFFICE-7. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/client-identity-guard.md`, `docs/guides/office-editor.md` (P162).
+
+*Where:* `docs/sop/client-identity-guard.md`, `docs/guides/operations-branding-and-client-identity.md`
 
 ### Every public name has its own certificate; no copied wildcard (P11)
 
@@ -2687,6 +2832,8 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/config/proxy/office-acme.yml`, `tools/prepare_test_relay.py`,
   `tools/coolify_proxy_hosts.py`, `tools/coolify_proxy_tls_resolver.py`,
   `tests/test_rebuild_templates.py`, register entry PROXY-6. AI-assisted by Claude Code.
+
+*Where:* `docs/sop/certificate-expiry.md`, `docs/guides/operations-build-and-deploy.md`, `docs/guides/operations-monitoring-and-alerts.md`
 
 ## Sign-out moves from the applications to the Desk (P53, 27 November 2026)
 
@@ -2980,6 +3127,8 @@ check themselves in keep their existing workflows.
   `deployment/upstream-copies.service.example` and `.timer.example`, their tests, `docs/sop/upstream-copies-restore.md`,
   `docs/sop/upstream-licence-change.md`, `docs/disaster-recovery.md`. AI-assisted by Claude Code.
 
+*Where:* `docs/sop/upstream-copies-restore.md`, `docs/sop/upstream-licence-change.md`, `docs/sop/quarterly-recovery-check.md`, `docs/guides/operations-upstream-watch-and-copies.md`
+
 ### Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)
 
 - **Decision (owner, 30 November 2026):** Android keeps the signed APK we host, with the sign-in key created inside
@@ -3022,6 +3171,8 @@ check themselves in keep their existing workflows.
 - **Replaced in part on 29 November 2026** by "One Inbox is the home of the Desk and the phone" (P121): there is no Alerts entry on the Desk; alerts move into the Inbox, and until then `/admin-alerts` is opened directly. The rest of this entry stands.
 - **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md` (P162).
 
+*Where:* `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### Every check reports to the alert inbox (P72, stage 2)
 
 - **Decision:** every existing check runs through the alert sender in its systemd unit, with its own command
@@ -3060,6 +3211,8 @@ check themselves in keep their existing workflows.
   `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md` (P162).
 
+*Where:* `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/operations-monitoring-and-alerts.md`
+
 ### Every upstream finding gets a decision; the watch reads what the NAS really runs (P130)
 
 - **Decision (owner, 30 November 2026):** every finding of the upstream watch that asks for action (hold, upgrade
@@ -3080,6 +3233,8 @@ check themselves in keep their existing workflows.
   `deployment/upstream-watch.service.example` and `.example.json`, `tests/test_findings_decisions.py`,
   `docs/sop/upstream-findings-decisions.md`. Nothing new is adopted: Python's standard library and TrueNAS's own
   API. AI-assisted by Claude Code.
+
+*Where:* `docs/sop/upstream-findings-decisions.md`, `docs/guides/operations-upstream-watch-and-copies.md`
 
 ### Native app: the five places, Tasks, HR and Chat screens, and settings instead of fixed values (P50, P121, P73)
 
@@ -3128,6 +3283,8 @@ check themselves in keep their existing workflows.
   server, and discarded psql's error output, so the cause was not visible.
 - **Where:** `integrations/backup/restore_drill.py`, `tests/backup/test_backup.py`, the backup README. AI-assisted by
   Claude Code.
+
+*Where:* `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/quarterly-recovery-check.md`, `docs/guides/operations-backups-and-recovery.md`
 
 ### Face attendance agreement, version 3, and the supervisor's face data (P135)
 

@@ -19,6 +19,12 @@ production to test. A refresh pauses production briefly, so it is done rarely an
 
 Rarely: when tests need recent data. Never during a production release or the nightly backup.
 
+*Draft, applies when P51 is built* (owner, 19 November 2026): pressing "Refresh data" no longer starts at once. The
+request is queued for the window **8 pm to 8 am** (Asia/Kolkata): a request made before 8 pm waits for 8 pm; one made
+inside the window runs at once, but only if it is expected to **finish by 8 am** (estimated from earlier runs plus a
+margin), otherwise it waits for the next 8 pm. Repeated presses merge into one run; the page shows who asked, when it
+will run, and its progress; a queued request can be cancelled. Until then, press it in the evening yourself.
+
 ## Steps
 
 1. Tell the people using the test site: everything entered there is overwritten.

@@ -1,6 +1,6 @@
 # Licence texts kept for tools/notices.py
 
-Each file is one upstream licence text, word for word, for a part of the app whose archive carries no text of its own. tests/test_notices.py checks every file against the SHA-256 here. Eigen is MPL-2.0; its source is at https://gitlab.com/libeigen/eigen.
+Each file is one upstream licence text, word for word, for a part of the app whose archive carries no text of its own. tests/test_notices.py checks every file against the SHA-256 here. Eigen is MPL-2.0; its source is at https://gitlab.com/libeigen/eigen. Which Eigen commit LiteRT 1.4.2 and MediaPipe 1.2.3 were built with is not in any file in the Gradle cache: MediaPipe's NOTICE names only "Eigen 3.3.90" and the mirror https://eigen.googlesource.com/mirror/, and LiteRT's AAR names no Eigen version at all (checked 1 Dec 2026).
 
 | File | For | From | SHA-256 |
 |:--|:--|:--|:--|
@@ -12,5 +12,6 @@ Each file is one upstream licence text, word for word, for a part of the app who
 | `litert-pthreadpool` | com.google.ai.edge.litert:litert (its engine) | the "pthreadpool" section of com.google.mediapipe:tasks-core 1.2.3's META-INF/NOTICE (from the Gradle cache), word for word | 32c284a0c9b68cd2e0aece972538704fbc8001b64a8a467b50cae67e9a5b2b7e |
 | `litert-cpuinfo` | com.google.ai.edge.litert:litert (its engine) | the "cpuinfo" section of com.google.mediapipe:tasks-core 1.2.3's META-INF/NOTICE (from the Gradle cache), word for word | 485e518ae2baf1fef54155ed933a3e84a7bc735c78abcec56000da1bd150da1c |
 | `litert-FP16` | com.google.ai.edge.litert:litert (its engine) | the "FP16" section of com.google.mediapipe:tasks-core 1.2.3's META-INF/NOTICE (from the Gradle cache), word for word | 3ea1657e661310abd9e666fda43dbf32211ab37b446002979f6939ac9cbd78ec |
+| `litert-FXdiv` | com.google.ai.edge.litert:litert (its engine) | the "FXdiv" section of com.google.mediapipe:tasks-core 1.2.3's META-INF/NOTICE (from the Gradle cache), word for word | 025681552ee0bae595a1f41d0f71a365d9a2db30dedb61da0d2aaf6803a2b54e |
 | `litert-fft2d` | com.google.ai.edge.litert:litert (its engine) | the "Ooura FFT" section of com.google.mediapipe:tasks-core 1.2.3's META-INF/NOTICE (from the Gradle cache), word for word | 08a03f6939978ad98ebe46c1bb3a2a84b2eaf55a44262a45adb1da2e02212fbd |
 | `litert-Eigen` | com.google.ai.edge.litert:litert (its engine) | the "Eigen 3" section of com.google.mediapipe:tasks-core 1.2.3's META-INF/NOTICE (from the Gradle cache), word for word | e01e427b740491696a2517961815ba9559a64309df05f7858c3c169d65e325de |

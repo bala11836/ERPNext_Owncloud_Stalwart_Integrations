@@ -1,6 +1,9 @@
 """mobile-native/tools/notices.py fails closed: a fake Gradle cache in a temporary folder, one refusal at a time."""
 import hashlib
 import importlib.util
+import io
+import json
+import os
 import pathlib
 import re
 import tempfile
@@ -35,33 +38,44 @@ class NoticesTests(unittest.TestCase):
         info.mkdir(exist_ok=True)
         (info / 'METADATA').write_text(f'Name: onnxruntime\nVersion: {v}\n', encoding='utf-8')
 
-    def module(self, coordinates, licences=(APACHE,), pom=True, archive=True, carried=None, packaging=None):
-        """A module in the fake cache; returns its line as read_modules gives it."""
+    def module(self, coordinates, licences=(APACHE,), pom=True, archive=True, carried=None, packaging=None, parent=None,
+               variants=None, inner=None):
+        """A module in the fake cache; returns its line as read_modules gives it. `inner`: JARs inside the AAR."""
         group, name, version = coordinates.split(':')
         folder = self.cache / group / name / version / 'abc'
         folder.mkdir(parents=True, exist_ok=True)
         if pom:
             body = ''.join(f'<license><name>{n}</name><url>{u}</url></license>' for n, u in licences)
             extra = f'<packaging>{packaging}</packaging>' if packaging else ''
+            if parent:
+                g, a, v = parent.split(':')
+                extra += f'<parent><groupId>{g}</groupId><artifactId>{a}</artifactId><version>{v}</version></parent>'
             (folder / f'{name}-{version}.pom').write_text(
                 f'<project><groupId>{group}</groupId>{extra}<licenses>{body}</licenses></project>', encoding='utf-8')
+        if variants is not None:
+            (folder / f'{name}-{version}.module').write_text(json.dumps({'variants': variants}), encoding='utf-8')
         files = []
         if archive:
             path = folder / f'{name}-{version}.aar'
             with zipfile.ZipFile(path, 'w') as z:
-                z.writestr('classes.jar', b'')
+                for jar, entries in {'classes.jar': {}, **(inner or {})}.items():
+                    buffer = io.BytesIO()
+                    with zipfile.ZipFile(buffer, 'w') as j:
+                        for entry, text in entries.items():
+                            j.writestr(entry, text)
+                    z.writestr(jar, buffer.getvalue())
                 for entry, text in (carried or {}).items():
                     z.writestr(entry, text)
             files.append(path)
         return coordinates, files
 
-    def run_with(self, *modules):
-        return notices.generate([self.module(ORT, licences=[('MIT License', 'https://opensource.org/licenses/MIT')])] + list(modules),
-                                str(self.ort), cache=self.cache)
+    def run_with(self, *modules, ort_licences=(('MIT License', 'https://opensource.org/licenses/MIT'),), with_ort=True):
+        first = [self.module(ORT, licences=ort_licences)] if with_ort else []
+        return notices.generate(first + list(modules), str(self.ort), cache=self.cache)
 
-    def refused(self, *modules, says):
+    def refused(self, *modules, says, **options):
         with self.assertRaises(notices.Refused) as caught:
-            self.run_with(*modules)
+            self.run_with(*modules, **options)
         self.assertIn(says, str(caught.exception))
 
     def test_a_clean_set_is_written(self):
@@ -117,6 +131,68 @@ class NoticesTests(unittest.TestCase):
         for mapped in notices.MAPPED.values():
             for file, _ in mapped[1]:
                 self.assertIn(file, files)
+
+    def test_onnx_runtime_must_name_exactly_mit(self):
+        self.refused(says="not ['MIT License']", ort_licences=[('MIT', 'https://opensource.org/licenses/MIT')])
+
+    def test_onnx_runtime_must_be_among_the_modules(self):
+        self.refused(self.module('com.example:plain:1.0'), says='is not among the modules', with_ort=False)
+
+    def test_only_one_onnx_runtime_package_may_be_beside(self):
+        (self.ort.parent / 'onnxruntime-1.31.0.dist-info').mkdir()
+        self.refused(says='2 onnxruntime-*.dist-info folders')
+
+    def test_an_apache_name_with_another_address_is_not_apache(self):
+        self.refused(self.module('com.example:odd:1.0', licences=[('Apache-2.0', 'https://opensource.org/licenses/MIT')]), says='with no text')
+
+    def test_the_sdk_licence_with_another_licence_is_refused(self):
+        both = [(notices.SDK_LICENCE, ''), ('MIT', '')]
+        self.refused(self.module('com.google.android.gms:mixed:1.0', licences=both, carried={'third_party_licenses.txt': 't'}),
+                     says='with no text')
+
+    def test_a_licence_comes_from_the_parent_pom(self):
+        self.module('com.example:parent:1.0', archive=False, packaging='pom')
+        text = self.run_with(self.module('com.example:child:1.0', licences=(), parent='com.example:parent:1.0'))
+        self.assertIn('| com.example:child | 1.0 | The Apache Software License, Version 2.0 |', text)
+
+    def test_a_root_without_an_archive_passes_only_when_its_android_runtime_goes_to_a_listed_module(self):
+        def redirect(platform, usage, target):
+            g, m, v = target.split(':')
+            return [{'name': 'x', 'attributes': {'org.jetbrains.kotlin.platform.type': platform, 'org.gradle.usage': usage},
+                     'available-at': {'group': g, 'module': m, 'version': v}}]
+        android = self.module('com.example:lib-android:1.0')
+        self.run_with(self.module('com.example:lib:1.0', archive=False, variants=redirect('androidJvm', 'java-runtime', 'com.example:lib-android:1.0')),
+                      android)
+        self.refused(self.module('com.example:native:1.0', archive=False, variants=redirect('native', 'kotlin-api', 'com.example:lib-android:1.0')),
+                     android, says='resolved no archive')
+        self.refused(self.module('com.example:away:1.0', archive=False, variants=redirect('androidJvm', 'java-runtime', 'com.example:gone:1.0')),
+                     says='resolved no archive')
+
+    def test_a_mapped_module_that_matches_passes_with_its_kept_text(self):
+        bsd = [('BSD-3-Clause', 'https://opensource.org/licenses/BSD-3-Clause')]
+        text = self.run_with(self.module('com.google.protobuf:protobuf-javalite:4.28.2', licences=bsd))
+        self.assertIn('Copyright 2008 Google Inc.', text)
+        self.assertIn('tools/licences/protobuf-LICENSE', text)
+
+    def test_the_jars_inside_an_aar_are_read_but_not_lint_jar(self):
+        text = self.run_with(self.module('com.example:nested:1.0', inner={'libs/extra.jar': {'META-INF/LICENSE-X': 'inner text'},
+                                                                          'lint.jar': {'META-INF/LICENSE-LINT': 'lint text'}}))
+        self.assertIn('inner text', text)
+        self.assertIn('nested:1.0 (libs/extra.jar!/META-INF/LICENSE-X)', text)
+        self.assertNotIn('lint text', text)
+
+    def test_the_cache_follows_gradle_user_home(self):
+        old = os.environ.get('GRADLE_USER_HOME')
+        os.environ['GRADLE_USER_HOME'] = self.tmp.name
+        try:
+            fresh = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(fresh)
+            self.assertEqual(fresh.CACHE, pathlib.Path(self.tmp.name) / 'caches' / 'modules-2' / 'files-2.1')
+        finally:
+            if old is None:
+                os.environ.pop('GRADLE_USER_HOME')
+            else:
+                os.environ['GRADLE_USER_HOME'] = old
 
 
 if __name__ == '__main__':

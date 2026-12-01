@@ -17,7 +17,7 @@ def check(root, deny=()):
             continue
         if p.suffix not in {'.py','.js','.json','.ts','.tsx','.html','.md','.yml','.yaml','.toml','.svg','.txt','.sh'} and p.name not in {'Dockerfile','.env.example','.gitignore'}:
             continue
-        text=p.read_text();count+=1
+        text=p.read_text(encoding='utf-8');count+=1
         for term in deny:
             if term and term.lower() in text.lower():errors.append(f'{p.relative_to(root)}: disallowed publication text')
         if re.search(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',text):errors.append(f'{p.relative_to(root)}: private key')

@@ -82,8 +82,10 @@ companion (proposal: a checklist on the employee's separation record).
 ## Open points for the owner
 
 - Decided on 26 November 2026: personal files stay; mailboxes are shared, so nothing is redirected.
-- Still open: who may open a leaver's personal files afterwards, and for how long they are kept.
-- Still open: whether the admin's checklist lives on the Frappe HR separation record (proposal above).
+- Decided on 1 December 2026 (owner): after a person leaves, their manager opens their work files, HR their HR
+  records and the owner their mail, each opening recorded; personal files are kept 90 days, then deleted (a legal
+  hold keeps them); the checklist lives on the Employee Separation record (P160). The full text is in this SOP on
+  the documentation branch (#230), which replaces this section when both merge.
 
 ## Private companion
 

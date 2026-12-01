@@ -182,6 +182,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   (`CI_ERP_FRONTEND_UPSTREAM_REAL_IP_*`), `tools/prepare_runtime.py`, `erpnext_drive_integrations/operations/
   release_checks.py`, `erpnext_drive_integrations/custom_hr/app_release.py` (the limit), this entry. AI-assisted by
   Claude Code.
+- **Where (SOP, guide):** `docs/sop/production-release.md` step 1 (the release step listing users whose "Restrict IP" names the proxy's network), `docs/guides/phone-app.md`.
 
 ### The phone app's ERP sign-in returns to `/signed-in`, outside `/app` (P134)
 
@@ -386,6 +387,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   (`engine_configured`), `face_settings.py`, `face_api.py` (`face_capture_states`), `face_queue_rules.py`, the Field
   Face Capture and Field Face Settings doctypes, `handshake.py`, `hooks.py`, `deployment/promotion-map.json`,
   `API.md`, `tests/test_custom_hr_face_recheck.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** no manual step: the server re-checks by itself and a capture it cannot check goes to the project manager (`docs/sop/attendance-approval.md`); `docs/guides/field-attendance.md` (rules).
 
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 
@@ -696,6 +698,7 @@ ERPNext screens that submitted documents directly, and the face files limited to
   consent just recorded. The contract fingerprint is renewed (additive).
 - **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention. Done
   below.
+- **Where (SOP, guide):** no manual step: the server keeps each request ID; `docs/guides/phone-app.md`.
 
 ### Every write the phone app makes happens once (P157, the rest)
 
@@ -4087,6 +4090,7 @@ check themselves in keep their existing workflows.
   (`custom_hr/contract.py`), `custom_hr/API.md`, `tests/test_phone_app_crash.py`, `tests/test_phone_app_cockpit.py`.
   The crash library inside the app is the app developer's choice, through "Choosing a tool". AI-assisted by Claude
   Code.
+- **Where (SOP, guide):** `docs/sop/phone-app-settings.md` step 5 (the admin's crash and Cockpit settings), `docs/guides/phone-app.md`.
 
 ### MiniFASNet LiteRT files built by us, and the build tools behind them (P135)
 
@@ -4179,3 +4183,4 @@ check themselves in keep their existing workflows.
 - **Why:** phones download them on the first day (the developer's point 5.1), and nothing else publishes them.
 - **Where:** `deployment/face-models.json`, `tools/fetch_face_addon.py`, `tests/test_custom_hr_face_addon.py`, the
   custom_hr README. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/face-model-files-built-by-us.md`, `docs/guides/field-attendance.md` (rules).

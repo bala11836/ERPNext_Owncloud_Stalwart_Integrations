@@ -83,6 +83,13 @@ keys after the development").
 - **Faces on the phone** only on an attested company phone, only the person's own sites' faces, sealed to its key
   (owner, 1 December 2026; P135, P159).
 
+- **Crash reports go only to our own server, with nothing personal kept** (owner and management, 1 December 2026;
+  P150): only the listed fields, the stack trace's code lines (messages cut), times rounded to the hour, the sender
+  not stored; signed-in app users only; alerts to the admin inbox for a new kind of crash and for rising crashes.
+  Settings on App Crash Settings (`docs/sop/phone-app-settings.md` step 5).
+- **Cockpit's figures are ERPNext's own Number Cards, read as the person** (owner, 1 December 2026, S7): our call only
+  lists which cards a role sees (Cockpit Settings); a Custom card calls only a method the admin listed.
+
 ## 5. In the code
 
 - **Server:** `custom_hr/api.py` (`bootstrap`), `custom_hr/contract.py` (the fingerprint, tested by

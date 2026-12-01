@@ -33,6 +33,12 @@ around a refusal for one person.
    them sees the company-wide list.
 3. Save. The page refuses a value outside its range and names the setting.
 4. Open **Phone App Settings Version** and check that a new version was written with your change.
+5. **Crash reports and Cockpit** (P150) have their own admin pages. **App Crash Settings:** days a report is kept
+   (30; 7 to 180), largest report (64 KB; 8 to 256), reports one person may send in an hour (20; 1 to 120), the
+   hourly number that raises "crashes are rising" (20; 5 to 1000), new kinds of crash alerted in an hour (5; 1 to 50).
+   **Cockpit Settings:** which ERPNext Number Cards each role sees on the phone (defaults per role; untick the
+   defaults to use your own table), and the short list of methods a Custom card may call (empty by default; only
+   whitelisted GET methods outside `frappe.client`). Both pages log every change.
 
 ## Checks
 

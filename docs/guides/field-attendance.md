@@ -138,6 +138,14 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
   fence, or without a location, it is accepted and the HR Head confirms it (owner, 1 December 2026), the check-out too.
 
+- **The live-check model files are built by us** (owner, 1 December 2026, decision 14): our own rebuild of
+  MiniFASNet V2 and V1SE, with our checksums, listed in the phone add-on as "built by us"; a rebuild follows
+  `docs/sop/face-model-files-built-by-us.md`. The build tools' advisories are accepted for that offline build only
+  (decision 18).
+- **The server's re-check of a synced capture runs in the background** (P158 6(b)): the capture waits as `Checking`
+  and is decided by the rules in force when it was taken; after the set tries it goes to the project manager, who
+  can only reject it (`server_check_failed`), and the admin is alerted.
+
 ## 5. In the code
 
 - **Module:** `erpnext_drive_integrations/custom_hr/` (`api.py`, `service.py`, `domain.py`, `access.py`,

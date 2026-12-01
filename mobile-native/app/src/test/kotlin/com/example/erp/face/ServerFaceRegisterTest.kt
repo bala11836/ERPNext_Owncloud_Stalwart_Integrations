@@ -161,24 +161,19 @@ class ServerFaceRegisterTest {
         assertNotEquals(saved[0].args["request_id"], saved[2].args["request_id"])
     }
 
+    /** P159: nobody removes a face, HR and the admin included; a replaced and a removed face are said with their date. */
     @Test
-    fun onlyHrAndTheAdminRemoveAFace() {
-        show(hrOrAdmin = false)
-        assertEquals(0, compose.onAllNodesWithText("Remove the face").fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun aWrongFaceIsConfirmedBeforeItIsRemoved() {
-        answers += Enrolled.Done(waiting = false, kind = null)
-        people = People(listOf(FacePerson("EMP-3", "Worker Three", WorkerFace.REGISTERED, true)))
+    fun noFaceIsRemovedByHand_aReplacedAndARemovedFaceAreSaid() {
+        people = People(listOf(
+            FacePerson("EMP-3", "Worker Three", WorkerFace.REGISTERED, true, FaceRegistration.REPLACED, java.time.LocalDate.of(2026, 11, 30)),
+            FacePerson("EMP-9", "Worker Nine", WorkerFace.NOT_REGISTERED, false, FaceRegistration.REMOVED, java.time.LocalDate.of(2026, 11, 28)),
+        ))
         show(hrOrAdmin = true)
-        tap("Remove the face")
-        tap("Wrong face found")
-        shown(FaceRegistration.WRONG_FACE_FOREVER)
-        assertEquals("nothing sent before the confirmation", 0, saved.size)
-        tap("Yes, remove it as a wrong face")
-        assertEquals(FaceRegistration.WITHDRAW, saved.single().method)
-        assertEquals("wrong_face", saved.single().args["reason"])
+        shown("Worker Three · registered, face replaced on 30 Nov 2026")
+        shown("Worker Nine · face removed on 28 Nov 2026: the worker left the company")
+        assertEquals(0, compose.onAllNodesWithText("Remove", substring = true).fetchSemanticsNodes().size)
+        assertEquals("a removed face is not registered again here", 0, compose.onAllNodesWithText("Register Worker Nine").fetchSemanticsNodes().size)
+        assertEquals(0, saved.size)
     }
 
     @Test

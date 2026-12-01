@@ -314,7 +314,8 @@ fun TeamScreen(
                     } else if (verdict != null) note = verdict.words
                 }
             }) else null,
-            onFaces = if (siteFaces != null && sheet != null && openFaces != null) ({ note = null; openFaces() }) else null,
+            // P159: only where the person also registers faces (the site's HR Exec); supervisors and engineers mark.
+            onFaces = if (siteFaces != null && sheet != null && openFaces != null && site.mayRegister) ({ note = null; openFaces() }) else null,
             notConnected = notConnected && siteFaces != null && !stopped,
         )
     }
@@ -439,7 +440,7 @@ private fun TeamList(
                     for (row in rows) {
                         val state = EntryState.of(row.state)
                         val (action, why) = markAction(row)
-                        val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, why).joinToString(" · ")
+                        val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, "a team change waits for approval".takeIf { row.teamRequestPending }, why).joinToString(" · ")
                         // Marking and changing need a connection; looking at an entry is tried in any case.
                         val tap = action?.takeIf { facts.online || it == WorkerAction.OPEN }
                         RowCard(R.drawable.ic_person, row.employeeName, line, pill = attendanceKind(state.tone) to state.word, onClick = tap?.let { { onWorker(row, it) } })
@@ -612,6 +613,7 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
                     entry.checkInTime?.let { "In: ${Attendance.clock(it)}" },
                     entry.checkOutTime?.let { "Out: ${Attendance.clock(it)}" },
                     "No location was recorded.".takeIf { entry.locationMissing },
+                    Attendance.OTHER_TEAM.takeIf { entry.otherTeamMark },
                     entry.remarks?.let { "Remarks: $it" },
                 )) Text(line, style = MaterialTheme.typography.bodyLarge)
             }

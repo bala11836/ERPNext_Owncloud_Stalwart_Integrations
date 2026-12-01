@@ -5,8 +5,9 @@ package com.example.erp.core
  * `face_people` give the workers the person may register and each one's state; `face_agreement` the agreement shown
  * (in English only: the MD, 1 December 2026); `face_enrol` registers the phone's straight-on frames with their face
  * points, the worker's ticked acceptance, the ticked identity check and a request ID (a resend is the same
- * registration); `face_reregistration_request` asks for a re-registration with a reason; `face_withdraw` removes a face
- * for one of the two reasons (HR and the admin only). The site's project manager confirms on the server
+ * registration); `face_reregistration_request` asks for a re-registration with a reason. Nobody removes a face (P159:
+ * `face_withdraw` is refused `no_manual_removal`): a face goes when the employee leaves, and `face_people` lists it in
+ * `removed[]` for 30 days. The site's project manager confirms on the server
  * (`face_registrations_pending`, `face_registration_decide`; their screen comes with the Inbox, a later piece). Plain
  * rules, free of Android.
  *
@@ -36,8 +37,10 @@ package com.example.erp.core
  * |     |                                                               | checked; `identity_checked` only with its own tick    |
  * | R11 | re-registration asked (supervisor, engineer)                  | `face_reregistration_request` with a reason of 10 to  |
  * |     |                                                               | 300 characters and a request ID                       |
- * | R12 | a face removed (HR, the admin)                                | `face_withdraw` with `employment_ended` or            |
- * |     |                                                               | `wrong_face` only; a wrong face is confirmed first    |
+ * | R12 | removing a face (P159)                                        | no way in the app; `no_manual_removal` has its        |
+ * |     |                                                               | sentence. `face_people` `face_event` (`replaced`) and |
+ * |     |                                                               | `removed[]` (`employment_ended`) in plain words, date |
+ * |     |                                                               | only                                                  |
  * | R13 | `face_off`: retired (#218 c27242c1, no face switch any more), | still understood: its plain sentence in place of the  |
  * |     | from an older server                                          | list, and no "Try again" (it would change nothing)    |
  * | R14 | a project manager anywhere (G1): 403 `not_allowed`            | the server's own sentence ("A project manager approves|
@@ -48,13 +51,16 @@ package com.example.erp.core
 /** The agreement shown before a registration: its [version] and its English [text]. */
 data class Agreement(val version: String, val text: String)
 
-/** One worker of `face_people`. [mayEnrol]: the person may register this face. */
-data class FacePerson(val employee: String, val name: String?, val face: WorkerFace, val mayEnrol: Boolean)
+/**
+ * One worker of `face_people`. [mayEnrol]: the person may register this face. [event]: P159 `face_event`, `replaced`
+ * (a confirmed re-registration replaced the face) or `removed` (one of `removed[]`: the worker left), on [eventOn].
+ */
+data class FacePerson(val employee: String, val name: String?, val face: WorkerFace, val mayEnrol: Boolean, val event: String? = null, val eventOn: java.time.LocalDate? = null)
 
 /** One straight-on frame for `face_enrol`: the photo and its five points `[x, y]` in the photo's pixels. */
 data class EnrolShot(val photo: String, val points: List<Pair<Double, Double>>)
 
-/** The server's answer to a face call that saves (`face_enrol`, `face_reregistration_request`, `face_withdraw`). */
+/** The server's answer to a face call that saves (`face_enrol`, `face_reregistration_request`). */
 sealed interface Enrolled {
     /** Taken. [waiting]: `awaiting_confirmation` (the project manager confirms it). */
     data class Done(val waiting: Boolean, val kind: String?) : Enrolled
@@ -81,7 +87,6 @@ object FaceRegistration {
     const val PEOPLE = API + "face_people"
     const val AGREEMENT = API + "face_agreement"
     const val ENROL = API + "face_enrol"
-    const val WITHDRAW = API + "face_withdraw"
     const val REREGISTRATION = "erpnext_drive_integrations.custom_hr.face_api.face_reregistration_request"
     const val PENDING = API + "face_registrations_pending"
     const val DECIDE = API + "face_registration_decide"
@@ -104,13 +109,11 @@ object FaceRegistration {
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
     /** R13: `face_off` is retired (no face switch since #218 c27242c1); an older server's answer still reads plainly. */
     const val FACE_OFF = "The server refused face work with an old answer. Ask your admin to update the server."
-    const val WRONG_FACE_FOREVER = "This face can never be registered again under any name."
 
     /** The one name of a save of [method] for [employee], on every path (first send, "Send again"). */
     fun key(method: String, employee: String): String = "$method|$employee"
     const val ACCEPTED_TICK = "The worker accepted the agreement shown above."
     const val ID_TICK = "I checked the original ID document."
-    val REMOVE_REASONS = listOf("employment_ended" to "Employment ended", "wrong_face" to "Wrong face found")
 
     private fun quote(text: String) = Attendance.json(mapOf("x" to text)).removePrefix("{\"x\":").removeSuffix("}")
     private fun number(v: Double) = java.math.BigDecimal.valueOf(v).setScale(1, java.math.RoundingMode.HALF_UP).toPlainString()
@@ -136,10 +139,6 @@ object FaceRegistration {
     /** R11. Null when the reason is not 10 to 300 characters. */
     fun reregistrationArgs(employee: String, reason: String, requestId: String): Map<String, String?>? =
         reason.trim().takeIf { it.length in 10..300 }?.let { mapOf("employee" to employee, "reason" to it, "request_id" to requestId) }
-
-    /** R12. Null for any reason but the two codes. */
-    fun withdrawArgs(employee: String, reason: String, remarks: String? = null): Map<String, String?>? =
-        reason.takeIf { r -> REMOVE_REASONS.any { it.first == r } }?.let { mapOf("employee" to employee, "reason" to it, "remarks" to remarks?.trim()?.take(300)?.takeIf { s -> s.isNotEmpty() }).filterValues { v -> v != null } }
 
     /** R2-R4: the answer of a face call that saves. */
     fun answered(reply: Reply): Enrolled {
@@ -172,6 +171,8 @@ object FaceRegistration {
         "worker_has_no_site" -> "This worker has no site yet. Ask your admin to assign one."
         "reregistration_not_open" -> "Re-registration is not open for this worker yet."
         "employment_not_ended" -> "This worker's employment has not ended."
+        // R12 (P159): nobody removes a face; it goes when the employee leaves.
+        "no_manual_removal" -> "A face cannot be removed by hand. It goes when the worker leaves the company."
         else -> readable(server) ?: "The server did not accept this."
     }
 
@@ -191,7 +192,31 @@ object FaceRegistration {
         return list.mapNotNull { it as? Map<*, *> }.mapNotNull { w ->
             val employee = w["employee"] as? String ?: return@mapNotNull null
             if (me != null && employee.trim().equals(me.trim(), ignoreCase = true)) return@mapNotNull null
-            FacePerson(employee, w["employee_name"] as? String, FacePicks.workerFace(w["face_state"] as? String), w["may_enrol"] == true)
+            FacePerson(employee, w["employee_name"] as? String, FacePicks.workerFace(w["face_state"] as? String), w["may_enrol"] == true,
+                (w["face_event"] as? String)?.takeIf { it == REPLACED }, eventOn(w))
+        }
+    }
+
+    /** R12 (P159): `face_people`'s `removed[]`: the workers who left, their face removed; none when it is not sent. */
+    fun removed(rows: Any?, me: String? = null): List<FacePerson> = (rows as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.mapNotNull { w ->
+        val employee = (w["employee"] as? String)?.takeIf { w["face_event"] == REMOVED } ?: return@mapNotNull null
+        if (me != null && employee.trim().equals(me.trim(), ignoreCase = true)) return@mapNotNull null
+        FacePerson(employee, w["employee_name"] as? String, WorkerFace.NOT_REGISTERED, mayEnrol = false, event = REMOVED, eventOn = eventOn(w))
+    }
+
+    private fun eventOn(w: Map<*, *>) = (w["face_event_at"] as? String)?.let { Attendance.time(it)?.toLocalDate() ?: Attendance.day(it) }
+
+    const val REPLACED = "replaced"
+    const val REMOVED = "removed"
+
+    /** R12: a worker's face state in words, with what happened to the face (date only, never a reason beyond the code). */
+    fun stateWords(person: FacePerson): String {
+        val on = person.eventOn?.let { " on ${Format.date(it)}" }.orEmpty()
+        return when {
+            person.event == REMOVED -> "face removed$on: the worker left the company"
+            person.face == WorkerFace.REGISTERED -> "registered" + (if (person.event == REPLACED) ", face replaced$on" else "")
+            person.face == WorkerFace.WAITING_FOR_PM -> FacePicks.WAITING_FOR_PM_WORDS
+            else -> "not registered"
         }
     }
 

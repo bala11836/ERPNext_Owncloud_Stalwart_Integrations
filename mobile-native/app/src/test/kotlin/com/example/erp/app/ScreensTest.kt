@@ -1482,15 +1482,15 @@ class ScreensTest {
     }
 
     /**
-     * Rule 5 (P155): a supervisor and HR (who has no team; the list comes from `face_people`) reach Faces of the team
-     * under More; a project manager never, also one who supervises elsewhere (R12).
+     * Rule 5 (P155, P159): who may register (HR, who has no team; the list comes from `face_people`) reaches Faces of
+     * the team under More; a supervisor no longer registers; a project manager never, also one who supervises elsewhere (R12).
      */
     @Test
     fun facesOfTheTeamUnderMore_forASupervisorAndHr_neverForAProjectManager() {
         fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
         val supervisor = screens("employee" to "E2", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true)))
-        // As the server sends it: the yes/no field `hr` (no `roles`).
-        val hr = screens("employee" to "E3", "hr" to true)
+        // As the server sends it at P159: the yes/no fields `hr` and `hr_head`, and `may_register` on the HR Head's sites.
+        val hr = screens("employee" to "E3", "hr" to true, "hr_head" to true, "sites" to listOf(mapOf("name" to "S1", "may_register" to true)))
         val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true), mapOf("name" to "S2", "approver" to true)))
         var who by mutableStateOf(supervisor)
         var everywhere by mutableStateOf(false)

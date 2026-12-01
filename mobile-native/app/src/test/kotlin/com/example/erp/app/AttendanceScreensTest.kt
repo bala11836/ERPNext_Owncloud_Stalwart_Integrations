@@ -853,9 +853,25 @@ class AttendanceScreensTest {
         showTeam(script, team(one, site = faceSite), faces = faces())
         canBeTapped("Mark by face")
         canBeTapped("Worker One")
-        // Walk F1: the button opens the server's Faces screen (the one More opens), never an on-phone list.
+        // P159: a supervisor marks and no longer registers faces: no "Faces of the team" here.
+        absent("Faces of the team")
+    }
+
+    /** P159: the site's HR Exec who also supervises registers there; the button opens the server's Faces screen (walk F1). */
+    @Test
+    fun p159_anHrExecWhoSupervises_opensTheServersFacesScreen() {
+        showTeam(Script(), team(one, site = faceSite.copy(mayRegister = true)), faces = faces())
         tap("Faces of the team")
         assertEquals(1, facesOpened)
+    }
+
+    /** P159: another team's worker of one's department is marked as usual and flagged for the PM; a pending team request is said. */
+    @Test
+    fun p159_anotherTeamsWorker_isMarkedAndSaysItWaitsForThePm() {
+        showTeam(Script(), team(one.copy(otherTeam = true), worker("EMP-2", "Worker Two").copy(teamRequestPending = true), site = faceSite), faces = faces())
+        shown(com.example.erp.core.Attendance.OTHER_TEAM)
+        shown("a team change waits for approval")
+        canBeTapped("Worker One")
     }
 
     /** Coordinator A (T30): a project manager with drafts waiting is told why there is no "Send". */

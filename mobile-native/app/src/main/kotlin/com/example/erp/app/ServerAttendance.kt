@@ -117,7 +117,7 @@ class ServerAttendance(
         val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
         for (site in names) {
             val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return withdrawn(code, People(null, off = code == "face_off"))
+            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off"))
         }
         return People(all.distinctBy { it.employee })
     }
@@ -302,8 +302,9 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
         online = facts?.online == true
         me = facts?.employee
-        // HR and the admin: every site of `face_sites`, so HR registers staff at the office (R5); others their own.
-        sites = if (everywhere) null else facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
+        // P159: the sites where the person registers faces (`may_register`: every enabled site for the HR Head and
+        // the admin, their project's for an HR Exec), so HR registers staff at the office too (R5).
+        sites = facts?.sites.orEmpty().filter { it.mayRegister }.map { it.name }
         loaded = true
     }
     val registrar = server?.let { rememberRegistrar(it, sites, me) }
@@ -315,7 +316,7 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
             Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
         }
         !loaded -> Reading("the workers")
-        // The workers come from `face_people` (R5); only HR and the admin remove a face (sir, #225, 1 Dec).
-        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, mayDelete = everywhere, registrar = registrar, hrOrAdmin = everywhere)
+        // The workers come from `face_people` (R5); nobody removes a face (P159).
+        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, registrar = registrar, hrOrAdmin = everywhere)
     }
 }

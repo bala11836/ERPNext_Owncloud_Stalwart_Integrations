@@ -217,6 +217,7 @@ object Inbox {
  * | H3  | `hr_confirm`'s answer                                      | `checkout_confirmed` true: "Check-out confirmed."; false: kept approved, an exception opened |
  * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
  * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
+ * | L4  | `other_team_mark` (P159)                                   | "Marked from another team: waits for the PM."                       |
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
@@ -364,6 +365,8 @@ object Approvals {
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
         // L3 (G4): `captured_by` is a user ID (a mail address): only the name the site gives for it is shown.
         madeBy(page, sites).takeIf { page.capturedByRemoved },
+        // L4 (P159): another team's worker of the marker's department.
+        Attendance.OTHER_TEAM.takeIf { page.otherTeamMark },
     ) + place(page)
 
     /**

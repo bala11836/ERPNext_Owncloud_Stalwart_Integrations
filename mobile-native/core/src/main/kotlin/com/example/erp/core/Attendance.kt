@@ -146,6 +146,10 @@ data class TeamSite(
     val supervisors: Map<String, String> = emptyMap(),
     /** `sites[]` has no fence today; kept for when it has. */
     val fence: Fence? = null,
+    /** P159: the person registers faces at this site (`may_register`: its HR Exec, the HR Head or the admin). */
+    val mayRegister: Boolean = false,
+    /** P159: the departments the person marks for here (`departments[]`); empty for a project manager. */
+    val departments: List<String> = emptyList(),
     /**
      * A present worker needs a photo. The server's call needs one at every site today and names no setting for it;
      * `team_photo_required` is read when the server starts sending it.
@@ -181,6 +185,12 @@ data class TeamWorker(
     val revision: Int? = null,
     val canCapture: Boolean = false,
     val canEdit: Boolean = false,
+    /** P159: the worker's department. */
+    val department: String? = null,
+    /** P159: another team's worker of a department the person marks for: marked as usual, flagged for the PM. */
+    val otherTeam: Boolean = false,
+    /** P159: a team request for the worker waits for approval. */
+    val teamRequestPending: Boolean = false,
 )
 
 /** The answer of `team` for one site and shift. */
@@ -222,6 +232,10 @@ data class EntryPage(
     val capturedBy: String? = null,
     /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
     val capturedByRemoved: Boolean = false,
+    /** P159: another team's worker of the marker's department (`other_team_mark`): it waits for the project manager. */
+    val otherTeamMark: Boolean = false,
+    /** P159: the worker's own supervisor (`responsible_supervisor`, a user ID; shown only by the site's name for it). */
+    val responsibleSupervisor: String? = null,
     /** A PM's own check-in was outside the site's fence (`outside_fence`). */
     val outsideFence: Boolean = false,
     /** Q5: the own check-out was outside the site's fence (`checkout_outside_fence`). */
@@ -423,7 +437,7 @@ object Attendance {
         null
     }
 
-    private fun day(text: String?): LocalDate? = try {
+    fun day(text: String?): LocalDate? = try {
         text?.trim()?.takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
     } catch (e: DateTimeParseException) {
         null
@@ -450,6 +464,7 @@ object Attendance {
             supervisors = rows(it["supervisors"])?.mapNotNull { s -> s.text("user")?.let { u -> u to (s.text("label") ?: u) } }?.toMap().orEmpty(),
             fence = if (it["latitude"] != null) fence(it) else null,
             photoForPresent = if (it["team_photo_required"] == null) true else it.yes("team_photo_required"),
+            mayRegister = it.yes("may_register"), departments = (it["departments"] as? List<*>).orEmpty().filterIsInstance<String>(),
         )
     }
 
@@ -472,6 +487,7 @@ object Attendance {
             TeamWorker(
                 it.text("employee") ?: return null, it.text("employee_name") ?: return null, it.text("designation"), it.yes("machine_required"),
                 it.text("entry"), it.text("state") ?: return null, it.whole("revision"), it.yes("can_capture"), it.yes("can_edit"),
+                it.text("department"), it.yes("other_team"), it.yes("team_request_pending"),
             )
         } ?: return null
         return TeamSheet(workers, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
@@ -500,7 +516,8 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
+            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"),
+            otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }
 
@@ -602,6 +619,9 @@ object Attendance {
         "already_checked_in", "not_a_site_shift", "no_shift", "offline_too_old", "time_future", "time_needed", "clock_invalid",
         "checkout_before_check_in", "closed_automatically", "no_open_check_in", "not_yours", "not_returned", "reason_needed", "rejected_final",
         "no_employee", "supervisor_records", "not_your_site", "company_mismatch", "request_id_needed", "request_id_used", "remarks_too_long", "refused",
+        // P159: teams by department, and team requests.
+        "no_team", "other_department", "not_your_team", "already_marked",
+        "no_department", "same_team", "supervisor_needed", "request_pending", "other_site", "site_disabled", "already_assigned", "own_request", "approver_unknown",
     )
 
     /**
@@ -648,6 +668,21 @@ object Attendance {
         "engine_failed" -> AttendanceRefusal("The server could not read the face in this photo. Take it again.", After.BACK)
         // T30 (G1): a phone whose face part was withdrawn, for example of a person who is now a project manager.
         "face_part_not_granted" -> AttendanceRefusal(NO_FACE_PART, After.BACK)
+        // P159 (API.md at 39177a27): teams by department.
+        "no_team" -> AttendanceRefusal("This worker has no approved team yet, so nobody can mark them. HR asks for the team first.", After.REFRESH)
+        "other_department" -> AttendanceRefusal("This worker belongs to another department. You mark only the workers of your own departments.", After.REFRESH)
+        "not_your_team" -> AttendanceRefusal("This worker is not on your team.", After.REFRESH)
+        "already_marked" -> AttendanceRefusal("Another supervisor already marked this worker for this shift.", After.REFRESH)
+        // P159: team requests (asked and decided on the web for now).
+        "no_department" -> AttendanceRefusal("The worker's employee record names no department. Ask HR.", After.BACK)
+        "same_team" -> AttendanceRefusal("The worker is already in this team.", After.BACK)
+        "supervisor_needed" -> AttendanceRefusal("Choose the supervisor of the new team.", After.BACK)
+        "request_pending" -> AttendanceRefusal("A team request for this worker already waits for approval.", After.REFRESH)
+        "other_site" -> AttendanceRefusal("The worker is in a team at another project.", After.BACK)
+        "site_disabled" -> AttendanceRefusal("This site is switched off. Ask the admin.", After.BACK)
+        "already_assigned" -> AttendanceRefusal("The worker already has a team.", After.REFRESH)
+        "own_request" -> AttendanceRefusal("You asked for this, so someone else decides it.", After.BACK)
+        "approver_unknown" -> AttendanceRefusal("Nobody is named to approve this. Ask the admin.", After.BACK)
         // "not_allowed" and every other code: the server's own sentence (G1's is "A project manager approves and does
         // not mark attendance or register faces, at any site.").
         else -> AttendanceRefusal(server, After.BACK)
@@ -777,7 +812,7 @@ object Attendance {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
             state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. HR and the admin will review it."
-            state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to null else null to "Not on your team: another supervisor marks this worker."
+            state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null
             else -> null to "Recorded by another supervisor."
@@ -810,6 +845,9 @@ object Attendance {
         if (field("chosen_by") !in setOf(FaceMark.PICKED, FaceMark.BY_HAND) || "\"name\":" in json) return null
         return field("employee")
     }
+
+    /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
+    const val OTHER_TEAM = "Marked from another team: waits for the PM."
 
     /** The people whose faces the person may register: each worker once, never the person themselves (rule 5). */
     fun facePeople(workers: List<TeamWorker>, me: String?): List<TeamWorker> = workers.filter { it.employee != me }.distinctBy { it.employee }

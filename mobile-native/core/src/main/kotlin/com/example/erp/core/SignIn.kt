@@ -200,7 +200,7 @@ object SignIn {
     /** The `contract` fingerprints of the server versions this app was built against (P104). */
     // efcb14974f4d and 5d654d7d7377 (912e282): #218's p155/roles-and-switch (1 Dec 2026); bootstrap's shape is unchanged.
     // 296332beea50 (c27242c1): #218 without the face switch, a PM anywhere is one everywhere, G4, Q5 (1 Dec 2026).
-    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50")
+    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8")
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
 

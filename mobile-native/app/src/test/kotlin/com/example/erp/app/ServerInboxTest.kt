@@ -507,6 +507,18 @@ class ServerInboxTest {
         absent("could not be read")
     }
 
+    /** P159: whom the approval screen does not name is refused (403 `not_allowed`): nothing waits, nothing failed. */
+    @Test
+    fun h6_notNamedByTheApprovalScreen_noConfirmationsAndNoFailure() {
+        hrReply = Reply.Answer(403, "Not permitted", mapOf("code" to "not_allowed"))
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        absent("could not be read")
+        absent("Check-out to confirm")
+    }
+
     @Test
     fun h1_notHrNoConfirmationsAreAsked() {
         show()

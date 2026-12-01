@@ -33,6 +33,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.util.Locale
 import kotlin.math.abs
@@ -71,6 +72,13 @@ private const val SIGMA_CM = 0.15
 // AuraFace-v1's own recognition model (fal, Apache-2.0, sha256 a7933ea5...). Not the other files in its download,
 // which are InsightFace's non-commercial models.
 private const val AURA = "auraface_glintr100.onnx"
+private const val AURA_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60" // deployment/face-models.json
+private const val STRANGERS_SHA256 = "5cab33954d3a87d39c30716c4b8bc745989fa102e9584d06d052982bca7c1f32"
+/** Google's Face Landmarker model (Apache-2.0), the one the trial ran on the Samsung; FaceCamera's as well. */
+internal const val LANDMARKER = "face_landmarker.task"
+internal const val LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+/** Copies of older models left in the app's files, freed at the engine's start: SFace (until 5.4), MiniFASNet as ONNX. */
+internal val OLD_MODELS = listOf("face_recognition_sface_2021dec.onnx", "MiniFASNetV2.onnx", "MiniFASNetV1SE.onnx")
 // The ArcFace face layout (112 x 112): eye on the picture's left, other eye, nose tip, mouth corners left and right.
 private val ARC = doubleArrayOf(38.2946, 51.6963, 73.5318, 51.5014, 56.0252, 71.7366, 41.5493, 92.3655, 70.7299, 92.2041)
 // Silent-Face's MiniFASNet weights (Apache-2.0) as ONNX (yakhyo/face-anti-spoofing), converted to float32 LiteRT on the PC
@@ -112,6 +120,7 @@ class Engine(context: Context) {
     private val fas: List<Pair<Interpreter, Double>>
     private val fasIn = ByteBuffer.allocateDirect(FasInput.SIDE * FasInput.SIDE * 3 * 4).order(ByteOrder.nativeOrder())
     private val fasOut = arrayOf(FloatArray(3))
+    private var frame = IntArray(0) // the frame's pixels, kept between frames of the same size
     private val aura: Net
     private val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
     val model = FaceModel.load(context)
@@ -119,17 +128,23 @@ class Engine(context: Context) {
     private var lastTs = 0L
 
     init {
-        File(context.filesDir, "face_recognition_sface_2021dec.onnx").delete() // SFace left in version 5.4: free its old copy
+        forgetOldModels(context.filesDir)
         // One thread and LiteRT's default CPU kernels, as on the PC; never the graphics chip or a float16 path.
-        fas = FAS_MODELS.map { Interpreter(pinnedModel(context, it.file, it.sha256), Interpreter.Options().setNumThreads(1)) to it.scale }
-        aura = Dnn.readNetFromONNX(copyAsset(context, AURA).path)
+        fas = FAS_MODELS.map { m ->
+            val net = Interpreter(pinnedModel(context, m.file, m.sha256), Interpreter.Options().setNumThreads(1))
+            val input = net.getInputTensor(0)
+            val output = net.getOutputTensor(0)
+            checkFasShape(m.file, input.shape(), input.dataType() == DataType.FLOAT32, output.shape(), output.dataType() == DataType.FLOAT32)
+            net to m.scale
+        }
+        aura = Dnn.readNetFromONNX(copyAsset(context, AURA, AURA_SHA256).path)
     }
 
     private fun make(context: Context, delegate: Delegate): FaceLandmarker? = try {
         FaceLandmarker.createFromOptions(
             context,
             FaceLandmarker.FaceLandmarkerOptions.builder()
-                .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").setDelegate(delegate).build())
+                .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(pinnedModel(context, LANDMARKER, LANDMARKER_SHA256)).setDelegate(delegate).build())
                 .setRunningMode(RunningMode.VIDEO)
                 .setNumFaces(2)
                 .setOutputFaceBlendshapes(true)
@@ -282,7 +297,8 @@ class Engine(context: Context) {
             px(61), py(61),
             px(291), py(291),
         )
-        val argb = IntArray(bitmap.width * bitmap.height)
+        if (frame.size != bitmap.width * bitmap.height) frame = IntArray(bitmap.width * bitmap.height)
+        val argb = frame
         bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) // camera frames are opaque
         val real = fas.map { (net, scale) -> live(argb, bitmap.width, bitmap.height, box, net, scale) }.average()
         val rgba = Mat()
@@ -340,7 +356,7 @@ class Strangers(val race: ByteArray, val gender: ByteArray, val age: ShortArray,
         /** Throws when the file cannot be read: without strangers no check may run (audit T-H8), so the app shows
          *  "Could not start" instead of quietly checking against the registered people only. */
         fun load(context: Context): Strangers {
-            val b = ByteBuffer.wrap(context.assets.open("strangers.bin").use { it.readBytes() }).order(ByteOrder.LITTLE_ENDIAN)
+            val b = pinned(context.assets.open("strangers.bin").use { it.readBytes() }, "strangers.bin", STRANGERS_SHA256).order(ByteOrder.LITTLE_ENDIAN)
             val n = b.int
             val da = b.int
             val skip = 4 * b.int // numbers of a second model (SFace's, before version 5.4): skipped
@@ -360,8 +376,9 @@ class Strangers(val race: ByteArray, val gender: ByteArray, val age: ShortArray,
 }
 
 /** A model from the app's files, copied out of the APK once. A copy of another size (a cut-off copy, or an older model
- *  of the same name after an update) is made again (audit T-H9); the copy is synced to storage before it is used. */
-fun copyAsset(context: Context, name: String): File {
+ *  of the same name after an update) is made again (audit T-H9); the copy is synced to storage before it is used. With
+ *  [sha256], the copy is used only when its checksum is that one (checked at every start); otherwise it is deleted. */
+fun copyAsset(context: Context, name: String, sha256: String? = null): File {
     val f = File(context.filesDir, name)
     val size = context.assets.openFd(name).use { it.length } // models are stored uncompressed (build.gradle.kts)
     if (f.length() != size) {
@@ -369,7 +386,37 @@ fun copyAsset(context: Context, name: String): File {
         context.assets.open(name).use { i -> java.io.FileOutputStream(part).use { o -> i.copyTo(o); o.fd.sync() } }
         check(part.renameTo(f)) { "could not keep $name" }
     }
+    if (sha256 != null) checkFile(f, sha256)
     return f
+}
+
+/** [f] is kept only when its SHA-256 is [sha256]; otherwise it is deleted (the next start copies it again) and refused. */
+internal fun checkFile(f: File, sha256: String) {
+    val got = f.inputStream().use { sha256Hex(it) }
+    if (got != sha256) f.delete()
+    check(got == sha256) { "${f.name}: checksum $got is not the pinned one" }
+}
+
+/** The SHA-256 of everything the stream holds, in small letters. */
+internal fun sha256Hex(input: java.io.InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(1 shl 16)
+    while (true) {
+        val n = input.read(buffer)
+        if (n < 0) break
+        digest.update(buffer, 0, n)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
+/** Frees the copies of [OLD_MODELS] in [dir]. */
+internal fun forgetOldModels(dir: File) = OLD_MODELS.forEach { File(dir, it).delete() }
+
+/** MiniFASNet's model must take one picture of 80 x 80 x 3 floats, rows first and B, G, R last (NHWC), and give three
+ *  floats. A channels-first model has the same number of bytes and would run silently on the wrong order: refused. */
+internal fun checkFasShape(name: String, input: IntArray, inputFloat: Boolean, output: IntArray, outputFloat: Boolean) {
+    check(input.contentEquals(intArrayOf(1, FasInput.SIDE, FasInput.SIDE, 3)) && inputFloat) { "$name: input ${input.contentToString()} is not [1, 80, 80, 3] float32" }
+    check(output.contentEquals(intArrayOf(1, 3)) && outputFloat) { "$name: output ${output.contentToString()} is not [1, 3] float32" }
 }
 
 /** MiniFASNet's three numbers to its chance of a live face (softmax, index 1), in double precision. */
@@ -379,10 +426,14 @@ internal fun fasLive(v: FloatArray): Double {
     return e[1] / e.sum()
 }
 
-/** A model from the app's files, used only when its SHA-256 is the pinned one: a changed or cut-off file stops the start. */
-internal fun pinnedModel(context: Context, name: String, sha256: String): ByteBuffer {
-    val bytes = context.assets.open(name).use { it.readBytes() }
-    val got = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+/** A model from the app's files, used only when its SHA-256 is the pinned one: a changed, cut-off or missing file stops
+ *  the start (a missing one throws the asset manager's FileNotFoundException). */
+internal fun pinnedModel(context: Context, name: String, sha256: String): ByteBuffer =
+    pinned(context.assets.open(name).use { it.readBytes() }, name, sha256)
+
+/** [bytes] in a direct buffer (as LiteRT and MediaPipe take a model), only when their SHA-256 is [sha256]. */
+internal fun pinned(bytes: ByteArray, name: String, sha256: String): ByteBuffer {
+    val got = sha256Hex(bytes.inputStream())
     check(got == sha256) { "$name: checksum $got is not the pinned one" }
     return ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).also { it.rewind() }
 }

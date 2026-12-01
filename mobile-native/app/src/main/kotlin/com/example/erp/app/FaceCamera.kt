@@ -1,5 +1,8 @@
 package com.example.erp.app
 
+import com.example.erp.face.LANDMARKER
+import com.example.erp.face.LANDMARKER_SHA256
+import com.example.erp.face.pinnedModel
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -290,7 +293,7 @@ private class FaceFinder(context: Context) {
     private fun make(delegate: Delegate): FaceLandmarker = FaceLandmarker.createFromOptions(
         app,
         FaceLandmarker.FaceLandmarkerOptions.builder()
-            .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL).setDelegate(delegate).build())
+            .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(pinnedModel(app, LANDMARKER, LANDMARKER_SHA256)).setDelegate(delegate).build())
             .setRunningMode(RunningMode.VIDEO)
             .setNumFaces(2)
             .build(),
@@ -348,10 +351,5 @@ private class FaceFinder(context: Context) {
             val c = pixels[i]
             ((c shr 16 and 0xff) * 299 + (c shr 8 and 0xff) * 587 + (c and 0xff) * 114) / 1000
         }
-    }
-
-    private companion object {
-        /** Google's Face Landmarker model (Apache-2.0), sha256 64184e22...0bc9ff, the one the trial ran on the Samsung. */
-        const val MODEL = "face_landmarker.task"
     }
 }

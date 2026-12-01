@@ -81,22 +81,22 @@ internal object FasInput {
             if (s >= w - 1) { f = 0f; s = w - 1 }
             xs[i] = s; xa[i] = weight(1f - f); xb[i] = weight(f)
         }
-        val rows = Array(h) { y ->
-            IntArray(d * 3) { k ->
-                val i = k / 3
-                val c = k % 3
-                val s = xs[i]
-                px(s, y, c) * xa[i] + (if (xb[i] != 0) px(s + 1, y, c) * xb[i] else 0)
-            }
-        }
+        // The horizontal pass only for the rows the output reads (at most 160 of a tall crop).
+        val made = arrayOfNulls<IntArray>(h)
+        fun row(y: Int) = made[y] ?: IntArray(d * 3) { k ->
+            val i = k / 3
+            val c = k % 3
+            val s = xs[i]
+            px(s, y, c) * xa[i] + (if (xb[i] != 0) px(s + 1, y, c) * xb[i] else 0)
+        }.also { made[y] = it }
         for (i in 0 until d) {
             var f = ((i + 0.5) * scaleY - 0.5).toFloat()
             val s = floor(f).toInt()
             f -= s
             val b0 = weight(1f - f)
             val b1 = weight(f)
-            val r0 = rows[s.coerceIn(0, h - 1)]
-            val r1 = rows[(s + 1).coerceIn(0, h - 1)]
+            val r0 = row(s.coerceIn(0, h - 1))
+            val r1 = row((s + 1).coerceIn(0, h - 1))
             for (k in 0 until d * 3) {
                 val v = (((r0[k] shr 4) * b0) shr 16) + (((r1[k] shr 4) * b1) shr 16)
                 out[i * d * 3 + k] = ((v + 2) shr 2).coerceIn(0, 255).toByte()

@@ -3,6 +3,7 @@
 
     python -I mobile-native/tools/fas_fixture.py write    # app/src/test/resources/fas_opencv.txt (MiniFASNet input)
     python -I mobile-native/tools/fas_fixture.py quality  # app/src/test/resources/quality_opencv.txt (grey, sharpness)
+    python -I mobile-native/tools/fas_fixture.py warp     # app/src/test/resources/warp_opencv.txt (face line-up, blob)
     python -I mobile-native/tools/fas_fixture.py models   # LiteRT float32 against OpenCV DNN on the same inputs
 
 Needs numpy and opencv-python 5.0 (the app's OpenCV version); `models` also needs ai-edge-litert and the four model
@@ -14,6 +15,7 @@ switched off below, before any library is imported (a converter fetched sample p
 import argparse
 import hashlib
 import pathlib
+import re
 import socket
 import sys
 
@@ -155,9 +157,56 @@ def quality():
     save('quality_opencv.txt', lines)
 
 
+WARPS = 300
+ONE = 1 << 20  # the warp matrices are whole numbers of 1/2^20, so both sides read the same doubles
+
+
+def warp_case(i):
+    """Case i of the face line-up (Trial.kt arcCrop): frame size, picture seed, and the matrix [a -b tx; b a ty] * 2^20.
+    The face's centre goes to the middle of 112 x 112 at 40 to 600 pixels across, turned up to 0.8 rad either way; the
+    first cases are a plain copy, half-pixel shifts and a face entirely outside the frame."""
+    fw, fh = FRAMES[r(i, 30) % len(FRAMES)]
+    special = [(1.0, 0.0, 0.0, 0.0), (1.0, 0.0, -0.5, -0.5), (0.5, 0.0, 0.25, 0.25), (1.0, 0.0, -5000.0, 0.0)]
+    if i < len(special):
+        a, b, tx, ty = special[i]
+    else:
+        s = 112 / (40 + r(i, 32) % 560)
+        t = ((r(i, 33) % 1601) - 800) / 1000
+        a, b = s * np.cos(t), s * np.sin(t)
+        cx, cy = r(i, 34) % fw + (r(i, 35) % 16) / 16, r(i, 36) % fh + (r(i, 37) % 16) / 16
+        tx, ty = 56 - (a * cx - b * cy), 56 - (b * cx + a * cy)
+    return fw, fh, r(i, 31), [int(round(v * ONE)) for v in (a, b, tx, ty)]
+
+
+def warp():
+    """warpAffine(INTER_LINEAR, constant border 0) to 112 x 112, then AuraFace's blob (RGB, NCHW, (x - 127.5) / 127.5)."""
+    lines = ['# Trial.kt arcCrop() and the blob of auraEmbed(), made by OpenCV ' + cv2.__version__ + ' on synthetic frames.',
+             '# mobile-native/tools/fas_fixture.py warp. case, width, height, a b tx ty (in 1/2^20), sha256 of the BGR bytes, of the blob']
+    for i in range(WARPS):
+        fw, fh, seed, ints = warp_case(i)
+        a, b, tx, ty = (v / ONE for v in ints)
+        face = cv2.warpAffine(picture(seed, fw, fh), np.array([[a, -b, tx], [b, a, ty]]), (112, 112), flags=cv2.INTER_LINEAR)
+        blob = cv2.dnn.blobFromImage(face, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), True, False)
+        lines.append(f"{i} {fw} {fh} {' '.join(map(str, ints))} {sha(face)} {sha(blob.astype('<f4'))}")
+    save('warp_opencv.txt', lines)
+
+
 def models(folder):
     from ai_edge_litert.interpreter import Interpreter
     folder = pathlib.Path(folder)
+    trial = (RES.parents[1] / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'face' / 'Trial.kt').read_text(encoding='utf-8')
+    pins = dict(re.findall(r'FasModel\("([^"]+)", [0-9.]+, "([0-9a-f]{64})"\)', trial))
+    assert len(pins) == 2, pins
+
+    def find(name):
+        """The file in the folder or one of its subfolders (tflite-check/out/<model>/); a .tflite must be the pinned one."""
+        found = sorted(folder.rglob(name))
+        if len(found) != 1:
+            raise SystemExit(f'{name}: {len(found)} copies under {folder}, not 1')
+        if name in pins and hashlib.sha256(found[0].read_bytes()).hexdigest() != pins[name]:
+            raise SystemExit(f'{name}: not the file pinned in Trial.kt')
+        return str(found[0])
+
     worst, changed, kinds = 0.0, 0, {}
 
     def decide(p):
@@ -168,8 +217,8 @@ def models(folder):
         return e[1] / e.sum()
 
     for name, scale in (('MiniFASNetV2', 2.7), ('MiniFASNetV1SE', 4.0)):
-        net = cv2.dnn.readNetFromONNX(str(folder / f'{name}.onnx'))
-        lite = Interpreter(model_path=str(folder / f'{name}_float32.tflite'), num_threads=1)
+        net = cv2.dnn.readNetFromONNX(find(f'{name}.onnx'))
+        lite = Interpreter(model_path=find(f'{name}_float32.tflite'), num_threads=1)
         lite.allocate_tensors()
         inp, outp = lite.get_input_details()[0]['index'], lite.get_output_details()[0]['index']
         for i, (case, small, c) in enumerate(cases()):
@@ -188,11 +237,13 @@ def models(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('what', choices=['write', 'quality', 'models'])
-    parser.add_argument('--models', default='C:/w/tflite-check/out')
+    parser.add_argument('what', choices=['write', 'quality', 'warp', 'models'])
+    parser.add_argument('--models', help='for models: the folder with the four model files (subfolders are searched)')
     args = parser.parse_args()
     if args.what == 'models':
+        if not args.models:
+            parser.error('models needs --models')
         models(args.models)
     else:
-        {'write': write, 'quality': quality}[args.what]()
+        {'write': write, 'quality': quality, 'warp': warp}[args.what]()
     sys.exit(0)

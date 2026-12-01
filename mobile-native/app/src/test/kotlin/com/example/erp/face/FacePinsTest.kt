@@ -1,0 +1,77 @@
+package com.example.erp.face
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.Files
+
+/** The face models are used only when they are the pinned files, of the shape the app feeds (second review, 1 Dec). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FacePinsTest {
+    private val abc = "abc".toByteArray()
+    private val abcSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" // FIPS 180-2's example
+
+    @Test
+    fun aModelIsUsedOnlyWithItsPinnedChecksum() {
+        assertEquals(abcSha, sha256Hex(abc.inputStream()))
+        val buffer = pinned(abc, "abc", abcSha)
+        assertTrue(buffer.isDirect)
+        assertEquals(3, buffer.remaining())
+        assertThrows(IllegalStateException::class.java) { pinned("abd".toByteArray(), "abd", abcSha) }
+        assertThrows(IllegalStateException::class.java) { pinned(ByteArray(0), "empty", abcSha) }
+    }
+
+    @Test
+    fun aMissingModelStopsTheStart() {
+        assertThrows(FileNotFoundException::class.java) { pinnedModel(RuntimeEnvironment.getApplication(), "missing.tflite", abcSha) }
+    }
+
+    @Test
+    fun aCopyWithAnotherChecksumIsDeletedAndRefused() {
+        val dir = Files.createTempDirectory("pins").toFile()
+        val good = File(dir, "good").apply { writeBytes(abc) }
+        checkFile(good, abcSha)
+        assertTrue(good.exists())
+        val bad = File(dir, "bad").apply { writeBytes("abd".toByteArray()) }
+        assertThrows(IllegalStateException::class.java) { checkFile(bad, abcSha) }
+        assertFalse(bad.exists())
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun theOldModelCopiesAreFreed() {
+        val dir = Files.createTempDirectory("old").toFile()
+        val keep = File(dir, "auraface_glintr100.onnx").apply { writeText("x") }
+        for (name in listOf("MiniFASNetV2.onnx", "MiniFASNetV1SE.onnx", "face_recognition_sface_2021dec.onnx")) File(dir, name).writeText("x")
+        forgetOldModels(dir)
+        assertEquals(listOf(keep.name), dir.list()!!.toList())
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun onlyTheShapeTheAppFeedsIsAccepted() {
+        checkFasShape("m", intArrayOf(1, 80, 80, 3), true, intArrayOf(1, 3), true)
+        // Channels first: the same number of bytes, the wrong order.
+        assertThrows(IllegalStateException::class.java) { checkFasShape("m", intArrayOf(1, 3, 80, 80), true, intArrayOf(1, 3), true) }
+        assertThrows(IllegalStateException::class.java) { checkFasShape("m", intArrayOf(1, 80, 80, 3), false, intArrayOf(1, 3), true) }
+        assertThrows(IllegalStateException::class.java) { checkFasShape("m", intArrayOf(1, 80, 80, 3), true, intArrayOf(1, 2), true) }
+        assertThrows(IllegalStateException::class.java) { checkFasShape("m", intArrayOf(1, 80, 80, 3), true, intArrayOf(1, 3), false) }
+    }
+
+    @Test
+    fun theScoreIsTheChanceOfTheMiddleClass() {
+        assertTrue(fasLive(floatArrayOf(0f, 10f, 0f)) > 0.99)
+        assertTrue(fasLive(floatArrayOf(10f, 0f, 0f)) < 0.01)
+        assertTrue(fasLive(floatArrayOf(0f, 0f, 10f)) < 0.01)
+        assertEquals(1.0 / 3, fasLive(floatArrayOf(5f, 5f, 5f)), 1e-12)
+    }
+}

@@ -154,7 +154,7 @@ tasks.register("checkReleaseContents") {
             val dex = zip.entries().asSequence().filter { it.name.endsWith(".dex") }
                 .joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) }
             // Class names only (Lpackage/Name;): a real setting may be called "standIn" and is false in a real build.
-            Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
+            Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
                 listOf("madeUpTraces").filter { it in dex }
         }
         check(found.isEmpty()) { "Test material inside the release APK: $found" }

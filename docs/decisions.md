@@ -6,6 +6,20 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
+
+- **Owner (1 December 2026):** "rc9 is running on test now. we move this to production. when 9 arrives, we install
+  first on test and then prod".
+- **What:** the production Drive gets the same 9.0.0-rc.3 image (pinned by digest) that the test site runs, in the
+  1 December batch, instead of waiting for the final 9.0.0. The final 9.0.0 then goes to the test site and, once
+  checked there, to production. This replaces the 30 November plan (rc.3 on the test site only).
+- **Why:** the batch's Drive changes (Drive inside the Desk, Drive search, Mail's Files picker) were tested on 9.0
+  only; releasing them on 9.0 keeps the Desk and Drive in step. rc.3 also carries the three security fixes no
+  8.2 release has (P127). rc.3 lacks one dependency fix (GO-2026-6940, gobwas/ws) that the production 8.2.3 lacks
+  too; the final 9.0.0 has it.
+- **Way back:** 8.2 to 9.0 only goes forward; going back means restoring Drive's data from the backup taken just
+  before the switch, so the release takes that backup first.
+
 ### After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)
 
 - **Owner (1 December 2026):** "mail stops here until i press that blue button"; "chat error" (Element's "Confirm your

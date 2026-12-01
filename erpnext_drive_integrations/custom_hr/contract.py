@@ -23,8 +23,9 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[1]
 # The modules whose whitelisted functions the mobile apps call, and the records whose fields they read.
 # P158: also the team tasks, the Inbox, the notification service's and the phone alerts' calls.
+# P150: also the crash reports and Cockpit's card list (phone_app/api.py).
 MODULES = ('custom_hr/api.py', 'custom_hr/face_api.py', 'drive_store/api.py', 'team_tasks/api.py', 'team_tasks/inbox.py',
-           'notifications/api.py', 'mobile_push/api.py')
+           'notifications/api.py', 'mobile_push/api.py', 'phone_app/api.py')
 # P158: functions that are no calls but whose output the app reads, by name: what a phone alert carries.
 SHAPES = (('mobile_push/rules.py', ('message', 'priority')),)
 RECORDS = ('custom_hr/doctype/field_attendance_entry/field_attendance_entry.json',

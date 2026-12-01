@@ -3696,3 +3696,39 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Crash reports on our own server, and Cockpit's cards from ERPNext's own Number Cards (P150)
+
+- **Decision (owner, 1 December 2026; the MD's choice for the first release):** the phone app sends its crash reports
+  only to our own server, never to an outside company. The server takes a short, fixed list of fields and refuses any
+  other. It keeps only the lines of the stack trace that name code: messages are cut, because a message can carry a
+  name or a number, and Android's random install folders are replaced. The sender is not stored, not even as the
+  record's owner (it is written as Administrator, its times rounded to the hour); the hourly limit counts them by an
+  HMAC with the site's key. Only accounts that use the app may send (employees and the app's roles, never website or
+  portal accounts). A report ID is saved once (P157), judged on the cleaned report so a cut message cannot be guessed.
+  A new kind of crash raises one alert in the admin inbox, up to a cap an hour, and a rising number of crashes in an
+  hour raises another. Old reports are deleted.
+- **Defaults chosen by the owner's agent (admin settings, checked on save):**
+  - Reports are kept 30 days (7 to 180): a month shows whether a fix worked.
+  - A report may be at most 64 KB (8 to 256): a long stack trace is under 32 KB.
+  - One person may send 20 reports an hour (1 to 120), so a phone crashing in a loop cannot fill the server.
+  - The "rising" alert opens at 20 reports an hour from all phones together (5 to 1000).
+  - At most 5 new kinds of crash get an alert each in an hour (1 to 50); above that, one alert says how many came.
+  - Reports are taken from signed-in people only: an open endpoint invites abuse. The app keeps a report from before
+    sign-in until the person signs in.
+- **Decision (owner, 1 December 2026, S7 and A8):** Cockpit's figures are ERPNext's own Number Cards, read by the phone
+  through ERPNext's own call as the signed-in person, so ERPNext's permissions decide what each person sees. No call of
+  ours computes a figure. Managers may see amounts, but alerts and the locked screen carry none.
+- **What we add:** which cards each role sees, an admin setting (**Cockpit Settings**) with defaults per role, and one
+  read-only call listing the person's cards with what the phone sends to ERPNext for each. Ten default cards are made
+  once at migrate and never changed afterwards, so the admin edits them in ERPNext's own Number Card screen.
+- **Left out for the phone:** Report cards (the phone would have to run the whole report), cards with dynamic
+  filters (Desk JavaScript), and Custom cards whose method the admin has not listed in Cockpit Settings: a Dashboard
+  Manager may edit Number Cards, so the phone never calls a method only because a card names it. All are listed with
+  their reason. A default card is made once and remembered, so one the admin deletes stays deleted.
+- **Why:** without crash reports, failures are invisible once the app is out (#212, A12). The Cockpit figures must be
+  the ones each person already sees in the Desk, under the same permissions.
+- **Where:** `erpnext_drive_integrations/phone_app/` (its README lists every setting), the contract
+  (`custom_hr/contract.py`), `custom_hr/API.md`, `tests/test_phone_app_crash.py`, `tests/test_phone_app_cockpit.py`.
+  The crash library inside the app is the app developer's choice, through "Choosing a tool". AI-assisted by Claude
+  Code.

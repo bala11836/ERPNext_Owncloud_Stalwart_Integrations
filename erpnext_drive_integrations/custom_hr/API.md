@@ -1253,6 +1253,29 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `in_progress` | 409: the first call with this request ID has not finished; send it again in a moment |
 | `refused` | any other rule |
 
+## Crash reports and Cockpit cards (P150; owner, 1 December 2026)
+
+Two calls of the module `phone_app` (its README has the details), both for signed-in people only and part of the
+contract fingerprint:
+
+- `erpnext_drive_integrations.phone_app.api.report_crash` (POST, `report`): one crash report with no personal data.
+  Fields `report_id` (UUID), `kind` (`crash`, `anr`, `native`), `app_version`, `app_build` (below 2^31),
+  `android_sdk`, `device` (`Build.MANUFACTURER` + " " + `Build.MODEL` only, never the name the person gave the phone
+  or its Bluetooth name), `occurred_at` (ISO 8601 with a zone; stored rounded down to the hour), `screen` (a code name without a number of three or
+  more digits), `stack`; any other field is refused. Only the lines of the stack that name code are kept. Answers
+  `{ok, report_id, repeated, group}`. Codes: `crash_invalid`, `crash_field_not_allowed`, `crash_too_large`,
+  `crash_rate_limited`, `request_id_mismatch`, `not_signed_in`, `not_allowed` (a website or portal account, or one
+  that is no employee and has none of the app's roles), `not_available` (the feature is off).
+- `erpnext_drive_integrations.phone_app.api.cockpit_cards` (GET): the person's Cockpit cards, which are ERPNext's own
+  Number Cards chosen per role by the admin. Answers `{cards: [{name, label, type, function, currency, money, color,
+  show_percentage_stats, call, args}], skipped: [{name, reason}]}`. The phone reads each figure by calling `call`
+  with `args`, as the person, so ERPNext's permissions decide what is counted. `call` is
+  `frappe.desk.doctype.number_card.number_card.get_result`, or a Custom card's method only when the admin allowed it
+  (otherwise the card is skipped with `custom_card`); an allowed method is a whitelisted GET method, never
+  `frappe.client`, and the phone calls it with GET. Other skip reasons: `report_card`, `dynamic_filters`,
+  `filters_invalid`, `no_method`, `no_card`, `no_doctype`. `money` marks a figure with a currency; alerts, the locked screen and the stored
+  copy carry no amounts.
+
 ## Not on this page
 
 `move` and the admin's setup calls (`setup_options`, `create_shifts`, `save_site`, `unassigned`, `enroll`) are in

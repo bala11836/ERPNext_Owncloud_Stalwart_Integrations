@@ -1,6 +1,6 @@
 # The offline copy of the backups (F2)
 
-**Status:** gap: decided as protection 3 in [disaster recovery](../disaster-recovery.md), steps not settled ·
+**Status:** in use from 1 December 2026; protection 3 in [disaster recovery](../disaster-recovery.md) ·
 **Owner of this SOP:** owner · **Last reviewed:** 1 December 2026
 
 ## Purpose
@@ -16,15 +16,16 @@ stolen or encrypted.
 
 ## When
 
-Periodically (see the open point below), and before any change to the storage server.
+**Monthly** (owner, 1 December 2026), and before any change to the storage server.
 
-## Steps (what can be done today)
+## Steps
 
-1. Connect an encrypted USB disk to a trusted machine on the private network.
+1. Take the disk whose turn it is: **two disks are used in turn**, and one is always away from the office (owner, 1 December 2026).
+   Connect it to a trusted machine on the private network.
 2. Copy the backup repository to it with restic's own copy (`restic copy` into a repository on the disk, encrypted
    with the same backup password), so the copy is a restic repository that restores the same way.
 3. Check the copy with `restic check` against the disk.
-4. Disconnect the disk and keep it away from the servers.
+4. Disconnect the disk and take it away from the office; bring the other one back for next month.
 
 ## Checks
 
@@ -43,5 +44,5 @@ The date, the newest snapshot on the disk, and where the disk is kept, in the pr
 
 Where the disk is kept is in the private operations repository.
 
-Open: how often the copy is made, how many disks rotate, and where they are kept. Recommended: monthly, two disks
-in turn, one always away from the office, checked at the quarterly recovery check.
+**Decided** (owner, 1 December 2026): monthly; two disks used in turn; one always away from the office; checked at the
+[quarterly recovery check](quarterly-recovery-check.md).

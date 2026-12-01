@@ -82,6 +82,10 @@ door of every admin tool is tried.
   cause.
 - **Backups are encrypted, off the server, protected from production, checked for missed runs, and restored in a
   drill.** Owner, 27 November 2026 (working agreements, "What every project's system has").
+- **An offline copy every month, on two disks used in turn, one always away from the office, checked at the
+  quarterly recovery check.** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)): it survives the loss of the storage server.
+- **Restoring an item for someone other than its owner is approved by the person's manager (work files), HR (HR
+  records) or the owner (mail).** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)).
 
 ## 5. In the code
 
@@ -112,8 +116,7 @@ door of every admin tool is tried.
 
 - SOPs: [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md) (F5), [restore from our
   copies](../sop/upstream-copies-restore.md). [the quarterly recovery
-  check](../sop/quarterly-recovery-check.md) (F1), [the offline copy](../sop/offline-usb-copy.md) (F2; its frequency
-  and storage are an open point), [rolling the store back](../sop/backup-store-rollback.md) (F3),
+  check](../sop/quarterly-recovery-check.md) (F1), [the offline copy](../sop/offline-usb-copy.md) (F2), [rolling the store back](../sop/backup-store-rollback.md) (F3),
   [a full restore](../sop/full-restore.md) (F4), [restoring one item](../sop/restore-one-item.md) (F6).
 - Guides: [monitoring and alerts](operations-monitoring-and-alerts.md), [upstream watch and copies](operations-upstream-watch-and-copies.md).
 - Work items: P02, P39, P40, P41, P44, P80, P132.

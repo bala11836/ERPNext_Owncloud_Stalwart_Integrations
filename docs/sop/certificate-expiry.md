@@ -1,6 +1,6 @@
 # Certificates: renewal and the expiry warning (H2)
 
-**Status:** in use; no separate reminder · **Owner of this SOP:** operator · **Last reviewed:** 1 December 2026
+**Status:** in use · **Owner of this SOP:** operator · **Last reviewed:** 1 December 2026
 
 The rules are in the guides [monitoring and alerts](../guides/operations-monitoring-and-alerts.md) and
 [building and deploying](../guides/operations-build-and-deploy.md).
@@ -9,8 +9,9 @@ The rules are in the guides [monitoring and alerts](../guides/operations-monitor
 
 Every public name has its own certificate, renewed automatically by the proxy (Let's Encrypt); no copied wildcard
 (P11). Renewal can still fail (DNS changed, a route broken, the challenge blocked). The HTTPS probe checks every
-minute and fails a target whose certificate expires within `minimum_certificate_days` (default 14, range 1 to 90),
-which reaches the alert inbox.
+minute and fails a target whose certificate expires within `minimum_certificate_days` (default **21**, range 1 to
+90; a target without the setting is checked too), which reaches the alert inbox. There is no separate reminder
+(owner, 1 December 2026).
 
 ## Who
 
@@ -48,5 +49,5 @@ The cause and the fix in the release record, or as an event if it was a manual c
 
 The names and the DNS provider are in the private operations repository.
 
-Open: whether a separate reminder is needed beyond the probe's warning. Recommended: no separate reminder; raise
-`minimum_certificate_days` to 21 for the public names, so a failed renewal gives three weeks.
+**Decided** (owner, 1 December 2026): no separate reminder; the probe warns 21 days ahead for the public names (it
+was 14), so a failed renewal leaves three weeks (`integrations/monitoring/https_probe.py`, `CERTIFICATE_DAYS`).

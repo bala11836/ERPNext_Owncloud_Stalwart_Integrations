@@ -104,6 +104,7 @@ per person; sessions end after 30 minutes without activity.
 | Sessions end when the browser closes, on sign-out, or after 30 minutes without activity. | Owner, 25 November 2026 (P82). **Decided, not built** (see the gap below). | P82 in the work list |
 | A phone key not used for 7 days is removed by the sign-in server; the admin can set other periods per group. | Owner, 26 November 2026 (P82). **Decided, not built.** | "ERP Mobile keys not used for 7 days…", "Unused-key grace days are set per group…" |
 | Apple users keep Apple Passwords, in an exception group, until the Apple app exists. | Owner, 30 November 2026 (P82, P50). In use by group membership. | "Apple users: Apple Passwords until the Apple app, then one key per device (P82, P50)" |
+| Top-level admin rights for one short session (about an hour), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
 | ~~The business system's sign-in sends `prompt=login` with `max_age=0`.~~ Replaced on 20 November 2026 by the 10-minute window. | — | "Logout ends on the website…" |
 
 ## 5. In the code

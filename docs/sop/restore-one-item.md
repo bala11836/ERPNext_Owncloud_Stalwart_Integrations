@@ -1,6 +1,6 @@
 # Restoring one file, record or mailbox (F6)
 
-**Status:** gap: no procedure was agreed; this describes what the tools allow today · **Owner of this SOP:**
+**Status:** in use; who approves decided by the owner on 1 December 2026 · **Owner of this SOP:**
 operator · **Last reviewed:** 1 December 2026
 
 The rules are in the guide [backups and recovery](../guides/operations-backups-and-recovery.md).
@@ -38,9 +38,18 @@ On request.
    person who asked, so the application's own permissions and history apply.
 4. Wipe the throwaway copy.
 
+## Who approves a restore for someone else
+
+When the item is not the asker's own (owner, 1 December 2026):
+- **work files:** the person's manager approves;
+- **HR records:** HR approves;
+- **mail:** the owner approves.
+
+Nobody approves a restore they asked for themselves.
+
 ## Checks
 
-- The person who asked may see the item (it was theirs, or their role allows it).
+- The person who asked may see the item (it was theirs, or it was approved as above).
 - Nothing on production was overwritten.
 
 ## Record
@@ -55,5 +64,3 @@ Who asked, what was restored, from which snapshot, and who approved it, in the p
 
 Hosts and profiles are in the private operations repository.
 
-Open: who approves restoring an item for someone other than its owner (for example a leaver's files). Recommended:
-the person's manager for work files, HR for HR records, and the owner for mail.

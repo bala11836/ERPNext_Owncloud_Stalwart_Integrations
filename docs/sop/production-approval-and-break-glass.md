@@ -29,10 +29,11 @@ A rollback uses that release's rollback point.
 
 ## Steps (break glass)
 
-1. The owner says "break glass", for this one deploy or rollback.
-2. The operator deploys only content that is on `main` (or the recorded rollback point), with the
+1. **Only the owner approves** (owner, 1 December 2026): the owner says "break glass", for this one deploy or rollback. Nobody
+   else can, and there is no standing permission.
+2. The operator acts on the owner's word and deploys only content that is on `main` (or the recorded rollback point), with the
    [production release](production-release.md) steps: rollback point, logs archived, drift check afterwards.
-3. Within the day, it is recorded as an incident: why the normal way could not be used, what was deployed, and the
+3. **The same day**, it is recorded as an incident: why the normal way could not be used, what was deployed, and the
    checks.
 
 ## Checks
@@ -51,4 +52,5 @@ The release record and an incident record in the private operations repository.
 
 Access to production and the rollback points are in the private operations repository.
 
-Open: who may approve on GitHub besides the owner, and whether a break-glass deploy needs a second person (P71).
+**Decided** (owner, 1 December 2026): only the owner approves an emergency production change, including on GitHub once P71
+is built; the operator acts on the owner's word; it is recorded as an incident the same day.

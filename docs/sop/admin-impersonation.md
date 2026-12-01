@@ -47,5 +47,6 @@ repository as well.
 
 Which service accounts exist, and the log entries, are in the private operations repository.
 
-Open: whether a second person must approve an impersonation (it belongs with the dual approval for privileged access,
-[A13](super-admin-dual-approval.md)).
+**Decided** (owner, 1 December 2026), to be built under P28: signing in as another user follows the rule for
+top-level admin rights ([A13](super-admin-dual-approval.md)): one short session, approved by a second person the owner
+names, never self-approved. Until it is built, the owner is told every time (step 4).

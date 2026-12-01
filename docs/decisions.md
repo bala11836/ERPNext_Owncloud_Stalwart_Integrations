@@ -6,6 +6,29 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### The owner's answers to the open points of the SOPs (P28, P71, P96)
+
+- **Decision (owner, 1 December 2026, "all as recommended"):**
+  - **Offline copy of the backups:** monthly, on two disks used in turn, one always away from the office, checked
+    at the quarterly recovery check (SOP F2).
+  - **Restoring one item for someone other than its owner:** the person's manager approves work files, HR approves
+    HR records, the owner approves mail; nobody approves a restore they asked for (SOP F6).
+  - **An emergency production change (break glass):** only the owner approves; the operator acts on the owner's
+    word; it is recorded as an incident the same day. The same holds for the GitHub approval once P71 is built
+    (SOP G10).
+  - **Certificates:** no separate reminder. The HTTPS probe warns 21 days ahead for the public names (it was 14),
+    and a target without its own `minimum_certificate_days` is now checked too, with that default (SOP H2).
+  - **Top-level admin rights** are given for one short session (about an hour), approved by a second person the
+    owner names, never self-approved. Signing in as another user follows the same rule, and it covers the server,
+    deployment-tool and database administrators too. Until it is built (P28), the owner is told every time (SOPs A6,
+    A13).
+- **Why:** the SOPs written from the inventory on 1 December 2026 had these steps without a decision; a step without
+  a decision makes the person doing it guess. The 21 days give three weeks to fix a failed renewal; before this, a
+  target that did not set the value was not checked at all.
+- **Where:** `docs/sop/` (the six SOPs), `docs/guides/` (the rules of the backup, release, monitoring, sign-in and
+  roles guides), `integrations/monitoring/https_probe.py` (`CERTIFICATE_DAYS`) and `tests/test_https_monitor.py`;
+  P28 in the work list for the admin-rights rule.
+
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
 
 - **Owner (1 December 2026):** "rc9 is running on test now. we move this to production. when 9 arrives, we install

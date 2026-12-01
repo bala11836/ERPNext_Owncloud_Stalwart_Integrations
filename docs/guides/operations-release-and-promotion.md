@@ -83,6 +83,9 @@ tested.
   P123), after a colleague's pull request reached `main` inside one of ours.
 - **Contributors cannot change production:** an app under test is blocked on production, contributors work by fork,
   only the owner merges. Decision log, 18 November 2026, "Test-only app access and safe contributions (P38)".
+- **An emergency production change (break glass) is approved by the owner only; the operator acts on the owner's
+  word; it is recorded as an incident the same day.** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)); the same holds for the
+  GitHub approval once P71 is built.
 
 ## 5. In the code
 

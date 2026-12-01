@@ -78,6 +78,8 @@ reads, with mail for what is serious.
   27 November 2026 (working agreements).
 - **Who receives alerts is a role in the deployment settings, not a name in code; alerts carry no secrets.** Owner,
   27 November 2026 (working agreements).
+- **Certificates are warned 21 days ahead; there is no separate reminder.** Owner, 1 December 2026 (decision "The owner's answers to the open points of the SOPs" (1 December 2026)): a
+  failed renewal leaves three weeks. Replaces ~~14 days, and only for targets that set it~~.
 
 ## 5. In the code
 
@@ -107,7 +109,7 @@ reads, with mail for what is serious.
 | `cloud_alerts.links` | none | http(s) addresses | admin |
 | `cloud_features.admin_alerts` | on | on, off | admin |
 | Repeat mail per alert | at most once an hour | code (`MAIL_EVERY_MINUTES = 60`) | via pull request |
-| HTTPS probe | every minute; certificates warned under 14 days | `minimum_certificate_days` per target | operator |
+| HTTPS probe | every minute; certificates warned under 21 days (owner, 1 December 2026; was 14) | `minimum_certificate_days` per target, 1 to 90 | operator |
 | Backup / drill monitors | every 5 minutes; fresh within 26 hours / 8 days | unit | via pull request |
 | Network check | every 2 minutes | `host_checks.network` names other targets | operator |
 | Prometheus | 14 days, up to 4 GB | compose | via pull request |
@@ -116,7 +118,6 @@ reads, with mail for what is serious.
 ## 6. SOPs and related guides
 
 - SOPs: [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md). [Certificates:
-  renewal and the expiry warning](../sop/certificate-expiry.md) (H2; whether a separate reminder is needed is an open
-  point).
+  renewal and the expiry warning](../sop/certificate-expiry.md) (H2).
 - Guides: [backups and recovery](operations-backups-and-recovery.md), [building and deploying](operations-build-and-deploy.md).
 - Work items: P53, P57, P72, P80, P128.

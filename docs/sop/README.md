@@ -41,7 +41,7 @@ private companion.
 | A10 | Only the person's own fingerprints and face on the phone; confirmation in the app (proposal) (P82) | project manager, employee | onboarding | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A11 | Re-onboarding after a 5-miss erase, or a new, lost or replacement phone (P82) | employee, project manager, admin | lockout, phone change | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A12 | Device and session review (phones and computers); unused-key grace days per group (P82) | admin | periodic, leavers | designed | [device review (draft)](device-and-session-review.md) | no |
-| A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | [dual approval (draft)](super-admin-dual-approval.md) | yes |
+| A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | [dual approval (decided, P28)](super-admin-dual-approval.md) | yes |
 | A15 | Handling alerts about sign-ins from unusual places or networks; marking office and site networks as usual (P82) | admin | on each alert | designed | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
 | A14 | Leaver offboarding across every app; the Frappe HR exit procedure triggers key removal and purges the app data (owner, 26 Nov) | HR, admin | person leaves | designed | [leavers](leaver-offboarding.md) (draft) | yes |
 
@@ -96,7 +96,7 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | F1 | Quarterly recovery-essentials check | owner | every 3 months | in use | [quarterly check](quarterly-recovery-check.md) | yes |
-| F2 | Offline USB copy (steps, frequency, encryption, storage place) | owner | periodic | **gap** | [offline copy (gap)](offline-usb-copy.md) | yes |
+| F2 | Offline USB copy (steps, frequency, encryption, storage place) | owner | periodic | **gap** | [offline copy](offline-usb-copy.md) | yes |
 | F3 | Backup-store protection and snapshot rollback | owner | storage change, ransomware | partly | [store rollback](backup-store-rollback.md) | yes |
 | F4 | Full restore or rehearsal on a clean server | operator | disaster, rehearsal | in use | [full restore](full-restore.md) | yes |
 | F5 | Watching backup, restore-drill and monitoring results: the admin receives the alerts, plus a Desk widget for the sign-in admin (P72, P53) | admin | daily | partly | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
@@ -155,7 +155,7 @@ private companion.
 Lost or stolen phone (B4); attendance corrections and
 cancel rules (C6); app signing-key custody (B1); secret rotation (H1); the archive access-log review (D4); the mail server reload missing from the reboot list (D3); test clean-up (H6); vendor KYC checklist (E4).
 
-Written on 1 December 2026 with their open points marked "Open:": the offline USB copy (F2), restoring a single file, record or mailbox (F6), the break-glass deploy (G10), certificate reminders (H2), impersonation (A6), dual approval (A13). The workflow guides (`docs/guides/`) link each SOP from their part 6.
+Written on 1 December 2026, with the owner's decisions of the same day: the offline USB copy (F2), restoring a single file, record or mailbox (F6), the break-glass deploy (G10), certificate warnings (H2), impersonation (A6) and dual approval (A13, to be built under P28). The workflow guides (`docs/guides/`) link each SOP from their part 6.
 
 ## Template
 

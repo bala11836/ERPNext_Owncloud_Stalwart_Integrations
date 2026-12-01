@@ -45,8 +45,9 @@ When a person starts marking, gets a new phone, loses one, or leaves the role.
 
 ### C. A phone that has not synced
 
-A phone that has not synced for `days_without_sync_stop` days (default 2, range 1 to 3, owner-only) marks nobody,
-by face or by hand, until it syncs: connect it and open the app.
+A phone that has not synced for `days_without_sync_stop` days (default **2**, range 1 to 3, owner-only) marks nobody,
+by face or by hand, until it syncs: connect it and open the app. The default of 2 is the owner's (confirmed on
+1 December 2026: "a site without signal needs a day of slack"; it replaced the first answer of 1 day).
 
 ### D. The role ends
 

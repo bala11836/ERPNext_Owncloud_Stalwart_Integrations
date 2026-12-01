@@ -57,4 +57,45 @@ class FaceImageTest {
         }
         assertEquals("cases that differ from OpenCV", emptyList<String>(), wrong)
     }
+
+    /**
+     * eigen (Horn's 4 x 4 in similarity()) and invert(DECOMP_CHOLESKY) (FaceModel), alone and inside fit(fuse()) on six
+     * views of 20 made-up faces. Allowed: 1e-9 (relative to the number, never less than 1); the decisions they feed
+     * (the self-check's lines: fit error under 0.01 cm, identity numbers under 0.05) must be the same in every case.
+     */
+    @Test
+    fun shapeMathsMatchOpenCv() {
+        val all = rows("maths_opencv.txt")
+        var worst = 0.0
+        for (p in all.filter { it[0] == "eigen" }) {
+            val ints = p.subList(2, 11).map { it.toDouble() / 1024 }
+            val (value, vector) = FaceMaths.topEigen(quaternionMatrix(Array(3) { r -> DoubleArray(3) { ints[r * 3 + it] } }))
+            val theirs = p.subList(12, 16).map { it.toDouble() }
+            val dot = abs((0..3).sumOf { vector[it] * theirs[it] }) // q and -q are the same turn
+            worst = maxOf(worst, gap(value, p[11].toDouble()), 1 - dot)
+        }
+        for (p in all.filter { it[0] == "invert" }) {
+            val i = p[1].toInt()
+            val n = p[2].toInt()
+            val b = Array(n) { k -> IntArray(n) { c -> (FasSynthetic.mix(9_500_000L + i * 100_000 + k * n + c) % 17 - 8).toInt() } }
+            val a = DoubleArray(n * n) { k -> (0 until n).sumOf { c -> b[k / n][c] * b[k % n][c] }.toDouble() + if (k / n == k % n) n else 0 }
+            val inv = FaceMaths.choleskyInverse(a, n)
+            for (r in 0 until n) worst = maxOf(worst, gap((0 until n).sumOf { c -> inv[r * n + c] * (c + 1) }, p[3 + r].toDouble()))
+        }
+        val model = FasSynthetic.model()
+        val fits = all.filter { it[0] == "fit" }
+        assertEquals(20, fits.size)
+        val decisions = mutableListOf<Boolean>()
+        for (p in fits) {
+            val (alpha, rms) = model.fit(model.fuse(FasSynthetic.frames(p[1].toInt(), model)))
+            val theirs = p.subList(3, 103).map { it.toDouble() }
+            worst = maxOf(worst, gap(rms, p[2].toDouble()), alpha.indices.maxOf { gap(alpha[it], theirs[it]) })
+            val mine = rms < 0.01 && alpha.maxOf { abs(it) } < 0.05
+            assertEquals("case ${p[1]}: the decision", p[2].toDouble() < 0.01 && theirs.maxOf { abs(it) } < 0.05, mine)
+            decisions += mine
+        }
+        assertTrue("both decisions are among the cases", decisions.toSet().size == 2)
+        assertTrue("largest difference $worst", worst < 1e-9)
+        println("shape maths: largest difference from OpenCV $worst")
+    }
 }

@@ -442,6 +442,19 @@ class Sim(val s: Double, val r: DoubleArray, val t: DoubleArray) {
     }
 }
 
+/** Horn's symmetric 4 x 4 matrix (row by row) of the 3 x 3 sums; its top eigenvector is the rotation's quaternion. */
+internal fun quaternionMatrix(s: Array<DoubleArray>): DoubleArray {
+    val (xx, xy, xz) = s[0]
+    val (yx, yy, yz) = s[1]
+    val (zx, zy, zz) = s[2]
+    return doubleArrayOf(
+        xx + yy + zz, yz - zy, zx - xz, xy - yx,
+        yz - zy, xx - yy - zz, xy + yx, zx + xz,
+        zx - xz, xy + yx, -xx + yy - zz, yz + zy,
+        xy - yx, zx + xz, yz + zy, -xx - yy + zz,
+    )
+}
+
 fun similarity(src: DoubleArray, dst: DoubleArray, w: DoubleArray): Sim {
     val n = w.size
     val wt = w.sum()
@@ -457,24 +470,7 @@ fun similarity(src: DoubleArray, dst: DoubleArray, w: DoubleArray): Sim {
             for (q in 0..2) s[p][q] += w[i] * a * (dst[3 * i + q] - mb[q])
         }
     }
-    val (xx, xy, xz) = s[0]
-    val (yx, yy, yz) = s[1]
-    val (zx, zy, zz) = s[2]
-    val nm = Mat(4, 4, CvType.CV_64F)
-    nm.put(
-        0, 0,
-        xx + yy + zz, yz - zy, zx - xz, xy - yx,
-        yz - zy, xx - yy - zz, xy + yx, zx + xz,
-        zx - xz, xy + yx, -xx + yy - zz, yz + zy,
-        xy - yx, zx + xz, yz + zy, -xx - yy + zz,
-    )
-    val vals = Mat()
-    val vecs = Mat()
-    Core.eigen(nm, vals, vecs)
-    val q = DoubleArray(4)
-    vecs.get(0, 0, q)
-    listOf(nm, vals, vecs).forEach { it.release() }
-    val (q0, qx, qy, qz) = q
+    val (q0, qx, qy, qz) = FaceMaths.topEigen(quaternionMatrix(s)).second
     val r = doubleArrayOf(
         q0 * q0 + qx * qx - qy * qy - qz * qz, 2 * (qx * qy - q0 * qz), 2 * (qx * qz + q0 * qy),
         2 * (qy * qx + q0 * qz), q0 * q0 - qx * qx + qy * qy - qz * qz, 2 * (qy * qz - q0 * qx),
@@ -499,22 +495,22 @@ class FaceModel(
     val rigid: BooleanArray,
 ) {
     private val sw = DoubleArray(POINTS * 3) { sqrt(weight[it / 3]) / SIGMA_CM }
+
+    /** Column [k] of the model (identity numbers first, then expressions). */
+    internal fun column(k: Int) = columns[k]
     private val inverse: DoubleArray
 
     init {
         val n = columns.size
-        val m = Mat(n, n, CvType.CV_64F)
+        val m = DoubleArray(n * n)
         for (a in 0 until n) for (b in a until n) {
             var v = 0.0
             for (i in 0 until POINTS * 3) v += columns[a][i] * columns[b][i] * sw[i] * sw[i]
             if (a == b) v += if (a < 100) 1.0 else 0.5 // prior: identity numbers ~ N(0, 1), expressions freer
-            m.put(a, b, v)
-            m.put(b, a, v)
+            m[a * n + b] = v
+            m[b * n + a] = v
         }
-        val inv = Mat()
-        Core.invert(m, inv, Core.DECOMP_CHOLESKY)
-        inverse = DoubleArray(n * n).also { inv.get(0, 0, it) }
-        m.release(); inv.release()
+        inverse = FaceMaths.choleskyInverse(m, n) // was OpenCV's invert(DECOMP_CHOLESKY)
     }
 
     /** The 100 identity numbers that best explain a shape (expressions are fitted and set aside), and the rigid-part error in cm. */

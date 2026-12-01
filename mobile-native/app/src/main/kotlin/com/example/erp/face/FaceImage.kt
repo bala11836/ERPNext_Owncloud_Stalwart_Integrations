@@ -1,5 +1,6 @@
 package com.example.erp.face
 
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -101,5 +102,86 @@ internal object FaceImage {
         i < 0 -> -i
         i >= n -> 2 * n - 2 - i
         else -> i
+    }
+}
+
+/**
+ * The two pieces of linear algebra the face shape used from OpenCV (MD, 1 Dec 2026: "1 a"), checked against OpenCV 5.0's
+ * `eigen` and `invert(DECOMP_CHOLESKY)` within 1e-9 (FaceImageTest; about 1e-15 measured).
+ */
+internal object FaceMaths {
+    /** The unit eigenvector of the largest eigenvalue of a symmetric 4 x 4 matrix (row by row), by Jacobi rotations (as
+     *  OpenCV's eigen for a symmetric matrix), and that eigenvalue. The sign is free: q and -q are the same rotation. */
+    fun topEigen(m: DoubleArray): Pair<Double, DoubleArray> {
+        val a = Array(4) { r -> DoubleArray(4) { m[r * 4 + it] } }
+        val v = Array(4) { r -> DoubleArray(4) { if (it == r) 1.0 else 0.0 } }
+        for (sweep in 0 until 50) { // converges in about 5 sweeps
+            var off = 0.0
+            var all = 0.0
+            for (p in 0..3) for (q in 0..3) if (p < q) off += a[p][q] * a[p][q] else if (p == q) all += a[p][p] * a[p][p]
+            if (off <= 1e-34 * (all + off)) break
+            for (p in 0..3) for (q in p + 1..3) {
+                if (a[p][q] == 0.0) continue
+                val theta = (a[q][q] - a[p][p]) / (2 * a[p][q])
+                val t = (if (theta >= 0) 1.0 else -1.0) / (abs(theta) + sqrt(theta * theta + 1))
+                val c = 1 / sqrt(t * t + 1)
+                val s = t * c
+                for (k in 0..3) { // columns p and q, then rows p and q
+                    val kp = a[k][p]
+                    val kq = a[k][q]
+                    a[k][p] = c * kp - s * kq
+                    a[k][q] = s * kp + c * kq
+                }
+                for (k in 0..3) {
+                    val pk = a[p][k]
+                    val qk = a[q][k]
+                    a[p][k] = c * pk - s * qk
+                    a[q][k] = s * pk + c * qk
+                }
+                for (k in 0..3) {
+                    val kp = v[k][p]
+                    val kq = v[k][q]
+                    v[k][p] = c * kp - s * kq
+                    v[k][q] = s * kp + c * kq
+                }
+            }
+        }
+        val top = (0..3).maxBy { a[it][it] }
+        return a[top][top] to DoubleArray(4) { v[it][top] }
+    }
+
+    /** The inverse of a symmetric positive definite n x n matrix (row by row) through its Cholesky factor, as OpenCV's
+     *  invert(DECOMP_CHOLESKY). A matrix that is not positive definite throws (OpenCV gave zeros and false). */
+    fun choleskyInverse(m: DoubleArray, n: Int): DoubleArray {
+        val l = DoubleArray(n * n)
+        for (j in 0 until n) {
+            var d = m[j * n + j]
+            for (k in 0 until j) d -= l[j * n + k] * l[j * n + k]
+            check(d > 0) { "the matrix is not positive definite" }
+            val ljj = sqrt(d)
+            l[j * n + j] = ljj
+            for (i in j + 1 until n) {
+                var s = m[i * n + j]
+                for (k in 0 until j) s -= l[i * n + k] * l[j * n + k]
+                l[i * n + j] = s / ljj
+            }
+        }
+        val li = DoubleArray(n * n) // the inverse of L, lower triangular
+        for (j in 0 until n) {
+            li[j * n + j] = 1 / l[j * n + j]
+            for (i in j + 1 until n) {
+                var s = 0.0
+                for (k in j until i) s -= l[i * n + k] * li[k * n + j]
+                li[i * n + j] = s / l[i * n + i]
+            }
+        }
+        val inv = DoubleArray(n * n) // (L^-1)^T L^-1
+        for (i in 0 until n) for (j in 0..i) {
+            var s = 0.0
+            for (k in i until n) s += li[k * n + i] * li[k * n + j]
+            inv[i * n + j] = s
+            inv[j * n + i] = s
+        }
+        return inv
     }
 }

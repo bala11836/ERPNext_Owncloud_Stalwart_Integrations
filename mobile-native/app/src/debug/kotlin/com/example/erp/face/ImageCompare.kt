@@ -23,7 +23,7 @@ import kotlin.math.max
 internal object ImageCompare {
     fun run(): String {
         check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
-        return listOf(quality(), warp()).joinToString("\n")
+        return listOf(quality(), warp(), maths()).joinToString("\n")
     }
 
     private fun bitmap(argb: IntArray, w: Int, h: Int) = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
@@ -85,5 +85,34 @@ internal object ImageCompare {
             listOf(rgba, bgr, mat, out, blob).forEach { it.release() }
         }
         return "Face line-up, 100 frames: $bytesDiffer bytes differ from this phone's warpAffine, $floatsDiffer floats from its blob"
+    }
+
+    /** similarity()'s eigen and FaceModel's Cholesky inverse, on the PC test's seeded matrices. */
+    private fun maths(): String {
+        var worst = 0.0
+        for (i in 0 until 300) {
+            val ints = List(9) { k -> (FasSynthetic.mix(9_000_000L + i * 9 + k) % 4001 - 2000) / 1024.0 }
+            val n4 = quaternionMatrix(Array(3) { r -> DoubleArray(3) { ints[r * 3 + it] } })
+            val m = Mat(4, 4, CvType.CV_64F).apply { put(0, 0, *n4) }
+            val vals = Mat()
+            val vecs = Mat()
+            Core.eigen(m, vals, vecs)
+            val theirs = DoubleArray(4).also { vecs.get(0, 0, it) }
+            val (value, vector) = FaceMaths.topEigen(n4)
+            worst = maxOf(worst, gap(value, vals.get(0, 0)[0]), 1 - abs((0..3).sumOf { vector[it] * theirs[it] }))
+            listOf(m, vals, vecs).forEach { it.release() }
+        }
+        for ((i, n) in listOf(1, 2, 3, 4, 10, 50, 120, 153).withIndex()) {
+            val b = Array(n) { k -> IntArray(n) { c -> (FasSynthetic.mix(9_500_000L + i * 100_000 + k * n + c) % 17 - 8).toInt() } }
+            val a = DoubleArray(n * n) { k -> (0 until n).sumOf { c -> b[k / n][c] * b[k % n][c] }.toDouble() + if (k / n == k % n) n else 0 }
+            val m = Mat(n, n, CvType.CV_64F).apply { put(0, 0, *a) }
+            val inv = Mat()
+            Core.invert(m, inv, Core.DECOMP_CHOLESKY)
+            val theirs = DoubleArray(n * n).also { inv.get(0, 0, it) }
+            val mine = FaceMaths.choleskyInverse(a, n)
+            worst = maxOf(worst, mine.indices.maxOf { gap(mine[it], theirs[it]) })
+            listOf(m, inv).forEach { it.release() }
+        }
+        return "Shape maths (eigen, Cholesky inverse): largest difference from this phone's OpenCV ${"%.3g".format(worst)}"
     }
 }

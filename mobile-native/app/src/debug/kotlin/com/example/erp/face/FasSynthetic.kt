@@ -69,5 +69,39 @@ internal object FasSynthetic {
     /** Case i of the sharpness check (Trial.kt's quality()): the picture's seed and its height; its width is 160. */
     fun qualityCase(i: Int): Pair<Long, Int> = r(i, 20) to if (i < 4) i + 1 else 1 + (r(i, 21) % 640).toInt()
 
+    /** -1 .. 1 in steps of 1/1000 from a number. */
+    fun unitish(k: Long) = ((mix(k) % 2001) - 1000) / 1000.0
+
+    /** A made-up face model of Trial.kt's shape: 100 identity and 20 expression columns over the 468 points, a weight
+     *  and a rigid flag per point; its canonical face is its neutral face. */
+    fun model(): FaceModel {
+        val columns = Array(120) { k -> DoubleArray(POINTS * 3) { i -> unitish(10_000_000L + k * POINTS * 3 + i) / 10 } }
+        val neutral = DoubleArray(POINTS * 3) { unitish(1_000_000L + it) * 8 }
+        val weight = DoubleArray(POINTS) { (1 + mix(2_000_000L + it) % 4) / 4.0 }
+        val rigid = BooleanArray(POINTS) { mix(3_000_000L + it) % 2 == 0L }
+        return FaceModel(neutral, neutral, columns, weight, rigid)
+    }
+
+    /** Case j: six views (turned, scaled, moved, with noise) of one made-up face; even cases small numbers, odd large. */
+    fun frames(j: Int, m: FaceModel): List<DoubleArray> {
+        val big = j % 2 == 1
+        val coef = DoubleArray(120) { k -> unitish(4_000_000L + j * 200 + k) * (if (big) 1.0 else 0.01) * (if (k < 100) 1.0 else 0.5) }
+        val face = DoubleArray(POINTS * 3) { i -> m.neutral[i] + (0 until 120).sumOf { k -> coef[k] * m.column(k)[i] } }
+        return List(6) { f ->
+            val q = doubleArrayOf(8.0) + DoubleArray(3) { c -> (mix(5_000_000L + j * 100 + f * 10 + c) % 5 - 2).toDouble() }
+            val norm = kotlin.math.sqrt(q.sumOf { it * it })
+            val (q0, qx, qy, qz) = q.map { it / norm }
+            val r = doubleArrayOf(
+                q0 * q0 + qx * qx - qy * qy - qz * qz, 2 * (qx * qy - q0 * qz), 2 * (qx * qz + q0 * qy),
+                2 * (qy * qx + q0 * qz), q0 * q0 - qx * qx + qy * qy - qz * qz, 2 * (qy * qz - q0 * qx),
+                2 * (qz * qx - q0 * qy), 2 * (qz * qy + q0 * qx), q0 * q0 - qx * qx - qy * qy + qz * qz,
+            )
+            val s = 1 + (mix(6_000_000L + j * 10 + f) % 5) / 10.0
+            val t = DoubleArray(3) { c -> unitish(7_000_000L + j * 10 + f * 3 + c) * 10 }
+            val p = DoubleArray(POINTS * 3) { i -> face[i] + unitish(8_000_000L + j * 10_000 + f * 1500 + i) * (if (big) 0.05 else 0.001) }
+            Sim(s, r, t).apply(p)
+        }
+    }
+
     private const val M = 0xFFFFFFFFL
 }

@@ -76,8 +76,12 @@ admin inbox says so.
 - **Volume:** the webhook runs at level `trace` so the two events pass the level filter; only those two are sent.
   Every change of mail in the webmail is one `jmap.method-call` event (batched once a second): on a busy day that is
   many small posts to the ERP, each answered from the cache. If it is too many, raise "Refresh counts at most every".
-- **The reader login** can read the stored records of every account's app passwords (not the plain passwords). Keep
-  `reader_networks` to the ERP's addresses and its file 0600.
+- **The reader login** can read the stored records of every account's app passwords (not the plain passwords). The
+  owner accepted this risk on 1 December 2026, on these conditions, which the admin keeps:
+  - `reader_networks` names only the ERP's addresses (required on production; the set-up refuses without it);
+  - `reader_file` and the ERP's `account_reader_file` are readable by their owner only (0600);
+  - its app password is changed once a year and whenever someone with access to either host leaves (section C);
+  - if the login is ever seen used from anywhere else, change its app password at once and tell the owner.
 
 ## Checks
 - A test phone signs in to mail from the app and comes back into the app (not to a browser page).

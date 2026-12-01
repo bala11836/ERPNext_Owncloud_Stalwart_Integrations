@@ -31,8 +31,11 @@ discussion that led to a decision is not repeated here.
 - **No manual step on the mail server:** the set-up makes the list-only login and keeps exactly one webhook, removing
   copies (a test refresh brings production's). The login is checked by signing in with it; it is limited to the
   ERP's addresses on production, because it can read the stored records of every account's app passwords (seen on
-  test; not the plain passwords). **For the owner to accept or refuse** (P149): the other way is a list of accounts
-  written on the mail host and copied to the ERP, with no login on the mail server at all.
+  test; not the plain passwords). **Accepted by the owner** (1 December 2026, "accept"; P149), with these limits:
+  the login works only from the ERP's addresses (`reader_networks`, required on production), its file is readable
+  by its owner only (0600), the ERP asks for five properties only, and its app password is rotated as the SOP says.
+  The alternative not taken: a list of accounts written on the mail host and copied to the ERP, with no login on the
+  mail server. *Where:* `docs/sop/mail-in-the-phone-app.md` (sections B, C and "Risks").
 - **PKCE at the proxy:** the pinned sign-in service accepts a mail sign-in without PKCE, with `plain`, with S256 but
   no challenge, by POST, and keeps the last of two copies of a parameter (checked read-only on test). The proxy now
   refuses, for the mail client, anything but one S256 method and a valid challenge, and refuses form POSTs to the

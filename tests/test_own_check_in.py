@@ -116,7 +116,7 @@ class Codes(unittest.TestCase):
                   and getattr(n.exc.func, 'id', '') == 'RuleError']
         self.assertGreater(len(raised), 15)
         uncoded = [ast.unparse(n.args[0]) for n in raised if len(n.args) < 2 and not n.keywords]
-        allowed = {'validate_work_mode', 'validate_transfer', 'validate_reviewer'}  # supervisors' screens; later
+        allowed = {'validate_work_mode', 'validate_transfer'}  # supervisors' screens; later (validate_reviewer: P158)
         owners = {}
         for fn in (n for n in tree.body if isinstance(n, ast.FunctionDef)):
             for n in ast.walk(fn):

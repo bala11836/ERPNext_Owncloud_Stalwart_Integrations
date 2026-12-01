@@ -257,6 +257,62 @@ class NoReturn(Base):
         self.assertIsNone(self.code(lambda: self.m.domain.may_correct('Self', 'a@x', 'a@x', 'Returned', 'fixed')))
 
 
+class DecisionCodes(Base):
+    """P158 (S4): every refusal of review, verify and review_many carries a code the app can tell apart."""
+
+    def test_a_changed_entry_answers_changed_at_the_top(self):
+        self.entry()
+        self.frappe.session.user = 'pm@x'
+        self.frappe.local.response.clear()
+        with self.assertRaises(Changed):
+            self.m.service.review_entry('FAE-1', 'Approve', '', revision=1)
+        self.assertEqual(self.frappe.local.response.get('code'), 'changed')
+        self.assertEqual(self.saved_entries, [])
+
+    def test_the_other_refusals_of_review(self):
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', state='Draft')
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-1', 'Approve')), 'not_ready')
+        self.entry('FAE-2', state='Verified').verified_by = 'pm@x'
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-2', 'Approve')), 'own_record')
+        self.entry('FAE-3').captured_by = 'pm@x'
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-3', 'Approve')), 'own_record')
+        self.frappe.session.user = 'sup2@x'
+        self.entry('FAE-4')
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-4', 'Approve')), 'not_approver')
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-5')
+        self.patch(s, 'existing_attendance', lambda doc: 'ATT-9')
+        self.assertEqual(self.code(lambda: s.review_entry('FAE-5', 'Approve')), 'attendance_exists')
+        self.assertEqual(self.code(lambda: s.review_remarks('x' * 2001, 'Approve')), 'remarks_too_long')
+        self.assertEqual(self.code(lambda: s.review_many([], 'Approve')), 'selection_size')
+
+    def test_the_refusals_of_verify(self):
+        s = self.m.service
+        self.frappe.session.user = 'eng@x'
+        self.entry('FAE-1', state='Pending Verification')
+        self.patch(s, 'can_verify', lambda doc, user: False)
+        self.assertEqual(self.code(lambda: s.verify_entry('FAE-1', 'Verify')), 'not_allowed')
+        self.patch(s, 'can_verify', lambda doc, user: True)
+        self.assertEqual(self.code(lambda: s.verify_entry('FAE-1', 'Verify', '', 1)), 'changed')
+        self.entry('FAE-2', state='Submitted')
+        self.assertEqual(self.code(lambda: s.verify_entry('FAE-2', 'Verify')), 'not_pending')
+        self.assertEqual(self.saved_entries, [])
+
+    def test_each_entry_of_a_batch_carries_the_rules_own_code_too(self):
+        s = self.m.service
+        self.frappe.session.user = 'pm@x'
+        self.entry('FAE-1', state='Draft')
+        self.entry('FAE-2')
+        self.entry('FAE-3')
+        results = s.review_many(['FAE-1', {'name': 'FAE-2', 'revision': 1}, 'FAE-3'], 'Approve')
+        self.assertEqual([(r['ok'], r['code'], r.get('rule')) for r in results],
+                         [(False, 'refused', 'not_ready'), (False, 'changed', 'changed'), (True, 'done', None)],
+                         '`code` stays what older apps know; `rule` says which rule')
+        self.assertNotIn('code', self.frappe.local.response, 'never at the top of a batch')
+
+
 class RejectWithoutReason(Base):
     def test_a_rejection_without_a_remark_is_accepted(self):
         answer = self.rejected(remarks='   ')

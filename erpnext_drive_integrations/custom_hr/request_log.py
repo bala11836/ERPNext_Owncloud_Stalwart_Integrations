@@ -28,7 +28,7 @@ def clean(request_id):
     if request_id is None or request_id == '':
         return None
     if not isinstance(request_id, str) or not ID.fullmatch(request_id):
-        frappe.throw('The request identifier is not valid.')
+        refuse('The request identifier is not valid.', 'request_id_invalid')
     return request_id
 
 
@@ -122,7 +122,10 @@ def once(method, request_id, action, reference=None):
     earlier = _earlier(method, request_id, user)
     if earlier:
         return earlier
-    row = frappe.get_doc(dict(doctype=LOG, request_id=request_id, user=user, method=method))
+    from erpnext_drive_integrations.custom_hr import handshake
+    # P158: the app version that sent it (X-App-Version), so a fault can be traced to the app that made it.
+    row = frappe.get_doc(dict(doctype=LOG, request_id=request_id, user=user, method=method,
+                              app_version=handshake.app_version()))
     row.flags.field_service = True
     try:
         row.insert(ignore_permissions=True)

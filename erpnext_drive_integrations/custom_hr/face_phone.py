@@ -25,9 +25,9 @@ import secrets
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
-from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service
-from erpnext_drive_integrations.custom_hr.access import (MANAGER, SUPERVISOR, VERIFIER, is_manager,
-                                                         require_user, site_ids)
+from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service, handshake
+from erpnext_drive_integrations.custom_hr.access import (MANAGER, SUPERVISOR, VERIFIER, engineer_anywhere,
+                                                         is_manager, require_user, site_ids)
 
 PHONE = 'Field Face Phone'
 CHANGE = 'Field Face Change'
@@ -54,7 +54,8 @@ def needs_face_part(user):
         return True
     if not ({SUPERVISOR, VERIFIER} & roles):
         return False
-    return bool(site_ids(user))
+    # P158 (R7): an engineer only where a supervisor is assigned to them, the same rule as bootstrap's `verifier`.
+    return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user)
 
 
 def _attestation_config():
@@ -273,8 +274,10 @@ def register(device_id, chain):
 def answer_state(doc, limits=None):
     limits = limits or face_service.all_rules()
     granted = doc.state == 'Active' and bool(doc.face_granted)
-    return {'phone_state': face_offline.phone_state(granted, doc.state == 'Revoked', doc.last_contact, now_datetime(),
-                                                    limits), 'limits': face_offline.phone_limits(limits)}
+    state = face_offline.phone_state(granted, doc.state == 'Revoked', doc.last_contact, now_datetime(), limits)
+    # P158: the clock in UTC with the site's time zone, and the restore marker, as bootstrap answers them.
+    state.update(handshake.clock(), data_epoch=handshake.data_epoch())
+    return {'phone_state': state, 'limits': face_offline.phone_limits(limits)}
 
 
 def contact(device_id, user=None, sync=False):

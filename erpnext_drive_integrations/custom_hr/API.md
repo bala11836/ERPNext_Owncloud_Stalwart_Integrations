@@ -5,7 +5,7 @@ module. It covers the person's own check-in and check-out, team attendance, veri
 functions. The rules behind them are in the [module README](README.md).
 
 Written from the code (`custom_hr/api.py`, `service.py`, `access.py`, `domain.py`, `face_service.py`,
-`face_queue.py`, `attendance_exception.py`, `exception_rules.py`) by the owner's AI agent (Claude). The code is the authority: a change to a call updates this page in
+`face_queue.py`, `attendance_exception.py`, `exception_rules.py`, `handshake.py`) by the owner's AI agent (Claude). The code is the authority: a change to a call updates this page in
 the same pull request.
 
 ## How to call
@@ -23,6 +23,10 @@ the same pull request.
   from the passkey sign-in of the browser session, not from the app's authorization.
 - **Do not rely on the id_token.** Frappe signs it with HS256 using the client's secret, which a public app never
   has, so the app cannot verify it. Who is signed in comes from `bootstrap`, read with the access token.
+- **App version** (P158): the app sends its own version in the header `X-App-Version` (for example `1.4.0`; at most
+  40 of `A-Z a-z 0-9 . _ + -`) with every call. The server keeps it on the request log row of a save with a
+  `request_id` and on the Field Attendance Entry it saves (`app_version`), so a fault can be traced to the app
+  version that made it. Without the header nothing changes.
 - **Answer:** Frappe wraps every answer as `{"message": <answer>}`. The tables below show `<answer>`.
 - **Lists and objects as arguments** (`payload`, `names`, `photos`, `consent`) may be sent as JSON or as a JSON string.
 - **Times** are strings on the server's clock, `YYYY-MM-DD HH:MM:SS` (some with fractions of a second).
@@ -48,7 +52,7 @@ Frappe's standard answers, by the kind of refusal:
 
 The sentence is in the answer's `_server_messages` (and `exception`). A client can tell the kinds apart by status.
 Within 417 one case has a name of its own: a decision on a record that changed since the person opened it answers
-with `exc_type` `TimestampMismatchError` (see "Request IDs and revisions").
+with `exc_type` `TimestampMismatchError` and, since P158, the code `changed` (see "Request IDs and revisions").
 
 **Refusal codes (P122):** a refusal of the person's own check-in, correction or check-out also carries `code` at
 the top of the answer, beside the sentence. A team mark (`save_capture`, `face_capture`) taken with a made-up
@@ -72,9 +76,19 @@ location answers `mock_location` too (P136):
 | `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
 | `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
 | `return_off`, `decision_unknown` | `review`: `Return` is no longer possible (P156); a decision that is not `Approve` or `Reject` |
+| `changed` | `review`, `verify`, `self_correct`: the entry changed since the person opened it (417, `TimestampMismatchError`; P158) |
+| `not_allowed` | `verify` (403): not the engineer assigned to the entry's supervisor (P158) |
+| `not_approver`, `own_record` | `review`: not an approver of the site; the person's own attendance, own submission, or an entry they verified (P158) |
+| `not_pending`, `not_ready` | `verify`: the entry no longer waits for the engineer; `review`: the entry is not ready for approval (P158) |
+| `attendance_exists` | `review` (`Approve`): HR attendance for that worker, date and shift exists already; nothing is overwritten (P158) |
+| `selection_size` | `review_many`: not 1 to 200 entries (P158) |
+| `not_found`, `employee_inactive` | the entry or its employee does not exist; the employee is no longer active (P158) |
+| `request_id_invalid` | a `request_id` that is not 16 to 80 of `A-Z a-z 0-9 _ -` (P158) |
 | `refused` | any other rule; the supervisors' screens still answer only this, except `mock_location` (P136) |
 
-Inside `review_many` the code of each entry is in its own result, never at the top.
+Inside `review_many` the code of each entry is in its own result, never at the top (see `review_many`). The team
+tasks keep their own form: a refusal by their rules is an ordinary answer (HTTP 200) `{"ok": false, "code", "message"}`
+(team tasks README).
 
 ### Request IDs and revisions (P103)
 
@@ -101,7 +115,8 @@ Inside `review_many` the code of each entry is in its own result, never at the t
 **A decision is made on the revision the person saw.** `approvals`, `verifications`, `team` and `entry` give each
 entry's `revision`. `verify` and `review` take it back as `revision`; `review_many` takes each entry as
 `{"name": …, "revision": …}`. When the entry has changed since, nothing is decided and the call is refused (417,
-`TimestampMismatchError`, "This record changed after you opened it. Refresh before deciding."). Without a
+`TimestampMismatchError`, code `changed` since P158, "This record changed after you opened it. Refresh before
+deciding."). Without a
 revision the decision is made on the entry as it is now, as before.
 
 ### Parts shared by several calls
@@ -136,23 +151,32 @@ approver nor the engineer); such entries stay readable and are still corrected. 
 ### `bootstrap` (any)
 
 Takes nothing. Answers who the person is and what they may do. An account that may not use the app at all (no site
-of its own, not the attendance manager, and no active employee record) is refused with **403** and the code
-`no_access` (P134), so the app can say "You are signed in, but this account may not use the app".
+of its own, not the attendance manager or System Manager, no HR role, and no active employee record) is refused with
+**403** and the code `no_access` (P134), so the app can say "You are signed in, but this account may not use the
+app". **HR and the admin need no Employee record** (P158): an HR Manager, an HR User, a Field Attendance Manager or a
+System Manager without one is let in, with `employee` null and no `check_in_sites`.
 
 | Field | Meaning |
 |---|---|
 | `user`, `full_name` | The signed-in person |
 | `employee` | Their Employee ID, or null when no active employee record is linked |
 | `manager` | true for a Field Attendance Manager or System Manager |
-| `server_now` | The server's clock |
-| `version` | The version of these calls (`0.2.0`) |
+| `hr` | true for an HR Manager or HR User (P158). A hint for the app's menus; every call checks the roles itself |
+| `server_now` | The server's clock (the site's local time, `YYYY-MM-DD HH:MM:SS`) |
+| `server_now_utc` | The same moment in UTC, ISO 8601 with its offset: `2026-12-01T03:30:00+00:00` (P158) |
+| `time_zone` | The site's time zone (System Settings), for example `Asia/Kolkata`; null if it cannot be read (P158) |
+| `data_epoch` | The restore marker (P158): a whole number, 0 until the site's data is first put back from a backup, and a new, higher number after every restore or test refresh. When it differs from the one the app kept, the app asks `request_status` again for every save it still holds, since the server may have lost what arrived after the backup |
+| `version` | The deployed release (P158): the version of these calls with the commit the server was built from, `0.2.0+<12 characters>` (for example `0.2.0+421473d0c1a2`); plain `0.2.0` when the deployment names no commit |
 | `contract` | A 12-character fingerprint of what the apps depend on (the calls and the fields of the attendance records); it changes when they change |
 | `minimum_app_version` | The oldest app version this site accepts (`number.number.number`; `0.0.0` without the site setting). The app applies it; the server refuses no call by version |
-| `sites[]` | Sites where the person has a team role (all enabled sites for a manager) |
+| `sites[]` | Sites where the person has a team role (all enabled sites for a manager; see `managed`) |
 | `check_in_sites[]` | Sites where the person may check in themselves; empty when they have no employee record or a supervisor records them |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
-(true or false, what the person is there), `shifts[]`, `shift_now` (the shift the server takes now, as in
+(true or false, what the person **really** is there: a team member in that role; since P158 also for a manager, who
+used to get `true` everywhere; `verifier` only where at least one enabled supervisor of the site is assigned to the
+person, the same rule that gives an engineer the face part), `managed` (P158: true where a manager sees the site
+only as manager, with no team role of their own there; a manager may still act there, as before), `shifts[]`, `shift_now` (the shift the server takes now, as in
 `check_in_sites[]`; null for a site without shifts), `team_photo_required` (true unless the site's setting
 "A worker marked present needs a photograph" is off; P134), `face_on` (true where face attendance is switched on:
 since P155 the deployment's switch in the site configuration **and** the site's own "Face attendance at this site";
@@ -374,8 +398,10 @@ goes on to the project manager; a flagged one is marked (`verification_flagged`,
 `verification_remarks`) and the approvers are told "Attendance flagged by the engineer: please review".
 
 Answers `name`, `state` (`Verified`), `revision` (the new one) and `flagged`. A repeat by the same person answers
-the same (`name`, `state`, `flagged`). Refusals (417, `code` at the top of the answer): `return_off` (`Return`, which
-older apps may still send), `decision_unknown`, `reason_needed` (a flag without a remark), `remarks_too_long`.
+the same (`name`, `state`, `flagged`). Refusals (`code` at the top of the answer): 403 `not_allowed` (not the
+assigned engineer); 417 `changed` (the entry changed since the `revision` sent), `not_pending` (it no longer waits
+for the engineer), `return_off` (`Return`, which older apps may still send), `decision_unknown`, `reason_needed` (a
+flag without a remark), `remarks_too_long`.
 
 ## Approval (the site's approvers)
 
@@ -405,6 +431,9 @@ characters), and optionally `revision` and `request_id`. It answers `name`, `sta
 - **`Return`** is refused at every site (owner, 1 December 2026), with the code `return_off` (417), the code
   older apps already know from a site that did not allow it. The Field Site setting `return_for_correction` is gone;
   `save_site` ignores it when sent.
+- **Every refusal carries a code** at the top of the answer (P158): `changed`, `not_approver`, `own_record` (403 for
+  an entry the person verified, 417 otherwise), `not_ready`, `attendance_exists`, `remarks_too_long`, `return_off`,
+  `decision_unknown`, `not_found`, `employee_inactive`.
 
 `review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all, and optionally
 `request_id`. An entry in `names` is its name, or `{"name": …, "revision": …}`. Each entry is reviewed on its own;
@@ -417,7 +446,12 @@ one refusal does not stop the rest. It answers a list, one per entry:
     `decided_by` (a user) and `decided_at` when someone has reviewed it;
   - `not_allowed`: this person may not review it. Nothing about the entry is told;
   - `refused`: a rule refused it (not ready for approval, HR attendance already exists, remarks over 2,000
-    characters, `Return`).
+    characters, `Return`);
+  - and always `rule` (P158): the rule's own code, as `review` answers it at the top (`changed`, `not_approver`,
+    `own_record`, `not_ready`, `attendance_exists`, `return_off`, …). `code` keeps the three values above, so an
+    older app reads it as before.
+
+  `selection_size` (417, at the top): not 1 to 200 entries.
 
 With `request_id` the answer is `{"results": [the list], "request_id": …}`, since a list has no place for the ID.
 
@@ -729,7 +763,8 @@ worker **and** over the 3,336 synthetic strangers (`strangers.bin` on the phone;
 
 - `phone_state`: `face_part` (true: keep the face part), `wipe` (true: delete the face numbers, waiting photos and
   entries now; the role ended or the phone was removed), `stop_marking_after_days`, `wipe_after_days` (count from the
-  last answer the phone received), `server_now`, `last_contact`.
+  last answer the phone received), `server_now`, `last_contact`, and since P158 `server_now_utc`, `time_zone` and
+  `data_epoch`, as `bootstrap` answers them.
 - `limits`: `match_line`, `match_margin`, `resembles_floor`, `live_ok`, `live_floor`, `reregistration_attempts`,
   `reregistration_days`, `reregistration_min_hours`, `attempt_window_minutes`, `picks_before_block`,
   `failed_checks_mark_by_hand` (failed checks **in a row of a capture session** since P155),

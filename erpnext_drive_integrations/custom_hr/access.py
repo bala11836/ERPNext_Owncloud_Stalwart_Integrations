@@ -19,10 +19,26 @@ def require_user():
     return user
 
 
+HR_ROLES = {'HR Manager', 'HR User'}
+
+
+def is_hr(user=None):
+    """HR (HR Manager, HR User): may use the phone app without an Employee record of their own (P158, R5)."""
+    user = user or frappe.session.user
+    return bool(HR_ROLES & set(frappe.get_roles(user)))
+
+
 def site_ids(user=None, role=None):
     user = user or require_user()
     if is_manager(user):
         return frappe.get_all('Field Site', filters={'enabled': 1}, pluck='name')
+    return member_site_ids(user, role)
+
+
+def member_site_ids(user, role=None):
+    """The enabled sites where the person really is a team member in this role (and holds the role), whatever an
+    admin may see: what bootstrap's `supervisor` and `approver` say (P158, R6). The server's permissions use
+    `site_ids`, which lets an admin act at every site."""
     roles = set(frappe.get_roles(user))
     permitted = []
     if SUPERVISOR in roles and role in (None, 'Supervisor'):
@@ -87,6 +103,18 @@ def supervised_users(site, verifier):
         'parent': site, 'parenttype': 'Field Site', 'team_role': 'Supervisor',
         'enabled': 1, 'verifier': verifier,
     }, pluck='user')
+
+
+def engineer_at(site, user):
+    """One rule for an engineer (P158, R7): the person counts as the engineer at a site only when at least one
+    enabled supervisor there is assigned to them. Used by bootstrap's `verifier` and by who gets the face part
+    (face_phone.needs_face_part), so the two never disagree."""
+    return bool(supervised_users(site, user))
+
+
+def engineer_anywhere(user):
+    """Whether the person is the engineer (engineer_at) at any enabled site of theirs."""
+    return any(engineer_at(site, user) for site in member_site_ids(user, 'Verifier'))
 
 
 def can_verify(doc, user):

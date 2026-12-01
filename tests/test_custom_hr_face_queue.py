@@ -153,7 +153,10 @@ class WebPage(unittest.TestCase):
                      "api('face_queue_reject'", 'async function faceQueue()'):
             self.assertIn(part, script)
         page = (APP / 'www/field_team.html').read_text(encoding='utf-8')
-        self.assertIn('field.js?v=019', page, 'a changed script needs a new version in the page')
+        self.assertIn('field.js?v=020', page, 'a changed script needs a new version in the page')
+        # P158: bootstrap's flags say real memberships; the page still offers a manager every screen at a
+        # managed site, as before.
+        self.assertIn('if(s.managed){s.supervisor=true;s.approver=true;}', script)
 
 
 if __name__ == '__main__':

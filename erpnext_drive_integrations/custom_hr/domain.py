@@ -70,9 +70,9 @@ def validate_transfer(actor, current_supervisor, destination, approver, base_loc
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):
     if not eligible:
-        raise RuleError('You are not an approver for this site.')
+        raise RuleError('You are not an approver for this site.', 'not_approver')
     if actor == captured_by or actor == employee_user:
-        raise RuleError('You cannot approve your own attendance or your own submission.')
+        raise RuleError('You cannot approve your own attendance or your own submission.', 'own_record')
 
 
 def shift_date(now, start, end):
@@ -191,11 +191,13 @@ def team_photo_needed(photo_required, status, has_photo):
         raise RuleError('Capture the worker’s photograph.', 'photo_needed')
 
 
-def may_use_app(manager, team_sites, check_in_sites, employee):
+def may_use_app(manager, team_sites, check_in_sites, employee, hr=False):
     """May this account use the phone app at all (P134)? It needs a site of its own (as supervisor, engineer or
-    approver, or for its own check-in), the attendance manager's role, or an active employee record (own HR).
-    Otherwise `bootstrap` refuses with 403, so the app can say "signed in, but this account may not use the app"."""
-    if not (manager or team_sites or check_in_sites or employee):
+    approver, or for its own check-in), the attendance manager's or System Manager's role, an HR role (HR Manager,
+    HR User; P158: HR and the admin work in the app without an Employee record of their own), or an active employee
+    record (own HR). Otherwise `bootstrap` refuses with 403, so the app can say "signed in, but this account may not
+    use the app"."""
+    if not (manager or hr or team_sites or check_in_sites or employee):
         raise RuleError('This account may not use the app. Ask your admin.', 'no_access')
 
 

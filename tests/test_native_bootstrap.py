@@ -53,6 +53,7 @@ def fake_frappe():
     utils.get_datetime = lambda v: v if isinstance(v, datetime) else datetime.fromisoformat(str(v))
     utils.getdate = lambda v=None: NOW.date()
     utils.cint = lambda v: int(v or 0)
+    utils.add_days = lambda value, days: value + timedelta(days=days)
     password = types.ModuleType('frappe.utils.password')
     password.decrypt = password.encrypt = lambda v: v
     limiter = types.ModuleType('frappe.rate_limiter')
@@ -76,13 +77,20 @@ def site(name, day='Day Shift', night=None, **extra):
 
 
 class Fixture(unittest.TestCase):
-    def given(self, sites, team=(), own=(), employee=None, manager=False, assigned=False):
+    def given(self, sites, team=(), own=(), employee=None, manager=False, assigned=False, hr=False, members=None,
+              engineer=(), epoch=None):
+        """`members`: {site: roles the person really holds there}; without it, every team site as supervisor and
+        approver (the person is no admin there)."""
         self.sites = {s.name: s for s in sites}
         frappe.local.response.clear()
+        members = {name: {'Supervisor', 'Approver'} for name in team} if members is None else members
         api.require_user = lambda: 'person@x'
         api.site_ids = lambda user, role=None: list(team)
         api.self_sites = lambda user: list(own)
         api.is_manager = lambda user=None: manager
+        api.is_hr = lambda user=None: hr
+        api.member_site_ids = lambda user, role=None: [s for s, roles in members.items() if role is None or role in roles]
+        api.engineer_at = lambda name, user: name in engineer
         api.site_access = lambda name, role=None, user=None: name in team
         api.supervised_users = lambda name, user: []
 
@@ -103,7 +111,8 @@ class Fixture(unittest.TestCase):
                 return assigned
             return False
 
-        frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists)
+        frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists,
+                                          get_default=lambda key: epoch if key == 'custom_hr_data_epoch' else None)
         frappe.get_doc = lambda doctype, name: SHIFTS[name] if doctype == 'Shift Type' else self.sites[name]
 
 
@@ -160,6 +169,174 @@ class NoAccess(Fixture):
         for allowed in ((True, [], [], None), (False, ['A'], [], None), (False, [], ['A'], None),
                         (False, [], [], 'EMP-1')):
             domain.may_use_app(*allowed)
+
+
+class HrWithoutEmployee(Fixture):
+    """P158 (R5): HR and the admin use the app without an Employee record of their own."""
+
+    def test_hr_without_an_employee_or_a_site_is_let_in_with_no_own_check_in(self):
+        self.given([site('A')], hr=True)
+        answer = api.bootstrap()
+        self.assertEqual((answer['employee'], answer['check_in_sites'], answer['hr']), (None, [], True))
+
+    def test_the_rule(self):
+        domain.may_use_app(False, [], [], None, True)
+        self.assertRaises(domain.RuleError, domain.may_use_app, False, [], [], None, False)
+
+    def test_the_hr_roles_and_the_system_manager(self):
+        from erpnext_drive_integrations.custom_hr import access
+        self.assertEqual(access.HR_ROLES, {'HR Manager', 'HR User'})
+        source = (HR / 'access.py').read_text(encoding='utf-8')
+        self.assertIn("{MANAGER, 'System Manager'}", source, 'the System Manager counts as manager already')
+
+
+class RealMemberships(Fixture):
+    """P158 (R6): an admin's sites[] say what the admin really is there; the rest is `managed`."""
+
+    def test_an_admin_is_supervisor_or_approver_only_where_a_member(self):
+        self.given([site('A'), site('B'), site('C')], team=['A', 'B', 'C'], manager=True,
+                   members={'A': {'Supervisor'}, 'B': {'Approver', 'Verifier'}}, engineer=['B'])
+        a, b, c = api.bootstrap()['sites']
+        self.assertEqual((a['supervisor'], a['approver'], a['verifier'], a['managed']), (True, False, False, False))
+        self.assertEqual((b['supervisor'], b['approver'], b['verifier'], b['managed']), (False, True, True, False))
+        self.assertEqual((c['supervisor'], c['approver'], c['verifier'], c['managed']), (False, False, False, True))
+
+    def test_nobody_but_an_admin_has_a_managed_site(self):
+        self.given([site('A')], team=['A'], members={'A': {'Supervisor'}})
+        self.assertFalse(api.bootstrap()['sites'][0]['managed'])
+
+    def test_no_server_permission_reads_the_flags(self):
+        # The flags are hints: the calls check site_access, site_ids, approval_access or supervised_users themselves,
+        # and no server code calls bootstrap or reads `managed`.
+        for path in HR.rglob('*.py'):
+            source = path.read_text(encoding='utf-8')
+            if path.name != 'api.py' and 'integration_tests' not in path.name:  # those call it as the app does
+                self.assertNotIn('bootstrap(', source, path.name)
+            self.assertNotIn("['managed']", source, path.name)
+            self.assertNotIn('.managed', source, path.name)
+        body = (HR / 'api.py').read_text(encoding='utf-8').split('def bootstrap():')[1].split('\n@frappe.whitelist')[0]
+        self.assertIn('managed=manager and name not in member_of', body)
+
+
+class ReleaseClockAndEpoch(Fixture):
+    """P158 (S9, S10): bootstrap names the deployed release, the clock in UTC and the site's zone, and the restore
+    marker."""
+
+    def setUp(self):
+        from erpnext_drive_integrations.custom_hr import handshake
+        self.handshake = handshake
+        self.addCleanup(frappe.conf.clear)
+
+    def test_the_release_comes_from_the_site_config_or_the_build_file_and_falls_back(self):
+        h = self.handshake
+        original = h.RELEASE_FILE
+        self.addCleanup(setattr, h, 'RELEASE_FILE', original)
+        import tempfile
+        folder = Path(tempfile.mkdtemp())
+        h.RELEASE_FILE = folder / 'release.json'
+        self.assertEqual(h.release(), '0.2.0', 'no commit known: as before')
+        h.RELEASE_FILE.write_text(json.dumps({'commit': '421473d0c1a2b3c4d5e6f708192a3b4c5d6e7f80'}))
+        self.assertEqual(h.release(), '0.2.0+421473d0c1a2')
+        frappe.conf['release_commit'] = 'ABCDEF1234567'
+        self.assertEqual(h.release(), '0.2.0+abcdef123456', 'the site config wins')
+        frappe.conf['release_commit'] = 'not a commit; drop table'
+        self.assertEqual(h.release(), '0.2.0+421473d0c1a2', 'what is no commit is ignored')
+        h.RELEASE_FILE.write_text('{broken')
+        self.assertEqual(h.release(), '0.2.0')
+
+    def test_bootstrap_answers_them(self):
+        self.given([site('A')], team=['A'], epoch='1764560000')
+        answer = api.bootstrap()
+        self.assertTrue(answer['version'].startswith('0.2.0'))
+        self.assertRegex(answer['server_now_utc'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$')
+        self.assertIn('time_zone', answer)
+        self.assertEqual(answer['data_epoch'], 1764560000)
+        self.given([site('A')], team=['A'])
+        self.assertEqual(api.bootstrap()['data_epoch'], 0, 'never restored')
+
+    def test_the_clock_is_utc_with_its_offset(self):
+        from datetime import timezone
+        moment = datetime(2026, 12, 1, 9, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        self.assertEqual(self.handshake.clock(moment)['server_now_utc'], '2026-12-01T03:30:00+00:00')
+
+    def test_a_new_marker_is_never_one_seen_before(self):
+        nxt = self.handshake.next_epoch
+        self.assertEqual(nxt(0, 1764560000.7), 1764560000)
+        self.assertEqual(nxt(1764560000, 1764560000), 1764560001, 'two restores in one second still differ')
+        self.assertEqual(nxt(1764560000, 100), 1764560001, 'a clock set back never lowers it')
+
+    def test_raising_writes_it_and_answers_it(self):
+        written = {}
+        frappe.db = types.SimpleNamespace(get_default=lambda key: written.get(key, '5'),
+                                          set_default=lambda key, value: written.__setitem__(key, value))
+        answer = self.handshake.raise_data_epoch()
+        self.assertEqual(written['custom_hr_data_epoch'], str(answer['data_epoch']))
+        self.assertGreater(answer['data_epoch'], 1764000000)
+
+    def test_the_restore_raises_it(self):
+        source = (ROOT / 'tools' / 'restore_test_data.py').read_text(encoding='utf-8')
+        self.assertIn("bench('erpnext_drive_integrations.custom_hr.handshake.raise_data_epoch')", source)
+        self.assertLess(source.index('quarantine.apply'), source.index('raise_data_epoch'))
+
+    def test_the_app_version_header_is_kept_in_a_safe_form(self):
+        h = self.handshake
+        for sent, kept in (('1.4.0', '1.4.0'), (' 1.4.0+build.7 ', '1.4.0+build.7'), ('', None), (None, None),
+                           ('1.0<script>', None), ('x' * 41, None)):
+            frappe.get_request_header = lambda key, default=None, value=sent: value if key == 'X-App-Version' else None
+            self.assertEqual(h.app_version(), kept, repr(sent))
+        del frappe.get_request_header
+        self.assertIsNone(h.app_version(), 'outside a request')
+
+
+class AppVersionIndexesAndRelease(unittest.TestCase):
+    """P158 (S9, S11): the app version on every save of an entry, the entry's indexes, the release file at build."""
+
+    def tearDown(self):
+        if hasattr(frappe, 'get_request_header'):
+            del frappe.get_request_header
+
+    def test_a_save_from_the_app_keeps_its_version_and_one_without_keeps_the_last(self):
+        class Doc(Row):
+            def __setattr__(self, key, value):
+                self[key] = value
+        saved = []
+        doc = Doc(doctype='Field Attendance Entry', flags=types.SimpleNamespace(), app_version='1.3.0')
+        doc.is_new = lambda: False
+        doc.save = lambda ignore_permissions=False: saved.append(doc.get('app_version')) or doc
+        service.save(doc)
+        frappe.get_request_header = lambda key, default=None: '1.4.0' if key == 'X-App-Version' else default
+        service.save(doc)
+        self.assertEqual(saved, ['1.3.0', '1.4.0'], 'the Desk or a job leaves the last app version')
+        definition = json.loads((HR / 'doctype/field_attendance_entry/field_attendance_entry.json').read_text(
+            encoding='utf-8'))
+        field = next(f for f in definition['fields'] if f['fieldname'] == 'app_version')
+        self.assertEqual((field['fieldtype'], field['read_only']), ('Data', 1))
+        self.assertIn('app_version', definition['field_order'])
+
+    def test_the_entry_has_its_composite_indexes(self):
+        model, document = types.ModuleType('frappe.model'), types.ModuleType('frappe.model.document')
+        document.Document = object
+        fakes = {'frappe.model': model, 'frappe.model.document': document}
+        for name, module in fakes.items():
+            if name not in sys.modules:
+                self.addCleanup(sys.modules.pop, name, None)
+                sys.modules[name] = module
+        from erpnext_drive_integrations.custom_hr.doctype.field_attendance_entry import field_attendance_entry as fae
+        made = []
+        frappe.db = types.SimpleNamespace(add_index=lambda doctype, fields, name: made.append((doctype, fields, name)))
+        fae.on_doctype_update()
+        self.assertEqual(sorted(tuple(fields) for _, fields, _ in made),
+                         [('captured_by', 'modified'), ('employee', 'attendance_date', 'shift'), ('site', 'state')])
+        self.assertTrue(all(doctype == 'Field Attendance Entry' for doctype, _, _ in made))
+
+    def test_the_build_folder_names_the_commit(self):
+        source = (ROOT / 'tools' / 'render_runtime.py').read_text(encoding='utf-8')
+        self.assertIn('(destination / "erpnext_drive_integrations/release.json").write_text(json.dumps({"commit": '
+                      'version})', source)
+        self.assertLess(source.index('p.write_text(text)'), source.index('release.json'),
+                        'written after the public replacements')
+        from erpnext_drive_integrations.custom_hr import handshake
+        self.assertEqual(handshake.RELEASE_FILE, HR.parent / 'release.json')
 
 
 class TeamPhoto(Fixture):

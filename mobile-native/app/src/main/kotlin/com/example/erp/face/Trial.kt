@@ -23,13 +23,15 @@ import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Size
-import org.opencv.dnn.Dnn
-import org.opencv.dnn.Net
 import org.opencv.geometry.Geometry
 import org.opencv.imgproc.Imgproc
 import java.io.ByteArrayOutputStream
 import java.io.File
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import java.nio.ByteBuffer
+import java.nio.FloatBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import org.tensorflow.lite.DataType
@@ -110,7 +112,7 @@ class Frame(
     val enhanced: Boolean = false, // the face finder saw a brightened copy (dim light)
 )
 
-/** MediaPipe (points, blink, head angles; it also finds the face), LiteRT (MiniFASNet) and OpenCV's DNN (AuraFace). One thread only. */
+/** MediaPipe (points, blink, head angles; it also finds the face), LiteRT (MiniFASNet) and ONNX Runtime (AuraFace). One thread only. */
 class Engine(context: Context) {
     private val app = context.applicationContext
     var gpu = true
@@ -120,7 +122,8 @@ class Engine(context: Context) {
     private val fasIn = ByteBuffer.allocateDirect(FasInput.SIDE * FasInput.SIDE * 3 * 4).order(ByteOrder.nativeOrder())
     private val fasOut = arrayOf(FloatArray(3))
     private var frame = IntArray(0) // the frame's pixels, kept between frames of the same size
-    private val aura: Net
+    private val ort: OrtEnvironment = OrtEnvironment.getEnvironment()
+    private val aura: OrtSession
     private val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
     val model = FaceModel.load(context)
     val strangers = Strangers.load(context)
@@ -136,7 +139,11 @@ class Engine(context: Context) {
             checkFasShape(m.file, input.shape(), input.dataType() == DataType.FLOAT32, output.shape(), output.dataType() == DataType.FLOAT32)
             net to m.scale
         }
-        aura = Dnn.readNetFromONNX(copyAsset(context, AURA, AURA_SHA256).path)
+        // AuraFace on ONNX Runtime, the voice's engine (MD, 1 Dec 2026: "b"), instead of OpenCV's DNN: the same pinned .onnx,
+        // the same input; on the PC its 512 numbers point the same way as OpenCV's (fas_fixture.py aura). Its usage
+        // statistics stay off, as for the voice.
+        ort.setTelemetry(false)
+        aura = ort.createSession(copyAsset(context, AURA, AURA_SHA256).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
     }
 
     private fun make(context: Context, delegate: Delegate): FaceLandmarker? = try {
@@ -242,13 +249,13 @@ class Engine(context: Context) {
     /** AuraFace's 512 numbers for a face already lined up at 112 x 112 (RGB, scaled to -1..1, as InsightFace feeds it). */
     fun auraEmbed(face: ByteArray): FloatArray {
         // OpenCV's blobFromImage(1 / 127.5, mean 127.5, swapRB), made in Kotlin (FaceImageTest: every float the same).
-        val blob = Mat(intArrayOf(1, 3, 112, 112), CvType.CV_32F)
-        blob.put(intArrayOf(0, 0, 0, 0), FaceImage.auraBlob(face))
-        aura.setInput(blob)
-        val out = aura.forward()
-        val v = FloatArray(out.total().toInt())
-        out.get(0, 0, v)
-        blob.release(); out.release()
+        val v = OnnxTensor.createTensor(ort, FloatBuffer.wrap(FaceImage.auraBlob(face)), longArrayOf(1, 3, 112, 112)).use { input ->
+            aura.run(mapOf(aura.inputNames.first() to input)).use { out ->
+                @Suppress("UNCHECKED_CAST")
+                (out[0].value as Array<FloatArray>)[0]
+            }
+        }
+        check(v.size == AURA_SIZE) { "AuraFace gave ${v.size} numbers, not $AURA_SIZE" }
         return unit(v)
     }
 

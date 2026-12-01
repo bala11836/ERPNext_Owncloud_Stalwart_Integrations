@@ -298,16 +298,18 @@ fun FaceTestPage(onBack: () -> Unit) {
             OutlinedButton(onClick = { screen = "results" }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                 Text("Results (${attempts.size})", fontSize = 18.sp)
             }
-            // The new MiniFASNet path (Kotlin, LiteRT) against the old one (OpenCV) on synthetic pictures, on this phone.
+            // The app's new engines and image steps (Kotlin, LiteRT, ONNX Runtime) against the old ones (OpenCV) on synthetic
+            // pictures, on this phone.
             var compared by remember { mutableStateOf<String?>(null) }
             OutlinedButton(onClick = {
-                compared = "Comparing (a minute or two)"
+                compared = "Comparing (a few minutes)"
                 FaceKit.worker.execute {
-                    compared = runCatching { FasCompare.run(context) + "\n" + ImageCompare.run() }.getOrElse { "Comparison failed: $it" }
+                    compared = runCatching { listOf(FasCompare.run(context), ImageCompare.run(), AuraCompare.run(context)).joinToString("\n") }
+                        .getOrElse { "Comparison failed: $it" }
                     android.util.Log.i("FasCompare", compared.orEmpty())
                 }
             }, enabled = ready && compared?.startsWith("Comparing") != true, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text("Compare with OpenCV: MiniFASNet and image steps", fontSize = 17.sp)
+                Text("Compare with OpenCV: MiniFASNet, AuraFace, image steps", fontSize = 17.sp)
             }
             compared?.let { Text(it, fontSize = 14.sp, color = Color.Black) }
             if (!confirm) {

@@ -69,6 +69,21 @@ internal object FasSynthetic {
     /** Case i of the sharpness check (Trial.kt's quality()): the picture's seed and its height; its width is 160. */
     fun qualityCase(i: Int): Pair<Long, Int> = r(i, 20) to if (i < 4) i + 1 else 1 + (r(i, 21) % 640).toInt()
 
+    /** A line-up matrix for frame case i (the phone comparisons): the box's corner to the middle of 112 x 112, the face
+     *  40 to 600 pixels across, turned up to 0.8 rad, in whole numbers of 1/2^20. */
+    fun lineUp(i: Int): DoubleArray {
+        val c = case(i)
+        val s = 112.0 / (40 + r(i, 32) % 560)
+        val t = (r(i, 33) % 1601 - 800) / 1000.0
+        val one = (1 shl 20).toDouble()
+        val a = Math.round(s * Math.cos(t) * one) / one
+        val b = Math.round(s * Math.sin(t) * one) / one
+        return doubleArrayOf(a, -b, 56 - (a * c.box[0] - b * c.box[1]), b, a, 56 - (b * c.box[0] + a * c.box[1]))
+    }
+
+    /** The lined-up synthetic face of frame case i, as B, G, R bytes (112 x 112). */
+    fun face(i: Int): ByteArray = case(i).let { FaceImage.warp(picture(it.seed, it.width, it.height), it.width, it.height, lineUp(i)) }
+
     /** -1 .. 1 in steps of 1/1000 from a number. */
     fun unitish(k: Long) = ((mix(k) % 2001) - 1000) / 1000.0
 

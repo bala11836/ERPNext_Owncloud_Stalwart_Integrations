@@ -748,7 +748,7 @@
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): runs AuraFace on the phone (MiniFASNet moved to LiteRT on 1 December 2026; OpenCV is being removed step by step, MD's decision of 1 December 2026) and brightens a dark picture for the face finder, as in the face trial; no manifest parts, no network use; its libc++_shared.so is aligned for 4 KB pages only (lint check Aligned16KB off; 16 KB-page phones cannot start the face check); adopted 1 December 2026",
+      "note": "org.opencv:opencv 5.0.0 (Maven Central; OSV: none, 1 December 2026): brightens a dark picture for the face finder and runs the flat-picture check (findHomography); MiniFASNet moved to LiteRT, AuraFace to ONNX Runtime and the other image steps to Kotlin on 1 December 2026, each proven equal first (OpenCV is being removed step by step, MD's decision of 1 December 2026) and brightens a dark picture for the face finder, as in the face trial; no manifest parts, no network use; its libc++_shared.so is aligned for 4 KB pages only (lint check Aligned16KB off; 16 KB-page phones cannot start the face check); adopted 1 December 2026",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {
@@ -770,7 +770,7 @@
         "mobile-native (face add-on)"
       ],
       "status": "adopted",
-      "note": "com.microsoft.onnxruntime:onnxruntime-android 1.32.0 (OSV: none, 1 December 2026): runs the Kokoro voice on the phone; it starts usage statistics to Microsoft (mobile.events.data.microsoft.com, with the Android ID) from ai.onnxruntime.TelemetryInitializer: the provider is removed in the manifest, the address refused by the network security config and telemetry switched off in code (setTelemetry(false)); it merges ACCESS_NETWORK_STATE; adopted 1 December 2026",
+      "note": "com.microsoft.onnxruntime:onnxruntime-android 1.32.0 (OSV: none, 1 December 2026): runs the Kokoro voice and AuraFace (since 1 December 2026, MD's decision \"b\": the same pinned .onnx, its numbers equal to OpenCV DNN's on the PC) on the phone; it starts usage statistics to Microsoft (mobile.events.data.microsoft.com, with the Android ID) from ai.onnxruntime.TelemetryInitializer: the provider is removed in the manifest, the address refused by the network security config and telemetry switched off in code (setTelemetry(false)); it merges ACCESS_NETWORK_STATE; adopted 1 December 2026",
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {

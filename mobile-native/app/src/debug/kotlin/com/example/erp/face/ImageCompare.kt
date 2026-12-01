@@ -62,12 +62,7 @@ internal object ImageCompare {
         for (i in 0 until 100) {
             val c = FasSynthetic.case(i) // a frame size and picture of the MiniFASNet cases; its face box gives the turn
             val argb = FasSynthetic.picture(c.seed, c.width, c.height)
-            val s = 112.0 / (40 + FasSynthetic.r(i, 32) % 560)
-            val t = (FasSynthetic.r(i, 33) % 1601 - 800) / 1000.0
-            val one = (1 shl 20).toDouble()
-            val a = Math.round(s * Math.cos(t) * one) / one
-            val b = Math.round(s * Math.sin(t) * one) / one
-            val m = doubleArrayOf(a, -b, 56 - (a * c.box[0] - b * c.box[1]), b, a, 56 - (b * c.box[0] + a * c.box[1]))
+            val m = FasSynthetic.lineUp(i)
             val rgba = Mat()
             Utils.bitmapToMat(bitmap(argb, c.width, c.height), rgba)
             val bgr = Mat()

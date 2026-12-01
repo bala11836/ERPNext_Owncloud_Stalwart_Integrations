@@ -6,6 +6,7 @@
     python -I mobile-native/tools/fas_fixture.py warp     # app/src/test/resources/warp_opencv.txt (face line-up, blob)
     python -I mobile-native/tools/fas_fixture.py maths    # app/src/test/resources/maths_opencv.txt (eigen, Cholesky, fit)
     python -I mobile-native/tools/fas_fixture.py models   # LiteRT float32 against OpenCV DNN on the same inputs
+    python -I mobile-native/tools/fas_fixture.py aura --models DIR  # AuraFace: ONNX Runtime against OpenCV DNN
 
 Needs numpy and opencv-python 5.0 (the app's OpenCV version); `models` also needs ai-edge-litert and the four model
 files in --models (MiniFASNetV2/V1SE .onnx and _float32.tflite). Every picture is computed from its case number
@@ -335,15 +336,76 @@ def models(folder):
     print(f'max difference {worst:.3g}, decisions changed {changed}; OpenCV decisions {kinds}')
 
 
+def pinned_file(folder, name, constant):
+    """The one copy of name under folder, refused unless its SHA-256 is Trial.kt's constant of that name."""
+    trial = (RES.parents[1] / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'face' / 'Trial.kt').read_text(encoding='utf-8')
+    pin = re.search(constant + r' = "([0-9a-f]{64})"', trial).group(1)
+    found = sorted(pathlib.Path(folder).rglob(name))
+    if len(found) != 1 or hashlib.sha256(found[0].read_bytes()).hexdigest() != pin:
+        raise SystemExit(f'{name}: not exactly one copy pinned by {constant} under {folder}')
+    return found[0]
+
+
+def aura(folder):
+    """AuraFace on ONNX Runtime against OpenCV DNN (MD, 1 Dec 2026: "b"), on the same blobs: the 300 synthetic faces of
+    `warp`, and 40 chains of 21 blends between two of them, which cross the match line. Match decisions as the phone's
+    (Trial.kt MATCH_AURA 0.45, MARGIN 0.05) against templates made by OpenCV and the 3,336 strangers."""
+    import onnxruntime as ort
+    model = str(pinned_file(folder, 'auraface_glintr100.onnx', 'AURA_SHA256'))
+    raw = pinned_file(folder, 'strangers.bin', 'STRANGERS_SHA256').read_bytes()
+    n, da, skip = np.frombuffer(raw[:12], '<i4')
+    row = 4 + 4 * da + 4 * skip
+    strangers = np.stack([np.frombuffer(raw[12 + i * row + 4:12 + i * row + 4 + 4 * da], '<f4') for i in range(n)])
+    net = cv2.dnn.readNetFromONNX(model)
+    session = ort.InferenceSession(model, providers=['CPUExecutionProvider'])
+
+    def unit(v):
+        return v / np.linalg.norm(v)
+
+    def both(face):
+        blob = cv2.dnn.blobFromImage(face, 1 / 127.5, (112, 112), (127.5, 127.5, 127.5), True, False)
+        net.setInput(blob)
+        return unit(net.forward()[0].astype(np.float64)), unit(session.run(None, {'data': blob})[0][0].astype(np.float64))
+
+    faces = []
+    for i in range(WARPS):
+        fw, fh, seed, ints = warp_case(i)
+        a, b, tx, ty = (v / ONE for v in ints)
+        faces.append(cv2.warpAffine(picture(seed, fw, fh), np.array([[a, -b, tx], [b, a, ty]]), (112, 112), flags=cv2.INTER_LINEAR))
+    pairs = [(int(mix(12_000_000 + k)) % WARPS, int(mix(12_500_000 + k)) % WARPS) for k in range(40)]
+    worst, changed, total, kinds = 1.0, 0, 0, {}
+    templates = {}
+    for k in sorted({k for pair in pairs for k in pair}):
+        templates[k] = both(faces[k])[0]
+    gallery = np.stack([templates[k] for k in sorted(templates)] + list(strangers.astype(np.float64)))
+    names = sorted(templates) + [-1] * len(strangers)
+
+    def decide(v):
+        scores = gallery @ v
+        best, second = np.argsort(scores)[::-1][:2]
+        return names[best] if scores[best] >= 0.45 and scores[best] - scores[second] >= 0.05 and names[best] >= 0 else None
+
+    probes = faces + [np.rint((1 - t / 20) * faces[p] + t / 20 * faces[q]).astype(np.uint8) for p, q in pairs for t in range(21)]
+    for face in probes:
+        a, b = both(face)
+        worst = min(worst, float(a @ b))
+        da_, db_ = decide(a), decide(b)
+        changed += da_ != db_
+        total += 1
+        kinds['match' if da_ is not None else 'no match'] = kinds.get('match' if da_ is not None else 'no match', 0) + 1
+    print(f'AuraFace, {total} faces: lowest cosine ONNX Runtime {ort.__version__} to OpenCV DNN {worst:.9f}, '
+          f'match decisions changed {changed}; OpenCV decisions {kinds}')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'models'])
-    parser.add_argument('--models', help='for models: the folder with the four model files (subfolders are searched)')
+    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'models', 'aura'])
+    parser.add_argument('--models', help='for models and aura: the folder with the model files (subfolders are searched)')
     args = parser.parse_args()
-    if args.what == 'models':
+    if args.what in ('models', 'aura'):
         if not args.models:
-            parser.error('models needs --models')
-        models(args.models)
+            parser.error(args.what + ' needs --models')
+        (models if args.what == 'models' else aura)(args.models)
     else:
         {'write': write, 'quality': quality, 'warp': warp, 'maths': maths}[args.what]()
     sys.exit(0)

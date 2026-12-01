@@ -18,7 +18,8 @@ each application.
 - **The admin:** closes the sign-in account, the business-system user, and the memberships.
 - **For field work:** the HR Exec changes teams (from P159; see the gaps), while the project manager decides the
   leaver's waiting entries.
-- **The owner:** decides the open points (who may open a leaver's files afterwards, and for how long).
+- **The owner:** decides what is still open (how long a leaver's personal files are kept). Who may open them
+  afterwards is decided (owner, 1 December 2026; see the rules).
 
 ## 2. Setting it up from scratch
 
@@ -44,7 +45,8 @@ first:
 5. **Mail (admin):** remove them from every shared mailbox and send-as right. Company mail is kept under the
    retention rule.
 6. **Drive, the DMS and chat (admin):** end their sessions and app tokens. **Their business files stay where they
-   are.** Shared spaces they managed go to their manager.
+   are.** Shared spaces they managed go to their manager. Afterwards, only the person's manager opens their work
+   files, HR their HR records and the owner their mail, and each access is recorded.
 7. **Phone and computers:** ask them to remove the app. Once P82 is built, removing the key in the sign-in service
    makes the app purge itself.
 8. **Face data:** it is deleted **automatically** when the employee record leaves Active. Check that the worker no
@@ -62,6 +64,7 @@ first:
 | A leaver's business files stay in place and are not deleted; mailboxes are shared, so nothing is redirected. | Owner, 26 November 2026: files made for the business belong to the business. | "Recovery only after the project manager checks the phone in person; leavers' files stay…" |
 | Face data is deleted when the employee is no longer Active, and the consent is ended with the reason. | Owner, P95 (26 November 2026); built. | "Face attendance, first part: templates encrypted on the server, readable by no role, deleted for good (P95)" |
 | A face is never removed by hand; it is removed automatically when the employee is set to Left (resignation or termination). | Owner, 1 December 2026 (P159). Replaces ~~HR or the admin remove a face for employment ended or a wrong face~~ (P155, same day). **Being built** on the face-server line. | P159 |
+| After a person leaves, their **work files** are opened only by their manager, their **HR records** only by HR, and their **mail** only by the owner; **each access is recorded** (who, when, what). | Owner, 1 December 2026 ("as recommended"). Replaces the open point ~~who may open a leaver's files afterwards~~ (26 November 2026). How long personal files are kept is still open. | "The owner's answers to the open points of the SOPs (P28, P71, P96)" |
 | A returning person is onboarded again; old keys are never re-enabled. | SOP of 26 November 2026 (P96). | — |
 
 ## 5. In the code

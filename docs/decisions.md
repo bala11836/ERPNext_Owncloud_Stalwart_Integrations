@@ -22,11 +22,14 @@ discussion that led to a decision is not repeated here.
     owner names, never self-approved. Signing in as another user follows the same rule, and it covers the server,
     deployment-tool and database administrators too. Until it is built (P28), the owner is told every time (SOPs A6,
     A13).
+  - **A leaver's files afterwards:** only the person's manager opens their work files, only HR their HR records, and
+    only the owner their mail; each access is recorded (who, when, what). How long a leaver's personal files are
+    kept is still open.
 - **Why:** the SOPs written from the inventory on 1 December 2026 had these steps without a decision; a step without
   a decision makes the person doing it guess. The 21 days give three weeks to fix a failed renewal; before this, a
   target that did not set the value was not checked at all.
-- **Where:** `docs/sop/` (the six SOPs), `docs/guides/` (the rules of the backup, release, monitoring, sign-in and
-  roles guides), `integrations/monitoring/https_probe.py` (`CERTIFICATE_DAYS`) and `tests/test_https_monitor.py`;
+- **Where:** `docs/sop/` (the six SOPs; the leaver SOP follows on its own branch), `docs/guides/` (the rules of the
+  backup, release, monitoring, sign-in, roles and leavers guides), `integrations/monitoring/https_probe.py` (`CERTIFICATE_DAYS`) and `tests/test_https_monitor.py`;
   P28 in the work list for the admin-rights rule.
 
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)

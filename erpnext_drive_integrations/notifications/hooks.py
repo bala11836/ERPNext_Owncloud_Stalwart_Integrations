@@ -2,19 +2,38 @@
 _events = "erpnext_drive_integrations.notifications.events."
 _service = "erpnext_drive_integrations.notifications.service."
 _approvals = "erpnext_drive_integrations.notifications.approvals."
+_setup = "erpnext_drive_integrations.notifications.setup."
 doc_events = {
     "Notification Log": {"after_insert": _events + "on_notification"},
     "Workflow Action": {"after_insert": _events + "on_workflow_action"},
     "User": {"on_update": _events + "on_user_update"},
-    "*": {"on_update": [_events + "on_document_update", _approvals + "guard_own_approval"],
-          "on_trash": _events + "on_document_trash",
-          # Nobody approves their own document (owner, 1 December 2026), and a document under a workflow is submitted
-          # or cancelled only through it, however it is saved (P118).
+    "*": {"on_update": _events + "on_document_update", "on_trash": _events + "on_document_trash",
+          # Nobody approves their own document (owner, 1 December 2026), however its state is moved (P118).
           **{event: _approvals + "guard_own_approval" for event in (
-              "validate", "before_submit", "on_submit", "before_update_after_submit", "on_update_after_submit",
-              "before_cancel", "on_cancel")}},
-    "HR Settings": {"validate": "erpnext_drive_integrations.notifications.setup.keep_self_approval_blocks"},
+              "validate", "before_submit", "before_update_after_submit", "before_cancel")}},
+    "HR Settings": {"validate": _setup + "keep_self_approval_blocks"},
+    "Workflow": {"validate": _setup + "check_marks"},
 }
+# A document under a workflow is submitted or cancelled through it: checked where the person's own request names it
+# (P118), never on the saves the system makes inside that request.
+_entry = "erpnext_drive_integrations.notifications.entry_points."
+override_whitelisted_methods = {
+    "frappe.client.insert": _entry + "client_insert",
+    "frappe.client.insert_many": _entry + "client_insert_many",
+    "frappe.client.save": _entry + "client_save",
+    "frappe.client.submit": _entry + "client_submit",
+    "frappe.client.cancel": _entry + "client_cancel",
+    "frappe.client.set_value": _entry + "client_set_value",
+    "frappe.client.bulk_update": _entry + "client_bulk_update",
+    "frappe.desk.form.save.savedocs": _entry + "form_savedocs",
+    "frappe.desk.form.save.cancel": _entry + "form_cancel",
+    "frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs": _entry + "bulk_submit_cancel_or_update",
+    "run_doc_method": _entry + "run_doc_method",
+    "runserverobj": _entry + "run_doc_method",
+    "frappe.handler.run_doc_method": _entry + "run_doc_method",
+    "frappe.desk.form.linked_with.cancel_all_linked_docs": _entry + "cancel_all_linked_docs",
+}
+before_request = [_entry + "check_rest"]
 # The marks on workflow transitions, and HRMS's own blocks on approving one's own leave and expense claims (P118).
 after_migrate = "erpnext_drive_integrations.notifications.setup.install"
 scheduler_events = {"hourly": [_service + "remind", _service + "mail_notices"], "daily": [_service + "purge"]}

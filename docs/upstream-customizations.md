@@ -703,7 +703,7 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_native_bootstrap.py`, `tests/test_request_ids.py`, `tests/test_mobile_push.py` (offline;
   Frappe's and Google's side only on the test site).
 
-### FRAPPE-35 The app's approvals stand in front of Frappe's workflow action; nobody moves their own document's state; submit and cancel only through the workflow (P118)
+### FRAPPE-35 The app's approvals stand in front of Frappe's workflow action; nobody moves their own document's state; a person submits or cancels a document under a workflow through it (P118)
 
 - **What:** (1) The phone app decides other approvals (the business apps' documents under a workflow) through
   `notifications.api.approval_decide`, which calls Frappe's own `frappe.model.workflow.apply_workflow(doc, action)`
@@ -718,45 +718,64 @@ Made against: v16.60.2 (`2df0425`).
   `app_name` (only `erpnext`, `hrms`, `india_compliance`, `india_payroll`, `payment_integration_utils` and
   `razorpayx_integration` document types are decided here). (2) **Two custom fields on Workflow Transition**, made at
   every migrate (`notifications/setup.py`): `sends_for_approval` ("Sends for approval") and `withdraws_request`
-  ("Withdraws the request"), both off by default. The migrate that first makes them ticks "Sends for approval" on the
-  transitions out of a Draft-like first state (status 0) allowed to that state's `allow_edit` role, into another
-  status-0 state; after that the admin ticks them (`docs/sop/workflow-approvals.md`). (3) **A `doc_events["*"]`
-  guard** (`approvals.guard_own_approval`) on `validate`, `before_submit`, `on_submit`, `before_update_after_submit`,
-  `on_update_after_submit`, `before_cancel`, `on_cancel` and `on_update`, comparing with `get_doc_before_save`:
-  on a document type with an active workflow, (a) a change of `docstatus` is refused for everyone
-  (`not_through_workflow`) unless the state moved by one of the workflow's transitions into a state of that status, so
-  `frappe.client.submit` / `cancel`, a `PUT` of `docstatus` and a bulk submit cannot pass the approval; (b) the
-  people a document belongs to (who made it or an earlier amended version; the employee it is for or pays) may move
-  its state only through a marked transition, into a cancelled state or back into the first state, so Frappe's own
-  Desk buttons, `bulk_workflow_approval` and a direct save of the state field (the form, `frappe.client.set_value`,
-  `PUT /api/resource`) follow the owner's rule; Frappe's own `validate_workflow` has no such check, and the
-  transition's "allow self approval" is overruled. Patches, installs, migrations, imports and the Administrator are
-  not checked. (4) At every migrate, Frappe HR's `HR Settings` fields `prevent_self_leave_approval` and
-  `prevent_self_expense_approval` are set to 1 (both exist in Frappe HR 16.60.0, checked on the test site on
-  1 December 2026), and a `validate` hook on HR Settings refuses unticking them outside a migrate. Made against
-  Frappe 16.60.2 and Frappe HR 16.60.0 on 1 December 2026. The Desk keeps Frappe's own workflow buttons.
-- **How:** our code only; nothing of Frappe's is patched. The guard is part of the notification service and is off
-  when that feature is switched off (`cloud_features`).
-- **Files:** `erpnext_drive_integrations/notifications/approvals.py`, `notifications/api.py`, `notifications/rules.py`,
-  `notifications/events.py`, `notifications/hooks.py`, `notifications/setup.py`, `docs/sop/workflow-approvals.md`.
+  ("Withdraws the request"), both off by default. Only the migrate that first makes them ticks "Sends for approval"
+  on the transitions out of a Draft-like first state (status 0) allowed to that state's `allow_edit` role, into
+  another status-0 state. A `validate` hook on Workflow refuses "Sends for approval" except on a step out of the first
+  state into a status-0 state, and "Withdraws the request" on a step into a status-1 state; a Property Setter turns
+  on `track_changes` for Workflow at every migrate. (3) **A `doc_events["*"]` guard** (`approvals.guard_own_approval`)
+  on `validate`, `before_submit`, `before_update_after_submit` and `before_cancel`, comparing with
+  `get_doc_before_save`: the people a document belongs to (who made it or an earlier amended version; the employee it
+  is for or pays) may move its workflow state only through a marked transition, into a cancelled state or back into
+  the first state, so Frappe's own Desk buttons, `bulk_workflow_approval` and a direct save of the state field (the
+  form, `frappe.client.set_value`, `PUT /api/resource`) follow the owner's rule; Frappe's own `validate_workflow` has
+  no such check, and the transition's "allow self approval" is overruled. A save that does not move the state is not
+  touched. (4) **The request's entry points** (`notifications/entry_points.py`): `override_whitelisted_methods` for
+  `frappe.client.insert`, `insert_many`, `save`, `submit`, `cancel`, `set_value`, `bulk_update`,
+  `frappe.desk.form.save.savedocs` and `cancel`, `frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs`,
+  `run_doc_method` (also as `runserverobj` and `frappe.handler.run_doc_method`) and
+  `frappe.desk.form.linked_with.cancel_all_linked_docs`; each takes Frappe's own arguments, checks, then calls
+  Frappe's own function. A `before_request` check reads `frappe.request` and `frappe.form_dict` for
+  `/api/resource`, `/api/v1/resource` (with v1's `data` and `run_method`) and `/api/v2/document` (with
+  `/method/submit` and `/method/cancel`). The rule: on a document type with an active workflow, a submission
+  (0 to 1, also an insert with `docstatus` 1) is refused when the workflow has a submitted state, a cancellation
+  (1 to 2) only when it has a transition into a cancelled state (as Frappe's own `can_cancel_document`). Refused
+  with `not_through_workflow`, for everyone but the Administrator. (5) At every migrate, Frappe HR's `HR Settings`
+  fields `prevent_self_leave_approval` and `prevent_self_expense_approval` are set to 1 (both exist in Frappe HR
+  16.60.0, checked on the test site on 1 December 2026), and a `validate` hook on HR Settings refuses unticking them
+  outside a migrate. Made against Frappe 16.60.2 and Frappe HR 16.60.0 on 1 December 2026. The Desk keeps Frappe's
+  own workflow buttons.
+- **How:** our code only; nothing of Frappe's is patched. Our overrides replace Frappe's whitelisted entry points:
+  if another installed app overrides the same method, the last app's override wins (Frappe takes the last hook).
+  The guard and the entry points are part of the notification service and are off when that feature is switched
+  off (`cloud_features`).
+- **Files:** `erpnext_drive_integrations/notifications/approvals.py`, `entry_points.py`, `api.py`, `rules.py`,
+  `events.py`, `hooks.py`, `setup.py`, `docs/sop/workflow-approvals.md`.
 - **Upgrade:** **re-check** that the workflow names above still exist with the same arguments; that
-  `get_transitions` still applies roles and conditions for the session user; that `apply_workflow` still sets the
-  state before it submits or cancels and still writes its `Workflow` comment; that the guard's events still run for
-  every save that changes the state field or the document status, with `get_doc_before_save` answering there; that
-  Workflow Transition still has `allow_self_approval` (our fields are inserted after it) and Workflow Document State
-  `allow_edit`; and that the two HR Settings fields keep their names. **Loud** if a name moves (the call fails with
-  an error); **silent** if the guard's events stop running for a path (a person could then approve their own
-  document, or submit beside the workflow, there) or an HR Settings field is renamed (the block is not set). Note
-  for queued types: if `apply_workflow`'s queued submission reloads the document without its new state, the guard
-  refuses it as `not_through_workflow`; check on the test site with a `queue_in_background` type under a workflow.
-- **Test-site check:** a purchase order workflow with two levels of approvers, a Draft first step and a withdraw
-  step. Both approvers see it at their level; one decides; the other gets `decided` with who and when; a changed
-  document is refused with `changed`; the creator gets no actions and `own_document`, also with the Desk's button and
-  with `frappe.client.set_value` on the state field, but can send, withdraw, cancel and take it back to Draft;
-  `frappe.client.submit` on a Pending document is refused with `not_through_workflow`; a single-step workflow that
-  starts at Pending cannot be moved by its own person; a repeat with the same request ID answers the first answer
-  with `repeated`; after the first migrate, the log lists the transitions ticked "Sends for approval" and HR Settings
-  shows both "prevent self approval" boxes ticked, and unticking one is refused.
+  `get_transitions` still applies roles and conditions for the session user; that `apply_workflow` still writes its
+  `Workflow` comment; that the guard's four events still run for every save that changes the state field, with
+  `get_doc_before_save` answering there; **that each overridden method still has the arguments our wrapper passes**
+  (`insert(doc)`, `insert_many(docs)`, `save(doc)`, `submit(doc)`, `cancel(doctype, name)`,
+  `set_value(doctype, name, fieldname, value)`, `bulk_update(docs)`, `savedocs(doc, action)`,
+  `save.cancel(doctype, name, workflow_state_fieldname, workflow_state)`,
+  `submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)`,
+  `run_doc_method(method, docs, dt, dn, arg, args)`, `cancel_all_linked_docs(docs, ignore_doctypes_on_cancel_all)`),
+  and whether a new whitelisted call or REST route can submit or cancel a document (then add it); that Workflow
+  Transition still has `allow_self_approval` (our fields are inserted after it) and Workflow Document State
+  `allow_edit`; and that the two HR Settings fields keep their names. **Loud** if a name or an argument moves (the
+  call fails with an error, so the Desk's Save or Submit breaks: test them first after an upgrade); **silent** if
+  the guard's events stop running for a path, a new entry point appears, or an HR Settings field is renamed.
+- **Test-site check:** a purchase order workflow with two levels of approvers, a Draft first step, a withdraw step and
+  a cancel step. Both approvers see it at their level; one decides; the other gets `decided` with who and when; a
+  changed document is refused with `changed`; the creator gets no actions and `own_document`, also with the Desk's
+  button and with `frappe.client.set_value` on the state field, but can send, withdraw, cancel and take it back to
+  Draft; the form's Submit, `frappe.client.submit`, a REST `POST` with `docstatus` 1 and a bulk submit of 20 are
+  refused with `not_through_workflow` before anything is queued; a plain Cancel on a type whose workflow has no cancel
+  step works; a gain or loss Journal Entry made by a payment, and a Payroll Entry's submit and cancel (accrual entry,
+  slips), work as before; a single-step workflow that starts at Pending cannot be moved by its own person; saving a
+  workflow with "Sends for approval" on an approving step is refused and the change history lists every mark; a
+  repeat with the same request ID answers the first answer with `repeated`; after the first migrate, the log lists
+  the transitions ticked "Sends for approval" and HR Settings shows both "prevent self approval" boxes ticked, and
+  unticking one is refused.
 - **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
   test site).
 

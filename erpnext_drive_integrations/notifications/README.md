@@ -78,15 +78,19 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   `apply_workflow`, on the version (required) and state the person saw, under a row lock, once per request ID
   (required). Answer codes: `done`, `queued`, `decided`, `changed`, `busy`, `own_document`, `not_allowed`,
   `refused`, `request_id_mismatch`. `approvals` pages with `after` and answers `next`. Shapes in `custom_hr/API.md`.
-- `approvals.guard_own_approval` (on every save of a document under a workflow: validate, submit, update after
-  submit, cancel, update): a submit or cancel beside the workflow is refused for everyone (`not_through_workflow`);
-  the people a document belongs to (who made it or an amended earlier version, the employee it is for or pays) may
+- `entry_points` (through `override_whitelisted_methods` on Frappe's client, form, bulk and `run_doc_method` calls,
+  and `before_request` on the REST routes): where a person's own request names a document under an active workflow,
+  a submission is refused when the workflow has a submitted state and a cancellation when it has a cancel step
+  (`not_through_workflow`); saves inside the request are left alone.
+- `approvals.guard_own_approval` (validate, before submit, before update after submit, before cancel): the people a
+  document belongs to (who made it or an amended earlier version, the employee it is for or pays) may
   move its state only through a transition ticked "Sends for approval" or "Withdraws the request", into a cancelled
   state, or back into the first state (`own_document` otherwise), whichever way it is moved. `events` leaves such
   people out of a document's waiting records. `setup.install` (after every migrate) makes the two marks on Workflow
   Transition (ticking the existing sending steps the first time) and switches on Frappe HR's own "prevent self
-  approval" settings for leave and expense claims; `setup.keep_self_approval_blocks` refuses unticking them. See
-  `docs/sop/workflow-approvals.md`.
+  approval" settings for leave and expense claims; `setup.keep_self_approval_blocks` refuses unticking them;
+  `setup.check_marks` refuses a mark on a deciding step when a workflow is saved, and change tracking is on for
+  Workflow. See `docs/sop/workflow-approvals.md`.
 - `Notification Record` (DocType, System Manager, read only): who, kind, why, about what, the state it was in,
   since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice), reminders, when it was
   closed; for a notice only, its sentence (`subject`), when it was read (`read_at`) and when it was mailed

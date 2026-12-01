@@ -60,7 +60,39 @@ sys.modules['frappe.utils'], sys.modules['frappe.utils.password'] = utils_module
 sys.modules['frappe.model'], sys.modules['frappe.model.workflow'] = types.ModuleType('frappe.model'), workflow_module
 
 from erpnext_drive_integrations.custom_hr import domain  # noqa: E402
-from erpnext_drive_integrations.notifications import api, approvals, rules, setup  # noqa: E402
+from erpnext_drive_integrations.notifications import api, approvals, entry_points, rules, setup  # noqa: E402
+
+
+class Calls:
+    """Frappe's own whitelisted calls, as fakes that only record that they ran (the entry points call them after
+    their check)."""
+
+    def __init__(self):
+        self.ran = []
+        record = self.ran.append
+        client = types.ModuleType('frappe.client')
+        for name in ('insert', 'insert_many', 'save', 'submit', 'bulk_update'):
+            setattr(client, name, lambda *a, _n=name, **k: record((_n, a)) or 'ok')
+        client.cancel = lambda doctype, name: record(('cancel', (doctype, name))) or 'ok'
+        client.set_value = lambda doctype, name, fieldname, value=None: record(('set_value', (doctype, name))) or 'ok'
+        save = types.ModuleType('frappe.desk.form.save')
+        save.savedocs = lambda doc, action: record(('savedocs', action)) or 'ok'
+        save.cancel = lambda *a: record(('form_cancel', a)) or 'ok'
+        linked_with = types.ModuleType('frappe.desk.form.linked_with')
+        linked_with.cancel_all_linked_docs = lambda docs, **k: record(('cancel_all', docs)) or 'ok'
+        bulk = types.ModuleType('frappe.desk.doctype.bulk_update.bulk_update')
+        bulk.submit_cancel_or_update_docs = lambda *a: record(('bulk', a)) or 'queued'
+        handler = types.ModuleType('frappe.handler')
+        handler.run_doc_method = lambda method, **k: record(('run_doc_method', method)) or 'ok'
+        form = types.ModuleType('frappe.desk.form')
+        form.save, form.linked_with = save, linked_with
+        bulk_package = types.ModuleType('frappe.desk.doctype.bulk_update')
+        bulk_package.bulk_update = bulk
+        fake.client, fake.handler = client, handler
+        for module in (client, save, linked_with, bulk, handler, form, bulk_package):
+            sys.modules[module.__name__] = module
+        for name in ('frappe.desk', 'frappe.desk.doctype'):
+            sys.modules[name] = types.ModuleType(name)
 
 T0 = datetime.datetime(2026, 12, 1, 9, 0, 0, 120000)
 V0 = '2026-12-01 09:00:00.120000'
@@ -610,12 +642,12 @@ class TheSaveGuard(unittest.TestCase):
         self.save('buyer@x', 'Pending', 'Draft')                                  # back into the first state
         self.save('buyer@x', 'Pending', 'Pending')
 
-    def test_a_submission_or_cancellation_beside_the_workflow_is_refused_for_everyone(self):
+    def test_the_saves_erpnext_makes_inside_a_request_are_not_touched(self):
+        """A gain or loss Journal Entry, a payroll accrual, Attendance from a leave request: inserted and submitted
+        by the code, by the person whose request it is, without moving a workflow state."""
         Site()
-        self.refused('not_through_workflow', 'cfo@x', 'Checked', 'Checked', docstatus=(0, 1))   # an API submit
-        self.refused('not_through_workflow', 'cfo@x', 'Approved', 'Approved', docstatus=(1, 2))  # an API cancel
-        self.refused('not_through_workflow', 'cfo@x', 'Pending', 'Approved', docstatus=(0, 1))   # no such transition
-        self.save('cfo@x', 'Checked', 'Approved', docstatus=(0, 1))                              # the workflow's own
+        self.save('buyer@x', 'Draft', 'Draft', docstatus=(0, 1))        # their own document, submitted by the code
+        self.save('buyer@x', 'Approved', 'Approved', docstatus=(1, 2))  # and cancelled by the code
 
     def test_someone_else_new_documents_and_system_work_are_not_checked(self):
         Site()
@@ -636,15 +668,90 @@ class TheSaveGuard(unittest.TestCase):
                                                      docstatus=0)))
 
 
+class EntryPoints(unittest.TestCase):
+    """Submitting or cancelling beside the workflow, where the person's own request names the document."""
+
+    def setUp(self):
+        self.site = Site()
+        self.calls = Calls()   # Payroll Entry has no workflow here
+        self.site.docs[('Purchase Order', 'PO-1')]['docstatus'] = 0
+
+    def refused(self, call, *args, **kwargs):
+        fake.local.response = {}
+        with self.assertRaises(fake.PermissionError):
+            call(*args, **kwargs)
+        self.assertEqual(code(), 'not_through_workflow')
+        self.assertEqual(self.calls.ran, [], "Frappe's own call never ran")
+
+    def test_submitting_or_cancelling_beside_the_workflow_is_refused(self):
+        self.refused(entry_points.client_submit, {'doctype': 'Purchase Order', 'name': 'PO-1'})
+        self.refused(entry_points.form_savedocs, json.dumps({'doctype': 'Purchase Order', 'name': 'PO-1',
+                                                             'docstatus': 1}), 'Submit')
+        self.refused(entry_points.client_set_value, 'Purchase Order', 'PO-1', 'docstatus', 1)
+        self.refused(entry_points.client_set_value, 'Purchase Order', 'PO-1', json.dumps({'docstatus': 1}))
+        self.refused(entry_points.run_doc_method, 'submit', dt='Purchase Order', dn='PO-1')
+        self.refused(entry_points.client_insert, {'doctype': 'Purchase Order', 'docstatus': 1})  # born submitted
+        self.site.docs[('Purchase Order', 'PO-1')]['docstatus'] = 1
+        self.refused(entry_points.client_cancel, 'Purchase Order', 'PO-1')
+        self.refused(entry_points.form_cancel, 'Purchase Order', 'PO-1')
+        self.refused(entry_points.cancel_all_linked_docs, json.dumps([{'doctype': 'Purchase Order', 'name': 'PO-1'}]))
+
+    def test_a_bulk_submit_of_twenty_is_refused_before_anything_is_queued(self):
+        names = []
+        for n in range(20):
+            name = f'PO-B{n}'
+            self.site.docs[('Purchase Order', name)] = po(name=name)
+            names.append(name)
+        self.refused(entry_points.bulk_submit_cancel_or_update, 'Purchase Order', json.dumps(names), 'submit')
+
+    def test_a_rest_post_born_submitted_is_refused(self):
+        for path in ('/api/resource/Purchase Order', '/api/v2/document/Purchase Order'):
+            fake.request = types.SimpleNamespace(method='POST', path=path)
+            fake.form_dict = {'doctype': 'Purchase Order', 'docstatus': 1}
+            self.refused(entry_points.check_rest)
+        fake.request = types.SimpleNamespace(method='POST', path='/api/resource/Purchase Order/PO-1')
+        fake.form_dict = {'run_method': 'submit'}
+        self.refused(entry_points.check_rest)
+        fake.request = types.SimpleNamespace(method='POST', path='/api/v2/document/Purchase Order/PO-1/method/submit')
+        fake.form_dict = {}
+        self.refused(entry_points.check_rest)
+        fake.request = types.SimpleNamespace(method='PUT', path='/api/resource/Purchase Order/PO-1')
+        fake.form_dict = {'data': json.dumps({'docstatus': 1})}
+        self.refused(entry_points.check_rest)
+
+    def test_what_is_left_alone(self):
+        ep = entry_points
+        self.assertEqual(ep.client_save({'doctype': 'Purchase Order', 'name': 'PO-1', 'docstatus': 0}), 'ok')
+        self.assertEqual(ep.client_insert({'doctype': 'Purchase Order'}), 'ok')               # a draft
+        self.assertEqual(ep.client_submit({'doctype': 'Payroll Entry', 'name': 'HR-PRUN-1'}), 'ok')   # no workflow
+        self.assertEqual(ep.client_cancel('Payroll Entry', 'HR-PRUN-1'), 'ok')
+        self.site.docs[('Expense Claim', 'EXP-1')]['docstatus'] = 1
+        self.assertEqual(ep.client_cancel('Expense Claim', 'EXP-1'), 'ok', 'no cancel transition: a plain Cancel')
+        self.assertEqual(ep.form_savedocs(json.dumps({'doctype': 'Purchase Order', 'name': 'PO-1', 'docstatus': 0}),
+                                          'Save'), 'ok')
+        self.assertEqual(ep.run_doc_method('get_items', dt='Purchase Order', dn='PO-1'), 'ok')
+        fake.request = types.SimpleNamespace(method='GET', path='/api/resource/Purchase Order/PO-1')
+        fake.form_dict = {}
+        ep.check_rest()
+        fake.session.user = 'Administrator'
+        self.assertEqual(ep.client_submit({'doctype': 'Purchase Order', 'name': 'PO-1'}), 'ok')
+        self.assertEqual(len(self.calls.ran), 8)
+
+
 class Setup(unittest.TestCase):
     def setUp(self):
         self.site = Site()
         self.fields, self.marked = {}, []
         custom_field = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
         custom_field.create_custom_fields = lambda fields, update=False: self.fields.update(fields)
-        for name in ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.custom_field'):
+        for name in ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.custom_field',
+                     'frappe.custom.doctype.property_setter'):
             sys.modules[name] = types.ModuleType(name)
         sys.modules[custom_field.__name__] = custom_field
+        self.tracking = []
+        property_setter = types.ModuleType('frappe.custom.doctype.property_setter.property_setter')
+        property_setter.make_property_setter = lambda *a, **k: self.tracking.append((a, k))
+        sys.modules[property_setter.__name__] = property_setter
         fake.logger = lambda name: types.SimpleNamespace(info=lambda *a: None)
         fake.clear_cache = lambda: None
         made = self.fields
@@ -673,6 +780,15 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.marked, [('Workflow Transition', 'T1', 'sends_for_approval', 1)],
                          'not the step straight to Approved, which is a decision')
         self.assertEqual(setup.install(), {'marked': [], 'switched': []}, 'only when the marks are first made')
+        self.assertEqual(self.tracking, [(('Workflow', None, 'track_changes', 1, 'Check'), {'for_doctype': True})] * 2,
+                         'every change to a workflow is kept in its history')
+
+    def test_saving_a_workflow_refuses_a_mark_that_would_let_a_person_decide(self):
+        flow = WORKFLOWS['Purchase Order']
+        setup.check_marks(Row(states=flow.states, transitions=flow.transitions))
+        wrong = flow.transitions + [Row(state='Pending', action='Approve', next_state='Checked', sends_for_approval=1)]
+        with self.assertRaises(fake.ValidationError):
+            setup.check_marks(Row(states=flow.states, transitions=wrong))
 
     def test_frappe_hrs_self_approval_blocks_are_switched_on_at_migrate_and_kept_on(self):
         fake.get_meta = lambda doctype: Meta(doctype, set(setup.SELF_APPROVAL_BLOCKS))
@@ -721,12 +837,38 @@ class Rules(unittest.TestCase):
         leave = WORKFLOWS['Leave Application']
         self.assertFalse(rules.own_person_may('Pending', 'Approved', 'Open', leave.transitions, leave.states))
 
-    def test_through_workflow(self):
+    def test_which_changes_of_document_status_the_workflow_makes(self):
+        po_flow, leave = WORKFLOWS['Purchase Order'], WORKFLOWS['Leave Application']
+        refused = rules.docstatus_change_refused
+        self.assertTrue(refused(0, 1, po_flow.states, po_flow.transitions), 'a submitted state: the workflow submits')
+        self.assertTrue(refused(1, 2, po_flow.states, po_flow.transitions), 'a cancel transition: the workflow cancels')
+        self.assertFalse(refused(1, 2, leave.states, leave.transitions), 'no cancel transition: a plain Cancel')
+        self.assertFalse(refused(0, 0, po_flow.states, po_flow.transitions))
+        self.assertFalse(refused(2, 0, po_flow.states, po_flow.transitions), 'amending is not checked here')
+
+    def test_the_rest_routes(self):
+        target = rules.rest_target
+        self.assertEqual(target('POST', '/api/resource/Purchase%20Order'), ('Purchase Order', None, 'insert'))
+        self.assertEqual(target('PUT', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update'))
+        self.assertEqual(target('POST', '/api/resource/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update'))
+        self.assertEqual(target('PATCH', '/api/v2/document/Purchase Order/PO-1'), ('Purchase Order', 'PO-1', 'update'))
+        self.assertEqual(target('POST', '/api/v1/resource/Purchase Order'), ('Purchase Order', None, 'insert'))
+        self.assertEqual(target('POST', '/api/v2/document/Purchase Order/PO-1/method/submit'),
+                         ('Purchase Order', 'PO-1', 'submit'))
+        self.assertEqual(target('POST', '/api/v2/document/Purchase Order/PO-1/method/cancel'),
+                         ('Purchase Order', 'PO-1', 'cancel'))
+        for method, path in (('GET', '/api/resource/Purchase Order/PO-1'), ('POST', '/api/method/frappe.client.save'),
+                             ('DELETE', '/api/resource/Purchase Order/PO-1'), ('POST', '/app/purchase-order')):
+            self.assertIsNone(target(method, path), (method, path))
+
+    def test_the_marks_an_admin_may_set(self):
         flow = WORKFLOWS['Purchase Order']
-        self.assertTrue(rules.through_workflow('Checked', 'Approved', 0, 1, flow.transitions, flow.states))
-        self.assertTrue(rules.through_workflow('Pending', 'Checked', 0, 0, flow.transitions, flow.states))
-        self.assertFalse(rules.through_workflow('Checked', 'Checked', 0, 1, flow.transitions, flow.states))
-        self.assertFalse(rules.through_workflow('Pending', 'Approved', 0, 1, flow.transitions, flow.states))
+        self.assertEqual(rules.marks_refused(flow.states, flow.transitions), [])
+        wrong = [Row(state='Pending', action='Approve', next_state='Checked', sends_for_approval=1),
+                 Row(state='Draft', action='Approve', next_state='Approved', sends_for_approval=1),
+                 Row(state='Checked', action='Approve', next_state='Approved', withdraws_request=1)]
+        self.assertEqual([(t.state, t.next_state) for t, _ in rules.marks_refused(flow.states, wrong)],
+                         [('Pending', 'Checked'), ('Draft', 'Approved'), ('Checked', 'Approved')])
 
     def test_the_desk_link(self):
         self.assertEqual(rules.desk_path('Purchase Order', 'PO/2026/1'), '/desk/purchase-order/PO%2F2026%2F1')

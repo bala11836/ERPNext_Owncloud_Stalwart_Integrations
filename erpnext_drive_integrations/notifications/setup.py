@@ -7,8 +7,10 @@ Owner, 1 December 2026: nobody approves their own request, across the organisati
   guard (`approvals.guard_own_approval`) lets the person a document belongs to move its state only through a
   transition with one of them ticked (or into a cancelled state, or back into the first state). When the marks are
   first made, the transitions out of a Draft-like first state that its editing role holds are ticked "Sends for
-  approval" (`rules.sending_transitions`), so existing Draft to Pending workflows keep working. After that the admin
-  ticks it on any new sending step (`docs/sop/workflow-approvals.md`).
+  approval" (`rules.sending_transitions`), so existing Draft to Pending workflows keep working; later migrates tick
+  nothing. After that the admin ticks it on any new sending step (`docs/sop/workflow-approvals.md`). Saving a workflow
+  refuses a mark where it would let a person decide (`check_marks`), and every change to a workflow is kept in its
+  history (change tracking on Workflow, set at every migrate).
 * **Frappe HR's settings** `prevent_self_leave_approval` and `prevent_self_expense_approval` (leave and expense
   approvals also work without a workflow, through the leave and expense approver) are business rules here, not an
   admin's choice: they are put back on at every migrate, and `keep_self_approval_blocks` refuses unticking them. A
@@ -35,8 +37,28 @@ MARKS = [
 
 
 def install():
-    """After every migrate: the marks on workflow transitions, then Frappe HR's self-approval blocks."""
-    return {'marked': install_marks(), 'switched': install_self_approval_blocks()}
+    """After every migrate: the marks on workflow transitions, the change history of workflows, then Frappe HR's
+    self-approval blocks."""
+    marked = install_marks()
+    install_tracking()
+    return {'marked': marked, 'switched': install_self_approval_blocks()}
+
+
+def install_tracking():
+    """Every change to a workflow (its transitions and their marks included) is kept in its version history."""
+    from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+    make_property_setter('Workflow', None, 'track_changes', 1, 'Check', for_doctype=True)
+
+
+def check_marks(doc, method=None):
+    """Workflow, on save: "Sends for approval" only on a step out of the first state into a draft state, and
+    "Withdraws the request" never on a step into a submitted state, so a mark can never let a person approve their
+    own request."""
+    refused = rules.marks_refused(doc.get('states'), doc.get('transitions'))
+    if refused:
+        transition, sentence = refused[0]
+        frappe.throw(_('{0} -> {1} ({2}): {3}').format(transition.get('state'), transition.get('next_state'),
+                                                       transition.get('action'), _(sentence)))
 
 
 def install_marks():

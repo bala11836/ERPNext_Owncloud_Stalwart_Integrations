@@ -332,16 +332,56 @@ def own_person_may(old_state, new_state, first_state, transitions, states):
                for t in transitions_between(transitions, old_state, new_state))
 
 
-def through_workflow(old_state, new_state, old_docstatus, new_docstatus, transitions, states):
-    """Whether a change of the document status (submit, cancel) of a document under a workflow was made by one of
-    the workflow's transitions: the state moved by a transition into a state that stands for the new status. A
-    submission or cancellation beside the workflow (an API call, a bulk submit) is not."""
-    if int(old_docstatus or 0) == int(new_docstatus or 0):
-        return True
-    if not old_state or old_state == new_state:
-        return False
-    return (bool(transitions_between(transitions, old_state, new_state))
-            and state_status(states, new_state) == str(int(new_docstatus or 0)))
+def docstatus_change_refused(old_docstatus, new_docstatus, states, transitions):
+    """Whether a person's own request may not change a document's status itself, because its workflow does it
+    (P118): a submission (0 to 1, also a new document born submitted) when the workflow has a submitted state; a
+    cancellation (1 to 2) only when the workflow has a transition into a cancelled state (as Frappe's own
+    `can_cancel_document`). Any other change is left to Frappe."""
+    old, new = int(old_docstatus or 0), int(new_docstatus or 0)
+    if old == 0 and new == 1:
+        return any(state_status(states, row.get('state')) == '1' for row in states or [])
+    if old == 1 and new == 2:
+        return any(state_status(states, t.get('next_state')) == '2' for t in transitions or [])
+    return False
+
+
+def rest_target(method, path):
+    """The document a REST call inserts, saves, submits or cancels, as (document type, name or None, kind), or None.
+    Kinds: `insert` (POST to a document type), `update` (PUT or PATCH to a document; POST to one, which is v1's
+    `run_method`), `submit` and `cancel` (v2's `/method/submit` and `/method/cancel`)."""
+    from urllib.parse import unquote
+    method = str(method or '').upper()
+    parts = [unquote(part) for part in str(path or '').split('?', 1)[0].strip('/').split('/')]
+    if len(parts) < 3 or parts[0] != 'api':
+        return None
+    if parts[1] == 'resource':
+        rest = parts[2:]
+    elif parts[1:3] in (['v1', 'resource'], ['v2', 'document']):
+        rest = parts[3:]
+    else:
+        return None
+    if len(rest) == 1 and method == 'POST':
+        return rest[0], None, 'insert'
+    if len(rest) == 2 and method in ('PUT', 'PATCH', 'POST'):
+        return rest[0], rest[1], 'update'
+    if len(rest) == 4 and rest[2] == 'method' and rest[3] in ('submit', 'cancel') and method == 'POST':
+        return rest[0], rest[1], rest[3]
+    return None
+
+
+def marks_refused(states, transitions):
+    """The marks an admin may not set (P118, checked when a workflow is saved): "Sends for approval" only on a
+    transition out of the first state into a state of document status 0, and "Withdraws the request" never on a
+    transition into a submitted state (status 1: that approves). Answers (transition, sentence) pairs."""
+    first = (states or [{}])[0].get('state') if states else None
+    refused = []
+    for t in transitions or []:
+        target = state_status(states, t.get('next_state'))
+        if _flag(t.get(SENDS)) and not (t.get('state') == first and target == '0'):
+            refused.append((t, 'Sends for approval only on a step out of the first state into a draft state.'))
+        if _flag(t.get(WITHDRAWS)) and target == '1':
+            refused.append((t, 'Withdraws the request never on a step into a submitted state.'))
+    return refused
 
 
 def sending_transitions(states, transitions):

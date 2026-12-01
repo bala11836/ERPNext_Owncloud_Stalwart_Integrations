@@ -703,10 +703,17 @@ class Surface(unittest.TestCase):
         self.assertIn(base + 'events.on_user_update', hooks.doc_events['User']['on_update'])
         guard = [base + 'approvals.guard_own_approval']
         self.assertEqual(hooks.doc_events['*'], dict(
-            {'on_update': [base + 'events.on_document_update'] + guard, 'on_trash': [base + 'events.on_document_trash']},
-            **{event: guard for event in ('validate', 'before_submit', 'on_submit', 'before_update_after_submit',
-                                          'on_update_after_submit', 'before_cancel', 'on_cancel')}))
+            {'on_update': [base + 'events.on_document_update'], 'on_trash': [base + 'events.on_document_trash']},
+            **{event: guard for event in ('validate', 'before_submit', 'before_update_after_submit', 'before_cancel')}))
         self.assertEqual(hooks.doc_events['HR Settings']['validate'], [base + 'setup.keep_self_approval_blocks'])
+        self.assertEqual(hooks.doc_events['Workflow']['validate'], [base + 'setup.check_marks'])
+        self.assertIn(base + 'entry_points.check_rest', hooks.before_request)
+        for method in ('frappe.client.submit', 'frappe.client.cancel', 'frappe.desk.form.save.savedocs',
+                       'frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs', 'run_doc_method'):
+            target = hooks.override_whitelisted_methods[method]
+            self.assertTrue(target.startswith(base + 'entry_points.'), method)
+            from erpnext_drive_integrations.notifications import entry_points
+            self.assertTrue(callable(getattr(entry_points, target.rsplit('.', 1)[1])), target)
         self.assertIn(base + 'setup.install', hooks.after_migrate)
         self.assertIn(base + 'service.remind', hooks.scheduler_events['hourly'])
         self.assertIn(base + 'service.mail_notices', hooks.scheduler_events['hourly'])

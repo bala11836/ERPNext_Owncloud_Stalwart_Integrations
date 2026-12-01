@@ -534,8 +534,9 @@ ERPNext's bulk approval or a direct save of the state field is refused the same 
 document's own person may only send it (a transition ticked **Sends for approval**), withdraw it (ticked **Withdraws
 the request**), cancel it (into a state of document status 2) or take it back into the workflow's first state; see
 the [workflow approvals SOP](../../docs/sop/workflow-approvals.md). **A document under an active workflow is
-submitted or cancelled only through it:** a submit or cancel beside the workflow (the API, a bulk submit) is refused
-for everyone (`not_through_workflow`, 403). Frappe HR's own "prevent self approval" settings for leave and expense
+submitted or cancelled through it:** where a person's own request names the document (Frappe's client, form and bulk
+calls, `run_doc_method`, and the REST routes `/api/resource`, `/api/v1/resource` and `/api/v2/document`), on a document type with an active workflow, a submission (also a new document inserted already submitted) is refused when the workflow has a submitted state, and a cancellation only when the workflow has a transition into a cancelled state (as Frappe's own `can_cancel_document`; without one, a plain Cancel is how the document is cancelled)
+(`not_through_workflow`, 403, for everyone). The documents the system submits inside a request are not affected. Frappe HR's own "prevent self approval" settings for leave and expense
 claims are switched on at every migrate, and unticking them is refused.
 
 ### `waiting` (GET): the Desk link
@@ -588,7 +589,7 @@ locked while it is decided, so a second approver waits for the first.
 | `busy` (409, `DuplicateEntryError`) | another approver is deciding it at this moment (the database refused the wait); refresh, then the answer is `decided` or the decision can be made |
 | `changed` (`TimestampMismatchError`) | the document changed since it was opened (`version` differs), in the same state; also carries `now` |
 | `own_document` (403) | the person's own document |
-| `not_through_workflow` (403) | (from the save, on any path) a submit or cancel beside the workflow |
+| `not_through_workflow` (403) | (from Frappe's own calls and the REST routes) a submit or cancel beside the workflow |
 | `not_allowed` (403) | an action the workflow does not give this person now, or a document they may not read |
 | `refused` | ERPNext refused the action; the sentence is ERPNext's own (a budget check, a missing field) |
 | `version_needed`, `request_id_needed` | the call came without them |

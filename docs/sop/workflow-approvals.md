@@ -38,9 +38,15 @@ would let them approve their own.
    any that decides.
 4. **A workflow that starts in its waiting state** (for example Pending to Approved, no Draft): nothing to tick; its
    own person can never move it, which is right.
-5. **Submit and cancel go through the workflow.** Give every submitting and cancelling step a transition into a state
-   with that document status. A document under an active workflow cannot be submitted or cancelled beside it (the API,
-   a bulk submit): it is refused (`not_through_workflow`).
+5. **Submit and cancel go through the workflow.** A person cannot submit a document under an active workflow
+   beside it (the Submit button, the API, a bulk submit, a new document saved already submitted) when the workflow
+   has a submitted state: give every submitting step a transition into that state. Cancelling is refused the same
+   way only when the workflow has a transition into a cancelled state; a workflow without one keeps the plain
+   Cancel. The documents the system makes inside a person's request (a gain or loss journal, payroll, attendance from
+   a leave request) are not affected.
+   The system refuses a wrong mark when the workflow is saved: "Sends for approval" only on a step out of the first
+   state into a draft state, "Withdraws the request" never on a step into a submitted state. Every change to a
+   workflow is in its version history: read it when a mark looks wrong.
 6. **Frappe HR's "prevent self approval"** settings for leave and expense claims (HR Settings) stay ticked. The system
    ticks them at every migrate and refuses unticking them.
 7. The app decides only the business apps' document types (ERPNext, Frappe HR, India Compliance, India Payroll, the
@@ -58,9 +64,10 @@ would let them approve their own.
 
 - **"You cannot approve your own document" when sending:** the sending transition lacks **Sends for approval**. Tick
   it (step 1), after checking that it does not decide anything.
-- **"Submit or cancel this document through its approval":** someone submitted or cancelled beside the workflow, or
-  the workflow has no transition into a state with that document status. Use the workflow's action, or add the
-  transition (step 5).
+- **"Submit or cancel this document through its approval":** someone submitted or cancelled beside the workflow.
+  Use the workflow's action. If the workflow has no action for it, add the transition (step 5).
+- **A workflow cannot be saved, with a sentence about a mark:** the mark is on a step that decides. Remove it, or
+  put it on the sending or withdrawing step instead.
 - **A person approved their own document:** a deciding transition has a mark. Untick it (step 3), tell the owner,
   and have another approver review the document. Record it as an incident.
 - **Someone needs to approve their own request in an emergency:** not possible by design; another approver of the role

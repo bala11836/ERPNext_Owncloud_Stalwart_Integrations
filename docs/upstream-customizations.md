@@ -829,7 +829,6 @@ configuration we write (`integrations/chat/configure.py`).
 - **Upgrade:** **re-check:** **silent** if Sygnal renames a configuration key (alerts stop; its log says so) or if
   Synapse changes what the whitelist covers.
 - **Tests:** `tests/test_chat_stack.py`; live: the gateway asks Google about a made-up phone address.
-
 ### CHAT-6 Our own health check for the alert gateway (workaround)
 
 - **What and why:** the Sygnal image (v0.17.0) declares a health check that calls `curl`, but the image does not
@@ -897,6 +896,14 @@ configuration we write (`integrations/chat/configure.py`).
   drop-downs, unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search,
   and the sign-in and sign-out page plain in light and dark.
 - **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
+
+- **Phone width (P153, owner, 1 December 2026; made against the Element Web we pin):** under 768 px our module
+  hides Element's left panel (`#left-panel` in its resizable panel group) and the strip between the panels
+  (`.mx_Separator`, "Click or drag to expand"), so a room keeps the whole width; a menu button of ours
+  (`.uf-chat-menu`) starts `.mx_RoomHeader` and opens the room list as a drawer, with a backdrop of ours; picking a
+  room (a new `#/room/` address), the backdrop or Escape closes it; on the home page the list fills the screen. The
+  member pictures in the room header (`.mx_FacePile`) are hidden there so the room's name fits. **Upgrade: re-check**
+  at phone width; **silent** if Element renames `#left-panel`, `.mx_Separator` or `.mx_RoomHeader`.
 
 ### CHAT-9 Only our two clients may sign people in to chat
 

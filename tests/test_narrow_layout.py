@@ -68,6 +68,13 @@ class OtherAppsAtPhoneWidthTests(unittest.TestCase):
         self.assertIn("pane.classList.add('uf-insights-pane')", session)
         self.assertIn("header.prepend(b)", session)
         self.assertIn("if (e.target.closest('a[href]')) setTimeout(close, 50);", session, 'a chosen page closes it')
+    def test_chat_room_keeps_the_width_and_the_list_is_a_drawer(self):
+        chat = (ROOT / 'integrations/chat/web-module/index.js').read_text(encoding='utf-8')
+        self.assertIn(".mx_MatrixChat>[data-group] .mx_Separator{display:none!important}", chat, 'no narrow strip')
+        self.assertIn(".mx_MatrixChat>[data-group]>#left-panel{display:none!important}", chat)
+        self.assertIn("header.prepend(button);", chat)
+        self.assertIn("root.classList.toggle('uf-chat-home', home);", chat, 'the list fills the home page')
+        self.assertIn("window.addEventListener('hashchange', () => { document.documentElement.classList.remove('uf-chat-open'); narrow(); });", chat)
 
 
 if __name__ == '__main__':

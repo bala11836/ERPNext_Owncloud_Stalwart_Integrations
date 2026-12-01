@@ -106,6 +106,23 @@ class RulesTests(unittest.TestCase):
         self.assertNotIn(rules.HR_CHECKS, dict(rules.DEFAULT_ROLE_CARDS)[rules.HR_USER])
         self.assertIn(rules.HR_CHECKS, dict(rules.DEFAULT_ROLE_CARDS)[rules.HR_MANAGER])
 
+    def test_an_allowed_method_must_be_a_whitelisted_get_method(self):
+        def card_figure():
+            return 1
+
+        def post_only():
+            return 1
+
+        def plain():
+            return 1
+        whitelisted = {card_figure, post_only}
+        methods = {card_figure: ['GET', 'POST'], post_only: ['POST']}
+        self.assertIsNone(rules.method_refusal('erpnext.x.card_figure', card_figure, whitelisted, methods))
+        self.assertIn('frappe.client', rules.method_refusal('frappe.client.get_list', card_figure, whitelisted, methods))
+        self.assertIn('no such method', rules.method_refusal('erpnext.x.gone', None, whitelisted, methods))
+        self.assertIn('not whitelisted', rules.method_refusal('erpnext.x.plain', plain, whitelisted, methods))
+        self.assertIn('GET', rules.method_refusal('erpnext.x.post_only', post_only, whitelisted, methods))
+
     def test_allowed_methods_are_checked(self):
         self.assertEqual(rules.parse_methods('erpnext.a.b\nerpnext.a.b, hrms.c.d'), ('erpnext.a.b', 'hrms.c.d'))
         for wrong in ('os.system("x")', 'one', '\n'.join(f'a.b.c{n}' for n in range(21))):
@@ -178,8 +195,14 @@ class CallTests(unittest.TestCase):
         cards = {'Mine': card('Mine', type='Custom', method='erpnext.x.y.z', document_type='ToDo')}
         Site(['R'], {'ToDo'}, cards=cards, own=1, table=[('R', 'Mine', 1)]).install()
         self.assertEqual(api.cockpit_cards()['skipped'], [{'name': 'Mine', 'reason': 'custom_card'}])
+        def figure():
+            return 1
+        fake.get_attr = lambda path: figure if path == 'erpnext.x.y.z' else None
+        fake.whitelisted, fake.allowed_http_methods_for_whitelisted_func = {figure}, {figure: ['GET']}
         Site(['R'], {'ToDo'}, cards=cards, own=1, table=[('R', 'Mine', 1)], methods='erpnext.x.y.z').install()
         self.assertEqual(api.cockpit_cards()['cards'][0]['call'], 'erpnext.x.y.z')
+        fake.allowed_http_methods_for_whitelisted_func = {figure: ['POST']}  # changed in the code since it was saved
+        self.assertEqual(api.cockpit_cards()['skipped'], [{'name': 'Mine', 'reason': 'custom_card'}])
 
     def test_a_card_whose_document_type_is_gone(self):
         site = Site([rules.PROJECT_MANAGER], {'Field Attendance Entry', 'Field Face Capture'})

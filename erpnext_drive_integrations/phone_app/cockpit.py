@@ -28,15 +28,30 @@ def rows():
     return [(row.role, row.number_card, row.sequence) for row in table]
 
 
+def resolve(path):
+    """The function behind a method path on this site, or None."""
+    try:
+        return frappe.get_attr(path)
+    except Exception:
+        return None
+
+
+def method_refusal(path):
+    """Why a Custom card may not use this method on this site (see `cockpit_rules.method_refusal`), or None."""
+    return rules.method_refusal(path, resolve(path), frappe.whitelisted, frappe.allowed_http_methods_for_whitelisted_func)
+
+
 def allowed_methods():
     """The methods the admin allows a Custom card to name (none by default). A stored list that no longer passes the
-    check counts as empty."""
+    format check counts as empty, and a method that no longer passes the site check (gone, no longer whitelisted or
+    GET) is dropped, so a change in the code after the setting was saved cannot widen it."""
     if not _settings_exist():
         return ()
     try:
-        return rules.parse_methods(frappe.db.get_single_value(rules.SETTINGS_DOCTYPE, 'allowed_custom_methods'))
+        methods = rules.parse_methods(frappe.db.get_single_value(rules.SETTINGS_DOCTYPE, 'allowed_custom_methods'))
     except ValueError:
         return ()
+    return tuple(method for method in methods if method_refusal(method) is None)
 
 
 def may_read(card, user):

@@ -107,7 +107,7 @@ MAX_LINES = 400
 MAX_LINE = 300  # a kept line longer than this is cut
 BUILD_HIGH = 2 ** 31  # Android's version code is a 32-bit signed number
 
-_SEGMENT = r'[A-Za-z_$][\w$-]*'  # '-' for Kotlin's and Compose's generated names (lambda-1, $$Nest$m)
+_SEGMENT = r'-?[A-Za-z_$][\w$-]*'  # '-' for Kotlin's, Compose's and D8's generated names (lambda-1, -$$Nest$m)
 _CLASS = _SEGMENT + r'(?:\.' + _SEGMENT + r')+'
 FRAME = re.compile(r'\s*at\s+(' + _CLASS + r'(?:\.<init>|\.<clinit>)?)\((.*)\)\s*')
 LOCATION = re.compile(r'[\w$-]+\.(?:kt|java|kts)(?::\d{1,6})?|SourceFile(?::\d{1,6})?|Native Method'
@@ -185,8 +185,9 @@ def group_key(kind, cleaned):
 
 
 def parse_time(value, now):
-    """The moment of the crash in UTC, as `YYYY-MM-DDTHH:MM:SSZ`: an ISO 8601 time with a zone, not in the future
-    (beyond the phone clock's slack) and not older than a year."""
+    """The hour of the crash in UTC, as `YYYY-MM-DDTHH:00:00Z`: an ISO 8601 time with a zone, not in the future
+    (beyond the phone clock's slack) and not older than a year. Rounded down to the hour like every other time the
+    record keeps, so the moment cannot be matched to a person's day."""
     text = _text(value)
     if not text or len(text) > 40:
         raise CrashError('occurred_at must be an ISO 8601 time with a zone, for example 2026-12-01T10:15:00Z.',
@@ -201,7 +202,7 @@ def parse_time(value, now):
     moment = moment.astimezone(timezone.utc)
     if moment > now + FUTURE or moment < now - timedelta(days=366):
         raise CrashError('occurred_at is not a time this report can have.', 'crash_invalid')
-    return moment.strftime('%Y-%m-%dT%H:%M:%SZ')
+    return moment.strftime('%Y-%m-%dT%H:00:00Z')
 
 
 STORED = ('report_id', 'kind', 'app_version', 'app_build', 'android_sdk', 'device', 'occurred_at', 'screen', 'stack')

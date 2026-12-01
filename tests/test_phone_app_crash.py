@@ -80,7 +80,7 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(record['lines_removed'], 3)
         self.assertEqual(record['exception_class'], 'java.lang.IllegalStateException')
         self.assertEqual(record['top_frame'], 'at com.example.erp.app.TeamScreen.mark(TeamScreen.kt:120)')
-        self.assertEqual(record['occurred_at'], '2026-12-01T06:15:00Z')
+        self.assertEqual(record['occurred_at'], '2026-12-01T06:00:00Z')  # rounded down to the hour
 
     def test_generated_names_and_shrunk_builds_are_kept(self):
         record = rules.check(report(), 64, UTC_NOW)
@@ -88,6 +88,8 @@ class RulesTests(unittest.TestCase):
                       record['stack'])
         nested = rules.check(report(stack='java.lang.Error\n\tat a.b.C.$$Nest$mrun(Unknown Source:2)'), 64, UTC_NOW)
         self.assertIn('\tat a.b.C.$$Nest$mrun(Unknown Source:2)', nested['stack'])
+        d8 = rules.check(report(stack='java.lang.Error\n\tat a.b.C.-$$Nest$mrun(SourceFile:3)'), 64, UTC_NOW)
+        self.assertIn('\tat a.b.C.-$$Nest$mrun(SourceFile:3)', d8['stack'])
 
     def test_a_frame_location_that_is_not_a_file_name_is_replaced(self):
         for where in ('asha@example.com', 'ravikumar', 'Ravi Kumar'):
@@ -154,6 +156,8 @@ class RulesTests(unittest.TestCase):
         one = rules.check(report(), 64, UTC_NOW)
         two = rules.check(report(stack=STACK.replace('Ravi Kumar', 'Asha Rao')), 64, UTC_NOW)
         self.assertEqual(one['content_hash'], two['content_hash'])
+        later = rules.check(report(occurred_at='2026-12-01T06:01:07Z'), 64, UTC_NOW)  # the same hour
+        self.assertEqual(one['content_hash'], later['content_hash'])
         self.assertEqual(one['content_hash'], rules.content_hash(one))
         self.assertNotEqual(one['content_hash'], rules.check(report(app_version='0.4.2'), 64, UTC_NOW)['content_hash'])
 
@@ -193,6 +197,7 @@ class Site:
         self.roles = {'asha@example.com': ['Field Supervisor'], 'clerk@example.com': ['Employee Self Service']}
         self.employees = {'clerk@example.com'}
         self.race = False
+        self.expiring = set()
 
     def exists(self, doctype, filters=None):
         if doctype == 'DocType':
@@ -230,6 +235,25 @@ class Site:
     def make_key(self, key):
         return 'site1|' + key
 
+    def pipeline(self):
+        site, steps = self, []
+
+        class Pipe:
+            def incrby(self, key, amount):
+                steps.append(('incrby', key, amount))
+
+            def expire(self, key, seconds):
+                steps.append(('expire', key, seconds))
+
+            def execute(self):
+                out = []
+                for step in steps:
+                    out.append(site.incrby(step[1], step[2]) if step[0] == 'incrby' else True)
+                    if step[0] == 'expire':
+                        site.expiring.add(step[1])
+                return out
+        return Pipe()
+
     def incrby(self, key, amount):
         self.cache[key] = int(self.cache.get(key, 0)) + amount
         return self.cache[key]
@@ -244,8 +268,7 @@ class ReceiveTests(unittest.TestCase):
         self.site = site = Site()
         fake.db = types.SimpleNamespace(exists=site.exists, get_value=site.get_value, rollback=lambda: None,
                                         delete=lambda doctype, filters: setattr(self, 'deleted', (doctype, filters)))
-        fake.cache = types.SimpleNamespace(make_key=site.make_key, incrby=site.incrby, get=site.get,
-                                           expire=lambda key, seconds: None)
+        fake.cache = types.SimpleNamespace(make_key=site.make_key, pipeline=site.pipeline, get=site.get)
         fake.get_doc = site.get_doc
         fake.get_roles = lambda user=None: site.roles.get(user, [])
         fake.session.user = 'asha@example.com'
@@ -272,6 +295,7 @@ class ReceiveTests(unittest.TestCase):
         hour = datetime(2026, 12, 1, 12, 0, 0)
         self.assertEqual((stored['received_at'], stored['creation'], stored['modified']), (hour, hour, hour))
         self.assertTrue(all('asha' not in key for key in self.site.cache))
+        self.assertEqual(self.site.expiring, set(self.site.cache))  # every count expires
         again = api.report_crash(report())
         self.assertTrue(again['repeated'])
         self.assertEqual(len(self.site.rows), 1)
@@ -322,8 +346,12 @@ class ReceiveTests(unittest.TestCase):
         fake.session.user = 'nobody@example.com'
         with self.assertRaises(fake.PermissionError):
             api.report_crash(report())
-        fake.session.user = 'clerk@example.com'  # an employee without the app's roles
+        self.site.users['accounts@example.com'] = 'System User'
+        self.site.roles['accounts@example.com'] = ['Accounts Manager']
+        fake.session.user = 'accounts@example.com'  # a Cockpit user without an employee record
         self.assertFalse(api.report_crash(report())['repeated'])
+        fake.session.user = 'clerk@example.com'  # an employee without the app's roles
+        self.assertTrue(api.report_crash(report())['repeated'])
 
     def test_switched_off(self):
         fake.conf = {'cloud_features': {'phone_app': False}}
@@ -338,12 +366,21 @@ class ReceiveTests(unittest.TestCase):
         self.assertEqual(self.site.rows, {})
 
     def test_clean_up_deletes_by_the_cut_off_in_one_statement(self):
+        fake.db.exists = lambda doctype, filters=None: doctype == 'DocType' and filters == rules.DOCTYPE
         crash.clean_up()
         self.assertEqual(self.deleted, (rules.DOCTYPE, {'received_at': ['<', datetime(2026, 11, 1, 12, 0, 0)]}))
 
-    def test_the_rising_alert_is_resolved_after_a_quiet_hour(self):
+    def test_the_rising_alert_is_resolved_only_when_both_hours_are_quiet(self):
         crash.check_rising()
         self.assertEqual(self.raised[-1]['state'], 'resolved')
+        del self.raised[:]
+        self.site.cache['site1|' + rules.hour_key('all', '2026-12-01 12')] = 25  # the current hour is busy
+        crash.check_rising()
+        self.assertEqual(self.raised, [])
+        self.site.cache.clear()
+        self.site.cache['site1|' + rules.hour_key('all', '2026-12-01 11')] = 25  # the hour that just ended was busy
+        crash.check_rising()
+        self.assertEqual(self.raised, [])
 
 
 class RecordTests(unittest.TestCase):
@@ -370,6 +407,20 @@ class HookTests(unittest.TestCase):
     def test_the_module_s_jobs_are_composed(self):
         from erpnext_drive_integrations import hooks
         self.assertIn('erpnext_drive_integrations.phone_app.crash.clean_up', hooks.scheduler_events['daily'])
+        self.assertEqual(hooks.scheduler_events['daily'].count('erpnext_drive_integrations.phone_app.crash.clean_up'), 1)
+
+    def test_the_clean_up_runs_while_the_feature_is_off(self):
+        import importlib
+        from erpnext_drive_integrations import hooks
+        fake.conf = {'cloud_features': {'phone_app': False}}
+        try:
+            off = importlib.reload(hooks)
+            self.assertIn('erpnext_drive_integrations.phone_app.crash.clean_up', off.scheduler_events['daily'])
+            self.assertNotIn('erpnext_drive_integrations.phone_app.crash.check_rising',
+                             off.scheduler_events.get('hourly', []))
+        finally:
+            fake.conf = {}
+            importlib.reload(hooks)
         self.assertIn('erpnext_drive_integrations.phone_app.crash.check_rising', hooks.scheduler_events['hourly'])
         self.assertIn('erpnext_drive_integrations.phone_app.cockpit.ensure_default_cards', hooks.after_migrate)
 

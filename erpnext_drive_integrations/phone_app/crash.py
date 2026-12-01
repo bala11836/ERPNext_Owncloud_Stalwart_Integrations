@@ -23,8 +23,9 @@ from erpnext_drive_integrations.phone_app import crash_rules as rules
 SOURCE = 'phone-app'  # the admin inbox's source for these alerts
 WRITER = 'Administrator'  # who the record says wrote it: never the person who sent it
 # The app's roles as they are in the system (supervisor, engineer, project manager, HR, the admin).
+# Accounts Manager too: a standard ERPNext role with a default Cockpit card (ERPNext's permissions decide its figure).
 APP_ROLES = ('Field Supervisor', 'Field Attendance Verifier', 'Field Attendance Approver', 'HR Manager', 'HR User',
-             'System Manager')
+             'Accounts Manager', 'System Manager')
 HOUR_SECONDS = 3700  # a little over an hour, so a count outlives its hour
 
 
@@ -84,13 +85,14 @@ def secret():
 
 
 def bump(key):
-    """Add one to a count in the cache that lasts a little over an hour; answers the new count. Redis's own INCR, so
-    two reports at the same moment are both counted."""
+    """Add one to a count in the cache that lasts a little over an hour; answers the new count. Redis's own INCR and
+    EXPIRE in one pipeline, so two reports at the same moment are both counted and a count never outlives its hour."""
     cache = frappe.cache
     name = cache.make_key(key) if hasattr(cache, 'make_key') else key
-    count = int(cache.incrby(name, 1))
-    cache.expire(name, HOUR_SECONDS)
-    return count
+    pipe = cache.pipeline()
+    pipe.incrby(name, 1)
+    pipe.expire(name, HOUR_SECONDS)
+    return int(pipe.execute()[0])
 
 
 def read_count(key):
@@ -189,16 +191,21 @@ def receive(report):
 
 
 def check_rising():
-    """Hourly: resolve "crashes are rising" when the hour that just ended stayed below the line (the inbox ignores a
-    resolve of an alert that is not open)."""
+    """Hourly: resolve "crashes are rising" only when both the hour that just ended and the current one are below the
+    line (the inbox ignores a resolve of an alert that is not open)."""
     values = settings()
-    previous = add_to_date(hour_now(), hours=-1).strftime('%Y-%m-%d %H')
-    count = read_count(rules.hour_key('all', previous))
-    if count < values['rising_per_hour']:
-        raise_alert(rules.alert_rising(count, values['rising_per_hour'], open_it=False))
+    now = hour_now()
+    current = read_count(rules.hour_key('all', now.strftime('%Y-%m-%d %H')))
+    previous = read_count(rules.hour_key('all', add_to_date(now, hours=-1).strftime('%Y-%m-%d %H')))
+    if max(current, previous) < values['rising_per_hour']:
+        raise_alert(rules.alert_rising(max(current, previous), values['rising_per_hour'], open_it=False))
 
 
 def clean_up():
-    """Daily: delete reports older than the retention setting, for good, in one statement."""
+    """Daily, also while the feature switch is off (it is registered in the app's hooks, outside the switch): delete
+    reports older than the retention setting, for good, in one statement. Nothing is kept longer because the feature
+    was switched off."""
+    if not frappe.db.exists('DocType', rules.DOCTYPE):
+        return
     cutoff = add_days(hour_now(), -settings()['retention_days'])
     frappe.db.delete(rules.DOCTYPE, {'received_at': ['<', cutoff]})

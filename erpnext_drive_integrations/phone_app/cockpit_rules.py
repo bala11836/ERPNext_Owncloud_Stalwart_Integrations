@@ -121,6 +121,21 @@ def parse_methods(text):
     return methods
 
 
+def method_refusal(path, fn, whitelisted, http_methods):
+    """Why the admin may not allow this method for a Custom card, or None. It must be a whitelisted function that
+    exists and answers GET (the phone calls it with GET), and never one of Frappe's general `frappe.client` calls,
+    which read or change any record the person may touch."""
+    if path.startswith('frappe.client.') or path == 'frappe.client':
+        return f'{path}: the general frappe.client calls are never allowed for a card.'
+    if fn is None:
+        return f'{path}: there is no such method on this site.'
+    if fn not in whitelisted:
+        return f'{path}: the method is not whitelisted.'
+    if 'GET' not in (http_methods.get(fn) or ()):
+        return f'{path}: the method does not answer GET, and the phone reads cards with GET.'
+    return None
+
+
 def cards_for(roles, rows):
     """The card names a person with these roles sees, each once, by the rows' sequence then the rows' order. The
     caller drops the cards the person may not read and only then keeps MAX_CARDS, so an unreadable card never takes a

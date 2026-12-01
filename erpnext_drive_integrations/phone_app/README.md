@@ -37,7 +37,8 @@ the defaults that name this app's records are made only where those records exis
 
 `POST /api/method/erpnext_drive_integrations.phone_app.api.report_crash` with `report` (a JSON object), signed in
 with an account that uses the app: a desk account (System User) that is an employee or holds one of the app's roles
-(Field Supervisor, Field Attendance Verifier, Field Attendance Approver, HR Manager, HR User, System Manager).
+(Field Supervisor, Field Attendance Verifier, Field Attendance Approver, HR Manager, HR User, Accounts Manager,
+System Manager).
 Website and portal accounts are refused (`not_allowed`). The app keeps a report from before sign-in and sends it after
 the person signs in: there is no open endpoint.
 
@@ -49,7 +50,7 @@ the person signs in: there is no open endpoint.
 | `app_build` | no | the version code, a whole number below 2^31 |
 | `android_sdk` | yes | the Android API level, 21 to 60 |
 | `device` | no | `Build.MANUFACTURER` + " " + `Build.MODEL` only, for example `Samsung SM-A155F`; never the device name the person set, nor the Bluetooth name |
-| `occurred_at` | yes | ISO 8601 with a zone, for example `2026-12-01T10:15:00Z` |
+| `occurred_at` | yes | ISO 8601 with a zone, for example `2026-12-01T10:15:00Z`; stored rounded down to the hour |
 | `screen` | no | the screen's code name, for example `team.mark`; no number of three or more digits (it could be an ID) |
 | `stack` | yes | the stack trace |
 
@@ -80,8 +81,8 @@ Two copies of one report arriving at the same moment: the second answers `repeat
 - a **new kind of crash** (the first report of a group) opens one alert, `crash.<group>`, up to the hourly cap;
   above it, one alert (`crashes.new_kinds`) says how many new kinds came that hour, so a made-up flood cannot fill the
   inbox;
-- **crashes are rising** (`crashes.rising`) opens when the reports in the last hour reach the setting, and the
-  hourly check resolves it when an hour stays below.
+- **crashes are rising** (`crashes.rising`) opens when the reports in an hour reach the setting, and the hourly
+  check resolves it when both the hour that just ended and the current one are below the line.
 
 **Who reads them:** the admin (System Manager), in the Desk list **App Crash Report** (filter by group, version or
 kind). To let another role read them, the admin gives that role read in ERPNext's own Role Permissions Manager.
@@ -97,7 +98,8 @@ kind). To let another role read them, the admin gives that role read in ERPNext'
 | New kinds of crash with an alert each, in an hour (`new_kind_alerts_per_hour`) | 5 | 1 to 50 |
 
 The defaults and ranges are in one place, `crash_rules.py`, and are checked on save. A stored value outside its
-range reads as the default. Old reports are deleted every day, for good, in one statement.
+range reads as the default. Old reports are deleted every day, for good, in one statement, also while the feature
+switch is off (the clean-up is registered outside it).
 
 The crash library inside the app is the app developer's choice, through "Choosing a tool"; the app maps its report
 to the fields above.
@@ -128,7 +130,8 @@ counted, so each person sees only their own slice. No call of ours computes a fi
 - **Cards per role**: a role, a Number Card and an order. Each pair is allowed once, and Guest or All are never
   allowed.
 - **Methods a Custom card may name** (default: none): one dotted method path per line, at most 20. Only the admin can
-  change it.
+  change it. On save each must exist on the site, be whitelisted and answer GET (the phone calls it with GET); the
+  general `frappe.client` calls are never allowed. A method that later stops passing these checks is dropped.
 
 The cards themselves are edited in ERPNext's own **Number Card** screen.
 
@@ -174,6 +177,8 @@ not run together in one process.
 The offline tests fake Frappe (`tests/test_phone_app_crash.py`, `tests/test_phone_app_cockpit.py`). These are checked
 on the test site:
 - ERPNext's `get_result` with the `Timespan` filters;
+- that the test accounts the app uses are System Users (a Website User is refused with `not_allowed`), and Redis's
+  pipeline through `frappe.cache`;
 - the default cards being made at migrate;
 - a forced crash on a test phone arriving with nothing personal in it.
 

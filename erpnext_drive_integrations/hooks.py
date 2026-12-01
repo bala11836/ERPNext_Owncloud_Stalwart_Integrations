@@ -49,6 +49,9 @@ for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms
     website_route_rules.extend(getattr(_fragment, "website_route_rules", []))
     fixtures.extend(getattr(_fragment, "fixtures", []))
 
+# P150: old crash reports are deleted on time even while the phone_app feature is switched off.
+scheduler_events.setdefault("daily", []).append("erpnext_drive_integrations.phone_app.crash.clean_up")
+
 boot_session = "erpnext_drive_integrations.bootstrap.boot_session"
 # Optional one-time compatibility aliases are supplied privately by the operator.
 # They preserve old callers without keeping extra apps or old identifiers in source.

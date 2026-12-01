@@ -742,8 +742,8 @@ life of the installation.
 
 ### `face_phone_challenge` (POST)
 
-Takes `device_id`. Who: a person whose role needs the face part (HR, the Field Attendance Manager, a supervisor,
-engineer or project manager of an enabled site). Answers `challenge` (Base64 of 32 random bytes) and
+Takes `device_id`. Who: a person whose role needs the face part (HR, the Field Attendance Manager, a supervisor
+or engineer of an enabled site; not a project manager, since 1 December 2026). Answers `challenge` (Base64 of 32 random bytes) and
 `expires_in_s` (600). Use it once, as the attestation challenge of a new key pair in the phone's hardware keystore:
 an **EC P-256 key with `PURPOSE_AGREE_KEY`** (recommended) or an **RSA key of 2048 bits or more with
 `PURPOSE_DECRYPT`, OAEP padding and the SHA-256 digest**.

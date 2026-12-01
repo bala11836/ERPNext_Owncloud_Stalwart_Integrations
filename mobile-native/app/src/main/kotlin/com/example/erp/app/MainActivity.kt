@@ -129,6 +129,8 @@ class MainActivity : FragmentActivity() {
     /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
     private fun signOut() {
         val tellServer = account.signOut()
+        // Google drops this address at sign-out: the next start asks for the new one.
+        alerts = alerts.copy(address = null)
         traces = tracer.all()
         readLock()
         work(tellServer)

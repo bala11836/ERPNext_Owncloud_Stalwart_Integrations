@@ -697,11 +697,25 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         out = account.split('fun signOut(')[1].split('\n    }\n')[0]
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
-        self.assertIn('if (address == null) !made else ok(', out)
-        # The sentence says only what is true: the alert registration does not run out on the server.
-        not_told = account.split('const val NOT_TOLD')[1].split('\n\n')[0]
-        self.assertNotIn('the server ends it when it runs out', not_told)
-        self.assertIn('this phone shows none of them', not_told)
+        self.assertIn('if (address != null) http.callAs(last.access, SignIn.FORGET_PHONE', out)
+        # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
+        # server; Google drops the address after the removal, never before the wipe, and without waiting.
+        self.assertIn('const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."', account)
+        self.assertNotIn('NOT_TOLD', account)
+        self.assertEqual(out.count('show('), 1)
+        self.assertLess(out.index('wipe()'), out.index('runCatching(dropAddress)'))
+        self.assertLess(out.index('SignIn.FORGET_PHONE'), out.index('runCatching(dropAddress)'))
+        self.assertLess(out.index('runCatching(dropAddress)'), out.index('SignIn.REVOKE'))
+        self.assertIn('if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().deleteToken()', center)
+        self.assertNotRegex(center.split('fun dropAddress(')[1].split('\n    }\n')[0], r'await|addOnCompleteListener')
+        parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
+        self.assertIn('const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."', parts)
+        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut) }', parts)
+        self.assertIn('dismissButton = { SmallAction("Cancel", onCancel) }', parts)
+        for name in ('PhoneScreen.kt', 'WelcomeScreen.kt'):  # every place that offers sign-out asks through the one dialog
+            text = (KOTLIN / name).read_text(encoding='utf-8')
+            self.assertIn('if (confirm) SignOutDialog(', text, name)
+            self.assertNotIn('Yes, sign out', text, name)
         # A real build's banner offers only "Open" until Inbox exists.
         self.assertIn('alert.item != null && Place.INBOX.shownIn(BuildConfig.DEBUG) -> builder.addAction(0, "Approve"', center)
         self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)

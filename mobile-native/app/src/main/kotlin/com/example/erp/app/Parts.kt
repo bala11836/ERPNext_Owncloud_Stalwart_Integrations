@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -113,6 +114,23 @@ fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
             Text(text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/** The words of the one question before sign-out (MD, 1 Dec 2026). */
+const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."
+
+/**
+ * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
+ * dialog wherever sign-out is offered.
+ */
+@Composable
+fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        text = { Text(SIGN_OUT_QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+        confirmButton = { SmallAction("Sign out", onSignOut) },
+        dismissButton = { SmallAction("Cancel", onCancel) },
+    )
 }
 
 /**

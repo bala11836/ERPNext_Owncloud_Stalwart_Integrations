@@ -331,6 +331,17 @@ class ScreensTest {
 
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
 
+    /** A button of the open dialog (the page behind it may have a button with the same word). */
+    private fun inDialog(label: String) = compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog()))
+
+    /** Every button of the open dialog is at least 48 dp tall. */
+    private fun checkTargets(where: String) {
+        val dialog = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        val nodes = compose.onAllNodes(hasClickAction() and dialog).fetchSemanticsNodes()
+        assertTrue("$where: no buttons", nodes.isNotEmpty())
+        for (node in nodes) assertTrue("$where: a tap target is only ${node.size.height} px tall", node.size.height >= with(node.layoutInfo.density) { 48.dp.toPx() } - 1)
+    }
+
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
 
     /** Every button of the Welcome screens leads to the situation it names; none is a dead end. */
@@ -401,14 +412,15 @@ class ScreensTest {
         shown("No connection, so the sign-in could not be finished.")
         tap("Try again")
         shown("Signing you in")
-        // Sign-out asks once more, and "stay" really stays.
+        // Sign-out asks once, in a dialog, and "Cancel" really stays.
         go(Situation.STUCK)
         tap("Sign out")
-        shown("Sign out? Everything of yours on this phone is erased")
-        tap("Stay")
+        shown(SIGN_OUT_QUESTION)
+        inDialog("Cancel").performClick()
+        absent(SIGN_OUT_QUESTION)
         shown("Not finished")
         tap("Sign out")
-        tap("Yes, sign out")
+        inDialog("Sign out").performClick()
         shown("Sign in once.")
         go(Situation.UPDATE)
         shown("Update the app")
@@ -426,12 +438,17 @@ class ScreensTest {
         shown("Person A (a@example.com), on erp.example.com")
         shown("The server is newer than this app.")
         tap("Sign out")
-        shown("Sign out? Everything of yours on this phone is erased")
-        tap("Stay signed in")
-        assertEquals(0, signOuts)
+        shown(SIGN_OUT_QUESTION)
+        inDialog("Cancel").performClick()
+        assertEquals("Cancel changes nothing", 0, signOuts)
+        absent(SIGN_OUT_QUESTION)
+        shown("Person A (a@example.com), on erp.example.com")
         tap("Sign out")
-        tap("Yes, sign out")
+        compose.onNode(androidx.compose.ui.test.isDialog()).assertExists()
+        checkTargets("the sign-out dialog")
+        inDialog("Sign out").performClick()
         assertEquals(1, signOuts)
+        absent(SIGN_OUT_QUESTION)
     }
 
     @Test

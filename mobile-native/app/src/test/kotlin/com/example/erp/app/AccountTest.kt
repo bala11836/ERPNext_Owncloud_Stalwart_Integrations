@@ -180,8 +180,8 @@ class AccountTest {
         }
     }
 
-    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress)
+    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, dropAddress: () -> Unit = {}) =
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, dropAddress = dropAddress)
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -725,10 +725,16 @@ class AccountTest {
         account.alertsAt("delivery-address-1")
         assertEquals(1, registrations(server))
         account.signOut()()
+        // Google dropped that address at sign-out: the old one is never sent again, the new one Google gives is.
         signIn(account, server) // the same person again
+        assertEquals("not with the dropped address", 1, registrations(server))
+        account.alertsAt("delivery-address-2")
         assertEquals(2, registrations(server))
+        assertEquals("delivery-address-2", org.json.JSONObject(server.requests.last { it.path.endsWith(SignIn.REGISTER_PHONE) }.body).getString("token"))
         account.signOut()()
         server.user = "b@example.com"
+        account.alertsAt("delivery-address-3") // Google's new address arrives before the next sign-in: kept until then
+        assertEquals(2, registrations(server))
         signIn(account, server) // someone else on this phone
         assertEquals(3, registrations(server))
         assertEquals("b@example.com", account.user)
@@ -772,22 +778,42 @@ class AccountTest {
     }
 
     @Test
-    fun alertsSignOutWithTheAddressUnknownSaysTheServerWasNotTold() = Pretend().use { server ->
+    fun alertsSignOutWithTheAddressUnknownStillEndsTheSignInAndSaysOnlyThatItWorked() = Pretend().use { server ->
         signedInAndOpen(server).alertsAt("delivery-address-1")
         val later = account(server, askAddress = { null }) // Google gave nothing in time
         assertTrue(open(later))
         server.requests.clear()
         later.signOut()()
         assertEquals("the sign-in still ends", listOf(SignIn.REVOKE), server.asked)
-        assertEquals(Door.Out(Account.SIGNED_OUT + " " + Account.NOT_TOLD), later.door)
-        // A phone that never registered has nothing to remove: no such sentence.
-        val never = signedInAndOpen(server)
-        never.signOut()()
-        assertEquals(Door.Out(Account.SIGNED_OUT), never.door)
+        // Nothing about the server is shown (MD, 1 Dec).
+        assertEquals(Door.Out(Account.SIGNED_OUT), later.door)
     }
 
     @Test
-    fun s17SignOutWithoutAConnectionWipesTheSameAndSaysTheServerWasNotTold() = Pretend().use { server ->
+    fun signOutTellsGoogleToDropTheAddressAfterTheServerRemovedItAndNeverBeforeTheWipe() = Pretend().use { server ->
+        val order = CopyOnWriteArrayList<String>()
+        val account = account(server, dropAddress = { order += "drop: wiped=${!PhoneLock.hasKey(app) && plain(Account.FILE).isEmpty()}, asked=${server.asked.filter { it != SignIn.TOKEN && it != SignIn.BOOTSTRAP }}" })
+        signIn(account, server)
+        open(account)
+        account.alertsAt("delivery-address-1")
+        val tellServer = account.signOut()
+        assertEquals("not before the wipe, and the wipe never waits for it", emptyList<String>(), order)
+        assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+        tellServer()
+        assertEquals(listOf("drop: wiped=true, asked=[${SignIn.REGISTER_PHONE}, ${SignIn.FORGET_PHONE}]"), order)
+        assertEquals("the order stays: removal, then the revoke", listOf(SignIn.REGISTER_PHONE, SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked.filter { it != SignIn.TOKEN && it != SignIn.BOOTSTRAP })
+        // Without a connection Google is still told; the person reads the same sentence.
+        val offline = account(server, dropAddress = { order += "drop offline" })
+        signIn(offline, server)
+        open(offline)
+        server.close()
+        offline.signOut()()
+        assertEquals("drop offline", order.last())
+        assertEquals(Door.Out(Account.SIGNED_OUT), offline.door)
+    }
+
+    @Test
+    fun s17SignOutWithoutAConnectionWipesTheSameAndSaysTheSameSentence() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         server.close()
         val tellServer = account.signOut(null)
@@ -797,7 +823,7 @@ class AccountTest {
         assertNull(account.user)
         assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
         tellServer()
-        assertEquals(Door.Out(Account.SIGNED_OUT + " " + Account.NOT_TOLD), account.door)
+        assertEquals("nothing about the server is shown", Door.Out(Account.SIGNED_OUT), account.door)
         // A phone that was never signed in has nothing to tell and nothing more to say.
         val nobody = account(server)
         nobody.signOut(null)()

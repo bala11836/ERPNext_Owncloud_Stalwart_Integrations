@@ -41,9 +41,10 @@ import java.util.Base64
  * | S14 | the renewal got no answer (no connection, server failure,  | the tokens are kept; not signed out                                 | SignInTest s14; AccountTest s14 |
  * |     | a page instead of an answer, a redirect)                   |                                                                     | |
  * | S15 | 401 again right after a good renewal                       | signed out (never a loop)                                           | AccountTest s15 |
- * | S16 | sign-out                                                   | everything is wiped (the list is at `Account.wipe`), the server is  | AccountTest s16 |
- * |     |                                                            | told (alert address removed, token revoked), back to Welcome        | |
- * | S17 | sign-out without a connection                              | the same wipe; the server could not be told, and that is said       | AccountTest s17 |
+ * | S16 | sign-out (asked once in a dialog)                          | everything is wiped (the list is at `Account.wipe`), then the server| AccountTest s16 |
+ * |     |                                                            | and Google are told, best effort (alert address removed, Google's   | |
+ * |     |                                                            | address dropped, token revoked); the person reads only "successful" | |
+ * | S17 | sign-out without a connection                              | the same wipe and the same sentence: nothing about the server shown | AccountTest s17 |
  * | S18 | a second phone signs in for the same person                | this phone learns it only when the server refuses its token: S13.   | AccountTest s13 (app side) |
  * |     |                                                            | (The server does not end the older phone today.)                    | |
  * | S19 | the person disabled on the server                          | at sign-in: "may not use the app" (403) or S13; later: S13 or S15   | AccountTest s19, s15 |

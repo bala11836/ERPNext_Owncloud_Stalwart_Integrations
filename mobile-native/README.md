@@ -119,11 +119,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - Every call carries the token; a token about to run out is renewed first; a 401 gets **one** renewal and the
     call once more; a refused renewal (or a second 401) means signed out: the tokens go, the person's other data
     stays for them. No answer to a renewal keeps the sign-in. One renewal at a time.
-  - **Sign-out** (More → This phone, asked once more) wipes, before anything is sent: the attempt in the browser,
+  - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
+    data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
     open app, every alert and the reminder, who was signed in and the kept lock numbers, Data trace, the unsent
-    leave form and new task with their request IDs, and the settings in use. Then the server is told (the alert
-    address removed, the token revoked); without a connection it says so. Not wiped: the two Outdoor switches.
+    leave form and new task with their request IDs, and the settings in use. The person then reads only "Your
+    sign-out is successful. Your private key and data are erased." Then, best effort and never shown, the server is
+    told (the alert address removed, the token revoked) and Google drops the address. Not wiped: the two Outdoor switches.
   - **A different person** signing in on a phone that holds another's data: the same wipe, first. The same person
     again keeps their data.
   - The path table (30 rows, one test each) is at the top of `core` `SignIn.kt`; `SignInTest` checks the rules,
@@ -259,7 +261,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   signed connection with its own request ID; the address is kept in memory only and never logged (the phone keeps
   only a yes that it registered). Sign-out removes it (`unregister_device`) before the token is revoked, after any
   registration on its way (one lock, so none can arrive after the removal); when this run does not know the address
-  it asks Google for up to 5 seconds, and if it still cannot, the person reads that the server could not be told. Test builds have one button per kind of signal and show the
+  it asks Google for up to 5 seconds. Then Google is told to drop the address (`deleteToken`, not waited for: Google
+  finishes it once the phone is online, and the server then drops the row when its sends fail). All of this is best
+  effort and never shown. Test builds have one button per kind of signal and show the
   phone's delivery address for one test from Google's console.
   **Until Inbox, Chat and Mail are in a real build**, a tapped alert (the list entry, the in-app line, the full
   page) says "Open this on the web for now." with "Open the web" (the server in the phone's browser) and "OK",

@@ -160,14 +160,9 @@ private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
             Notice(StatusKind.BAD, stuck.sentence)
         },
         buttons = {
-            if (confirm) {
-                Notice(StatusKind.WARN, "Sign out? Everything of yours on this phone is erased, and you sign in again from the start.")
-                OutlineButton("Yes, sign out", { confirm = false; actions.signOut() }, danger = true)
-                MainButton("Stay", { confirm = false })
-            } else {
-                if (stuck.retry) MainButton("Try again", actions.tryAgain)
-                OutlineButton("Sign out", { confirm = true }, danger = true)
-            }
+            if (stuck.retry) MainButton("Try again", actions.tryAgain)
+            OutlineButton("Sign out", { confirm = true }, danger = true)
+            if (confirm) SignOutDialog(onSignOut = { confirm = false; actions.signOut() }, onCancel = { confirm = false })
         },
     )
 }

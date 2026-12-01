@@ -69,12 +69,9 @@ fun PhoneScreen(
                 OutlineButton("Save a test note in the safe", onSafeNote)
             }
             Text("App version $version", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-            if (onSignOut != null && confirm) {
-                Notice(StatusKind.WARN, "Sign out? Everything of yours on this phone is erased: the sign-in, this phone's key, alerts and anything not sent yet. To come back you sign in and make a new key.")
-                OutlineButton("Yes, sign out", { confirm = false; onSignOut() }, danger = true)
-                MainButton("Stay signed in", { confirm = false })
-            } else if (onSignOut != null) {
+            if (onSignOut != null) {
                 OutlineButton("Sign out", { confirm = true }, danger = true)
+                if (confirm) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
             }
         }
     }

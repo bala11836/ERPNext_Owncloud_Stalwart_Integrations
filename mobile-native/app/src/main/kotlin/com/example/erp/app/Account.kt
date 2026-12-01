@@ -57,6 +57,11 @@ class Account(
      * service. Used at sign-out when the address is not known yet in this process.
      */
     private val askAddress: (() -> String?)? = null,
+    /**
+     * Tells Google to drop this phone's delivery address (`deleteToken`). It does not wait: Google finishes it by
+     * itself once the phone is online, and then the server's sends fail and it drops the row.
+     */
+    private val dropAddress: () -> Unit = {},
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -433,8 +438,10 @@ class Account(
     }
 
     /**
-     * S16, S17: sign-out. The phone is wiped before this returns. What it returns tells the server (the alert
-     * address removed, the token revoked) and must run off the main thread; without a connection it says so.
+     * S16, S17: sign-out, after the person confirmed it once. The phone is wiped before this returns and the person
+     * reads only [SIGNED_OUT]. What it returns tells the server and Google, best effort, and must run off the main
+     * thread: the alert address removed (`unregister_device`), Google told to drop it (`deleteToken`), the token
+     * revoked. Whether they were reached is not shown (MD, 1 Dec).
      * @param alertAddress this phone's delivery address for alerts. By default (null): the last one sent to the server,
      *   read after any registration on its way has ended, else the one Google gave; unknown while a registration was
      *   made (in this process or an earlier one): Google is asked again, briefly.
@@ -447,19 +454,22 @@ class Account(
         show(Door.Out(SIGNED_OUT))
         return {
             val http = http
-            if (last != null && http != null) {
-                fun ok(reply: Reply) = reply is Reply.Answer && reply.status in 200..299
-                // The alert address first: it needs the token that the second call ends. After any registration on its
-                // way: none can reach the server after this removal.
-                val forgotten = synchronized(alerts) {
-                    val made = registered || alertsSent != null
+            // After any registration on its way: none can reach the server after this removal.
+            synchronized(alerts) {
+                val made = registered || alertsSent != null
+                if (last != null && http != null) {
                     val address = alertAddress ?: alertsSent ?: this.alertAddress ?: if (made) askAddress?.invoke()?.takeIf { it.isNotEmpty() } else null
-                    // A registration whose address cannot be learnt now is not removed: the person is told so.
-                    if (address == null) !made else ok(http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address), id()))
+                    // The alert address first: it needs the token that the revoke below ends.
+                    if (address != null) http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address), id())
                 }
-                val revoked = ok(http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to last.access, "client_id" to config.clientId)), id(), bearer = last.access))
-                // Shown only while the person still reads "signed out": never over a new sign-in.
-                if (!(forgotten && revoked) && door == Door.Out(SIGNED_OUT)) show(Door.Out("$SIGNED_OUT $NOT_TOLD"))
+                // Then Google drops the address (after it may have been asked for it above). It does not wait for the
+                // network; once done, the server's sends to it fail and the server drops the row.
+                runCatching(dropAddress)
+                alertsSent = null
+                this.alertAddress = null // Google makes a new one, given at the next start
+            }
+            if (last != null && http != null) {
+                http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to last.access, "client_id" to config.clientId)), id(), bearer = last.access)
             }
         }
     }
@@ -512,9 +522,7 @@ class Account(
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"
         const val START = "erp-start"
-        const val SIGNED_OUT = "You are signed out. Nothing of yours is kept on this phone."
-        const val NOT_TOLD = "The server could not be told just now. Everything of yours is erased on this phone, and your sign-in on the server ends when it runs out. " +
-            "The server may still list this phone for your alerts until you sign in on another phone or an admin removes it; this phone shows none of them."
+        const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."
 
         // Holds only the application's context (Account, Safe and PhoneLock each take applicationContext), which
         // lives as long as the app itself: no screen is kept alive by it.
@@ -532,6 +540,7 @@ class Account(
                 Tracer(),
                 TestParts.serverSettings,
                 askAddress = if (AlertCenter.connect(context.applicationContext)) ({ AlertCenter.addressNow() }) else null,
+                dropAddress = { AlertCenter.dropAddress(context.applicationContext) },
             ).also { one = it }
         }
 

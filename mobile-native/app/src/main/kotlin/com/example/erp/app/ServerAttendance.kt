@@ -52,7 +52,13 @@ import org.json.JSONObject
  * `Attendance` as the stand-in's, and the saves through the one [Saver] with its trace. Every function here blocks:
  * call it off the main thread.
  */
-class ServerAttendance(private val reader: Transport, private val writer: Transport, tracer: Tracer, private val now: () -> LocalDateTime = LocalDateTime::now) {
+class ServerAttendance(
+    private val reader: Transport, private val writer: Transport, tracer: Tracer,
+    /** R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. */
+    private val withdrawFace: () -> Unit = {},
+    // Last, as before, so a trailing lambda is still the clock.
+    private val now: () -> LocalDateTime = LocalDateTime::now,
+) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -68,6 +74,8 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
         if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
         return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
     }
+
+    private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
     fun own(): OwnFacts {
         val boot = read(BOOTSTRAP)
@@ -85,12 +93,17 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
         if (boot != null) lastSync = android.os.SystemClock.elapsedRealtime()
-        return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync)
+        return TeamFacts(
+            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
+            // T30 (G1): a project manager at any site marks nobody.
+            marks = sites.orEmpty().none { it.approver },
+        )
     }
 
     /** `face_identify` (P155): one capture of the team, with its attempt ID; a pick with [employee] and the session. */
     fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified =
         FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
+            .let { withdrawn((it as? Identified.Refused)?.code, it) }
 
     /** `face_agreement` (P155): its version and English text, or null. */
     fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
@@ -101,16 +114,17 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
     /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return People(null, off = code == "face_off") }
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
         for (site in names) {
             val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return People(null, off = code == "face_off")
+            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return withdrawn(code, People(null, off = code == "face_off"))
         }
         return People(all.distinctBy { it.employee })
     }
 
     /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
-    fun saveFace(method: String, args: Map<String, String?>): Enrolled = FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString()))
+    fun saveFace(method: String, args: Map<String, String?>): Enrolled =
+        FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString())).let { withdrawn((it as? Enrolled.Refused)?.code, it) }
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
@@ -213,7 +227,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, projectManager: Boolean = false) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -237,7 +251,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                 val known = serverFaces
                 TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, registrar = registrar)
-            }, projectManager = projectManager)
+            })
         }
         senses.Camera()
     }

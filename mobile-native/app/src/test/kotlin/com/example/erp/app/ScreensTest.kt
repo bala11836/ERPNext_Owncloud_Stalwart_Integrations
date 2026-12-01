@@ -1447,7 +1447,8 @@ class ScreensTest {
     fun facesOfTheTeamUnderMore_forASupervisorAndHr_neverForAProjectManager() {
         fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
         val supervisor = screens("employee" to "E2", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true)))
-        val hr = screens("employee" to "E3", "roles" to listOf("HR User"))
+        // As the server sends it: the yes/no field `hr` (no `roles`).
+        val hr = screens("employee" to "E3", "hr" to true)
         val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true), mapOf("name" to "S2", "approver" to true)))
         var who by mutableStateOf(supervisor)
         compose.setContent {
@@ -1467,6 +1468,8 @@ class ScreensTest {
         who = pm
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+        // A PM anywhere marks nobody (#218 c27242c1, G1): no My team either.
+        assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
     }
 
     /** A real build offers attendance only while someone is signed in, and then the server's screens, never the stand-in's. */

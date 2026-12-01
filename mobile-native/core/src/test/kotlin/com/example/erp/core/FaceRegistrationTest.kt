@@ -55,7 +55,6 @@ class FaceRegistrationTest {
         // An unreadable server text is never shown.
         assertEquals("The server did not accept this.", (FaceRegistration.answered(Reply.Answer(417, "<html>Traceback (most recent call last)</html>")) as Enrolled.Refused).sentence)
         assertEquals("The server asks for more photos than this phone takes. Ask your admin.", FaceRegistration.refusal("angles_missing", "x"))
-        assertEquals("Face attendance is switched off. Ask your admin.", FaceRegistration.refusal("face_off", "x"))
     }
 
     @Test
@@ -126,7 +125,25 @@ class FaceRegistrationTest {
     }
 
     @Test
-    fun r13_faceAttendanceSwitchedOff() = assertEquals(People(null, off = true), People(null, true))
+    fun r13_faceOffIsRetired_stillReadPlainly() {
+        // #218 c27242c1: no face switch; an older server's `face_off` still reads as a sentence, never "switched off".
+        assertEquals(FaceRegistration.FACE_OFF, FaceRegistration.refusal("face_off", "x"))
+        assertFalse("switched off" in FaceRegistration.FACE_OFF)
+    }
+
+    @Test
+    fun r14_aProjectManagerAnywhere_readsTheServersSentence() {
+        val pm = "A project manager approves and does not mark attendance or register faces, at any site."
+        assertEquals(Enrolled.Refused("not_allowed", pm), FaceRegistration.answered(Reply.Answer(403, pm, mapOf("code" to "not_allowed"))))
+        // No readable sentence: the app's own.
+        assertEquals("You may not do this for this face. Ask HR.", FaceRegistration.refusal("not_allowed", "<html>Traceback</html>"))
+    }
+
+    @Test
+    fun r15_noFacePartAndNoEngine() {
+        assertEquals(Attendance.NO_FACE_PART, FaceRegistration.refusal("face_part_not_granted", "x"))
+        assertEquals(Attendance.ENGINE_OFF, FaceRegistration.refusal("engine_off", "x"))
+    }
 
     @Test
     fun theOneKeyOfASave() = assertEquals("m|W1", FaceRegistration.key("m", "W1"))

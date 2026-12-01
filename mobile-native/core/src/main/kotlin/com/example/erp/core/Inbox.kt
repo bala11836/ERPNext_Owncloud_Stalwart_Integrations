@@ -207,6 +207,13 @@ object Inbox {
  * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject: decide it on the web for now |
  * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
+ * | H1  | HR or the admin: `hr_confirmations`                        | one row each, beside `waiting`: "Check-in to confirm", or "Check-out to confirm" for `checkout_only` |
+ * | H2  | a row and the server's `can_confirm`                       | Approve, Reject (`hr_confirm`); without it no button                |
+ * | H3  | `hr_confirm`'s answer                                      | `checkout_confirmed` true: "Check-out confirmed."; false: kept approved, an exception opened |
+ * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
+ * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
+ * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
+ * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
  */
 data class WaitingItem(
@@ -221,28 +228,42 @@ data class WaitingItem(
     val deadline: LocalDateTime?,
     /** The server's own place of the thing on its web (`/desk/...`, `team_tasks/inbox.py` `path()`), when it sends one. */
     val path: String? = null,
+    /** H1: a row of `hr_confirmations` (reason [Approvals.HR_REASON]); null for every row of `waiting`. */
+    val hr: HrRow? = null,
 )
 
-/** The four decisions on an attendance entry, each with the call it goes to and the word the server takes. */
+/** H1, H2: what `hr_confirmations` says of one row beside the entry: only the check-out waits, and whether I may decide. */
+data class HrRow(val checkoutOnly: Boolean, val canConfirm: Boolean)
+
+/** The decisions on an attendance entry, each with the call it goes to and the word the server takes. */
 enum class Verdict(val word: String, val server: String, val method: String) {
     APPROVE("Approve", "Approve", Approvals.REVIEW),
     REJECT("Reject", "Reject", Approvals.REVIEW),
     VERIFY("Verify", "Verify", Approvals.VERIFY),
     FLAG("Flag", "Flag", Approvals.VERIFY),
+
+    /** H2: HR's or the admin's confirmation of a PM's own day away from the site (`hr_confirm`). */
+    HR_APPROVE("Approve", "Approve", Approvals.HR_CONFIRM),
+    HR_REJECT("Reject", "Reject", Approvals.HR_CONFIRM),
 }
 
 /** What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false)
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
     const val ENTRY = "erpnext_drive_integrations.custom_hr.api.entry"
     const val REVIEW = "erpnext_drive_integrations.custom_hr.api.review"
     const val VERIFY = "erpnext_drive_integrations.custom_hr.api.verify"
+    const val HR_CONFIRMATIONS = "erpnext_drive_integrations.custom_hr.api.hr_confirmations"
+    const val HR_CONFIRM = "erpnext_drive_integrations.custom_hr.api.hr_confirm"
+
+    /** H1: the reason of an `hr_confirmations` row; its mark is never an alert's (those are 32 hex digits). */
+    const val HR_REASON = "hr_confirm"
     const val ATTENDANCE = "Field Attendance Entry"
     const val EXCEPTION = "Field Attendance Exception"
     private val MARK = Regex("[0-9a-f]{32}")
-    private val HERE = setOf("approval", "verify")
+    private val HERE = setOf("approval", "verify", HR_REASON)
     private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
     private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
     private val DOCNAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,139}")
@@ -268,7 +289,19 @@ object Approvals {
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }
 
-    /** W2, W3: only an attendance entry to approve or to verify is opened and decided on the phone. */
+    /** H1: `hr_confirmations`' rows (plain values), oldest first; null when the answer or any row cannot be read. */
+    fun hrRows(rows: Any?): List<WaitingItem>? = (rows as? List<*>)?.map { row ->
+        row as? Map<*, *> ?: return null
+        val name = row.text("name") ?: return null
+        fun yes(key: String) = row[key] == true || row[key] == 1 || row[key]?.toString() in setOf("1", "true")
+        val checkoutOnly = yes("checkout_only")
+        WaitingItem(
+            "hr:$name", HR_REASON, About.ATTENDANCE, ATTENDANCE, name,
+            Attendance.time(row.text(if (checkoutOnly) "check_out_time" else "check_in_time")), null, hr = HrRow(checkoutOnly, yes("can_confirm")),
+        )
+    }?.sortedBy { it.since ?: LocalDateTime.MAX }
+
+    /** W2, W3: only an attendance entry to approve or to verify (or, H1, to confirm) is opened and decided on the phone. */
     fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE
 
     /** W4: the row an alert's mark stands for. */
@@ -277,6 +310,7 @@ object Approvals {
     /** What a row is, in the app's own words. */
     fun heading(item: WaitingItem): String {
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
+        item.hr?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         val noun = item.about?.noun ?: return "Approval waiting"
         return when (item.reason) {
             "verify" -> "$noun to verify"
@@ -299,6 +333,7 @@ object Approvals {
     fun choices(item: WaitingItem, page: EntryPage): List<Verdict> = when {
         item.reason == "approval" && page.canReview -> listOf(Verdict.APPROVE, Verdict.REJECT)
         item.reason == "verify" && page.canVerify -> listOf(Verdict.VERIFY, Verdict.FLAG)
+        item.reason == HR_REASON && item.hr?.canConfirm == true -> listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT)
         else -> emptyList()
     }
 
@@ -313,7 +348,7 @@ object Approvals {
     )
 
     /** L2: what is out of the ordinary about it, in words: each shown with a warning mark. */
-    fun cautions(page: EntryPage): List<String> = listOfNotNull(
+    fun cautions(page: EntryPage, sites: List<TeamSite> = emptyList()): List<String> = listOfNotNull(
         page.flagged.takeIf { it }?.let { "Flagged by the engineer: " + (page.flagRemarks ?: "no remark.") },
         "No location was recorded.".takeIf { page.locationMissing },
         when (page.chosenBy) {
@@ -322,6 +357,22 @@ object Approvals {
             else -> null
         },
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
+        // L3 (G4): `captured_by` is a user ID (a mail address): only the name the site gives for it is shown.
+        madeBy(page, sites).takeIf { page.capturedByRemoved },
+    ) + place(page)
+
+    /**
+     * L3: who made it, by the name in the site's `supervisors[]`; never the user ID itself. A supervisor or an engineer
+     * no longer listed: "someone who no longer marks here".
+     */
+    private fun madeBy(page: EntryPage, sites: List<TeamSite>): String = page.capturedBy
+        ?.let { user -> sites.firstOrNull { it.name == page.site }?.supervisors?.get(user)?.takeIf { it != user } }
+        ?.let { "Marked by ${Inbox.short(it)}, who no longer marks at this site." } ?: "Marked by someone who no longer marks here."
+
+    /** L3: a check-in or check-out outside the site (a PM's own day, which HR confirms). */
+    private fun place(page: EntryPage): List<String> = listOfNotNull(
+        "Checked in outside the site.".takeIf { page.outsideFence },
+        "Checked out outside the site.".takeIf { page.checkoutOutsideFence },
     )
 
     /** The site's name as `bootstrap` gives it; the site's ID when the person's sites do not name it. */
@@ -337,11 +388,13 @@ object Approvals {
     fun decidable(page: EntryPage): Boolean = page.revision != null
 
     /** F1: exactly what the fingerprint signs: who, where, which day and shift, and for a flag what it says. */
-    fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = ""): String {
+    fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = "", checkoutOnly: Boolean = false): String {
         val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
-        return "${verdict.word} attendance: " + listOfNotNull(
+        return "${verdict.word} ${if (checkoutOnly) "check-out" else "attendance"}: " + listOfNotNull(
             Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
-        ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "")
+        ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "") +
+            // L3: what HR confirms is where the PM was.
+            (if (verdict == Verdict.HR_APPROVE || verdict == Verdict.HR_REJECT) place(page).joinToString("") { ". " + it.removeSuffix(".") } else "")
     }
 
     /**
@@ -383,9 +436,14 @@ object Approvals {
                 Verdict.REJECT -> "Rejected. The day is not counted; HR and the admin will review it."
                 Verdict.VERIFY -> "Verified. It goes on to the project manager."
                 Verdict.FLAG -> "Flagged. The project manager is told to look at it."
+                // H3: `checkout_confirmed` comes only for a day already approved (`checkout_only`).
+                Verdict.HR_APPROVE -> if (result.fields["checkout_confirmed"] == "true") "Check-out confirmed." else "Confirmed. The day is counted."
+                Verdict.HR_REJECT -> if (result.fields["checkout_confirmed"] == "false") "Check-out not accepted. The day stays approved; HR puts it right in the exception opened for it."
+                    else "Rejected. The day is not counted; HR and the admin will review it."
             },
             done = true,
         )
+        code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
         code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
         result.outcome == Outcome.NOT_ALLOWED || code == "not_allowed" -> Said("You may not decide this one. Nothing was decided.", false)

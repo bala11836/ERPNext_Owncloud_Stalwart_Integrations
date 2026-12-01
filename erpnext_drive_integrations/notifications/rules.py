@@ -390,16 +390,19 @@ def waits_for_someone_else(state, sender_role, transitions):
 
 def marks_refused(states, transitions):
     """The marks an admin may not set (P118, checked when a workflow is saved). "Sends for approval" only on a
-    transition out of the first state into a state of document status 0 that waits for someone else's decision (not
-    an end state, not one only the sender moves on from); "Withdraws the request" never on a transition into a
+    transition out of the first state, taken by the role that edits the first state, into a state of document
+    status 0 that waits for someone else's decision (not an end state, not one only the sender moves on from); "Withdraws the request" never on a transition into a
     submitted state (status 1: that approves). Answers (transition, sentence) pairs."""
     first = (states or [{}])[0].get('state') if states else None
+    editor = (states or [{}])[0].get('allow_edit') if states else None
     refused = []
     for t in transitions or []:
         target = state_status(states, t.get('next_state'))
         if _flag(t.get(SENDS)):
             if not (t.get('state') == first and target == '0'):
                 refused.append((t, 'Sends for approval only on a step out of the first state into a draft state.'))
+            elif not t.get('allowed') or t.get('allowed') != editor:
+                refused.append((t, 'Sends for approval only on a step taken by the role that edits the first state.'))
             elif not waits_for_someone_else(t.get('next_state'), t.get('allowed'), transitions):
                 refused.append((t, 'Sends for approval only into a state that waits for someone else to decide.'))
         if _flag(t.get(WITHDRAWS)) and target == '1':

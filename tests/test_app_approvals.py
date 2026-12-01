@@ -712,6 +712,15 @@ class EntryPoints(unittest.TestCase):
                                                              root_name='PO-1'), 'ok')
         self.assertEqual(self.calls.ran, [('cancel_all', '[]')], 'everything passed on to Frappe')
 
+    def test_cancel_all_without_a_list_is_refused_when_a_linked_type_has_a_cancel_step(self):
+        linked = types.ModuleType('frappe.desk.form.linked_with')
+        linked.get_linked_doctypes = lambda doctype: {'Purchase Order': {}} if doctype == 'Supplier' else {}
+        linked.cancel_all_linked_docs = sys.modules['frappe.desk.form.linked_with'].cancel_all_linked_docs
+        sys.modules['frappe.desk.form.linked_with'] = linked
+        sys.modules['frappe.desk.form'].linked_with = linked
+        self.refused(entry_points.cancel_all_linked_docs, docs=None, root_doctype='Supplier', root_name='S1')
+        self.assertEqual(entry_points.cancel_all_linked_docs(docs=None, root_doctype='Item', root_name='I1'), 'ok')
+
     def rest(self, method, path, form=None, json_body=None, user='pm@x'):
         fake.session.user = user
         fake.request = types.SimpleNamespace(method=method, path=path, get_json=lambda silent=True: json_body)
@@ -720,9 +729,15 @@ class EntryPoints(unittest.TestCase):
 
     def test_v2_run_doc_method_and_mcp_are_checked(self):
         self.refused(self.rest, 'POST', '/api/v2/method/run_doc_method',
-                     json_body={'method': 'submit', 'dt': 'Purchase Order', 'dn': 'PO-1'})
+                     json_body={'method': 'submit', 'document': {'doctype': 'Purchase Order', 'name': 'PO-1'}})
         self.refused(self.rest, 'POST', '/api/v2/method/run_doc_method',
-                     json_body={'method': 'submit', 'docs': json.dumps({'doctype': 'Purchase Order', 'name': 'PO-1'})})
+                     json_body={'method': 'submit', 'document': json.dumps({'doctype': 'Purchase Order',
+                                                                            'name': 'PO-1'})})
+        # A document sent whole that is not in the database: checked as a new one (0 to 1).
+        self.refused(self.rest, 'POST', '/api/v2/method/run_doc_method',
+                     json_body={'method': 'submit', 'document': {'doctype': 'Purchase Order', 'name': 'new-po-1'}})
+        self.refused(self.rest, 'POST', '/api/v2/method/run_doc_method',
+                     json_body={'method': 'submit', 'document': {'doctype': 'Purchase Order'}})
         call = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call'}
         self.refused(self.rest, 'POST', '/api/v2/mcp', json_body=dict(call, params={
             'name': 'call_document_method', 'arguments': {'doctype': 'Purchase Order', 'name': 'PO-1',
@@ -735,8 +750,8 @@ class EntryPoints(unittest.TestCase):
         self.rest('POST', '/api/v2/mcp', json_body=dict(call, params={
             'name': 'update_document', 'arguments': {'doctype': 'Purchase Order', 'name': 'PO-1',
                                                      'data': {'title': 'Cement'}}}))
-        self.rest('POST', '/api/v2/method/run_doc_method', json_body={'method': 'get_items', 'dt': 'Purchase Order',
-                                                                      'dn': 'PO-1'})
+        self.rest('POST', '/api/v2/method/run_doc_method',
+                  json_body={'method': 'get_items', 'document': {'doctype': 'Purchase Order', 'name': 'PO-1'}})
 
     def test_v1_reads_its_body_as_frappe_does(self):
         v1 = types.ModuleType('frappe.api.v1')
@@ -804,68 +819,126 @@ class EntryPoints(unittest.TestCase):
         self.assertEqual(len(self.calls.ran), 8)
 
 
-class BankToolAndDataImport(unittest.TestCase):
-    """Owner, 1 December 2026: the Bank Reconciliation Tool makes drafts for a document type under a workflow with a
-    submitted state, and Data Import's "Submit after import" is refused for one."""
+class HeldCalls(unittest.TestCase):
+    """Owner, 1 December 2026: the Bank Reconciliation Tool and ERPNext's other calls that make and submit a document
+    make a draft for a document type under a workflow with a submitted state; Data Import does not submit one."""
 
     def setUp(self):
+        import inspect
         self.site = Site()
-        self.made = []
+        self.made, self.told = [], []
         WORKFLOWS['Journal Entry'] = WORKFLOWS['Expense Claim']   # a submitted state: Approved
         MODULES['Journal Entry'] = 'Accounts'
+        fake.flags.currently_saving = []
+        fake.msgprint = lambda message, **k: self.told.append(message)
+        utils_module.get_link_to_form = lambda doctype, name: f'<a>{name}</a>'
+        fake.get_attr = lambda path: getattr(sys.modules[path.rsplit('.', 1)[0]], path.rsplit('.', 1)[1])
+        fake.call = lambda fn, **kw: fn(**{k: v for k, v in kw.items() if k in inspect.signature(fn).parameters})
+        self.site.docs[('Bank Transaction', 'BT-1')] = Doc(doctype='Bank Transaction', name='BT-1', unallocated=10)
+        for n in ('BT-2', 'BT-4', 'BT-5'):
+            self.site.docs[('Bank Transaction', n)] = Doc(doctype='Bank Transaction', name=n)
         tool = types.ModuleType(entry_points.BANK_TOOL)
-        made = self.made
+        made, site = self.made, self.site
 
-        def make(doctype, name, reconciled):
-            """As ERPNext: insert, submit (which runs the before_submit hooks), then match the bank transaction."""
-            doc = Doc(doctype=doctype, name=name, docstatus=0)
-            made.append((name, 'inserted'))
+        def make(doctype, name, nested=None, docstatus=0):
+            """As ERPNext: insert (unless it is born submitted), submit (Frappe puts the document in
+            currently_saving, then runs the before_submit hooks), then match the bank transaction."""
+            doc = Doc(doctype=doctype, name=name, docstatus=docstatus)
+            if docstatus == 0:
+                site.docs[(doctype, name)] = Doc(doc, docstatus=0)
+                made.append((name, 'inserted'))
+            fake.flags.currently_saving.append((doctype, name))
             entry_points.hold_submit(doc)
+            if nested:                       # on_submit makes and submits another document
+                make(*nested)
+            fake.flags.currently_saving.remove((doctype, name))
             made.append((name, 'submitted'))
-            return reconciled
+            return doc
 
-        tool.create_journal_entry_bts = lambda bt, **k: make('Journal Entry', 'JV-' + bt, {'transaction': bt})
-        tool.create_payment_entry_bts = lambda bt, **k: make('Payment Entry', 'PE-' + bt, {'transaction': bt})
-        tool.create_internal_transfer = lambda bt, *a, **k: make('Payment Entry', 'PE-' + bt, {'transaction': bt})
-        tool.create_bulk_internal_transfer = lambda names, account: [
-            make('Payment Entry', 'PE-' + n, {'transaction': n}) for n in names]
+        def journal(bank_transaction_name, entry_type=None, allow_edit=None):
+            make('Journal Entry', 'JV-' + bank_transaction_name)
+            return Doc(doctype='Bank Transaction', name=bank_transaction_name, matched=True)
+
+        def payment(bank_transaction_name, party=None, company_bank_account=None):
+            made.append(('company_bank_account', company_bank_account))
+            make('Payment Entry', 'PE-' + bank_transaction_name, nested=('Journal Entry', 'JV-gain'))
+            return Doc(doctype='Bank Transaction', name=bank_transaction_name, matched=True)
+
+        def transfer(bank_transaction_name, posting_date, reference_date, reference_no, paid_from, paid_to):
+            pe = make('Payment Entry', 'PE-' + bank_transaction_name)
+            return {'transaction': {'name': bank_transaction_name}, 'payment_entry': pe}
+
+        def bulk_transfer(bank_transaction_names, bank_account):
+            return [transfer(n, 'd', 'd', 'r', 'a', bank_account) for n in bank_transaction_names]
+
+        def payment_and_reconcile(bank_transaction_name, payment_entry_doc):
+            make('Payment Entry', payment_entry_doc.get('name'), docstatus=payment_entry_doc.get('docstatus', 0))
+            return {'transaction': {}, 'payment_entry': {}}
+
+        tool.create_journal_entry_bts, tool.create_payment_entry_bts = journal, payment
+        tool.create_internal_transfer, tool.create_bulk_internal_transfer = transfer, bulk_transfer
+        tool.create_payment_entry_and_reconcile = payment_and_reconcile
         sys.modules[entry_points.BANK_TOOL] = tool
+        request = types.ModuleType('erpnext.accounts.doctype.payment_request.payment_request')
+        request.make_payment_request = lambda dt=None, dn=None, submit_doc=None: make('Journal Entry', 'PR-1')
+        sys.modules[request.__name__] = request
 
     def tearDown(self):
         WORKFLOWS.pop('Journal Entry', None)
         MODULES.pop('Journal Entry', None)
-        sys.modules.pop(entry_points.BANK_TOOL, None)
+        for name in (entry_points.BANK_TOOL, 'erpnext.accounts.doctype.payment_request.payment_request'):
+            sys.modules.pop(name, None)
+        fake.flags = Row()
 
-    def test_a_journal_entry_under_a_workflow_is_made_as_a_draft_and_waits(self):
-        answer = entry_points.bank_journal_entry('BT-1', entry_type='Bank Entry', second_account='Expenses')
-        self.assertEqual(answer, {'waits_for_approval': True, 'entry': {'doctype': 'Journal Entry', 'name': 'JV-BT-1'},
-                                  'message': entry_points.WAITS})
+    def test_a_journal_entry_under_a_workflow_is_a_draft_and_the_desk_gets_the_transaction(self):
+        answer = entry_points.bank_journal_entry(bank_transaction_name='BT-1', entry_type='Bank Entry', cmd='x')
+        self.assertEqual((answer['doctype'], answer['name'], answer['waits_for_approval'], answer['entry']),
+                         ('Bank Transaction', 'BT-1', True, {'doctype': 'Journal Entry', 'name': 'JV-BT-1'}),
+                         'the bank transaction, as ERPNext answers it, with the held entry beside it')
         self.assertEqual(self.made, [('JV-BT-1', 'inserted')], 'inserted as a draft, never submitted or matched')
+        self.assertEqual(self.told, [entry_points.WAITS + ' <a>JV-BT-1</a>'], 'the Desk shows a link to the draft')
         self.assertIsNone(getattr(fake.flags, 'approval_held_entries', None), 'the hold ends with the call')
+        self.assertEqual(fake.flags.currently_saving, [], 'the held save is taken off the list Frappe keeps')
 
-    def test_a_payment_entry_without_a_workflow_is_made_as_before(self):
+    def test_a_nested_entry_is_never_held_inside_a_submission_that_goes_through(self):
+        """A payment of a type without a workflow, whose submission makes a gain or loss Journal Entry (under a
+        workflow): the payment is submitted whole, the nested entry with it; nothing is half submitted."""
         WORKFLOWS.pop('Payment Entry')
         try:
-            self.assertEqual(entry_points.bank_payment_entry('BT-2', party_type='Supplier', party='S1'),
-                             {'transaction': 'BT-2'})
-            self.assertEqual(entry_points.bank_internal_transfer('BT-3', '2026-12-01', '2026-12-01', 'R1', 'A', 'B'),
-                             {'transaction': 'BT-3'})
+            answer = entry_points.bank_payment_entry(bank_transaction_name='BT-2', party='S1',
+                                                     company_bank_account='Bank - C1')
         finally:
-            WORKFLOWS['Payment Entry'] = Row(name='Payment Approval', workflow_state_field='workflow_state', states=[
-                Row(state='Draft', doc_status=0), Row(state='Pending', doc_status=0),
-                Row(state='Approved', doc_status=1)],
-                transitions=[Row(state='Pending', action='Approve', next_state='Approved',
-                                 who={'pm@x', 'cfo@x', 'emp@x'})])
-        self.assertEqual(self.made, [('PE-BT-2', 'inserted'), ('PE-BT-2', 'submitted'),
-                                     ('PE-BT-3', 'inserted'), ('PE-BT-3', 'submitted')])
+            WORKFLOWS['Payment Entry'] = WORKFLOWS['Expense Claim']
+        self.assertTrue(answer.get('matched'))
+        self.assertEqual(self.made, [('company_bank_account', 'Bank - C1'), ('PE-BT-2', 'inserted'),
+                                     ('JV-gain', 'inserted'), ('JV-gain', 'submitted'), ('PE-BT-2', 'submitted')],
+                         'company_bank_account passed on; the nested entry is submitted inside the payment')
 
-    def test_a_bulk_internal_transfer_holds_each_entry_and_goes_on(self):
-        answer = entry_points.bank_bulk_internal_transfer(json.dumps(['BT-4', 'BT-5']), 'Bank')
-        self.assertEqual([(a['bank_transaction'], a['entry']['name'], a['waits_for_approval']) for a in answer],
-                         [('BT-4', 'PE-BT-4', True), ('BT-5', 'PE-BT-5', True)])
-        self.assertEqual(self.made, [('PE-BT-4', 'inserted'), ('PE-BT-5', 'inserted')])
+    def test_internal_transfers_one_and_in_bulk_keep_the_shape_the_banking_screen_reads(self):
+        one = entry_points.bank_internal_transfer(bank_transaction_name='BT-1', posting_date='d', reference_date='d',
+                                                  reference_no='r', paid_from='a', paid_to='b')
+        self.assertEqual((one['transaction']['name'], one['payment_entry']['name'], one['waits_for_approval']),
+                         ('BT-1', 'PE-BT-1', True))
+        bulk = entry_points.bank_bulk_internal_transfer(bank_transaction_names=json.dumps(['BT-4', 'BT-5']),
+                                                        bank_account='Bank')
+        self.assertEqual([(a['transaction']['name'], a['payment_entry']['name'], a['waits_for_approval'])
+                          for a in bulk], [('BT-4', 'PE-BT-4', True), ('BT-5', 'PE-BT-5', True)],
+                         'one held entry does not stop the others')
+        self.assertEqual(len(self.told), 3)
 
-    def test_the_hold_is_only_for_the_bank_tool(self):
+    def test_an_entry_sent_already_submitted_is_refused_clearly(self):
+        with self.assertRaises(fake.PermissionError):
+            entry_points.bank_payment_entry_and_reconcile(
+                bank_transaction_name='BT-1', payment_entry_doc={'name': 'PE-NEW', 'docstatus': 1})
+        self.assertEqual(code(), 'not_through_workflow')
+        self.assertNotIn(('PE-NEW', 'inserted'), self.made)
+
+    def test_a_payment_request_made_and_submitted_for_the_person_is_a_draft(self):
+        self.site.docs[('Journal Entry', 'PR-1')] = Doc(doctype='Journal Entry', name='PR-1', docstatus=0)
+        answer = entry_points.payment_request(dt='Sales Order', dn='SO-1', submit_doc=1)
+        self.assertEqual((answer['name'], answer['waits_for_approval']), ('PR-1', True))
+
+    def test_the_hold_is_only_for_the_wrapped_calls(self):
         entry_points.hold_submit(Doc(doctype='Journal Entry', name='JV-9', docstatus=0))   # no hold: nothing happens
 
     def test_submit_after_import_is_refused_for_a_document_type_under_a_workflow(self):
@@ -874,6 +947,18 @@ class BankToolAndDataImport(unittest.TestCase):
         self.assertEqual(code(), 'not_through_workflow')
         entry_points.check_data_import(Row(reference_doctype='Purchase Order', submit_after_import=0))
         entry_points.check_data_import(Row(reference_doctype='Sales Order', submit_after_import=1))  # no workflow
+
+    def test_a_document_status_column_of_one_fails_its_row(self):
+        """The importer inserts or saves a row with docstatus 1: Frappe runs before_submit."""
+        fake.flags.in_import = True
+        with self.assertRaises(fake.PermissionError):
+            entry_points.refuse_import_submit(po(docstatus=1))
+        self.assertEqual(code(), 'not_through_workflow')
+        entry_points.refuse_import_submit(Doc(doctype='Sales Order', name='SO-1', docstatus=1))   # no workflow
+        fake.flags.in_migrate = True
+        entry_points.refuse_import_submit(po(docstatus=1))   # fixtures at a migrate are not checked
+        fake.flags = Row()
+        entry_points.refuse_import_submit(po(docstatus=1))   # outside an import: the entry points decide
 
     def test_an_import_saved_before_the_rule_is_checked_again_at_start(self):
         started = []
@@ -940,6 +1025,7 @@ class Setup(unittest.TestCase):
 
     def test_saving_a_workflow_refuses_a_mark_that_would_let_a_person_decide(self):
         flow = WORKFLOWS['Purchase Order']
+        flow.states[0]['allow_edit'] = 'Purchase User'
         setup.check_marks(Row(states=flow.states, transitions=flow.transitions))
         wrong = flow.transitions + [Row(state='Pending', action='Approve', next_state='Checked', sends_for_approval=1)]
         with self.assertRaises(fake.ValidationError):
@@ -1028,6 +1114,7 @@ class Rules(unittest.TestCase):
 
     def test_the_marks_an_admin_may_set(self):
         flow = WORKFLOWS['Purchase Order']
+        flow.states[0]['allow_edit'] = 'Purchase User'
         self.assertEqual(rules.marks_refused(flow.states, flow.transitions), [])
         wrong = [Row(state='Pending', action='Approve', next_state='Checked', sends_for_approval=1),
                  Row(state='Draft', action='Approve', next_state='Approved', sends_for_approval=1),
@@ -1044,7 +1131,11 @@ class Rules(unittest.TestCase):
             self.assertEqual(len(rules.marks_refused(states, transitions)), 1, transitions)
         good = [Row(state='Draft', next_state='Ready', allowed='Employee', sends_for_approval=1),
                 Row(state='Ready', next_state='Done', allowed='Approver')]
+        states[0] = Row(states[0], allow_edit='Employee')
         self.assertEqual(rules.marks_refused(states, good), [])
+        other_role = [Row(good[0], allowed='Clerk'), good[1]]
+        self.assertEqual([s for _, s in rules.marks_refused(states, other_role)],
+                         ['Sends for approval only on a step taken by the role that edits the first state.'])
         edited = [Row(states[0], allow_edit='Employee')] + states[1:]
         self.assertEqual([t.next_state for t in rules.sending_transitions(edited, end + good)], ['Ready'],
                          'the first migrate ticks only a step into a state someone else decides')

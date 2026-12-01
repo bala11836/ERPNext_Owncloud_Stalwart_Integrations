@@ -64,7 +64,12 @@ discussion that led to a decision is not repeated here.
     and bulk, and its bank-entry and payment-entry "and reconcile" calls, which do the same) are made by ERPNext's
     own code as drafts, with only the submit held back, and the answer says which entry waits for approval; the bank
     transaction is matched after the approval. Data Import's "Submit after import" is refused for such a document
-    type, on save and again at start, so imports stay drafts. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
+    type, on save and again at start, and so is a "Document Status" column of 1 (the row fails), so imports stay
+    drafts. On the fifth review the same hold was put on ERPNext's other user-facing calls that make and submit one
+    document (a payment request, a raw material request, a stock entry, a subcontracting order, an asset transfer, a
+    project budget, a proforma invoice). Only the outermost document is held: one submitted inside another's
+    submission goes through with it, so nothing is half submitted. The screens get the answer shape they expect, and
+    the Desk shows a link to the draft. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
     document status on every save, was dropped: it broke the submits and cancels ERPNext makes inside a request and
     a plain Cancel on a workflow without a cancel step.
   - **A mark can never let a person decide:** saving a workflow refuses "Sends for approval" except on a step out of

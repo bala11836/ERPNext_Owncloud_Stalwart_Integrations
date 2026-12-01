@@ -21,15 +21,18 @@ and `/method/cancel`; a name may hold "/"), v2's fixed `/api/v2/method/run_doc_m
 are the way. Patches, migrations and the Administrator are not checked; a caller who is not signed in is answered
 `not_allowed`.
 
-Two tools that would submit documents for a person are held to the same rule (owner, 1 December 2026, "all as
-recommended"):
+Tools that would submit documents for a person are held to the same rule (owner, 1 December 2026, "all as
+recommended"; P118's fifth review):
 
-* **The Bank Reconciliation Tool** makes its Journal and Payment Entries as **drafts** when their document type has
-  an active workflow with a submitted state: ERPNext's own code runs, and only its submit is held back
-  (`hold_submit`); the entry then goes through its approval, and the bank transaction is matched once it is
-  approved. The answer says which entry was made and that it waits for approval (`waits_for_approval`).
-* **Data Import's "Submit after import"** is refused for such a document type (`check_data_import`): the imported
-  documents stay drafts and go through their approval.
+* **The Bank Reconciliation Tool** and ERPNext's other user-facing calls that make and submit a document
+  (`WRAPPED`: a payment request, a raw material request, a stock entry, a subcontracting order, an asset transfer,
+  a project budget, a proforma invoice) make it as a **draft** when its document type has an active workflow with a
+  submitted state: their own code runs, and only the submit of the outermost document is held back (`hold_submit`);
+  a document submitted inside another's submission is left alone, so nothing is half submitted. The answer keeps the
+  shape the screen expects, says the document waits for approval, and the Desk shows a link to the draft. A bank
+  transaction is matched once its entry is approved.
+* **Data Import** cannot submit such documents: "Submit after import" is refused (`check_data_import`, on save and
+  at start), and a "Document Status" column of 1 fails its row (`refuse_import_submit`).
 """
 import json
 
@@ -191,12 +194,26 @@ def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
     return handler.run_doc_method(method, docs=docs, dt=dt, dn=dn, arg=arg, args=args)
 
 
-@frappe.whitelist(methods=['POST'])
+def _check_linked_doctypes(root_doctype):
+    """Cancel All without a list: Frappe finds the linked documents in a background job, where no request names them.
+    Refused when the root or any document type that links to it has a workflow with a cancel step."""
+    if approvals._system_work():
+        return
+    from frappe.desk.form.linked_with import get_linked_doctypes
+    for doctype in [root_doctype, *(get_linked_doctypes(root_doctype) or {})]:
+        workflow = approvals.workflow_of(doctype)
+        if workflow and rules.docstatus_change_refused(1, 2, workflow.get('states'), workflow.get('transitions')):
+            approvals._refuse(_(REFUSED), 'not_through_workflow', frappe.PermissionError)
+
+
+@frappe.whitelist()
 def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_doctype=None, root_name=None):
     """Every document Frappe would cancel (the linked ones and the root), checked before Frappe cancels any of them
     or queues the job that does."""
     if root_doctype and root_name:
         check_named(root_doctype, root_name, 2)
+    if docs is None and root_doctype:
+        _check_linked_doctypes(root_doctype)
     for doc in _parse(docs) or []:
         if isinstance(doc, dict):
             check_named(doc.get('doctype'), doc.get('name'), 2)
@@ -205,115 +222,155 @@ def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_d
                                               root_doctype=root_doctype, root_name=root_name)
 
 
-# The Bank Reconciliation Tool (ERPNext). Its whitelisted calls that make and submit an entry; the bulk ones run once
-# per bank transaction, so one held entry does not stop the others.
-BANK_TOOL = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool'
+# Calls that make a document and submit it for the person: the Bank Reconciliation Tool, and ERPNext's and Frappe
+# HR's other user-facing ones (owner, 1 December 2026; P118's fifth review). For a document type with an active
+# workflow that has a submitted state, the document is made by their own code as a draft; only its submit is held
+# back. The bulk bank calls run once per bank transaction, so one held entry does not stop the others.
 WAITS = 'The entry was made as a draft and waits for its approval. Match the bank transaction once it is approved.'
+WAITS_DOC = 'It was made as a draft and waits for its approval.'
+NEW_SUBMITTED = 'This document would be made already submitted; it must go through its approval. Save it as a draft.'
 
 
 class HeldForApproval(Exception):
-    """Raised in `before_submit` while a bank tool call runs, for a document its workflow must submit. Nothing of the
-    submission is written; the draft the tool inserted stays."""
+    """Raised in `before_submit` while a wrapped call runs, for the document its workflow must submit. Nothing of the
+    submission is written; the draft the call inserted stays."""
+
+
+def _saving():
+    return list(getattr(frappe.flags, 'currently_saving', None) or [])
 
 
 def hold_submit(doc, method=None):
-    """`before_submit`, on every document: while the Bank Reconciliation Tool runs for the person, a document whose
-    type has an active workflow with a submitted state is not submitted: it stays a draft for its approval."""
+    """`before_submit`, on every document: while a wrapped call runs for the person, the outermost document whose type
+    has an active workflow with a submitted state is not submitted: it stays a draft for its approval. A document
+    submitted inside another one's submission (a gain or loss entry inside a payment) is left alone, so nothing is
+    half submitted. A document that would be inserted already submitted is refused."""
     held = getattr(frappe.flags, 'approval_held_entries', None)
     if held is None:
         return
     workflow = approvals.workflow_of(doc.doctype)
-    if workflow and rules.docstatus_change_refused(0, 1, workflow.get('states'), workflow.get('transitions')):
-        held.append({'doctype': doc.doctype, 'name': doc.name})
-        raise HeldForApproval(doc.name)
+    if not workflow or not rules.docstatus_change_refused(0, 1, workflow.get('states'), workflow.get('transitions')):
+        return
+    base = getattr(frappe.flags, 'approval_hold_base', None) or []
+    me = (doc.doctype, doc.name)
+    if any(entry != me and entry not in base for entry in _saving()):
+        return  # inside another document's submission
+    if not doc.name or not frappe.db.exists(doc.doctype, doc.name):
+        approvals._refuse(_(NEW_SUBMITTED), 'not_through_workflow', frappe.PermissionError)
+    held.append({'doctype': doc.doctype, 'name': doc.name})
+    raise HeldForApproval(doc.name)
 
 
-def _bank_tool():
-    import importlib
-    return importlib.import_module(BANK_TOOL)
+def _tell(entry, sentence):
+    """The Desk shows it at once, with a link to the draft."""
+    from frappe.utils import get_link_to_form
+    frappe.msgprint(_(sentence) + ' ' + get_link_to_form(entry['doctype'], entry['name']), indicator='orange',
+                    alert=True)
 
 
-def _held(call):
-    """Run one bank tool call; when its entry is held for approval, answer which entry and that it waits."""
-    frappe.flags.approval_held_entries = []
+def _held_answer(entry, shape, bank_transaction=None, key=None):
+    """The answer the caller's screen expects, for an entry held as a draft."""
+    if shape == 'bank':
+        _tell(entry, WAITS)
+        transaction = frappe.get_doc('Bank Transaction', bank_transaction).as_dict() if bank_transaction else {}
+        if key is None:   # the calls that answer the bank transaction itself
+            return dict(transaction, waits_for_approval=True, entry=entry)
+        return {'transaction': transaction, key: frappe.get_doc(entry['doctype'], entry['name']).as_dict(),
+                'waits_for_approval': True, 'entry': entry}
+    _tell(entry, WAITS_DOC)
+    draft = frappe.get_doc(entry['doctype'], entry['name'])
+    if shape == 'name':
+        return draft.name
+    if shape == 'none':
+        return None
+    return dict(draft.as_dict(), waits_for_approval=True, entry=entry)
+
+
+def held_call(call, shape='doc', bank_transaction=None, key=None):
+    """Run one wrapped call; when its document is held for approval, answer as the screen expects."""
+    saving, held_before, base_before = _saving(), getattr(frappe.flags, 'approval_held_entries', None), getattr(
+        frappe.flags, 'approval_hold_base', None)
+    frappe.flags.approval_held_entries, frappe.flags.approval_hold_base = [], saving
     try:
         return call()
     except HeldForApproval:
-        entries = list(getattr(frappe.flags, 'approval_held_entries', None) or [])
-        return {'waits_for_approval': True, 'entry': entries[0] if entries else None, 'message': _(WAITS)}
+        entries = list(frappe.flags.approval_held_entries or [])
+        return _held_answer(entries[0], shape, bank_transaction, key) if entries else None
     finally:
-        frappe.flags.approval_held_entries = None
+        frappe.flags.approval_held_entries, frappe.flags.approval_hold_base = held_before, base_before
+        if hasattr(frappe.flags, 'currently_saving'):
+            frappe.flags.currently_saving = saving   # the held save never reached its end
 
 
-def _each(names, call):
-    """A bulk bank tool call, one bank transaction at a time, with ERPNext's own code for each."""
-    out = []
-    for name in _parse(names) or []:
-        answer = _held(lambda name=name: call([name]))
-        if isinstance(answer, list):
-            out.extend(answer)
-        else:
-            out.append(dict(answer, bank_transaction=name))
-    return out
+BANK = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'
+BANK_TOOL = BANK.rstrip('.')
+# (Frappe's dotted path, our name, how the answer looks, the bank transaction argument, the list argument of a bulk
+# call, the key of the entry in the answer)
+WRAPPED = [
+    (BANK + 'create_journal_entry_bts', 'bank_journal_entry', 'bank', 'bank_transaction_name', None, None),
+    (BANK + 'create_payment_entry_bts', 'bank_payment_entry', 'bank', 'bank_transaction_name', None, None),
+    (BANK + 'create_internal_transfer', 'bank_internal_transfer', 'bank', 'bank_transaction_name', None,
+     'payment_entry'),
+    (BANK + 'create_bulk_internal_transfer', 'bank_bulk_internal_transfer', 'bank', None, 'bank_transaction_names',
+     'payment_entry'),
+    (BANK + 'create_bank_entry_and_reconcile', 'bank_entry_and_reconcile', 'bank', 'bank_transaction_name', None,
+     'journal_entry'),
+    (BANK + 'create_bulk_bank_entry_and_reconcile', 'bank_bulk_entry_and_reconcile', 'bank', None,
+     'bank_transactions', 'journal_entry'),
+    (BANK + 'create_payment_entry_and_reconcile', 'bank_payment_entry_and_reconcile', 'bank', 'bank_transaction_name',
+     None, 'payment_entry'),
+    (BANK + 'create_bulk_payment_entry_and_reconcile', 'bank_bulk_payment_entry_and_reconcile', 'bank', None,
+     'bank_transaction_names', 'payment_entry'),
+    ('erpnext.accounts.doctype.payment_request.payment_request.make_payment_request', 'payment_request', 'doc',
+     None, None, None),
+    ('erpnext.selling.doctype.sales_order.sales_order.make_raw_material_request', 'raw_material_request', 'doc',
+     None, None, None),
+    ('erpnext.stock.doctype.stock_entry.stock_entry_utils.make_stock_entry', 'stock_entry', 'doc', None, None, None),
+    ('erpnext.buying.doctype.purchase_order.purchase_order.make_subcontracting_order', 'subcontracting_order', 'doc',
+     None, None, None),
+    ('erpnext.assets.doctype.asset.asset.transfer_asset', 'asset_transfer', 'none', None, None, None),
+    ('erpnext.projects.doctype.project.costing.project_budgets.create_project_budget', 'project_budget', 'name',
+     None, None, None),
+    ('erpnext.selling.doctype.proforma_invoice.proforma_invoice.make_proforma_invoice', 'proforma_invoice', 'name',
+     None, None, None),
+]
 
 
-@frappe.whitelist(methods=['POST'])
-def bank_journal_entry(bank_transaction_name, reference_number=None, reference_date=None, posting_date=None,
-                       entry_type=None, second_account=None, mode_of_payment=None, party_type=None, party=None,
-                       allow_edit=None):
-    return _held(lambda: _bank_tool().create_journal_entry_bts(
-        bank_transaction_name, reference_number=reference_number, reference_date=reference_date,
-        posting_date=posting_date, entry_type=entry_type, second_account=second_account,
-        mode_of_payment=mode_of_payment, party_type=party_type, party=party, allow_edit=allow_edit))
+def _wrapper(path, shape, bank_arg, bulk_arg, key):
+    def call(**kwargs):
+        def original(**values):
+            return frappe.call(frappe.get_attr(path), **values)
+        if bulk_arg:
+            out = []
+            for name in _parse(kwargs.get(bulk_arg)) or []:
+                answer = held_call(lambda name=name: original(**dict(kwargs, **{bulk_arg: [name]})), shape, name, key)
+                out.extend(answer if isinstance(answer, list) else [answer])
+            return out
+        return held_call(lambda: original(**kwargs), shape, kwargs.get(bank_arg) if bank_arg else None, key)
+    return call
 
 
-@frappe.whitelist(methods=['POST'])
-def bank_payment_entry(bank_transaction_name, reference_number=None, reference_date=None, party_type=None,
-                       party=None, posting_date=None, mode_of_payment=None, project=None, cost_center=None,
-                       allow_edit=None):
-    return _held(lambda: _bank_tool().create_payment_entry_bts(
-        bank_transaction_name, reference_number=reference_number, reference_date=reference_date,
-        party_type=party_type, party=party, posting_date=posting_date, mode_of_payment=mode_of_payment,
-        project=project, cost_center=cost_center, allow_edit=allow_edit))
+for _path, _name, _shape, _bank_arg, _bulk_arg, _key in WRAPPED:
+    _function = _wrapper(_path, _shape, _bank_arg, _bulk_arg, _key)
+    _function.__name__ = _name
+    _function.__doc__ = f'{_path}, with the submit held back for a document under a workflow (P118).'
+    globals()[_name] = frappe.whitelist(methods=['POST', 'PUT'])(_function)
 
 
-@frappe.whitelist(methods=['POST'])
-def bank_internal_transfer(bank_transaction_name, posting_date, reference_date, reference_no, paid_from, paid_to,
-                           custom_remarks=False, remarks=None, mirror_transaction_name=None, dimensions=None):
-    return _held(lambda: _bank_tool().create_internal_transfer(
-        bank_transaction_name, posting_date, reference_date, reference_no, paid_from, paid_to,
-        custom_remarks=custom_remarks, remarks=remarks, mirror_transaction_name=mirror_transaction_name,
-        dimensions=dimensions))
+def refuse_import_submit(doc, method=None):
+    """`before_submit`, during a Data Import: a document of a type whose workflow submits it is not submitted by the
+    import, also not through a "Document Status" column (owner, 1 December 2026). The row fails with this sentence."""
+    flags = frappe.flags
+    if not flags.in_import or flags.in_migrate or flags.in_install or flags.in_patch:
+        return
+    workflow = approvals.workflow_of(doc.doctype)
+    if workflow and rules.docstatus_change_refused(0, 1, workflow.get('states'), workflow.get('transitions')):
+        approvals._refuse(_(IMPORT_SUBMIT_REFUSED).format(_(doc.doctype)), 'not_through_workflow',
+                          frappe.PermissionError)
 
 
-@frappe.whitelist(methods=['POST'])
-def bank_bulk_internal_transfer(bank_transaction_names, bank_account):
-    return _each(bank_transaction_names,
-                 lambda names: _bank_tool().create_bulk_internal_transfer(names, bank_account))
-
-
-@frappe.whitelist(methods=['POST'])
-def bank_entry_and_reconcile(bank_transaction_name, cheque_date, posting_date, cheque_no, entries, user_remark=None,
-                             voucher_type='Bank Entry', dimensions=None):
-    return _held(lambda: _bank_tool().create_bank_entry_and_reconcile(
-        bank_transaction_name, cheque_date, posting_date, cheque_no, entries, user_remark=user_remark,
-        voucher_type=voucher_type, dimensions=dimensions))
-
-
-@frappe.whitelist(methods=['POST'])
-def bank_bulk_entry_and_reconcile(bank_transactions, account):
-    return _each(bank_transactions, lambda names: _bank_tool().create_bulk_bank_entry_and_reconcile(names, account))
-
-
-@frappe.whitelist(methods=['POST'])
-def bank_payment_entry_and_reconcile(bank_transaction_name, payment_entry_doc):
-    return _held(lambda: _bank_tool().create_payment_entry_and_reconcile(bank_transaction_name, payment_entry_doc))
-
-
-@frappe.whitelist(methods=['POST'])
-def bank_bulk_payment_entry_and_reconcile(bank_transaction_names, party_type, party, account, mode_of_payment=None):
-    return _each(bank_transaction_names, lambda names: _bank_tool().create_bulk_payment_entry_and_reconcile(
-        names, party_type, party, account, mode_of_payment=mode_of_payment))
+IMPORT_SUBMIT_REFUSED = ('{0} is submitted through its approval: the import cannot submit it. Import it as a draft '
+                         '(Document Status 0, and "Submit after import" unticked).')
 
 
 # Data Import (Frappe): "Submit after import" is off for a document type its workflow submits.
@@ -364,12 +421,17 @@ def _v1_body():
 
 
 def _doc_method_intent(method, docs=None, dt=None, dn=None):
+    """`run_doc_method` with `submit` or `cancel`: the document named, or sent whole (v1's `docs`, v2's `document`).
+    A document sent whole with no name, or one not in the database, is a new one (status 0)."""
     target = {'submit': 1, 'cancel': 2}.get(str(method or ''))
     if target is None:
         return []
     doc = _parse(docs)
     if isinstance(doc, dict):
-        return [(doc.get('doctype'), doc.get('name'), target)]
+        name = doc.get('name')
+        if not name or not frappe.db.exists(doc.get('doctype'), name):
+            return [(doc.get('doctype'), None, target)]
+        return [(doc.get('doctype'), name, target)]
     return [(dt, dn, target)]
 
 
@@ -402,7 +464,7 @@ def rest_intents(method, path):
     path = str(path or '').split('?', 1)[0].rstrip('/')
     if str(method or '').upper() == 'POST' and path == '/api/v2/method/run_doc_method':
         body = _json_body()
-        return _doc_method_intent(body.get('method'), body.get('docs'), body.get('dt'), body.get('dn'))
+        return _doc_method_intent(body.get('method'), body.get('document'))
     if str(method or '').upper() == 'POST' and path == '/api/v2/mcp':
         return _mcp_intents(_json_body())
     target = rules.rest_target(method, path)

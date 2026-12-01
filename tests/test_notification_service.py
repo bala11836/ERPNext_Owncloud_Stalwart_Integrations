@@ -705,12 +705,16 @@ class Surface(unittest.TestCase):
         self.assertEqual(hooks.doc_events['*'], dict(
             {'on_update': [base + 'events.on_document_update'], 'on_trash': [base + 'events.on_document_trash']},
             **{event: guard for event in ('validate', 'before_update_after_submit', 'before_cancel')},
-            before_submit=guard + [base + 'entry_points.hold_submit']))
+            before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit']))
         self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import'])
         bank = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'
         for name in ('create_journal_entry_bts', 'create_payment_entry_bts', 'create_internal_transfer',
                      'create_bulk_internal_transfer'):
             self.assertTrue(hooks.override_whitelisted_methods[bank + name].startswith(base + 'entry_points.'), name)
+        from erpnext_drive_integrations.notifications import entry_points
+        for path, name, *_ in entry_points.WRAPPED:
+            self.assertEqual(hooks.override_whitelisted_methods[path], base + 'entry_points.' + name, path)
+            self.assertTrue(callable(getattr(entry_points, name)), name)
         self.assertEqual(hooks.doc_events['HR Settings']['validate'], [base + 'setup.keep_self_approval_blocks'])
         self.assertEqual(hooks.doc_events['Workflow']['validate'], [base + 'setup.check_marks'])
         self.assertIn(base + 'entry_points.check_rest', hooks.auth_hooks, 'after the caller is signed in')

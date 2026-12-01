@@ -84,8 +84,10 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   a submission is refused when the workflow has a submitted state and a cancellation when it has a cancel step
   (`not_through_workflow`); saves inside the request are left alone. The Bank Reconciliation Tool's calls that make
   an entry run ERPNext's own code with the submit held back (`hold_submit`) for a document type under such a
-  workflow, so the entry is a draft for its approval (`waits_for_approval`); Data Import's "Submit after import" is
-  refused for such a type (`check_data_import`, and again at start).
+  workflow, so the entry is a draft for its approval (`waits_for_approval`); the same for ERPNext's other calls that
+  make and submit one document (`entry_points.WRAPPED`). Only the outermost document is held. Data Import's "Submit
+  after import" is refused for such a type (`check_data_import`, and again at start), and so is a "Document Status"
+  column of 1 (`refuse_import_submit`).
 - `approvals.guard_own_approval` (validate, before submit, before update after submit, before cancel): the people a
   document belongs to (who made it or an amended earlier version, the employee it is for or pays) may
   move its state only through a transition ticked "Sends for approval" or "Withdraws the request", into a cancelled

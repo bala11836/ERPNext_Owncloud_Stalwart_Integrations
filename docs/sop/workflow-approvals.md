@@ -55,12 +55,19 @@ would let them approve their own.
    submitted. The accountant sees "The entry was made as a draft and waits for its approval. Match the bank
    transaction once it is approved." The entry then goes through its approval like any other. **After it is
    approved, the accountant matches the bank transaction with it** in the Bank Reconciliation Tool. Entries of a kind
-   without an approval are made and matched at once, as before.
+   without an approval are made and matched at once, as before. The same holds for ERPNext's other buttons that make
+   a document and submit it straight away: a payment request, a raw material request from a sales order, a stock
+   entry made from an item, a subcontracting order, an asset transfer, a project budget and a proforma invoice. The
+   person sees "It was made as a draft and waits for its approval." with a link to the draft. A document that ERPNext
+   makes inside another one's submission (for example an exchange gain or loss entry inside a payment) is not held:
+   it is submitted with the document it belongs to.
 8. **Data Import cannot submit what needs approval** (owner, 1 December 2026). For a kind of document with an
    approval, the Data Import box **"Submit after import" is refused** when the import is saved or started; the
    person sees '"Submit after import" is off for <document type>: its documents are submitted through their
-   approval. Untick it; the imported documents stay drafts.' The imported documents are drafts and go through their
-   approval one by one, or by the workflow's bulk approval.
+   approval. Untick it; the imported documents stay drafts.' A **"Document Status" column of 1** is refused the
+   same way: each such row fails with "<document type> is submitted through its approval: the import cannot submit
+   it. Import it as a draft", and the other rows are imported. The imported documents are drafts and go through
+   their approval one by one, or by the workflow's bulk approval.
 9. The app decides only the business apps' document types (ERPNext, Frappe HR, India Compliance, India Payroll, the
    payment apps). A workflow on one of our own modules' documents (attendance, face registrations, team assignments,
    tasks) is not decided in the app and does not change their own rules.

@@ -13,7 +13,8 @@ doc_events = {
               "validate", "before_update_after_submit", "before_cancel")},
           # The Bank Reconciliation Tool's entries stay drafts for their approval (owner, 1 December 2026).
           "before_submit": [_approvals + "guard_own_approval",
-                            "erpnext_drive_integrations.notifications.entry_points.hold_submit"]},
+                            "erpnext_drive_integrations.notifications.entry_points.hold_submit",
+                            "erpnext_drive_integrations.notifications.entry_points.refuse_import_submit"]},
     "HR Settings": {"validate": _setup + "keep_self_approval_blocks"},
     "Data Import": {"validate": "erpnext_drive_integrations.notifications.entry_points.check_data_import"},
     "Workflow": {"validate": _setup + "check_marks"},
@@ -38,7 +39,7 @@ override_whitelisted_methods = {
     "frappe.handler.run_doc_method": _entry + "run_doc_method",
     "frappe.desk.form.linked_with.cancel_all_linked_docs": _entry + "cancel_all_linked_docs",
     "frappe.core.doctype.data_import.data_import.form_start_import": _entry + "data_import_start",
-    # The Bank Reconciliation Tool: entries for a document type under a workflow are made as drafts.
+    # Calls that make and submit a document for the person: for a document type under a workflow, made as drafts.
     **{_bank + name: _entry + ours for name, ours in (
         ("create_journal_entry_bts", "bank_journal_entry"),
         ("create_payment_entry_bts", "bank_payment_entry"),
@@ -48,6 +49,13 @@ override_whitelisted_methods = {
         ("create_bulk_bank_entry_and_reconcile", "bank_bulk_entry_and_reconcile"),
         ("create_payment_entry_and_reconcile", "bank_payment_entry_and_reconcile"),
         ("create_bulk_payment_entry_and_reconcile", "bank_bulk_payment_entry_and_reconcile"))},
+    "erpnext.accounts.doctype.payment_request.payment_request.make_payment_request": _entry + "payment_request",
+    "erpnext.selling.doctype.sales_order.sales_order.make_raw_material_request": _entry + "raw_material_request",
+    "erpnext.stock.doctype.stock_entry.stock_entry_utils.make_stock_entry": _entry + "stock_entry",
+    "erpnext.buying.doctype.purchase_order.purchase_order.make_subcontracting_order": _entry + "subcontracting_order",
+    "erpnext.assets.doctype.asset.asset.transfer_asset": _entry + "asset_transfer",
+    "erpnext.projects.doctype.project.costing.project_budgets.create_project_budget": _entry + "project_budget",
+    "erpnext.selling.doctype.proforma_invoice.proforma_invoice.make_proforma_invoice": _entry + "proforma_invoice",
 }
 # After Frappe has signed the caller in (token, API key, cookie): the REST routes.
 auth_hooks = [_entry + "check_rest"]

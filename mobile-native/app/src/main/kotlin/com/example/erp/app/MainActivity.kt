@@ -374,6 +374,7 @@ class MainActivity : FragmentActivity() {
                         // P159: whom the approval screen names confirms (the HR Head by default, or the PM); the server
                         // refuses anyone else, and that list is then empty (ServerInbox.hrConfirmations).
                         hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.hrHead || it.approves } == true,
+                        markByFace = (now as? Door.In)?.facts?.let(Access::faceWork) == true,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
                     sign = ::sign,

@@ -86,7 +86,7 @@ fun interface FaceIdentifier {
 /**
  * A worker's face through the server (P155; `core` `FaceRegistration`), each answer on the main thread: [agreement]
  * (null: not loaded); [people] the workers of the caller's sites from `face_people` (null: not readable); [save] one
- * saving face call (`face_enrol`, `face_reregistration_request`, `face_withdraw`) with its arguments.
+ * saving face call (`face_enrol`, `face_reregistration_request`) with its arguments.
  */
 class FaceRegistrar(
     val agreement: (done: (Agreement?) -> Unit) -> Unit,

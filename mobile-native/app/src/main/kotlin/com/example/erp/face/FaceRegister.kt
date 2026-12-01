@@ -342,7 +342,6 @@ internal fun ServerFaceRegister(
         if (broken != null) Text(if (com.example.erp.app.BuildConfig.DEBUG) "⚠ $broken" else "Sign out and sign in again; this deletes the face data on this phone.", fontSize = 16.sp, color = RED)
         else if (status != null) Text(status, fontSize = 16.sp, color = RED)
         if (!online) Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
-        if (me.isNullOrBlank()) Text(FaceRegistration.NO_RECORD, fontSize = 16.sp, color = RED)
         if (agreementFailed) {
             Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
             OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }

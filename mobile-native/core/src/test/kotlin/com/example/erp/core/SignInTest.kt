@@ -177,6 +177,7 @@ class SignInTest {
         assertFalse((SignIn.start(answer + ("contract" to "296332beea50"), "0.1.0", null) as Start.Go).newerServer)
         // P159 (#218 39177a27): sir's contract with teams by department and no manual face removal.
         assertFalse((SignIn.start(answer + ("contract" to "f146733e58b8"), "0.1.0", null) as Start.Go).newerServer)
+        assertFalse((SignIn.start(answer + ("contract" to "a6edef44805b"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

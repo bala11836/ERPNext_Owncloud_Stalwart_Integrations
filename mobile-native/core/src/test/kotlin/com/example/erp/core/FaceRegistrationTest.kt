@@ -81,9 +81,12 @@ class FaceRegistrationTest {
     }
 
     @Test
-    fun r6_withoutAnEmployeeRecordNobodyIsRegistered() {
-        assertEquals(FaceRegistration.NO_RECORD, FaceRegistration.blocked(null, "W1", deletedBefore = false, hrOrAdmin = true))
-        assertEquals(FaceRegistration.NO_RECORD, FaceRegistration.blocked(" ", "W1", deletedBefore = false, hrOrAdmin = true))
+    fun r6_withoutAnEmployeeRecord_theServerDecides() {
+        // Second review, 5: the HR Head or the admin without an Employee record registers; the server refuses one's own face.
+        assertEquals(null, FaceRegistration.blocked(null, "W1", deletedBefore = false, hrOrAdmin = true))
+        assertEquals(null, FaceRegistration.blocked(" ", "W1", deletedBefore = false, hrOrAdmin = true))
+        // 6fb435cb (decision 8): a face registered again after a model change waits for the PM, and says why.
+        assertEquals("Sent. The face model changed, so the project manager confirms this face first.", FaceRegistration.sentence(Enrolled.Done(true, "model_change")))
         assertNull(FaceRegistration.blocked("SUP", "W1", deletedBefore = false, hrOrAdmin = false))
     }
 

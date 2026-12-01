@@ -155,7 +155,12 @@ object FaceRegistration {
     }
 
     /** R2: what the screen says after a registration was taken. */
-    fun sentence(done: Enrolled.Done): String = if (done.waiting) SENT else REGISTERED
+    fun sentence(done: Enrolled.Done): String = when {
+        // 6fb435cb (owner's decision 8): registered again after a face model change, not confirmed as the same person.
+        done.waiting && done.kind == "model_change" -> "Sent. The face model changed, so the project manager confirms this face first."
+        done.waiting -> SENT
+        else -> REGISTERED
+    }
 
     /** The sentence of a refused face call: the app's own where it knows the code, else the server's readable words. */
     fun refusal(code: String?, server: String?): String = when (code) {
@@ -171,6 +176,7 @@ object FaceRegistration {
         "worker_has_no_site" -> "This worker has no site yet. Ask your admin to assign one."
         "reregistration_not_open" -> "Re-registration is not open for this worker yet."
         "employment_not_ended" -> "This worker's employment has not ended."
+        "employee_inactive" -> "This worker is no longer active."
         // R12 (P159): nobody removes a face; it goes when the employee leaves.
         "no_manual_removal" -> "A face cannot be removed by hand. It goes when the worker leaves the company."
         else -> readable(server) ?: "The server did not accept this."
@@ -206,6 +212,9 @@ object FaceRegistration {
 
     private fun eventOn(w: Map<*, *>) = (w["face_event_at"] as? String)?.let { Attendance.time(it)?.toLocalDate() ?: Attendance.day(it) }
 
+    /** 3 (second review): what a re-registration request says once the server took it. */
+    const val REREGISTRATION_ASKED = "Re-registration asked. The project manager is told; HR then registers the face again."
+
     const val REPLACED = "replaced"
     const val REMOVED = "removed"
 
@@ -220,10 +229,13 @@ object FaceRegistration {
         }
     }
 
-    /** R6-R8: why [employee] cannot be registered by [me] now, or null. [deletedBefore]: their face was deleted. */
+    /**
+     * R6-R8: why [employee] cannot be registered by [me] now, or null. [deletedBefore]: their face was deleted. [me]
+     * null: the HR Head or the admin without an Employee record (P158) registers through the server, which refuses
+     * one's own face itself.
+     */
     fun blocked(me: String?, employee: String, deletedBefore: Boolean, hrOrAdmin: Boolean): String? = when {
-        me.isNullOrBlank() -> NO_RECORD
-        me.trim().equals(employee.trim(), ignoreCase = true) -> OWN_FACE
+        !me.isNullOrBlank() && me.trim().equals(employee.trim(), ignoreCase = true) -> OWN_FACE
         deletedBefore && !hrOrAdmin -> AFTER_DELETION
         else -> null
     }

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.After
@@ -869,7 +870,7 @@ class AttendanceScreensTest {
     @Test
     fun p159_anotherTeamsWorker_isMarkedAndSaysItWaitsForThePm() {
         showTeam(Script(), team(one.copy(otherTeam = true), worker("EMP-2", "Worker Two").copy(teamRequestPending = true), site = faceSite), faces = faces())
-        shown(com.example.erp.core.Attendance.OTHER_TEAM)
+        shown(com.example.erp.core.Attendance.OTHER_TEAM_ROW)
         shown("a team change waits for approval")
         canBeTapped("Worker One")
     }
@@ -880,6 +881,33 @@ class AttendanceScreensTest {
         showTeam(Script(), team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), site = faceSite).copy(marks = false), faces = faces())
         shown(PM_SENDS_NOTHING)
         absent("for approval")
+    }
+
+    /** Second review, 3: the worker's own supervisor asks for a re-registration on the worker's page, with a reason. */
+    @Test
+    fun aSupervisorAsksForAReRegistrationWithAReason() {
+        val asked = mutableListOf<Pair<String, String>>()
+        val faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED }, reregister = { employee, reason, done -> asked += employee to reason; done(com.example.erp.core.FaceRegistration.REREGISTRATION_ASKED) })
+        showTeam(Script(), team(one, site = faceSite), faces = faces)
+        tap("Worker One")
+        tap("Ask for re-registration")
+        compose.onNode(hasText("Send the request") and hasClickAction()).assertIsNotEnabled()
+        type("Failed again and again")
+        tap("Send the request")
+        assertEquals(listOf("EMP-1" to "Failed again and again"), asked)
+        shown(com.example.erp.core.FaceRegistration.REREGISTRATION_ASKED)
+    }
+
+    /** Second review, 3: the workers' face states from `face_people`, read-only, and who left (removed[]). */
+    @Test
+    fun theTeamShowsTheFacesAsTheServerSaysThem() {
+        val people = listOf(
+            com.example.erp.core.FacePerson("EMP-1", "Worker One", com.example.erp.core.WorkerFace.REGISTERED, false, com.example.erp.core.FaceRegistration.REPLACED, today),
+            com.example.erp.core.FacePerson("EMP-9", "Worker Nine", com.example.erp.core.WorkerFace.NOT_REGISTERED, false, com.example.erp.core.FaceRegistration.REMOVED, today),
+        )
+        showTeam(Script(), team(one, site = faceSite), faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED }, people = people))
+        shown("face registered, face replaced on")
+        shown("Worker Nine · face removed on")
     }
 
     /** Walk F12: a shown photo can be hidden again. */

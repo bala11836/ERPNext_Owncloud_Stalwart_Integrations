@@ -1631,4 +1631,37 @@ class ScreensTest {
         shown("This phone has no light sensor")
         reach(compose.onNode(hasText("Outdoor mode now") and hasClickAction())).assertIsDisplayed()
     }
+
+    /**
+     * Second review, blocking 1: a server-shaped supervisor (P159, `may_register` false) with the face files still marks
+     * by face: My team's face marking follows face work, not the Faces screen. (The face files cannot be inside a
+     * computer test, so the frame's decision is checked; "Mark by face" itself is AttendanceScreensTest's.)
+     */
+    @Test
+    fun aSupervisorWhoDoesNotRegisterStillMarksByFace() {
+        val site = mapOf("name" to "S1", "label" to "Site A", "supervisor" to true, "approver" to false, "verifier" to false, "hr_exec" to false,
+            "may_register" to false, "may_request_team" to false, "may_approve_team" to false, "departments" to listOf("Civil"))
+        val facts = com.example.erp.core.Access.facts(mapOf("user" to "sup@example.com", "employee" to "E2", "hr" to false, "hr_head" to false, "manager" to false,
+            "sites" to listOf(site), "check_in_sites" to emptyList<Any>(), "contract" to "a6edef44805b"))!!
+        val screens = com.example.erp.core.Access.screens(facts, faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
+        val state = FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = screens,
+            markByFace = com.example.erp.core.Access.faceWork(facts))
+        assertEquals(false, com.example.erp.core.Screen.FACES in screens)
+        assertEquals(true, com.example.erp.core.Screen.MY_TEAM in screens)
+        assertEquals(true, teamFacesAllowed(state))
+        // An HR user who is neither the HR Head nor an HR Exec has no face files (6fb435cb).
+        val hr = com.example.erp.core.Access.facts(mapOf("user" to "hr@example.com", "hr" to true, "hr_head" to false, "sites" to emptyList<Any>()))!!
+        assertEquals(false, com.example.erp.core.Access.faceWork(hr))
+    }
+
+    /** Second review, fix 6: while the alert line shows, the screen ends above it, so it covers no bottom button. */
+    @Test
+    fun theAlertLineCoversNoBottomButton() {
+        show(Palettes.LIGHT, line = "An approval waits for you.")
+        place(Place.MORE).performClick()
+        val last = compose.onNode(hasText(Tool.SETTINGS.title) and hasClickAction())
+        reach(last)
+        val lineTop = compose.onNode(hasText("An approval waits for you.")).fetchSemanticsNode().boundsInRoot.top
+        assertTrue("the last row, scrolled to, ends above the line", last.fetchSemanticsNode().boundsInRoot.bottom <= lineTop + 0.5f)
+    }
 }

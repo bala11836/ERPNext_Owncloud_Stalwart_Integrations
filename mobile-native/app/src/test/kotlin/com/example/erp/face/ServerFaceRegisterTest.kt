@@ -193,4 +193,18 @@ class ServerFaceRegisterTest {
         shown("The workers could not be loaded.")
         assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
     }
+
+    /** Second review, blocking 2: `face_people`'s removed[] arrives as JSON text through the real connection's reading. */
+    @Test
+    fun removedComesThroughTheConnection() {
+        val reader = com.example.erp.core.Transport { method, _, _ ->
+            if (method == FaceRegistration.PEOPLE) com.example.erp.core.Reply.Answer(200, fields = mapOf(
+                "workers" to """[{"employee": "EMP-1", "employee_name": "Worker One", "face_state": "registered", "may_enrol": true, "face_event": "replaced", "face_event_at": "2026-11-30 10:00:00"}]""",
+                "removed" to """[{"employee": "EMP-9", "employee_name": "Worker Nine", "site": "S1", "face_state": "none", "face_event": "removed", "code": "employment_ended", "face_event_at": "2026-11-28 09:00:00"}]""",
+            )) else com.example.erp.core.Reply.NoConnection("test")
+        }
+        val server = com.example.erp.app.ServerAttendance(reader, com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, com.example.erp.core.Tracer())
+        val got = server.facePeople(listOf("S1"), "EMP-SUP").list!!
+        assertEquals(listOf("registered, face replaced on 30 Nov 2026", "face removed on 28 Nov 2026: the worker left the company"), got.map(FaceRegistration::stateWords))
+    }
 }

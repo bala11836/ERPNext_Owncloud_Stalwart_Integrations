@@ -81,12 +81,15 @@ object Access {
     }
 
     /**
-     * Who does face work (registers faces, marks the team by face): supervisors, engineers, HR and the admin; never a
+     * Who does face work (marks the team by face, registers faces): supervisors, engineers, the HR Exec, the HR Head and
+ * the admin (6fb435cb); never a
      * project manager. A project manager at any site is one everywhere (MD, Q1; #218 c27242c1, G1): no face work at any
      * site, also where they supervise (R12), and also when they are HR or the admin (R13).
      */
     fun faceWork(facts: Facts): Boolean =
-        !facts.approves && (facts.hr || facts.manager || facts.supervises || facts.verifies || facts.registers)
+        // 6fb435cb (owner's decision 11): face files only for supervisors, engineers, HR Execs (who register at their
+        // project's sites), the HR Head and the admin; not for every HR user.
+        !facts.approves && (facts.hrHead || facts.manager || facts.supervises || facts.verifies || facts.registers)
 
     /** R15: the person is known and has no face work: any face records of workers on this phone go. */
     fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)

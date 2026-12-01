@@ -137,8 +137,8 @@ class AttendanceTest {
         assertEquals(After.REFRESH, leads["closed_automatically"])
         assertEquals(After.REFRESH, leads["rejected_final"])
         assertEquals(After.BACK, leads["supervisor_records"])
-        // 29, and since P159 the four of teams by department and the nine of team requests.
-        assertEquals(42, Attendance.CODES.toSet().size)
+        // 29, and since P159 the four of teams by department and the nine of team requests, and three of 6fb435cb.
+        assertEquals(45, Attendance.CODES.toSet().size)
     }
 
     @Test
@@ -575,7 +575,7 @@ class AttendanceTest {
         assertEquals(listOf("Civil", "Civil"), sheet.workers.map { it.department })
         assertEquals(listOf(true, false), sheet.workers.map { it.otherTeam })
         assertEquals(listOf(false, true), sheet.workers.map { it.teamRequestPending })
-        assertEquals(WorkerAction.MARK to Attendance.OTHER_TEAM, Attendance.workerAction(sheet.workers[0], "ME"))
+        assertEquals(WorkerAction.MARK to Attendance.OTHER_TEAM_ROW, Attendance.workerAction(sheet.workers[0], "ME"))
         assertEquals(WorkerAction.MARK to null, Attendance.workerAction(sheet.workers[1], "ME"))
         val sites = Attendance.teamSites(mapOf("sites" to listOf(mapOf(
             "name" to "S1", "label" to "Site A", "supervisor" to true, "hr_exec" to true, "may_register" to true, "departments" to listOf("Civil"), "shifts" to emptyList<Any>(), "assets" to emptyList<Any>(),

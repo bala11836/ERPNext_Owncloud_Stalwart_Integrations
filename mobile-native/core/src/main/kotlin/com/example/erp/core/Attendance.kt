@@ -622,6 +622,8 @@ object Attendance {
         // P159: teams by department, and team requests.
         "no_team", "other_department", "not_your_team", "already_marked",
         "no_department", "same_team", "supervisor_needed", "request_pending", "other_site", "site_disabled", "already_assigned", "own_request", "approver_unknown",
+        // 6fb435cb: a decision names the request's version; nobody adds themselves to a site; a worker who left.
+        "version_needed", "self_added", "employee_inactive",
     )
 
     /**
@@ -683,6 +685,10 @@ object Attendance {
         "already_assigned" -> AttendanceRefusal("The worker already has a team.", After.REFRESH)
         "own_request" -> AttendanceRefusal("You asked for this, so someone else decides it.", After.BACK)
         "approver_unknown" -> AttendanceRefusal("Nobody is named to approve this. Ask the admin.", After.BACK)
+        "version_needed" -> AttendanceRefusal("Open the request again before you decide it.", After.REFRESH)
+        "self_added" -> AttendanceRefusal("You cannot add yourself to a site. Another admin does it.", After.BACK)
+        // A worker set to Left: their team ended; a rehire is a new onboarding (6fb435cb).
+        "employee_inactive" -> AttendanceRefusal("This worker is no longer active. A worker who comes back is set up again by HR.", After.REFRESH)
         // "not_allowed" and every other code: the server's own sentence (G1's is "A project manager approves and does
         // not mark attendance or register faces, at any site.").
         else -> AttendanceRefusal(server, After.BACK)
@@ -812,7 +818,7 @@ object Attendance {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
             state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. HR and the admin will review it."
-            state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
+            state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null
             else -> null to "Recorded by another supervisor."
@@ -848,6 +854,9 @@ object Attendance {
 
     /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
     const val OTHER_TEAM = "Marked from another team: waits for the PM."
+
+    /** The same worker before the mark (second review). */
+    const val OTHER_TEAM_ROW = "Another team's worker: a mark waits for the PM."
 
     /** The people whose faces the person may register: each worker once, never the person themselves (rule 5). */
     fun facePeople(workers: List<TeamWorker>, me: String?): List<TeamWorker> = workers.filter { it.employee != me }.distinctBy { it.employee }

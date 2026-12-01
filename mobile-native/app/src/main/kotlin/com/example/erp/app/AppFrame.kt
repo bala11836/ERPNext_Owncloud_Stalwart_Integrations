@@ -28,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
@@ -172,7 +174,15 @@ class FrameState(
     val faceEverywhere: Boolean = false,
     /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
     val hrConfirms: Boolean = false,
+    /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
+    val markByFace: Boolean = false,
 )
+
+/**
+ * Whether My team marks by face on this phone (rule 5): face work by the server's facts, not the Faces screen, which
+ * since P159 is only for who registers (second review). A test build without sign-in: yes.
+ */
+internal fun teamFacesAllowed(state: FrameState): Boolean = state.screens == null || state.markByFace
 
 /** How long the line of an alert stays at the top of the open app. */
 private const val LINE_MS = 15_000L
@@ -307,7 +317,12 @@ fun AppFrame(
             }
         },
     ) {
+        // The line's height, so the screen under it ends above it and it never covers a bottom button (second review).
+        var lineHeight by remember { mutableStateOf(0.dp) }
+        val density = LocalDensity.current
+        val lineShown = line != null || missing != null
         Box(Modifier.statusBarsPadding()) {
+          Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             when (place) {
                 Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {
                     when (it) {
@@ -335,9 +350,10 @@ fun AppFrame(
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) },
                 )
             }
+          }
             // Something that waits for the person arrived while they are in the app: one line over the bottom of the
-            // screen, so nothing under a finger moves (walk F8), and no page over their work.
-            Column(Modifier.align(Alignment.BottomCenter)) {
+            // screen, so nothing under a finger at the top moves (walk F8), and no page over their work.
+            Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { lineHeight = with(density) { it.height.toDp() } }) {
                 if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
                 missing?.let { words ->
                     val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
@@ -413,7 +429,7 @@ private fun MoreScreen(
     if (tool == Tool.TEAM) {
         val server = state.attendance
         // Face marking only for whom the roles allow it, with the face files (rule 5; a test build without sign-in: all).
-        val faces = rememberTeamFaces(state.screens == null || Screen.FACES in state.screens)
+        val faces = rememberTeamFaces(teamFacesAllowed(state))
         if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces, openFaces, teamRecords) else TestParts.Team(sign, onLeave = { onTool(null) }, openFaces, teamRecords)
         return
     }

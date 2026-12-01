@@ -130,7 +130,9 @@ class ServerInboxTest {
                 """[{"name": "FAE-8", "employee": "E8", "employee_name": "PM Eight", "site": "SITE-A", "state": "Approved", "check_in_time": "2026-12-01 08:00:00",
                 "check_out_time": "2026-12-01 18:00:00", "checkout_outside_fence": 1, "checkout_only": true, "can_confirm": true, "revision": 6},
                 {"name": "FAE-9", "employee": "E9", "employee_name": "PM Nine", "site": "SITE-A", "state": "Submitted", "check_in_time": "2026-12-01 07:00:00",
-                "outside_fence": 1, "checkout_only": false, "can_confirm": true, "revision": 2}]"""))
+                "outside_fence": 1, "checkout_only": false, "can_confirm": true, "revision": 2},
+                {"name": "FAE-10", "employee": "E10", "employee_name": "My Own Day", "site": "SITE-A", "state": "Submitted", "check_in_time": "2026-12-01 07:30:00",
+                "outside_fence": 1, "checkout_only": false, "can_confirm": false, "revision": 1}]"""))
             else -> Reply.Answer(404)
         }
     }
@@ -517,6 +519,16 @@ class ServerInboxTest {
         waitFor("Attendance to verify")
         absent("could not be read")
         absent("Check-out to confirm")
+    }
+
+    /** Second review, 4: the person's own day (`can_confirm` false) is never "waiting for me" (walk F6). */
+    @Test
+    fun h7_ownDayIsNotWaitingForMe() {
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        absent("My Own Day")
     }
 
     @Test

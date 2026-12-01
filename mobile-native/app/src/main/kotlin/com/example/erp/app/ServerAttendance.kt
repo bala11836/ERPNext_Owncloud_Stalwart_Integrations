@@ -152,7 +152,7 @@ class ServerAttendance(
          * The fields that are lists in these answers; every other field stays text, so a remark that happens to
          * start with "[" is never read as a list (review, 30 Nov).
          */
-        private val LISTS = setOf("check_in_sites", "sites", "workers", "value")
+        private val LISTS = setOf("check_in_sites", "sites", "workers", "value", "removed")
 
         /** A field as the connection read it: a JSON list or object as plain values, anything else as it is. */
         internal fun nested(value: String?): Any? {
@@ -241,8 +241,26 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         photo = { _, done -> done(null) },
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
+    var serverPeople by remember { mutableStateOf<List<FacePerson>>(emptyList()) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
-    val registrar = rememberRegistrar(server, sites, facts?.employee) { answer -> serverFaces = answer.list?.associate { it.employee to it.face } }
+    val registrar = rememberRegistrar(server, sites, facts?.employee) { answer ->
+        serverFaces = answer.list?.filter { it.event != FaceRegistration.REMOVED }?.associate { it.employee to it.face }
+        serverPeople = answer.list.orEmpty()
+    }
+    // One request ID per worker and reason until a final answer, so "Send the request" again is the same request.
+    val asked = remember { mutableMapOf<String, String>() }
+    val reregister = { employee: String, reason: String, done: (String) -> Unit ->
+        val key = "$employee|${reason.trim()}"
+        val args = FaceRegistration.reregistrationArgs(employee, reason, asked.getOrPut(key) { UUID.randomUUID().toString() })
+        if (args == null) done("Say why in 10 to 300 characters.")
+        else registrar.save(FaceRegistration.REREGISTRATION, args) { answer ->
+            done(when (answer) {
+                is Enrolled.Done -> { asked.remove(key); FaceRegistration.REREGISTRATION_ASKED }
+                is Enrolled.Refused -> { asked.remove(key); answer.sentence }
+                is Enrolled.TryAgain -> answer.sentence
+            })
+        }
+    }
     LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
     Box {
         when (val shown = facts) {
@@ -250,7 +268,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
             else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                 val known = serverFaces
-                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked)
+                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
             }, openFaces = openFaces, records = records)
         }
         senses.Camera()

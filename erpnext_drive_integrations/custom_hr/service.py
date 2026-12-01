@@ -29,6 +29,11 @@ def fail_rule(fn,*args,**kwargs):
 
 def save(doc):
     doc.flags.field_service=True
+    # P158: the app version of the last save that came from the app (X-App-Version); kept when the save has none.
+    if doc.doctype=='Field Attendance Entry':
+        from erpnext_drive_integrations.custom_hr import handshake
+        version=handshake.app_version()
+        if version:doc.app_version=version
     return doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
 
 
@@ -44,9 +49,9 @@ def lock_doc(doctype,name):
 
 def lock_employee(employee):
     if not frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE',(employee,)):
-        frappe.throw('Employee not found.')
+        stop('Employee not found.','not_found')
     doc=frappe.get_doc('Employee',employee)
-    if doc.status!='Active':frappe.throw('This employee is not active.')
+    if doc.status!='Active':stop('This employee is not active.','employee_inactive')
     return doc
 
 
@@ -414,7 +419,7 @@ def lock_entry_for_submission(name):
     # Capture also locks the employee before related attendance records.
     employee = frappe.db.get_value('Field Attendance Entry', name, 'employee')
     if not employee:
-        frappe.throw('Attendance entry was not found.')
+        stop('Attendance entry was not found.','not_found')
     frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', (employee,))
     return lock_doc('Field Attendance Entry', name)
 
@@ -485,12 +490,12 @@ def verify_entry(name, decision, remarks='', revision=None):
     user = require_user()
     doc = lock_doc('Field Attendance Entry', name)
     if not can_verify(doc, user):
-        frappe.throw('Only the assigned engineer can verify this record.', frappe.PermissionError)
+        stop('Only the assigned engineer can verify this record.', 'not_allowed', frappe.PermissionError)
     check_revision(doc, revision)
     if doc.state == 'Verified' and doc.verified_by == user and decision in domain.VERIFY_DECISIONS:
         return {'name': doc.name, 'state': doc.state, 'flagged': bool(doc.get('verification_flagged'))}
     if doc.state != 'Pending Verification':
-        frappe.throw('This record is not pending verification.')
+        stop('This record is not pending verification.', 'not_pending')
     decision, remarks = fail_rule(domain.verify_decision, decision, remarks)
     flagged = decision == 'Flag'
     mark_verified(doc, user, 'Manual', flagged, remarks)
@@ -507,7 +512,8 @@ def check_revision(doc, revision):
     if revision is None or revision == '':
         return
     if cint(revision) != doc.revision:
-        frappe.throw('This record changed after you opened it. Refresh before deciding.', frappe.TimestampMismatchError)
+        # P158: the code `changed` beside Frappe's TimestampMismatchError, as the face decisions answer.
+        stop('This record changed after you opened it. Refresh before deciding.', 'changed', frappe.TimestampMismatchError)
 
 
 def refusal(name, exc):
@@ -532,7 +538,7 @@ def review_remarks(remarks, decision):
     opens an attendance exception, P156, where HR and the admin find the cause)."""
     remarks = str(remarks or '').strip()
     if len(remarks) > 2000:
-        frappe.throw('Keep review remarks under 2,000 characters.')
+        stop('Keep review remarks under 2,000 characters.', 'remarks_too_long')
     return remarks
 
 
@@ -762,7 +768,7 @@ def review_many(names,decision,remarks=''):
     for item in names if isinstance(names,list) else []:
         given=item if isinstance(item,dict) else {'name':item}
         if given.get('name'):seen.setdefault(str(given['name']),given.get('revision'))
-    if not seen or len(seen)>200:frappe.throw('Select between 1 and 200 records.')
+    if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
     results=[]
     for name,revision in seen.items():
         frappe.db.savepoint('review_many')
@@ -770,8 +776,10 @@ def review_many(names,decision,remarks=''):
             results.append(dict(review_entry(name,decision,remarks,revision),ok=True,code='done'))
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
-            frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
-            results.append(dict(name=name,ok=False,error=str(exc),**refusal(name,exc)))
+            rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
+            result=dict(name=name,ok=False,error=str(exc),**refusal(name,exc))
+            result['rule']=rule or result['code']  # P158: the rule's own code, as `review` answers it at the top
+            results.append(result)
     return results
 
 
@@ -819,7 +827,7 @@ def review_entry(name,decision,remarks='',revision=None):
         stop('HR or the admin confirms this check-in.','not_allowed',frappe.PermissionError)
     fail_rule(domain.validate_reviewer,user,doc.captured_by,frappe.db.get_value('Employee',doc.employee,'user_id'),approval_access(doc, user))
     if doc.verified_by == user:
-        frappe.throw('A different approver must review this verified record.', frappe.PermissionError)
+        stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
     check_revision(doc, revision)
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
     from erpnext_drive_integrations.custom_hr import attendance_exception
@@ -827,14 +835,14 @@ def review_entry(name,decision,remarks='',revision=None):
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
                 'exception':attendance_exception.exception_of(doc.name)}
     if not ready_for_approval(doc):
-        frappe.throw('This record is not ready for final approval.')
+        stop('This record is not ready for final approval.', 'not_ready')
     # Approve, or Reject: final, no reason needed, and it opens an attendance exception for HR and the admin. There
     # is no sending back to correct (owner, 1 December 2026; P156).
     fail_rule(domain.review_decision,decision)
     remarks = review_remarks(remarks, decision)
     if decision=='Approve':
         lock_employee(doc.employee)
-        if existing_attendance(doc):frappe.throw('HR attendance already exists for this worker and shift. Ask HR to resolve the conflict; nothing was overwritten.')
+        if existing_attendance(doc):stop('HR attendance already exists for this worker and shift. Ask HR to resolve the conflict; nothing was overwritten.','attendance_exists')
         hr_attendance(doc)
     else:doc.state='Rejected'
     doc.review_remarks=remarks;doc.reviewed_by=user;doc.reviewed_at=now_datetime();doc.revision+=1;save(doc)

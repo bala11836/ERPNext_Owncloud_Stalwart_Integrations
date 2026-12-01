@@ -244,12 +244,28 @@ class FacePartRoles(Base):
         from erpnext_drive_integrations.custom_hr import access
         p = self.m.phone
         self.patch(p, 'is_manager', lambda user: False)
-        self.patch(p, 'site_ids', lambda user: ['SITE-1'])
+        # Supervisor memberships: sup@x and both@x. Engineers with a supervisor assigned: eng@x.
+        self.patch(p, 'site_ids', lambda user, role=None: ['SITE-1'] if user in ('sup@x', 'both@x') else [])
+        self.patch(p, 'engineer_anywhere', lambda user: user == 'eng@x')
         self.frappe.roles = {'pm@x': {access.APPROVER}, 'sup@x': {access.SUPERVISOR}, 'eng@x': {access.VERIFIER},
-                             'hr@x': {'HR Manager'}, 'both@x': {access.APPROVER, access.SUPERVISOR}}
+                             'hr@x': {'HR Manager'}, 'both@x': {access.APPROVER, access.SUPERVISOR},
+                             'lone@x': {access.VERIFIER}}
         self.assertFalse(p.needs_face_part('pm@x'))
         for user in ('sup@x', 'eng@x', 'hr@x', 'both@x'):
             self.assertTrue(p.needs_face_part(user), user)
+        # P158 (R7): an engineer whom no supervisor is assigned to is no engineer yet: no face files, as bootstrap
+        # answers verifier false.
+        self.assertFalse(p.needs_face_part('lone@x'))
+
+    def test_the_engineer_line_uses_the_one_rule_of_access(self):
+        source = (ROOT / 'erpnext_drive_integrations/custom_hr/face_phone.py').read_text(encoding='utf-8')
+        body = source.split('def needs_face_part(')[1].split('\ndef ')[0]
+        self.assertIn("return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user)", body)
+        api = (ROOT / 'erpnext_drive_integrations/custom_hr/api.py').read_text(encoding='utf-8')
+        self.assertIn('verifier=engineer_at(name,user)', api)
+        access_source = (ROOT / 'erpnext_drive_integrations/custom_hr/access.py').read_text(encoding='utf-8')
+        self.assertIn("return any(engineer_at(site, user) for site in member_site_ids(user, 'Verifier'))", access_source)
+        self.assertIn('return bool(supervised_users(site, user))', access_source)
 
 
 class Point1PendingReregistration(Base):

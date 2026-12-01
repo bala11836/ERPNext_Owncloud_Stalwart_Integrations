@@ -576,7 +576,8 @@ Made against: v16.60.2 (`2df0425`).
   keeping copies again. Test: `tests/test_mobile_push_behaviour.py` (fake site), and on the test site one
   registration replaced, then no Mobile Device row in Deleted Document.
 - **Also relied on (Google, not an app we change):** FCM HTTP v1 answers `UNREGISTERED` in its error details for a
-  dead phone address; only that switches a phone off.
+  dead phone address (status `NOT_FOUND`); only that removes a phone, and since P158 its record is deleted for good
+  (`mobile_push/sender.py`), not only switched off.
 
 ### FRAPPE-27 Face templates rely on Frappe's encryption, field levels and permanent deletion (P95)
 
@@ -677,6 +678,30 @@ Made against: v16.60.2 (`2df0425`).
   refused with `limit_reached`; after the migrate the settings screen shows the values in force.
 - **Tests:** `tests/test_custom_hr_face.py`, `tests/test_custom_hr_face_offline.py` (offline; Frappe's side only on the
   test site).
+
+### FRAPPE-34 Server points for the phone app rely on Frappe's index hook, defaults and request headers (P158)
+
+- **What:** (1) Field Attendance Entry's controller defines `on_doctype_update`, which Frappe runs after it syncs the
+  DocType at migrate; it calls `frappe.db.add_index(doctype, fields, name)`, which makes an index only when that
+  name is missing. (2) The restore marker is a site default (`frappe.db.get_default` / `set_default`, key
+  `custom_hr_data_epoch`), raised with `bench execute`, which commits after the function. (3) The app's
+  `X-App-Version` is read with `frappe.get_request_header`, which answers the default outside a request. (4) The
+  site's time zone comes from `frappe.utils.get_system_timezone`. (5) Google's FCM (not an app we change): a data
+  message at `android.priority` `NORMAL` may wait while the phone sleeps, and Android lowers an app that sends
+  `HIGH` messages that show nothing; we send `remove` at `NORMAL` without a `collapse_key`. Made against Frappe
+  16.60.2 on 1 December 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/doctype/field_attendance_entry/field_attendance_entry.py`,
+  `custom_hr/handshake.py`, `custom_hr/request_log.py`, `custom_hr/service.py`, `mobile_push/rules.py`,
+  `tools/restore_test_data.py`.
+- **Upgrade:** **re-check** that `on_doctype_update` is still called at migrate and `add_index` still skips an
+  existing name, that `get_default` / `set_default` and `get_request_header` keep their names, and that
+  `get_system_timezone` still exists. **Loud** if a name moves (the call fails at bootstrap or migrate; the time
+  zone falls back to null); **silent** if `on_doctype_update` stops being called (no indexes: slower screens). Test on
+  the test site: after the migrate, the Field Attendance Entry table's index list (`SHOW INDEX`) names the three;
+  `bootstrap` answers `time_zone`, `server_now_utc` and `data_epoch`; a refresh raises `data_epoch`.
+- **Tests:** `tests/test_native_bootstrap.py`, `tests/test_request_ids.py`, `tests/test_mobile_push.py` (offline;
+  Frappe's and Google's side only on the test site).
 
 ## ERPNext
 

@@ -58,7 +58,8 @@
     "verified_at",
     "verification_method",
     "verification_flagged",
-    "verification_remarks"
+    "verification_remarks",
+    "app_version"
   ],
   "fields": [
   {
@@ -140,6 +141,14 @@
    "label": "Engineer's remark",
    "fieldtype": "Small Text",
    "read_only": 1
+  },
+  {
+   "fieldname": "app_version",
+   "label": "App version (last save from the app)",
+   "fieldtype": "Data",
+   "length": 40,
+   "read_only": 1,
+   "description": "The X-App-Version the phone app sent with the last save of this entry (P158)."
   },
     {
       "fieldname": "attendance_key",

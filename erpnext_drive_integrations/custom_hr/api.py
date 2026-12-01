@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
-from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access
-from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, request_log, service
+from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
+from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, handshake, request_log, service
 
 
 def data(value):
@@ -11,17 +11,21 @@ def data(value):
 @frappe.whitelist(methods=['GET','POST'])
 def bootstrap():
     """What the app needs after signing in. The app reads it with GET (P134); POST still works for older apps. An
-    account that may not use the app at all (no site, no manager role, no employee record) is refused with 403
-    (PermissionError, code `no_access`)."""
+    account that may not use the app at all (no site, no manager or HR role, no employee record) is refused with 403
+    (PermissionError, code `no_access`). HR and the admin need no Employee record (P158)."""
     user=require_user();sites=[]
     team_site_names=site_ids(user)
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     own_names=self_sites(user) if employee and not frappe.db.exists('Field Worker Assignment',{'employee':employee}) else []
-    manager=is_manager(user)
+    manager=is_manager(user);hr=is_hr(user)
     try:
-        domain.may_use_app(manager,team_site_names,own_names,employee)
+        domain.may_use_app(manager,team_site_names,own_names,employee,hr)
     except domain.RuleError as exc:
         service.stop(str(exc),exc.code,frappe.PermissionError)
+    # P158 (R6): the flags say what the person really is at each site; a site an admin sees only as admin is
+    # `managed`. They are hints for the app: every call checks again on the server, where an admin may act anywhere.
+    supervising,approving=set(member_site_ids(user,'Supervisor')),set(member_site_ids(user,'Approver'))
+    member_of=set(member_site_ids(user))
     from erpnext_drive_integrations.custom_hr import face_service
     face_on=face_service.enabled()  # the site config's face switch; the app no longer learns it from a refused call
     # Each site's face_on is the server's face switch (owner, 1 December 2026: team attendance is by face at every
@@ -29,8 +33,8 @@ def bootstrap():
     for name in team_site_names:
         doc=frappe.get_doc('Field Site',name)
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
-            supervisor=site_access(name,'Supervisor',user),approver=site_access(name,'Approver',user),
-            verifier=bool(supervised_users(name, user)),
+            supervisor=name in supervising,approver=name in approving,
+            verifier=engineer_at(name,user),managed=manager and name not in member_of,
             shift_now=service.current_shift(doc),face_on=face_on,
             team_photo_required=service.team_photo_required(doc),
             shifts=service.site_shifts(doc),
@@ -46,8 +50,10 @@ def bootstrap():
             shift_now=service.current_shift(doc),self_photo_required=not doc.get('self_photo_optional') or face_service.own_face_required(doc),
             own_face_required=face_service.own_face_required(doc),
             shifts=service.site_shifts(doc)))
-    return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,
-        sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,version='0.2.0',
+    return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
+        sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
+        # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
+        version=handshake.release(),**handshake.clock(),data_epoch=handshake.data_epoch(),
         # The version handshake (P104): what the apps depend on, and the oldest app this site still accepts.
         contract=contract.FINGERPRINT,
         minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')))

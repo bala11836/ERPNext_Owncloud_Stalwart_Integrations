@@ -156,6 +156,22 @@ class Once(unittest.TestCase):
         for bad in ('short', 'x' * 81, 'has space ' * 3, 'semi;colon' * 3, 12345678901234567890, ['r' * 20]):
             with self.assertRaises(Refused, msg=repr(bad)[:30]):
                 request_log.once('submit', bad, lambda: self.fail('ran'))
+            self.assertEqual(frappe.local.response.get('code'), 'request_id_invalid', 'with its code (P158)')
+
+    def test_the_app_version_that_sent_it_is_kept(self):
+        # P158: the X-App-Version header on the log row; none without one.
+        site = Site()
+        frappe.get_request_header = lambda key, default=None: '1.4.0' if key == 'X-App-Version' else default
+        self.addCleanup(delattr, frappe, 'get_request_header')
+        request_log.once('submit', RID, lambda: {'name': 'FAE-1'})
+        self.assertEqual(list(site.log.values())[0].app_version, '1.4.0')
+        frappe.get_request_header = lambda key, default=None: 'not a version!'
+        request_log.once('submit', OTHER, lambda: {'name': 'FAE-2'})
+        self.assertIsNone(list(site.log.values())[1].app_version)
+        definition = json.loads((HR / 'doctype/app_request/app_request.json').read_text(encoding='utf-8'))
+        field = next(f for f in definition['fields'] if f['fieldname'] == 'app_version')
+        self.assertEqual((field['fieldtype'], field['read_only']), ('Data', 1))
+        self.assertIn('app_version', definition['field_order'])
 
     def test_an_id_belongs_to_the_person_and_the_call_that_used_it_first(self):
         Site()

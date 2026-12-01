@@ -100,6 +100,63 @@ discussion that led to a decision is not repeated here.
   `tests/test_custom_hr_face_review.py`, `tests/test_custom_hr_exception.py`. The mobile contract's fingerprint is
   renewed (bootstrap's code changed; its answer is the same shape, so older apps keep working).
 
+### Server points for the phone app's first release (P158)
+
+- **Decision (owner, 1 December 2026: "as you recommended"):** nine additive server points, so the app's first
+  release can be supported and diagnosed; older apps keep working.
+  - **The contract covers every call the app makes:** the team tasks, the Inbox, the notification service's and the
+    phone alerts' calls join the fingerprint, and so do the two functions that shape a phone alert
+    (`mobile_push/rules.py` `message` and `priority`, named in `contract.SHAPES`: they are no calls, but the app reads
+    what they make).
+  - **A code on every refusal of a decision:** `review`, `verify` and `review_many` answer each refusal with a
+    `code` (`changed` beside `TimestampMismatchError`, as the face decisions do; `not_allowed`, `not_approver`,
+    `own_record`, `not_pending`, `not_ready`, `attendance_exists`, `selection_size`, `not_found`,
+    `employee_inactive`, `request_id_invalid`). In `review_many` each entry keeps its `code` (`changed`,
+    `not_allowed`, `refused`, which older apps read) and gains `rule`, the rule's own code. The team tasks keep their
+    HTTP 200 `{ok: false, code}`.
+  - **A dead phone address is deleted** (the developer's point G-signout; owner: "as recommended"): when Google
+    answers `NOT_FOUND` with the error code `UNREGISTERED` (the address is gone: the app was removed or the address
+    replaced), the Mobile Device row is deleted for good, as at sign-out, instead of only being switched off, so no
+    dead push address is kept. A bare 404, or `NOT_FOUND` without that code (what a wrong project in the key file
+    answers for every phone), still changes nothing.
+  - **Quiet alerts at normal priority:** a `remove` message shows nothing on the phone, so it goes at FCM's `NORMAL`
+    priority and is no longer collapsed (several removals queued for a sleeping phone each name their own alert;
+    collapsed, all but the last were lost). Decisions, work, returned entries and reminders (a reminder rings again
+    on the phone) stay `HIGH`.
+  - **Version and clock:** the app sends `X-App-Version`; it is kept on the request log rows and on the attendance
+    entry it saves. `bootstrap`'s `version` names the deployed commit (`0.2.0+<commit>`, from the site config
+    `release_commit` or the `release.json` that the build render writes from the tested commit; `0.2.0` without
+    one). `bootstrap` and every phone answer carry `server_now_utc` and `time_zone`.
+  - **A restore marker:** `data_epoch` in `bootstrap` and in every phone answer, raised by the restore step after
+    the data is loaded (and by one bench command after any other restore). It is set to at least the restore's time
+    in seconds, not just one more, so a second restore of the same backup still gives a new value. A phone that sees
+    a new value asks `request_status` again for every save it holds.
+  - **Indexes:** three composite indexes on Field Attendance Entry, made at migrate by the controller's
+    `on_doctype_update`, for the lookups every screen makes.
+  - **HR and the admin without an Employee:** HR Manager, HR User, the Field Attendance Manager and the System
+    Manager may use the app without an Employee record; they get no own check-in sites.
+  - **Real memberships in `sites[]`:** a manager's `supervisor`, `approver` and `verifier` say what they really are
+    at each site; a site seen only as manager is `managed: true`. The flags are hints: the server checks every call
+    itself and a manager may act everywhere as before. For an older app a manager without memberships now sees no
+    capture or approval buttons at those sites (the owner's point R6).
+  - **One rule for an engineer:** an engineer counts as the engineer at a site only when an enabled supervisor there
+    is assigned to them (`access.engineer_at`); bootstrap's `verifier` and the face part (`needs_face_part`) both use
+    it. A supervisor gets the face part through a supervisor membership (before: any team membership, so a person
+    with the supervisor role who was only an approver at a site got it too).
+- **Not built: the face re-check in a background job.** Moving the server's re-check of synced captures out of the
+  `face_sync` request would split `face_sync._capture` (the photo's check and the verdict run between the capture's
+  save and its answer), change what the sync answers (`standing`, each capture's result) and what a repeated sync
+  answers, and touch the face rules that are being changed in parallel. It is described in the P158 report as a
+  separate step.
+- **Why:** the app's first release needs every refusal to be told apart without reading sentences, a report from a
+  phone to name the server and app versions, the phone to notice a restored server, alerts that Android does not
+  hold back, and screens that show what the person really is.
+- **Where:** `custom_hr/handshake.py` (new), `contract.py`, `api.py`, `access.py`, `domain.py`, `service.py`,
+  `request_log.py`, `face_phone.py`, the Field Attendance Entry and App Request DocTypes and controller,
+  `mobile_push/rules.py`, `mobile_push/sender.py`, `public/custom_hr/field.js` (the web page still offers a manager
+  every screen at a `managed` site), `tools/render_runtime.py`, `tools/restore_test_data.py`, `API.md`, the custom HR and mobile
+  push READMEs, `docs/disaster-recovery.md`, register FRAPPE-34. AI-assisted by Claude Code.
+
 ### Field attendance fully by face; marking by hand only as a small, watched allowance (P155)
 
 - **Decision (owner, 1 December 2026):** "my objective is to fully automate field attendance so manual errors or

@@ -233,7 +233,9 @@ engineer assignment changes.
 - **Version handshake with the mobile apps (P104):** `bootstrap` also returns `contract` and
   `minimum_app_version`, next to `version`.
   - `contract` is a 12-character fingerprint of what the apps depend on: every whitelisted function in
-    `custom_hr/api.py` and `drive_store/api.py`, and the fields of Field Attendance Entry, Field Face Capture and
+    `custom_hr/api.py`, `custom_hr/face_api.py` and `drive_store/api.py`, since P158 also in `team_tasks/api.py`,
+    `team_tasks/inbox.py`, `notifications/api.py` and `mobile_push/api.py`, the functions that shape a phone alert
+    (`mobile_push/rules.py`: `message`, `priority`), and the fields of Field Attendance Entry, Field Face Capture and
     Drive Photo. It is recorded in `contract.py`; a test fails when the code changes and the record does not. An
     app keeps the value it was built against and can tell from a different one that the server has moved on.
   - `minimum_app_version` is the oldest app version the site accepts, from the site setting
@@ -242,12 +244,39 @@ engineer assignment changes.
     not refuse calls by version.
   - Whoever changes a mobile-facing function renews the fingerprint in the same change and says in the pull
     request whether older apps still work. If they do not, the release raises `mobile_minimum_app_version`.
+- **What the server tells the app about itself (P158, `handshake.py`):** `bootstrap` answers
+  - `version`, the deployed release: `0.2.0+<commit>`, from the site config `release_commit` or from
+    `release.json`, which `tools/render_runtime.py` writes into the build folder from the tested commit
+    (`asset_version`); plain `0.2.0` when neither names a commit;
+  - `server_now_utc` (ISO 8601 with its offset) and `time_zone` (System Settings), also in every phone answer's
+    `phone_state`;
+  - `data_epoch`, the restore marker, also in `phone_state`: 0 until the first restore, then raised after every
+    restore and test refresh, to at least the restore's time in seconds, so it never repeats a value a phone saw.
+    `tools/restore_test_data.py` raises it after loading the data; after any other restore of the database run
+    `bench --site <site> execute erpnext_drive_integrations.custom_hr.handshake.raise_data_epoch` (bench commits
+    it). A phone that sees a new value asks `request_status` again for every save it still holds.
+  - The app sends its version in the header `X-App-Version`; it is kept on the request log row (`App Request`
+    `app_version`) and on the Field Attendance Entry it saves (`app_version`, read-only, the last save from the
+    app).
+  - None of these is a setting: they come from the deployment and the clock.
+- **Who uses the app, and what `sites[]` says (P158):** HR (HR Manager, HR User), the Field Attendance Manager and the
+  System Manager may use the app without an Employee record of their own (no own check-in sites then). In
+  `sites[]`, `supervisor`, `approver` and `verifier` say what the person really is at the site, also for a manager;
+  a site a manager sees only as manager is `managed: true`. The flags are hints for the app's screens: every call
+  checks the person's rights on the server again, and a manager may act at every site as before. An engineer counts
+  as the engineer at a site only when at least one enabled supervisor there is assigned to them
+  (`access.engineer_at`); the same rule decides whether an engineer's phone gets the face part
+  (`face_phone.needs_face_part`).
+- **Indexes (P158):** Field Attendance Entry has three composite indexes, made at migrate by its controller's
+  `on_doctype_update`: (`employee`, `attendance_date`, `shift`), (`captured_by`, `modified`), (`site`, `state`), for the
+  lookups the app's screens make on every visit.
 - **Request IDs and revisions (P103):** every save answers with the request ID the app sent. `submit`,
   `self_check_out`, `verify`, `review` and `review_many` are carried out once per ID (`request_log.py`, the read-only
   record `App Request`, kept 90 days); `request_status` tells a person what happened to their own ID. `verify`,
   `review` and `review_many` take the revision the person saw and refuse a decision on an entry that changed
-  since. All of it is optional for the caller: the web page and older apps work as before. Details: `API.md`.
-  A site gets the new record with `bench migrate`.
+  since. All of it is optional for the caller: the web page and older apps work as before. Since P158 every refusal
+  of `review`, `verify` and `review_many` carries a code (`changed`, `not_ready`, `own_record`, …; per entry of
+  `review_many` as `rule`). Details: `API.md`. A site gets the new record with `bench migrate`.
 
 **Upgrading a site from the former name:** `bench migrate` runs `custom_hr/patches/rename_module.py` before the
 DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has already registered

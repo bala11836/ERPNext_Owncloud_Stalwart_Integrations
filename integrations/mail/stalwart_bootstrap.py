@@ -158,9 +158,14 @@ def alert_reader(client,profile,alerts,domain_id,by_name):
     """The ERP's account-listing login, made and kept by the set-up (no manual step): a User with a custom role and
     only `authenticate` and `sysAccountGet` (checked on the test server, 1 December 2026: it lists accounts and is
     refused everything else), and one app password. Its login and secret go to `reader_file` on the deployment host
-    (0600, outside this repository), from where the ERP's `account_reader_file` is filled. A rerun keeps a working
-    credential; a missing one is replaced. Returns True when a new credential was written."""
+    (0600, outside this repository), from where the ERP's `account_reader_file` is filled (the one source of the
+    secret; the copy step is in the SOP). A rerun keeps the credential only when signing in with it still works;
+    otherwise every app password of the login is replaced. `reader_networks` (the ERP's source addresses) is required
+    on production: the login can read every account's stored credential hashes (seen on the test server), so it is
+    usable from the ERP only. Returns True when a new credential was written."""
     import os
+    if profile.get('tier')=='production' and not alerts.get('reader_networks'):
+        raise ValueError('On production the reader login needs reader_networks (the ERP source addresses)')
     output=Path(alerts['reader_file']).resolve();source=Path(__file__).resolve().parents[2]
     if output==source or source in output.parents:raise ValueError('Credentials must stay outside the repository')
     value={'@type':'User','name':READER,'domainId':domain_id,'description':'Lists accounts for the ERP mail alerts',
@@ -173,7 +178,7 @@ def alert_reader(client,profile,alerts,domain_id,by_name):
     else:ident=client.call('x:Account/set',{'create':{'reader':value}})['created']['reader']['id']
     state=json.loads(output.read_text()) if output.exists() else {}
     existing=client.call('x:AppPassword/get',{'accountId':ident}).get('list',[])
-    if state.get('account_id')==ident and any(c['id']==state.get('credential_id') for c in existing):
+    if state.get('login') and state.get('secret') and reader_works(client.url,state['login'],state['secret']):
         return False
     if existing:client.call('x:AppPassword/set',{'accountId':ident,'destroy':[c['id'] for c in existing]})
     credential={'description':'ERP mail alerts: list accounts only',
@@ -190,6 +195,15 @@ def alert_reader(client,profile,alerts,domain_id,by_name):
     finally:os.umask(old)
     pending.chmod(0o600);os.replace(pending,output)
     return True
+
+
+def reader_works(url,login,secret):
+    """Sign in as the reader and list accounts: the only proof that the stored credential still works."""
+    try:
+        Client(url,login+':'+secret).call('x:Account/get',{'properties':['id']})
+        return True
+    except (NativeError,OSError,ValueError):
+        return False
 
 
 def alerts_setup(client,profile,domain_id,by_name):

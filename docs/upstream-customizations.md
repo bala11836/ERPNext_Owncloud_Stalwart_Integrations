@@ -1167,10 +1167,16 @@ every authentik upgrade.**
   (`ProxyProvider.set_oauth_defaults`).
 - **How:** the fresh-install graph above; on the live production instance the provider is changed by hand in the
   admin with the release batch (promotion plan of #226).
-- **PKCE:** authentik 2026.8.7 checks a `code_challenge` when one is sent but has no setting that requires it for a
-  public client (`providers/oauth2/views/authorize.py`, checked on the test sign-in service, 1 December 2026). So
-  PKCE rests on the app; the return page `/mail-signed-in` on the ERP (outside `/app`, which Frappe redirects with
-  the query) needs no sign-in and removes the answer from the address bar.
+- **PKCE, closed at the proxy:** authentik 2026.8.7 has no setting that requires PKCE for a public client, and on
+  the test sign-in service (read-only, 1 December 2026) it accepted a mail sign-in request with no PKCE, with
+  `plain`, with a challenge but no method (it then means `plain`), with S256 but no challenge, as a form POST, and
+  with two copies of the method (it keeps the last). The proxy refuses all of these: router `authentik-mail-pkce`
+  in `deployment/config/proxy/authentik.yaml` and `signin-mail-pkce` in the test ingress, both from
+  `tools/signin_pkce.py`. For the mail client it requires every `code_challenge_method` to be exactly `S256` and
+  every `code_challenge` to be 43 to 128 PKCE characters; it refuses every authorize request that is not GET or
+  HEAD, for every client (the test log had 356 GETs and nothing else in a week). Our webmail sends S256
+  (`login/page.tsx`). The return page `/mail-signed-in` on the ERP (outside `/app`, which Frappe redirects with the
+  query) needs no sign-in, removes the answer from the address bar, and is not written to the ERP's nginx log.
 - **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly;
   look for a setting that requires PKCE and switch it on when one appears.
 - **Tests:** `tests/test_signin_clients.py`, `tests/test_mail_alerts.py` (the return page and its route).
@@ -1572,10 +1578,22 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
     name) and gets `id`, `@type`, `name`, `emailAddress`, `memberGroupIds`; `x:Domain/get`, `x:WebHook/get` and
     `Mailbox/get` are refused.
   - **A webhook made through the API delivered nothing until the server restarted** (20 seconds without; at once
-    after a restart). The network from the mail container to the host was fine.
-- **Not captured:** `message-ingest.ham`, because the test server has no SMTP listener by design (P18). Its data
-  (`accountId` of the receiving account) is from Stalwart's source (`email_ingest_finish`), serialized by the same
-  code as the captured event.
+    after a restart). The network from the mail container to the host was fine. **A destroyed webhook also keeps
+    delivering until the next restart** (seen: a probe's deleted webhook still posted with its old key), so removing a
+    copy restarts the server too.
+  - **`message-ingest.ham`, captured with a temporary listener and two made-up accounts** (acts-21 agreed; removed
+    afterwards, state checked the same): **mail from a colleague sent in the webmail way (JMAP `EmailSubmission`)
+    produces `message-ingest.ham` for the recipient's account**, and a second one for the mail archive's journal
+    account (P69), which nobody reaches, so it alerts nobody. The sender's copy in Sent is
+    `message-ingest.jmap-append` (not read). Its data: `accountId`, `blobId`, `changeId`, `documentId`, `elapsed`,
+    `from`, `mailboxId` (list of int), `messageId`, `queueId`, `queueName`, `size`, `spanId`, `to` (list), `total`;
+    only `accountId` is read. Mail from outside could not be sent on test (the temporary listener refused the made-up
+    outside sender), so outside mail is from Stalwart's source: the same event from the same queue.
+  - **The list-only login can read every account's stored credentials** (`x:Account/get` with `credentials` gives
+    each app password's record, its secret as stored, not the plain password). So the login is limited to the
+    ERP's source addresses (`reader_networks`, required on production), the ERP asks only for five properties, its
+    file is 0600, and the SOP rotates it. People hold no credentials at all (P18), so what it could see is the
+    service accounts' app-password records.
 - **Upgrade:** **re-check** with the capture above. **Silent** if event names, the payload keys, the signature
   header, the caller-not-target meaning of `accountId`, the ID alphabet or the permission names change: alerts
   would stop without an error.

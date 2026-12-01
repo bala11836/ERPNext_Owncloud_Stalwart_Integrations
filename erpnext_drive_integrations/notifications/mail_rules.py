@@ -44,7 +44,9 @@ LIMITS = {
     'mail_sound_every_seconds': (60, 0, 900),      # after a sounding `mail`, further ones for that mailbox are silent
     'mail_max_age_seconds': (360, 60, 3600),       # older events are dropped (the mail server retries for 300 s)
     'mail_owners_seconds': (600, 60, 3600),        # how long the list of who reaches which mailbox is kept
+    'mail_group_max_members': (50, 2, 500),        # a change refreshes group mailboxes up to this many members only
 }
+REMEMBER_EXTRA_SECONDS = 61     # an event is remembered this much longer than its age limit (it may be a minute early)
 
 
 class RuleError(ValueError):
@@ -52,9 +54,10 @@ class RuleError(ValueError):
 
 
 def setting(name, value):
-    """One admin setting, checked; empty means the default. Raises RuleError with a plain sentence."""
+    """One admin setting, checked; empty means the default. A blank number field is stored as 0 by Frappe, so 0 also
+    means the default where 0 is not allowed. Raises RuleError with a plain sentence."""
     default, low, high = LIMITS[name]
-    if value in (None, ''):
+    if value in (None, '') or (low > 0 and value in (0, '0')):
         return default
     try:
         number = int(value)
@@ -84,8 +87,9 @@ def jmap_id(number):
 
 
 def key_id(key):
-    """A short public fingerprint of a key, sent as `X-Cloud-Key-Id` so the right key is chosen during a change of
-    key and the set-up sees when the key file changed. Never the key itself."""
+    """A short public fingerprint of a key (12 hex characters of its SHA-256), sent by the mail server as
+    `X-Cloud-Key-Id` so the set-up sees when the key file changed and an operator can compare the two sides. The ERP
+    does not choose a key by it: it tries the current and the previous key. Never the key itself."""
     return hashlib.sha256(key.encode() if isinstance(key, str) else key).hexdigest()[:12]
 
 
@@ -116,12 +120,13 @@ def _moment(text):
 
 
 def events(payload, now, max_age_seconds, seen=()):
-    """The events of a batch worth reading: (event key, type, account number, command), each once. An event without
-    a time, older than `max_age_seconds`, or more than a minute in the future is dropped, and so is one whose key is
-    in `seen` (already handled: a replay or a retry). `now` is UTC without a time zone."""
+    """The events of a batch worth reading, and how many relevant ones were dropped for their time:
+    ([(event key, type, account number, command), ...], dropped). An event without a time, older than
+    `max_age_seconds`, or more than a minute in the future is dropped (counted), and so is one whose key is in `seen`
+    (already handled: a replay or a retry; not counted). `now` is UTC without a time zone."""
     if not isinstance(payload, dict) or not isinstance(payload.get('events'), list):
         raise RuleError('Not a batch of mail-server events.')
-    found, keys = [], set(seen)
+    found, keys, dropped = [], set(seen), 0
     for event in payload['events']:
         if not isinstance(event, dict) or event.get('type') not in EVENTS:
             continue
@@ -133,18 +138,20 @@ def events(payload, now, max_age_seconds, seen=()):
             continue
         moment = _moment(event.get('createdAt'))
         if moment is None or (now - moment).total_seconds() > max_age_seconds or (moment - now).total_seconds() > 60:
+            dropped += 1
             continue
         key = f"{event.get('id')}@{event.get('createdAt')}"
         if key in keys:
             continue
         keys.add(key)
         found.append((key, event['type'], account, data.get('command')))
-    return found
+    return found, dropped
 
 
 def changes(found, groups_of):
     """The alerts the events ask for: a sorted list of (kind, mailbox JMAP ID), each once; new mail in a mailbox
-    wins over a change of it. `groups_of(mailbox)` gives the group mailboxes an account belongs to."""
+    wins over a change of it. `groups_of(mailbox)` gives the shared group mailboxes a change by that account should
+    refresh (see `shared_groups`)."""
     alerts = {}
     for _, kind, account, _ in found:
         mailbox = jmap_id(account)
@@ -185,6 +192,18 @@ def groups(accounts):
     """{account JMAP ID: the group accounts it is a member of}."""
     return {row['id']: sorted(g for g, member in (row.get('memberGroupIds') or {}).items() if member)
             for row in accounts or [] if isinstance(row, dict) and row.get('id')}
+
+
+def shared_groups(accounts, max_members):
+    """{account JMAP ID: its group mailboxes with at most `max_members` members}. A change by one person refreshes
+    the phones of everyone in those groups (the event does not say which mailbox changed); a larger group (a whole
+    department, a distribution list) is left out, so one click does not wake hundreds of phones."""
+    member_of = groups(accounts)
+    size = {}
+    for groups_of_one in member_of.values():
+        for group in groups_of_one:
+            size[group] = size.get(group, 0) + 1
+    return {account: [g for g in gs if size.get(g, 0) <= max_members] for account, gs in member_of.items()}
 
 
 def logins_by_address(users, mapped=None):

@@ -29,7 +29,17 @@ discussion that led to a decision is not repeated here.
   anything after the signature check that fails is logged as a fixed text with the error's type only, because
   Frappe's error snapshot would keep local values; the method is served on the private entry point only.
 - **No manual step on the mail server:** the set-up makes the list-only login and keeps exactly one webhook, removing
-  copies (a test refresh brings production's).
+  copies (a test refresh brings production's). The login is checked by signing in with it; it is limited to the
+  ERP's addresses on production, because it can read the stored records of every account's app passwords (seen on
+  test; not the plain passwords). **For the owner to accept or refuse** (P149): the other way is a list of accounts
+  written on the mail host and copied to the ERP, with no login on the mail server at all.
+- **PKCE at the proxy:** the pinned sign-in service accepts a mail sign-in without PKCE, with `plain`, with S256 but
+  no challenge, by POST, and keeps the last of two copies of a parameter (checked read-only on test). The proxy now
+  refuses, for the mail client, anything but one S256 method and a valid challenge, and refuses form POSTs to the
+  authorize address for every client (none of ours posts there). Built by `tools/signin_pkce.py`, the same rule on
+  both tiers (AUTHENTIK-15), as chat does for its own sign-in (CHAT-13).
+- **Refusals do not raise:** Frappe rolls back a request's writes when a method raises, so the refused-signature
+  alert and the log would vanish; the method answers 403 instead.
 - **Shared mailboxes** (owner, 26 November 2026): mail to a group mailbox alerts every person who reaches it; a
   person's mail login is their own address unless the private `cloud_mail_logins` says otherwise (the same table as
   the sign-in service's mail scope; only enabled system users).

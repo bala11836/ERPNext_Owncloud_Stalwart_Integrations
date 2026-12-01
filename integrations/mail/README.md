@@ -124,7 +124,10 @@ The app has a small JMAP client of its own (no library). What the server side gi
   JMAP account ID as the mark and the sound; nothing else: no sender, no subject, no text
   (`erpnext_drive_integrations/notifications/mail.py`).
   - A change names the account that made it, not the mailbox it changed (seen on the test server), so a `read`
-    goes to every mailbox the caller reaches: its own and its groups.
+    goes to every mailbox the caller reaches: its own and its groups, but only groups with at most "Refresh shared
+    mailboxes with at most" members, so a department-wide list does not wake every phone. A `read` goes at normal
+    priority (it shows nothing on the phone).
+  - Mail between colleagues sent from the webmail is new mail for the recipient too (seen on test).
   - Alerts of one kind replace each other on a sleeping phone (one collapse key per kind), so **the app refreshes
     every mail account on any `mail` or `read` alert**, not only the one in the mark.
   - The phone then asks the mail server what is new, as the signed-in person.
@@ -166,6 +169,10 @@ Admin settings (Notification Service Settings), with defaults and limits:
 | Sound for new mail at most every (seconds), per mailbox | 60 | 0 to 900 (0: every alert may sound) |
 | Ignore mail-server events older than (seconds) | 360 | 60 to 3600 (above the mail server's 300-second retry) |
 | Keep the list of who reaches which mailbox (seconds) | 600 | 60 to 3600 |
+| Refresh shared mailboxes with at most (members) | 50 | 2 to 500 |
+
+A blank number is stored as 0 by Frappe and then means the default; the migrate writes the defaults once
+(`notifications/patches/mail_alert_defaults.py`).
 
 `cloud_features: {"mail_alerts": false}` switches it off for the site; the method then answers `ignored` and sends
 nothing. Wrong signatures are counted, and five within ten minutes open an alert in the admin inbox (at most once an

@@ -10,8 +10,11 @@ Private site config `cloud_mail_alerts` (never in this repository; see `integrat
 `cloud_mail_logins` (optional, private): {ERP user: mail login}, the same table as the sign-in service's mail scope;
 without it a person's mail login is their own address. Only enabled system users count.
 
-Admin settings (Notification Service Settings): `mail_alerts` (on), `mail_quiet_at_night` (on), and the four
-numbers in `mail_rules.LIMITS`. `cloud_features.mail_alerts: false` switches it off too.
+Admin settings (Notification Service Settings): `mail_alerts` (on), `mail_quiet_at_night` (on), and the numbers
+in `mail_rules.LIMITS`. `cloud_features.mail_alerts: false` switches it off too.
+
+A refusal answers 403 without raising: Frappe rolls back the request's writes when a method raises, and the record
+of a refused signature (the admin inbox alert, the error log) must stay.
 """
 import base64
 import datetime
@@ -28,6 +31,7 @@ from erpnext_drive_integrations.notifications import mail_rules, rules, service
 CACHE = 'cloud_mail_alerts:'
 REFUSED_ALERT_AFTER = 5          # refused signatures within REFUSED_WINDOW before the admin inbox is told
 REFUSED_WINDOW = 600
+DRIFT_ALERT_AFTER = 3            # batches whose every event was too old, within REFUSED_WINDOW, before the inbox is told
 
 
 def _config():
@@ -68,10 +72,8 @@ def enabled():
 
 def _log_once(key, text):
     """A fixed text, at most once an hour per kind of trouble: the same failure on every event must not fill the log."""
-    if frappe.cache.get_value(CACHE + 'logged:' + key):
-        return
-    frappe.cache.set_value(CACHE + 'logged:' + key, 1, expires_in_sec=3600)
-    frappe.log_error('Mail alerts', text)
+    if _once('logged:' + key, 3600):
+        frappe.log_error('Mail alerts', text)
 
 
 def _keys():
@@ -80,29 +82,59 @@ def _keys():
         if config.get(name):
             try:
                 keys.append(_read_file(config[name]))
-            except OSError:
+            except (OSError, ValueError):
                 _log_once('key-' + name, f'Mail alerts: the file named by {name} could not be read.')
     return keys
 
 
-def _refused():
-    """Count refused signatures; tell the admin inbox, at most once an hour, when they keep coming."""
-    key = CACHE + 'refused'
-    count = (frappe.cache.get_value(key) or 0) + 1
-    frappe.cache.set_value(key, count, expires_in_sec=REFUSED_WINDOW)
-    if count < REFUSED_ALERT_AFTER or frappe.cache.get_value(CACHE + 'refused-told'):
+def _key(name):
+    return frappe.cache.make_key(CACHE + name)
+
+
+def _count(name, seconds):
+    """An atomic counter shared by all workers, kept for `seconds` from its first count."""
+    key = _key(name)
+    count = frappe.cache.incr(key)
+    if count == 1:
+        frappe.cache.expire(key, seconds)
+    return count
+
+
+def _tell_inbox(key, title, detail):
+    """One warning in the admin inbox, at most once an hour per key; it must never break the webhook."""
+    if not _once('told:' + key, 3600):
         return
-    frappe.cache.set_value(CACHE + 'refused-told', 1, expires_in_sec=3600)
     try:
         from erpnext_drive_integrations.admin_alerts import api as inbox
         if inbox.enabled():
-            inbox.upsert('mail-alerts', {'key': 'signature-refused', 'severity': 'warning', 'state': 'open',
-                                         'title': 'Mail alerts: webhook calls with a wrong signature',
-                                         'detail': f'{count} or more in {REFUSED_WINDOW // 60} minutes. Check the key '
-                                                   'files on the mail server and the ERP (a change of key, or someone '
-                                                   'calling the method).', 'host': '', 'link': ''})
-    except Exception as error:   # noqa: BLE001 - telling the inbox must never break the webhook
+            inbox.upsert('mail-alerts', {'key': key, 'severity': 'warning', 'state': 'open', 'title': title,
+                                         'detail': detail, 'host': '', 'link': ''})
+    except Exception as error:   # noqa: BLE001
         _log_once('inbox', 'Mail alerts: the admin inbox could not be told (' + type(error).__name__ + ').')
+
+
+def _refused():
+    """Count refused signatures; tell the admin inbox, at most once an hour, when they keep coming."""
+    count = _count('refused', REFUSED_WINDOW)
+    if count >= REFUSED_ALERT_AFTER:
+        _tell_inbox('signature-refused', 'Mail alerts: webhook calls with a wrong signature',
+                    f'{count} or more in {REFUSED_WINDOW // 60} minutes. Check the key files on the mail server and '
+                    'the ERP (a change of key, or someone calling the method).')
+
+
+def _too_old():
+    """Every event of a batch was too old: most likely the two servers' clocks differ."""
+    _log_once('too-old', "Mail alerts: every event of a batch was older than its limit; check both servers' clocks.")
+    if _count('too-old', REFUSED_WINDOW) >= DRIFT_ALERT_AFTER:
+        _tell_inbox('clock-drift', "Mail alerts: the mail server's events arrive too old",
+                    'Every event of several batches was older than its limit, so no mail alert went out. Check the '
+                    'clocks of the mail server and the ERP (time sync), or a delay between them.')
+
+
+def _refuse(status, text):
+    """Answer `status` without raising, so the request's writes (the log, the inbox alert) are committed."""
+    frappe.local.response['http_status_code'] = status
+    return {'alerts': 0, 'error': text}
 
 
 def _accounts():
@@ -126,39 +158,33 @@ def _accounts():
     return result.get('list') or []
 
 
-def directory(missing=(), keep=None):
-    """{'owners': {mailbox: users}, 'groups': {account: groups}}, kept for `mail_owners_seconds`. A mailbox not in it
-    forces one refresh, at most once a minute."""
-    keep = keep or mail_rules.LIMITS['mail_owners_seconds'][0]
+def directory(limits, missing=()):
+    """{'owners': {mailbox: users}, 'groups': {account: its shared groups}}, kept for `mail_owners_seconds`. A mailbox
+    not in it forces one refresh, at most once a minute."""
     cached = frappe.cache.get_value(CACHE + 'directory')
-    if cached is not None:
-        if not any(m not in cached['owners'] for m in missing) or frappe.cache.get_value(CACHE + 'forced'):
-            return cached
-        frappe.cache.set_value(CACHE + 'forced', 1, expires_in_sec=60)
+    if cached is not None and (not any(m not in cached['owners'] for m in missing) or not _once('forced', 60)):
+        return cached
     users = frappe.get_all('User', filters={'enabled': 1, 'user_type': 'System User',
                                             'name': ['not in', ['Guest', 'Administrator']]}, pluck='name')
     accounts = _accounts()
     logins = mail_rules.logins_by_address(users, frappe.conf.get('cloud_mail_logins'))
-    table = {'owners': mail_rules.owners(accounts, logins), 'groups': mail_rules.groups(accounts)}
-    frappe.cache.set_value(CACHE + 'directory', table, expires_in_sec=keep)
+    table = {'owners': mail_rules.owners(accounts, logins),
+             'groups': mail_rules.shared_groups(accounts, limits['mail_group_max_members'])}
+    frappe.cache.set_value(CACHE + 'directory', table, expires_in_sec=limits['mail_owners_seconds'])
     return table
 
 
 def _once(key, seconds):
-    """True the first time within `seconds` (a throttle shared by all workers)."""
+    """True the first time within `seconds`: one atomic Redis SET NX EX, shared by all workers, so two workers can
+    never both pass."""
     if not seconds:
         return True
-    if frappe.cache.get_value(CACHE + key):
-        return False
-    frappe.cache.set_value(CACHE + key, 1, expires_in_sec=seconds)
-    return True
+    return bool(frappe.cache.set(_key(key), 1, ex=int(seconds), nx=True))
 
 
 def _send(found, limits):
     from erpnext_drive_integrations.mobile_push import sender
-    table = directory()
-    if any(m not in table['owners'] for m in {mail_rules.jmap_id(a) for _, _, a, _ in found}):
-        table = directory({mail_rules.jmap_id(a) for _, _, a, _ in found}, limits['mail_owners_seconds'])
+    table = directory(limits, {mail_rules.jmap_id(a) for _, _, a, _ in found})
     alerts = mail_rules.changes(found, lambda mailbox: table['groups'].get(mailbox, []))
     in_day = rules._in_day(now_datetime(), service.timing())
     quiet = _switch('mail_quiet_at_night')
@@ -185,18 +211,21 @@ def stalwart_events():
         return {'alerts': 0, 'ignored': True}
     body = frappe.request.get_data(cache=False) or b''
     if len(body) > mail_rules.MAX_BODY:
-        frappe.throw('Too large.', frappe.ValidationError)
+        return _refuse(413, 'too large')
     if not mail_rules.signed(_keys(), body, frappe.get_request_header('X-Signature')):
         del body
         _refused()
-        frappe.throw('Not signed.', frappe.PermissionError)
+        return _refuse(403, 'not signed')
     try:
         payload = json.loads(body)
         del body
         limits = numbers()
         now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-        found = [e for e in mail_rules.events(payload, now, limits['mail_max_age_seconds'])
-                 if _once('event:' + e[0], limits['mail_max_age_seconds'])]
+        fresh, too_old = mail_rules.events(payload, now, limits['mail_max_age_seconds'])
+        if too_old and not fresh:
+            _too_old()
+        remember = limits['mail_max_age_seconds'] + mail_rules.REMEMBER_EXTRA_SECONDS
+        found = [e for e in fresh if _once('event:' + e[0], remember)]
         del payload
         return {'alerts': _send(found, limits) if found else 0}
     except (ValueError, mail_rules.RuleError):

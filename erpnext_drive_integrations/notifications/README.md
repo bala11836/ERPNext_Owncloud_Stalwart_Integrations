@@ -128,6 +128,7 @@ setting never stops the service (`rules.Timing`, `rules.timing`, `service.timing
 | Mail: sound for new mail at most every (seconds) | 60 | 0 to 900 |
 | Mail: ignore mail-server events older than (seconds) | 360 | 60 to 3600 |
 | Mail: keep the list of who reaches which mailbox (seconds) | 600 | 60 to 3600 |
+| Mail: refresh shared mailboxes with at most (members) | 50 | 2 to 500 |
 
 Switch the service off with `cloud_features: {"notifications": false}`; then nothing triggers a phone alert either.
 
@@ -137,8 +138,11 @@ Switch the service off with `cloud_features: {"notifications": false}`; then not
 point only; refused unless signed with the current or, during a change of key, the previous key; the body is never
 stored or logged) and sends the phones of everyone who reaches the mailbox one content-free alert: the kind `mail`
 (new mail from outside) or `read` (mail changed elsewhere; always silent, at most once per mailbox per interval) and
-the mailbox's JMAP account ID as the mark. Events older than their window or seen before are dropped. Wrong
-signatures open an admin inbox alert; other trouble is logged as a fixed text, at most once an hour. Mailboxes may be
+the mailbox's JMAP account ID as the mark. Events older than their window or seen before are dropped (an event is
+remembered a minute past its window; the throttles are atomic Redis SET NX EX). When every event of several batches
+is too old, the admin inbox is told (the clocks). A refusal answers 403 or 413 without raising, so the inbox alert
+and the log survive Frappe's rollback. Wrong signatures open an admin inbox alert; other trouble is logged as a fixed
+text, at most once an hour. Mailboxes may be
 shared (owner, 26 November 2026): every person who reaches a group mailbox is told. The rules are in `mail_rules.py`;
 the set-up is in `integrations/mail/README.md` and the SOP `docs/sop/mail-in-the-phone-app.md`. Private site config:
 `cloud_mail_alerts` (`signature_key_file`, `previous_signature_key_file`, `jmap_url`, `account_reader_file`) and,

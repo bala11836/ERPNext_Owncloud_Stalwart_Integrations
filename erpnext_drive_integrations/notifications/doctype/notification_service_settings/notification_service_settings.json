@@ -30,7 +30,8 @@
   "mail_sound_every_seconds",
   "column_mail_numbers",
   "mail_max_age_seconds",
-  "mail_owners_seconds"
+  "mail_owners_seconds",
+  "mail_group_max_members"
  ],
  "fields": [
   {
@@ -180,6 +181,14 @@
    "default": "600",
    "non_negative": 1,
    "description": "60 to 3600. A mailbox not yet in the list refreshes it at once, at most once a minute."
+  },
+  {
+   "fieldname": "mail_group_max_members",
+   "fieldtype": "Int",
+   "label": "Refresh shared mailboxes with at most (members)",
+   "default": "50",
+   "non_negative": 1,
+   "description": "2 to 500. Mail read in a shared mailbox refreshes its members' phones; a larger group (a department list) is left out, so one click does not wake hundreds of phones."
   }
  ],
  "permissions": [

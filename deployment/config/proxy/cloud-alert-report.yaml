@@ -27,9 +27,17 @@ http:
       priority: 340
       service: public-erp@file
       middlewares:
+      - mail-alert-source
       - cloud-alert-report-clean
       tls: {}
   middlewares:
+    # Only the mail server may call it. 192.0.2.10 is a placeholder (documentation range, reaches nothing): replace it
+    # with the mail server's source address on the private entry point when installing (private companion); left as
+    # it is, the route refuses everyone.
+    mail-alert-source:
+      ipAllowList:
+        sourceRange:
+        - 192.0.2.10/32
     cloud-alert-report-clean:
       headers:
         customRequestHeaders:

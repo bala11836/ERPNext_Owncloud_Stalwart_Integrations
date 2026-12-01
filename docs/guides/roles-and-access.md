@@ -34,7 +34,7 @@ A menu that is hidden is never the security. The business system's permission ch
      binding.
 3. **In the business system,** turn on `cloud_combined_site` on the Desk's site. A new person's first sign-in then
    creates their user with the role **Desk User** only; every other role is stripped, even one a hook adds.
-4. **Give business roles** by hand after the first sign-in. Follow the joiner's list (SOP A7, still to write): ERP
+4. **Give business roles** by hand after the first sign-in. Follow the joiner's list (SOP [A7](../sop/joiner-access.md)): ERP
    roles, site membership, mailbox, Drive and DMS.
 5. **Team tasks:** map each designation to its level (`Team Task Level`) and give each manager their projects and
    departments (`Team Task Scope`) at onboarding. See the [team tasks SOP](../sop/team-tasks.md).
@@ -122,8 +122,8 @@ disabled" or "This account is disabled on this app".
 - **SOPs:**
   - [invite a user](../sop/invite-a-user.md);
   - [team tasks](../sop/team-tasks.md) (C11);
-  - still to write: A4 (group membership, including the Apple exception group), A6 (admin impersonation), A7
-    (joiner access app by app).
+  - [group membership](../sop/sign-in-groups.md) (A4), [admin impersonation](../sop/admin-impersonation.md) (A6),
+    [a joiner's access](../sop/joiner-access.md) (A7).
 - **Guides:** [sign-in](sign-in.md), [invite and onboard](invite-and-onboard.md), [leavers](leavers.md),
   [the backup door](backup-door.md).
 - **Work items:** P49, P69, P77, P82, P110, P121, P155, P159.

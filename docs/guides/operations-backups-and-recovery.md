@@ -111,8 +111,9 @@ door of every admin tool is tried.
 ## 6. SOPs and related guides
 
 - SOPs: [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md) (F5), [restore from our
-  copies](../sop/upstream-copies-restore.md). Still without an SOP (inventory F1 to F4, F6): the quarterly
-  recovery-essentials check, the offline USB copy (a gap: steps, frequency and storage not decided), the
-  backup-store rollback, a full restore, and restoring one file, record or mailbox.
+  copies](../sop/upstream-copies-restore.md). [the quarterly recovery
+  check](../sop/quarterly-recovery-check.md) (F1), [the offline copy](../sop/offline-usb-copy.md) (F2; its frequency
+  and storage are an open point), [rolling the store back](../sop/backup-store-rollback.md) (F3),
+  [a full restore](../sop/full-restore.md) (F4), [restoring one item](../sop/restore-one-item.md) (F6).
 - Guides: [monitoring and alerts](operations-monitoring-and-alerts.md), [upstream watch and copies](operations-upstream-watch-and-copies.md).
 - Work items: P02, P39, P40, P41, P44, P80, P132.

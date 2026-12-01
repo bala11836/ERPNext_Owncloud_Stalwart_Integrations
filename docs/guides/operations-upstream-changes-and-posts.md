@@ -79,7 +79,7 @@ notice).
 
 ## 6. SOPs and related guides
 
-- Still without an SOP (inventory G3, G4, I4): the upgrade checklist (it lives at the top of the register),
-  re-checking manual live settings, and upstream posts.
+- SOPs: [the upgrade checklist](../sop/upgrade-checklist.md) (G3), [re-checking live settings](../sop/live-settings-recheck.md)
+  (G4), [upstream posts](../sop/upstream-posts.md) (I4).
 - Guides: [upstream watch and copies](operations-upstream-watch-and-copies.md), [release and promotion](operations-release-and-promotion.md).
 - Work items: P35, P89, P91.

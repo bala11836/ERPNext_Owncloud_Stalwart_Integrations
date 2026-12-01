@@ -31,17 +31,17 @@ private companion.
 |---|---|---|---|---|---|---|
 | A1 | Invite a new user (approved group, 1–5 attempts, approved passkey provider) | admin | new person | in use | [invite a user](invite-a-user.md) | yes |
 | A2 | Lost-passkey recovery: the project manager checks the phone in person and confirms, then the admin invites | project manager, admin | lost device or passkey | in use | [invite a user](invite-a-user.md) (recovery part) | yes |
-| A3 | Administrator bootstrap and the owner's emergency sign-in link | owner, operator | fresh instance, lockout | in use | — | yes |
-| A4 | Group membership, including the Apple exception group | admin; owner decides the exception group | joiner, role change, review | in use | — | yes |
-| A5 | Change the approved passkey providers | operator via PR, owner go | policy change | in use | — | yes |
-| A6 | Admin impersonation (reason, logging) | admin | service account set-up | in use, not described | — | yes |
-| A7 | Joiner access app by app (ERP roles, site membership, mailbox, Drive and DMS first sign-in) | admin | joiner | partly | — | yes |
-| A8 | Sign-in and logout acceptance after a sign-in or ERP deploy | owner | every such deploy | in use | — | yes |
+| A3 | Administrator bootstrap and the owner's emergency sign-in link | owner, operator | fresh instance, lockout | in use | [first administrator](first-administrator-and-emergency-sign-in.md) | yes |
+| A4 | Group membership, including the Apple exception group | admin; owner decides the exception group | joiner, role change, review | in use | [sign-in groups](sign-in-groups.md) | yes |
+| A5 | Change the approved passkey providers | operator via PR, owner go | policy change | in use | [passkey providers](passkey-providers-change.md) | yes |
+| A6 | Admin impersonation (reason, logging) | admin | service account set-up | in use, not described | [impersonation](admin-impersonation.md) | yes |
+| A7 | Joiner access app by app (ERP roles, site membership, mailbox, Drive and DMS first sign-in) | admin | joiner | partly | [joiner access](joiner-access.md) | yes |
+| A8 | Sign-in and logout acceptance after a sign-in or ERP deploy | owner | every such deploy | in use | [sign-in check](sign-in-check-after-deploy.md) | yes |
 | A9 | Onboarding in UNformat ERP: identity check, then admin approval (P82) | project manager, admin | "Request access" | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A10 | Only the person's own fingerprints and face on the phone; confirmation in the app (proposal) (P82) | project manager, employee | onboarding | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A11 | Re-onboarding after a 5-miss erase, or a new, lost or replacement phone (P82) | employee, project manager, admin | lockout, phone change | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
-| A12 | Device and session review (phones and computers); unused-key grace days per group (P82) | admin | periodic, leavers | designed | — | no |
-| A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | — | yes |
+| A12 | Device and session review (phones and computers); unused-key grace days per group (P82) | admin | periodic, leavers | designed | [device review (draft)](device-and-session-review.md) | no |
+| A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | [dual approval (draft)](super-admin-dual-approval.md) | yes |
 | A15 | Handling alerts about sign-ins from unusual places or networks; marking office and site networks as usual (P82) | admin | on each alert | designed | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
 | A14 | Leaver offboarding across every app; the Frappe HR exit procedure triggers key removal and purges the app data (owner, 26 Nov) | HR, admin | person leaves | designed | [leavers](leaver-offboarding.md) (draft) | yes |
 
@@ -95,12 +95,12 @@ private companion.
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| F1 | Quarterly recovery-essentials check | owner | every 3 months | in use | — | yes |
-| F2 | Offline USB copy (steps, frequency, encryption, storage place) | owner | periodic | **gap** | — | yes |
-| F3 | Backup-store protection and snapshot rollback | owner | storage change, ransomware | partly | — | yes |
-| F4 | Full restore or rehearsal on a clean server | operator | disaster, rehearsal | in use | — | yes |
+| F1 | Quarterly recovery-essentials check | owner | every 3 months | in use | [quarterly check](quarterly-recovery-check.md) | yes |
+| F2 | Offline USB copy (steps, frequency, encryption, storage place) | owner | periodic | **gap** | [offline copy (gap)](offline-usb-copy.md) | yes |
+| F3 | Backup-store protection and snapshot rollback | owner | storage change, ransomware | partly | [store rollback](backup-store-rollback.md) | yes |
+| F4 | Full restore or rehearsal on a clean server | operator | disaster, rehearsal | in use | [full restore](full-restore.md) | yes |
 | F5 | Watching backup, restore-drill and monitoring results: the admin receives the alerts, plus a Desk widget for the sign-in admin (P72, P53) | admin | daily | partly | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
-| F6 | Restore one file, record or mailbox | operator | user request | **gap** | — | yes |
+| F6 | Restore one file, record or mailbox | operator | user request | **gap** | [restore one item](restore-one-item.md) | yes |
 
 ### G. Releases and deployments
 
@@ -108,14 +108,14 @@ private companion.
 |---|---|---|---|---|---|---|
 | G1 | Production promotion (plan, rollback point, logs, checks, drift, release record) | operator, owner go | each release | in use | [production release](production-release.md) | yes |
 | G2 | Advisory and adoption checks; upstream-watch digest | agent, owner | promotion, upgrade, new dependency | in use | — | no |
-| G3 | Upgrade checklist: walk the register | operator | version change | in use | — | yes |
-| G4 | Re-check manual live settings | operator | upgrade, recreate, reboot | in use | — | yes |
-| G5 | Move a hand-made service onto the repository build | operator, owner | migration | in use | — | yes |
-| G6 | Planned reboot and after-restart checks | operator | kernel update, restart | in use | — | yes |
-| G7 | Install host timers by hand | operator | new host, rebuild | in use | — | yes |
-| G8 | Test-site deployment | operator, developer group | each test deploy | partly | — | yes |
-| G9 | Test data refresh | owner, System Manager | on demand | in use | — | yes |
-| G10 | Production approval on GitHub and a break-glass deploy or rollback | owner | P71 | designed; break-glass a gap | — | yes |
+| G3 | Upgrade checklist: walk the register | operator | version change | in use | [upgrade checklist](upgrade-checklist.md) | yes |
+| G4 | Re-check manual live settings | operator | upgrade, recreate, reboot | in use | [live settings](live-settings-recheck.md) | yes |
+| G5 | Move a hand-made service onto the repository build | operator, owner | migration | in use | [moving a service](move-hand-made-service.md) | yes |
+| G6 | Planned reboot and after-restart checks | operator | kernel update, restart | in use | [planned reboot](planned-reboot.md) | yes |
+| G7 | Install host timers by hand | operator | new host, rebuild | in use | [host checks](host-checks-install.md) | yes |
+| G8 | Test-site deployment | operator, developer group | each test deploy | partly | [test deployment](test-site-deployment.md) | yes |
+| G9 | Test data refresh | owner, System Manager | on demand | in use | [test data refresh](test-data-refresh.md) | yes |
+| G10 | Production approval on GitHub and a break-glass deploy or rollback | owner | P71 | designed; break-glass a gap | [approval and break glass (draft)](production-approval-and-break-glass.md) | yes |
 | G11 | An upstream changes its licence: hold at the last suitable version and part ways (P124) | operator, owner | watch finding | partly | [licence change](upstream-licence-change.md) | no |
 | G13 | Decide every upstream-watch finding within the week; record it in `docs/upstream-findings.json` (P130) | operator, owner | each digest, an overdue alert | in use | [decide every finding](upstream-findings-decisions.md) | no |
 | G12 | Rebuild from our own copies of the upstream components; quarterly drill (P124) | operator | upstream gone, every quarter | partly | [restore from copies](upstream-copies-restore.md) | yes |
@@ -125,7 +125,7 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | H1 | Secret exposure and rotation (one step per secret) | agent reports, operator rotates | exposure, schedule | **gap** | — | yes |
-| H2 | Certificate renewal and its reminder | operator | before expiry | **gap**: no reminder | — | yes |
+| H2 | Certificate renewal and its reminder | operator | before expiry | **gap**: no reminder | [certificates](certificate-expiry.md) | yes |
 | H3 | DNS changes at the registrar | owner | cutover | ad hoc | — | yes |
 | H4 | Retire a host (keys, tailnet device, old sign-in providers) | operator, owner | retirement | used once | — | yes |
 | H5 | VPN devices and branch routers | admin, owner | P29, P48 | designed | — | yes |
@@ -135,17 +135,17 @@ private companion.
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| I1 | Event receipts for manual changes, incidents, deploys and rollbacks | operator, agent | each event | in use | — | yes |
-| I2 | Handover, release log, decision log, PR test record and overlap review | agent, owner | session close, each PR | in use | — | yes |
-| I3 | Publish the public P list (leak scan, report read) | agent, owner | each P list change | in use | — | yes |
-| I4 | Upstream posts | agent, owner | needs and workarounds | in use | — | no |
+| I1 | Event receipts for manual changes, incidents, deploys and rollbacks | operator, agent | each event | in use | [event receipts](event-receipts.md) | yes |
+| I2 | Handover, release log, decision log, PR test record and overlap review | agent, owner | session close, each PR | in use | [session records](session-records.md) | yes |
+| I3 | Publish the public P list (leak scan, report read) | agent, owner | each P list change | in use | [publish the P list](publish-p-list.md) | yes |
+| I4 | Upstream posts | agent, owner | needs and workarounds | in use | [upstream posts](upstream-posts.md) | no |
 
 ### J. Clients and branding
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| J1 | Client-identity guard (diff search, fingerprints, leak response) | agent, owner | each push, new client, leak | in use | — | yes |
-| J2 | Replace the branding per deployment | operator | new deployment or client | partly | — | yes |
+| J1 | Client-identity guard (diff search, fingerprints, leak response) | agent, owner | each push, new client, leak | in use | [identity guard](client-identity-guard.md) | yes |
+| J2 | Replace the branding per deployment | operator | new deployment or client | partly | [replace the branding](replace-branding.md) | yes |
 | J3 | Demo site per prospect | admin | new prospect | designed | — | yes |
 | J4 | Test outbound allow list and test recipients' consent | admin | test flows | designed | — | yes |
 | J5 | Licence and contract review before the first client | owner | before the first client | open | — | yes |
@@ -153,10 +153,9 @@ private companion.
 ### Gaps to settle (no procedure yet, or only a draft)
 
 Lost or stolen phone (B4); attendance corrections and
-cancel rules (C6); offline USB copy
-(F2); restoring a single file, record or mailbox (F6); break-glass deploy and rollback (G10); secret rotation (H1);
-certificate reminders (H2); app signing-key custody (B1); impersonation and archive access-log review (A6, D4);
-the mail server reload missing from the reboot list (D3); test clean-up (H6); vendor KYC checklist (E4).
+cancel rules (C6); app signing-key custody (B1); secret rotation (H1); the archive access-log review (D4); the mail server reload missing from the reboot list (D3); test clean-up (H6); vendor KYC checklist (E4).
+
+Written on 1 December 2026 with their open points marked "Open:": the offline USB copy (F2), restoring a single file, record or mailbox (F6), the break-glass deploy (G10), certificate reminders (H2), impersonation (A6), dual approval (A13). The workflow guides (`docs/guides/`) link each SOP from their part 6.
 
 ## Template
 

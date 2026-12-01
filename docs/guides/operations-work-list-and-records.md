@@ -78,7 +78,7 @@ replaced, closed when done, and tied to the decision log, the SOPs and these gui
 
 ## 6. SOPs and related guides
 
-- Still without an SOP (inventory I1 to I3): event receipts, handovers and the pull request test record, and
-  publishing the public P list.
+- SOPs: [event receipts](../sop/event-receipts.md) (I1), [session records](../sop/session-records.md) (I2),
+  [publishing the P list](../sop/publish-p-list.md) (I3).
 - Guides: [release and promotion](operations-release-and-promotion.md), [branding and client identity](operations-branding-and-client-identity.md).
 - Work items: P35, P59, P96.

@@ -42,7 +42,7 @@ people can check that the person is who they say they are, and that the phone ca
 4. The admin tells the person, by phone or in person, to open the link on the device they will use, create the
    passkey in an approved provider, then sign in from the Desk (not through the link again).
 5. After the person has signed in, the admin gives the access each application needs (see
-   [roles and access](roles-and-access.md)). That is SOP A7, still to write.
+   [roles and access](roles-and-access.md)). That is SOP [A7, a joiner's access](../sop/joiner-access.md).
 
 **What the system enforces:**
 - The link is tied to one mail address and one account.
@@ -138,6 +138,7 @@ people can check that the person is who they say they are, and that the phone ca
   - [invite a user](../sop/invite-a-user.md) (A1, A2);
   - [onboarding to UNformat ERP](../sop/onboarding-identity-and-biometrics.md) (A9, A10, A11; draft, applies when
     built);
-  - still to write: A3 (first administrator and emergency sign-in), A7 (joiner access app by app).
+  - [first administrator and emergency sign-in](../sop/first-administrator-and-emergency-sign-in.md) (A3);
+  - [a joiner's access, application by application](../sop/joiner-access.md) (A7).
 - **Guides:** [sign-in](sign-in.md), [roles and access](roles-and-access.md), [leavers](leavers.md).
 - **Work items:** P25 (real device and mail acceptance, open), P49, P77, P78, P79, P82, P96.

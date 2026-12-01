@@ -106,8 +106,8 @@ tested.
 
 ## 6. SOPs and related guides
 
-- SOPs: [production release](../sop/production-release.md). Still without an SOP (inventory G10): a production
-  approval on GitHub and a break-glass deploy or rollback (P71).
+- SOPs: [production release](../sop/production-release.md). [Production approval
+  and break glass](../sop/production-approval-and-break-glass.md) (G10, draft until P71).
 - Guides: [building and deploying](operations-build-and-deploy.md), [the test site](operations-test-site.md),
   [upstream changes and posts](operations-upstream-changes-and-posts.md).
 - Work items: P38, P59, P62, P71, P99, P123.

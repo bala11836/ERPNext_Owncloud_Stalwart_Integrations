@@ -127,8 +127,10 @@ registers again.
 ## 6. SOPs and related guides
 
 - SOPs: [production release](../sop/production-release.md), [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md).
-  Still without an SOP (inventory G5 to G8): moving a hand-made service, the planned reboot, installing host timers,
-  test-site deployment; their steps are in `docs/production-moves.md` and `docs/test-rebuild-runbook.md`.
+  [Moving a hand-made service](../sop/move-hand-made-service.md) (G5), [the planned reboot](../sop/planned-reboot.md)
+  (G6), [installing the host checks](../sop/host-checks-install.md) (G7), [test-site
+  deployment](../sop/test-site-deployment.md) (G8); the commands are in `docs/production-moves.md` and
+  `docs/test-rebuild-runbook.md`.
 - Guides: [release and promotion](operations-release-and-promotion.md), [the test site](operations-test-site.md),
   [monitoring and alerts](operations-monitoring-and-alerts.md).
 - Work items: P11, P37, P57, P59, P64, P67, P68, P71, P90, P91, P99.

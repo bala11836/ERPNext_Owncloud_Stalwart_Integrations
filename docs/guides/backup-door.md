@@ -76,7 +76,8 @@ steps).
 
 ## 6. SOPs and related guides
 
-- **SOPs:** still to write: A3 (first administrator and emergency sign-in), and one backup-door SOP per admin tool
-  (P102). See [disaster recovery](../disaster-recovery.md) and [admin alerts](../sop/admin-alerts-and-daily-checks.md).
+- **SOPs:** [first administrator and emergency sign-in](../sop/first-administrator-and-emergency-sign-in.md) (A3);
+  [the quarterly recovery check](../sop/quarterly-recovery-check.md) (F1), which tries the backup door. Still to
+  write when P102 is built: one backup-door SOP per admin tool. See [disaster recovery](../disaster-recovery.md) and [admin alerts](../sop/admin-alerts-and-daily-checks.md).
 - **Guides:** [sign-in](sign-in.md), [roles and access](roles-and-access.md).
 - **Work items:** P29, P41, P44, P77, P102.

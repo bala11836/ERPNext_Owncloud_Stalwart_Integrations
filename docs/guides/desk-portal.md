@@ -130,8 +130,8 @@ There is no full-screen button, no bell and no search box. Each application keep
 
 ## 6. SOPs and related guides
 
-- **SOPs:** [how we use the system](../sop/how-we-use-the-system.md) (the Inbox and the Desk by role); A8 (the
-  sign-in and sign-out check after a deploy) is still to write.
+- **SOPs:** [how we use the system](../sop/how-we-use-the-system.md) (the Inbox and the Desk by role); [the sign-in
+  and sign-out check after a deploy](../sop/sign-in-check-after-deploy.md) (A8).
 - **Guides:** [sign-in](sign-in.md), [roles and access](roles-and-access.md).
 - **Work items:** P01, P53, P56, P58, P63, P85, P111, P112, P121, P133, P138, P139.
 - **Register entries:** FRAPPE-4, FRAPPE-5, FRAPPE-7, DRIVE-1, DMS-1, WEBMAIL-1, PROXY-7.

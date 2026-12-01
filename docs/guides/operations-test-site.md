@@ -112,7 +112,8 @@ Follow `docs/test-rebuild-runbook.md` for the commands. In order:
 
 ## 6. SOPs and related guides
 
-- Still without an SOP (inventory G8, G9): test-site deployment, the test data refresh, and the clean-up of
-  throwaway servers (H6). Their steps are in `docs/test-rebuild-runbook.md` and `docs/modules/test-refresh.md`.
+- SOPs: [test-site deployment](../sop/test-site-deployment.md) (G8), [the test data refresh](../sop/test-data-refresh.md)
+  (G9). Still without an SOP: the clean-up of throwaway servers (H6). The commands are in
+  `docs/test-rebuild-runbook.md` and `docs/modules/test-refresh.md`.
 - Guides: [building and deploying](operations-build-and-deploy.md), [release and promotion](operations-release-and-promotion.md).
 - Work items: P38, P54, P63, P65, P67, P71.

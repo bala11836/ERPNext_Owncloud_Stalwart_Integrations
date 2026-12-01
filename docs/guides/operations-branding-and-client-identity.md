@@ -92,7 +92,7 @@ GitHub private address.
 
 ## 6. SOPs and related guides
 
-- Still without an SOP (inventory J1, J2): the client-identity guard (diff search, fingerprints, leak response) and
-  replacing the branding per deployment.
+- SOPs: [the client-identity guard](../sop/client-identity-guard.md) (J1), [replacing the
+  branding](../sop/replace-branding.md) (J2).
 - Guides: [building and deploying](operations-build-and-deploy.md), [work items and records](operations-work-list-and-records.md).
 - Work items: P35, P84, P85, P92.

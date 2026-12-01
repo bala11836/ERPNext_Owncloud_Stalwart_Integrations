@@ -182,8 +182,10 @@ per person; sessions end after 30 minutes without activity.
   - [onboarding to UNformat ERP](../sop/onboarding-identity-and-biometrics.md) (A9 to A11, when built);
   - [how we use the system](../sop/how-we-use-the-system.md);
   - [admin alerts](../sop/admin-alerts-and-daily-checks.md) (A15).
-  - Still to write: A3 (first administrator and emergency sign-in), A5 (changing the providers), A8 (the sign-in
-    check after a deploy).
+  - [first administrator and emergency sign-in](../sop/first-administrator-and-emergency-sign-in.md) (A3),
+    [changing the providers](../sop/passkey-providers-change.md) (A5), [the sign-in check after a
+    deploy](../sop/sign-in-check-after-deploy.md) (A8), [device and session review](../sop/device-and-session-review.md)
+    (A12, draft), [dual approval](../sop/super-admin-dual-approval.md) (A13, draft).
 - **Guides:** [invite and onboard](invite-and-onboard.md), [roles and access](roles-and-access.md),
   [leavers](leavers.md), [the backup door](backup-door.md), [the Desk](desk-portal.md).
 - **Work items:** P08, P25, P49, P56, P77, P78, P79, P82, P83, P133, P139.

@@ -115,7 +115,8 @@ reads, with mail for what is serious.
 
 ## 6. SOPs and related guides
 
-- SOPs: [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md). Still without an SOP (inventory H2): a
-  reminder before a certificate expires (the probe warns under 14 days; no separate reminder).
+- SOPs: [alerts and daily checks](../sop/admin-alerts-and-daily-checks.md). [Certificates:
+  renewal and the expiry warning](../sop/certificate-expiry.md) (H2; whether a separate reminder is needed is an open
+  point).
 - Guides: [backups and recovery](operations-backups-and-recovery.md), [building and deploying](operations-build-and-deploy.md).
 - Work items: P53, P57, P72, P80, P128.

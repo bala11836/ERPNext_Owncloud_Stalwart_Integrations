@@ -23,7 +23,7 @@ class WhereItRuns(unittest.TestCase):
     def test_it_is_included_on_a_separate_last_line_of_the_hooks(self):
         last = [line for line in HOOKS.strip().splitlines() if line.strip()][-1]
         self.assertEqual(last, "app_include_js = (globals().get('app_include_js') or []) + "
-                               "['/assets/erpnext_drive_integrations/keyword-search-20261201.js?v=1']")
+                               "['/assets/erpnext_drive_integrations/keyword-search-20261201.js?v=2']")
         # the module header stays included before it (P153 adds its phone layout to that same line)
         self.assertIn("'/assets/erpnext_drive_integrations/module-header-20261115.js?v=7'", HOOKS)
         self.assertLess(HOOKS.index('module-header-20261115.js'), HOOKS.index('keyword-search-20261201.js'))
@@ -32,21 +32,40 @@ class WhereItRuns(unittest.TestCase):
         self.assertIn("const APPS=['erpnext','hrms','india_compliance'];", JS)
         # owner, 1 December 2026: the GST screens of India Compliance belong to ERPNext's search
         self.assertIn("const SCOPE={erpnext:['erpnext','india_compliance'],india_compliance:['erpnext','india_compliance'],hrms:['hrms']};", JS)
-        self.assertIn("const head=pageHead(),app=currentApp(),on=!!head&&APPS.includes(app);", JS)
+        self.assertIn("const head=pageHead(),app=currentApp(),on=!!head&&APPS.includes(app),docked=on&&phone();", JS)
         # the application on screen is the one whose sidebar Frappe shows
         self.assertIn("frappe.app?.sidebar?.get_sidebar_app?.()?.app_name", JS)
 
-    def test_it_sits_in_the_page_head_before_the_pages_own_buttons(self):
+    def test_it_is_named_command(self):
+        # owner, 2 December 2026: "name that field as Command"
+        self.assertIn("const words=T('Command');", JS)
+        self.assertIn("input.placeholder=words+' (/)';", JS)
+        self.assertNotIn('Search forms and reports', JS)
+
+    def test_on_a_desktop_it_sits_in_the_left_pane_just_above_reload(self):
+        # owner, 2 December 2026: "move it to left pane just above reload"
+        self.assertIn("document.querySelector('.body-sidebar .uf-fixed-actions')", JS)
+        self.assertIn("const reload=actions.querySelector('.uf-user-row[data-name=\"reload\"]');", JS)
+        self.assertIn("if(wrap.nextElementSibling!==reload)reload.before(wrap);", JS)
+        # in the folded rail it is an icon that opens the field beside it
+        self.assertIn(".body-sidebar-container:not(.expanded) .uf-ks.uf-ks-rail .uf-ks-toggle{display:flex!important}", JS)
+        self.assertIn("toggle.addEventListener('click',openField);", JS)
+
+    def test_where_an_application_has_no_fixed_rows_it_stays_in_the_page_head(self):
         self.assertIn("page.querySelector('.page-head .page-head-content')", JS)
         self.assertIn("const slot=head.querySelector('.standard-items-section');", JS)
         self.assertIn('slot.prepend(wrap)', JS)
 
-    def test_a_phone_width_page_shows_a_search_button_that_opens_the_field(self):
+    def test_at_phone_width_it_is_along_the_bottom_above_the_buttons(self):
+        # owner, 2 December 2026: "make it appear at the bottom while in mobile size"
         self.assertIn('const LIMIT=30,PHONE=768;', JS)
-        self.assertIn('@media (max-width:${PHONE-1}px){', JS)
-        self.assertIn(".uf-ks .uf-ks-toggle{display:flex}", JS)
-        self.assertIn(".uf-ks.uf-ks-open .uf-ks-field{display:flex;position:absolute;", JS)
-        self.assertIn("toggle.addEventListener('click',()=>{wrap.classList.add('uf-ks-open');input.focus();});", JS)
+        self.assertIn("if(docked){if(wrap.parentNode!==document.body)document.body.append(wrap);}", JS)
+        self.assertIn(".uf-ks.uf-ks-dock{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom);", JS)
+        self.assertIn("body.uf-bottom-bar-on .uf-ks.uf-ks-dock{bottom:calc(60px + env(safe-area-inset-bottom))}", JS)
+        # its results open upwards
+        self.assertIn("if(docked){const t=wrap.getBoundingClientRect().top;box.style.top='auto';box.style.bottom=Math.round(innerHeight-t+4)+'px';", JS)
+        # it follows the window across the phone line
+        self.assertIn("matchMedia('(max-width: '+(PHONE-0.02)+'px)').addEventListener('change',", JS)
 
     def test_it_runs_once_per_page(self):
         self.assertIn("if(window.__ufKeywordSearch)return;window.__ufKeywordSearch=true;", JS)
@@ -192,7 +211,8 @@ class Shortcut(unittest.TestCase):
         # owner, 1 December 2026: a key for the field, "yes"
         self.assertIn("if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||wrap.hidden||!wrap.isConnected)return;", JS)
         self.assertIn("if(t&&(t.isContentEditable||/^(input|textarea|select)$/i.test(t.tagName||'')))return;", JS)
-        self.assertIn("input.title=T('Press / to search')", JS)
+        self.assertIn("input.title=T('Press / to go here')", JS)
+        self.assertIn(" e.preventDefault();openField();", JS)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

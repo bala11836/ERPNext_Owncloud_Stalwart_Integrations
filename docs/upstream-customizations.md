@@ -336,10 +336,13 @@ Made against: v16.60.2 (`2df0425`).
   on its own). **Upgrade: re-check** the row and a search in each Desk application; **silent** if Frappe renames
   the class (the row would be hidden).
 - **Keyword search field (P31, first step; owner, 1 December 2026; made against Frappe 16.60.2):**
-  `public/keyword-search-20261201.js` puts a search field of ours (`.uf-ks`) at the start of the page head's
-  `.standard-items-section` (found through `frappe.container.page`) on every page whose sidebar app
-  (`frappe.app.sidebar.get_sidebar_app()`) is ERPNext or Frappe HR; under 768 px it is a button that opens the
-  field. It reads `frappe.boot.user.can_read`, `can_create`, `can_search`, `can_get_report`,
+  `public/keyword-search-20261201.js` puts a field of ours named Command (`.uf-ks`; owner, 2 December 2026) on every
+  page whose sidebar app (`frappe.app.sidebar.get_sidebar_app()`) is ERPNext, Frappe HR or India Compliance: on a
+  desktop in the module header's fixed rows (`.body-sidebar .uf-fixed-actions`), just before the Reload row
+  (`.uf-user-row[data-name="reload"]`), as an icon in the folded rail that opens the field beside it; under 768 px
+  fixed along the bottom, above the phone bar of P153 (`body.uf-bottom-bar-on`), with its results opening upwards;
+  where an application has no fixed rows, at the start of the page head's `.standard-items-section` (found through
+  `frappe.container.page`). It reads `frappe.boot.user.can_read`, `can_create`, `can_search`, `can_get_report`,
   `frappe.boot.allowed_reports` (with `module`, `report_type`, `ref_doctype`), `page_info` (`module`,
   `system_page`), `module_sidebars` (`app`, `module`, `label`, Link items with `link_type`/`link_to`/`filters`),
   `module_app`, `app_rail_host`, `single_types` and `tree_view_doctypes`, and asks our

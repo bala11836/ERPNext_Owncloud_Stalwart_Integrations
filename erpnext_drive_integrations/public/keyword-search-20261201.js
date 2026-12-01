@@ -1,6 +1,7 @@
 /* P31, first step (owner, 1 December 2026): "build a search field so users can search with keywords and get into
    that directly. these forms and fields are relevant to the modules and roles of the user logged in".
-   A keyword field at the top of every ERPNext and Frappe HR page. It lists the modules, forms (lists, settings and
+   A keyword field, named Command (owner, 2 December 2026), on every ERPNext, Frappe HR and India Compliance page:
+   in the left pane above Reload on a desktop, along the bottom at phone width (it was in the page's head before). It lists the modules, forms (lists, settings and
    new forms), reports and pages of the application on screen that the person may open. Everything comes from
    Frappe's own permission-filtered data: frappe.boot.user.can_read / can_create / can_search / can_get_report,
    frappe.boot.allowed_reports, page_info, module_sidebars, module_app, plus one read-only question for each
@@ -35,6 +36,23 @@ const style=document.createElement('style');style.id='uf-keyword-search-style';s
  .uf-ks.uf-ks-open .uf-ks-field{display:flex;position:absolute;left:8px;right:8px;top:50%;transform:translateY(-50%);width:auto;height:36px;z-index:5;background:var(--fg-color,#fff);box-shadow:0 0 0 1px var(--border-color),var(--shadow-sm,0 1px 2px rgba(0,0,0,.1))}
  .uf-ks.uf-ks-open .uf-ks-field input{height:34px;font-size:16px}
 }
+/* Owner, 2 December 2026: the field is named Command; on a desktop it sits in the left pane's fixed rows, just above
+   Reload (as an icon in the folded rail, opening the field beside it); at phone width along the bottom, above the
+   row of buttons, with its results opening upwards. */
+.uf-ks.uf-ks-rail{flex:none;width:100%;margin:0 0 2px}
+.uf-ks.uf-ks-rail .uf-ks-field{height:28px}
+.uf-ks.uf-ks-rail .uf-ks-toggle{width:100%;height:28px;justify-content:center}
+.body-sidebar-container.expanded .uf-ks.uf-ks-rail .uf-ks-toggle,.body-sidebar-container:not(.expanded) .uf-ks.uf-ks-rail:not(.uf-ks-open) .uf-ks-field{display:none!important}
+.body-sidebar-container:not(.expanded) .uf-ks.uf-ks-rail .uf-ks-toggle{display:flex!important}
+.body-sidebar-container:not(.expanded) .uf-ks.uf-ks-rail.uf-ks-open .uf-ks-field{display:flex!important;position:fixed;left:var(--uf-ks-left,60px);top:var(--uf-ks-top,120px);width:320px;height:32px;z-index:1041;background:var(--fg-color,#fff);box-shadow:0 0 0 1px var(--border-color),var(--shadow-lg,0 8px 24px rgba(0,0,0,.15))}
+.uf-ks.uf-ks-dock{position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom);z-index:1019;flex:none;margin:0;padding:6px 8px;background:var(--bg-color,#fff);border-top:1px solid var(--border-color)}
+body.uf-bottom-bar-on .uf-ks.uf-ks-dock{bottom:calc(60px + env(safe-area-inset-bottom))}
+.uf-ks.uf-ks-dock .uf-ks-toggle{display:none!important}
+.uf-ks.uf-ks-dock .uf-ks-field{display:flex!important;position:static!important;transform:none!important;width:100%!important;height:36px;box-shadow:none}
+.uf-ks.uf-ks-dock input{height:34px;font-size:16px}
+body.uf-ks-docked .main-section{padding-bottom:56px!important}
+body.uf-ks-docked.uf-bottom-bar-on .main-section{padding-bottom:116px!important}
+body.uf-module-header:not(.sidebar-collapsed) .uf-ks.uf-ks-dock{display:none!important}
 .uf-ks-list{position:fixed;z-index:1040;margin:0;padding:4px;list-style:none;overflow-y:auto;max-height:min(60vh,420px);border-radius:var(--border-radius-md,8px);background:var(--fg-color,#fff);color:var(--text-color);box-shadow:0 0 0 1px var(--border-color),var(--shadow-lg,0 8px 24px rgba(0,0,0,.15))}
 .uf-ks-list[hidden]{display:none!important}
 .uf-ks-list li{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 8px;border-radius:var(--border-radius,6px);cursor:pointer;font-size:var(--text-sm,13px)}
@@ -124,14 +142,20 @@ const toggle=wrap.querySelector('.uf-ks-toggle'),field=wrap.querySelector('.uf-k
 const box=document.createElement('ul');box.id='uf-ks-list';box.className='uf-ks-list';box.setAttribute('role','listbox');box.hidden=true;
 let results=[],active=-1,dressed=false;
 function dress(){if(dressed||!window.frappe?.utils?.icon)return;dressed=true;
- const words=T('Search forms and reports');toggle.innerHTML=icon('search');toggle.title=words;toggle.setAttribute('aria-label',words);
- field.insertAdjacentHTML('afterbegin',icon('search'));input.placeholder=words+'  (/)';input.title=T('Press / to search');input.setAttribute('aria-label',words);}
+ const words=T('Command');toggle.innerHTML=icon('search');toggle.title=words;toggle.setAttribute('aria-label',words);
+ field.insertAdjacentHTML('afterbegin',icon('search'));input.placeholder=words+' (/)';input.title=T('Press / to go here');input.setAttribute('aria-label',words);}
 function phone(){return window.innerWidth<PHONE;}
 function place(){
- if(box.hidden)return;const r=(phone()?field:input.closest('.uf-ks-field')).getBoundingClientRect(),vw=document.documentElement.clientWidth;
+ if(box.hidden)return;const r=field.getBoundingClientRect(),vw=document.documentElement.clientWidth,docked=wrap.classList.contains('uf-ks-dock');
  const width=phone()?vw-16:Math.min(Math.max(r.width,360),vw-16),left=phone()?8:Math.max(8,Math.min(r.left,vw-8-width));
- box.style.top=Math.round(r.bottom+4)+'px';box.style.left=Math.round(left)+'px';box.style.width=Math.round(width)+'px';
+ /* along the bottom the list opens upwards, over the page, never under the keyboard's edge */
+ if(docked){const t=wrap.getBoundingClientRect().top;box.style.top='auto';box.style.bottom=Math.round(innerHeight-t+4)+'px';box.style.maxHeight=Math.max(120,Math.round(t-12))+'px';}
+ else{box.style.bottom='';box.style.maxHeight='';box.style.top=Math.round(r.bottom+4)+'px';}
+ box.style.left=Math.round(left)+'px';box.style.width=Math.round(width)+'px';
 }
+/* In the folded desktop rail the field opens beside its icon. */
+function openField(){if(wrap.classList.contains('uf-ks-rail')){const t=toggle.getBoundingClientRect();if(t.width){document.body.style.setProperty('--uf-ks-left',Math.round(t.right+8)+'px');document.body.style.setProperty('--uf-ks-top',Math.round(t.top-2)+'px');}}
+ wrap.classList.add('uf-ks-open');input.focus();}
 function mark(label,words){
  const frag=document.createDocumentFragment(),low=label.toLowerCase(),hit=new Array(label.length).fill(false);
  for(const w of words){let i=low.indexOf(w);while(i>=0&&w){for(let k=i;k<i+w.length;k++)hit[k]=true;i=low.indexOf(w,i+w.length);}}
@@ -168,25 +192,36 @@ input.addEventListener('keydown',e=>{
  else if(e.key==='Tab')hide();
 });
 input.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==input){hide();if(!input.value.trim())collapse();}},120));
-toggle.addEventListener('click',()=>{wrap.classList.add('uf-ks-open');input.focus();});
+toggle.addEventListener('click',openField);
 /* "/" goes to the field (owner, 1 December 2026: a key for it, "yes"), as in many web apps; only when the person is
    not typing somewhere else, and Frappe's own Ctrl+K and Ctrl+G stay as they are. */
 document.addEventListener('keydown',e=>{
  if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||wrap.hidden||!wrap.isConnected)return;
  const t=e.target;if(t&&(t.isContentEditable||/^(input|textarea|select)$/i.test(t.tagName||'')))return;
- e.preventDefault();wrap.classList.add('uf-ks-open');input.focus();
+ e.preventDefault();openField();
 });
 addEventListener('resize',place);addEventListener('scroll',place,true);
 
 // ---- keep the field in the page on screen, for the two applications only ----
 function pageHead(){const page=window.frappe?.container?.page;return(page&&page.querySelector&&page.querySelector('.page-head .page-head-content'))||[...document.querySelectorAll('.page-head .page-head-content')].find(el=>el.offsetParent)||null;}
 let queued=false;
+/* Where the field goes: along the bottom at phone width; on a desktop in the left pane's fixed rows, just above
+   Reload (module-header-20261115.js draws them); in the page's head where an application has no such rows. */
 function update(){
  queued=false;if(!window.frappe?.boot?.user)return;dress();
- const head=pageHead(),app=currentApp(),on=!!head&&APPS.includes(app);
- if(on){const slot=head.querySelector('.standard-items-section');
-  if(slot){if(wrap.parentNode!==slot||slot.firstElementChild!==wrap)slot.prepend(wrap);}else if(wrap.parentNode!==head)head.append(wrap);
+ const head=pageHead(),app=currentApp(),on=!!head&&APPS.includes(app),docked=on&&phone();
+ const actions=!docked&&document.querySelector('.body-sidebar .uf-fixed-actions');
+ if(on){
+  if(docked){if(wrap.parentNode!==document.body)document.body.append(wrap);}
+  else if(actions){const reload=actions.querySelector('.uf-user-row[data-name="reload"]');
+   if(reload){if(wrap.nextElementSibling!==reload)reload.before(wrap);}else if(wrap.parentNode!==actions)actions.append(wrap);}
+  else{const slot=head.querySelector('.standard-items-section');
+   if(slot){if(wrap.parentNode!==slot||slot.firstElementChild!==wrap)slot.prepend(wrap);}else if(wrap.parentNode!==head)head.append(wrap);}
   if(!box.isConnected)document.body.append(box);}
+ const rail=on&&!docked&&!!actions;
+ if(wrap.classList.contains('uf-ks-dock')!==docked)wrap.classList.toggle('uf-ks-dock',docked);
+ if(wrap.classList.contains('uf-ks-rail')!==rail)wrap.classList.toggle('uf-ks-rail',rail);
+ if(document.body.classList.contains('uf-ks-docked')!==docked)document.body.classList.toggle('uf-ks-docked',docked);
  if(wrap.hidden===on){wrap.hidden=!on;if(!on){hide();collapse();}}
 }
 function refresh(){if(queued)return;queued=true;requestAnimationFrame(update);}
@@ -194,4 +229,5 @@ const start=()=>{new MutationObserver(refresh).observe(document.body,{childList:
 if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
 let wired=false;const boot=setInterval(()=>{refresh();if(!wired&&window.jQuery){wired=true;jQuery(document).on('page-change sidebar-expand',refresh);}},250);setTimeout(()=>clearInterval(boot),30000);
 addEventListener('pageshow',refresh);
+matchMedia('(max-width: '+(PHONE-0.02)+'px)').addEventListener('change',()=>{hide();collapse();refresh();});
 })();

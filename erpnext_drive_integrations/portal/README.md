@@ -160,9 +160,10 @@ person's button with About, font size, mode and Sign out.
 
 ### Keyword search on every ERPNext and Frappe HR page (P31, first step)
 
-A search field at the top of every ERPNext and Frappe HR page (`public/keyword-search-*.js`), in the page's title
-row before its own buttons. On a phone-width page (under 768 px) it is a search button that opens the field across
-the title row. Typing keywords lists, best match first, the modules, lists, settings, new forms, reports and pages of
+A keyword field named **Command** on every ERPNext, Frappe HR and India Compliance page
+(`public/keyword-search-*.js`): on a desktop in the left pane's fixed rows, just above Reload (an icon in the folded
+rail, which opens the field beside it); on a phone-width page (under 768 px) along the bottom, above the row of
+buttons, with its results opening upwards (owner, 2 December 2026). Typing keywords lists, best match first, the modules, lists, settings, new forms, reports and pages of
 the application on screen that the person may open; every keyword must match. Arrow keys and Enter, or a click,
 open one; Escape clears the field, a second Escape leaves it. **/** goes to the field when the person is not typing
 elsewhere. ERPNext's search also covers the India Compliance (GST) screens, and the field shows in that app too.

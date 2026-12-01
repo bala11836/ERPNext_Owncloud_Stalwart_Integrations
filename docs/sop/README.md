@@ -50,10 +50,11 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | B1 | Build, sign and distribute the app (and signing-key custody) | maintainer, owner go | each release | designed; key custody a gap | — | yes |
-| B2 | Photo-store Drive account and its token renewal | operator | set-up, renewal failure | in use | — | yes |
-| B3 | Per-person storage quota and camera viewers | admin | joiner, request | designed | — | yes |
+| B2 | Photo-store Drive account and its token renewal | operator | set-up, renewal failure | in use | [photo store account](photo-store-drive-account.md) | yes |
+| B3 | Drive spaces and their members; the Admin role in Drive; per-person storage quota (not decided) and camera viewers ([cameras](cameras.md)) | owner decides; admin | new space, joiner, request, quarterly | in use (spaces); quota not decided | [Drive spaces](drive-spaces-and-access.md) | yes |
 | B4 | Lost or stolen phone (remote wipe, key removal, sessions ended) | employee, admin | loss or theft | **gap** | — | no |
 | B5 | Camera access on the Desk (admins only for now) and the ERP's account on the recorder, its password and token (P87) | owner decides; admin, operator | access change, set-up, rotation | designed | [cameras](cameras.md) | yes |
+| B6 | The phone alert key (Firebase): placed per site, restricted to the app, rotated | owner, operator | set-up, exposure, yearly | in use | [phone alert key](phone-alert-key.md) | yes |
 
 ### C. Attendance and HR
 
@@ -75,20 +76,20 @@ private companion.
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| D1 | Sender accounts and their source-address restriction | operator | network change, recreate | in use | — | yes |
-| D2 | Shared mailbox membership and send-as | admin | joiner, role change | in use, not described | — | yes |
-| D3 | Mail server after a restart (settings reload) | operator | reboot, upgrade | in use; missing from the reboot list | — | yes |
-| D4 | Mail archive access and its access-log review | archive reader, admin | business or legal request | in use; log review a gap | — | yes |
-| D5 | Seven-year purge and the staff notice | owner, admin | before enabling the purge | designed | — | yes |
-| D6 | Mail domain cutover, MX and reverse-DNS changes | owner, operator | cutover | designed | — | yes |
+| D1 | Sender accounts and their source-address restriction | operator | network change, recreate | in use | [sender accounts](mail-sender-accounts.md) | yes |
+| D2 | Mailbox membership and send-as (shared, and the personal ones moved from the old provider) | owner decides; admin | joiner, role change, leaver, quarterly | in use | [mailboxes](mailboxes-and-membership.md) | yes |
+| D3 | Mail server after a restart (settings reload) | operator | reboot, upgrade | in use | [mail server restart](mail-server-restart.md) | yes |
+| D4 | Mail archive access and its access-log review | owner approves; archive reader | business or legal request; quarterly review | in use | [mail archive](mail-archive-access.md) | yes |
+| D5 | Keeping company mail, drafts clean-up, the seven-year purge (staff notice not decided) | owner, operator | set-up; before enabling the purge | in use (keeping); purge after review | [mail retention](mail-retention-and-purge.md) | yes |
+| D6 | Mail domain cutover, MX and reverse-DNS changes | owner, operator | cutover | designed (paused) | [domain cutover](mail-domain-cutover.md) | yes |
 
 ### E. Documents, Drive and editor
 
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
-| E1 | A file will not open (do not delete; rescue, restore a version) | user, admin | incident | in use | — | no |
-| E2 | Editor bridge after a Drive restart | operator | restart, release | in use by hand | — | yes |
-| E3 | Document-worker enrolment per owner | operator | new owner, test refresh | in use | — | yes |
+| E1 | A file will not open (do not delete; rescue, restore a version) | user, admin | incident | in use | [file will not open](file-will-not-open.md) | no |
+| E2 | Editor bridge after a Drive restart | operator | restart, release, repair alert | in use (automatic, checked by hand) | [editor after a Drive restart](editor-bridge-after-drive-restart.md) | yes |
+| E3 | Document-worker enrolment per owner | operator | new owner, leaver, test refresh | in use | [document worker](document-worker-enrolment.md) | yes |
 | E4 | Vendor KYC and amendment review | ERP staff, approver | vendor onboarding | in use, no checklist | — | no |
 
 ### F. Backups and recovery
@@ -149,13 +150,22 @@ private companion.
 | J3 | Demo site per prospect | admin | new prospect | designed | — | yes |
 | J4 | Test outbound allow list and test recipients' consent | admin | test flows | designed | — | yes |
 | J5 | Licence and contract review before the first client | owner | before the first client | open | — | yes |
+| J6 | The company front page: profile texts and look, the production route | owner, operator | set-up, change of look or domain | in use | [front page](website-front-page.md) | yes |
+
+### K. Chat
+
+| # | Procedure | Who | When | Status | SOP | Private |
+|---|---|---|---|---|---|---|
+| K1 | The company's list of chat spaces and rooms; what the bot keeps by itself | owner decides; admin | new office or site, quarterly | in use | [chat spaces and rooms](chat-spaces-and-rooms.md) | yes |
 
 ### Gaps to settle (no procedure yet, or only a draft)
 
 Lost or stolen phone (B4); attendance corrections and
-cancel rules (C6); app signing-key custody (B1); secret rotation (H1); the archive access-log review (D4); the mail server reload missing from the reboot list (D3); test clean-up (H6); vendor KYC checklist (E4).
+cancel rules (C6); app signing-key custody (B1); secret rotation (H1); test clean-up (H6); vendor KYC checklist (E4).
 
 Written on 1 December 2026, with the owner's decisions of the same day: the offline USB copy (F2), restoring a single file, record or mailbox (F6), the break-glass deploy (G10), certificate warnings (H2), impersonation (A6) and dual approval (A13, to be built under P28). The workflow guides (`docs/guides/`) link each SOP from their part 6.
+
+Written on 1 December 2026 for P162 (every decision in its SOP), workspace apps: Drive spaces (B3), the photo store account (B2), the phone alert key (B6), the mail sender accounts (D1), mailboxes (D2), the mail server after a restart (D3), the mail archive (D4), mail retention and the purge (D5), the domain cutover (D6), a file that will not open (E1), the editor after a Drive restart (E2), the document worker (E3), the front page (J6) and the chat list (K1). Still to decide by the owner: a per-person Drive quota (B3), the staff notice before the mail purge (D5) and how often the archive reader's sign-ins are reviewed (D4; quarterly until decided).
 
 ## Template
 

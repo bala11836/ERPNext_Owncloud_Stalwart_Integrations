@@ -120,6 +120,12 @@ class FacePinsTest {
         val wide = dst.copyOf(8).let { d -> val top = d.maxOf { abs(it) }; DoubleArray(8) { d[it] / top * 1.7e308 } }
         assertTrue("the inputs are finite", (four + wide).all { it.isFinite() })
         assertEquals(null, FaceMaths.homography(four, wide))
+        // 468 finite but huge points take the many-point path (RANSAC): float cannot hold them, so no set of four finds
+        // inliers and the result is null, never a homography that is not a number.
+        val huge = DoubleArray(src.size) { src[it] * 1e300 }
+        val hugeDst = DoubleArray(dst.size) { dst[it] * 1e300 }
+        assertTrue("the inputs are finite", (huge + hugeDst).all { it.isFinite() } && huge.size == POINTS * 2)
+        assertEquals(null, FaceMaths.homography(huge, hugeDst))
         val uv = FloatArray(POINTS * 2) { line[it].toFloat() }
         val frames = (0 until 6).map { Frame(1, uv = uv, yaw = it * 12.0, iod = 60.0) }
         assertEquals(null, flatScore(frames))

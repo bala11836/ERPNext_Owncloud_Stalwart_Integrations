@@ -11,10 +11,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The notices file the build bundles (mobile-native/THIRD-PARTY-NOTICES.md, copied by the build's copyNotices task). */
 const val NOTICES_ASSET = "THIRD-PARTY-NOTICES.md"
@@ -26,13 +30,14 @@ fun noticeParts(context: Context): List<String> =
         ?: listOf("The notices are missing from this build. They are in THIRD-PARTY-NOTICES.md of the app's source.")
 
 /**
- * Licences: the open-source licences and notices of everything in this app, word for word, as plain text. The app's
- * own code is AGPL-3.0-or-later; the libraries, the code ported from OpenCV and the face add-on's files keep theirs.
+ * Licences: the open-source licences and notices of everything in this app, word for word, as plain text in a fixed-width
+ * font (as the licence files are written). The app's own code is AGPL-3.0-or-later; the libraries, the code ported from
+ * OpenCV and the face add-on's files keep theirs. The file is 4.5 MB, so it is read and split away from the main thread.
  */
 @Composable
 fun LicencesScreen() {
     val context = LocalContext.current
-    val parts = remember { noticeParts(context) }
+    val parts by produceState<List<String>?>(null) { value = withContext(Dispatchers.Default) { noticeParts(context) } }
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(Look.Gap),
@@ -45,6 +50,13 @@ fun LicencesScreen() {
                 Modifier.widthIn(max = 640.dp), style = MaterialTheme.typography.bodyLarge, color = Look.Ink,
             )
         }
-        items(parts) { Text(it, Modifier.widthIn(max = 640.dp).padding(bottom = 2.dp), style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
+        val shown = parts
+        if (shown == null) {
+            item { Text("Loading the licences…", style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
+        } else {
+            items(shown) {
+                Text(it, Modifier.widthIn(max = 640.dp).padding(bottom = 2.dp), style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace, color = Look.Ink)
+            }
+        }
     }
 }

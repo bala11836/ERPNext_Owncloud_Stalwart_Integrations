@@ -738,7 +738,7 @@
       "status": "adopted",
       "note": "3,336 synthetic people, kept as AuraFace numbers only (no picture) in the test-site crowd (custom_hr/test_crowd/); credit: ControlFace10K by HuMInGameLab; the native app carries the same numbers on the phone (strangers.bin, sha256 5cab3395...1f32; MD, 1 December 2026), outside the repository",
       "not_watched": "a fixed dataset, used once to make the test crowd (tools/make_face_test_crowd.py)",
-      "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0)"
+      "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no pictures"
     },
     {
       "name": "OpenCV for Android",

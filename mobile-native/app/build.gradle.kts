@@ -196,7 +196,22 @@ tasks.register("checkReleaseContents") {
     dependsOn("assembleRelease")
     val apks = releaseApks
     val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
+    val graph = configurations.named("releaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent }
     doLast {
+        // Every module of the release build has its row in the notices' section 2, and no other module does: adding or
+        // bumping a library stops the build until tools/notices.py has made its notices.
+        val inBuild = sortedSetOf<String>()
+        val seen = mutableSetOf<org.gradle.api.artifacts.component.ComponentIdentifier>()
+        fun walk(c: org.gradle.api.artifacts.result.ResolvedComponentResult) {
+            if (!seen.add(c.id)) return
+            (c.id as? org.gradle.api.artifacts.component.ModuleComponentIdentifier)?.let { inBuild += "${it.group}:${it.module}:${it.version}" }
+            c.dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { walk(it.selected) }
+        }
+        walk(graph.get())
+        val section = notices.readText().substringAfter("## 2. Libraries in the app").substringBefore("## 3.")
+        val inNotices = Regex("""^\| ([\w.\-]+:[\w.\-]+) \| ([^ |]+) \|""", RegexOption.MULTILINE).findAll(section)
+            .map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSortedSet()
+        check(inBuild == inNotices) { "THIRD-PARTY-NOTICES.md is not the release build's: not in the notices ${inBuild - inNotices}, not in the build ${inNotices - inBuild}; run tools/notices.py" }
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         val found = ZipFile(apk).use { zip ->
             val dex = zip.entries().asSequence().filter { it.name.endsWith(".dex") }

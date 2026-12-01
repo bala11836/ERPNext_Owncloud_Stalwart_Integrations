@@ -116,6 +116,7 @@ What `convert.py` takes care of, so the steps above stay simple:
   `os.startfile` (each only where the platform has it), and `_winapi.CreateProcess` on Windows. `os.popen`,
   `subprocess.run` and the other `subprocess` helpers go through `Popen`. A test run that logged every attempt recorded none. The original conversion ran without onnx-simplifier and without `flatc` on `PATH`, so both settings
   give the same bytes as the published files.
+  This is a guard on Python-level calls only (tested on Windows), not a sandbox: native code or `ctypes` could still start a program, and on Linux `_posixsubprocess.fork_exec` is not covered.
 - Everything else is the original call: `batch_size=1` and `check_onnx_tf_outputs_elementwise_close_full=True`
   (onnx2tf compares every intermediate tensor with ONNX Runtime; all of them matched).
 

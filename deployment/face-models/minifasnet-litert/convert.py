@@ -4,7 +4,8 @@ All network access is blocked before any conversion tool is imported (onnx2tf wo
 otherwise download a sample image set from the internet for its self-check). Starting
 another program is refused from before numpy and onnx2tf are imported: subprocess.Popen,
 os.system, os.exec*, os.spawn*, os.posix_spawn* and os.startfile (those the platform has)
-and _winapi.CreateProcess on Windows raise instead.
+and _winapi.CreateProcess on Windows raise instead. This guards Python-level calls only (tested on
+Windows); it is not a sandbox: native code or ctypes could still start a program.
 
 Usage, from a working folder OUTSIDE the repository checkout that holds models/<name>.onnx:
     python -I convert.py MiniFASNetV2

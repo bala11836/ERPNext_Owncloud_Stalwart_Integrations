@@ -98,5 +98,6 @@ def app_version():
     except Exception:  # no request (a background job)
         value = ''
     if not value:  # a background job saving for an app request (face_sync's re-check, P158 6(b))
-        value = str((getattr(frappe, 'flags', None) or {}).get('app_version') or '').strip()
+        # frappe.flags is a frappe._dict (attribute access, None when missing); a test's fake may be a namespace.
+        value = str(getattr(getattr(frappe, 'flags', None), 'app_version', None) or '').strip()
     return value if APP_VERSION.fullmatch(value) else None

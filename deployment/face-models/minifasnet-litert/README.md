@@ -190,3 +190,12 @@ a phone. Advisories at the pinned versions (GitHub Advisory Database and OSV.dev
 data, symlinks, the model hub or untrusted JSON. None applies to this use (trusted, pinned input; no external data;
 no hub; network blocked), so they were accepted for the build only. A newer onnx needs an onnx2tf that supports it
 and a rebuild through a pull request. No advisories for the other 53 pins.
+
+## Our own copy of the build
+
+`build-files.json` lists every package file the build installed (55, from PyPI) and the NuGet Python 3.11.3 package
+it ran on, each with its publisher URL and SHA-256 (checked against PyPI and against the files we installed). The
+upstream-copies job (`tools/upstream_copies.py`, P124) keeps a copy of each, so a rebuild never depends on PyPI or
+NuGet still serving them; to rebuild from our copy, fetch the files from the copy store by their SHA-256 and install
+with `pip install --no-index --find-links <folder> --require-hashes -r requirements.txt`. ONNX Runtime's GitHub
+repository answered 404 on 1 December 2026 (its PyPI releases continue); that is one reason the copy matters.

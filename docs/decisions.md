@@ -3029,7 +3029,18 @@ check themselves in keep their existing workflows.
     ship" under the release rule; it is recorded so the next rebuild re-checks it.
 - **Watched from now on:** the five tools are in `deployment/upstream-watch.json` with exposure `build`, their
   versions read from `requirements.txt` (a new `requirements` field the watch reads), so their releases, advisories
-  and licences are reported like every other component. This replaces the `not_watched` reasons of #229.
+  and licences are reported like every other component. This replaces the `not_watched` reasons of #229. The onnx
+  advisories are decided in `docs/upstream-findings.json` (not affected, with the reasons above).
+- **ONNX Runtime's repository is gone from GitHub (finding, 1 December 2026):** `github.com/microsoft/onnxruntime`
+  answers 404 on the web and through the API, while PyPI still lists 1.32.0 (13 November 2026) and points its
+  download link there. Our exposure: build-only, pinned 1.18.1, and we hold our own copy of the exact wheel. Decision
+  in `docs/upstream-findings.json` (`moved:onnxruntime@1.18.1`): watch for its new home; no action while we hold our
+  copy; re-checked at the quarterly recovery check. The watch follows it through OSV (PyPI) meanwhile.
+- **Our own copy of the build:** every package file the build installed (55, from PyPI) and the NuGet Python 3.11.3
+  package it ran on are listed with their publisher URL and SHA-256 in
+  `deployment/face-models/minifasnet-litert/build-files.json`; `tools/upstream_copies.py` keeps them like the other
+  release files (P124: the copy store and its protected RustFS bucket, and GitHub's registry when main runs the job),
+  so a rebuild never depends on PyPI or NuGet still serving them.
 - **Where:** `deployment/face-models/minifasnet-litert/` (the files, `SHA256SUMS`, `convert.py`,
   `requirements.txt`, `README.md` with the build record and the comparison), `docs/sop/face-model-files-built-by-us.md`
   (C16: rebuild, compare answers, replace only by pull request), `docs/open-source.json`,

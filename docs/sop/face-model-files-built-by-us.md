@@ -46,8 +46,9 @@ same answers. This SOP is how a person rebuilds, checks or replaces them, so nob
 
 - The build and the comparison: the pull request and `docs/decisions.md`.
 - The tool versions and advisories: `requirements.txt`, `docs/open-source.json`, `deployment/upstream-watch.json`.
-- The files themselves: this repository, and our own copies (the upstream-copies job copies the pinned ONNX
-  sources; the built files are in the repository's history).
+- The files themselves: this repository. Our own copies: the upstream-copies job keeps the pinned ONNX sources and
+  every build package and the Python package listed in `build-files.json` (P124). A rebuild that changes a tool
+  regenerates `build-files.json` in the same pull request.
 
 ## When it goes wrong
 

@@ -66,5 +66,8 @@ internal object FasSynthetic {
         return ByteArray(w * h * 3) { k -> (p[k / 3] shr (8 * (k % 3))).toByte() }
     }
 
+    /** Case i of the sharpness check (Trial.kt's quality()): the picture's seed and its height; its width is 160. */
+    fun qualityCase(i: Int): Pair<Long, Int> = r(i, 20) to if (i < 4) i + 1 else 1 + (r(i, 21) % 640).toInt()
+
     private const val M = 0xFFFFFFFFL
 }

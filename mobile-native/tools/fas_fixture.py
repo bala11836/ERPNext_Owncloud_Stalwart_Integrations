@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
-"""MiniFASNet's input without OpenCV: the reference answers, made by OpenCV itself on synthetic pictures.
+"""The face's image steps without OpenCV: the reference answers, made by OpenCV itself on synthetic pictures.
 
-    python -I mobile-native/tools/fas_fixture.py write   # app/src/test/resources/fas_opencv.txt
-    python -I mobile-native/tools/fas_fixture.py models  # LiteRT float32 against OpenCV DNN on the same inputs
+    python -I mobile-native/tools/fas_fixture.py write    # app/src/test/resources/fas_opencv.txt (MiniFASNet input)
+    python -I mobile-native/tools/fas_fixture.py quality  # app/src/test/resources/quality_opencv.txt (grey, sharpness)
+    python -I mobile-native/tools/fas_fixture.py models   # LiteRT float32 against OpenCV DNN on the same inputs
 
 Needs numpy and opencv-python 5.0 (the app's OpenCV version); `models` also needs ai-edge-litert and the four model
 files in --models (MiniFASNetV2/V1SE .onnx and _float32.tflite). Every picture is computed from its case number
 (no file, no person: rule P95). The same pictures are made by FasSynthetic.kt (the JVM test and the phone's
-comparison in the test build), so both sides see identical bytes. Nothing here downloads anything.
+comparison in the test build), so both sides see identical bytes. Nothing here downloads anything: the network is
+switched off below, before any library is imported (a converter fetched sample pictures on 1 Dec 2026).
 """
 import argparse
 import hashlib
 import pathlib
+import socket
 import sys
+
+
+def _no_network(*args, **kwargs):
+    raise RuntimeError('this tool never uses the network (rule P95: no downloaded sample pictures)')
+
+
+socket.socket.connect = socket.socket.connect_ex = _no_network
+socket.create_connection = socket.getaddrinfo = _no_network
 
 import cv2
 import numpy as np
@@ -22,7 +33,9 @@ CASES = 600
 FRAMES = [(240, 320), (320, 240), (480, 640), (640, 480), (720, 1280), (1280, 720)]
 SIZES = [2, 3, 7, 40, 79, 80, 81, 120, 159, 160, 161, 240, 320, 400, 641]  # resize alone: every pair (w, h)
 SCALES = [2.7, 4.0]  # MiniFASNetV2, MiniFASNetV1SE
-OUT = pathlib.Path(__file__).resolve().parents[1] / 'app' / 'src' / 'test' / 'resources' / 'fas_opencv.txt'
+RES = pathlib.Path(__file__).resolve().parents[1] / 'app' / 'src' / 'test' / 'resources'
+OUT = RES / 'fas_opencv.txt'
+QUALITY = 300  # Trial.kt's quality(): pictures 160 pixels wide, 1 to 640 high
 M = 0xFFFFFFFF
 
 
@@ -111,8 +124,35 @@ def write():
     for name, out, c in cases():
         lines.append(f"{name} {'-' if c is None else ' '.join(map(str, c))} "
                      f"{'-' if out is None else hashlib.sha256(out.tobytes()).hexdigest()}")
-    OUT.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-    print(f'wrote {OUT} ({len(lines) - 2} cases)')
+    save(OUT.name, lines)
+
+
+def sha(a):
+    return hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()
+
+
+def save(name, lines):
+    """Written with LF line ends on every system, as the repository keeps them."""
+    (RES / name).write_bytes(('\n'.join(lines) + '\n').encode('utf-8'))
+    print(f'wrote {name} ({len(lines)} lines)')
+
+
+def quality_case(i):
+    """Case i of the sharpness check: the picture's seed and height (its width is always 160)."""
+    return r(i, 20), [1, 2, 3, 4][i] if i < 4 else 1 + r(i, 21) % 640
+
+
+def quality():
+    """Grey (COLOR_RGBA2GRAY), Laplacian (CV_64F, 3 x 3, reflect-101), its variance (meanStdDev) and the mean grey."""
+    lines = ['# Trial.kt quality(), made by OpenCV ' + cv2.__version__ + ' on synthetic pictures 160 wide (FasSynthetic.kt).',
+             '# mobile-native/tools/fas_fixture.py quality. case, height, sha256 of the grey bytes, brightness, sharpness']
+    for i in range(QUALITY):
+        seed, h = quality_case(i)
+        rgba = cv2.cvtColor(picture(seed, 160, h), cv2.COLOR_BGR2RGBA)  # as Utils.bitmapToMat gives an opaque bitmap
+        grey = cv2.cvtColor(rgba, cv2.COLOR_RGBA2GRAY)
+        _, sd = cv2.meanStdDev(cv2.Laplacian(grey, cv2.CV_64F))
+        lines.append(f'{i} {h} {sha(grey)} {float(cv2.mean(grey)[0])!r} {float(sd[0, 0] * sd[0, 0])!r}')
+    save('quality_opencv.txt', lines)
 
 
 def models(folder):
@@ -148,8 +188,11 @@ def models(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('what', choices=['write', 'models'])
+    parser.add_argument('what', choices=['write', 'quality', 'models'])
     parser.add_argument('--models', default='C:/w/tflite-check/out')
     args = parser.parse_args()
-    write() if args.what == 'write' else models(args.models)
+    if args.what == 'models':
+        models(args.models)
+    else:
+        {'write': write, 'quality': quality}[args.what]()
     sys.exit(0)

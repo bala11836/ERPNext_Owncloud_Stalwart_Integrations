@@ -303,11 +303,11 @@ fun FaceTestPage(onBack: () -> Unit) {
             OutlinedButton(onClick = {
                 compared = "Comparing (a minute or two)"
                 FaceKit.worker.execute {
-                    compared = runCatching { FasCompare.run(context) }.getOrElse { "Comparison failed: $it" }
+                    compared = runCatching { FasCompare.run(context) + "\n" + ImageCompare.run() }.getOrElse { "Comparison failed: $it" }
                     android.util.Log.i("FasCompare", compared.orEmpty())
                 }
             }, enabled = ready && compared?.startsWith("Comparing") != true, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                Text("Compare MiniFASNet: OpenCV and LiteRT", fontSize = 17.sp)
+                Text("Compare with OpenCV: MiniFASNet and image steps", fontSize = 17.sp)
             }
             compared?.let { Text(it, fontSize = 14.sp, color = Color.Black) }
             if (!confirm) {

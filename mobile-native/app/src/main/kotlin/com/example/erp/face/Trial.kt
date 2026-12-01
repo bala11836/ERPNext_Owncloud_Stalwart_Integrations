@@ -20,7 +20,6 @@ import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
-import org.opencv.core.MatOfDouble
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Scalar
@@ -253,21 +252,12 @@ class Engine(context: Context) {
         val h = (y1.toInt() - t).coerceIn(1, bitmap.height - t)
         val crop = Bitmap.createBitmap(bitmap, l, t, w, h)
         val small = crop.scale(160, max(1, 160 * h / w)) // filtered, as before (the KTX form lint asks for)
-        val rgba = Mat()
-        Utils.bitmapToMat(small, rgba)
-        val gray = Mat()
-        Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
-        val lap = Mat()
-        Imgproc.Laplacian(gray, lap, CvType.CV_64F)
-        val mean = MatOfDouble()
-        val sd = MatOfDouble()
-        Core.meanStdDev(lap, mean, sd)
-        val bright = Core.mean(gray).`val`[0]
-        val sharp = sd.toArray()[0].let { it * it }
-        listOf(rgba, gray, lap, mean, sd).forEach { it.release() }
+        val argb = IntArray(small.width * small.height)
+        small.getPixels(argb, 0, small.width, 0, 0, small.width, small.height)
+        val result = FaceImage.quality(argb, small.width, small.height) // OpenCV's grey, Laplacian and meanStdDev
         if (small !== crop) small.recycle()
         if (crop !== bitmap) crop.recycle()
-        return bright to sharp
+        return result
     }
 
     /** One reading of the face MediaPipe found in this frame: MiniFASNet's chance that it is a live face, not a print

@@ -4,6 +4,7 @@
     python -I mobile-native/tools/fas_fixture.py write    # app/src/test/resources/fas_opencv.txt (MiniFASNet input)
     python -I mobile-native/tools/fas_fixture.py quality  # app/src/test/resources/quality_opencv.txt (grey, sharpness)
     python -I mobile-native/tools/fas_fixture.py warp     # app/src/test/resources/warp_opencv.txt (face line-up, blob)
+    python -I mobile-native/tools/fas_fixture.py maths    # app/src/test/resources/maths_opencv.txt (eigen, Cholesky, fit)
     python -I mobile-native/tools/fas_fixture.py models   # LiteRT float32 against OpenCV DNN on the same inputs
 
 Needs numpy and opencv-python 5.0 (the app's OpenCV version); `models` also needs ai-edge-litert and the four model
@@ -191,6 +192,105 @@ def warp():
     save('warp_opencv.txt', lines)
 
 
+POINTS, EXPRESSIONS, SIGMA_CM = 468, 20, 0.15
+
+
+def unitish(k):
+    """-1 .. 1 in steps of 1/1000 from a number (FasSynthetic.unitish)."""
+    return ((int(mix(k)) % 2001) - 1000) / 1000.0
+
+
+def quaternion_matrix(s):
+    """Horn's 4 x 4 matrix of the 3 x 3 sums, written as Trial.kt's similarity() writes it."""
+    (xx, xy, xz), (yx, yy, yz), (zx, zy, zz) = s
+    return np.array([
+        [xx + yy + zz, yz - zy, zx - xz, xy - yx],
+        [yz - zy, xx - yy - zz, xy + yx, zx + xz],
+        [zx - xz, xy + yx, -xx + yy - zz, yz + zy],
+        [xy - yx, zx + xz, yz + zy, -xx - yy + zz]])
+
+
+def similarity(src, dst, w):
+    """Trial.kt similarity() with OpenCV's eigen: scale, rotation and shift that best move src onto dst (n x 3)."""
+    wt = w.sum()
+    ma, mb = (w[:, None] * src).sum(0) / wt, (w[:, None] * dst).sum(0) / wt
+    a, b = src - ma, dst - mb
+    aa = (w * (a * a).sum(1)).sum()
+    _, _, vecs = cv2.eigen(quaternion_matrix((w[:, None, None] * a[:, :, None] * b[:, None, :]).sum(0)))
+    q0, qx, qy, qz = vecs[0]
+    r = np.array([
+        [q0 * q0 + qx * qx - qy * qy - qz * qz, 2 * (qx * qy - q0 * qz), 2 * (qx * qz + q0 * qy)],
+        [2 * (qy * qx + q0 * qz), q0 * q0 - qx * qx + qy * qy - qz * qz, 2 * (qy * qz - q0 * qx)],
+        [2 * (qz * qx - q0 * qy), 2 * (qz * qy + q0 * qx), q0 * q0 - qx * qx - qy * qy + qz * qz]])
+    sc = (w * (b * (a @ r.T)).sum(1)).sum() / aa
+    return lambda p: sc * (p.reshape(-1, 3) @ r.T) + (mb - sc * (r @ ma))
+
+
+def synthetic_model():
+    """A made-up face model of Trial.kt's shape (FasSynthetic.model): 100 identity and 20 expression columns."""
+    n = 100 + EXPRESSIONS
+    cols = np.array([[unitish(10_000_000 + k * POINTS * 3 + i) / 10 for i in range(POINTS * 3)] for k in range(n)])
+    neutral = np.array([unitish(1_000_000 + i) * 8 for i in range(POINTS * 3)])
+    weight = np.array([(1 + int(mix(2_000_000 + p)) % 4) / 4.0 for p in range(POINTS)])
+    rigid = np.array([int(mix(3_000_000 + p)) % 2 == 0 for p in range(POINTS)])
+    return cols, neutral, weight, rigid
+
+
+def synthetic_frames(j, cols, neutral):
+    """Case j: six views of one made-up face (FasSynthetic.frames); even cases small numbers, odd ones large."""
+    big = j % 2
+    coef = np.array([unitish(4_000_000 + j * 200 + k) * (1.0 if big else 0.01) * (1 if k < 100 else 0.5) for k in range(len(cols))])
+    face = neutral + coef @ cols
+    frames = []
+    for f in range(6):
+        q = np.array([8.0] + [float(int(mix(5_000_000 + j * 100 + f * 10 + c)) % 5 - 2) for c in range(3)])
+        q0, qx, qy, qz = q / np.sqrt((q * q).sum())
+        r = np.array([
+            [q0 * q0 + qx * qx - qy * qy - qz * qz, 2 * (qx * qy - q0 * qz), 2 * (qx * qz + q0 * qy)],
+            [2 * (qy * qx + q0 * qz), q0 * q0 - qx * qx + qy * qy - qz * qz, 2 * (qy * qz - q0 * qx)],
+            [2 * (qz * qx - q0 * qy), 2 * (qz * qy + q0 * qx), q0 * q0 - qx * qx - qy * qy + qz * qz]])
+        s = 1 + (int(mix(6_000_000 + j * 10 + f)) % 5) / 10
+        t = np.array([unitish(7_000_000 + j * 10 + f * 3 + c) * 10 for c in range(3)])
+        noise = np.array([unitish(8_000_000 + j * 10_000 + f * 1500 + i) for i in range(POINTS * 3)]) * (0.05 if big else 0.001)
+        frames.append((s * ((face + noise).reshape(-1, 3) @ r.T) + t).ravel())
+    return frames
+
+
+def maths():
+    """OpenCV's eigen (symmetric 4 x 4) and invert(DECOMP_CHOLESKY), alone and inside Trial.kt's fuse and fit."""
+    lines = ['# OpenCV ' + cv2.__version__ + ' eigen and invert(DECOMP_CHOLESKY); mobile-native/tools/fas_fixture.py maths.',
+             '# eigen: case, the 9 sums (whole numbers / 1024), top value, its vector. invert: case, n, inverse times (1..n).',
+             '# fit: case, rms, then the 100 identity numbers of fit(fuse(six views)) of a made-up face (FasSynthetic.model).']
+    for i in range(300):
+        ints = [int(mix(9_000_000 + i * 9 + k)) % 4001 - 2000 for k in range(9)]
+        _, vals, vecs = cv2.eigen(quaternion_matrix(np.array(ints, float).reshape(3, 3) / 1024))
+        lines.append(f"eigen {i} {' '.join(map(str, ints))} {float(vals[0, 0])!r} {' '.join(repr(float(v)) for v in vecs[0])}")
+    for i, n in enumerate([1, 2, 3, 4, 10, 50, 120, 153]):
+        b = np.array([[int(mix(9_500_000 + i * 100_000 + k * n + c)) % 17 - 8 for c in range(n)] for k in range(n)], float)
+        ok, inv = cv2.invert(b @ b.T + n * np.eye(n), flags=cv2.DECOMP_CHOLESKY)
+        assert ok
+        lines.append(f"invert {i} {n} {' '.join(repr(float(v)) for v in inv @ np.arange(1.0, n + 1))}")
+    cols, neutral, weight, rigid = synthetic_model()
+    n = len(cols)
+    sw2 = np.repeat(weight, 3) / SIGMA_CM ** 2
+    m = (cols * sw2) @ cols.T + np.diag([1.0 if a < 100 else 0.5 for a in range(n)])
+    _, inverse = cv2.invert(m, flags=cv2.DECOMP_CHOLESKY)
+    for j in range(20):
+        frames = synthetic_frames(j, cols, neutral)
+        ref = neutral  # canon = neutral in the made-up model
+        for _ in range(2):
+            ref = sum(similarity(f.reshape(-1, 3), ref.reshape(-1, 3), weight)(f).ravel() for f in frames) / len(frames)
+        shape, coef = ref, np.zeros(n)
+        for _ in range(8):
+            target = neutral + coef @ cols
+            moved = similarity(shape.reshape(-1, 3), target.reshape(-1, 3), weight)(shape).ravel()
+            coef = inverse @ (cols @ (sw2 * (moved - neutral)))
+        target = neutral + coef @ cols
+        d = ((moved - target).reshape(-1, 3) ** 2).sum(1)[rigid]
+        lines.append(f"fit {j} {float(np.sqrt(d.sum() / max(len(d), 1)))!r} {' '.join(repr(float(v)) for v in coef[:100])}")
+    save('maths_opencv.txt', lines)
+
+
 def models(folder):
     from ai_edge_litert.interpreter import Interpreter
     folder = pathlib.Path(folder)
@@ -237,7 +337,7 @@ def models(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('what', choices=['write', 'quality', 'warp', 'models'])
+    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'models'])
     parser.add_argument('--models', help='for models: the folder with the four model files (subfolders are searched)')
     args = parser.parse_args()
     if args.what == 'models':
@@ -245,5 +345,5 @@ if __name__ == '__main__':
             parser.error('models needs --models')
         models(args.models)
     else:
-        {'write': write, 'quality': quality, 'warp': warp}[args.what]()
+        {'write': write, 'quality': quality, 'warp': warp, 'maths': maths}[args.what]()
     sys.exit(0)

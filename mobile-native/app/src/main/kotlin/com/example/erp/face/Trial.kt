@@ -22,7 +22,6 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
-import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
 import org.opencv.dnn.Net
@@ -241,8 +240,10 @@ class Engine(context: Context) {
     }
 
     /** AuraFace's 512 numbers for a face already lined up at 112 x 112 (RGB, scaled to -1..1, as InsightFace feeds it). */
-    fun auraEmbed(face: Mat): FloatArray {
-        val blob = Dnn.blobFromImage(face, 1 / 127.5, Size(112.0, 112.0), Scalar(127.5, 127.5, 127.5), true, false)
+    fun auraEmbed(face: ByteArray): FloatArray {
+        // OpenCV's blobFromImage(1 / 127.5, mean 127.5, swapRB), made in Kotlin (FaceImageTest: every float the same).
+        val blob = Mat(intArrayOf(1, 3, 112, 112), CvType.CV_32F)
+        blob.put(intArrayOf(0, 0, 0, 0), FaceImage.auraBlob(face))
         aura.setInput(blob)
         val out = aura.forward()
         val v = FloatArray(out.total().toInt())
@@ -301,17 +302,12 @@ class Engine(context: Context) {
         val argb = frame
         bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) // camera frames are opaque
         val real = fas.map { (net, scale) -> live(argb, bitmap.width, bitmap.height, box, net, scale) }.average()
-        val rgba = Mat()
-        Utils.bitmapToMat(bitmap, rgba)
-        val bgr = Mat()
-        Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
-        val face = arcCrop(bgr, box)
-        listOf(rgba, bgr).forEach { it.release() }
-        return Reading(real, face)
+        return Reading(real, FaceImage.warp(argb, bitmap.width, bitmap.height, arcMatrix(box)))
     }
 
-    /** The face lined up to the ArcFace layout by the scale, turn and shift that best fit the five points (least squares). */
-    private fun arcCrop(bgr: Mat, box: FloatArray): Mat {
+    /** The scale, turn and shift that best move the five points onto the ArcFace layout (least squares), as the 2 x 3
+     *  matrix FaceImage.warp takes (OpenCV's warpAffine, made in Kotlin: FaceImageTest, every byte the same). */
+    private fun arcMatrix(box: FloatArray): DoubleArray {
         val src = DoubleArray(10) { box[4 + it].toDouble() }
         var sx = 0.0; var sy = 0.0; var dx = 0.0; var dy = 0.0
         for (i in 0..4) { sx += src[2 * i] / 5; sy += src[2 * i + 1] / 5; dx += ARC[2 * i] / 5; dy += ARC[2 * i + 1] / 5 }
@@ -323,12 +319,7 @@ class Engine(context: Context) {
         }
         val a = dot / norm // scale x cos
         val b = cross / norm // scale x sin
-        val m = Mat(2, 3, CvType.CV_64F)
-        m.put(0, 0, a, -b, dx - (a * sx - b * sy), b, a, dy - (b * sx + a * sy))
-        val out = Mat()
-        Imgproc.warpAffine(bgr, out, m, Size(112.0, 112.0), Imgproc.INTER_LINEAR)
-        m.release()
-        return out
+        return doubleArrayOf(a, -b, dx - (a * sx - b * sy), b, a, dy - (b * sx + a * sy))
     }
 
     /** MiniFASNet on the face box widened by its scale, 80 x 80, BGR, 0..255 (as UniFace and Silent-Face do it), in the
@@ -439,7 +430,7 @@ internal fun pinned(bytes: ByteArray, name: String, sha256: String): ByteBuffer 
 }
 
 /** One frame's reading; [face] (112 x 112, lined up) is kept for AuraFace and released by whoever keeps it. */
-class Reading(val real: Double, val face: Mat)
+class Reading(val real: Double, val face: ByteArray)
 
 /** Scale, rotation (row-major 3x3) and shift that best move src onto dst, weighted (Horn's quaternion method). */
 class Sim(val s: Double, val r: DoubleArray, val t: DoubleArray) {
@@ -690,7 +681,7 @@ class Session(
     private var said = ""
     private var saidAt = 0L
     private var otherWay = false
-    private val faces = mutableListOf<Mat>() // lined-up faces for AuraFace
+    private val faces = mutableListOf<ByteArray>() // lined-up faces for AuraFace (112 x 112, B, G, R)
     private var auraList: List<FloatArray>? = null // AuraFace numbers of `faces`, made once
     private var auraMs = 0L
     private var againScore: Double? = null // the last straight-on face against the first ones
@@ -759,9 +750,9 @@ class Session(
         reals += r.real // one per reading, so reals.size counts the readings
         auraList = null
         when {
-            register -> if (faces.size < 5) faces += r.face else r.face.release()
+            register -> if (faces.size < 5) faces += r.face
             faces.size < 2 -> faces += r.face
-            else -> { faces[1].release(); faces[1] = r.face }
+            else -> faces[1] = r.face
         }
         if (!register && !cancelled) { // (plan of 1 Dec, addition 6)
             val shot = r.real to photoUrl(bitmap)
@@ -776,7 +767,6 @@ class Session(
         firstShot = null
         latestShot = null
         reals.clear()
-        faces.forEach { it.release() }
         faces.clear()
         auraList = null
         look.clear()
@@ -997,7 +987,6 @@ class Session(
         val r = engine.read(bitmap, f) ?: run { timeout(now); return }
         show("Checking it is still you", true)
         val last = engine.auraEmbed(r.face)
-        r.face.release()
         val first = embedAll()
         if (first.isEmpty()) { finish(fail = "No face reading before the moves"); return }
         val score = cosine(last, Rules.mean(first))
@@ -1086,7 +1075,6 @@ class Session(
                 .put("label", label).put("tag", tag).put("title", ui.value.text).put("error", t.toString())) }
                 .onFailure { Log.e(TAG, "the error attempt could not be saved", it) }
         } finally {
-            faces.forEach { it.release() }
             faces.clear()
         }
     }

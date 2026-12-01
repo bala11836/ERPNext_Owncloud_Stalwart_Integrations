@@ -348,11 +348,33 @@ engineer assignment changes.
   lookups the app's screens make on every visit.
 - **Request IDs and revisions (P103):** every save answers with the request ID the app sent. `submit`,
   `self_check_out`, `verify`, `review` and `review_many` are carried out once per ID (`request_log.py`, the read-only
-  record `App Request`, kept 90 days); `request_status` tells a person what happened to their own ID. `verify`,
+  record `App Request`, kept `request_keep_days`, default 90); `request_status` tells a person what happened to their own ID. `verify`,
   `review` and `review_many` take the revision the person saw and refuse a decision on an entry that changed
   since. All of it is optional for the caller: the web page and older apps work as before. Since P158 every refusal
   of `review`, `verify` and `review_many` carries a code (`changed`, `not_ready`, `own_record`, …; per entry of
   `review_many` as `rule`). Details: `API.md`. A site gets the new record with `bench migrate`.
+- **Every save happens once (P157; owner, 1 December 2026, "like how Razorpay works"):** every write the phone app
+  makes goes through the same log: attendance (`save_capture` and `face_capture` by their `capture_id`,
+  `self_check_in`, `self_correct`, `self_check_out`, `submit`, `verify`, `review`, `review_many`, `hr_confirm`,
+  `attendance_exception_review`), faces (`face_enrol`, `face_registration_decide`, `face_queue_resolve`,
+  `face_queue_reject`, `face_sync`, `face_reregistration_request`, `face_phone_register`, `face_phone_revoke`,
+  `face_phone_lift`, `face_unblock`), Tasks (`add`, `act`), the Inbox's `read`, `register_device`,
+  `unregister_device` and `upload_photo` (by its `client_id`). The ID is the argument or, without it, the
+  `X-Request-ID` header. A SHA-256 of what was sent is kept beside the first answer (never the content itself); a
+  repeat answers the first answer with `repeated: true`, and the same ID with other content is refused with
+  `request_id_mismatch`. IDs are kept `request_keep_days` (default 90, at least 90). `request_status` answers
+  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID. Team moves and face
+  removal are not included: they are being rebuilt (P159). After the independent review (owner, 1 December 2026:
+  there is no older phone app): a write from the phone app (`X-App-Version`) without its ID is refused
+  `request_id_needed`, while the web pages work as before; a header and an argument that differ are refused
+  (`request_id_mismatch`); `face_identify` is kept once per `attempt_id` and a pick needs one (`attempt_id_needed`);
+  a repeat reads the phone's state, limits, clock and restore marker again; rate limits count new calls only; a
+  payload that is no object is refused `payload_invalid`; a row whose answer never came is abandoned after 10
+  minutes; no call that keeps its ID commits inside the request (the refused phone's record is written by a
+  background job, `face_phone.record_refused`, which writes only when the record is unchanged since the call read it
+  and never over a revoked one). Field Face Phone has a unique index on (`user`, `device_id`), added at migrate when
+  no duplicates exist (the patch `face_phone_duplicates` reports them first). A pick is kept under
+  `<attempt_id>:pick`; `save_capture` does not read `X-Request-ID`.
 
 **Upgrading a site from the former name:** `bench migrate` runs `custom_hr/patches/rename_module.py` before the
 DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has already registered
@@ -696,6 +718,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `identify_per_hour` | 120 | 10 to 600 | face checks an hour per person |
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
+| `request_keep_days` | 90 | 90 to 365 | days a request ID and its first answer are kept: a resend within them answers the first answer and does nothing twice (P157) |
 
 The match line is 0.45 for phone and server, the owner's decision of 1 December 2026 ("use 0.45 for both"): the phone
 trial's line, where different people reached at most 0.44, and the phone searches every registered worker rather than

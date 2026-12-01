@@ -89,12 +89,13 @@ class LiveStepReport(unittest.TestCase):
         api = (HR / 'api.py').read_text(encoding='utf-8')
         for name, key, limit in (('face_identify', 'identify_per_hour', 120), ('face_capture', 'capture_per_hour', 120),
                                  ('face_enrol', 'enrol_per_hour', 40)):
+            # P157 review: a resend that only gets its kept first answer is not counted (method and ID given).
             self.assertRegex(api, r"@frappe\.whitelist\(methods=\['POST'\]\)\n@face_settings\.limited\('" + key
-                             + r"'\)\ndef " + name + r'\(', name)
+                             + r"', '" + name + r"', [^\n]+\)\ndef " + name + r'\(', name)
             self.assertEqual(face_settings.DEFAULTS[key], limit)
         sync = (HR / 'face_api.py').read_text(encoding='utf-8')
-        self.assertRegex(sync, r"@frappe\.whitelist\(methods=\['POST'\]\)\n@face_settings\.limited\('capture_per_hour'\)"
-                               r"\ndef face_sync\(")
+        self.assertRegex(sync, r"@frappe\.whitelist\(methods=\['POST'\]\)\n@face_settings\.limited\('capture_per_hour', "
+                               r"'face_sync', [^\n]+\)\ndef face_sync\(")
         limited = (HR / 'face_settings.py').read_text(encoding='utf-8')
         self.assertIn("rate_limit(limit=limit(key), seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)",
                       limited)

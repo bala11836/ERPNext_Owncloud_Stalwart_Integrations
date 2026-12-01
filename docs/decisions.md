@@ -445,7 +445,70 @@ ERPNext screens that submitted documents directly, and the face files limited to
 - **`face_enrol` takes an optional `request_id`** (`request_log.once('face_enrol', …)`, as
   `face_registration_decide`): a resend after a lost answer makes no second registration and does not replace the
   consent just recorded. The contract fingerprint is renewed (additive).
-- **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention.
+- **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention. Done
+  below.
+
+### Every write the phone app makes happens once (P157, the rest)
+
+- **Decision (owner, 1 December 2026, "all as recommended"; the developer's S-I1 to S-I9 and points 6.1 and 6.2 on
+  the working thread):** every write the app makes takes the action's number, and a resend, also days later, gets
+  the full first answer and changes nothing.
+- **One log for every write (`request_log.once`):** attendance, faces, Tasks, the Inbox's `read`, the push address
+  and the photo store. `save_capture` and `face_capture` are kept under their `capture_id` and `upload_photo` under
+  its `client_id`, because that is the ID a resend repeats (a Draft's corrections keep the entry's `request_id` and
+  send a new `capture_id`). The ID is the argument or, without it, the `X-Request-ID` header (only when that is an
+  ID; another tool's tracing value is ignored, so the header never turns a call away).
+- **A fingerprint of what was sent** (SHA-256, sorted keys; only the hash, in App Request's new `content_digest`) is
+  kept beside the first answer. The same ID with other content is refused with `request_id_mismatch` rather than
+  answered with the first answer of something else. Before, only Tasks and `save_capture` compared content; Tasks
+  kept theirs shortened in the call's name, and those rows are still compared.
+- **The full first answer** comes back with `repeated: true`, also for `self_check_in` and `save_capture`, which
+  before answered a resend with `name` and `state` only. When the first answer is no longer kept, the entry itself
+  gives the same fields.
+- **How long:** `request_keep_days`, an admin setting (Field Face Settings), default 90, range 90 to 365: at least as
+  long as a phone may stay offline, so a resend after a long gap is still answered, not carried out again. The daily
+  purge reads it.
+- **`request_status` for the app's outbox:** answers `received`, `state` (`done` or `not_received`) and `keep_days`
+  for every write. An ID never received, refused (a refusal keeps nothing), forgotten or someone else's answers
+  `not_received` with nothing more, so nobody learns what another person did; the app sends the same call again with
+  the same ID.
+- **Not included:** team moves (`move`, `enroll`) and `face_withdraw`, which P159 rebuilds; they get the ID there.
+  The leave, delegation, crash-report and workflow-approval writes come with their own items (P145, P110, P150, P118).
+- **After the independent review of `60a28c1`:**
+  - **The phone app must send an ID** (owner's decision, 1 December 2026: there is no older phone app; the first
+    release is the first): a write with `X-App-Version` and no ID is refused `request_id_needed`. The web pages, which
+    send no app version, keep working without one.
+  - **No commit inside a call that keeps its ID.** `face_phone.register` committed its refusal so the admin would see
+    it; that also committed the ID's row without its answer, and every resend would have waited for 90 days. The
+    refused phone's record is now written by a background job queued at once (`record_refused`), and the log treats a
+    row without its answer older than 10 minutes as abandoned (removed, the request carried out), as a net.
+  - **A pick is kept once per `attempt_id`** (`face_identify`), so a resent pick counts once towards the picks and
+    hand-mark limits and the project manager is told once; a pick without one is refused (`attempt_id_needed`).
+  - **Two IDs for one call** (header and argument differ) are refused (`request_id_mismatch`).
+  - **A repeat reads now's fields again** (the phone's state, limits, clock, restore marker, the face part's
+    version), so a resend cannot keep a phone on face data that was taken away.
+  - **Rate limits count new calls only**; a resend that gets its kept answer is not counted.
+  - **Tasks' proof photo is part of the fingerprint** (its hash, not "a photo or none").
+  - **A payload that is no object** is refused `payload_invalid` instead of a server error.
+  - **MariaDB's snapshot-isolation error (1020)** is already raised by the pinned Frappe (v16.60.2) as
+    `QueryDeadlockError` (`frappe/database/mariadb/database.py`, `is_deadlocked`: `ER.LOCK_DEADLOCK` and
+    `ER.CHECKREAD`), which `_busy` catches; nothing to add. A test of two identical calls at once on the test site
+    is still due (P144).
+  - **The tests:** Tasks and the photo store now run the real request log on an in-memory table
+    (`tests/request_log_site.py`); two test files had their `if __name__` block before their last tests, so CI (which
+    runs each file as a script) skipped those tests; fixed.
+- **After the re-review of `22d316f`:**
+  - **The refused phone's record** is written by its job only when the record is still as the refused call saw it
+    (its `modified`, or no record), and never over a revoked one: a registration that succeeded, a revocation or a
+    lift since wins. **One record per person and phone:** a unique index on Field Face Phone (`user`, `device_id`),
+    added at migrate only when no duplicates exist; a patch before the model sync reports any (as a count, no names)
+    and never fails the migrate.
+  - **`save_capture` neither reads nor compares `X-Request-ID`:** its payload's `request_id` names the entry, not the
+    call. API.md's table says each call's key and what it does with the header.
+  - **A pick is kept under `<attempt_id>:pick`**, so it may reuse the attempt ID of the face check before it.
+  - **The phone app sends `X-App-Version` only from its own API client**, never from web content it shows.
+  - **The no-commit test** covers every module the log wraps (custom_hr, its record controllers, team_tasks, the photo
+    store, the push calls).
 
 ### Exceptions for supervisor reviews, a first face registration approved, HR's attendance after a rejection, no send-back in the engineer's check (P156)
 

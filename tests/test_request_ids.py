@@ -7,6 +7,7 @@ for real in `custom_hr/integration_tests.py` on the test site.
 """
 import json
 import sys
+from datetime import datetime
 import types
 import unittest
 from pathlib import Path
@@ -68,15 +69,17 @@ class Site:
         frappe.clear_messages = self.clear
         frappe.get_doc = self.get_doc
         frappe.db = types.SimpleNamespace(get_value=self.get_value, set_value=self.set_value, count=self.count,
-                                          sql=self.sql)
+                                          sql=self.sql, delete=self.delete)
+        frappe.get_request_header = lambda key, default=None: self.headers.get(key, default)
+        self.headers = {}
         self.racing = self.insert_fails = self.locked_read_fails = None
 
     def throw(self, message, exc=None):
         raise (exc or Refused)(message)
 
     def sql(self, query, values=(), as_dict=False):
-        assert query.startswith(f'SELECT `user`, `method`, `outcome` FROM `tab{request_log.LOG}` '
-                                'WHERE `request_id` = %s'), query
+        assert query.startswith('SELECT `name`, `creation`, `user`, `method`, `outcome`, `content_digest` FROM '
+                                f'`tab{request_log.LOG}` WHERE `request_id` = %s'), query
         assert query.endswith('LOCK IN SHARE MODE') and as_dict, 'a shared locking read'
         self.locked += 1
         if self.locked_read_fails:
@@ -119,6 +122,11 @@ class Site:
 
     def set_value(self, doctype, name, values, update_modified=True):
         self.log[name].update(values)
+
+    def delete(self, doctype, filters):
+        for table in (self.log, self.later):
+            for name in [n for n, r in table.items() if all(r.get(k) == v for k, v in filters.items())]:
+                del table[name]
 
     def count(self, doctype, filters):
         return self.notices.get(filters['document_name'], 0)
@@ -273,12 +281,22 @@ class Status(unittest.TestCase):
                                     creation='2026-11-28 09:00:00')
         site.notices['FAE-1'] = 2
         request_log.once('submit', RID, lambda: {'name': 'FAE-1', 'state': 'Submitted'}, 'FAE-1')
-        self.assertEqual(request_log.status(RID), {'request_id': RID, 'found': [
+        known = {'received': True, 'state': 'done', 'keep_days': 90}
+        self.assertEqual(request_log.status(RID), dict(known, request_id=RID, found=[
             {'what': 'call', 'method': 'submit', 'at': '2026-11-28 10:00:00', 'entry': 'FAE-1',
-             'answer': {'name': 'FAE-1', 'state': 'Submitted'}, 'state_now': 'Returned'}]})
-        self.assertEqual(request_log.status(OTHER), {'request_id': OTHER, 'found': [
+             'answer': {'name': 'FAE-1', 'state': 'Submitted'}, 'state_now': 'Returned'}]))
+        self.assertEqual(request_log.status(OTHER), dict(known, request_id=OTHER, found=[
             {'what': 'record', 'entry': 'FAE-1', 'at': '2026-11-28 09:00:00', 'state_now': 'Returned', 'revision': 3,
-             'notices': 2}]})
+             'notices': 2}]))
+
+    def test_a_capture_is_found_by_its_attempt_id_too(self):
+        # P157: save_capture keeps its call under the attempt's capture_id; the entry is found by either ID.
+        site = Site(user='sup@x')
+        site.entries['FAE-1'] = Row(name='FAE-1', request_id=OTHER, last_capture_id=RID, captured_by='sup@x',
+                                    state='Draft', revision=2, creation='2026-11-28 09:00:00')
+        found = request_log.status(RID)['found']
+        self.assertEqual([f['what'] for f in found], ['record'])
+        self.assertEqual(found[0]['entry'], 'FAE-1')
 
     def test_someone_else_s_id_and_an_unknown_id_look_the_same(self):
         site = Site(user='sup@x')
@@ -286,7 +304,10 @@ class Status(unittest.TestCase):
         request_log.once('submit', RID, lambda: {'name': 'FAE-1', 'state': 'Submitted'}, 'FAE-1')
         frappe.session.user = 'curious@x'
         for request_id in (RID, OTHER, 'u' * 20):
-            self.assertEqual(request_log.status(request_id), {'request_id': request_id, 'found': []})
+            # P157 (point 6.2): a defined answer for an ID the server does not have; the app sends the call again
+            # with the same ID.
+            self.assertEqual(request_log.status(request_id), {'request_id': request_id, 'received': False,
+                                                              'state': 'not_received', 'keep_days': 90, 'found': []})
         for bad in (None, '', 'short'):
             with self.assertRaises(Refused):
                 request_log.status(bad)
@@ -303,8 +324,9 @@ class Surface(unittest.TestCase):
         for name in ('verify', 'submit', 'review', 'review_many', 'self_check_out'):
             self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*def " + name + r'\(', name)
             self.assertIn(f"request_log.once('{name}', ", self.body(self.API, name), name)
-        for name in ('save_capture', 'self_check_in'):
-            self.assertIn('with_id(', self.body(self.API, name), 'the calls that make an entry answer with its ID too')
+        for name, key in (('save_capture', "request_log.once('save_capture', capture_id"),
+                          ('self_check_in', "request_log.once('self_check_in', request_id")):
+            self.assertIn(key, self.body(self.API, name), 'the calls that make an entry are kept once too (P157)')
         self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['GET'\]\)\s*def request_status\(request_id\)")
         self.assertNotIn('user', self.body(self.API, 'request_status').replace('require_user()', ''),
                          'nobody asks about someone else')
@@ -351,6 +373,305 @@ class Surface(unittest.TestCase):
         self.assertEqual(request_log.KEEP_DAYS, 90)
         hooks = (HR / 'hooks.py').read_text(encoding='utf-8')
         self.assertIn('erpnext_drive_integrations.custom_hr.request_log.purge', hooks.split('"daily"')[1])
+
+
+
+
+class EveryWrite(unittest.TestCase):
+    """P157 (owner, 1 December 2026; the developer's S-I1 to S-I9): a fingerprint of what was sent, the header as the
+    ID, the keep time as a setting, and every write the app makes through the log."""
+
+    def test_the_same_id_with_other_content_is_refused_with_its_own_code(self):
+        site = Site()
+        first = request_log.once('review', RID, lambda: {'name': 'FAE-1', 'state': 'Approved'},
+                                 content={'name': 'FAE-1', 'decision': 'Approve'})
+        self.assertEqual(first['state'], 'Approved')
+        self.assertEqual(list(site.log.values())[0].content_digest,
+                         request_log.fingerprint({'name': 'FAE-1', 'decision': 'Approve'}), 'only the hash is kept')
+        self.assertEqual(request_log.once('review', RID, lambda: self.fail('twice'),
+                                          content={'decision': 'Approve', 'name': 'FAE-1'})['repeated'], True,
+                         'the same content in another order is the same request')
+        with self.assertRaises(Refused) as refused:
+            request_log.once('review', RID, lambda: self.fail('carried out for other content'),
+                             content={'name': 'FAE-1', 'decision': 'Reject'})
+        self.assertEqual(str(refused.exception), request_log.MISMATCH)
+        self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
+
+    def test_rows_kept_before_have_no_fingerprint_and_tasks_rows_keep_theirs_in_the_name(self):
+        site = Site()
+        site.log['R0'] = Row(request_id=RID, user='pm@x', method='review', name='R0', outcome=json.dumps({'ok': 1}))
+        self.assertTrue(request_log.once('review', RID, lambda: self.fail('twice'), content={'any': 1})['repeated'])
+        values = {'title': 'Fix the gate'}
+        short = request_log.fingerprint(values)[:20]
+        site.log['R1'] = Row(request_id=OTHER, user='pm@x', method='team_tasks.add:' + short, name='R1',
+                             outcome=json.dumps({'ok': True, 'name': 'T-1'}))
+        self.assertEqual(request_log.once('team_tasks.add', OTHER, lambda: self.fail('twice'), content=values)['name'],
+                         'T-1')
+        with self.assertRaises(Refused):
+            request_log.once('team_tasks.add', OTHER, lambda: self.fail('other content'), content={'title': 'Other'})
+        self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
+
+    def test_without_the_argument_the_header_is_the_id(self):
+        site = Site()
+        frappe.get_request_header = lambda key, default=None: RID if key == 'X-Request-ID' else default
+        self.addCleanup(delattr, frappe, 'get_request_header')
+        request_log.once('submit', None, lambda: {'name': 'FAE-1'})
+        self.assertEqual(list(site.log.values())[0].request_id, RID)
+        self.assertEqual(request_log.once('submit', None, lambda: self.fail('twice'))['repeated'], True)
+        self.assertEqual(request_log.once('submit', RID, lambda: self.fail('twice'))['repeated'], True,
+                         'the argument and the header may both be sent, when they agree')
+        with self.assertRaises(Refused):  # P157 review (M2): two different IDs for one call
+            request_log.once('submit', OTHER, lambda: self.fail('carried out under two IDs'))
+        self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
+        self.assertEqual(request_log.once('save_capture', OTHER, lambda: {'name': 'FAE-2'}, header=False)['request_id'],
+                         OTHER, 'a call kept under another ID (capture_id) does not compare it with the header')
+        frappe.get_request_header = lambda key, default=None: 'not an id' if key == 'X-Request-ID' else default
+        self.assertEqual(request_log.once('submit', None, lambda: {'name': 'FAE-3'}), {'name': 'FAE-3'},
+                         'a header that is not an ID is ignored, never refused')
+
+    def test_the_keep_time_is_a_setting_never_under_ninety_days(self):
+        from erpnext_drive_integrations.custom_hr import face_settings
+        setting = face_settings.BY_KEY['request_keep_days']
+        self.assertEqual((setting.default, setting.low, setting.high), (90, 90, 365))
+        self.assertEqual(request_log.keep_days(), 90)
+        # P157 review (L6): the admin's value is used; only settings that do not exist yet give the default.
+        frappe.db.get_singles_dict = lambda doctype, cast=False: {'request_keep_days': 120}
+        self.addCleanup(delattr, frappe.db, 'get_singles_dict')
+        self.assertEqual(request_log.keep_days(), 120)
+        with self.assertRaises(face_settings.SettingError):
+            face_settings.resolve({'request_keep_days': 30})
+        definition = json.loads((HR / 'doctype/field_face_settings/field_face_settings.json').read_text(encoding='utf-8'))
+        self.assertIn('request_keep_days', definition['field_order'])
+        self.assertIn('keep_days()', (HR / 'request_log.py').read_text(encoding='utf-8').split('def purge(')[1])
+
+    def test_every_write_the_app_makes_goes_through_the_log(self):
+        root = ROOT / 'erpnext_drive_integrations'
+        calls = {
+            'custom_hr/api.py': ('verify', 'save_capture', 'submit', 'review', 'hr_confirm', 'review_many',
+                                 'attendance_exception_review', 'self_check_in', 'self_correct', 'self_check_out',
+                                 'face_enrol', 'face_registration_decide', 'face_capture', 'face_queue_resolve',
+                                 'face_queue_reject'),
+            'custom_hr/face_api.py': ('face_phone_register', 'face_phone_revoke', 'face_phone_lift', 'face_unblock'),
+            'custom_hr/face_sync.py': ('sync', 'request_reregistration'),
+            'team_tasks/inbox.py': ('read',),
+            'mobile_push/api.py': ('register_device', 'unregister_device'),
+            'drive_store/api.py': ('upload_photo',),
+        }
+        for path, names in calls.items():
+            source = (root / path).read_text(encoding='utf-8')
+            for name in names:
+                body = source.split(f'def {name}(')[1].split('\ndef ')[0]
+                self.assertIn('request_log.once(', body, f'{path} {name}')
+                self.assertIn('content=', body, f'{path} {name}: with the fingerprint of what was sent')
+        tasks = (root / 'team_tasks/api.py').read_text(encoding='utf-8').split('def _once(')[1].split('\ndef ')[0]
+        self.assertIn('request_log.given(request_id)', tasks, 'Tasks take the header too')
+        self.assertIn('content=values', tasks)
+
+    def test_the_app_request_keeps_a_fingerprint_field(self):
+        definition = json.loads((HR / 'doctype/app_request/app_request.json').read_text(encoding='utf-8'))
+        field = next(f for f in definition['fields'] if f['fieldname'] == 'content_digest')
+        self.assertEqual((field['fieldtype'], field['read_only'], field['length']), ('Data', 1, 64))
+        self.assertIn('content_digest', definition['field_order'])
+
+    def test_the_calls_that_make_an_entry_answer_a_resend_in_full(self):
+        service = (HR / 'service.py').read_text(encoding='utf-8')
+        own = service.split('def self_capture(')[1].split('\ndef ')[0]
+        self.assertIn("self_answer(frappe.get_doc('Field Attendance Entry',existing.name),repeated=True)", own)
+        self.assertIn("'request_id_mismatch'", service.split('def capture(')[1].split('\ndef ')[0])
+        self.assertNotIn("frappe.throw('This request identifier is already used.')", service,
+                         '"already used" always carries its code (S-I6)')
+
+
+class Review(unittest.TestCase):
+    """The independent review of P157 (60a28c1): an answer that never came, the app's ID required, two IDs, the
+    answer's fields that describe now, rate limits, a payload that is no object."""
+
+    def test_a_row_left_without_its_answer_long_ago_is_removed_and_the_call_carried_out(self):
+        # H2: a call that committed its ID row and then failed would otherwise answer in_progress for 90 days.
+        site = Site()
+        frappe.utils = types.SimpleNamespace(get_datetime=lambda v: datetime.fromisoformat(str(v)),
+                                             now_datetime=lambda: datetime(2026, 12, 1, 12, 0, 0))
+        self.addCleanup(delattr, frappe, 'utils')
+        site.log['R0'] = Row(request_id=RID, user='pm@x', method='review', outcome=None, name='R0',
+                             creation='2026-12-01 11:00:00')
+        self.assertEqual(request_log.status(RID)['state'], 'in_progress', 'L1: no answer yet is not "done"')
+        self.assertEqual(request_log.once('review', RID, lambda: {'name': 'FAE-1', 'state': 'Approved'}),
+                         {'name': 'FAE-1', 'state': 'Approved', 'request_id': RID})
+        self.assertNotIn('R0', site.log, 'the abandoned row is gone')
+        # A row from a call that may still be running (within ten minutes) is waited for, as before.
+        site = Site()
+        site.log['R0'] = Row(request_id=RID, user='pm@x', method='review', outcome=None, name='R0',
+                             creation='2026-12-01 11:55:00')
+        with self.assertRaises(InProgress):
+            request_log.once('review', RID, lambda: self.fail('carried out while the first may still run'))
+
+    def test_no_commit_inside_a_call_that_keeps_its_id(self):
+        # H2 at the source: the refused phone's record is written by a background job, never by a commit here.
+        phone = (HR / 'face_phone.py').read_text(encoding='utf-8')
+        register = phone.split('def register(')[1].split('\ndef ')[0]
+        self.assertNotIn('commit()', register)
+        self.assertIn("face_phone.record_refused'", register)
+        self.assertIn('enqueue_after_commit=False', register)
+        # N5 (re-review): every module whose calls the log wraps, and what they call.
+        package = ROOT / 'erpnext_drive_integrations'
+        files = [package / 'drive_store' / 'api.py', package / 'drive_store' / 'drive.py',
+                 package / 'mobile_push' / 'api.py', package / 'mobile_push' / 'rules.py']
+        files += sorted((package / 'team_tasks').glob('*.py'))
+        files += [f for f in sorted(HR.glob('*.py'))]
+        files += sorted((HR / 'doctype').rglob('*.py'))
+        for path in files:
+            if path.exists():
+                text = path.read_text(encoding='utf-8')
+                self.assertNotIn('db.commit(', text, str(path))
+                self.assertNotIn('frappe.db.commit', text, str(path))
+
+    def test_the_phone_app_must_send_an_id_the_web_pages_need_not(self):
+        # M3 (decided: there is no older phone app): X-App-Version sent and no ID: refused.
+        site = Site()
+        site.headers['X-App-Version'] = '1.0.0'
+        with self.assertRaises(Refused) as refused:
+            request_log.once('submit', None, lambda: self.fail('carried out without an ID'))
+        self.assertEqual((str(refused.exception), frappe.local.response.get('code')),
+                         (request_log.NEEDED, 'request_id_needed'))
+        self.assertEqual(request_log.once('face_identify', None, lambda: {'decision': 'none'}, required=False),
+                         {'decision': 'none'}, 'a check that writes nothing without its attempt needs none')
+        del site.headers['X-App-Version']
+        self.assertEqual(request_log.once('submit', None, lambda: {'name': 'FAE-1'}), {'name': 'FAE-1'},
+                         'the web page sends no app version and works as before')
+
+    def test_a_repeat_reads_the_fields_that_describe_now_again(self):
+        # M5: the clock, the phone's state and the limits of a repeated answer are today's, not the first answer's.
+        Site()
+        now = {'phone_state': {'state': 'keep'}, 'server_now_utc': '2026-12-01T10:00:00+00:00'}
+        request_log.once('face_sync', RID, lambda: dict(now, captures=[]), refresh=lambda: {})
+        later = {'phone_state': {'state': 'wipe'}, 'server_now_utc': '2026-12-03T10:00:00+00:00'}
+        again = request_log.once('face_sync', RID, lambda: self.fail('twice'), refresh=lambda: later)
+        self.assertEqual((again['phone_state'], again['server_now_utc'], again['captures'], again['repeated']),
+                         (later['phone_state'], later['server_now_utc'], [], True))
+        api = (HR / 'face_api.py').read_text(encoding='utf-8').split('def face_phone_register(')[1].split('\ndef ')[0]
+        self.assertIn('refresh=lambda: face_phone.fresh_state(device_id)', api)
+        sync = (HR / 'face_sync.py').read_text(encoding='utf-8').split('def sync(')[1].split('\ndef ')[0]
+        self.assertIn('refresh=lambda: face_phone.fresh_state(device_id)', sync)
+
+    def test_a_resend_with_a_kept_answer_is_not_counted_by_the_rate_limits(self):
+        # L4.
+        Site()
+        self.assertFalse(request_log.is_repeat('face_enrol', RID))
+        request_log.once('face_enrol', RID, lambda: {'ok': True})
+        self.assertTrue(request_log.is_repeat('face_enrol', RID))
+        self.assertFalse(request_log.is_repeat('face_sync', RID), 'only the same call')
+        self.assertFalse(request_log.is_repeat('face_enrol', 'short'), 'never refuses: the call itself does')
+        counted = []
+        limited = lambda fn: (lambda *a, **k: counted.append(1) or fn(*a, **k))  # noqa: E731
+        call = request_log.repeats_unlimited('face_enrol', lambda kwargs: kwargs.get('request_id'), limited)(
+            lambda request_id=None: 'answered')
+        self.assertEqual((call(request_id=RID), counted), ('answered', []))
+        self.assertEqual((call(request_id=OTHER), counted), ('answered', [1]))
+        settings = (HR / 'face_settings.py').read_text(encoding='utf-8').split('def limited(')[1].split('\ndef ')[0]
+        self.assertIn('request_log.is_repeat(method, id_of(kwargs), header)', settings)
+        api = (HR / 'api.py').read_text(encoding='utf-8')
+        for line in ("@face_settings.limited('enrol_per_hour', 'face_enrol'",
+                     "@face_settings.limited('identify_per_hour', 'face_identify'",
+                     "@face_settings.limited('capture_per_hour', 'face_capture'"):
+            self.assertIn(line, api)
+
+    def test_a_payload_that_is_no_object_is_refused_plainly(self):
+        # L7.
+        Site()
+        self.assertEqual(request_log.payload('{"a": 1}'), {'a': 1})
+        for bad in ('[1]', '"text"', 'not json', None, 7, ['x']):
+            with self.assertRaises(Refused, msg=repr(bad)):
+                request_log.payload(bad)
+            self.assertEqual(frappe.local.response.get('code'), 'payload_invalid')
+
+    def test_a_pick_is_kept_once_by_its_attempt_and_needs_one(self):
+        # M1: a resent pick counts once towards the picks and hand-mark limits; the project manager is told once.
+        body = (HR / 'api.py').read_text(encoding='utf-8').split('def face_identify(')[1].split('\ndef ')[0]
+        self.assertIn("request_log.once('face_identify', attempt_id", body)
+        self.assertIn("'attempt_id_needed'", body)
+        self.assertLess(body.index("'attempt_id_needed'"), body.index('request_log.once('))
+        self.assertIn('header=False', body)
+
+
+class ReReview(unittest.TestCase):
+    """The re-review of 22d316f: the refused phone's record, save_capture's header, a pick's own key."""
+
+    def setUp(self):
+        # The job's own code, run on its own: face_phone needs the face engine's libraries, which this light test has
+        # not; the function is taken from the module's source as it is.
+        import ast
+        self.site = Site()
+        self.saved, self.records = [], {}
+        source = (HR / 'face_phone.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        wanted = [n for n in tree.body if (isinstance(n, ast.FunctionDef) and n.name == 'record_refused')
+                  or (isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'NO_RECORD' for t in n.targets))]
+        self.assertEqual(len(wanted), 2)
+        names = dict(frappe=types.SimpleNamespace(get_doc=lambda values: Doc(values)), PHONE='Field Face Phone',
+                     _phone=lambda user, device_id: self.records.get((user, device_id)),
+                     _save=lambda doc: self.saved.append(dict(doc)))
+        exec(compile(ast.Module(body=wanted, type_ignores=[]), 'face_phone.py', 'exec'), names)
+        self.phone = types.SimpleNamespace(record_refused=names['record_refused'])
+
+    def test_the_refused_record_is_written_only_when_the_record_is_as_the_call_saw_it(self):
+        # N1: a registration, a revocation or a lift since the refused call wins.
+        values = {'attestation_code': 'not_attested'}
+        self.phone.record_refused('sup@x', 'dev-1', '2026-12-01 10:00:00', values, seen='none')
+        self.assertEqual(self.saved[-1]['state'], 'Refused', 'no record then, none now: written')
+        self.records[('sup@x', 'dev-1')] = Doc(dict(state='Active', modified='2026-12-01 10:00:05'))
+        self.phone.record_refused('sup@x', 'dev-1', '2026-12-01 10:00:00', values, seen='none')
+        self.assertEqual(len(self.saved), 1, 'a record made since (a registration that succeeded) wins')
+        self.phone.record_refused('sup@x', 'dev-1', '2026-12-01 10:00:00', values, seen='2026-12-01 09:00:00')
+        self.assertEqual(len(self.saved), 1, 'changed since the call read it: left alone')
+        self.phone.record_refused('sup@x', 'dev-1', '2026-12-01 10:00:00', values, seen='2026-12-01 10:00:05')
+        self.assertEqual(self.saved[-1]['state'], 'Refused', 'unchanged: written')
+        self.records[('sup@x', 'dev-1')] = Doc(dict(state='Revoked', modified='2026-12-01 11:00:00'))
+        self.phone.record_refused('sup@x', 'dev-1', '2026-12-01 10:00:00', values, seen='2026-12-01 11:00:00')
+        self.assertEqual(len(self.saved), 2, 'a revoked record is never touched')
+        register = (HR / 'face_phone.py').read_text(encoding='utf-8').split('def register(')[1].split('\ndef ')[0]
+        self.assertIn('seen=NO_RECORD if doc.is_new() else str(doc.modified)', register)
+
+    def test_one_record_per_person_and_phone(self):
+        # N1: the unique index, added only when no duplicates exist (reported by a patch first, never failing).
+        controller = (HR / 'doctype/field_face_phone/field_face_phone.py').read_text(encoding='utf-8')
+        self.assertIn("frappe.db.add_unique(DOCTYPE, ['user', 'device_id'], UNIQUE)", controller)
+        self.assertLess(controller.index('if duplicates():'), controller.index('add_unique('))
+        patches = (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8')
+        pre = patches.split('[post_model_sync]')[0]
+        self.assertIn('erpnext_drive_integrations.custom_hr.patches.face_phone_duplicates', pre,
+                      'reported before the model sync adds the index')
+        patch = (HR / 'patches/face_phone_duplicates.py').read_text(encoding='utf-8')
+        self.assertIn("frappe.db.table_exists('Field Face Phone')", patch)
+        self.assertNotIn('throw', patch)
+
+    def test_save_capture_neither_reads_nor_compares_the_header(self):
+        # N2: the payload's request_id names the entry; the call's key is the capture_id.
+        self.site.headers['X-Request-ID'] = OTHER
+        self.assertEqual(request_log.given(RID, header=False), RID)
+        body = (HR / 'api.py').read_text(encoding='utf-8').split('def save_capture(')[1].split('\ndef ')[0]
+        self.assertIn('with_payload_id(payload, header=False)', body)
+        self.assertIn('header=False', body.split('request_log.once(')[1])
+
+    def test_a_pick_is_kept_under_its_own_part_of_the_attempt_id(self):
+        # N3: the face check and the pick after it may share one attempt ID.
+        request_log.once('face_identify', RID, lambda: {'decision': 'none'}, required=False, header=False)
+        picked = request_log.once('face_identify', RID, lambda: {'decision': 'match', 'pick': {}}, required=False,
+                                  header=False, part='pick', content={'employee': 'EMP-1'})
+        self.assertEqual(picked['request_id'], RID + ':pick')
+        self.assertTrue(request_log.is_repeat('face_identify', RID + ':pick', header=False))
+        self.assertEqual(request_log.status(RID + ':pick')['state'], 'done')
+        with self.assertRaises(Refused):
+            request_log.status(RID + ':other!')
+        body = (HR / 'api.py').read_text(encoding='utf-8').split('def face_identify(')[1].split('\ndef ')[0]
+        self.assertIn("part='pick' if employee else None", body)
+
+
+class Doc(dict):
+    """Just enough of a Frappe document for the refused phone's record."""
+    __getattr__ = dict.get
+
+    def update(self, values):
+        dict.update(self, values)
 
 
 if __name__ == '__main__':

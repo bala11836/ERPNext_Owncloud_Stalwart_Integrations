@@ -66,7 +66,9 @@ def sync(device_id, captures=None, attempts=None, request_id=None, complete=True
                'sync_too_large')
     complete = complete not in (False, 0, '0', 'false', 'False')
     return request_log.once('face_sync', request_id, lambda: _sync(phone, user, captures, attempts, started, complete,
-                                                                   last_upload))
+                                                                   last_upload),
+                            content=dict(device_id=device_id, captures=captures, attempts=attempts, complete=complete),
+                            refresh=lambda: face_phone.fresh_state(device_id))
 
 
 def _sync(phone, user, captures, attempts, started=None, complete=True, last_upload=False):
@@ -525,7 +527,8 @@ def _mark_by_hand_notice(employee, site, user, limits):
 # ---------- re-registration ----------
 
 def request_reregistration(employee, reason, request_id=None):
-    return request_log.once('face_reregistration_request', request_id, lambda: _request(employee, reason))
+    return request_log.once('face_reregistration_request', request_id, lambda: _request(employee, reason),
+                            content=dict(employee=employee, reason=reason))
 
 
 def _request(employee, reason):

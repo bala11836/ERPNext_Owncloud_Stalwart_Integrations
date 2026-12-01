@@ -71,6 +71,10 @@ SETTINGS = (
     Setting('identify_per_hour', 120, 10, 600, 'Face checks an hour per person', 'face_identify'),
     Setting('capture_per_hour', 120, 10, 600, 'Offline captures an hour per person', 'face_capture and face_sync'),
     Setting('enrol_per_hour', 40, 5, 200, 'Registrations an hour per person', 'face_enrol'),
+    # P157 (owner, 1 December 2026; the developer's S-I2): how long a request ID and its first answer are kept. Never
+    # under 90 days, so a phone that was offline for a long time still gets the first answer to a resend.
+    Setting('request_keep_days', 90, 90, 365, 'Days a request ID is kept', 'a save sent again with the same ID within '
+            'these days answers the first answer and does nothing twice'),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 OLD_DEFAULTS = {'match_line': 0.40}  # the site config defaults before P135 that give way to the new default
@@ -192,9 +196,10 @@ def limit(key):
     return lambda: value(key)
 
 
-def limited(key):
+def limited(key, method=None, id_of=None, header=True):
     """Frappe's rate limit per person and hour (POST), with the setting's number read at every call, and the code
-    `limit_reached` beside the refusal, as on every face refusal (P125, P135)."""
+    `limit_reached` beside the refusal, as on every face refusal (P125, P135). With `method` and `id_of` (P157), a
+    resend that will only get its kept first answer (request_log.is_repeat) is not counted."""
     def decorate(fn):
         import functools
 
@@ -204,6 +209,10 @@ def limited(key):
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            if method:
+                from erpnext_drive_integrations.custom_hr import request_log
+                if request_log.is_repeat(method, id_of(kwargs), header):
+                    return fn(*args, **kwargs)
             try:
                 return inner(*args, **kwargs)
             except frappe.RateLimitExceededError:

@@ -261,7 +261,7 @@ class AttendanceTest {
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, false))
         assertNull(Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, true))
         assertEquals("a site that wants none: by face all the same", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, teamSite.copy(photoForPresent = false), inside, false))
-        val faceSite = teamSite.copy(photoForPresent = false, faceOn = true)
+        val faceSite = teamSite.copy(photoForPresent = false)
         assertEquals("by face, whatever the photo setting", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, faceSite, inside, false))
         assertEquals("by face, a change too", "Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1", "Draft", "FAE-9", edit = true), faceSite, inside, false))
         // Without a face mark (an older caller) no `chosen_by` goes: never `by_hand` on every mark.
@@ -355,7 +355,7 @@ class AttendanceTest {
             "name" to "SITE-A", "label" to "Site A", "supervisor" to true, "approver" to false, "verifier" to 0, "shift_now" to null, "face_on" to true,
             "shifts" to emptyList<Any>(), "assets" to listOf(mapOf("name" to "AST-1", "label" to "Excavator 1")),
         ))))!!.single()
-        assertEquals(TeamSite("SITE-A", "Site A", supervisor = true, approver = false, verifier = false, shifts = emptyList(), shiftNow = null, assets = listOf(SiteAsset("AST-1", "Excavator 1")), faceOn = true), sites)
+        assertEquals(TeamSite("SITE-A", "Site A", supervisor = true, approver = false, verifier = false, shifts = emptyList(), shiftNow = null, assets = listOf(SiteAsset("AST-1", "Excavator 1"))), sites)
         assertNull(Attendance.teamSites(mapOf("sites" to listOf(mapOf("name" to "SITE-A", "shifts" to emptyList<Any>())))))
     }
 
@@ -462,8 +462,10 @@ class AttendanceTest {
 
     @Test
     fun t29_everySiteIsFaceOnly() {
-        // No switch turns face off for team marking (MD, 1 Dec): a site whose `face_on` is false marks by face too.
-        val off = teamSite.copy(faceOn = false, photoForPresent = false)
+        // No switch turns face off for team marking (MD, 1 Dec; #218 c27242c1): `face_on` false reads as any other site.
+        val boot = { on: Boolean -> Attendance.teamSites(mapOf("sites" to listOf(mapOf("name" to "S", "shifts" to emptyList<Any>(), "assets" to emptyList<Any>(), "face_on" to on)))) }
+        assertEquals(boot(true), boot(false))
+        val off = teamSite.copy(photoForPresent = false)
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1"), off, inside, false))
         assertEquals(WorkerAction.MARK to "Face marking needs the face part on this phone. Ask your admin.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
         assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
@@ -490,11 +492,44 @@ class AttendanceTest {
     }
 
     @Test
-    fun t30_aProjectManagerAnywhere_marksNobodyPresent() {
-        val words = "A project manager does not mark by face. Ask HR or another supervisor."
-        assertEquals(words, Attendance.presentBlocked(null, projectManager = true))
-        assertEquals(words, Attendance.presentBlocked(WorkerFace.REGISTERED, projectManager = true))
-        assertEquals(WorkerAction.MARK to words, Attendance.markAction(worker("W1"), "ME", null, stopped = false, projectManager = true))
+    fun t30_aProjectManagerAnywhere_readsTheServersOwnSentence() {
+        // G1 (#218 c27242c1): 403 `not_allowed` with the server's sentence; My team is not offered (AccessTest R12).
+        val pm = "A project manager approves and does not mark attendance or register faces, at any site."
+        assertEquals(pm, Attendance.refusal("not_allowed", pm).sentence)
+        assertEquals(Attendance.NO_FACE_PART, Attendance.refusal("face_part_not_granted", "x").sentence)
+    }
+
+    @Test
+    fun t32_noFaceEngine_isSaidPlainly() {
+        assertEquals(Attendance.ENGINE_OFF, Attendance.refusal("engine_off", "x").sentence)
+        assertEquals("The server could not read the face in this photo. Take it again.", Attendance.refusal("engine_failed", "x").sentence)
+        // Through the team capture: nothing counted, take it again.
+        val step = TeamCapture.capture(Capture(), "att-1", "W1", Identified.Refused("engine_off", "x"), 5) { error("not reached") }
+        assertEquals(Attendance.ENGINE_OFF, step.decision.words)
+        assertEquals(0, step.session.failedAttempts.size)
+    }
+
+    @Test
+    fun o23_aPmsCheckOutAwayFromTheSite_waitsForHr() {
+        val base = mapOf("name" to "FAE-1", "check_out_time" to "2026-12-01 18:05:00", "checkout_method" to "Self check-out, outside the fence")
+        assertEquals("Checked out at 18:05. Waiting for HR to confirm (you were outside the site).",
+            Attendance.checkedOut(base + mapOf("outside_fence" to "true", "hr_confirmation_required" to "true")))
+        assertEquals("Checked out at 18:05. No location was recorded. Waiting for HR to confirm.",
+            Attendance.checkedOut(base + mapOf("checkout_method" to "Self check-out, no location", "outside_fence" to "false", "hr_confirmation_required" to "true")))
+        assertEquals("Checked out at 18:05.", Attendance.checkedOut(base + mapOf("checkout_method" to "Self check-out", "outside_fence" to "false", "hr_confirmation_required" to "false")))
+    }
+
+    @Test
+    fun g4_l3_anEntryMarkedBySomeoneWhoLeft_saysWho() {
+        val page = Attendance.entryPage(mapOf(
+            "name" to "FAE-1", "employee_name" to "Worker A", "site" to "SITE-A", "attendance_date" to "2026-12-01", "state" to "Approved",
+            "captured_by" to "supervisor.a@example.com", "captured_by_removed" to "1", "checkout_outside_fence" to "true",
+        ))!!
+        assertEquals(true, page.capturedByRemoved)
+        assertTrue("Marked by supervisor.a@example.com, who has since left this site." in Approvals.cautions(page))
+        assertTrue("Checked out outside the site." in Approvals.cautions(page))
+        val plain = Attendance.entryPage(mapOf("name" to "FAE-2", "employee_name" to "Worker B", "site" to "SITE-A", "attendance_date" to "2026-12-01", "state" to "Approved", "captured_by" to "s@example.com"))!!
+        assertTrue(Approvals.cautions(plain).isEmpty())
     }
 
     @Test

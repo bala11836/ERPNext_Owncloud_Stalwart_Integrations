@@ -57,7 +57,9 @@ import java.util.Locale
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
  * K1-K16), and a phone past `days_without_sync_stop` marks nobody. Absent stays as before (MD, 1 Dec). The site's
- * `face_on` is not read for team marking.
+ * `face_on` is not read at all: since #218 c27242c1 the server has no face switch and sends it always true. A project
+ * manager at any site marks nobody (G1): they are not offered My team (core `Access` R4, R12), and the server refuses
+ * them with `not_allowed`.
  * | #   | Way in                                   | Expected                                                              |
  * |-----|------------------------------------------|-----------------------------------------------------------------------|
  * | T1  | a worker of my team, not recorded        | `can_capture`: may be marked                                          |
@@ -91,8 +93,8 @@ import java.util.Locale
  * | T23 | finding a worker                         | by part of the name or the Employee ID, on the list already loaded    |
  * | T24 | a worker not registered, or              | never marked present, by face or by hand: the row says why; Absent    |
  * |     | whose first registration waits for the PM| stays as before (MD, 1 Dec) (`presentBlocked`; `face_not_registered`) |
- * | T30 | a project manager at any site            | nobody marked present by them: "A project manager does not mark by    |
- * |     | (`markAction` projectManager)            | face. Ask HR or another supervisor."; Absent stays                    |
+ * | T30 | a project manager at any site (G1)       | no My team (`Access`); a refusal `not_allowed` shows the server's own |
+ * |     |                                          | sentence; `face_part_not_granted` says the phone has no face work     |
  * | T31 | a hand mark saved (also by "Try again")  | counted once for K15 (`handMarkedEmployee`); a correction (`name`)    |
  * |     |                                          | is never counted again                                                |
  * | T25 | no face check on this phone              | nobody is marked present: "Face marking needs the face part on this   |
@@ -102,6 +104,10 @@ import java.util.Locale
  * | T28 | the server's P155 refusals               | `mark_by_hand_not_open`, `match_not_confirmed`, `phone_sync_too_old`, |
  * |     |                                          | `face_needed`: each its sentence                                      |
  * | T29 | any site, whatever its `face_on`         | face-only: T24-T26 apply everywhere (MD, 1 Dec)                       |
+ * | T32 | the server's face check is not running   | `engine_off`: said plainly; nothing counted, nothing marked here      |
+ * |     | (`engine_off`, `engine_failed`)          |                                                                       |
+ * | O23 | a PM's own check-out away from the site  | accepted: "Checked out. Waiting for HR to confirm (you were outside   |
+ * |     | (`hr_confirmation_required`)             | the site)."; without a location: "No location was recorded."          |
  */
 
 /** A shift of a site, as `bootstrap` gives it. [attendanceDate] is the date an entry made now belongs to. */
@@ -135,7 +141,6 @@ data class TeamSite(
     val shifts: List<SiteShift>,
     val shiftNow: String?,
     val assets: List<SiteAsset>,
-    val faceOn: Boolean = false,
     /** `sites[]` has no fence today; kept for when it has. */
     val fence: Fence? = null,
     /**
@@ -210,6 +215,12 @@ data class EntryPage(
     /** How the worker was chosen (`face_chosen_by`: matched, picked, by_hand) and the server's photo check. */
     val chosenBy: String? = null,
     val photoCheck: String? = null,
+    /** Who made the entry (`captured_by`, the server's user ID). */
+    val capturedBy: String? = null,
+    /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
+    val capturedByRemoved: Boolean = false,
+    /** Q5: the own check-out was outside the site's fence (`checkout_outside_fence`). */
+    val checkoutOutsideFence: Boolean = false,
 )
 
 /** Why the phone has no place. */
@@ -352,6 +363,12 @@ object Attendance {
     const val STANDBY = "Standby"
     const val NOT_APPLICABLE = "Not applicable"
 
+    /** T32: `engine_off`. A capture the server already holds waits for the project manager (API.md). */
+    const val ENGINE_OFF = "The server's face check is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
+
+    /** T30: `face_part_not_granted`. */
+    const val NO_FACE_PART = "This phone no longer does face work: your role does not use it. Nothing was counted."
+
     /** The server's own limit on remarks; longer ones are refused (`remarks_too_long`). */
     const val MAX_REMARKS = 2000
 
@@ -420,7 +437,7 @@ object Attendance {
         val assets = rows(it["assets"])?.map { asset -> (asset.text("name") ?: return null).let { id -> SiteAsset(id, asset.text("label") ?: id) } } ?: return null
         TeamSite(
             name, it.text("label") ?: name, it.yes("supervisor"), it.yes("approver"), it.yes("verifier"), shifts(it["shifts"]) ?: return null, it.text("shift_now"), assets,
-            faceOn = it.yes("face_on"), fence = if (it["latitude"] != null) fence(it) else null,
+            fence = if (it["latitude"] != null) fence(it) else null,
             photoForPresent = if (it["team_photo_required"] == null) true else it.yes("team_photo_required"),
         )
     }
@@ -472,6 +489,7 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
+            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }
 
@@ -614,6 +632,13 @@ object Attendance {
         "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
         "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
         "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
+        // T32 (#218 c27242c1): no face engine on the server. Nothing is counted or marked here; tell the admin.
+        "engine_off" -> AttendanceRefusal(ENGINE_OFF, After.BACK)
+        "engine_failed" -> AttendanceRefusal("The server could not read the face in this photo. Take it again.", After.BACK)
+        // T30 (G1): a phone whose face part was withdrawn, for example of a person who is now a project manager.
+        "face_part_not_granted" -> AttendanceRefusal(NO_FACE_PART, After.BACK)
+        // "not_allowed" and every other code: the server's own sentence (G1's is "A project manager approves and does
+        // not mark attendance or register faces, at any site.").
         else -> AttendanceRefusal(server, After.BACK)
     }
 
@@ -708,10 +733,16 @@ object Attendance {
         return "Checked in$at. " + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
     }
 
-    /** After `self_check_out`. */
+    /** After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). */
     fun checkedOut(answer: Map<String, String?>): String {
         val at = time(answer["check_out_time"])?.let { " at ${clock(it)}" }.orEmpty()
-        return "Checked out$at." + if (answer["checkout_method"]?.contains("no location") == true) " No location was recorded." else ""
+        fun yes(key: String) = answer[key]?.lowercase().let { it == "true" || it == "1" }
+        val hr = when {
+            !yes("hr_confirmation_required") -> ""
+            yes("outside_fence") -> " Waiting for HR to confirm (you were outside the site)."
+            else -> " Waiting for HR to confirm."
+        }
+        return "Checked out$at." + (if (answer["checkout_method"]?.contains("no location") == true) " No location was recorded." else "") + hr
     }
 
     /** After `submit`: where the entry went, by the server's state. */
@@ -747,19 +778,15 @@ object Attendance {
      * opens at most the entry (T26); a worker who may not be marked present ([presentBlocked]) can still be opened for
      * Absent, and the row says why (T24, T25).
      */
-    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean, projectManager: Boolean = false): Pair<WorkerAction?, String?> {
+    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean): Pair<WorkerAction?, String?> {
         val (action, why) = workerAction(worker, me)
         if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
         if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
-        return action to (presentBlocked(face, projectManager) ?: why)
+        return action to (presentBlocked(face) ?: why)
     }
 
-    /**
-     * Why this worker cannot be marked PRESENT (P155: by face; [face] null: no face check on this phone), or null.
-     * [projectManager]: a project manager at any site, who does no face work (T30).
-     */
-    fun presentBlocked(face: WorkerFace?, projectManager: Boolean = false): String? =
-        if (projectManager) FacePicks.PROJECT_MANAGER_WORDS else FacePicks.notMarkable(face)
+    /** Why this worker cannot be marked PRESENT (P155: by face; [face] null: no face check on this phone), or null. */
+    fun presentBlocked(face: WorkerFace?): String? = FacePicks.notMarkable(face)
 
     /**
      * T31: the worker of a new hand mark (`picked` or `by_hand`) in a `save_capture` as it was sent ([payload] its

@@ -1467,6 +1467,8 @@ class ScreensTest {
         who = pm
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+        // A PM anywhere marks nobody (#218 c27242c1, G1): no My team either.
+        assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
     }
 
     /** A real build offers attendance only while someone is signed in, and then the server's screens, never the stand-in's. */

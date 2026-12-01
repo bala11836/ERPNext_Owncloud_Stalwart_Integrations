@@ -60,13 +60,10 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
      * One reading call: the answer's fields, each list or object in them read as plain values (a list answer is
      * under "value"); null when there is no readable answer (no connection, refused, signed out). Never a guess.
      */
-    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
-
-    /** [read], and the refusal's `code` when there is no answer to read. */
-    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
+    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
+        if (reply !is Reply.Answer || reply.status !in 200..299) return null
+        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }
     }
 
     fun own(): OwnFacts {
@@ -98,13 +95,12 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
     /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
     fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
 
-    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
+    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5). Any refusal: null. */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return People(null, off = code == "face_off") }
+        val names = sites ?: faceSites() ?: return People(null)
         for (site in names) {
-            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return People(null, off = code == "face_off")
+            all += read(FaceRegistration.PEOPLE, mapOf("site" to site))?.let { FaceRegistration.people(it["workers"], me) } ?: return People(null)
         }
         return People(all.distinctBy { it.employee })
     }
@@ -213,7 +209,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, projectManager: Boolean = false) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -237,7 +233,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                 val known = serverFaces
                 TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, registrar = registrar)
-            }, projectManager = projectManager)
+            })
         }
         senses.Camera()
     }

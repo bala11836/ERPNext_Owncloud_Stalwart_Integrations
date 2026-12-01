@@ -181,8 +181,8 @@ class AttendanceScreensTest {
         syncedAt = android.os.SystemClock.elapsedRealtime(),
     )
 
-    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces(), projectManager: Boolean = false) {
-        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces, projectManager = projectManager) } }
+    private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces()) {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) TeamScreen(facts, script.actions, script.entryPages, onLeave = { onScreen = false }, draft = draft, faces = faces) } }
     }
 
     /** Face marking on this phone (the face files and a role with face work), every worker registered unless said. */
@@ -190,8 +190,8 @@ class AttendanceScreensTest {
     private fun faces(vararg not: Pair<String, com.example.erp.core.WorkerFace>) =
         TeamFaces(face = { id -> not.toMap()[id] ?: com.example.erp.core.WorkerFace.REGISTERED }, handMarked = { handMarked += it })
 
-    /** A site with face attendance (P155). */
-    private val faceSite = teamSite.copy(faceOn = true)
+    /** A site (P155: every site is face-only; the server sends no face switch since #218 c27242c1). */
+    private val faceSite = teamSite
 
     // ---- Helpers, as in the other screen tests.
 
@@ -547,6 +547,18 @@ class AttendanceScreensTest {
         assertEquals(listOf("self_check_out", "FAE-1"), listOf(script.sent.single().method, script.sent.single().payload.get("name")))
         tap("Refresh")
         assertEquals(1, script.refreshed)
+    }
+
+    @Test
+    fun o23_aPmsCheckOutAwayFromTheSite_saysItWaitsForHr() {
+        // Q5 (#218 c27242c1): accepted outside the fence, marked for HR's confirmation.
+        val script = Script(Reply.Answer(200, fields = mapOf(
+            "name" to "FAE-1", "check_out_time" to "2026-12-01 18:05:00", "checkout_method" to "Self check-out, outside the fence",
+            "outside_fence" to "true", "hr_confirmation_required" to "true",
+        )))
+        showOwn(script, ownFacts.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))))
+        tap("Check out")
+        shown("Checked out at 18:05. Waiting for HR to confirm (you were outside the site).")
     }
 
     @Test
@@ -933,19 +945,6 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun p155_aProjectManagerAnywhere_isToldSo_notTheFacePart() {
-        // Ravi: supervisor at this site, project manager at another (MD, Q1, 1 Dec): no face work here either.
-        showTeam(Script(), team(one, site = faceSite), faces = null, projectManager = true)
-        shown("A project manager does not mark by face. Ask HR or another supervisor.")
-        absent("Face marking needs the face part")
-        absent("Mark by face")
-        absent("Faces of the team")
-        tap("Worker One")
-        cannotBeTapped("Present")
-        canBeTapped("Absent")
-    }
-
-    @Test
     fun p155_aProjectManager_neverSeesFacesNorMarkByFace() {
         val pmSite = faceSite.copy(supervisor = false, approver = true)
         showTeam(Script(), team(one, site = pmSite), faces = faces())
@@ -985,8 +984,8 @@ class AttendanceScreensTest {
 
     @Test
     fun p155_everySiteIsFaceOnly() {
-        // A site whose `face_on` is false (no switch turns face off for the team; MD, 1 Dec): never synced marks nobody,
-        // and without the face part nobody is marked present.
+        // Any site (no switch turns face off for the team; MD, 1 Dec; #218 c27242c1): never synced marks nobody, and
+        // without the face part nobody is marked present.
         showTeam(Script(), team(one).copy(syncedAt = null))
         shown("Go where there is signal and let the phone sync.")
         cannotBeTapped("Worker One")

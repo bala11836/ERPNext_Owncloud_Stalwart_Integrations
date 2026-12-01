@@ -287,7 +287,6 @@ internal fun ServerFaceRegister(
     var agreementFailed by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf<List<FacePerson>?>(null) }
     var peopleFailed by remember { mutableStateOf(false) }
-    var faceOff by remember { mutableStateOf(false) }
     var consentFor by remember { mutableStateOf<String?>(null) }
     var accepted by remember { mutableStateOf(false) }
     var idChecked by remember { mutableStateOf(false) }
@@ -301,9 +300,8 @@ internal fun ServerFaceRegister(
     fun loadPeople() {
         peopleFailed = false
         registrar.people { answer ->
-            faceOff = answer.off
             people = answer.list?.filter { p -> FaceRegistration.blocked(me, p.employee, false, true) != FaceRegistration.OWN_FACE }
-            peopleFailed = answer.list == null && !answer.off
+            peopleFailed = answer.list == null
         }
     }
     LaunchedEffect(registrar) { loadAgreement(); loadPeople() }
@@ -352,14 +350,12 @@ internal fun ServerFaceRegister(
         else if (status != null) Text(status, fontSize = 16.sp, color = RED)
         if (!online) Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
         if (me.isNullOrBlank()) Text(FaceRegistration.NO_RECORD, fontSize = 16.sp, color = RED)
-        if (agreementFailed && !faceOff) {
+        if (agreementFailed) {
             Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
             OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
         }
         val list = people
         when {
-            // R13: switched off: nothing to try again.
-            faceOff -> Text(FaceRegistration.FACE_OFF, fontSize = 16.sp, color = RED)
             peopleFailed -> {
                 Text("The workers could not be loaded. " + FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
                 OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
@@ -367,7 +363,7 @@ internal fun ServerFaceRegister(
             list == null -> Text("Reading the workers from the server.", fontSize = 16.sp, color = Color.Black)
             list.isEmpty() -> Text("Nobody is on the list to register.", fontSize = 16.sp, color = Color.Black)
         }
-        for (p in list.orEmpty().takeIf { !faceOff }.orEmpty()) {
+        for (p in list.orEmpty()) {
             val shown = p.name ?: p.employee
             val what = when (p.face) {
                 WorkerFace.REGISTERED -> "registered"

@@ -62,6 +62,9 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
     fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
 
+    /** H1: the PMs' own days waiting for HR's or the admin's confirmation; null when they could not be read. */
+    fun hrConfirmations(): List<WaitingItem>? = read(Approvals.HR_CONFIRMATIONS)?.let { Approvals.hrRows(ServerAttendance.nested(it["value"])) }
+
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
     /**
@@ -112,6 +115,8 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
+    /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
+    hrConfirms: Boolean = false,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -127,7 +132,10 @@ fun ServerInboxScreen(
     LaunchedEffect(version) {
         val after = tap
         startedFor = after
-        list = withContext(Dispatchers.IO) { server.waiting() }
+        // H1: one list; if either part cannot be read, nothing is shown as if it were all (W1).
+        list = withContext(Dispatchers.IO) {
+            server.waiting()?.let { items -> if (hrConfirms) server.hrConfirmations()?.let { items + it } else items }
+        }
         loaded = true
         readFor = after
     }
@@ -214,7 +222,7 @@ private fun ItemView(
         trouble = null
         asking = true
         val words = remark
-        sign(Approvals.question(verdict, entry, sites, words)) { signed, why ->
+        sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true)) { signed, why ->
             // The view went while the question was open: nothing is sent.
             if (!shown.get()) return@sign
             asking = false
@@ -300,8 +308,8 @@ private fun ItemView(
                         // and a rejection is final.
                         SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, { seen = it })
                         if (seen) for (verdict in choices) when (verdict) {
-                            Verdict.APPROVE, Verdict.VERIFY -> MainButton("${verdict.word} with your fingerprint", { decide(verdict) })
-                            Verdict.REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
+                            Verdict.APPROVE, Verdict.VERIFY, Verdict.HR_APPROVE -> MainButton("${verdict.word} with your fingerprint", { decide(verdict) })
+                            Verdict.REJECT, Verdict.HR_REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
                             Verdict.FLAG -> OutlineButton("Flag", { trouble = null; flagging = true }, danger = true)
                         }
                     }

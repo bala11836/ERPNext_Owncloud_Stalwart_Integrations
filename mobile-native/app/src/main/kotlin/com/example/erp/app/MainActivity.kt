@@ -371,7 +371,7 @@ class MainActivity : FragmentActivity() {
                         attendance = if (now is Door.In) serverAttendance else null,
                         inbox = if (now is Door.In) serverInbox else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let(Access::mayRemoveFace) == true,
-                        projectManager = (now as? Door.In)?.facts?.let { it.approves && !it.hr && !it.manager } == true,
+                        hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
                     sign = ::sign,

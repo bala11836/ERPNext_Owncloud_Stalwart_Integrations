@@ -38,8 +38,11 @@ package com.example.erp.core
  * |     |                                                               | 300 characters and a request ID                       |
  * | R12 | a face removed (HR, the admin)                                | `face_withdraw` with `employment_ended` or            |
  * |     |                                                               | `wrong_face` only; a wrong face is confirmed first    |
- * | R13 | face attendance switched off (`face_off`)                     | "Face attendance is switched off. Ask your admin."    |
- * |     |                                                               | and no "Try again"                                    |
+ * | R13 | `face_off`: retired (#218 c27242c1, no face switch any more)  | still understood: a plain sentence, never a "face off"|
+ * |     |                                                               | state; the list reads as not loaded, with "Try again" |
+ * | R14 | a project manager anywhere (G1): 403 `not_allowed`            | the server's own sentence ("A project manager approves|
+ * |     |                                                               | and does not mark attendance or register faces, ...") |
+ * | R15 | `face_part_not_granted`, `engine_off`                         | their plain sentences (`Attendance`)                  |
  */
 
 /** The agreement shown before a registration: its [version] and its English [text]. */
@@ -63,8 +66,8 @@ sealed interface Enrolled {
     data class TryAgain(val sentence: String) : Enrolled
 }
 
-/** `face_people` for the person's sites: the workers, or null when not readable; [off]: face attendance is off. */
-data class People(val list: List<FacePerson>?, val off: Boolean = false)
+/** `face_people` for the person's sites: the workers, or null when not readable. */
+data class People(val list: List<FacePerson>?)
 
 /** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
 data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)
@@ -99,7 +102,8 @@ object FaceRegistration {
     const val NO_AGREEMENT = "The face agreement could not be loaded. Try again with signal."
     const val NO_AGREEMENT_TEXT = "The face agreement's text is not on the server yet. Ask your admin."
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
-    const val FACE_OFF = "Face attendance is switched off. Ask your admin."
+    /** R13: `face_off` is retired (no face switch since #218 c27242c1); an older server's answer still reads plainly. */
+    const val FACE_OFF = "The server refused face work with an old answer. Ask your admin to update the server."
     const val WRONG_FACE_FOREVER = "This face can never be registered again under any name."
 
     /** The one name of a save of [method] for [employee], on every path (first send, "Send again"). */
@@ -156,12 +160,15 @@ object FaceRegistration {
 
     /** The sentence of a refused face call: the app's own where it knows the code, else the server's readable words. */
     fun refusal(code: String?, server: String?): String = when (code) {
-        "not_allowed" -> "You may not do this for this face. Ask HR."
+        // R14: the server's own words first (G1's sentence for a project manager, "Only HR or the admin ..." for a removal).
+        "not_allowed" -> readable(server) ?: "You may not do this for this face. Ask HR."
         "hr_identity_check_needed" -> AFTER_DELETION
         "agreement_not_accepted" -> "The worker's acceptance of the agreement is needed first."
         "identity_not_checked" -> "The original ID document must be checked first."
         "angles_missing" -> "The server asks for more photos than this phone takes. Ask your admin."
         "face_off" -> FACE_OFF
+        "face_part_not_granted" -> Attendance.NO_FACE_PART
+        "engine_off" -> Attendance.ENGINE_OFF
         "worker_has_no_site" -> "This worker has no site yet. Ask your admin to assign one."
         "reregistration_not_open" -> "Re-registration is not open for this worker yet."
         "employment_not_ended" -> "This worker's employment has not ended."

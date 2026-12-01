@@ -104,8 +104,6 @@ private fun stateLine(state: EntryState) = when (state) {
 fun TeamScreen(
     facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() },
     faces: TeamFaces? = null, settings: AppSettings = SettingsInUse.now,
-    /** A project manager at any site (not HR, not the admin): no face work here (T30; MD, Q1, 1 Dec). */
-    projectManager: Boolean = false,
 ) {
     var siteName by rememberSaveable { mutableStateOf<String?>(null) }
     var view by rememberSaveable { mutableStateOf(TeamView.LIST) }
@@ -142,9 +140,9 @@ fun TeamScreen(
     val notConnected = actions.identify == null
     run.site = site?.name
     run.server = actions.identify
-    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped, projectManager) }
+    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped) }
     // Why this worker cannot be marked present here (P155), or null: the face part first, then the server path.
-    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee), projectManager) ?: FaceIdentify.NOT_CONNECTED.takeIf { notConnected } }
+    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee)) ?: FaceIdentify.NOT_CONNECTED.takeIf { notConnected } }
 
     fun readPlace() {
         place = null

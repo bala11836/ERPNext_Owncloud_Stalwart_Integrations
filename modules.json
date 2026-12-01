@@ -645,6 +645,7 @@
         "deployment/scope-mappings.example.json",
         "tools/authentik_blueprint.py",
         "tests/test_invitation_configuration.py",
+        "tests/test_signin_clients.py",
         "tests/test_first_admin.py",
         "tests/test_passkey_providers.py",
         "tests/test_invitation_page.py",
@@ -656,6 +657,7 @@
       "depends_on": [],
       "tests": [
         "tests/test_invitation_configuration.py",
+        "tests/test_signin_clients.py",
         "tests/test_first_admin.py",
         "tests/test_passkey_providers.py",
         "tests/test_invitation_page.py",

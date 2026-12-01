@@ -25,7 +25,8 @@ class WhereItRuns(unittest.TestCase):
         self.assertEqual(last, "app_include_js = (globals().get('app_include_js') or []) + "
                                "['/assets/erpnext_drive_integrations/keyword-search-20261201.js?v=2']")
         # the module header stays included before it (P153 adds its phone layout to that same line)
-        self.assertIn("'/assets/erpnext_drive_integrations/module-header-20261115.js?v=7'", HOOKS)
+        # (its version is the module header's own: P153 raises it)
+        self.assertIn("'/assets/erpnext_drive_integrations/module-header-20261115.js?v=", HOOKS)
         self.assertLess(HOOKS.index('module-header-20261115.js'), HOOKS.index('keyword-search-20261201.js'))
 
     def test_only_erpnext_and_frappe_hr_get_the_field(self):

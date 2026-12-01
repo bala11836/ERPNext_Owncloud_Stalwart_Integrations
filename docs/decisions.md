@@ -84,8 +84,9 @@ discussion that led to a decision is not repeated here.
   - A recognition clears the failed attempts only once it is recorded, and the moment never moves back. The download
     is a POST and records the version delivered.
   - A synced capture with a made-up location is refused as every team mark is (P136).
-  - Whether a pick that matches counts as a failed attempt is one named switch in `face_offline.py`, pending the
-    owner's answer.
+  - Whether a pick that matches counts as a failed attempt is one named switch in `face_offline.py`. The owner settled
+    it on 1 December 2026: every picked name counts, a match included, so a worker whose face keeps failing reaches
+    re-registration (the MD's rule, asked on #218).
 - **The match line migration:** a site whose config sets `thresholds.match` to 0.40, the server's old default, gets
   the new 0.45 (the owner's line), because the phone now searches every registered worker. Any other value a site
   chose is kept, until an admin sets the line on the settings screen.

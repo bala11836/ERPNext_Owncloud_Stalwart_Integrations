@@ -179,17 +179,17 @@ class Picks(unittest.TestCase):
         self.assertEqual(face_offline.pick_outcome(None, r), 'no_match')
         self.assertEqual(face_offline.pick_outcome(0.9, r, other_worker=True), 'other_worker')
         #                      accepted, to the PM, HR too, failed attempt
-        self.assertEqual(face_offline.pick_effect('match'), (True, False, False, False))
+        self.assertEqual(face_offline.pick_effect('match'), (True, False, False, True))
         self.assertEqual(face_offline.pick_effect('resembles'), (True, False, False, True))
         self.assertEqual(face_offline.pick_effect('no_match'), (False, True, False, True))
         self.assertEqual(face_offline.pick_effect('other_worker'), (False, True, True, False))
 
     def test_whether_a_matching_pick_is_a_failed_attempt_is_one_named_switch(self):
-        # Pending the owner's answer: a pick that matches is not a failed attempt, but counts towards the pick block.
-        self.assertIs(face_offline.MATCHING_PICK_IS_A_FAILED_ATTEMPT, False)
+        # The owner, 1 December 2026: every picked name counts as a failed attempt, a match included.
+        self.assertIs(face_offline.MATCHING_PICK_IS_A_FAILED_ATTEMPT, True)
         self.assertEqual(source('face_offline').count('MATCHING_PICK_IS_A_FAILED_ATTEMPT'), 2, 'defined and used once')
         v = face_offline.recheck(claim('picked', 'A', picked_score=0.5), {'decision': 'none', 'score': 0.5}, rules())
-        self.assertEqual((v['record'], v['failed_attempt'], v['pick']), (True, False, True))
+        self.assertEqual((v['record'], v['failed_attempt'], v['pick']), (True, True, True))
 
     def test_the_phones_claim_is_checked(self):
         claim = face_offline.phone_claim({'phone': {'recognised': 'EMP-1', 'score': 0.61, 'live': 0.93}})
@@ -234,7 +234,7 @@ class ReCheck(unittest.TestCase):
         self.assertEqual((v['to_pm'], v['hr'], v['reason']), (True, True, 'other_worker_recognised'))
 
     def test_a_picked_name_by_the_table_and_it_never_changes_a_face(self):
-        cases = [(0.5, 0.5, ('agrees', True, False, False)), (0.33, 0.35, ('agrees', True, False, True)),
+        cases = [(0.5, 0.5, ('agrees', True, False, True)), (0.33, 0.35, ('agrees', True, False, True)),
                  (0.1, 0.2, ('agrees', False, True, True)), (0.5, 0.1, ('disagrees', False, True, True))]
         for phone, server, expected in cases:
             v = face_offline.recheck(claim('picked', 'A', picked_score=phone),

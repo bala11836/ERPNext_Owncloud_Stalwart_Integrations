@@ -334,7 +334,8 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   phone's offline failed checks (no photo) count towards "mark by hand" only, never towards re-registration, and must
   lie after the phone's last complete sync. A capture whose phone marked the location as made up is refused
   (`mock_location`), stored and counted nowhere, and the approvers get the team path's note (P136), once per capture.
-- **Picked names** (the SOP's table): a match is accepted; "resembles" (from the floor to the match line) is accepted
+- **Picked names** (the SOP's table): every picked name counts as a failed attempt (owner, 1 December 2026); a match
+  is accepted; "resembles" (from the floor to the match line) is accepted
   and counted as a failed attempt; below the floor it goes to the project manager; another worker recognised and a
   different name picked goes to the project manager and HR. Online, `face_identify` with the picked `employee` applies
   the same table. After `picks_before_block` picks, picking that worker is blocked until re-registration.

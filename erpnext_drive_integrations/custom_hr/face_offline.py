@@ -192,10 +192,10 @@ def pick_outcome(score, rules, other_worker=False):
     return 'no_match'
 
 
-# THE ONE PLACE for the open question to the owner (P135, 30 November 2026): the SOP's list says "every picked name
-# counts as a failed attempt", its table says a pick that matches is simply accepted. Built: a pick that matches is
-# NOT a failed attempt (it still counts towards the pick block, like every pick). Set True to count it too.
-MATCHING_PICK_IS_A_FAILED_ATTEMPT = False
+# THE ONE PLACE for whether a pick that matches is a failed attempt. Settled 1 December 2026 (the owner, with the MD's
+# rule): every picked name counts as a failed attempt, a match included (it is still accepted, and still counts
+# towards the pick block, like every pick).
+MATCHING_PICK_IS_A_FAILED_ATTEMPT = True
 
 
 def pick_effect(outcome):

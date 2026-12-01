@@ -558,7 +558,12 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   version number (**Field Face Change**, kept 180 days) and only the changes since the phone's version, deletions
   first, in pages of 200. Templates leave the server only this way.
 - **Sync and re-check** (`face_sync.py`): the phone sends its offline captures and failed checks; the server checks
-  every capture again. "Agrees" is recorded and submitted in the supervisor's name; "disagrees", a picked name the
+  every capture again, in the background (P158 point 6(b): the sync answers at once with `Checking`; one drain job
+  per site on the `short` queue, without the scheduler, decides each capture with the face settings in force when it
+  arrived; after `recheck_tries` the capture goes to the project manager as `server_check_failed` and the admin is
+  alerted; `face_capture_states` tells the app the outcome; a lost check is queued again every five minutes and at
+  the person's next sync; run `bench migrate` before the new code serves). "Agrees" is recorded and submitted in the
+  supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
   (request ID, capture ID, attempt ID). Only workers of the person's own team (or the team they verify) are counted
@@ -724,6 +729,8 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
 | `request_keep_days` | 90 | 90 to 365 | days a request ID and its first answer are kept: a resend within them answers the first answer and does nothing twice (P157) |
+| `recheck_tries` | 3 | 1 to 5 | tries of the server's background re-check of a synced capture; then it waits for the project manager (only to reject) and the admin is alerted (P158 6(b)) |
+| `recheck_stale_minutes` | 5 | 2 to 30 | minutes before a re-check still waiting is queued again; also the wait after each failed try, times the tries so far (P158 6(b)) |
 
 The match line is 0.45 for phone and server, the owner's decision of 1 December 2026 ("use 0.45 for both"): the phone
 trial's line, where different people reached at most 0.44, and the phone searches every registered worker rather than

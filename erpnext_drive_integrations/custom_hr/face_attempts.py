@@ -22,7 +22,7 @@ REREGISTRATION = 'Field Face Reregistration'
 def record(employee, kind, at, failure, source, user, site=None, attempt_id=None, capture=None, probe=None,
            outcome=None, score=None):
     """One attempt row; a known `attempt_id` is not written again. Returns True when a row was written."""
-    if attempt_id and frappe.db.exists(LOG, {'attempt_id': attempt_id}):
+    if attempt_id and frappe.db.exists(LOG, {'attempt_id': attempt_id, 'withdrawn': 0}):
         return False
     doc = frappe.get_doc(dict(doctype=LOG, employee=employee, kind=kind, at=at, counts_as_failure=1 if failure else 0,
                               source=source, recorded_by=user, site=site, attempt_id=attempt_id, capture=capture,
@@ -45,17 +45,18 @@ def standing(employee, rules, now=None):
     days = max(int(rules['reregistration_days']), face_offline.WEEK_DAYS, 1)  # the hand marks' rolling 7 days too
     since = add_days(now, -days)
     rows = frappe.get_all(LOG, filters={'employee': employee, 'at': ['>=', min(since, reset_at) if reset_at else since]},
-                          fields=['kind', 'at', 'counts_as_failure'], order_by='at asc', limit=5000)
+                          fields=['kind', 'at', 'counts_as_failure', 'withdrawn'], order_by='at asc', limit=5000)
     picks = [get_datetime(r.at) for r in frappe.get_all(LOG, filters={'employee': employee, 'kind': face_offline.PICK,
                                                                      **({'at': ['>', reset_at]} if reset_at else {})},
                                                        fields=['at'], limit=5000)]
     failures = [get_datetime(r.at) for r in rows if r.counts_as_failure]
-    hands = [get_datetime(r.at) for r in rows if r.kind == face_offline.HAND]
+    hands = [get_datetime(r.at) for r in rows if r.kind == face_offline.HAND and not r.withdrawn]
     cleared_at = get_datetime(row.attempts_cleared_at) if row.attempts_cleared_at else None
     # "Mark by hand" counts the failed checks in a row (P155), with no time window: since the latest of the last
     # recorded recognition (the cleared moment, or a team mark recorded as matched), the last hand mark and the last
     # confirmed registration.
-    last_hand = _latest(LOG, {'employee': employee, 'kind': face_offline.HAND, 'at': ['<=', now]}, 'at')
+    last_hand = _latest(LOG, {'employee': employee, 'kind': face_offline.HAND, 'withdrawn': 0, 'at': ['<=', now]},
+                        'at')
     recognised = _latest('Field Attendance Entry', {'employee': employee, 'face_chosen_by': 'matched',
                                                     'captured_at': ['<=', now]}, 'captured_at')
     floor = face_offline.in_a_row_since(now, cleared_at, recognised, reset_at, last_hand)
@@ -80,7 +81,17 @@ def _latest(doctype, filters, field):
 
 def hand_count(user, since):
     """A supervisor's hand marks (and picked names) since a moment (P155)."""
-    return frappe.db.count(LOG, {'recorded_by': user, 'kind': face_offline.HAND, 'at': ['>=', since]})
+    return frappe.db.count(LOG, {'recorded_by': user, 'kind': face_offline.HAND, 'withdrawn': 0, 'at': ['>=', since]})
+
+
+def withdraw_hand(capture):
+    """A synced capture's hand mark no longer counts (its maker stopped marking before the server checked it, G4):
+    the row is kept, marked withdrawn, so the history stays and no count reads it. Its attempt ID moves aside
+    (`<ID>~withdrawn~<capture>`), so a new mark of that worker and shift gets the ID again."""
+    for row in frappe.get_all(LOG, filters={'capture': capture, 'kind': face_offline.HAND},
+                              fields=['name', 'attempt_id'], limit=5):
+        moved = f'{row.attempt_id}~withdrawn~{capture}'[:140] if row.attempt_id else None
+        frappe.db.set_value(LOG, row.name, {'withdrawn': 1, 'attempt_id': moved}, update_modified=False)
 
 
 def session_rows(ids):
@@ -101,6 +112,11 @@ def last_recognition(employee, user, site, before):
     for filters in ({'employee': employee}, {'captured_by': user, 'site': site}):
         found.append(_latest('Field Attendance Entry', dict(filters, face_chosen_by='matched',
                                                             captured_at=['<=', before]), 'captured_at'))
+    # A synced recognition still being checked in the background (P158 6(b)) ends it too: the phone recognised the
+    # worker and the supervisor moved on.
+    found.append(_latest('Field Face Capture', {'captured_by': user, 'site': site, 'state': 'Checking',
+                                                'phone_how': 'recognised', 'captured_at': ['<=', before]},
+                         'captured_at'))
     # An online check the server matched, by this person at this site, ends the session too.
     found.append(_latest(LOG, {'kind': face_offline.MATCH, 'recorded_by': user, 'site': site, 'at': ['<=', before]},
                          'at'))

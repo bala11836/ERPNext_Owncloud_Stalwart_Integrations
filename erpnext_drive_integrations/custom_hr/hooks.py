@@ -40,7 +40,9 @@ website_route_rules = [{"from_route": "/field-team", "to_route": "field_team"},
                        {"from_route": "/face-trial", "to_route": "face_trial"}]
 
 # Run on the server; no open browser or phone connection is required.
-scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr.checkout.close_due_entries"]},
+scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr.checkout.close_due_entries"],
+                             # P158 6(b): synced captures whose background re-check was lost
+                             "*/5 * * * *": ["erpnext_drive_integrations.custom_hr.face_sync.sweep_checking"]},
                     # P141 review: settings written around their pages, told to the admin once
                     "hourly": ["erpnext_drive_integrations.custom_hr.app_settings.check_settings"],
                     "daily": ["erpnext_drive_integrations.custom_hr.face_queue.purge_rejected",

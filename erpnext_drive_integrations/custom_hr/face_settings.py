@@ -76,6 +76,12 @@ SETTINGS = (
     # under 90 days, so a phone that was offline for a long time still gets the first answer to a resend.
     Setting('request_keep_days', 90, 90, 365, 'Days a request ID is kept', 'a save sent again with the same ID within '
             'these days answers the first answer and does nothing twice'),
+    # P158 6(b): the server's re-check of synced captures runs in the background.
+    Setting('recheck_tries', 3, 1, 5, 'Tries of the server\'s re-check of a synced capture', 'after this many failed '
+            'tries the capture waits for the project manager (nothing to approve, only to reject) and the admin is '
+            'alerted'),
+    Setting('recheck_stale_minutes', 5, 2, 30, 'Minutes before a waiting re-check is queued again', 'also the wait '
+            'after each failed try (times the tries so far)'),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 OLD_DEFAULTS = {'match_line': 0.40}  # the site config defaults before P135 that give way to the new default

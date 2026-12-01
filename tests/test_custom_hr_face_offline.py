@@ -405,7 +405,9 @@ class Endpoints(unittest.TestCase):
     def test_a_sync_sent_twice_counts_nothing_twice(self):
         self.assertIn("request_log.once('face_sync', request_id", function('face_sync', 'sync'))
         self.assertIn("frappe.db.get_value(QUEUE, {'capture_id': capture_id}", function('face_sync', '_capture'))
-        self.assertIn("if attempt_id and frappe.db.exists(LOG, {'attempt_id': attempt_id}):",
+        # P158: a withdrawn hand mark (its ID moved aside) does not count as the same attempt; the behaviour is tested
+        # in tests/test_custom_hr_face_recheck.py.
+        self.assertIn("if attempt_id and frappe.db.exists(LOG, {'attempt_id': attempt_id, 'withdrawn': 0}):",
                       function('face_attempts', 'record'))
         attempt = json.loads((HR / 'doctype/field_face_attempt/field_face_attempt.json').read_text(encoding='utf-8'))
         self.assertTrue(next(f for f in attempt['fields'] if f['fieldname'] == 'attempt_id')['unique'])

@@ -19,6 +19,7 @@
     "attempt_id",
     "capture",
     "used_for",
+    "withdrawn",
     "probe"
   ],
   "fields": [
@@ -111,6 +112,14 @@
       "fieldtype": "Data",
       "read_only": 1,
       "description": "A failed face check of a capture session that opened a mark by hand or by a picked name: that mark (P155). Each check opens one mark only."
+    },
+    {
+      "fieldname": "withdrawn",
+      "label": "Withdrawn",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "default": "0",
+      "description": "P158: a hand mark whose maker stopped marking at the site before the server checked it; it no longer counts."
     },
     {
       "fieldname": "probe",

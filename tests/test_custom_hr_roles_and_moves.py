@@ -180,9 +180,8 @@ class Queue(More):
         older = Row(decision='match', candidates=[{'employee': 'EMP-3', 'score': 0.6}], source=None)
         self.assertEqual(q.suggestion(older), 'EMP-3')
         self.assertIsNone(q.suggestion(Row(older, source='Phone sync')), 'a synced one without the field: none')
-        sync = source('face_sync', '_capture')
-        self.assertIn("doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None",
-                      sync)
+        # A synced capture's suggestion is the server's own match only: a behaviour test in
+        # tests/test_custom_hr_face_recheck.py ("the only suggestion is the server's own match").
         self.assertIn('doc.suggested_employee = matched or None', source('face_queue', 'add'))
 
     def test_a_rejection_opens_an_exception_naming_the_capture_and_the_supervisor_marks_again(self):

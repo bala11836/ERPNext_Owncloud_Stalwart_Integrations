@@ -519,11 +519,21 @@ class Review(unittest.TestCase):
         files += sorted((package / 'team_tasks').glob('*.py'))
         files += [f for f in sorted(HR.glob('*.py'))]
         files += sorted((HR / 'doctype').rglob('*.py'))
+        # P158 6(b) (joined on #218): the background re-check job commits per capture by design. It runs outside any
+        # request, never inside a call the log keeps; only these three job functions of face_sync may commit.
+        jobs = {('face_sync.py', 'drain_site'), ('face_sync.py', 'check_capture'), ('face_sync.py', '_move_on')}
+        import ast
         for path in files:
             if path.exists():
                 text = path.read_text(encoding='utf-8')
-                self.assertNotIn('db.commit(', text, str(path))
-                self.assertNotIn('frappe.db.commit', text, str(path))
+                for node in ast.parse(text).body:
+                    if not isinstance(node, ast.FunctionDef) or (path.name, node.name) in jobs:
+                        continue
+                    body = ast.get_source_segment(text, node) or ''
+                    self.assertNotIn('db.commit(', body, f'{path}:{node.name}')
+                outside = '\n'.join(ast.get_source_segment(text, n) or '' for n in ast.parse(text).body
+                                    if not isinstance(n, ast.FunctionDef))
+                self.assertNotIn('db.commit(', outside, str(path))
 
     def test_the_phone_app_must_send_an_id_the_web_pages_need_not(self):
         # M3 (decided: there is no older phone app): X-App-Version sent and no ID: refused.

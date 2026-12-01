@@ -404,6 +404,7 @@ class Point5RevocationList(Base):
         p, f = self.m.phone, self.frappe
         self.patch(p, 'current_revocations', lambda limits=None: {'0c03'})
         self.patch(p, 'needs_face_part', lambda u: True)
+        self.patch(p, 'end_stand_in_phones', lambda: 0)  # P144: the stand-in phones' own sweep is tested elsewhere
         f.get_all = lambda *a, **k: [Row(name='PHONE-1', user='sup@x', face_granted=1, chain_serials='["0c03", "0b02"]'),
                                      Row(name='PHONE-2', user='sup@x', face_granted=1, chain_serials='["0d04"]')]
         f.db.get_value = lambda *a, **k: 1

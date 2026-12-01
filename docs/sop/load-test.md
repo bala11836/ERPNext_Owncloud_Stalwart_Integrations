@@ -33,7 +33,8 @@ server's size.
    `bench --site <test site> execute erpnext_drive_integrations.custom_hr.load_test.make_accounts --kwargs
    '{"count": 40}'`. The keys file is written in the folder the ERP containers share with the host
    (`/var/lib/cloud-integration` inside, `<runtime>/mounts/erp_configurator_1` on the host); it must not exist yet.
-   The call answers counts only.
+   The call answers counts only. The workers' teams are written directly, not through a team request and its
+   approval: made-up data on the test site only, never a way to set up a real team.
 5. Run `python3 tools/load_test_field.py --base https://<test site> --keys <runtime>/mounts/erp_configurator_1/p144-load-keys.json`
    from the test server, and at the same time note the server's CPU, memory, web workers and queue length (monitoring
    dashboard). If it says "stopped", nothing was timed: fix the cause (step 3 or 4) and run it again.
@@ -43,8 +44,10 @@ server's size.
 
 ## Checks
 
-- Every call kind has errors = 0: any answer other than 200 is an error, except the deliberate refusal of
-  `save_capture` (`mark_by_hand_not_open`).
+- Every call kind has errors = 0: any answer other than 200 is an error, except the deliberate refusals of
+  `save_capture` (the made-up worker has no registered face and the mark carries no photo or location:
+  `face_not_registered`, `mark_by_hand_not_open`, `photo_needed`, `location_needed` and the like, listed in the
+  tool).
 - `face_sync` answers within the time the app waits (its p95 well below the app's timeout).
 - After step 7, `test_stand_in_state` on the test site answers `switch: false` and `stand_in_phones: 0`, the keys
   file is gone, and the load accounts are disabled with no API key.

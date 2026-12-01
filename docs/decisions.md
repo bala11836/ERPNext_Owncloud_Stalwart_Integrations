@@ -23,11 +23,17 @@ discussion that led to a decision is not repeated here.
     Request.
   - **No sharing or assigning** a pay record to anyone but its person, the HR Head or the admin, and never to
     everyone (DocShare and ToDo checks; Assign To and Assignment Rules make ToDos).
-  - **Frappe HR's "salary slip from timesheet"** call is wrapped: a manager reads their reports' timesheets.
-  - **The Employee dashboard** shows a non-pay user no Payroll or Benefit group.
-  - **The Employee record's pay fields** (CTC, salary mode, bank name, account number, IBAN) move to permission
-    level 1, read and written by the HR Head and the admin only. Frappe's permission levels follow roles, not
-    records, so a person reads their own through `my_pay_details` (the app's My HR).
+  - **Frappe HR's "salary slip from timesheet"** call is wrapped (a manager reads their reports' timesheets), and
+    so are its Employee Profile page's two calls that read bank details, and the Employee record's counts.
+  - **The Employee record's pay fields** (CTC, salary mode, bank name, account number, IBAN, IFSC) move to
+    permission level 1, read and written by the HR Head and the admin only. Frappe's permission levels follow roles,
+    not records, so a person reads their own through `my_pay_details` (the app's My HR).
+  - **The admin really sees them:** System Manager gets read on Employee and every pay record at every migrate, and
+    old shares and open assignments the rule refuses are removed.
+- **What it means for people:** the HR Head, not the HR Exec, sets and sees salary packages and bank details,
+  reviews bank change requests, and makes promotions, payroll corrections and additional salaries. Frappe HR's own
+  phone pages no longer show a person their pay (our My HR does), and an HR Exec's saved report views with pay
+  columns stop working. Insights charts on pay are never shared with "Everyone".
 - **Why this way:** ticking "hide descendants" on the managers' Employee permissions would also hide their team's
   Employee records, leave and attendance. Left out on purpose: Employee Advance and Overtime Slip (their approver,
   often the manager, must read them), and Gratuity, Full and Final Statement and Arrear (HR roles only already).

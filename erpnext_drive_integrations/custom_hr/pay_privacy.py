@@ -16,10 +16,13 @@ the pay records:
 * `share_guard` and `assignment_guard` (DocShare and ToDo `validate`): a pay record is shared or assigned only to
   its person or the HR Head and the admin, never to everyone;
 * `make_salary_slip_from_timesheet`: Frappe HR's own call builds a payslip for any timesheet the caller may read;
-* `employee_dashboard`: the Payroll and Benefit groups leave a non-pay user's Employee dashboard;
+* `get_profile` and `get_bank_number`: Frappe HR's Employee Profile page reads the bank details with
+  `frappe.db.get_value`, which no permission level stops;
+* `get_open_count`: the Employee record's dashboard counts its pay records without the hooks above;
 * `setup` (after every migrate): the Employee record's pay fields move to permission level 1, which only the HR Head
-  and the admin read. Frappe's permission levels follow roles, not records, so a person's own values come through
-  `my_pay_details` instead.
+  and the admin read; the admin (System Manager) gets read on Employee and on every pay record, so "the admin" really
+  sees them; shares and open assignments of pay records made before are removed. Frappe's permission levels follow
+  roles, not records, so a person's own values come through `my_pay_details` instead.
 
 The hooks live in `custom_hr/pay_hooks.py`, which the app loads whether or not field attendance is switched on.
 """
@@ -37,9 +40,10 @@ PAY_DOCTYPES = ('Salary Slip', 'Salary Structure Assignment', 'Additional Salary
                 'Bank Details Change Request')
 # Owner, decision 26: the HR Head and the admin; HR User (the HR Exec) does not see anyone's pay.
 SEE_ALL = frozenset({'HR Manager', 'System Manager'})
-# The Employee record's pay fields, read and written at permission level 1 by SEE_ALL only.
-EMPLOYEE_PAY_FIELDS = ('ctc', 'salary_mode', 'bank_name', 'bank_ac_no', 'iban')
-PAY_GROUPS = ('Payroll', 'Benefit')  # the Employee dashboard's groups of pay records (Frappe HR dashboard_overrides)
+# The Employee record's pay fields, read and written at permission level 1 by SEE_ALL only (`ifsc_code` is Frappe
+# HR's own field on Employee, where the site has it).
+EMPLOYEE_PAY_FIELDS = ('ctc', 'salary_mode', 'bank_name', 'bank_ac_no', 'iban', 'ifsc_code')
+PROFILE_BANK_PARTS = ('bank', 'bank_request', 'bank_decided')  # Frappe HR Employee Profile's `private` part
 
 
 def sees_all(user):
@@ -94,10 +98,27 @@ def share_guard(doc, method=None):
 
 def assignment_guard(doc, method=None):
     """ToDo.validate (Assign To and Assignment Rules make ToDos and share the record): a pay record is assigned only to
-    its person, the HR Head or the admin."""
+    its person, the HR Head or the admin. Checked when an open assignment is made or handed to someone else, so
+    closing or cancelling an old one always works."""
+    if doc.get('status') not in (None, '', 'Open'):
+        return
+    is_new, changed = getattr(doc, 'is_new', None), getattr(doc, 'has_value_changed', None)
+    if callable(is_new) and not is_new() and not (callable(changed) and changed('allocated_to')):
+        return
     employee, pay = _pay_employee(doc.get('reference_type'), doc.get('reference_name'))
     if pay and doc.get('allocated_to') and not may_see(employee, doc.get('allocated_to')):
         frappe.throw('A pay record is assigned only to its person, the HR Head or the admin.', frappe.PermissionError)
+
+
+def assignment_rule_guard(doc, method=None):
+    """Assignment Rule.validate: a rule over pay records assigns to the HR Head or the admin only (it hands records of
+    many people to each of its users)."""
+    if doc.get('document_type') not in PAY_DOCTYPES:
+        return
+    others = sorted(row.get('user') for row in (doc.get('users') or []) if row.get('user') and not sees_all(row.get('user')))
+    if others:
+        frappe.throw('An assignment rule over pay records may only assign to the HR Head or the admin.',
+                     frappe.PermissionError)
 
 
 @frappe.whitelist()
@@ -111,18 +132,57 @@ def make_salary_slip_from_timesheet(source_name, target_doc=None):
     return original(source_name, target_doc)
 
 
-def employee_dashboard(data):
-    """override_doctype_dashboards for Employee, after Frappe HR's own: a non-pay user's dashboard has no pay groups."""
-    if not sees_all(frappe.session.user):
-        data['transactions'] = [group for group in data.get('transactions') or []
-                                if group.get('label') not in PAY_GROUPS]
-    return data
+@frappe.whitelist()
+def get_profile(employee=None):
+    """Frappe HR's Employee Profile page, without the bank details (the account, its open and decided change requests)
+    for anyone but the person, the HR Head and the admin."""
+    from hrms.hr.page.employee_profile import employee_profile as original
+    profile = original.get_profile(employee)
+    if not may_see(employee or original.get_user_employee(), frappe.session.user):
+        private = profile.get('private')
+        if isinstance(private, dict):
+            for part in PROFILE_BANK_PARTS:
+                private.pop(part, None)
+        if isinstance(profile.get('can_review'), dict) and 'Bank Details Change Request' in profile['can_review']:
+            profile['can_review']['Bank Details Change Request'] = False
+    return profile
+
+
+@frappe.whitelist()
+def get_bank_number(employee, request=None):
+    """Frappe HR's call for the whole account number and IBAN, for the person, the HR Head and the admin only."""
+    if not may_see(employee, frappe.session.user):
+        frappe.throw('Only the person, the HR Head or the admin may see this bank account.', frappe.PermissionError)
+    from hrms.hr.page.employee_profile.employee_profile import get_bank_number as original
+    return original(employee, request)
+
+
+@frappe.whitelist()
+def get_open_count(doctype, name, items=None):
+    """Frappe's dashboard counts, without the pay records of someone else's Employee record (the counts are made
+    without the permission hooks; the dashboard itself is cached for everyone, so it is left as it is)."""
+    import json
+    from frappe.desk.notifications import get_open_count as original
+    if doctype == 'Employee' and not may_see(name, frappe.session.user):
+        if items is None:
+            items = [item for group in frappe.get_meta('Employee').get_dashboard_data().transactions
+                     for item in group.get('items') or []]
+        elif isinstance(items, str):
+            items = json.loads(items)
+        items = [item for item in items if item not in PAY_DOCTYPES]
+    return original(doctype, name, items)
 
 
 def setup():
-    """After every migrate: the Employee record's pay fields at permission level 1, read and written by the HR Head
-    and the admin only. Safe to run again. Frappe copies Employee's standard permissions into custom ones the first
-    time a custom rule is added (register HRMS-6: re-check at every upgrade)."""
+    """After every migrate, safe to run again:
+
+    * the Employee record's pay fields at permission level 1, read and written by the HR Head and the admin only;
+    * the admin (System Manager) reads Employee (levels 0 and 1) and every pay record, as decision 26 says;
+    * shares and open assignments of pay records to anyone the rule refuses, made before it, are removed (counts are
+      logged, never names).
+
+    Frappe copies a doctype's standard permissions into custom ones the first time a custom rule is added (register
+    HRMS-6: re-check at every upgrade)."""
     from frappe.custom.doctype.property_setter.property_setter import make_property_setter
     from frappe.permissions import add_permission, update_permission_property
     meta = frappe.get_meta('Employee')
@@ -133,7 +193,34 @@ def setup():
         add_permission('Employee', role, 1)
         update_permission_property('Employee', role, 1, 'read', 1, validate=False)
         update_permission_property('Employee', role, 1, 'write', 1, validate=False)
+    for doctype in ('Employee', *PAY_DOCTYPES):
+        if frappe.db.exists('DocType', doctype):
+            add_permission(doctype, 'System Manager', 0)
+            update_permission_property(doctype, 'System Manager', 0, 'read', 1, validate=False)
+    removed = remove_old_shares()
     frappe.clear_cache(doctype='Employee')
+    if any(removed.values()):
+        frappe.logger('custom_hr').info(f'pay privacy: removed {removed["shares"]} share(s) and '
+                                        f'{removed["assignments"]} open assignment(s) of pay records')
+    return removed
+
+
+def remove_old_shares():
+    """Shares and open assignments of pay records that the rule refuses (made before it): removed."""
+    shares = assignments = 0
+    for row in frappe.get_all('DocShare', filters={'share_doctype': ['in', list(PAY_DOCTYPES)]},
+                              fields=['name', 'share_doctype', 'share_name', 'user', 'everyone'], limit=100000):
+        employee, _ = _pay_employee(row.share_doctype, row.share_name)
+        if row.everyone or not may_see(employee, row.user):
+            frappe.db.delete('DocShare', {'name': row.name})
+            shares += 1
+    for row in frappe.get_all('ToDo', filters={'reference_type': ['in', list(PAY_DOCTYPES)], 'status': 'Open'},
+                              fields=['name', 'reference_type', 'reference_name', 'allocated_to'], limit=100000):
+        employee, _ = _pay_employee(row.reference_type, row.reference_name)
+        if row.allocated_to and not may_see(employee, row.allocated_to):
+            frappe.db.delete('ToDo', {'name': row.name})
+            assignments += 1
+    return {'shares': shares, 'assignments': assignments}
 
 
 @frappe.whitelist(methods=['GET'])

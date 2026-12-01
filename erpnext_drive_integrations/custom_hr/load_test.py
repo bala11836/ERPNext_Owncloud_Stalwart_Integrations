@@ -63,13 +63,17 @@ def _site_and_department():
 
 
 def _worker(i, supervisor, site, department, company):
-    """One made-up worker in the load supervisor's team (no login), so `team` answers a worker to mark."""
+    """One made-up worker in the load supervisor's team (no login), so `team` answers a worker to mark. Its team is
+    written directly, not through a team request and its approval: made-up data on the test site only (the SOP
+    says so). It has no registered face, so the load test's team mark ends at the face rules."""
     from erpnext_drive_integrations.custom_hr import service
-    name = frappe.db.get_value('Employee', {'first_name': WORKER, 'last_name': f'{i:02d}', 'company': company}, 'name')
+    number = f'{face_phone.LOAD_WORKER_NUMBER}{i:02d}'  # the marker face_phone.made_up_employee_ids reads
+    name = frappe.db.get_value('Employee', {'employee_number': number, 'company': company}, 'name')
     if not name:
         name = frappe.get_doc(dict(doctype='Employee', first_name=WORKER, last_name=f'{i:02d}', company=company,
-                                   department=department, gender='Other', date_of_birth='1990-01-01',
-                                   date_of_joining=nowdate(), status='Active')).insert(ignore_permissions=True).name
+                                   employee_number=number, department=department, gender='Other',
+                                   date_of_birth='1990-01-01', date_of_joining=nowdate(),
+                                   status='Active')).insert(ignore_permissions=True).name
     assigned = frappe.db.get_value('Field Worker Assignment', {'employee': name}, 'name')
     if assigned:
         frappe.db.set_value('Field Worker Assignment', assigned, {'site': site, 'supervisor': supervisor},

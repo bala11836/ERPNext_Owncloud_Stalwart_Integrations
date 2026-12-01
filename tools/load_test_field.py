@@ -13,12 +13,12 @@ Each made-up supervisor runs, in its own thread:
      P-256 key made here (the server's stand-in accepts it only on the test site, only for made-up accounts);
   2. then all together, released by one barrier (the start of a shift): `bootstrap`, `team`, `face_download` (every
      page, following `next`), `face_sync` (empty, complete) and one `save_capture` for the first worker of the team
-     with `chosen_by: by_hand` and no failed checks, which the rules refuse (`mark_by_hand_not_open`): it measures
-     the server's whole path without recording any attendance.
+     with `chosen_by: by_hand` and no failed checks, which the rules refuse (the made-up worker has no registered
+     face; see EXPECTED): it measures the server's path to the rules without recording any attendance.
 
 When any account cannot register its phone or has no site it supervises, nothing is timed: the run stops after the
 setup and says so. Prints one line per call kind (count, errors, p50, p95, max in ms) and every answer code seen;
-every answer other than 200 is an error, except the expected refusal of `save_capture`. Never prints a key. Refuses
+every answer other than 200 is an error, except the expected refusals of `save_capture` (EXPECTED). Never prints a key. Refuses
 a base address that is not https. Read the result with the server's own load (CPU, workers, queue) taken at the
 same time (docs/sop/load-test.md).
 """
@@ -39,7 +39,10 @@ from pathlib import Path
 
 APP_VERSION = 'load-test-p144'
 METHOD = '/api/method/erpnext_drive_integrations.custom_hr.'
-EXPECTED = {('save_capture', 'mark_by_hand_not_open')}  # the deliberate refusal, not an error
+# The deliberate refusals of the team mark, not errors: the made-up worker has no registered face and the mark
+# carries no photo or location, so the rules refuse it before anything is written.
+EXPECTED = {('save_capture', code) for code in ('mark_by_hand_not_open', 'face_not_registered', 'not_registered',
+                                                'photo_needed', 'location_needed', 'work_mode')}
 MAX_PAGES = 200
 
 

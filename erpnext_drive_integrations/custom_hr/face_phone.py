@@ -51,6 +51,7 @@ STAND_IN_MAX_HOURS = 8
 QA_DOMAIN = 'attendance-qa.example.invalid'  # the made-up accounts of the private seed tool (no real person)
 STAND_IN_CODE = 'test_stand_in'
 STAND_IN_GONE = 'The test stand-in for the hardware check is off; a made-up phone keeps nothing.'
+LOAD_WORKER_NUMBER = 'P144-LOAD-'  # the employee number load_test gives its made-up workers (they have no login)
 
 
 # ---------- the test site's stand-in for the hardware check (P144 load test) ----------
@@ -551,14 +552,21 @@ def download(device_id, since=None, after=None, version=None):
     full = not since or since > current or since < oldest_version() - 1
     model_id = str(face_service.engine().model_id)
     deletions = []
+    stand_in = stand_in_phone(doc)
+    # P144: a made-up phone pages through made-up workers only, so neither a face nor a cursor names a real person
+    made_up_ids = made_up_employee_ids() if stand_in else None
     if full:
-        filters = {'model_id': model_id, 'templates': ['is', 'set']}
+        filters = [['model_id', '=', model_id], ['templates', 'is', 'set']]
         if after:
-            filters['name'] = ['>', after]
+            filters.append(['name', '>', after])
+        if made_up_ids is not None:
+            filters.append(['name', 'in', sorted(made_up_ids) or ['']])
         page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc', limit=PAGE)
     else:
         touched = sorted(set(frappe.get_all(CHANGE, filters=[['name', '>', since], ['name', '<=', target]],
                                             pluck='employee', limit=100000)))
+        if made_up_ids is not None:
+            touched = [e for e in touched if e in made_up_ids]
         live = set(face_service.active_templates(model_id, employees=touched)) if touched else set()
         if not after:
             deletions = [e for e in touched if e not in live]  # deletions first, on the first page
@@ -566,10 +574,8 @@ def download(device_id, since=None, after=None, version=None):
     following = page[-1] if len(page) == PAGE else None
     workers = face_service.active_templates(model_id, employees=page) if page else {}
     names = sorted(workers)
-    stand_in = stand_in_phone(doc)
-    if stand_in:  # P144: a made-up phone receives made-up workers only, never a real face
-        keep = made_up_workers(set(names) | set(deletions))
-        names, deletions = [e for e in names if e in keep], [e for e in deletions if e in keep]
+    if made_up_ids is not None:  # P144: kept as a second guard
+        names, deletions = [e for e in names if e in made_up_ids], [e for e in deletions if e in made_up_ids]
     payload = {'version': target, 'since': since, 'full': full, 'model_id': model_id, 'deletions': deletions,
                'workers': [{'employee': e, 'employee_name': workers[e]['employee_name'],
                             'registration': [face_crypto.pack_template(t) for t in workers[e]['registration']],
@@ -589,30 +595,18 @@ def download(device_id, since=None, after=None, version=None):
             'workers': len(names), 'deletions': len(deletions)}
 
 
+def made_up_employee_ids():
+    """Every made-up worker: their own login is a made-up account of the seed's domain, or load_test made them (its
+    employee number). Used for a stand-in phone (P144), which receives these and nobody else."""
+    ids = set(frappe.get_all('Employee', filters={'user_id': ['like', f'%@{QA_DOMAIN}']}, pluck='name', limit=100000))
+    ids |= set(frappe.get_all('Employee', filters={'employee_number': ['like', f'{LOAD_WORKER_NUMBER}%']},
+                              pluck='name', limit=100000))
+    return {name for name in ids if name}
+
+
 def made_up_workers(employees):
-    """The made-up workers among these: their own login is a made-up account, or they are assigned at a made-up site
-    (one whose every enabled member is a made-up account; a real site always has a real person). For a stand-in
-    phone (P144)."""
-    employees = sorted({e for e in employees if e})
-    if not employees:
-        return set()
-    keep = {row.name for row in frappe.get_all('Employee', filters={'name': ['in', employees]},
-                                                fields=['name', 'user_id'], limit=len(employees)) if made_up(row.user_id)}
-    assigned = frappe.get_all('Field Worker Assignment', filters={'employee': ['in', employees]},
-                              fields=['employee', 'site'], limit=len(employees))
-    sites = {}
-    for row in assigned:
-        if row.site not in sites:
-            sites[row.site] = _made_up_site(row.site)
-        if sites[row.site]:
-            keep.add(row.employee)
-    return keep
-
-
-def _made_up_site(site):
-    members = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site', 'enabled': 1},
-                             pluck='user', limit=1000)
-    return bool(members) and all(made_up(user) for user in members)
+    """The made-up workers among these."""
+    return set(employees) & made_up_employee_ids() if employees else set()
 
 
 def standing_list(limits, made_up_only=False):

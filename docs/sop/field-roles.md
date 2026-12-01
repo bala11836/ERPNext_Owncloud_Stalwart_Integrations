@@ -78,12 +78,23 @@ Owner, 1 December 2026 (decisions 13 and 26):
   timesheet.
 - **Nobody shares or assigns a pay record** to anyone but its person, the HR Head or the admin, and never to
   everyone: the system refuses it.
-- **The salary package and bank details on the Employee record** (CTC, salary mode, bank name, account number, IBAN)
-  are shown to the HR Head and the admin only. A person sees their own in My HR ("my pay details"), not on the
-  Employee form.
+- **The salary package and bank details on the Employee record** (CTC, salary mode, bank name, account number, IBAN,
+  IFSC code) are shown to the HR Head and the admin only, also on Frappe HR's Employee Profile page and in the
+  Employee record's counts. A person sees their own in our app's My HR ("my pay details"), not on the Employee form
+  and not in Frappe HR's own phone pages (its profile no longer shows a person their own salary package or bank).
+- **What the HR Head does now, not the HR Exec:**
+  - sets the salary package, salary mode and bank details of new and existing employees (an HR Exec can neither set
+    nor see them);
+  - reviews Bank Details Change Requests;
+  - makes Employee Promotions, Payroll Corrections and Additional Salaries (also an advance's return through an
+    Additional Salary), and runs payroll.
+- **Saved report views:** an HR Exec's saved report or list view with a pay column, or over a pay record, stops
+  working (Frappe refuses the column or the rows); the HR Head keeps such views.
 - **Reports and charts:** never share a chart, dashboard or report built on pay records in Insights (or a Desk
-  report) with everyone or with a role other than the HR Head and the admin. Insights reads the data with its own
+  report) with "Everyone" or with a role other than the HR Head and the admin. Insights reads the data with its own
   query and does not apply these rules.
+- **The admin** (System Manager) reads every Employee record and pay record, as the HR Head does; the system gives the
+  admin that read right at every migrate.
 
 ## Checks
 

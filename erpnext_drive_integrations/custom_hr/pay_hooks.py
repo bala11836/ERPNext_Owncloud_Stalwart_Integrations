@@ -13,8 +13,12 @@ PAY_DOCTYPES = ("Salary Slip", "Salary Structure Assignment", "Additional Salary
 
 permission_query_conditions = {doctype: f"{PAY}.query" for doctype in PAY_DOCTYPES}
 has_permission = {doctype: f"{PAY}.has_permission" for doctype in PAY_DOCTYPES}
-doc_events = {"DocShare": {"validate": f"{PAY}.share_guard"}, "ToDo": {"validate": f"{PAY}.assignment_guard"}}
+doc_events = {"DocShare": {"validate": f"{PAY}.share_guard"}, "ToDo": {"validate": f"{PAY}.assignment_guard"},
+              "Assignment Rule": {"validate": f"{PAY}.assignment_rule_guard"}}
+PROFILE = "hrms.hr.page.employee_profile.employee_profile"
 override_whitelisted_methods = {
-    "hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet": f"{PAY}.make_salary_slip_from_timesheet"}
-override_doctype_dashboards = {"Employee": f"{PAY}.employee_dashboard"}
+    "hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet": f"{PAY}.make_salary_slip_from_timesheet",
+    f"{PROFILE}.get_profile": f"{PAY}.get_profile",
+    f"{PROFILE}.get_bank_number": f"{PAY}.get_bank_number",
+    "frappe.desk.notifications.get_open_count": f"{PAY}.get_open_count"}
 after_migrate = [f"{PAY}.setup"]

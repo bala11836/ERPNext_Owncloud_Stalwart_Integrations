@@ -223,18 +223,16 @@ class AfterTheRun(Harness):
     def test_made_up_workers_only(self):
         p = self.m.phone
 
-        def get_all(doctype, filters=None, fields=None, pluck=None, limit=None, **kw):
-            if doctype == 'Employee':
-                return [Doc(name='EMP-QA', user_id=f'fake-staff1@{QA}'), Doc(name='EMP-REAL', user_id='a@company.example'),
-                        Doc(name='EMP-LOAD', user_id=None), Doc(name='EMP-SITE', user_id=None)]
-            if doctype == 'Field Worker Assignment':
-                return [Doc(employee='EMP-LOAD', site='QA-SITE'), Doc(employee='EMP-SITE', site='REAL-SITE'),
-                        Doc(employee='EMP-REAL', site='REAL-SITE')]
-            if doctype == 'Field Site Member':
-                return [f'fake-supervisor@{QA}', f'fake-pm@{QA}'] if filters['parent'] == 'QA-SITE' else \
-                    [f'fake-supervisor@{QA}', 'real.pm@company.example']
-            return []
+        def get_all(doctype, filters=None, pluck=None, limit=None, **kw):
+            if doctype != 'Employee':
+                return []
+            if 'user_id' in filters:
+                self.assertEqual(filters, {'user_id': ['like', f'%@{QA}']})
+                return ['EMP-QA']
+            self.assertEqual(filters, {'employee_number': ['like', 'P144-LOAD-%']})
+            return ['EMP-LOAD']
         self.frappe.get_all = get_all
+        self.assertEqual(p.made_up_employee_ids(), {'EMP-QA', 'EMP-LOAD'})
         self.assertEqual(p.made_up_workers(['EMP-QA', 'EMP-REAL', 'EMP-LOAD', 'EMP-SITE']), {'EMP-QA', 'EMP-LOAD'})
         self.assertEqual(p.made_up_workers([]), set())
 
@@ -242,8 +240,39 @@ class AfterTheRun(Harness):
         body = (ROOT / 'erpnext_drive_integrations' / 'custom_hr' / 'face_phone.py').read_text(encoding='utf-8')
         download = body.split('def download(', 1)[1].split('\ndef ', 1)[0]
         self.assertIn('stand_in_phone(doc)', download)
-        self.assertIn('made_up_workers(', download)
+        self.assertIn("filters.append(['name', 'in', sorted(made_up_ids)", download)  # the cursor names made-up only
+        self.assertIn('touched = [e for e in touched if e in made_up_ids]', download)
+        self.assertLess(download.index('made_up_ids = made_up_employee_ids()'), download.index('following = '))
         self.assertIn('standing_list(limits, made_up_only=stand_in)', download)
+
+    def test_a_stand_in_download_pages_through_made_up_workers_only(self):
+        p = self.m.phone
+        self.test_site()
+        doc = Doc(name='PH-1', user=f'fake-load-supervisor01@{QA}', state='Active', face_granted=1,
+                  attestation_code=p.STAND_IN_CODE, public_key='x')
+        asked = []
+        self.patch(p, 'require_user', lambda: doc.user)
+        self.patch(p, 'contact', lambda device, user=None: doc)
+        self.patch(p, 'answer_state', lambda d, limits=None: {})
+        self.patch(p, 'current_version', lambda: 5)
+        self.patch(p, 'oldest_version', lambda: 1)
+        self.patch(p, 'made_up_employee_ids', lambda: {'EMP-QA'})
+        self.patch(p, 'standing_list', lambda limits, made_up_only=False: [])
+        self.patch(p.face_service, 'engine', lambda: types.SimpleNamespace(model_id='m'))
+        self.patch(p.face_service, 'all_rules', lambda: {})
+        self.patch(p.face_service, 'active_templates', lambda model, employees=None: {
+            e: {'employee_name': e, 'registration': [], 'adaptive': []} for e in employees})
+        self.patch(p.face_crypto, 'seal', lambda payload, key, aad: asked.append(json.loads(payload)) or 'sealed')
+        self.patch(p.face_crypto, 'unb64', lambda value: b'k')
+
+        def get_all(doctype, filters=None, pluck=None, **kw):
+            asked.append(filters)
+            return ['EMP-QA'] if ['name', 'in', ['EMP-QA']] in filters else ['EMP-REAL', 'EMP-QA']
+        self.frappe.get_all = get_all
+        out = p.download('a' * 24)
+        self.assertIn(['name', 'in', ['EMP-QA']], asked[0])
+        self.assertEqual([w['employee'] for w in asked[1]['workers']], ['EMP-QA'])
+        self.assertIsNone(out['next'])
 
 
 class Deploys(unittest.TestCase):
@@ -376,6 +405,11 @@ class LoadAccounts(Harness):
         with self.assertRaises(Refused):
             load.make_accounts(2, keys_path=os.path.join(tempfile.gettempdir(), 'elsewhere.json'))
 
+    def test_load_workers_carry_the_marker(self):
+        body = (ROOT / 'erpnext_drive_integrations' / 'custom_hr' / 'load_test.py').read_text(encoding='utf-8')
+        self.assertIn("number = f'{face_phone.LOAD_WORKER_NUMBER}{i:02d}'", body)
+        self.assertIn('employee_number=number', body)
+
     def test_remove_keys_works_without_the_stand_in(self):
         load = self.m.load
         password = sys.modules['frappe.utils.password']
@@ -479,13 +513,107 @@ class PayPrivacy(Harness):
             'hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet'],
             'erpnext_drive_integrations.custom_hr.pay_privacy.make_salary_slip_from_timesheet')
 
-    def test_the_employee_dashboard(self):
+    def test_the_employee_counts(self):
         pay = self.m.pay
-        data = {'transactions': [{'label': 'Leave'}, {'label': 'Payroll'}, {'label': 'Benefit'}, {'label': 'Expense'}]}
-        self.frappe.session.user = 'pm@x'
-        self.assertEqual([g['label'] for g in pay.employee_dashboard(dict(data))['transactions']], ['Leave', 'Expense'])
-        self.frappe.session.user = 'head@x'
-        self.assertEqual(len(pay.employee_dashboard(dict(data))['transactions']), 4)
+        passed = []
+        notifications = types.ModuleType('frappe.desk.notifications')
+        notifications.get_open_count = lambda doctype, name, items=None: passed.append(items) or {'count': []}
+        dashboard = types.SimpleNamespace(transactions=[{'label': 'Leave', 'items': ['Leave Application']},
+                                                        {'label': 'Payroll', 'items': ['Salary Slip', 'Timesheet']}])
+        self.frappe.get_meta = lambda doctype: types.SimpleNamespace(get_dashboard_data=lambda: dashboard)
+        saved = {n: sys.modules.get(n) for n in ('frappe.desk', 'frappe.desk.notifications')}
+        sys.modules['frappe.desk'], sys.modules['frappe.desk.notifications'] = types.ModuleType('frappe.desk'), notifications
+        try:
+            self.frappe.session.user = 'pm@x'
+            pay.get_open_count('Employee', 'EMP-W')
+            pay.get_open_count('Employee', 'EMP-W', json.dumps(['Salary Slip', 'Leave Application']))
+            pay.get_open_count('Employee', 'EMP-PM')  # one's own record keeps its counts
+            pay.get_open_count('Project', 'P-1')
+            self.frappe.session.user = 'head@x'
+            pay.get_open_count('Employee', 'EMP-W')
+        finally:
+            for n, module in saved.items():
+                if module is None:
+                    sys.modules.pop(n, None)
+                else:
+                    sys.modules[n] = module
+        self.assertEqual(passed, [['Leave Application', 'Timesheet'], ['Leave Application'], None, None, None])
+
+    def test_the_employee_profile_page(self):
+        pay = self.m.pay
+        page = types.ModuleType('hrms.hr.page.employee_profile.employee_profile')
+        page.get_user_employee = lambda: 'EMP-PM'
+        page.get_profile = lambda employee=None: {
+            'private': {'personal': {}, 'bank': {'bank_ac_no': '****1234'}, 'bank_request': {}, 'bank_decided': {}},
+            'can_review': {'Bank Details Change Request': True, 'Asset Request': True}}
+        page.get_bank_number = lambda employee, request=None: {'bank_ac_no': '0001234'}
+        names = ('hrms', 'hrms.hr', 'hrms.hr.page', 'hrms.hr.page.employee_profile',
+                 'hrms.hr.page.employee_profile.employee_profile')
+        saved = {n: sys.modules.get(n) for n in names}
+        for n in names[:-1]:
+            sys.modules[n] = types.ModuleType(n)
+        sys.modules['hrms.hr.page.employee_profile'].employee_profile = page
+        sys.modules[names[-1]] = page
+        try:
+            self.frappe.session.user = 'pm@x'
+            other = pay.get_profile('EMP-W')
+            own = pay.get_profile()
+            with self.assertRaises(PermissionError):
+                pay.get_bank_number('EMP-W')
+            self.assertEqual(pay.get_bank_number('EMP-PM'), {'bank_ac_no': '0001234'})
+            self.frappe.session.user = 'head@x'
+            self.assertIn('bank', pay.get_profile('EMP-W')['private'])
+        finally:
+            for n, module in saved.items():
+                if module is None:
+                    sys.modules.pop(n, None)
+                else:
+                    sys.modules[n] = module
+        self.assertEqual(set(other['private']), {'personal'})
+        self.assertIs(other['can_review']['Bank Details Change Request'], False)
+        self.assertIn('bank', own['private'])
+
+    def test_an_old_assignment_can_be_closed_and_rules_assign_to_the_hr_head_only(self):
+        pay = self.m.pay
+        self.records[('Leave Encashment', 'LE-1')] = 'EMP-W'
+
+        class ToDo(Doc):
+            def is_new(self):
+                return self.get('new', False)
+
+            def has_value_changed(self, field):
+                return self.get('changed', False)
+        old = ToDo(reference_type='Leave Encashment', reference_name='LE-1', allocated_to='pm@x', status='Open')
+        pay.assignment_guard(old)  # an old row saved again is left alone
+        pay.assignment_guard(ToDo(old, status='Closed', new=True))
+        with self.assertRaises(PermissionError):
+            pay.assignment_guard(ToDo(old, changed=True))
+        rule = Doc(document_type='Salary Slip', users=[Doc(user='head@x'), Doc(user='hr@x')])
+        with self.assertRaises(PermissionError):
+            pay.assignment_rule_guard(rule)
+        pay.assignment_rule_guard(Doc(document_type='Salary Slip', users=[Doc(user='head@x'), Doc(user='admin@x')]))
+        pay.assignment_rule_guard(Doc(document_type='Task', users=[Doc(user='hr@x')]))
+
+    def test_old_shares_and_assignments_are_removed(self):
+        pay = self.m.pay
+        self.records[('Salary Slip', 'SS-1')] = 'EMP-W'
+        deleted = []
+        self.frappe.db.delete = lambda doctype, filters: deleted.append((doctype, filters['name']))
+
+        def get_all(doctype, filters=None, fields=None, pluck=None, **kw):
+            if doctype == 'Employee':
+                return self.employees.get(filters['user_id'], [])
+            if doctype == 'DocShare':
+                return [Doc(name='SH-1', share_doctype='Salary Slip', share_name='SS-1', user='pm@x', everyone=0),
+                        Doc(name='SH-2', share_doctype='Salary Slip', share_name='SS-1', user='worker@x', everyone=0),
+                        Doc(name='SH-3', share_doctype='Salary Slip', share_name='SS-1', user=None, everyone=1)]
+            if doctype == 'ToDo':
+                return [Doc(name='TD-1', reference_type='Salary Slip', reference_name='SS-1', allocated_to='hr@x'),
+                        Doc(name='TD-2', reference_type='Salary Slip', reference_name='SS-1', allocated_to='head@x')]
+            return []
+        self.frappe.get_all = get_all
+        self.assertEqual(pay.remove_old_shares(), {'shares': 2, 'assignments': 1})
+        self.assertEqual(deleted, [('DocShare', 'SH-1'), ('DocShare', 'SH-3'), ('ToDo', 'TD-1')])
 
     def test_the_employee_pay_fields_move_to_level_one(self):
         pay = self.m.pay
@@ -499,6 +627,8 @@ class PayPrivacy(Harness):
         meta = types.SimpleNamespace(has_field=lambda name: True, get_field=lambda name: field)
         self.frappe.get_meta = lambda doctype: meta
         self.frappe.clear_cache = lambda **kw: None
+        self.frappe.db.exists = lambda doctype, name=None, *a, **k: doctype == 'DocType'
+        self.patch(pay, 'remove_old_shares', lambda: {'shares': 0, 'assignments': 0})
         names = ('frappe.custom', 'frappe.custom.doctype', 'frappe.custom.doctype.property_setter',
                  'frappe.custom.doctype.property_setter.property_setter', 'frappe.permissions')
         saved = {n: sys.modules.get(n) for n in names}
@@ -518,6 +648,9 @@ class PayPrivacy(Harness):
         self.assertEqual({c[1] for c in calls if c[0] == 'add'}, {'HR Manager', 'System Manager'})
         self.assertNotIn('HR User', {c[1] for c in calls})
         self.assertIn(('perm', 'HR Manager', 1, 'write', 1), calls)
+        self.assertIn('ifsc_code', pay.EMPLOYEE_PAY_FIELDS)
+        admin_reads = [c for c in calls if c[:4] == ('perm', 'System Manager', 0, 'read')]
+        self.assertEqual(len(admin_reads), 1 + len(pay.PAY_DOCTYPES), 'Employee and every pay doctype')
 
     def test_my_pay_details_is_only_ones_own(self):
         pay = self.m.pay
@@ -552,8 +685,14 @@ class PayHooksAlwaysLoad(unittest.TestCase):
                              'erpnext_drive_integrations.custom_hr.pay_privacy.query')
             self.assertIn('erpnext_drive_integrations.custom_hr.pay_privacy.share_guard',
                           hooks.doc_events['DocShare']['validate'])
-            self.assertEqual(hooks.override_doctype_dashboards['Employee'],
-                             'erpnext_drive_integrations.custom_hr.pay_privacy.employee_dashboard')
+            for method in ('frappe.desk.notifications.get_open_count',
+                           'hrms.hr.page.employee_profile.employee_profile.get_profile',
+                           'hrms.hr.page.employee_profile.employee_profile.get_bank_number',
+                           'hrms.payroll.doctype.salary_slip.salary_slip.make_salary_slip_from_timesheet'):
+                self.assertTrue(hooks.override_whitelisted_methods[method].startswith(
+                    'erpnext_drive_integrations.custom_hr.pay_privacy.'), method)
+            self.assertIn('erpnext_drive_integrations.custom_hr.pay_privacy.assignment_rule_guard',
+                          hooks.doc_events['Assignment Rule']['validate'])
             self.assertIn('erpnext_drive_integrations.custom_hr.pay_privacy.setup', hooks.after_migrate)
             self.assertNotIn('Field Attendance Entry', hooks.permission_query_conditions)
         finally:
@@ -630,10 +769,11 @@ class LoadTool(unittest.TestCase):
         import load_test_field
         out = io.StringIO()
         load_test_field.report({'face_sync': [(10.0, 200, '200'), (30.0, 500, 'ServerError'), (20.0, 409, 'busy')],
-                                'save_capture': [(5.0, 417, 'mark_by_hand_not_open'), (6.0, 417, 'no_team')]}, out)
+                                'save_capture': [(5.0, 417, 'mark_by_hand_not_open'), (6.0, 417, 'no_team'),
+                                                 (7.0, 417, 'face_not_registered'), (8.0, 417, 'photo_needed')]}, out)
         lines = out.getvalue().splitlines()
         self.assertIn('n=  3 errors=  2', lines[0])
-        self.assertIn('n=  2 errors=  1', lines[1])
+        self.assertIn('n=  4 errors=  1', lines[1])
 
     def test_a_failed_registration_stops_the_run(self):
         import load_test_field

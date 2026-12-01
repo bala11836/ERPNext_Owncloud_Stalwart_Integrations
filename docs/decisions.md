@@ -2974,3 +2974,64 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### MiniFASNet LiteRT files built by us, and the build tools behind them (P135)
+
+- **Decision (owner, 1 December 2026, decision 14, "as recommended"):** the phone app's two live-check files
+  (MiniFASNet V2 and V1SE as float32 LiteRT) are **built by us** and shipped with **our** checksums, in
+  `deployment/face-models/minifasnet-litert/`: V2 `a249a01fb3897efa914ebfe2ddd092f8a72d84bf330d5e64d881c171758c7952`
+  (1,751,068 bytes), V1SE `b0ddde56117bf7aa4514cd601642122b31d2f1f99630ad0536d0e5ceb36e2ef3` (1,749,752 bytes). They
+  are built from the pinned ONNX files with the conversion script and pinned tools of the phone app's developer
+  (public pull request #229).
+- **Why:** the owner's earlier rule (S2) was "we rebuild them ourselves; the checksums must match". Our rebuild, on
+  Windows x86-64 with Python 3.11.3 and the same pins, was deterministic here (two clean runs, the same bytes) but
+  differed from the developer's files: one folded weight buffer per model (the `MatMul` with its `BatchNormalization`
+  folded in) differs by one or two units in the last place of a float32 (at most 3.7e-9 in V2, 1.9e-9 in V1SE);
+  everything else in the files is identical. The likely cause is the processor's floating-point path (ours: AVX2, no
+  AVX-512; not proven). The answers are the same: on 500 seeded inputs in LiteRT 2.4.1, the largest difference is
+  4.77e-7 in the raw outputs and 1.19e-7 in the live score, far below the developer's tolerance (about 3e-6). So
+  byte-identical rebuilds across machines cannot be required, and we ship what we built and can always rebuild.
+- **Taken from #229, credited:** `convert.py`, `requirements.txt`, the README's method and the developer's
+  equivalence evidence, as our own commit with credit to the author (`bala11836`), because #229 itself is not
+  accepted. **Changed by us:** the expected checksums and messages in `convert.py`, and one pin:
+  `backports-strenum` 1.3.1 declares `Requires-Python <3.11` and cannot install on 3.11, so 1.2.8 with its PyPI
+  hashes. The developer was told on #229.
+- **Choosing a tool, for the five build-only tools** (checked 1 December 2026; they run by hand, offline, once per
+  rebuild, and nothing of them ships):
+
+  | Tool | Version | Licence (read from the installed package) | Maintained (GitHub, 1 December 2026) | Advisories at our version | Watch |
+  |:--|:--|:--|:--|:--|:--|
+  | onnx2tf | 1.28.8 | MIT (includes onnx-tensorflow code, Apache-2.0) | not archived; latest release 2.6.9, 14 September 2026 | none (GitHub, OSV) | `onnx2tf` |
+  | TensorFlow | 2.19.0 | Apache-2.0 | not archived; latest release 2.22.0, 30 November 2026 | none (GitHub, OSV) | `tensorflow` |
+  | LiteRT (`ai-edge-litert`) | 2.4.1 | Apache-2.0 | not archived; latest release 2.4.1, 28 November 2026 | none (GitHub, OSV) | `ai-edge-litert` |
+  | ONNX | 1.17.0 | Apache-2.0 | not archived; latest release 1.23.2, 6 October 2026 | 13 on GitHub (4 high, 8 medium, 1 low), fixed in 1.21.0 and 1.22.0; plus PYSEC-2025-148 | `onnx` |
+  | ONNX Runtime | 1.18.1 | MIT | **its GitHub repository did not answer** at `github.com/microsoft/onnxruntime` (404) on 1 December 2026; releases continue on PyPI (1.32.0, 13 November 2026) | none (GitHub, OSV) | `onnxruntime` (OSV only) |
+
+  Already covered: no tool we run converts ONNX to LiteRT. Single sign-on, images and monitoring do not apply to
+  build tools. Alternative on record: building on Linux in a disposable container (not tried), or converting with
+  Google's `ai-edge-torch` from the original PyTorch weights (not evaluated; it would need the training repository's
+  code).
+- **Advisories checked** (GitHub Advisory Database `ecosystem=pip&affects=<name>@<version>` and OSV.dev `querybatch`
+  for all 55 pins of `requirements.txt`, 1 December 2026):
+  - **onnx 1.17.0:** GHSA-3r9x-f23j-gc73, GHSA-538c-55jv-c5g9, GHSA-hqmj-h5c6-369m and GHSA-q56x-g2fj-4rj6 (high);
+    GHSA-486p-g8x4-77mg, GHSA-48m4-24cq-37qf, GHSA-6pwm-x34p-fvj2, GHSA-cmw6-hcpp-c6jp, GHSA-hwpq-hmq9-wj77,
+    GHSA-m4pr-6v3c-6fgr, GHSA-p433-9wv8-28xj and GHSA-q69g-f4f5-v8m7 (medium); GHSA-p893-rvq9-2xf9 (low);
+    PYSEC-2025-148 (CVE-2024-5187). All are about loading an untrusted model or its external data (path traversal,
+    symlinks, hard links, out-of-bounds reads in shape inference and the version converter), `onnx.hub`, or
+    saving external data.
+  - **protobuf 3.20.3:** GHSA-7gcm-g887-7qv7 and GHSA-8qvm-5x2c-j2w7 (high): a denial of service on untrusted
+    input (JSON recursion depth, nested messages).
+  - **No advisories** for the other 53 pins, onnx2tf, TensorFlow, LiteRT and ONNX Runtime included.
+  - **Disposition: accepted for this build, not for anything that runs.** The input is the two pinned ONNX files,
+    hash-checked before use; they carry no external data; the hub is not used; the network is blocked; nothing of
+    these tools ships to a server or a phone (only the two `.tflite` files do). A newer onnx needs an onnx2tf that
+    supports it and a rebuild through a pull request (the files would change). This is not "a flaw in what we
+    ship" under the release rule; it is recorded so the next rebuild re-checks it.
+- **Watched from now on:** the five tools are in `deployment/upstream-watch.json` with exposure `build`, their
+  versions read from `requirements.txt` (a new `requirements` field the watch reads), so their releases, advisories
+  and licences are reported like every other component. This replaces the `not_watched` reasons of #229.
+- **Where:** `deployment/face-models/minifasnet-litert/` (the files, `SHA256SUMS`, `convert.py`,
+  `requirements.txt`, `README.md` with the build record and the comparison), `docs/sop/face-model-files-built-by-us.md`
+  (C16: rebuild, compare answers, replace only by pull request), `docs/open-source.json`,
+  `deployment/upstream-watch.json`, `tools/upstream_watch.py`. The add-on manifest entries (`built_by_us` in
+  `deployment/face-models.json`) are on #218's line, where the add-on lives. AI-assisted by Claude Code.

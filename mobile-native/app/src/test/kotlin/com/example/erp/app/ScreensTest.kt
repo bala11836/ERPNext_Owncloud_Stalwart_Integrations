@@ -1439,6 +1439,36 @@ class ScreensTest {
         assertEquals(1, compose.onAllNodesWithText(Tool.ALERTS.title).fetchSemanticsNodes().size)
     }
 
+    /**
+     * Rule 5 (P155): a supervisor and HR (who has no team; the list comes from `face_people`) reach Faces of the team
+     * under More; a project manager never, also one who supervises elsewhere (R12).
+     */
+    @Test
+    fun facesOfTheTeamUnderMore_forASupervisorAndHr_neverForAProjectManager() {
+        fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
+        val supervisor = screens("employee" to "E2", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true)))
+        val hr = screens("employee" to "E3", "roles" to listOf("HR User"))
+        val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true), mapOf("name" to "S2", "approver" to true)))
+        var who by mutableStateOf(supervisor)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = who), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.waitForIdle()
+        tap(Tool.FACES.title)
+        // Nobody signed in to a server here: the list is the server's, and the screen says so.
+        shown("Not available yet.")
+        compose.onNodeWithContentDescription("Back").performClick()
+        who = hr
+        compose.waitForIdle()
+        assertEquals("HR registers staff at the office", 1, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+        assertEquals("HR has no Team entry", 0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
+        who = pm
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+    }
+
     /** A real build offers attendance only while someone is signed in, and then the server's screens, never the stand-in's. */
     @Test
     fun aRealBuildShowsAttendanceOnlyWhenSignedIn() {

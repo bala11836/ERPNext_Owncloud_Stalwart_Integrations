@@ -25,7 +25,15 @@ import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceRefusal
+import com.example.erp.core.Capture
 import com.example.erp.core.CheckInSite
+import com.example.erp.core.FaceMark
+import com.example.erp.core.Agreement
+import com.example.erp.core.Enrolled
+import com.example.erp.core.FacePerson
+import com.example.erp.core.Identified
+import com.example.erp.core.People
+import com.example.erp.core.Unanswered
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
 import com.example.erp.core.NoPlace
@@ -62,12 +70,42 @@ fun interface PhotoTaker {
      * (oneself, or the worker the supervisor opened), or, with [who] null and [candidates], of whichever of them the
      * phone recognises (marking the team by face). Answers with the photo and what the phone's face check said, or
      * null when the person gave up. Where the phone has no face check (a stand-in, the regular install), only a photo.
+     * [run]: the team's capture session (P155), which the face check counts its failed checks into; null for oneself.
      */
-    fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let(::FaceShot)) }
+    fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun? = null, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let(::FaceShot)) }
 }
 
 /** Whose face a capture must be: the employee ID (the face record's label) and the name shown and spoken, if known. */
 class FaceWho(val employee: String, val name: String?)
+
+/** `face_identify` against the server (P155; `core` `FaceIdentify`), its answer on the main thread. */
+fun interface FaceIdentifier {
+    fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>, done: (Identified) -> Unit)
+}
+
+/**
+ * A worker's face through the server (P155; `core` `FaceRegistration`), each answer on the main thread: [agreement]
+ * (null: not loaded); [people] the workers of the caller's sites from `face_people` (null: not readable); [save] one
+ * saving face call (`face_enrol`, `face_reregistration_request`, `face_withdraw`) with its arguments.
+ */
+class FaceRegistrar(
+    val agreement: (done: (Agreement?) -> Unit) -> Unit,
+    val people: (done: (People) -> Unit) -> Unit,
+    val save: (method: String, args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
+)
+
+/** The face saves not answered finally yet, each with its exact arguments and ID (R4): for the session, cleared at sign-out. */
+internal val ServerFaceUnanswered: MutableMap<String, Unanswered> = androidx.compose.runtime.mutableStateMapOf()
+
+/**
+ * The capture session of My team (`core` `Capture`), held by the screen and counted into by the face check, with the
+ * [site] and the [server] that decide each capture (null: not wired here, so nothing is marked present by face).
+ */
+class CaptureRun {
+    var session by mutableStateOf(Capture())
+    var site: String? = null
+    var server: FaceIdentifier? = null
+}
 
 /** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */
 class FaceShot(val photo: String, val verdict: FaceVerdict? = null)
@@ -76,8 +114,9 @@ class FaceShot(val photo: String, val verdict: FaceVerdict? = null)
  * What the phone's face check said (the MD's rules for picks and one's own check-in, 30 Nov; `core` `FacePicks`).
  * [accepted]: recorded as [employee]; otherwise it is not recorded as that person, and [words] say why and who sees it.
  * [toPm]: the capture goes to the project manager (and HR where [words] say so). The words never name another person.
+ * [mark]: how an accepted team capture chose the worker (by face, or a hand mark with its failed attempt IDs).
  */
-class FaceVerdict(val accepted: Boolean, val employee: String?, val words: String, val toPm: Boolean)
+class FaceVerdict(val accepted: Boolean, val employee: String?, val words: String, val toPm: Boolean, val mark: FaceMark? = null)
 
 /** Every tap in own and team attendance that reaches outside the screen. */
 class AttendanceActions(
@@ -94,6 +133,8 @@ class AttendanceActions(
     val refresh: () -> Unit,
     /** Opens the phone's own settings (location, clock); null where there is nothing to open. */
     val phoneSettings: (() -> Unit)?,
+    /** The server's face check of the team (P155); null where it is not wired (a stand-in). */
+    val identify: FaceIdentifier? = null,
 )
 
 /** One request as it was sent: a retry sends exactly this again, under the same ID. [what] says it in words. */
@@ -299,8 +340,9 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         // Without an employee record there is no face to check against (second review, 1 Dec): a live photo only, and
         // the server decides (it refuses a check-in without an employee).
         val me = facts.employee
-        if (target.selfPhotoRequired || selfieAsked) {
-            if (me == null) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
+        // P155: the face check of oneself only where the site's `own_face_required`; elsewhere a photo with no face check.
+        if (target.selfPhotoRequired || target.ownFaceRequired || selfieAsked) {
+            if (me == null || !target.ownFaceRequired) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
             else actions.photo.face(true, FaceWho(me, null), emptyList()) { shot ->
                 when {
                     shot == null -> trouble = "No selfie was taken. Nothing was sent."
@@ -416,7 +458,7 @@ private fun OwnHome(
                     PlacePart(site.fence, site.label, place, actions, onRead)
                     if (place is PlaceRead.Missing) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
                 }
-                val selfie = now.action == OwnAction.CHECK_IN && (site.selfPhotoRequired || selfieAsked)
+                val selfie = now.action == OwnAction.CHECK_IN && (site.selfPhotoRequired || site.ownFaceRequired || selfieAsked)
                 if (selfie) Status(StatusKind.INFO, "This site asks for a selfie with the check-in.")
                 if (trouble != null) RefusalNotice(trouble)
                 AfterRefusal(refusal, actions, onWithoutPlace.takeIf { acts }, onRefresh)

@@ -49,11 +49,11 @@ import kotlin.math.sqrt
  *  Changed from the trial (plan of 1 Dec, MD: nothing face-related in plain files): every file is sealed with the app's
  *  data key ([Seal], the key a fingerprint match releases) and kept in the app's private `files/face/`, never in the
  *  external folder. Without the key nothing is written, and nothing is read as if empty. */
-class Store(context: Context) {
+class Store(context: Context, name: String = APP) {
     /** Why the store cannot be trusted, or null. While set, nothing is registered, checked, approved or deleted. */
     val broken = MutableStateFlow<String?>(null)
     // All in the app's private folder, the attempts too (plan of 1 Dec: no longer in the external folder for adb pull).
-    private val dir = folder(context)
+    private val dir = folder(context, name)
     private val peopleFile = AtomicFile(File(dir, "people.json"))
     private val pendingFile = AtomicFile(File(dir, "reregistrations.json"))
     private val removedFile = AtomicFile(File(dir, "removed.json"))
@@ -120,7 +120,7 @@ class Store(context: Context) {
         fun num(k: String) = if (!o.has(k) || o.isNull(k)) null else o.getDouble(k)
         return Request(o.getString("label"), vec(o.getJSONArray("aura")), DoubleArray(al.length()) { al.getDouble(it) },
             o.getLong("made"), num("own_score"), o.optString("look_alike").takeIf { it.isNotEmpty() && it != "null" }, num("look_alike_score"),
-            num("fail_score"), o.optInt("fails"))
+            num("fail_score"), o.optInt("fails"), o.optString("kind").takeIf { it.isNotEmpty() && it != "null" }, o.optString("by").takeIf { it.isNotEmpty() && it != "null" })
     }
 
     private fun write(f: AtomicFile, a: JSONArray) = synchronized(FILES) {
@@ -182,11 +182,25 @@ class Store(context: Context) {
             JSONObject().put("label", r.label).put("made", r.made).put("own_score", r.ownScore ?: JSONObject.NULL)
                 .put("look_alike", r.lookAlike ?: JSONObject.NULL).put("look_alike_score", r.lookAlikeScore ?: JSONObject.NULL)
                 .put("fail_score", r.failScore ?: JSONObject.NULL).put("fails", r.fails)
+                .put("kind", r.kind ?: JSONObject.NULL).put("by", r.by ?: JSONObject.NULL)
                 .put("aura", JSONArray(r.aura.map { it.toDouble() })).put("alpha", JSONArray(r.alpha.toList())),
         )
     }
 
     private fun same(a: String, b: String) = Rules.key(a) == Rules.key(b)
+
+    /**
+     * A worker's face on this phone (P155): a usable record is registered; a first registration waiting for the PM is
+     * not yet (`awaiting_confirmation`, `kind: first`), so the worker counts as not registered.
+     */
+    fun workerFace(employee: String): com.example.erp.core.WorkerFace = when {
+        Rules.merged(people.value).any { same(it.label, employee) && Rules.usable(it) } -> com.example.erp.core.WorkerFace.REGISTERED
+        pending.value.any { same(it.label, employee) } -> com.example.erp.core.WorkerFace.WAITING_FOR_PM
+        else -> com.example.erp.core.WorkerFace.NOT_REGISTERED
+    }
+
+    /** The hand marks of [employee] that were saved (K15), as their times. */
+    fun handMarks(employee: String): List<Long> = picks.value.filter { same(it.label, employee) }.map { it.at }
 
     /** A new person, only when [Rules.register] said Save (MD, 30 November 2026: one face per person, never two). */
     @Synchronized fun add(p: Person): Boolean {
@@ -360,8 +374,15 @@ class Store(context: Context) {
         /** Held for every write and for [wipe], so no write lands in the folder after it was deleted (plan of 1 Dec). */
         private val FILES = Any()
 
-        /** The app's private folder for every face file (plan of 1 Dec). */
-        fun folder(context: Context) = File(context.filesDir, "face")
+        /** The app's own face files. */
+        const val APP = "face"
+
+        /** The Face trial page's own (test builds; second re-review, 1 Dec): never the app's, so nothing done on the
+         *  trial page (register, approve, delete) can change the app's faces. */
+        const val TRIAL = "face-trial"
+
+        /** The private folder for every face file of [name] (plan of 1 Dec). */
+        fun folder(context: Context, name: String = APP) = File(context.filesDir, name)
 
         /** Sealed with the app's data key, bound to the file's name. Throws while the app is locked: a failed save. */
         private fun seal(name: String, plain: ByteArray): ByteArray =
@@ -378,8 +399,8 @@ class Store(context: Context) {
          *  (`files/voice/`, see [Kokoro]; its version mark stays, so the voice goes on and makes them again).
          *  Works while the app is locked: deleting needs no key. */
         fun wipe(context: Context) = synchronized(FILES) {
-            val face = folder(context)
-            if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "the face folder could not be deleted whole")
+            for (face in listOf(folder(context, APP), folder(context, TRIAL)))
+                if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "a face folder could not be deleted whole")
             File(context.filesDir, "voice").listFiles()?.forEach { if (it.name != "version") it.deleteRecursively() }
         }
     }

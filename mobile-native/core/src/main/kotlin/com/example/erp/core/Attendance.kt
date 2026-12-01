@@ -51,16 +51,23 @@ import java.util.Locale
  * | O20 | someone else's entry (R2)                | another site's or shift's entry is never taken for today's; a missing |
  * |     |                                          | field makes the whole list unreadable, never an empty list            |
  * | O21 | the server refuses, fails or signs out   | a refusal unlocks the form; a failure without an answer locks it      |
+ * | O22 | the site's `own_face_required` (P155)    | true: a selfie always, checked against one's own face; false: a photo |
+ * |     |                                          | where the site wants one, with no face check                          |
  *
- * Team attendance by hand
+ * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
+ * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
+ * K1-K16), and a phone past `days_without_sync_stop` marks nobody. Absent stays as before (MD, 1 Dec). The site's
+ * `face_on` is not read for team marking.
  * | #   | Way in                                   | Expected                                                              |
  * |-----|------------------------------------------|-----------------------------------------------------------------------|
  * | T1  | a worker of my team, not recorded        | `can_capture`: may be marked                                          |
  * | T2  | a worker NOT of my team                  | no `can_capture`: no button; a send is refused by the server (403)    |
  * | T3  | my own record                            | never marked here: "Use your own check-in"                            |
  * | T4  | recorded by another supervisor           | no entry name and no `can_edit`: shown, not opened, not changed       |
- * | T5  | present                                  | a photo where the site wants one, the place, "by hand"                |
- * | T6  | present without a photo                  | where wanted: not sent, says why; where not wanted: sent without      |
+ * | T5  | present                                  | the face photo the server's check accepted, the place, `chosen_by`:   |
+ * |     |                                          | `matched` with its `attempt_id`, or a hand mark (`picked`, `by_hand`) |
+ * |     |                                          | with `session_attempts`; an absence sends no `chosen_by`              |
+ * | T6  | present without an accepted face photo   | never sent, at any site, a change too                                 |
  * | T7  | absent                                   | a reason is needed; no photo, no machine                              |
  * | T8  | the work mode                            | only for a worker who needs a machine: Operating with one of the      |
  * |     |                                          | site's machines, or Standby                                           |
@@ -82,6 +89,19 @@ import java.util.Locale
  * | T21 | my sent records                          | as `my_records` answers; a rejection shows no reason (P155)           |
  * | T22 | the next worker                          | after a save the next one still to mark                               |
  * | T23 | finding a worker                         | by part of the name or the Employee ID, on the list already loaded    |
+ * | T24 | a worker not registered, or              | never marked present, by face or by hand: the row says why; Absent    |
+ * |     | whose first registration waits for the PM| stays as before (MD, 1 Dec) (`presentBlocked`; `face_not_registered`) |
+ * | T30 | a project manager at any site            | nobody marked present by them: "A project manager does not mark by    |
+ * |     | (`markAction` projectManager)            | face. Ask HR or another supervisor."; Absent stays                    |
+ * | T31 | a hand mark saved (also by "Try again")  | counted once for K15 (`handMarkedEmployee`); a correction (`name`)    |
+ * |     |                                          | is never counted again                                                |
+ * | T25 | no face check on this phone              | nobody is marked present: "Face marking needs the face part on this   |
+ * |     | (no face files, or no face work)         | phone. Ask your admin."; Absent stays                                 |
+ * | T26 | past `days_without_sync_stop`            | nobody is marked, by face or by hand; My team says to sync            |
+ * | T27 | the hourly limit of face checks          | only "wait" (`limit_reached`); hand marking never opens               |
+ * | T28 | the server's P155 refusals               | `mark_by_hand_not_open`, `match_not_confirmed`, `phone_sync_too_old`, |
+ * |     |                                          | `face_needed`: each its sentence                                      |
+ * | T29 | any site, whatever its `face_on`         | face-only: T24-T26 apply everywhere (MD, 1 Dec)                       |
  */
 
 /** A shift of a site, as `bootstrap` gives it. [attendanceDate] is the date an entry made now belongs to. */
@@ -99,6 +119,8 @@ data class CheckInSite(
     /** The shift the server takes for a check-in now; null: none. */
     val shiftNow: String?,
     val selfPhotoRequired: Boolean,
+    /** P155: the selfie is checked against one's own registered face (then always asked); false: a photo only (O22). */
+    val ownFaceRequired: Boolean = false,
 )
 
 data class SiteAsset(val name: String, val label: String)
@@ -266,7 +288,30 @@ data class TeamFacts(
     val records: List<SentRecord>?,
     val clockOffsetS: Long = 0,
     val online: Boolean = true,
+    /**
+     * When this phone last synced, on the phone's time since start (`SystemClock.elapsedRealtime`); null: never. Past
+     * `days_without_sync_stop` nobody is marked (T26).
+     * ponytail: a sync is `face_sync` with `complete: true`; until the app calls it (#218), the last full `bootstrap`
+     * answer stands for it.
+     */
+    val syncedAt: Long? = null,
 )
+
+/**
+ * How a present worker was chosen (`save_capture` `chosen_by`: `matched`, `picked`,
+ * `by_hand`; P155, API.md "A capture session"). [attemptId]: for `matched`, the face check that recognised the worker;
+ * [sessionAttempts]: for a hand mark, the attempt IDs of its capture session's failed checks. A hand mark always waits
+ * for the PM.
+ */
+data class FaceMark(val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList()) {
+    val handMark: Boolean get() = chosenBy != MATCHED
+
+    companion object {
+        const val MATCHED = "matched"
+        const val PICKED = "picked"
+        const val BY_HAND = "by_hand"
+    }
+}
 
 /**
  * A refusal's `code` stands at the top of the server's answer, beside the sentence; [Saver] hands on the sentence
@@ -366,7 +411,7 @@ object Attendance {
     /** `bootstrap` `check_in_sites[]`. */
     fun checkInSites(bootstrap: Map<String, Any?>): List<CheckInSite>? = rows(bootstrap["check_in_sites"])?.map {
         val name = it.text("name") ?: return null
-        CheckInSite(name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"))
+        CheckInSite(name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"))
     }
 
     /** `bootstrap` `sites[]`. */
@@ -494,7 +539,7 @@ object Attendance {
      * the server's `shift_now` and that shift's `attendance_date`. Nothing is offered for a state the app does not know.
      */
     fun ownNow(site: CheckInSite, days: List<OwnEntry>, unapprovedWaiting: Boolean = AppSettings.DEFAULTS.attendanceUnapprovedWaiting): OwnNow {
-        val shift = site.shiftNow ?: return OwnNow(null, null, "This site has no shift running now. Ask the attendance manager.", Tone.CARE)
+        val shift = site.shiftNow ?: return OwnNow(null, null, "This site has no shift running now. Ask the admin.", Tone.CARE)
         // Without the shift's date the app cannot tell which entry is today's: "Check in" is offered and the server decides.
         val date = attendanceDate(site.shifts, shift)
         val entry = date?.let { day -> days.firstOrNull { it.site == site.name && it.shift == shift && it.attendanceDate == day } }
@@ -546,7 +591,7 @@ object Attendance {
         "mock_location" -> AttendanceRefusal("Your phone says the location is made up. Switch off any app that changes the location, then read the place again. The attempt was recorded.", After.PHONE_SETTINGS)
         "photo_needed" -> AttendanceRefusal("This site needs a selfie.", After.SELFIE)
         "already_checked_in" -> AttendanceRefusal("You are already checked in for this shift.", After.REFRESH)
-        "not_a_site_shift", "no_shift" -> AttendanceRefusal("This site has no shift running now. Ask the attendance manager.", After.BACK)
+        "not_a_site_shift", "no_shift" -> AttendanceRefusal("This site has no shift running now. Ask the admin.", After.BACK)
         "offline_too_old" -> AttendanceRefusal("This was saved too long ago and is no longer accepted. Ask your approver to record the day.", After.REFRESH)
         "time_future", "time_needed", "clock_invalid" -> AttendanceRefusal("The phone's clock is wrong. Set it to automatic time, connect once and try again.", After.PHONE_SETTINGS)
         "checkout_before_check_in" -> AttendanceRefusal("A check-out cannot be before the check-in. Check the phone's clock.", After.REFRESH)
@@ -561,6 +606,14 @@ object Attendance {
         "supervisor_records" -> AttendanceRefusal("Your supervisor records your attendance. Nothing is needed here.", After.BACK)
         "not_your_site", "company_mismatch" -> AttendanceRefusal("You cannot check in at this site. Ask HR.", After.REFRESH)
         "request_id_needed", "request_id_used" -> AttendanceRefusal("The server could not take this request. Go back and start it again.", After.BACK)
+        // A plain 417 with `code` (#218 API.md): at one's own check-in with `own_face_required`, and a team capture.
+        "face_not_registered" -> AttendanceRefusal("The face is not registered, or the project manager has not approved it yet. Nobody is marked present by face until then.", After.REFRESH)
+        // P155 (API.md on p155/field-face-rules). The hourly limit only means wait: it never opens marking by hand.
+        "limit_reached" -> AttendanceRefusal("The face checks of this hour are used up. Wait, then take the face again. A limit never opens marking by hand.", After.BACK)
+        "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the server did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
+        "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
+        "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
+        "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
         else -> AttendanceRefusal(server, After.BACK)
     }
 
@@ -588,7 +641,7 @@ object Attendance {
      * `save_capture` for one worker marked by hand. [requestId] names the entry, [captureId] this attempt. A
      * change of a draft carries the entry and the revision last seen. The call has no "no location": [place] is a fix.
      */
-    fun markFields(site: String, shift: String, worker: TeamWorker, form: MarkForm, place: PlaceRead.Fix, photo: String?, requestId: String, captureId: String, clockOffsetS: Long): Map<String, Any?> {
+    fun markFields(site: String, shift: String, worker: TeamWorker, form: MarkForm, place: PlaceRead.Fix, photo: String?, requestId: String, captureId: String, clockOffsetS: Long, face: FaceMark? = null): Map<String, Any?> {
         val present = form.present == true
         val machine = present && worker.machineRequired
         return mapOf(
@@ -599,7 +652,11 @@ object Attendance {
             "remarks" to form.remarks.trim().ifEmpty { null },
             "photo" to if (present) photo else null,
             "name" to worker.entry, "revision" to if (worker.entry != null) worker.revision else null,
-            "chosen_by" to "by_hand",
+            // T5: only a present worker marked by face says how it was chosen; an absence sends no `chosen_by`.
+            "chosen_by" to face?.chosenBy?.takeIf { present },
+            // The `attempt_id` of the `face_identify` whose answer was the server's match (FaceIdentify, I1).
+            "attempt_id" to face?.attemptId?.takeIf { present && face.chosenBy == FaceMark.MATCHED },
+            "session_attempts" to face?.sessionAttempts?.takeLast(FaceIdentify.MOST_ATTEMPTS)?.takeIf { present && face.handMark && it.isNotEmpty() },
         ).filterValues { it != null } + placeFields(place, clockOffsetS)
     }
 
@@ -615,6 +672,7 @@ object Attendance {
             null -> "null"
             is Boolean, is Int, is Long -> value.toString()
             is Double -> BigDecimal.valueOf(value).toPlainString()
+            is List<*> -> value.joinToString(",", "[", "]") { quote(it.toString()) }
             else -> quote(value.toString())
         }
     }
@@ -684,6 +742,44 @@ object Attendance {
         }
     }
 
+    /**
+     * [workerAction] under P155, at every site (T29): past the sync limit ([stopped]) nobody is marked and the row
+     * opens at most the entry (T26); a worker who may not be marked present ([presentBlocked]) can still be opened for
+     * Absent, and the row says why (T24, T25).
+     */
+    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean, projectManager: Boolean = false): Pair<WorkerAction?, String?> {
+        val (action, why) = workerAction(worker, me)
+        if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
+        if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
+        return action to (presentBlocked(face, projectManager) ?: why)
+    }
+
+    /**
+     * Why this worker cannot be marked PRESENT (P155: by face; [face] null: no face check on this phone), or null.
+     * [projectManager]: a project manager at any site, who does no face work (T30).
+     */
+    fun presentBlocked(face: WorkerFace?, projectManager: Boolean = false): String? =
+        if (projectManager) FacePicks.PROJECT_MANAGER_WORDS else FacePicks.notMarkable(face)
+
+    /**
+     * T31: the worker of a new hand mark (`picked` or `by_hand`) in a `save_capture` as it was sent ([payload] its
+     * arguments), or null: by face, absent, or a correction of an entry (`name`), which never counts again.
+     */
+    fun handMarkedEmployee(payload: Map<String, String?>): String? {
+        val json = payload["payload"] ?: return null
+        fun field(name: String) = Regex("\"" + name + "\":\"([^\"]*)\"").find(json)?.groupValues?.get(1)
+        if (field("chosen_by") !in setOf(FaceMark.PICKED, FaceMark.BY_HAND) || "\"name\":" in json) return null
+        return field("employee")
+    }
+
+    /** The people whose faces the person may register: each worker once, never the person themselves (rule 5). */
+    fun facePeople(workers: List<TeamWorker>, me: String?): List<TeamWorker> = workers.filter { it.employee != me }.distinctBy { it.employee }
+
+    /** Faces of the team under More: the workers of the sites where the person supervises or checks, or of every site
+     *  for HR and the admin ([everywhere]); never the person themselves. */
+    fun facePeople(facts: TeamFacts, everywhere: Boolean): List<TeamWorker> =
+        facePeople(facts.sites.orEmpty().filter { everywhere || it.supervisor || it.verifier }.mapNotNull { facts.teams[it.name] }.flatMap { it.workers }, facts.employee)
+
     /** A draft of mine that can be sent now. A rejected (or older returned) entry is never sent again (P155). */
     fun sendable(sheet: TeamSheet): List<TeamWorker> = sheet.workers.filter { it.entry != null && it.canEdit && EntryState.of(it.state) == EntryState.DRAFT }
 
@@ -708,14 +804,13 @@ object Attendance {
      */
     fun markProblem(form: MarkForm, worker: TeamWorker, site: TeamSite, place: PlaceRead?, hasPhoto: Boolean): String? {
         val present = form.present ?: return "Choose Present or Absent."
-        val correcting = worker.entry != null
         return when {
             form.remarks.trim().length > MAX_REMARKS -> "The text is too long: at most $MAX_REMARKS characters."
             !present && form.remarks.isBlank() -> "Add the reason for the absence."
             present && worker.machineRequired && form.operating == null -> "Choose Operating with a machine, or Standby."
             present && worker.machineRequired && form.operating == true && site.assets.none { it.name == form.asset } -> "Choose the machine this worker operates."
-            // A correction keeps the entry's photo unless a new one is taken; the server says when it still needs one.
-            present && site.photoForPresent && !hasPhoto && !correcting -> "Take the worker's photo."
+            // By face at every site (P155; MD, 1 Dec): a present worker needs the photo the face check accepted, a change too.
+            present && !hasPhoto -> "Take the worker's photo."
             place == null -> "The place is still being read."
             place is PlaceRead.Missing -> "${place.why.line} A worker cannot be marked without a place: read it again."
             else -> null

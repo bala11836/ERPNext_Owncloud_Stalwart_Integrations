@@ -12,10 +12,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.erp.face.FaceKit
+import com.example.erp.face.FaceRegister
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
+import com.example.erp.core.Agreement
+import com.example.erp.core.Enrolled
+import com.example.erp.core.FaceIdentify
+import com.example.erp.core.FacePerson
+import com.example.erp.core.FaceRegistration
+import com.example.erp.core.People
+import com.example.erp.core.WorkerFace
+import com.example.erp.core.Identified
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
@@ -39,7 +52,7 @@ import org.json.JSONObject
  * `Attendance` as the stand-in's, and the saves through the one [Saver] with its trace. Every function here blocks:
  * call it off the main thread.
  */
-class ServerAttendance(private val reader: Transport, writer: Transport, tracer: Tracer, private val now: () -> LocalDateTime = LocalDateTime::now) {
+class ServerAttendance(private val reader: Transport, private val writer: Transport, tracer: Tracer, private val now: () -> LocalDateTime = LocalDateTime::now) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -47,10 +60,13 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
      * One reading call: the answer's fields, each list or object in them read as plain values (a list answer is
      * under "value"); null when there is no readable answer (no connection, refused, signed out). Never a guess.
      */
-    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? {
+    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
+
+    /** [read], and the refusal's `code` when there is no answer to read. */
+    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }
+        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
+        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
     }
 
     fun own(): OwnFacts {
@@ -68,8 +84,33 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null)
+        if (boot != null) lastSync = android.os.SystemClock.elapsedRealtime()
+        return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync)
     }
+
+    /** `face_identify` (P155): one capture of the team, with its attempt ID; a pick with [employee] and the session. */
+    fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified =
+        FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
+
+    /** `face_agreement` (P155): its version and English text, or null. */
+    fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
+
+    /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
+    fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
+
+    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
+    fun facePeople(sites: List<String>?, me: String?): People {
+        val all = mutableListOf<FacePerson>()
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return People(null, off = code == "face_off") }
+        for (site in names) {
+            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
+            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return People(null, off = code == "face_off")
+        }
+        return People(all.distinctBy { it.employee })
+    }
+
+    /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
+    fun saveFace(method: String, args: Map<String, String?>): Enrolled = FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString()))
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
@@ -78,6 +119,14 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
         saver.save(id, action, method, args) to codes.take(id)
 
     companion object {
+        /**
+         * The phone's last sync (T26). ponytail: a sync is `face_sync` with `complete: true` (P155); until the app calls
+         * it (#218), the last full `bootstrap` answer stands for it. In memory only, so a restarted app without signal
+         * counts as never synced and marks nobody (the safe side).
+         */
+        @Volatile
+        private var lastSync: Long? = null
+
         private const val API = "erpnext_drive_integrations.custom_hr.api."
         const val BOOTSTRAP = API + "bootstrap"
         const val MY_ATTENDANCE = API + "my_attendance"
@@ -115,6 +164,7 @@ internal val ServerTeamDraft = AttendanceDraft()
 internal fun forgetAttendanceDrafts() {
     ServerOwnDraft.clear()
     ServerTeamDraft.clear()
+    ServerFaceUnanswered.clear()
     TestParts.forgetDrafts()
 }
 
@@ -136,6 +186,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         photo = senses.photo,
         refresh = refresh,
         phoneSettings = senses.settings,
+        identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
     )
 }
 
@@ -162,7 +213,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, projectManager: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -175,11 +226,82 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         // it cannot be shown. Read `entry_photo`'s bytes when supervisors need it on the phone (README, "Not yet").
         photo = { _, done -> done(null) },
     )
+    var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
+    val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
+    val registrar = rememberRegistrar(server, sites, facts?.employee) { answer -> serverFaces = answer.list?.associate { it.employee to it.face } }
+    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
-            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft)
+            // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
+            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
+                val known = serverFaces
+                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, registrar = registrar)
+            }, projectManager = projectManager)
         }
         senses.Camera()
+    }
+}
+
+/** The server's face registration for [sites] (P155); [onPeople] gets every fresh `face_people` answer too. */
+@Composable
+private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me: String?, onPeople: (People) -> Unit = {}): FaceRegistrar {
+    val scope = rememberCoroutineScope()
+    return remember(server, sites, me) {
+        FaceRegistrar(
+            agreement = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.agreement() }) } },
+            people = { done -> scope.launch { withContext(Dispatchers.IO) { server.facePeople(sites, me) }.also(onPeople).let(done) } },
+            save = { method, args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.saveFace(method, args) }) } },
+        )
+    }
+}
+
+/**
+ * Face marking on this phone (rule 5): only when [allowed] (core `Access` gives the person face work) and the face
+ * files are here; null otherwise. Each worker's face as the phone's face store has it (test mode: registered and
+ * approved on this phone): a usable record is registered; a first registration that waits for the PM is not yet.
+ */
+@Composable
+fun rememberTeamFaces(allowed: Boolean): TeamFaces? {
+    val context = LocalContext.current
+    return remember(allowed) {
+        if (!allowed || !FaceKit.available(context)) null
+        else {
+            FaceKit.start(context)
+            TeamFaces(face = { FaceKit.store.workerFace(it) }, handMarks = { FaceKit.store.handMarks(it) }, handMarked = { FaceKit.store.addPick(it) })
+        }
+    }
+}
+
+/**
+ * Faces of the team under More (rule 5): HR and the admin have no team sheet of their own. The people are the workers
+ * the app already has from the team calls (every site's sheet), never the person signed in. [server] null: nobody is
+ * signed in (a test build), so there is no list.
+ */
+@Composable
+fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> Unit) {
+    var loaded by remember { mutableStateOf(false) }
+    var online by remember { mutableStateOf(false) }
+    var me by remember { mutableStateOf<String?>(null) }
+    var sites by remember { mutableStateOf<List<String>?>(emptyList()) }
+    LaunchedEffect(server) {
+        val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
+        online = facts?.online == true
+        me = facts?.employee
+        // HR and the admin: every site of `face_sites`, so HR registers staff at the office (R5); others their own.
+        sites = if (everywhere) null else facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
+        loaded = true
+    }
+    val registrar = server?.let { rememberRegistrar(it, sites, me) }
+    when {
+        // Nobody signed in (a test build): there is no server to list the workers.
+        registrar == null -> AttendancePage {
+            TopBar(onBack = onLeave)
+            Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
+        }
+        !loaded -> Reading("the workers")
+        // The workers come from `face_people` (R5); only HR and the admin remove a face (sir, #225, 1 Dec).
+        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, mayDelete = everywhere, registrar = registrar, hrOrAdmin = everywhere)
     }
 }

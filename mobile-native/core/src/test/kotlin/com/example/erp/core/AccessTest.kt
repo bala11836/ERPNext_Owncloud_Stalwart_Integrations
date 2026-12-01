@@ -84,6 +84,36 @@ class AccessTest {
     }
 
     @Test
+    fun r12_aProjectManagerAnywhereHasNoFaceWorkAnywhere() {
+        // Ravi supervises site A and is the project manager of site B (MD, Q1, 1 Dec): no face work at A either.
+        val ravi = answer("employee" to "E1", "sites" to listOf(site("supervisor"), mapOf("name" to "S2", "label" to "Site B", "approver" to true)))
+        assertEquals(base + MY_HR + MY_TEAM, seen(ravi, faceFiles = true))
+        assertEquals(false, Access.faceWork(Access.facts(ravi)!!))
+        // An engineer elsewhere, the same.
+        val engineer = answer("employee" to "E1", "sites" to listOf(site("verifier"), mapOf("name" to "S2", "label" to "Site B", "approver" to true)))
+        assertEquals(false, Access.faceWork(Access.facts(engineer)!!))
+    }
+
+    @Test
+    fun r13_hrOrTheAdminKeepFaceWorkAlsoAsAnApprover() {
+        val hr = answer("employee" to "E1", "roles" to listOf("HR Manager"), "sites" to listOf(site("approver")))
+        assertEquals(true, FACES in seen(hr, faceFiles = true))
+        // The admin's sites say approver at every site (the server's site_ids): still face work.
+        val admin = answer("employee" to "E1", "manager" to true, "sites" to listOf(site("supervisor", "approver")))
+        assertEquals(true, FACES in seen(admin, faceFiles = true))
+    }
+
+    @Test
+    fun r14_onlyHrAndTheAdminRemoveAFace() {
+        fun may(vararg a: Pair<String, Any?>) = Access.mayRemoveFace(Access.facts(answer("employee" to "E1", *a))!!)
+        assertEquals(true, may("roles" to listOf("HR User")))
+        assertEquals(true, may("manager" to true))
+        assertEquals(false, may("sites" to listOf(site("supervisor"))))
+        assertEquals(false, may("sites" to listOf(site("verifier"))))
+        assertEquals(false, may("sites" to listOf(site("approver"))))
+    }
+
+    @Test
     fun r11_aDamagedAnswerShowsOnlyThePhonesOwnScreens() {
         assertNull(Access.facts(mapOf("user" to "Guest", "manager" to true)))
         assertNull(Access.facts(emptyMap()))

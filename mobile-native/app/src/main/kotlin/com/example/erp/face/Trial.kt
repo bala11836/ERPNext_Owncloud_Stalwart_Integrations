@@ -1,5 +1,7 @@
 package com.example.erp.face
 
+import com.example.erp.core.EnrolShot
+import com.example.erp.core.FaceRegistration
 import kotlin.random.asKotlinRandom
 import androidx.core.graphics.createBitmap
 import android.content.Context
@@ -621,7 +623,16 @@ class Session(
     // False for check-in and team marking (second review, 1 Dec): the attempts record (face points, every person's
     // score) is the trial's tool for the PC, kept for the trial's page and registration only.
     private val record: Boolean = true,
+    // The app's registration (P155): who registers (never blank); then a first registration waits for the PM like any
+    // other, and its maker may not approve it (Rules.registerFor). Null: the trial's own page, saved at once.
+    private val registeredBy: String? = null,
+    // The app's registration through the server (P155, `face_enrol`): the live face and its photo only; nothing is
+    // decided or kept on this phone, the server registers and its project manager confirms.
+    private val forServer: Boolean = false,
 ) {
+    /** The live step's moves as the server names them (`face_enrol` `live_step`). */
+    val liveActions: List<String> get() = liveActionsOf(plan)
+
     @Volatile var intrinsics: DoubleArray? = null
     @Volatile var done = false
         private set
@@ -702,7 +713,12 @@ class Session(
     /** `data:image/jpeg;base64,...` of the best reading of an attendance check, or null. Cleared by [cancel]. */
     val photo: String? get() = if (cancelled) null else bestPhoto
 
-    fun cancel() { cancelled = true; done = true; bestPhoto = null }
+    private val shots = mutableListOf<EnrolShot>()
+
+    /** The straight-on frames for `face_enrol` (forServer), each with its five points; empty when cancelled. */
+    val enrolShots: List<EnrolShot> get() = if (cancelled) emptyList() else synchronized(shots) { shots.toList() }
+
+    fun cancel() { cancelled = true; done = true; bestPhoto = null; synchronized(shots) { shots.clear() } }
 
     /** Registration keeps up to 5 faces. Attendance keeps the first and the latest, so a face that changed during
      *  the four readings is seen (audit T-C1). */
@@ -722,6 +738,7 @@ class Session(
     }
 
     private fun resetReadings() {
+        synchronized(shots) { shots.clear() }
         // The readings are thrown away, so is their photo: the photo is always of the face that is decided on.
         bestPhoto = null
         firstShot = null
@@ -741,7 +758,7 @@ class Session(
         faces.map { engine.auraEmbed(it) }.also { auraList = it; auraMs = if (it.isEmpty()) 0L else (System.currentTimeMillis() - t0) / it.size }
     }
 
-    private fun decideRegistration(alpha: DoubleArray) = Rules.register(label, embedAll(), System.currentTimeMillis(), alpha,
+    private fun decideRegistration(alpha: DoubleArray) = Rules.decide(registeredBy, label, embedAll(), System.currentTimeMillis(), alpha,
         store.people.value, store.removed.value, store.pending.value, store.failures.value)
 
     /** The light the phone added (set by the screen): none, screen, torch. Recorded with the attempt. */
@@ -891,7 +908,11 @@ class Session(
         baseTurn += f.turn
         baseNod += f.nod
         val need = if (register) 5 else 3
-        if (frames % 2 == 0) engine.read(bitmap, f)?.let { keepReading(it, bitmap) }
+        if (frames % 2 == 0) engine.read(bitmap, f)?.let {
+            keepReading(it, bitmap)
+            // `face_enrol` (P155): each straight-on frame's photo and its five points, in the photo's pixels.
+            if (register && forServer && !cancelled && shots.size < FaceRegistration.MOST_SHOTS) enrolShot(bitmap, f)?.let { s -> synchronized(shots) { shots += s } }
+        }
         show("Look straight at the phone  (${reals.size} of $need)", true)
         if (reals.size >= need) {
             if (register) {
@@ -1095,6 +1116,10 @@ class Session(
         if (register && stop != null) {
             for ((k, v) in stop.record) o.put(k, if (v is Double) num(v) else v)
             result = Result(stop.title, false, stop.lines)
+        } else if (register && forServer) {
+            this.failed = !live && failTitle != null
+            result = if (live && shots.size >= FaceRegistration.FEWEST_SHOTS) Result("Face taken.", true, listOf(liveLine))
+            else Result(failTitle ?: "Not taken. Try again.", false, listOfNotNull(fail, liveLine))
         } else if (register) {
             val reg = if (live && auraTemplate != null && alpha != null) decideRegistration(alpha) else null
             this.failed = reg == null && failTitle != null // (plan of 1 Dec, addition 7)
@@ -1124,6 +1149,7 @@ class Session(
                         ),
                     )
                 }
+                // Only the trial's own page saves at once; the app's registrations come as Ask (Rules.registerFor).
                 Rules.Reg.Save ->
                     if (!store.add(Person(Rules.clean(label), listOf(auraTemplate!!), alpha!!, System.currentTimeMillis())))
                         Result("Not saved: ${store.broken.value ?: "$label exists already"}", false, emptyList())
@@ -1205,6 +1231,34 @@ internal fun checkTitle(title: String, failTitle: String?, template: Boolean, st
 internal fun photoSize(width: Int, height: Int): Pair<Int, Int> {
     val scale = minOf(1.0, PHOTO_SIDE.toDouble() / maxOf(width, height))
     return if (scale >= 1.0) width to height else (width * scale).roundToInt() to (height * scale).roundToInt()
+}
+
+/** The server's names of the live step's moves (`face.LIVE_ACTIONS`: blink, turn_left, turn_right), at most 3. */
+internal fun liveActionsOf(plan: List<Step>): List<String> = plan.mapNotNull {
+    when (it) {
+        Step.BLINK, Step.BLINK_ONCE -> "blink"
+        Step.LEFT, Step.LITTLE_LEFT -> "turn_left"
+        Step.RIGHT, Step.LITTLE_RIGHT -> "turn_right"
+        else -> null
+    }
+}.distinct().take(3)
+
+/**
+ * One straight-on frame for `face_enrol` (P155; API.md "The phone's alignment points"): the photo as sent and MediaPipe's
+ * five points scaled into its pixels, in the server's order: the eye centre on the picture's left (33/133), the other
+ * eye centre (362/263), the nose tip (1), the mouth corner on the left (61), the one on the right (291).
+ */
+internal fun enrolShot(bitmap: Bitmap, f: Frame): EnrolShot? {
+    val uv = f.uv ?: return null
+    val (w, _) = photoSize(bitmap.width, bitmap.height)
+    val k = w.toDouble() / bitmap.width
+    fun p(x: Float, y: Float) = x * k to y * k
+    fun px(i: Int) = uv[2 * i]
+    fun py(i: Int) = uv[2 * i + 1]
+    return EnrolShot(photoUrl(bitmap), listOf(
+        p((px(33) + px(133)) / 2, (py(33) + py(133)) / 2), p((px(362) + px(263)) / 2, (py(362) + py(263)) / 2),
+        p(px(1), py(1)), p(px(61), py(61)), p(px(291), py(291)),
+    ))
 }
 
 /** The analysed frame (upright, unmirrored) as `data:image/jpeg;base64,...`, quality 85. [bitmap] is not changed. */

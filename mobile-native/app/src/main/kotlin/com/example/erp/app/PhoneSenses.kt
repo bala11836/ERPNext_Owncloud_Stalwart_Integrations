@@ -37,7 +37,7 @@ import java.time.LocalDateTime
  */
 class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: () -> Unit, private val asking: MutableState<Ask?>) {
     /** A photo asked for: which camera, whose face (none: a photo only), and who gets the answer. */
-    class Ask(val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val done: (FaceShot?) -> Unit)
+    class Ask(val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val run: CaptureRun? = null, val done: (FaceShot?) -> Unit)
 
     /**
      * The camera as a full-screen dialog of its own: nothing below can be tapped or reached by Back or the screen
@@ -53,7 +53,7 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         Dialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
             // ponytail: without them the F-1 camera and its "Take the photo" button stay (cleanup 2.47).
-            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, answer)
+            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer)
             else FaceCamera(ask.selfie) { photo -> answer(photo?.let(::FaceShot)) }
         }
     }
@@ -104,8 +104,8 @@ fun rememberPhoneSenses(): PhoneSenses {
                     if (asking.value == null) asking.value = PhoneSenses.Ask(selfie) { done(it?.photo) }
                 }
 
-                override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, done: (FaceShot?) -> Unit) {
-                    if (asking.value == null) asking.value = PhoneSenses.Ask(selfie, who, candidates, face = true, done = done)
+                override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun?, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(selfie, who, candidates, face = true, run = run, done = done)
                 }
             },
             // Not allowed: the app's own page, where precise location is switched on; otherwise the phone's location switch.

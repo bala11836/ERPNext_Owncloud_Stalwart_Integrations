@@ -83,6 +83,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** Marking the team that has no phones, and sending it for approval: the server's, or the stand-in (test builds). */
     TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
 
+    /** Registering the team's faces, for everyone who may (rule 5): HR and the admin have no team sheet of their own. */
+    FACES("Faces of the team", "Register the faces of the workers, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
+
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
     MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
@@ -155,6 +158,10 @@ class FrameState(
     val screens: Set<Screen>? = null,
     /** Inbox against the server, while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val inbox: ServerInbox? = null,
+    /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
+    val faceEverywhere: Boolean = false,
+    /** A project manager at any site, not HR nor the admin (core `Access` R12): no face work anywhere. */
+    val projectManager: Boolean = false,
 )
 
 /** How long the line of an alert stays at the top of the open app. */
@@ -376,7 +383,13 @@ private fun MoreScreen(
     }
     if (tool == Tool.TEAM) {
         val server = state.attendance
-        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }) else TestParts.Team(sign, onLeave = { onTool(null) })
+        // Face marking only for whom the roles allow it, with the face files (rule 5; a test build without sign-in: all).
+        val faces = rememberTeamFaces(state.screens == null || Screen.FACES in state.screens)
+        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces, state.projectManager) else TestParts.Team(sign, onLeave = { onTool(null) })
+        return
+    }
+    if (tool == Tool.FACES) {
+        FacesScreen(state.attendance, state.faceEverywhere, onLeave = { onTool(null) })
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -384,7 +397,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACE_TEST -> Unit // drawn above
+                Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut)
                 Tool.WELCOME -> TestParts.Welcome()

@@ -69,6 +69,14 @@ stays on this server, on its record, and is shown in the Inbox to the person it 
   `deadline`. With them the app opens the thing an alert's mark stands for, and sets its own list right when a
   removal was lost: an alert whose mark is not in `items` is no longer waiting. Chat and mail unread counts are
   not in it: the app asks those servers.
+- `api.waiting` items also carry `path`, the Desk link (`/desk/<document-type>/<ID>`; P118).
+- `api.approvals`, `api.approval` (GET) and `api.approval_decide` (POST), in `approvals.py` (P118): the other
+  approvals in the phone app (payment, purchase, leave, petty cash, store and any document under a workflow; not
+  attendance or tasks). The list comes from the same waiting records as `waiting`. Each item: title, who made it,
+  since when, the amount from the document as it is now, the state, the version (`modified`), the actions this person
+  may take, and who else it waits for. A decision takes one of those actions through ERPNext's own `apply_workflow`,
+  on the version and state the person saw, once per request ID; nobody decides their own document. Answer codes:
+  `done`, `decided`, `changed`, `own_document`, `not_allowed`, `refused`. Shapes in `custom_hr/API.md`.
 - `Notification Record` (DocType, System Manager, read only): who, kind, why, about what, the state it was in,
   since when, how it was sent (`phone`, `mail`, `workflow mail`; `inbox` for a notice), reminders, when it was
   closed; for a notice only, its sentence (`subject`), when it was read (`read_at`) and when it was mailed

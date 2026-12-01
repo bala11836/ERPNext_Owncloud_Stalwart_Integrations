@@ -19,6 +19,8 @@ import dataclasses
 import datetime
 import hashlib
 import hmac
+from decimal import ROUND_HALF_UP, Decimal
+from urllib.parse import quote
 
 DECIDE, WORK, INFORM = 'decide', 'work', 'inform'
 KINDS = (DECIDE, WORK, INFORM)
@@ -224,8 +226,69 @@ def waiting_items(rows, mark_of):
     return [{'mark': mark_of(row), 'reason': row.get('reason') or '', 'about': about(row['reference_doctype']),
              'doctype': row['reference_doctype'], 'docname': row['reference_name'], 'site': row.get('site') or None,
              'waiting_since': _stamp(row['waiting_since']),
-             'deadline': _stamp(row['deadline']) if row.get('deadline') else None}
+             'deadline': _stamp(row['deadline']) if row.get('deadline') else None,
+             'path': desk_path(row['reference_doctype'], row['reference_name'])}
             for row in sorted(rows, key=lambda r: (r['waiting_since'], r['reference_doctype'], r['reference_name']))]
+
+
+def desk_path(doctype, name):
+    """Where the thing opens inside the Desk (P118, the app's point 4.1): `/desk/<document-type>/<ID>`, the same
+    link the Desk's Inbox gives (`team_tasks.inbox.path`). The app opens it in the Desk when it has no screen of its
+    own for the thing."""
+    return '/desk/' + str(doctype).lower().replace(' ', '-') + '/' + quote(str(name), safe='')
+
+
+# Other approvals in the app (P118; owner, 28 November 2026: "for other ERPNext approvals the app shows the actions
+# each workflow has"). The amount the app shows comes from the document as it is now, never from an alert: for the
+# document types below, from this field, in this currency field (the company's currency when the document has none).
+# A document type that is not listed shows no amount.
+AMOUNTS = {'Payment Entry': ('paid_amount', 'paid_from_account_currency'),
+           'Purchase Order': ('grand_total', 'currency'),
+           'Purchase Invoice': ('grand_total', 'currency'),
+           'Expense Claim': ('total_claimed_amount', 'currency')}
+APPROVALS_LIMIT = 100   # items in one answer of `approvals`; `more` says when there are others
+
+
+def amount_field(doctype):
+    """(amount field, currency field) for the document type, or (None, None)."""
+    return AMOUNTS.get(doctype, (None, None))
+
+
+def amount_text(value, precision=2):
+    """The amount as a decimal text (never a float the app would round): '12500.00'. None when there is none."""
+    if value is None or value == '':
+        return None
+    places = max(0, min(int(precision if precision is not None else 2), 9))
+    return str(Decimal(str(value)).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
+
+
+def stamp(moment):
+    """A record's `modified`, as the app gets it and sends it back: the text Frappe stores, to the microsecond."""
+    if moment is None:
+        return None
+    if isinstance(moment, datetime.datetime):
+        return moment.isoformat(sep=' ', timespec='microseconds')
+    return str(moment)
+
+
+def stale(seen_version, seen_state, version_now, state_now):
+    """Whether a decision is made on what the person saw (P103, P118). None: it is current. `decided`: the
+    workflow's state moved on since the person opened it, so someone else decided first. `changed`: the document
+    was changed since, in the same state. Without the version the person saw, nothing can be compared and the
+    call decides as ERPNext does (an older app)."""
+    if seen_version in (None, ''):
+        return None
+    if seen_state not in (None, '') and str(seen_state) != str(state_now or ''):
+        return 'decided'
+    if str(seen_version) != str(version_now):
+        return 'changed'
+    return None
+
+
+def own_document(user, owner, employee_user=None):
+    """Nobody approves their own document (owner, 1 December 2026: approvers never transact, and nobody approves
+    their own request): the person who made it, or the employee it is for (a leave application, an expense claim)."""
+    return bool(user) and user in {owner, employee_user}
 
 
 def moved_on(record_state, current_state):

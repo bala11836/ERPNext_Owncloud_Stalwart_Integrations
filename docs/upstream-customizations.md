@@ -703,6 +703,28 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_native_bootstrap.py`, `tests/test_request_ids.py`, `tests/test_mobile_push.py` (offline;
   Frappe's and Google's side only on the test site).
 
+### FRAPPE-35 The app's approvals stand in front of Frappe's workflow action (P118)
+
+- **What:** the phone app decides other approvals (payment, purchase, leave, petty cash, store and any document under
+  a workflow) through `notifications.api.approval_decide`, which calls Frappe's own
+  `frappe.model.workflow.apply_workflow(doc, action)` after its own checks. It relies on: `get_workflow_name` (the
+  document type's active workflow), `get_transitions(doc)` (the actions the signed-in person may take, by role and
+  condition), the workflow's `workflow_state_field`, `apply_workflow` raising `ValidationError` for a refused action
+  and `TimestampMismatchError` when the document changed, `frappe.get_doc(..., for_update=True)` locking the row, and
+  `Document.get_title`, `precision` and `meta.has_field`. Our own rule on top: nobody decides their own document
+  (the person who made it or the employee it is for), whatever the transition's "allow self approval" says. Made
+  against Frappe 16.60.2 on 1 December 2026. The Desk keeps Frappe's own workflow buttons unchanged.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/notifications/approvals.py`, `notifications/api.py`, `notifications/rules.py`.
+- **Upgrade:** **re-check** that the five workflow names above still exist with the same arguments and that
+  `get_transitions` still applies roles and conditions for the session user. **Loud** if a name moves (the call fails
+  with an error); **silent** if `get_transitions` stopped filtering by role (the app would offer actions that
+  `apply_workflow` then refuses with `refused`, so nothing wrong is decided). Test on the test site: one purchase
+  order with two approvers; both see it in `approvals`; one decides; the other gets `decided` with who and when; a
+  changed document is refused with `changed`; the creator gets no actions and `own_document`; a repeat with the same
+  request ID answers the first answer with `repeated`.
+- **Tests:** `tests/test_app_approvals.py` (offline; Frappe's side only on the test site).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.

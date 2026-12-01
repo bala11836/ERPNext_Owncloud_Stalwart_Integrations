@@ -515,6 +515,69 @@ For a day already approved (`checkout_only`, Q5), `hr_confirm` decides the check
 where HR puts the day right. The answer also carries `checkout_confirmed` (true or false); `state` stays
 `Approved`.
 
+## Other approvals in the app (P118)
+
+Payments, purchases, leave, petty cash, the store and any other ERPNext document under a workflow. These calls are
+in the notification service: `/api/method/erpnext_drive_integrations.notifications.api.<name>`. ERPNext's own
+workflow decides who may act (by role and the workflow's conditions); the Desk keeps its own workflow buttons.
+Attendance, its exceptions and team tasks have their own calls and are refused here with `own_screen`.
+
+**Nobody decides their own document** (owner, 1 December 2026): the person who made it, or the employee it is for (a
+leave application, an expense claim), gets no actions and is refused with `own_document`, whatever the workflow's
+"allow self approval" says.
+
+### `waiting` (GET): the Desk link
+
+Each of `items` now also carries `path`: where the thing opens in the Desk (`/desk/<document-type>/<ID>`, the ID
+URL-encoded), for a thing the app has no screen of its own for (point 4.1).
+
+### `approvals` (GET) and `approval` (GET)
+
+`approvals` takes nothing and answers `items` (oldest first, at most 100) and `more` (true when there are others).
+They come from the same waiting records as the numbers of `waiting`, so the two never disagree; a document the
+person may no longer read is left out. `approval` takes `doctype` and `name` and answers one item. Each item:
+
+| Field | Meaning |
+|:--|:--|
+| `doctype`, `name`, `path` | the document and its Desk link |
+| `about` | `payment`, `purchase`, `leave`, `petty_cash`, `store` or `null` (as the phone alert's code) |
+| `title` | the document's title as its form shows it, or its ID |
+| `state` | the workflow's state now |
+| `version` | the document's `modified`, to send back with the decision |
+| `sent_by` | `{user, name}`: who made the document |
+| `since` | since when it waits for this person (`null` when it does not wait for them) |
+| `amount`, `currency` | the amount as decimal text (`"12500.50"`) and its currency, **read from the document as it is now** (Payment Entry `paid_amount`; Purchase Order and Purchase Invoice `grand_total`; Expense Claim `total_claimed_amount`; the company's currency when the document has none); `null` for other types |
+| `actions` | the workflow's actions this person may take now, in the workflow's order (`[]` on their own document) |
+| `own` | true when it is the person's own document |
+| `others` | `{user, name}` of the others it waits for; only for a person who may decide it themselves |
+| `mark` | (`approvals` only) the mark its phone alert carried |
+
+Refused (`approval`): `not_allowed` (the person may not read it, 403), `not_found`, `no_workflow`, `own_screen`.
+
+### `approval_decide` (POST)
+
+Takes `doctype`, `name`, `action` (one of the item's `actions`), and optionally `version` and `state` (as the person
+saw them) and `request_id`. With the same `request_id` it is carried out once, and a repeat answers the first answer
+with `repeated: true`. Answers `code: done`, `doctype`, `name`, `action`, `state` (the new state) and `version` (the
+new one). The document is locked while it is decided, so a second approver waits for the first.
+
+| Code | When |
+|:--|:--|
+| `decided` (`TimestampMismatchError`) | the state is no longer the `state` sent: someone else decided first. The answer also carries `now`: `state`, `version`, `decided_by` (`{user, name}`) and `decided_at` |
+| `changed` (`TimestampMismatchError`) | the document changed since it was opened (`version` differs), in the same state; also carries `now` |
+| `own_document` (403) | the person's own document |
+| `not_allowed` (403) | an action the workflow does not give this person now, or a document they may not read |
+| `refused` | ERPNext refused the action; the sentence is ERPNext's own (a budget check, a missing field) |
+| `action_missing`, `not_found`, `no_workflow`, `own_screen` | as the words say |
+
+Without `version` the decision is made as ERPNext would make it (an older app); `state` without `version` is ignored.
+
+### Attendance review (point 4.3), confirmed
+
+`review` and `review_many` already: check each entry's `revision` on the locked entry (`changed`); carry a
+`request_id` out once; answer `review_many` per entry (`done`, `changed`, `not_allowed`, `refused`, with `rule`); and
+refuse one's own entry or submission (`own_record`) and an entry the person verified.
+
 ## Attendance exceptions (HR and the admin, P156)
 
 Two kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** for the entry (see `review`); a

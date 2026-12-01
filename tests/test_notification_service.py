@@ -555,13 +555,14 @@ class WhatWaitsForMe(unittest.TestCase):
         self.assertEqual(answer['items'], [
             {'mark': mark('pm@x', 'Purchase Order', 'PO-1'), 'reason': 'approval', 'about': 'purchase',
              'doctype': 'Purchase Order', 'docname': 'PO-1', 'site': None, 'waiting_since': '2026-11-27 08:00:00',
-             'deadline': None},
+             'deadline': None, 'path': '/desk/purchase-order/PO-1'},
             {'mark': mark('pm@x', rules.ATTENDANCE, 'FAE-1'), 'reason': 'verify', 'about': 'attendance',
              'doctype': rules.ATTENDANCE, 'docname': 'FAE-1', 'site': 'S1', 'waiting_since': '2026-11-27 10:00:00',
-             'deadline': None},
+             'deadline': None, 'path': '/desk/field-attendance-entry/FAE-1'},
             {'mark': mark('pm@x', 'Purchase Order', 'PO-2'), 'reason': 'approval', 'about': 'purchase',
              'doctype': 'Purchase Order', 'docname': 'PO-2', 'site': None, 'waiting_since': '2026-11-27 10:00:00',
-             'deadline': '2026-11-29 18:00:00'}], 'the things, oldest first, each with the mark its alert carried')
+             'deadline': '2026-11-29 18:00:00', 'path': '/desk/purchase-order/PO-2'}],
+            'the things, oldest first, each with the mark its alert carried and the Desk link (P118)')
         self.assertEqual(answer['items'][0]['mark'], site.pushes[0][3]['pm@x'])
         self.assertNotIn('other@x', json.dumps(answer), 'nobody else who waits')
         fake.session.user = 'nobody@x'

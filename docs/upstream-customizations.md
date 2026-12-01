@@ -329,6 +329,12 @@ Made against: v16.60.2 (`2df0425`).
 - **The Desk's search** (29 November 2026) **was withdrawn on 30 November 2026** (owner: each application's own
   search, with its own filters, is better): the business system's own search screen and Ctrl+K work as Frappe made
   them; nothing of ours is involved.
+- **Search row above My Settings (P138, owner, 1 December 2026; made against Frappe 16.60.2):** inside the Desk
+  Frappe's own Search row (`.body-sidebar .navbar-modal-search-mobile`, in `.standard-items-band`) stays hidden, so
+  the module header draws a Search row of ours (`.uf-search-row`) first in its rows; it clicks Frappe's hidden row,
+  which opens Frappe's own search. It is hidden where that row is missing or already shown (an application opened
+  on its own). **Upgrade: re-check** the row and a search in each Desk application; **silent** if Frappe renames
+  the class (the row would be hidden).
 - **User-menu rows (owner, 28 November 2026):** the module header draws My Settings, Manage Dock and Reload
   above Edit Sidebar and runs the entries of `frappe.ui.Sidebar.prototype.user_menu_options()` named
   `settings`, `workspace-selector` and `reload`; the user button (`.dropdown-navbar-user`,
@@ -933,7 +939,9 @@ configuration we write (`integrations/chat/configure.py`).
 - **What and why (owner, 29 November 2026; P73, P111, P53):** a "neat simple layout": one left pane in which each
   space is a heading with a drop-down of its rooms (like the business system's sidebar), one-to-one chats under
   "People" and any other room under "Other rooms"; no filter chips, no "+", no space page, no settings screen, no
-  prompts (device verification and the like); the message box says "Send a message…" (no room is encrypted,
+  prompts (device verification and the like; P139: Element's "Confirm your digital identity" step after a new
+  sign-in, shown when the account has device-identity keys, is finished through `window.matrixChat`'s
+  `onCompleteSecurityE2eSetupFinished`, as its own close button does, and hidden meanwhile); the message box says "Send a message…" (no room is encrypted,
   CHAT-2). Element's own search stays (owner, 30 November 2026: "put back the apps's one search"): a "Search" button
   at the top of the pane sends Ctrl+K, which opens Element's search window, and a room's message search is shown.
   The Desk's mode and font size become Element's own settings on the device; the Desk's sign-out ends the chat
@@ -1187,8 +1195,14 @@ every authentik upgrade.**
 
 - **What:** `integrations/authentik/configure_test_clients.py` imports
   `authentik.blueprints.v1.common.get_attrs`, provider serializers and `Outpost`.
-- **Upgrade:** **re-check.** Loud (ImportError).
-- **Tests:** `tests/test_test_oauth_clients.py`.
+- **Test sign-out flow (P133, 1 December 2026; made against authentik 2026.8.7):** the same script makes
+  `test-app-logout` (a user-logout stage, then a static redirect stage to the test ERP's `/signed-out`) through
+  `Flow`, `FlowStageBinding`, `UserLogoutStage` and `RedirectStage`, and sets it as every test provider's
+  `invalidation_flow`, as production's `cloud-app-logout` is set in `configuration.json`. A rebuilt test sign-in
+  service gets it by running the script again.
+- **Upgrade:** **re-check.** Loud (ImportError) for the imports; for the sign-out flow, sign out from the Desk on the
+  test site and check it ends on the landing page.
+- **Tests:** `tests/test_test_oauth_clients.py`, `tests/test_desk_signout.py`.
 
 ### AUTHENTIK-11 Settings that pin or override upstream defaults
 
@@ -1235,7 +1249,12 @@ every authentik upgrade.**
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
-Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
+Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
+9.0.0-rc.3 on 30 November 2026. Every setting the stack uses exists unchanged. The page parts, embed messages
+and token key used by DRIVE-1 and DRIVE-2 are still there. The theme assets of DRIVE-4 are still there. The
+configuration file has the same structure. No storage migration is needed. Running on the test site since
+30 November 2026, and going to production with the 1 December batch (owner's decision). Every entry below is
+re-checked on the test site from main before that release, and again for the final 9.0.0.
 
 ### DRIVE-1 Our script inside ownCloud Web (`workspace.js`)
 
@@ -1259,24 +1278,30 @@ Made against: oCIS 8.2.3, ownCloud Web 12.5.0.
   Test: `tests/test_desk_signout.py` (static).
 
 - **Inside the Desk (P111, P115; made against ownCloud Web 12.5.0):** a second block of the same
-  script, which does nothing when Drive is not inside the Desk. It hides `#web-content-header`
-  (the blue band) except in the editors; adds a Preferences row (`#uf-nav-preferences`, a copy of
+  script, which does nothing when Drive is not inside the Desk. It flattens `#web-content-header`
+  (the blue band) to no height and makes it invisible, except in the editors (P138: not drawn at all, it took
+  Drive's search with it); adds a Preferences row (`#uf-nav-preferences`, a copy of
   the "Deleted files" row of `#web-nav-sidebar nav ul`, going to `/account`); adds
   `#uf-toggle-sidebar` before `.viewmode-switch-buttons`, which presses Drive's own
   `#files-toggle-sidebar`; hides `.space-header` and places its `#space-context-btn` beside
   `#files-breadcrumb li:last-child`; answers the Desk's search (WebDAV `REPORT /remote.php/dav/spaces/`
   with `oc:search-files`, results opened as `/f/<file id>`) and notifications (OCS
   `apps/notifications/api/v1/notifications`) with the token ownCloud Web keeps under
-  `oc_oAuth.user:*`; changes the page by `history.pushState` plus a `popstate` event. The Desk opens
+  `oc_oAuth.user:*` (none once it has expired), asking as a script (`X-Requested-With`, so a refused request
+  brings no password prompt); changes the page by `history.pushState` plus a `popstate` event, with the record
+  Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
+  the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261130-desk7.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261201-desk9.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
 - **Drive's own search in the left pane (owner, 30 November 2026; checked on oCIS 9.0.0-rc.3):** inside the Desk
-  the top header (`#web-content-header`) is hidden, so the script moves Drive's own search element
-  (`#files-global-search`) into a box at the top of `#web-nav-sidebar` (`#uf-pane-search`); it is as wide as the
-  pane and widens over the page while it has the focus. The Preferences row copied from the Deleted files row drops
+  the top header (`#web-content-header`) is flattened and invisible, so the script shows Drive's own search element
+  (`#files-global-search`) over an empty box at the top of `#web-nav-sidebar` (`#uf-pane-search`), with fixed
+  positioning; it is as wide as the pane and widens over the page while it has the focus. It is never moved
+  (P138, 1 December 2026: moved into the pane, it left with the pane on Preferences and Drive never drew it
+  again); where no pane is shown, it is hidden. The Preferences copy of the pane drops any copy of it. The Preferences row copied from the Deleted files row drops
   that row's open-page classes (`oc-button-primary`, `oc-button-primary-raw-inverse`), so it is never white on white.
   **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
   element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
@@ -1597,6 +1622,12 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   mail composer (Drive attach button), auth store (logout hook) and the `Dockerfile`
   (`SENTRYCLI_SKIP_DOWNLOAD=1`); adds the session guard, test marker, Drive attach
   button and `lib/cloud-session.ts`.
+- **Automatic sign-in after a sign-out (P139, owner, 1 December 2026; made against the pinned Bulwark commit):** in
+  the login page's automatic SSO, upstream's rule "after a sign-out, show the login page" (#905, `consumeSignedOut`)
+  is kept only outside the Desk: inside it the Desk's sign-out also ends the sign-in service's session (P133). And
+  the redirect-loop guard `sso_attempted` holds the attempt's time and refuses only for 30 s: as a flag it stayed set
+  once the page had left, so every later visit in that tab stopped at "Sign in with SSO" (an upstream bug to post).
+  **Upgrade: re-apply** with the file; **re-check** a Desk sign-out, then sign-in: Mail opens by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
   packs the matching source for the AGPL.
 - **Upgrade:** **re-apply** by a three-way merge of each file against the new commit:

@@ -172,4 +172,6 @@ shows "Back to home" instead. Messages are accepted only between the Desk's addr
 A marked test copy can set `cloud_test_identity_origin` to its dedicated Authentik HTTPS origin. Its
 `cloud_oidc_issuer` and Authentik Social Login Key must use the same origin. The ERP logout then ends the
 session at that test issuer. The test provider can use Authentik’s session invalidation flow for account switching,
-and send back-channel logout tokens to the ERP test site.
+and send back-channel logout tokens to the ERP test site. Test providers sign out through `test-app-logout`, made by
+`integrations/authentik/configure_test_clients.py`: it ends the session, then goes to the test ERP's `/signed-out`,
+which forwards to the landing page, as production's `cloud-app-logout` does (P133, 1 December 2026).

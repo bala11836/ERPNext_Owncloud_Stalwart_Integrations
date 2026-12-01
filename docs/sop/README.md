@@ -75,6 +75,7 @@ private companion.
 | C10 | Legal opinion on face attendance (P95) | owner | see P95 | designed | — | yes |
 | C11 | Team tasks: the level of each designation, a person's projects and departments at onboarding, giving and following tasks, leavers' open tasks (P121) | HR manager, managers, everyone | new designation, onboarding, move, daily work, person leaves | partly | [team tasks](team-tasks.md) (draft) | no |
 | C12 | Review an attendance exception (a rejection, or a supervisor review after many marks by hand): find the cause (supervisor, process, technical, other), record the action taken, link the attendance HR recorded when the worker did work, close it (P156; since P159 a rejection's by the project manager, a supervisor review's by whom the approval screen names) | project manager, HR Head, HR Exec | each rejection; reminder after the set days | designed | [attendance exception review](attendance-exception-review.md) | no |
+| C16 | The phone's live-check model files built by us: rebuild, compare answers, replace only by pull request (P135) | operator, owner | source or tool change, a failed check | in use | [model files built by us](face-model-files-built-by-us.md) | no |
 
 ### D. Mail
 

@@ -811,6 +811,49 @@ ERPNext screens that submitted documents directly, and the face files limited to
   [attendance exception review](sop/attendance-exception-review.md) and
   [attendance approval](sop/attendance-approval.md); tests in `tests/test_custom_hr_exception.py`.
 
+### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
+
+- **Owner (1 December 2026):** "rc9 is running on test now. we move this to production. when 9 arrives, we install
+  first on test and then prod".
+- **What:** the production Drive gets the same 9.0.0-rc.3 image (pinned by digest) that the test site runs, in the
+  1 December batch, instead of waiting for the final 9.0.0. The final 9.0.0 then goes to the test site and, once
+  checked there, to production. This replaces the 30 November plan (rc.3 on the test site only).
+- **Why:** the batch's Drive changes (Drive inside the Desk, Drive search, Mail's Files picker) were tested on 9.0
+  only; releasing them on 9.0 keeps the Desk and Drive in step. rc.3 also carries the three security fixes no
+  8.2 release has (P127). rc.3 lacks one dependency fix (GO-2026-6940, gobwas/ws) that the production 8.2.3 lacks
+  too; the final 9.0.0 has it.
+- **Way back:** 8.2 to 9.0 only goes forward; going back means restoring Drive's data from the backup taken just
+  before the switch, so the release takes that backup first.
+
+### After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)
+
+- **Owner (1 December 2026):** "mail stops here until i press that blue button"; "chat error" (Element's "Confirm your
+  digital identity"); "go".
+- **What:** inside the Desk, Mail skips upstream's "show the login page after a sign-out" rule, and its loop guard
+  counts 30 seconds instead of staying set; chat finishes Element's identity step as its close button does.
+- **Why:** the Desk's sign-out now ends the sign-in service's session (P133), so the reason for Mail's rule does not
+  apply there; no chat room is encrypted (CHAT-2), so the identity step protects nothing.
+
+### Search in every business application; Drive's search and page changes that stay (P138)
+
+- **Owner (1 December 2026):** "search in all frappe apps is not added back. lets add this on all apps above 'my
+  settings'"; and in Drive the search went away after a few clicks, then the page failed with
+  an address made of Drive's name followed by "undefined".
+- **What:** a Search row first in the business applications' rows (above My Settings) opens Frappe's own search.
+  Drive's search is shown over the pane instead of being moved into it; the Preferences copy of the pane changes the
+  page with the record Drive's router expects; Drive is asked as a script, so an expired sign-in brings no password
+  prompt.
+- **Why:** moving an element that Drive draws let Drive lose it; an empty page record made Drive build an address
+  ending in "undefined".
+
+### Sign-out ends on the landing page on the test site too (P133)
+
+- **Owner (1 December 2026):** after the sign-out fix the browser stayed on the sign-in service's login page; "on the
+  landing page". Signing in there opened the sign-in service's own app list instead of the Desk.
+- **What:** test providers sign out through a test flow with production's two steps (end the session, then the ERP's
+  `/signed-out`, which forwards to the landing page), made by `configure_test_clients.py`. Production is unchanged.
+- **Why:** the isolated test sign-in service had only the first step, so it had nowhere to send the browser.
+
 ## 2026-11-30
 
 ### Face attendance on the phone, offline: the server side (P135)
@@ -3953,3 +3996,83 @@ check themselves in keep their existing workflows.
   (`custom_hr/contract.py`), `custom_hr/API.md`, `tests/test_phone_app_crash.py`, `tests/test_phone_app_cockpit.py`.
   The crash library inside the app is the app developer's choice, through "Choosing a tool". AI-assisted by Claude
   Code.
+
+### MiniFASNet LiteRT files built by us, and the build tools behind them (P135)
+
+- **Decision (owner, 1 December 2026, decision 14, "as recommended"):** the phone app's two live-check files
+  (MiniFASNet V2 and V1SE as float32 LiteRT) are **built by us** and shipped with **our** checksums, in
+  `deployment/face-models/minifasnet-litert/`: V2 `a249a01fb3897efa914ebfe2ddd092f8a72d84bf330d5e64d881c171758c7952`
+  (1,751,068 bytes), V1SE `b0ddde56117bf7aa4514cd601642122b31d2f1f99630ad0536d0e5ceb36e2ef3` (1,749,752 bytes). They
+  are built from the pinned ONNX files with the conversion script and pinned tools of the phone app's developer
+  (public pull request #229).
+- **Why:** the owner's earlier rule (S2) was "we rebuild them ourselves; the checksums must match". Our rebuild, on
+  Windows x86-64 with Python 3.11.3 and the same pins, was deterministic here (two clean runs, the same bytes) but
+  differed from the developer's files: one folded weight buffer per model (the `MatMul` with its `BatchNormalization`
+  folded in) differs by one or two units in the last place of a float32 (at most 3.7e-9 in V2, 1.9e-9 in V1SE);
+  everything else in the files is identical. The likely cause is the processor's floating-point path (ours: AVX2, no
+  AVX-512; not proven). The answers are the same: on 500 seeded inputs in LiteRT 2.4.1, the largest difference is
+  4.77e-7 in the raw outputs and 1.19e-7 in the live score, far below the developer's tolerance (about 3e-6). So
+  byte-identical rebuilds across machines cannot be required, and we ship what we built and can always rebuild.
+- **Taken from #229, credited:** `convert.py`, `requirements.txt`, the README's method and the developer's
+  equivalence evidence, as our own commit with credit to the author (`bala11836`), because #229 itself is not
+  accepted. **Changed by us:** the expected checksums and messages in `convert.py`, and one pin:
+  `backports-strenum` 1.3.1 declares `Requires-Python <3.11` and cannot install on 3.11, so 1.2.8 with its PyPI
+  hashes. The developer was told on #229.
+- **Choosing a tool, for the five build-only tools** (checked 1 December 2026; they run by hand, offline, once per
+  rebuild, and nothing of them ships):
+
+  | Tool | Version | Licence (read from the installed package) | Maintained (GitHub, 1 December 2026) | Advisories at our version | Watch |
+  |:--|:--|:--|:--|:--|:--|
+  | onnx2tf | 1.28.8 | MIT (includes onnx-tensorflow code, Apache-2.0) | not archived; latest release 2.6.9, 14 September 2026 | none (GitHub, OSV) | `onnx2tf` |
+  | TensorFlow | 2.19.0 | Apache-2.0 | not archived; latest release 2.22.0, 30 November 2026 | none (GitHub, OSV) | `tensorflow` |
+  | LiteRT (`ai-edge-litert`) | 2.4.1 | Apache-2.0 | not archived; latest release 2.4.1, 28 November 2026 | none (GitHub, OSV) | `ai-edge-litert` |
+  | ONNX | 1.17.0 | Apache-2.0 | not archived; latest release 1.23.2, 6 October 2026 | 13 on GitHub (4 high, 8 medium, 1 low), fixed in 1.21.0 and 1.22.0; plus PYSEC-2025-148 | `onnx` |
+  | ONNX Runtime | 1.18.1 | MIT | **its GitHub repository did not answer** at `github.com/microsoft/onnxruntime` (404) on 1 December 2026; releases continue on PyPI (1.32.0, 13 November 2026) | none (GitHub, OSV) | `onnxruntime` (OSV only) |
+
+  Already covered: no tool we run converts ONNX to LiteRT. Single sign-on, images and monitoring do not apply to
+  build tools. Alternative on record: building on Linux in a disposable container (not tried), or converting with
+  Google's `ai-edge-torch` from the original PyTorch weights (not evaluated; it would need the training repository's
+  code).
+- **Advisories checked** (GitHub Advisory Database `ecosystem=pip&affects=<name>@<version>` and OSV.dev `querybatch`
+  for all 55 pins of `requirements.txt`, 1 December 2026):
+  - **onnx 1.17.0:** GHSA-3r9x-f23j-gc73, GHSA-538c-55jv-c5g9, GHSA-hqmj-h5c6-369m and GHSA-q56x-g2fj-4rj6 (high);
+    GHSA-486p-g8x4-77mg, GHSA-48m4-24cq-37qf, GHSA-6pwm-x34p-fvj2, GHSA-cmw6-hcpp-c6jp, GHSA-hwpq-hmq9-wj77,
+    GHSA-m4pr-6v3c-6fgr, GHSA-p433-9wv8-28xj and GHSA-q69g-f4f5-v8m7 (medium); GHSA-p893-rvq9-2xf9 (low);
+    PYSEC-2025-148 (CVE-2024-5187). All are about loading an untrusted model or its external data (path traversal,
+    symlinks, hard links, out-of-bounds reads in shape inference and the version converter), `onnx.hub`, or
+    saving external data.
+  - **protobuf 3.20.3:** GHSA-7gcm-g887-7qv7 and GHSA-8qvm-5x2c-j2w7 (high): a denial of service on untrusted
+    input (JSON recursion depth, nested messages).
+  - **No advisories** for the other 53 pins, onnx2tf, TensorFlow, LiteRT and ONNX Runtime included.
+  - **Disposition: accepted for this build, not for anything that runs.** The input is the two pinned ONNX files,
+    hash-checked before use; they carry no external data; the hub is not used; the network is blocked; nothing of
+    these tools ships to a server or a phone (only the two `.tflite` files do). A newer onnx needs an onnx2tf that
+    supports it and a rebuild through a pull request (the files would change). This is not "a flaw in what we
+    ship" under the release rule; it is recorded so the next rebuild re-checks it.
+  - **Accepted in writing by the owner (1 December 2026, "all as recommended", decision 18):** the published
+    advisories on onnx 1.17.0 (13, 4 of them high) and protobuf 3.20.3 (2, high) are accepted **for the offline
+    MiniFASNet LiteRT build only**: trusted, hash-checked input, network blocked, and nothing from these tools ships
+    to a server or a phone. Any other use of these versions needs a new check. The acceptance is recorded in
+    `docs/upstream-findings.json` (disposition `accepted`, by the owner, until 2027-03-01, the next quarterly
+    recovery check), and every rebuild re-checks the advisories first.
+  - **Where:** `docs/sop/face-model-files-built-by-us.md` (step 1, the advisories before a rebuild),
+    `docs/upstream-findings.json`, `deployment/face-models/minifasnet-litert/requirements.txt`.
+- **Watched from now on:** the five tools are in `deployment/upstream-watch.json` with exposure `build`, their
+  versions read from `requirements.txt` (a new `requirements` field the watch reads), so their releases, advisories
+  and licences are reported like every other component. This replaces the `not_watched` reasons of #229. The onnx
+  advisories are decided in `docs/upstream-findings.json` (accepted by the owner, decision 18, as below).
+- **ONNX Runtime's repository is gone from GitHub (finding, 1 December 2026):** `github.com/microsoft/onnxruntime`
+  answers 404 on the web and through the API, while PyPI still lists 1.32.0 (13 November 2026) and points its
+  download link there. Our exposure: build-only, pinned 1.18.1, and we hold our own copy of the exact wheel. Decision
+  in `docs/upstream-findings.json` (`moved:onnxruntime@1.18.1`): watch for its new home; no action while we hold our
+  copy; re-checked at the quarterly recovery check. The watch follows it through OSV (PyPI) meanwhile.
+- **Our own copy of the build:** every package file the build installed (55, from PyPI) and the NuGet Python 3.11.3
+  package it ran on are listed with their publisher URL and SHA-256 in
+  `deployment/face-models/minifasnet-litert/build-files.json`; `tools/upstream_copies.py` keeps them like the other
+  release files (P124: the copy store and its protected RustFS bucket, and GitHub's registry when main runs the job),
+  so a rebuild never depends on PyPI or NuGet still serving them.
+- **Where:** `deployment/face-models/minifasnet-litert/` (the files, `SHA256SUMS`, `convert.py`,
+  `requirements.txt`, `README.md` with the build record and the comparison), `docs/sop/face-model-files-built-by-us.md`
+  (C16: rebuild, compare answers, replace only by pull request), `docs/open-source.json`,
+  `deployment/upstream-watch.json`, `tools/upstream_watch.py`. The add-on manifest entries (`built_by_us` in
+  `deployment/face-models.json`) are on #218's line, where the add-on lives. AI-assisted by Claude Code.

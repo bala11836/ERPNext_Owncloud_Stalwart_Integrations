@@ -140,6 +140,7 @@
         "erpnext_drive_integrations/public/push-worker.js",
         "erpnext_drive_integrations/public/module-header-*.js",
         "erpnext_drive_integrations/www/signed_out.*",
+        "erpnext_drive_integrations/www/signed_in.*",
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/__init__.py",
         "tests/portal/**",
@@ -472,7 +473,8 @@
         "tools/refresh_webmail_overlay_base.py",
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
-        "tests/test_mail_clients_only.py"
+        "tests/test_mail_clients_only.py",
+        "tests/test_webmail_signin_after_signout.py"
       ],
       "depends_on": [
         "authentik-identity",
@@ -482,7 +484,8 @@
         "tests/test_rebuild_templates.py",
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
-        "tests/test_mail_clients_only.py"
+        "tests/test_mail_clients_only.py",
+        "tests/test_webmail_signin_after_signout.py"
       ],
       "upstream": [
         {

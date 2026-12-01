@@ -68,7 +68,7 @@ class ScreensTest {
 
     private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false) {
         val tracer = Tracer()
-        if (withTraces) sampleTraces(tracer)
+        if (withTraces) TestParts.sampleTraces(tracer)
         compose.setContent {
             var traces by androidx.compose.runtime.remember { mutableStateOf(tracer.all()) }
             var automatic by androidx.compose.runtime.remember { mutableStateOf(true) }
@@ -91,7 +91,7 @@ class ScreensTest {
                     line = line,
                     onLine = { lineAnswers += it },
                     sign = { what, done -> signed += what; done(fingerprintMatches, if (fingerprintMatches) null else com.example.erp.core.LockRules.missWords(1)) },
-                    onAddSample = { sampleTraces(tracer); traces = tracer.all() },
+                    onAddSample = { TestParts.sampleTraces(tracer); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it },
                     onForcedOutdoor = { forced = it },
                     onTryConnection = { tracer.start("req_0123456789abcdef", "Connection test"); tracer.mark("req_0123456789abcdef", com.example.erp.core.Point.NETWORK, false, "no answer"); traces = tracer.all() },
@@ -499,7 +499,7 @@ class ScreensTest {
     @Test
     fun theRealAppShowsNoValuesAndNoSampleButton() {
         val tracer = Tracer()
-        sampleTraces(tracer)
+        TestParts.sampleTraces(tracer)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(FrameState(Palettes.LIGHT, testBuild = false, tracer.all(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
@@ -663,18 +663,19 @@ class ScreensTest {
         assertEquals(0, button("Approve 5 with your fingerprint"))
         switch("I have looked at everything above")
         assertEquals(1, button("Approve 5 with your fingerprint"))
-        // One worker is rejected: a reason is needed before anything can be sent.
+        // One worker is rejected: no reason is asked for, and the rejection is final (P155).
         switch("Reject Worker 3")
-        shown("Choose why for each worker you reject.")
-        assertEquals(0, button("Approve 4, reject 1 with your fingerprint"))
-        tap("Not at this site")
+        shown("Rejected. HR and the admin will review it.")
+        absent("Choose why")
+        absent("Not at this site")
+        assertEquals(1, button("Approve 4, reject 1 with your fingerprint"))
         fingerprintMatches = false
         tap("Approve 4, reject 1 with your fingerprint")
         shown("Not signed. 4 tries left.")
         fingerprintMatches = true
         tap("Approve 4, reject 1 with your fingerprint")
         assertEquals(List(2) { "Approve 4, reject 1: Attendance, Site A, 6 workers" }, signed)
-        shown("4 approved. 1 rejected and sent back to be corrected.")
+        shown("4 approved. 1 rejected. HR and the admin will review it.")
         tap("Back to the list")
         absent("Attendance, Site A, 6 workers")
     }
@@ -696,31 +697,31 @@ class ScreensTest {
         checkLayout("attendance, to look at closely")
         tap("All (6)")
         assertEquals("looked is asked again after narrowing", 0, button("Approve 5 with your fingerprint"))
-        for (n in 1..5) {
-            switch("Reject Worker $n")
-            reach(compose.onAllNodes(hasText("Was not present") and hasClickAction())[n - 1]).performClick()
-        }
+        // No reason is asked for any of them (P155).
+        for (n in 1..5) switch("Reject Worker $n")
+        absent("Was not present")
         // Nothing is approved, so "I have looked" is not asked for.
         tap("Reject 5 with your fingerprint")
         assertEquals(listOf("Reject 5: Attendance, Site A, 6 workers"), signed)
-        shown("5 rejected and sent back to be corrected.")
+        shown("5 rejected. HR and the admin will review them.")
     }
 
     @Test
-    fun rejectingAllWorkersNeedsOneReasonAndCoversOnlyWhatIsMine() {
+    fun rejectingAllWorkersNeedsNoReasonAndCoversOnlyWhatIsMine() {
         show(Palettes.LIGHT)
         place(Place.INBOX).performClick()
         tap("Attendance, Site A, 6 workers")
         // Six on the sheet, five of them mine: the sixth I marked myself.
-        tap("Reject all 5 with one reason")
-        shown("Choose why.")
-        assertEquals(0, button("Reject 5 with your fingerprint"))
+        tap("Reject all 5")
+        // No reason is asked for (P155): the rejection is final and HR and the admin review it.
+        shown("A rejection is final. HR and the admin will review them.")
+        absent("Choose why")
+        absent("Was not present")
         // The single switches are away while all are rejected.
         assertEquals(0, compose.onAllNodes(hasText("Reject Worker 1", substring = true)).fetchSemanticsNodes().size)
-        tap("Was not present")
         tap("Reject 5 with your fingerprint")
         assertEquals(listOf("Reject 5: Attendance, Site A, 6 workers"), signed)
-        shown("5 rejected and sent back to be corrected.")
+        shown("5 rejected. HR and the admin will review them.")
     }
 
     @Test
@@ -1132,6 +1133,14 @@ class ScreensTest {
         while (compose.onAllNodesWithText("Role: ${day.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Role:", substring = true).performClick()
     }
 
+    /** The engineer's deadline in words, at a fixed time: the frame's own test runs at whatever time it is. */
+    @Test
+    fun theEngineersDeadlineSaysItsTimeToday() {
+        compose.setContent { ErpTheme(Palettes.LIGHT) { TodayPreviewScreen(onOpen = {}, now = java.time.LocalDateTime.of(2026, 11, 30, 9, 0)) } }
+        while (compose.onAllNodesWithText("Role: ${Day.ENGINEER.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Role:", substring = true).performClick()
+        shown("12 entries at 2 sites. Due today, 23:30.")
+    }
+
     @Test
     fun todayShowsEachRoleItsOwnDayInCountsOnly() {
         show(Palettes.LIGHT)
@@ -1144,7 +1153,8 @@ class ScreensTest {
         absent("To approve")
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.
         day(Day.ENGINEER)
-        shown("12 entries at 2 sites. Due today, 23:30.")
+        // The deadline's words depend on the clock (after 23:30 it is past): checked with a fixed time below.
+        shown("12 entries at 2 sites.")
         absent("My team today")
         tap("To verify")
         compose.onNode(hasText("Inbox") and !hasClickAction()).assertIsDisplayed()
@@ -1263,6 +1273,36 @@ class ScreensTest {
             }
         }
         assertEquals(0, compose.onAllNodesWithText(Tool.SETTINGS.title).fetchSemanticsNodes().size)
+    }
+
+    /** Piece 2: a signed-in person sees only the screens their roles allow (core Access): staff no team, a supervisor the team. */
+    @Test
+    fun aRealBuildShowsEachPersonOnlyTheScreensTheirRolesAllow() {
+        val server = ServerAttendance(com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, Tracer())
+        fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = false, modules = AppSettings.DEFAULTS.modules.toSet())
+        val staff = screens("employee" to "E1", "check_in_sites" to listOf(mapOf("name" to "S1")))
+        val supervisor = screens("employee" to "E2", "sites" to listOf(mapOf("name" to "S1", "supervisor" to true)))
+        var shown by mutableStateOf(staff)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = server, screens = shown), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.waitForIdle()
+        // Staff: their own attendance, no team, and no data trace (admins only).
+        assertEquals(1, compose.onAllNodesWithText(Tool.ATTENDANCE.title).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(Tool.TRACE.title).fetchSemanticsNodes().size)
+        // A supervisor without a check-in site: the team, not "My attendance".
+        shown = supervisor
+        compose.waitForIdle()
+        assertEquals(1, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText(Tool.ATTENDANCE.title).fetchSemanticsNodes().size)
+        // Nothing known about the person: only the phone's own screens.
+        shown = com.example.erp.core.Access.PHONE_ONLY
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText(Tool.ALERTS.title).fetchSemanticsNodes().size)
     }
 
     /** A real build offers attendance only while someone is signed in, and then the server's screens, never the stand-in's. */

@@ -313,6 +313,22 @@ class AppSettingsTest {
     @Test
     fun b51TasksCount() = fiveWays(AppSettings.TASKS_COUNT, listOf("overdue") to listOf("overdue"), listOf(emptyList<String>() to emptyList()), listOf(listOf("late")), "overdue")
 
+    @Test
+    fun b53FacePickLimit() = whole(AppSettings.FACE_PICK_LIMIT, 3)
+
+    @Test
+    fun b54FaceWatchPercent() = whole(AppSettings.FACE_WATCH_PERCENT, 20)
+
+    @Test
+    fun b55FaceStopDays() = whole(AppSettings.FACE_STOP_DAYS, 2)
+
+    @Test
+    fun b56FaceWipeDays() {
+        whole(AppSettings.FACE_WIPE_DAYS, 14)
+        // The MD's numbers of 1 December 2026: 5 picks, 10 %, 3 days without a sync, 7 days without contact.
+        assertEquals(listOf(5, 10, 3, 7), listOf(d.facePickLimit, d.faceWatchPercent, d.faceStopDays, d.faceWipeDays))
+    }
+
     /** A new task's due date is the server's rule, not a setting (B52 was removed). */
     @Test
     fun theDueDateOfANewTaskIsNotASetting() = assertEquals(emptyList<String>(), AppSettings.ALL.map { it.key }.filter { "due" in it })

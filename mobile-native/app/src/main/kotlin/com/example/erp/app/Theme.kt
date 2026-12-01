@@ -27,6 +27,9 @@ private val Long.color: Color get() = Color(0xFF000000L or this)
  */
 object Look {
     val Ground: Color @Composable get() = LocalPalette.current.ground.color
+
+    /** The screen as a lamp for a selfie in the dark: the brightest the screen can show, in every look. */
+    val ScreenLight: Color = Color.White
     val Surface: Color @Composable get() = LocalPalette.current.surface.color
     val Ink: Color @Composable get() = LocalPalette.current.text.color
     val Muted: Color @Composable get() = LocalPalette.current.muted.color

@@ -1,0 +1,100 @@
+package com.example.erp.core
+
+import com.example.erp.core.Screen.ALERTS
+import com.example.erp.core.Screen.CHAT
+import com.example.erp.core.Screen.COCKPIT
+import com.example.erp.core.Screen.DISPLAY
+import com.example.erp.core.Screen.FACES
+import com.example.erp.core.Screen.INBOX
+import com.example.erp.core.Screen.MAIL
+import com.example.erp.core.Screen.MORE
+import com.example.erp.core.Screen.MY_ATTENDANCE
+import com.example.erp.core.Screen.MY_HR
+import com.example.erp.core.Screen.MY_TEAM
+import com.example.erp.core.Screen.PHONE
+import com.example.erp.core.Screen.TASKS
+import com.example.erp.core.Screen.TRACE
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** One test per row of the path table in Access.kt. */
+class AccessTest {
+    private val all = AppSettings.MODULE_NAMES.toSet()
+    private val base = setOf(COCKPIT, TASKS, INBOX, CHAT, MORE, ALERTS, DISPLAY, PHONE)
+
+    private fun answer(vararg extra: Pair<String, Any?>): Map<String, Any?> = mapOf("user" to "a@example.com", *extra)
+    private fun site(vararg flags: String) = mapOf("name" to "S1", "label" to "Site A") + flags.associateWith { true }
+    private fun seen(answer: Map<String, Any?>, faceFiles: Boolean = false, modules: Set<String> = all) =
+        Access.screens(Access.facts(answer), faceFiles, modules)
+
+    @Test
+    fun r1_staffSeeTheirAttendanceAndHr() =
+        assertEquals(base + MY_ATTENDANCE + MY_HR, seen(answer("employee" to "E1", "check_in_sites" to listOf(site()))))
+
+    @Test
+    fun r2_aSupervisorMarksTheTeamAndRegistersFacesOnlyWithTheFaceFiles() {
+        val a = answer("employee" to "E1", "sites" to listOf(site("supervisor")))
+        assertEquals(base + MY_HR + MY_TEAM, seen(a))
+        assertEquals(base + MY_HR + MY_TEAM + FACES, seen(a, faceFiles = true))
+    }
+
+    @Test
+    fun r3_anEngineerToo() =
+        assertEquals(base + MY_HR + MY_TEAM + FACES, seen(answer("employee" to "E1", "sites" to listOf(site("verifier"))), faceFiles = true))
+
+    @Test
+    fun r4_aProjectManagerSeesTheTeamButNeverRegistersFaces() {
+        val a = answer("employee" to "E1", "sites" to listOf(site("approver")))
+        assertEquals(base + MY_HR + MY_TEAM, seen(a))
+        assertEquals("even if face files were on the phone", base + MY_HR + MY_TEAM, seen(a, faceFiles = true))
+    }
+
+    @Test
+    fun r5_hrRegistersFacesAtTheOfficeWithTheFiles() {
+        val a = answer("employee" to "E1", "roles" to listOf("Employee", "HR User"))
+        assertEquals(base + MY_HR, seen(a))
+        assertEquals(base + MY_HR + FACES, seen(a, faceFiles = true))
+        assertEquals(base + MY_HR + FACES, seen(answer("employee" to "E1", "roles" to listOf("HR Manager")), faceFiles = true))
+    }
+
+    @Test
+    fun r6_anAdminSeesTheTeamFacesAndTheDataTrace() =
+        assertEquals(base + MY_HR + MY_TEAM + FACES + TRACE, seen(answer("employee" to "E1", "manager" to true), faceFiles = true))
+
+    @Test
+    fun r7_managementWithoutASiteRoleSeesTheFivePlacesOnly() =
+        assertEquals(base, seen(answer("roles" to listOf("Management", "Employee"))))
+
+    @Test
+    fun r8_noEmployeeRecordMeansNoAttendanceAndNoHr() =
+        assertEquals(base, seen(answer("check_in_sites" to listOf(site()))))
+
+    @Test
+    fun r9_mailOnlyWithAMailbox() {
+        assertEquals(base + MAIL, seen(answer("has_mailbox" to true)))
+        assertEquals("only a real true counts", base, seen(answer("has_mailbox" to "yes")))
+    }
+
+    @Test
+    fun r10_aSupervisorWithoutTheFaceFilesMarksByHandAndHasNoFacesScreen() {
+        val got = seen(answer("employee" to "E1", "sites" to listOf(site("supervisor"))), faceFiles = false)
+        assertEquals(true, MY_TEAM in got)
+        assertEquals(false, FACES in got)
+    }
+
+    @Test
+    fun r11_aDamagedAnswerShowsOnlyThePhonesOwnScreens() {
+        assertNull(Access.facts(mapOf("user" to "Guest", "manager" to true)))
+        assertNull(Access.facts(emptyMap()))
+        assertEquals(Access.PHONE_ONLY, Access.screens(null, faceFiles = true, modules = all))
+        // Flags of the wrong kind are not taken as yes.
+        assertEquals(base, seen(answer("manager" to "true", "sites" to listOf(mapOf("supervisor" to "1")), "roles" to "HR User")))
+    }
+
+    @Test
+    fun aModuleSwitchedOffIsNotShownButThePhonesOwnScreensStay() {
+        val a = answer("employee" to "E1", "check_in_sites" to listOf(site()), "sites" to listOf(site("supervisor")), "has_mailbox" to true)
+        assertEquals(setOf(MORE, ALERTS, DISPLAY, PHONE, COCKPIT), seen(a, faceFiles = true, modules = setOf("cockpit")))
+    }
+}

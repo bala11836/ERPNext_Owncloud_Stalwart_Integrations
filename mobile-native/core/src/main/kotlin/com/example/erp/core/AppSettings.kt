@@ -71,6 +71,10 @@ package com.example.erp.core
  * | B49 | language                         | en                 | en          | " en "          | hi            | 1          |
  * | B50 | tasks_small_step_fingerprint     | no                 | yes         | 1               | 2             | "yes"      |
  * | B51 | tasks_count                      | overdue, today, to_confirm | [overdue] | []        | [late]        | "overdue"  |
+ * | B53 | face_pick_limit                  | 5                  | 3           | 1, 20           | 0, 21         | "5"        |
+ * | B54 | face_watch_percent               | 10                 | 20          | 1, 100          | 0, 101        | "10"       |
+ * | B55 | face_stop_days                   | 3                  | 2           | 1, 14           | 0, 15         | "3"        |
+ * | B56 | face_wipe_days                   | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
  *
  * Not settings, because the server decides them and refuses anything else: a new task always has a due date, today
  * or later (owner, 30 November 2026; #169 `check_due_for_new`), and only managers make a task from a chat message
@@ -222,6 +226,10 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val language: String get() = this[LANGUAGE]
     val tasksSmallStepFingerprint: Boolean get() = this[TASKS_SMALL_STEP_FINGERPRINT]
     val tasksCount: List<String> get() = this[TASKS_COUNT]
+    val facePickLimit: Int get() = this[FACE_PICK_LIMIT]
+    val faceWatchPercent: Int get() = this[FACE_WATCH_PERCENT]
+    val faceStopDays: Int get() = this[FACE_STOP_DAYS]
+    val faceWipeDays: Int get() = this[FACE_WIPE_DAYS]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -260,12 +268,19 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val TASK_COUNT_PARTS = listOf("overdue", "today", "to_confirm")
         val TASKS_COUNT = Texts("tasks_count", "B51", "Tasks: what the number on the bar counts", TASK_COUNT_PARTS, options = TASK_COUNT_PARTS)
 
+        // Picked names and the face data's time limits (face SOP step 8; path table of 1 Dec 2026, `FacePicks`).
+        val FACE_PICK_LIMIT = Whole("face_pick_limit", "B53", "Faces: picks of one worker's name before picking is blocked", 5, 1, 20, "picks")
+        val FACE_WATCH_PERCENT = Whole("face_watch_percent", "B54", "Faces: a supervisor's picks in 7 days, as a share of the team, that alert HR", 10, 1, 100, "percent")
+        val FACE_STOP_DAYS = Whole("face_stop_days", "B55", "Faces: without a sync, face marking stops after", 3, 1, 14, "days")
+        val FACE_WIPE_DAYS = Whole("face_wipe_days", "B56", "Faces: without server contact, the face data is wiped after", 7, 1, 30, "days")
+
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
             MAIL_SAVE_ATTACHMENTS, MAIL_COMPANY_DOMAINS,
             MODULES, LOCK_AWAY_MINUTES, LOCK_MISSES, OFFLINE_LOCK_HOURS, REMIND_HOURS, LANGUAGE,
             TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT,
+            FACE_PICK_LIMIT, FACE_WATCH_PERCENT, FACE_STOP_DAYS, FACE_WIPE_DAYS,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

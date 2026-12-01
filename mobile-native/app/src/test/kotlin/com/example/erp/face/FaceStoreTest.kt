@@ -1,0 +1,168 @@
+package com.example.erp.face
+
+import com.example.erp.app.PhoneLock
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * The face files are sealed with the app's data key and wiped with it (plan of 1 Dec). "The app was opened" is played
+ * by opening the session with a data key, exactly what a fingerprint match does (as in AccountTest).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class FaceStoreTest {
+    private val app = RuntimeEnvironment.getApplication()
+    private val folder get() = Store.folder(app)
+    private val face = FloatArray(512) { (it % 7) / 7f }
+    private fun workerA() = Person("Worker A", listOf(face), doubleArrayOf(0.1, 0.2), 1_000L)
+
+    @Before
+    fun open() {
+        Store.wipe(app)
+        com.example.erp.app.Session.open(ByteArray(32) { 7 })
+    }
+
+    @After
+    fun lock() = com.example.erp.app.Session.lock()
+
+    /** The background read of the attempts, waited for. */
+    private fun attemptsOf(store: Store, n: Int): List<JSONObject> {
+        val until = System.currentTimeMillis() + 5_000
+        while (store.attempts.value.size < n && System.currentTimeMillis() < until) Thread.sleep(10)
+        Thread.sleep(50) // and no more than n arrive
+        return store.attempts.value
+    }
+
+    @Test
+    fun aPersonIsReadBackByANewStoreWithTheSameKey() {
+        assertTrue(Store(app).add(workerA()))
+        val again = Store(app)
+        assertNull(again.broken.value)
+        assertEquals(listOf("Worker A"), again.people.value.map { it.label })
+        assertArrayEquals(face, again.people.value.single().aura.single(), 0f)
+    }
+
+    @Test
+    fun nothingOnDiskIsPlain() {
+        val store = Store(app)
+        assertTrue(store.add(workerA()))
+        store.addAttempt(JSONObject().put("time", 5L).put("label", "Worker A").put("title", "Check of Worker A"))
+        val files = folder.listFiles()!!.filter { it.isFile }
+        assertEquals(setOf("people.json", "attempts.jsonl"), files.map { it.name }.toSet())
+        for (f in files) {
+            val text = String(f.readBytes())
+            assertFalse(f.name, text.contains("Worker A") || text.contains("label") || text.contains("title"))
+            assertTrue(f.name, runCatching { JSONArray(text) }.isFailure && runCatching { JSONObject(text.lines().first()) }.isFailure)
+        }
+        assertFalse("never in the external folder", File(app.getExternalFilesDir(null), "attempts.jsonl").exists())
+    }
+
+    @Test
+    fun aChangedByteStopsEverythingAndKeepsACopy() {
+        assertTrue(Store(app).add(workerA()))
+        val file = File(folder, "people.json")
+        val bytes = file.readBytes().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }
+        file.writeBytes(bytes)
+        val store = Store(app)
+        assertTrue(store.broken.value!!.startsWith("The file of registered people could not be read (kept aside as people.json.bad-"))
+        assertTrue(store.people.value.isEmpty())
+        val bad = folder.listFiles()!!.single { it.name.startsWith("people.json.bad-") }
+        assertArrayEquals("copied, not moved", bytes, bad.readBytes())
+        assertTrue(file.exists())
+        assertFalse("nothing is registered while broken", store.add(Person("Worker B", listOf(face), doubleArrayOf(), 2L)))
+    }
+
+    @Test
+    fun aDifferentKeyStopsEverything() {
+        assertTrue(Store(app).add(workerA()))
+        com.example.erp.app.Session.lock()
+        com.example.erp.app.Session.open(ByteArray(32) { 8 })
+        val store = Store(app)
+        assertTrue(store.broken.value!!.startsWith("The file of registered people could not be read"))
+        assertTrue(store.people.value.isEmpty())
+    }
+
+    @Test
+    fun lockedNothingIsWrittenAndNothingReadAsEmpty() {
+        val store = Store(app)
+        com.example.erp.app.Session.lock()
+        assertFalse(store.add(workerA()))
+        assertTrue(store.broken.value!!.startsWith("Saving the registered people failed (the app is locked)."))
+        assertTrue(store.people.value.isEmpty())
+        assertTrue("nothing written", folder.listFiles().isNullOrEmpty())
+        assertTrue(runCatching { store.addAttempt(JSONObject().put("time", 1L)) }.isFailure)
+        assertFalse(File(folder, "attempts.jsonl").exists())
+
+        // Files that are there, read while locked: closed, not empty, and not damaged (no copy aside).
+        com.example.erp.app.Session.open(ByteArray(32) { 7 })
+        assertTrue(Store(app).add(workerA()))
+        com.example.erp.app.Session.lock()
+        val locked = Store(app)
+        assertEquals(Store.LOCKED, locked.broken.value)
+        assertTrue(folder.listFiles()!!.none { it.name.contains(".bad-") })
+    }
+
+    @Test
+    fun wipeRemovesTheFolderAndTheVoiceCacheWhileLocked() {
+        val store = Store(app)
+        assertTrue(store.add(workerA()))
+        store.addAttempt(JSONObject().put("time", 5L))
+        val voice = File(app.filesDir, "voice").apply { mkdirs() }
+        File(voice, "version").writeText("1")
+        File(voice, "a-name-sound").writeBytes(ByteArray(8))
+        com.example.erp.app.Session.lock()
+        Store.wipe(app)
+        assertFalse(folder.exists())
+        assertEquals("only the version mark stays", listOf("version"), voice.listFiles()!!.map { it.name })
+    }
+
+    @Test
+    fun theLockForgettingTheKeyWipesTheFaceFiles() {
+        assertTrue(Store(app).add(workerA()))
+        PhoneLock(app).forget()
+        assertFalse(folder.exists())
+    }
+
+    @Test
+    fun forgetInMemoryEmptiesEveryFlow() {
+        val store = Store(app)
+        assertTrue(store.add(workerA()))
+        assertTrue(store.request(Request("Worker B", face, doubleArrayOf(), 3L, null)))
+        store.addAttempt(JSONObject().put("time", 5L))
+        store.removed.value = listOf(workerA())
+        store.failures.value = listOf(Failure("Worker A", face, 4L))
+        store.broken.value = "stopped"
+        store.forgetInMemory()
+        assertTrue(store.people.value.isEmpty() && store.pending.value.isEmpty() && store.removed.value.isEmpty())
+        assertTrue(store.failures.value.isEmpty() && store.attempts.value.isEmpty())
+        assertNull(store.broken.value)
+    }
+
+    @Test
+    fun attemptsRoundTripAndACutOffLastLineIsSkipped() {
+        val store = Store(app)
+        store.addAttempt(JSONObject().put("time", 1L).put("title", "First"))
+        store.addAttempt(JSONObject().put("time", 2L).put("title", "Second"))
+        val file = File(folder, "attempts.jsonl")
+        assertEquals(2, file.readLines().size)
+        assertEquals(listOf("First", "Second"), attemptsOf(Store(app), 2).map { it.getString("title") })
+
+        file.appendText(file.readLines().first().take(30)) // a crash in the middle of a line
+        val again = Store(app)
+        assertEquals(listOf("First", "Second"), attemptsOf(again, 2).map { it.getString("title") })
+        assertNull(again.broken.value)
+    }
+}

@@ -13,7 +13,8 @@ import java.util.Locale
  * built on 30 November, pull request #197 (`Rejected`, `return_for_correction`, `engineer_verification`,
  * `shift_now` and `face_on` on `sites[]`, `chosen_by`). The app shows what the server's fields allow and sends what
  * the person did; the server decides every time. Nothing operational is fixed here: the selfie, the fence, approval,
- * the engineer's check and "returned or rejected" all come from the server's answers.
+ * the engineer's check and a rejection all come from the server's answers. There is no return for correction (P155,
+ * 1 December): a rejection is final and HR and the admin review it.
  *
  * Path table (rule R1, written before the code; one test per row, named by its number: `AttendanceTest` for the
  * rules, `AttendanceScreensTest` for the screens).
@@ -39,10 +40,10 @@ import java.util.Locale
  * | O12 | a location less exact than the site      | "Location not exact enough (about N m)"; only when the site says its  |
  * |     | allows                                   | limit                                                                 |
  * | O13 | a site without a fence                   | "Location found"; no inside or outside is claimed                     |
- * | O14 | the entry's state                        | Submitted or Approved and not out: check out; out: nothing; Returned: |
- * |     |                                          | correct; Rejected: final, nothing; an unknown word: nothing           |
+ * | O14 | the entry's state                        | Submitted or Approved and not out: check out; out: nothing; Rejected  |
+ * |     |                                          | (and an older Returned, P155): final, nothing; unknown word: nothing  |
  * | O15 | a check-in not approved yet (B30)        | "Waiting for approval" or "Present", as the setting says              |
- * | O16 | correcting a returned check-in           | needs what was corrected; sends name, revision, a fresh place         |
+ * | O16 | correcting a returned check-in           | removed by P155: there is no return for correction                    |
  * | O17 | the result                               | as the server answered: with the approver, approved at once, without  |
  * |     |                                          | a location, a repeated answer                                         |
  * | O18 | the fingerprint                          | follows `own_request_fingerprint` (B33, off by default)               |
@@ -67,7 +68,7 @@ import java.util.Locale
  * | T10 | sending the sheet                        | each of my drafts with its own request ID; one fingerprint; where     |
  * |     |                                          | each went is the server's state (engineer, approver, approved)        |
  * | T11 | part sent, part refused                  | each with its reason; a refused one stays a draft                     |
- * | T12 | a returned entry                         | `can_edit`: corrected with its name and revision                      |
+ * | T12 | an older returned entry (P155)           | shown as rejected and only opened, even with `can_edit`; no correcting|
  * | T13 | a rejected entry                         | final: nothing to do                                                  |
  * | T14 | an unknown state word                    | nothing can be done with it                                           |
  * | T15 | no place, or a made-up one               | not sent without a place (the call has no "no location"); a made-up   |
@@ -78,7 +79,7 @@ import java.util.Locale
  * | T19 | the record changed (older revision)      | the server's sentence and "Refresh"                                   |
  * | T20 | an entry's page                          | its fields, the photo on request, nothing the `can` fields do not     |
  * |     |                                          | allow                                                                 |
- * | T21 | my sent records                          | as `my_records` answers, with the reason of a returned or rejected one|
+ * | T21 | my sent records                          | as `my_records` answers; a rejection shows no reason (P155)           |
  * | T22 | the next worker                          | after a save the next one still to mark                               |
  * | T23 | finding a worker                         | by part of the name or the Employee ID, on the list already loaded    |
  */
@@ -210,7 +211,8 @@ enum class EntryState(val server: String?, val word: String, val tone: Tone) {
     SUBMITTED("Submitted", "With the approver", Tone.WAITING),
     VERIFIED("Verified", "With the approver", Tone.WAITING),
     APPROVED("Approved", "Approved", Tone.GOOD),
-    RETURNED("Returned", "Returned", Tone.WRONG),
+    // No return for correction (P155): an older returned entry reads as rejected.
+    RETURNED("Returned", "Rejected", Tone.WRONG),
     REJECTED("Rejected", "Rejected", Tone.WRONG),
     UNKNOWN(null, "Unknown", Tone.CARE);
 
@@ -219,7 +221,7 @@ enum class EntryState(val server: String?, val word: String, val tone: Tone) {
     }
 }
 
-enum class OwnAction { CHECK_IN, CHECK_OUT, CORRECT }
+enum class OwnAction { CHECK_IN, CHECK_OUT }
 
 /** What the person's own attendance at a site is now, and the one thing they may do. [action] null: nothing. */
 data class OwnNow(val action: OwnAction?, val entry: OwnEntry?, val line: String, val tone: Tone)
@@ -285,7 +287,6 @@ class RefusalCodes(private val inner: Transport) : Transport {
 object Attendance {
     private const val API = "erpnext_drive_integrations.custom_hr.api."
     const val CHECK_IN = API + "self_check_in"
-    const val CORRECT = API + "self_correct"
     const val CHECK_OUT = API + "self_check_out"
     const val SAVE_CAPTURE = API + "save_capture"
     const val SUBMIT = API + "submit"
@@ -476,8 +477,6 @@ object Attendance {
         else -> known.tone to known.word
     }
 
-    private fun reason(remarks: String?): String = remarks?.let { " Reason: ${Format.short(it, 200)}" }.orEmpty()
-
     /**
      * What the person may do at [site] now, from the server's fields only: today's entry is the one of this site,
      * the server's `shift_now` and that shift's `attendance_date`. Nothing is offered for a state the app does not know.
@@ -490,8 +489,8 @@ object Attendance {
             ?: return OwnNow(OwnAction.CHECK_IN, null, "Not checked in yet.", Tone.CARE)
         val checkedIn = entry.checkInTime?.let { " at ${clock(it)}" }.orEmpty()
         return when (val state = EntryState.of(entry.state)) {
-            EntryState.REJECTED -> OwnNow(null, entry, "Your check-in was rejected. A rejection is final: the day is not counted.${reason(entry.reviewRemarks)}", Tone.WRONG)
-            EntryState.RETURNED -> OwnNow(OwnAction.CORRECT, entry, "Your check-in was returned to correct.${reason(entry.reviewRemarks)}", Tone.WRONG)
+            // No return for correction (P155): an older returned entry is shown as rejected, and nothing is corrected here.
+            EntryState.REJECTED, EntryState.RETURNED -> OwnNow(null, entry, "Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.", Tone.WRONG)
             EntryState.SUBMITTED, EntryState.APPROVED -> {
                 val (tone, word) = ownWord(entry.state, unapprovedWaiting)
                 val out = entry.checkOutTime
@@ -573,14 +572,9 @@ object Attendance {
     fun checkOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long): Map<String, Any?> =
         mapOf("name" to entry, "request_id" to requestId) + placeFields(place, clockOffsetS)
 
-    /** `self_correct`: the entry, the revision the screen showed, what was corrected and a fresh place. */
-    fun correctFields(entry: OwnEntry, remarks: String, place: PlaceRead, photo: String?, requestId: String, clockOffsetS: Long): Map<String, Any?> =
-        mapOf("name" to entry.name, "remarks" to remarks.trim(), "revision" to entry.revision, "request_id" to requestId).filterValues { it != null } +
-            placeFields(place, clockOffsetS) + (if (photo != null) mapOf("photo" to photo) else emptyMap())
-
     /**
      * `save_capture` for one worker marked by hand. [requestId] names the entry, [captureId] this attempt. A
-     * correction carries the entry and the revision last seen. The call has no "no location": [place] is a fix.
+     * change of a draft carries the entry and the revision last seen. The call has no "no location": [place] is a fix.
      */
     fun markFields(site: String, shift: String, worker: TeamWorker, form: MarkForm, place: PlaceRead.Fix, photo: String?, requestId: String, captureId: String, clockOffsetS: Long): Map<String, Any?> {
         val present = form.present == true
@@ -633,8 +627,7 @@ object Attendance {
         EntryState.APPROVED -> "Approved."
         EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "With the approver: waiting for approval." else "With the approver."
         EntryState.WITH_ENGINEER -> "With the engineer."
-        EntryState.RETURNED -> "Returned to correct."
-        EntryState.REJECTED -> "Rejected."
+        EntryState.RETURNED, EntryState.REJECTED -> "Rejected. HR and the admin will review it."
         else -> "The server answered a state this app does not know."
     }
 
@@ -650,9 +643,6 @@ object Attendance {
         val at = time(answer["check_out_time"])?.let { " at ${clock(it)}" }.orEmpty()
         return "Checked out$at." + if (answer["checkout_method"]?.contains("no location") == true) " No location was recorded." else ""
     }
-
-    /** After `self_correct`. */
-    fun corrected(answer: Map<String, String?>, unapprovedWaiting: Boolean): String = "Sent again. " + where(answer["state"], unapprovedWaiting)
 
     /** After `submit`: where the entry went, by the server's state. */
     fun sent(state: String?): Pair<Tone, String> = when (val known = EntryState.of(state)) {
@@ -674,15 +664,15 @@ object Attendance {
         return when {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
-            state == EntryState.REJECTED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted."
+            state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. HR and the admin will review it."
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to null else null to "Not on your team: another supervisor marks this worker."
-            worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to if (state == EntryState.RETURNED) "Returned to you to correct." else null
+            worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null
             else -> null to "Recorded by another supervisor."
         }
     }
 
-    /** A draft of mine that can be sent now. A returned entry is corrected first (that makes it a draft again). */
+    /** A draft of mine that can be sent now. A rejected (or older returned) entry is never sent again (P155). */
     fun sendable(sheet: TeamSheet): List<TeamWorker> = sheet.workers.filter { it.entry != null && it.canEdit && EntryState.of(it.state) == EntryState.DRAFT }
 
     /** Marked: anything but "not recorded". Sent: what the server no longer counts as missing. */

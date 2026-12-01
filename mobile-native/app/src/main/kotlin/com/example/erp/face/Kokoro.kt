@@ -1,0 +1,415 @@
+package com.example.erp.face
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.speech.tts.TextToSpeech
+import org.json.JSONObject
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Kokoro (hexgrad, Apache-2.0) speaking on the phone through ONNX Runtime (Microsoft, MIT). The sounds of each word
+ * come from misaki's dictionaries (hexgrad, Apache-2.0) only: no espeak, nothing GPL. A word missing from the
+ * dictionaries is left out, so every sentence the app speaks is checked against them first (all 38 were, 30 Nov).
+ * Sentences are made once and kept in the app's storage, so after the first start they play at once.
+ */
+class Kokoro(private val context: Context) {
+    @Volatile var ready = false
+        private set
+    /** Why Kokoro could not start, or null: shown on the home screen, not only in the phone's log (audit T-H8). */
+    @Volatile var error: String? = null
+    // Taken in load(), not when Kokoro is made: without ONNX Runtime's native library, making Kokoro (and so the
+    // Voice) threw and face work could not start; now load() fails, the error shows and the phone's voice speaks
+    // (face port, 1 Dec, point 3).
+    private lateinit var env: OrtEnvironment
+    private lateinit var session: OrtSession
+    private val dictionary = HashMap<String, String>(200_000)
+    private val vocab = HashMap<Char, Long>()
+    private val styles = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+    private val made = File(context.filesDir, "voice")
+
+    /** Slow (a few seconds): run it off the main thread. */
+    fun load() {
+        env = OrtEnvironment.getEnvironment()
+        // A second guard beside the removed telemetry starter (manifest) and the refused address (network_security.xml):
+        // ONNX Runtime's own switch for its usage statistics, off (second review, 1 Dec).
+        env.setTelemetry(false)
+        session = env.createSession(copyAsset(context, MODEL).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
+        for (name in listOf("us_gold.json", "us_silver.json")) {
+            val words = JSONObject(context.assets.open(name).bufferedReader().use { it.readText() })
+            for (key in words.keys()) {
+                if (dictionary.containsKey(key)) continue // gold before silver
+                val entry = words.get(key)
+                val sounds = when (entry) {
+                    is String -> entry
+                    is JSONObject -> entry.optString("DEFAULT").ifEmpty { entry.keys().asSequence().map { entry.optString(it) }.firstOrNull { it.isNotEmpty() } ?: "" }
+                    else -> ""
+                }
+                if (sounds.isNotEmpty()) dictionary[key] = sounds
+            }
+        }
+        val tokens = JSONObject(context.assets.open("kokoro_tokenizer.json").bufferedReader().use { it.readText() })
+            .getJSONObject("model").getJSONObject("vocab")
+        for (key in tokens.keys()) if (key.length == 1) vocab[key[0]] = tokens.getLong(key)
+        // Sounds made by an older version of the rules or the model are never played again: the folder is emptied.
+        val mark = File(made, "version")
+        if (!mark.exists() || mark.readText() != VERSION) {
+            made.deleteRecursively()
+            made.mkdirs()
+            mark.writeText(VERSION)
+        }
+        ready = true
+    }
+
+    private fun lookup(word: String): String? =
+        dictionary[word] ?: dictionary[word.lowercase(Locale.ROOT)] ?: dictionary[word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }]
+
+    /** The sounds of a sentence, word by word, with the two small words the dictionary says too strongly. A name is
+     *  written in braces, `{Bala}`: each of its words from the dictionary when it is there (an English word such as
+     *  "sir"), otherwise by the spelling rules for Indian names in English letters. */
+    fun sounds(text: String): String {
+        // Android's pattern reader (ICU) needs the closing brace escaped too; the PC's Java does not (found 30 Nov).
+        val tokens = Regex("\\{[^\\}]*\\}|[A-Za-z']+|[;:,.!?]").findAll(text).map { it.value }.toList()
+        val out = StringBuilder()
+        for ((i, token) in tokens.withIndex()) {
+            if (token.length == 1 && token[0] in ";:,.!?") { out.append(token); continue }
+            if (token.startsWith("{")) {
+                val name = Regex("[A-Za-z]+").findAll(token).joinToString(" ") { lookup(it.value) ?: nameSounds(it.value) }
+                if (name.isEmpty()) continue
+                if (out.isNotEmpty()) out.append(' ')
+                out.append(name)
+                continue
+            }
+            val sounds = when (token.lowercase(Locale.ROOT)) {
+                "a" -> "ɐ"
+                "the" -> if (tokens.getOrNull(i + 1)?.let { lookup(it) }?.trimStart('ˈ', 'ˌ')?.firstOrNull()?.let { it in VOWELS } == true) "ði" else "ðə"
+                else -> lookup(token)
+            } ?: run { android.util.Log.w("Kokoro", "not in the dictionary, left out: $token"); null } ?: continue
+            if (out.isNotEmpty()) out.append(' ')
+            out.append(sounds)
+        }
+        return out.toString().trim()
+    }
+
+    /** An Indian name in English letters as Kokoro's sounds (tried on the PC on 30 November with 16 common names).
+     *  English letters do not show a long or a short "a": the first one is taken long (Bala = Baa-la), a later one
+     *  short; "aa" is always long. "Say it as" on the home screen corrects any name the rules get wrong. */
+    fun nameSounds(word: String): String {
+        val w = word.lowercase(Locale.ROOT)
+        val found = ArrayList<Pair<String, String>>()
+        var i = 0
+        while (i < w.length) {
+            val rule = NAME_RULES.firstOrNull { w.startsWith(it.first, i) }
+            if (rule == null) { i++; continue } // a letter outside the rules is left out
+            val doubled = found.isNotEmpty() && found.last().first == rule.first && rule.first !in "aeiou"
+            if (!doubled) found += rule
+            i += rule.first.length
+        }
+        val out = StringBuilder()
+        var vowels = 0
+        for ((k, pair) in found.withIndex()) {
+            var sound = pair.second
+            if (sound == "A?") sound = if (vowels == 0) "ɑ" else if (k == found.size - 1) "ə" else "ʌ"
+            if ((sound == "ɪ" || pair.first == "y") && k == found.size - 1) sound = "i" // Ravi, Reddy end in a long "ee"
+            val vowel = sound[0] in NAME_VOWELS
+            if (vowel && vowels == 0) out.append('ˈ')
+            if (vowel) vowels++
+            out.append(sound)
+        }
+        return out.toString()
+    }
+
+    private fun style(voice: String): FloatArray = styles.getOrPut(voice) {
+        val bytes = context.assets.open("$voice.bin").use { it.readBytes() }
+        val floats = FloatArray(bytes.size / 4)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floats)
+        floats
+    }
+
+    /** The sentence as 24 kHz sound, from storage when it was made before. */
+    fun audio(text: String, voice: String, speed: Float = SPEED): FloatArray {
+        val spoken = sounds(text)
+        val file = File(made, key(spoken, voice, speed)) // by the sounds, so a changed rule makes the sentence again
+        val n = file.length()
+        if (n > 0 && n % 4 == 0L) {
+            val bytes = file.readBytes()
+            return FloatArray(bytes.size / 4).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
+        }
+        file.delete() // empty or cut off (a power cut): made again (audit T-C5)
+        val ids = spoken.mapNotNull { c -> vocab[c] ?: null.also { android.util.Log.w("Kokoro", "sound not in Kokoro's list, left out: $c") } }
+        check(ids.isNotEmpty()) { "no sounds for: $text" }
+        val all = style(voice)
+        val row = ids.size.coerceAtMost(all.size / 256 - 1)
+        val styleRow = all.copyOfRange(row * 256, row * 256 + 256)
+        val input = LongArray(ids.size + 2).also { for (i in ids.indices) it[i + 1] = ids[i] }
+        val samples = OnnxTensor.createTensor(env, LongBuffer.wrap(input), longArrayOf(1, input.size.toLong())).use { a ->
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(styleRow), longArrayOf(1, 256)).use { b ->
+                OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(speed)), longArrayOf(1)).use { c ->
+                    session.run(mapOf("input_ids" to a, "style" to b, "speed" to c)).use { r ->
+                        val out = r[0].value
+                        @Suppress("UNCHECKED_CAST")
+                        if (out is Array<*>) (out[0] as FloatArray) else out as FloatArray
+                    }
+                }
+            }
+        }
+        check(samples.isNotEmpty()) { "Kokoro gave no sound for: $text" }
+        // A file of its own for each write: two threads making one sentence never write into one file (audit T-M1).
+        val part = File.createTempFile(file.name, ".part", made)
+        java.io.FileOutputStream(part).use { o ->
+            o.write(ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(samples) }.array())
+            o.fd.sync()
+        }
+        if (!part.renameTo(file)) part.delete()
+        return samples
+    }
+
+    private fun key(spoken: String, voice: String, speed: Float): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest("$voice|$speed|$spoken".toByteArray())
+        return digest.take(12).joinToString("") { "%02x".format(it) } + ".f32"
+    }
+
+    fun close() { if (ready) runCatching { session.close() } }
+
+    companion object {
+        const val MODEL = "kokoro_q8.onnx"
+        const val VERSION = "5.12" // of the sound rules and the model: a new one empties the stored sentences
+        const val SPEED = 0.95f // a little slower than normal: calm and clear
+        private const val VOWELS = "aeiouAEIOUæɑɐɒɔəɛɜɪʊʌ"
+        private const val NAME_VOWELS = "ɑiuIWAɛɪOʌə"
+        // Longest spelling first. Indian "th" and "dh" are a dental t and d; "ph" is said f.
+        private val NAME_RULES = listOf(
+            "aa" to "ɑ", "ee" to "i", "ii" to "i", "oo" to "u", "uu" to "u", "ai" to "I", "ay" to "I", "au" to "W",
+            "ou" to "W", "ei" to "A", "ey" to "A", "chh" to "ʧ", "ch" to "ʧ", "sh" to "ʃ", "zh" to "ʒ", "kh" to "k",
+            "gh" to "ɡ", "jh" to "ʤ", "th" to "t", "dh" to "d", "bh" to "b", "ph" to "f", "ck" to "k", "ng" to "ŋɡ",
+            "nk" to "ŋk", "x" to "ks", "q" to "k", "c" to "k", "j" to "ʤ", "r" to "ɹ", "y" to "j", "w" to "w", "v" to "v",
+            "b" to "b", "d" to "d", "f" to "f", "g" to "ɡ", "h" to "h", "k" to "k", "l" to "l", "m" to "m", "n" to "n",
+            "p" to "p", "s" to "s", "t" to "t", "z" to "z", "a" to "A?", "e" to "ɛ", "i" to "ɪ", "o" to "O", "u" to "u",
+        )
+    }
+}
+
+/** What the app says: Kokoro's Heart or Bella, or the phone's own voice. One sentence at a time; a newer one stops
+ *  the older. Sentences with a name (results) are said as a fixed sentence without it. */
+class Voice(context: Context) : TextToSpeech.OnInitListener {
+    enum class Kind(val label: String, val file: String?) { HEART("Heart", "af_heart"), BELLA("Bella", "af_bella"), PHONE("Phone's voice", null) }
+
+    @Volatile var kind = Kind.HEART
+    private val tts = TextToSpeech(context, this)
+    @Volatile private var ttsReady = false
+    val kokoro = Kokoro(context)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val preparer = Executors.newSingleThreadExecutor()
+    private val latest = AtomicInteger()
+    @Volatile private var track: AudioTrack? = null
+    @Volatile var prepared = 0
+        private set
+
+    @Volatile private var closed = false
+    /** The start-up self-test of the voice with a name, shown on the home screen. */
+    @Volatile var selfTest = "Voice self-test not run yet"
+        private set
+
+    init {
+        preparer.execute {
+            try {
+                kokoro.load()
+                val test = line("Registration complete: bala")
+                val n = kokoro.audio(test, "af_heart").size
+                selfTest = "Voice self-test ok: \"$test\" ($n samples)"
+                android.util.Log.i("Kokoro", "selftest voice ok 1/1: $n samples for \"$test\" sounds ${kokoro.sounds(test)}")
+            } catch (t: Throwable) {
+                kokoro.error = "${t.javaClass.simpleName}: ${t.message}"
+                selfTest = "Voice self-test FAILED: ${kokoro.error}"
+                android.util.Log.e("Kokoro", "load or self-test failed", t)
+            }
+            prepare()
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) return
+        if (tts.setLanguage(Locale.Builder().setLanguage("en").setRegion("IN").build()) < 0) tts.setLanguage(Locale.UK)
+        tts.setSpeechRate(0.95f)
+        ttsReady = true
+    }
+
+    /** Makes every fixed sentence in the chosen voice once, in the background, so it plays at once later. */
+    /** Work for a voice thread; after close() it is dropped instead of throwing (review F7). */
+    private fun run(pool: java.util.concurrent.ExecutorService, job: () -> Unit) {
+        if (closed) return
+        runCatching { pool.execute(job) }.onFailure { android.util.Log.w("Kokoro", "voice work dropped: ${it.message}") }
+    }
+
+    fun prepare() = run(preparer) {
+        val file = kind.file ?: return@run
+        if (!kokoro.ready) return@run
+        prepared = 0
+        failed = 0
+        for (line in LINES) {
+            if (closed || kind.file != file) return@run // another voice was chosen: its own round counts
+            try {
+                kokoro.audio(line, file)
+                prepared++ // successes only (audit T-H8)
+            } catch (t: Throwable) {
+                failed++
+                android.util.Log.e("Kokoro", "prepare failed: $line", t)
+            }
+        }
+    }
+
+    @Volatile var failed = 0
+        private set
+
+    /** How each name is said: the "Say it as" spelling the person registering typed, else the display name. */
+    @Volatile var sayAs: Map<String, String> = emptyMap()
+
+    // The display names come from FaceKit.names, set from the employee list (face port, 1 Dec, point 1).
+    private fun spoken(label: String) = "{" + spokenName(label, sayAs, FaceKit.names) + "}"
+
+    /** Results carry a name: the voice says it, as each person's name is set to be said. */
+    fun line(text: String): String = sentence(text, ::spoken)
+
+    /** Each registered person's sentences, made in the background so they play at once at attendance. */
+    fun prepareNames(labels: List<String>) = run(preparer) {
+        val file = kind.file ?: return@run
+        if (!kokoro.ready) return@run
+        for (label in labels) for (title in listOf("Recognised: $label", "Registration complete: $label")) {
+            // The log never holds the sentence: it holds a name (second review, 1 Dec).
+            runCatching { kokoro.audio(line(title), file) }.onFailure { android.util.Log.e("Kokoro", "a name sentence failed", it) }
+        }
+    }
+
+    fun say(text: String) {
+        val line = line(text)
+        val turn = latest.incrementAndGet()
+        val file = kind.file
+        if (closed) return
+        if (file == null || !kokoro.ready) {
+            stop()
+            if (ttsReady) tts.speak(line.replace("{", "").replace("}", ""), TextToSpeech.QUEUE_FLUSH, null, line)
+            return
+        }
+        run(worker) {
+            val audio = runCatching { kokoro.audio(line, file) }.onFailure { android.util.Log.e("Kokoro", "say failed", it) }.getOrNull()
+            if (turn != latest.get() || closed) return@run // a newer sentence came meanwhile, or the app closed
+            // An error while playing must never stop the app (audit T-C5): the phone's voice says it instead.
+            val played = audio != null && runCatching { play(audio) }.onFailure { android.util.Log.e("Kokoro", "play failed", it) }.isSuccess
+            if (!played && ttsReady && !closed) tts.speak(line.replace("{", "").replace("}", ""), TextToSpeech.QUEUE_FLUSH, null, line)
+        }
+    }
+
+    @Synchronized private fun play(audio: FloatArray) {
+        stop()
+        if (closed) return
+        val t = AudioTrack.Builder()
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(24_000)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+            .setBufferSizeInBytes(audio.size * 4).setTransferMode(AudioTrack.MODE_STATIC).build()
+        try {
+            val n = t.write(audio, 0, audio.size, AudioTrack.WRITE_BLOCKING)
+            check(n == audio.size) { "AudioTrack took $n of ${audio.size} samples" }
+            t.play()
+        } catch (e: Throwable) {
+            t.release() // never left open (review F8)
+            throw e
+        }
+        track = t
+    }
+
+    @Synchronized private fun stop() {
+        if (ttsReady) tts.stop()
+        track?.let { runCatching { it.stop() }; it.release() }
+        track = null
+    }
+
+    fun close() {
+        closed = true
+        stop()
+        tts.shutdown()
+        worker.shutdownNow()
+        preparer.shutdownNow()
+        Thread { // the session closes once the sentence being made has finished
+            preparer.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+            worker.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)
+            kokoro.close()
+        }.start()
+    }
+
+    companion object {
+        /**
+         * The name the voice says for a label: the person's "Say it as" spelling, else the display name from the
+         * employee list (a label in the app is an employee ID, never said aloud), else the label itself, as in the
+         * trial, where the label is the typed name (face port, 1 Dec, point 1).
+         */
+        fun spokenName(label: String, sayAs: Map<String, String>, names: Map<String, String>): String =
+            sayAs[label]?.takeIf { it.isNotBlank() } ?: names[label]?.takeIf { it.isNotBlank() } ?: label
+
+        /**
+         * A result title as the sentence said, with [name] giving the spoken form of the person's own label (moved out
+         * of line() unchanged, so it is tested on the PC; face port, 1 Dec, point 2).
+         */
+        fun sentence(text: String, name: (String) -> String): String = when {
+            text.startsWith("Registration complete: ") -> "You are registered, ${name(text.removePrefix("Registration complete: "))}. Thank you."
+            text.startsWith("Recognised: ") -> "Recognised, ${name(text.removePrefix("Recognised: "))}. Thank you."
+            // Another person's name is never said aloud: the one being registered must not learn whom they look like.
+            text.startsWith("Already registered as ") -> "This face is already registered under another name."
+            text.startsWith("Registration of ") ->
+                "The registration of ${name(text.removePrefix("Registration of ").substringBefore(" sent to the PM"))} is sent to the project manager for approval."
+            text.startsWith("This is not the same person as ") ->
+                "This is not the same person as ${name(text.removePrefix("This is not the same person as ").substringBefore(". Not saved"))}. Not saved."
+            text.startsWith("Re-registration of ") ->
+                "The new registration of ${name(text.removePrefix("Re-registration of ").substringBefore(" sent to the PM"))} is sent to the project manager for approval."
+            else -> fixed(text)
+        }
+
+        /** Results carry a name or a number; the voice says a fixed sentence instead. */
+        fun fixed(text: String): String = when {
+            text.startsWith("Registration complete") -> "You are registered. Thank you."
+            text.startsWith("Recognised") -> "Recognised. Thank you."
+            text.startsWith("Already registered as") -> "This face is already registered under another name."
+            text.startsWith("Wrong: taken for stranger") -> "Sorry, I took you for someone else."
+            text.startsWith("Not a live face") -> "This does not look like a live face."
+            text.startsWith("Register again first") -> "Please register again first."
+            text.startsWith("Not sure:") -> "I am not sure who you are. Please look at the phone and try again."
+            text.startsWith("Error:") || text.startsWith("Not saved:") -> "Something went wrong. Nothing was saved."
+            else -> text
+        }
+
+        /** Every sentence the app says (checked against misaki's dictionaries on 30 November: none missing). */
+        val LINES: List<String> by lazy {
+            val steps = Step.entries.map { it.say }
+            steps + steps.map { "Good. $it" } + listOf(
+                "Come a little closer.", "Move back a little.", "Move your face to the middle.", "More light, please.",
+                "Too bright. Move out of the direct light.", "Hold the phone still.", "Only one person, please.",
+                "I can't see a face. Hold the phone in front of your face.", "The other way, please.",
+                "Not registered. Try again.",
+                "This face is already registered under another name.",
+                "Not recognised. If you wear a mask, take it off and try again.", "This does not look like a live face.",
+                "No face seen. Try again.", "Sorry, I took you for someone else.", "Please register again first.",
+                "I am not sure who you are. Please look at the phone and try again.",
+                "The face changed during registration. Not saved.", "The face changed during the check. Try again.",
+                "Only one person, please. Not saved.", "Only one person, please. Try again.",
+                "This name has an old registration. Not saved.", "This name holds two different faces. Not saved.",
+                "The face reading failed. Try again.", "The stranger check did not load. Not recorded.",
+                "Something went wrong. Nothing was saved.",
+                "The face left the picture. Not saved.", "The face left the picture. Try again.",
+                "Re-registration is not open yet. Not saved.", "This is not the face that failed the checks. Not saved.",
+            )
+        }
+    }
+}

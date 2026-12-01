@@ -10,13 +10,13 @@ a test build without a server address runs against stand-ins.
 
 - **Attendance** (`core` `Attendance`, `app` `AttendanceScreen.kt`, `TeamScreen.kt`, `ServerAttendance.kt`,
   `PhoneSenses.kt`), under More, Work: "My attendance" (check in and out at the site with the place and, where the
-  site asks, a selfie; correct a returned day) and "My team" (mark the workers by hand, present with a photo or
+  site asks, a selfie; a rejected day is final, P155) and "My team" (mark the workers by hand, present with a photo or
   absent with a reason, and send the sheet for approval with one fingerprint). A real build shows them only while
   someone is signed in and reads `custom_hr` on the server: reading calls as GET (`bootstrap`, `my_attendance`,
   `team`, `my_records`, `entry`), saves as POST with their request IDs, refusals by their `code`. The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
-  the photo is taken by the phone's camera app into the app's private cache (a FileProvider for that one folder),
-  turned upright, made at most 1600 px and the file deleted (also at start and at sign-out). **Not yet:** an entry's
+  the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
+  frame is good, in memory only, at most 1280 px, never a file). **Not yet:** an entry's
   photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
   attendance, working without a connection.
 
@@ -191,7 +191,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   its evidence, with what is unusual said in words. **Two decisions only: Approve and Reject.** Each is signed
   with the fingerprint, and the fingerprint question says what is signed (for money with the amount); a miss
   counts as at the door. Approve is offered only after the person said they looked at the evidence. A rejection
-  has an optional reason, and the sender is told (for attendance it goes back to be corrected; other approvals have the
+  has an optional reason, and the sender is told (for attendance a rejection needs no reason and is final: HR and the admin review it, P155; other approvals have the
   actions their workflow defines, which the real connection must show). There is no "decide later": a person
   who does not decide now delegates it or taps "Remind me in 2 hours". Without a connection
   nothing can be decided; nothing is shown as decided before the answer came; "someone else decided first" and
@@ -295,6 +295,15 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
 - `build.gradle.kts`: pinned versions and the one check command.
 - `gradle/verification-metadata.xml`: the SHA-256 checksum of every library and build tool; a changed or
   unexpected file stops the build.
+- **No statistics to Google** (MD, 30 November 2026): MediaPipe (the in-app camera's face finder) and the messaging
+  library both send usage or delivery statistics through Google's data transport. The manifest removes the
+  transport's only backend (`TransportBackendDiscovery`), so the transport refuses every event. MediaPipe's own
+  engine also carries an uploader of its own (to `play.googleapis.com`), so `res/xml/network_security.xml` refuses
+  Google's logging addresses outright with pins no certificate matches. Text checks fail if either goes. **On every
+  update of MediaPipe, Firebase or CameraX:** open the final manifest
+  (`app/build/intermediates/merged_manifest/debug/.../AndroidManifest.xml`) and check that no `datatransport` backend
+  or other statistics service came back under a new name, and look in the libraries for new logging addresses to add
+  to `network_security.xml`.
 
 ## Requirements
 

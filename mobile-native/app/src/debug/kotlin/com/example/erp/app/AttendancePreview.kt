@@ -34,18 +34,19 @@ import org.json.JSONObject
  * through the real Saver to a pretend server that answers as the real one does (the same calls, fields, states and
  * refusal codes); the fingerprint question is the real one. The two buttons at the top play the signal and where the
  * phone is (inside the fence, outside it, no location, a made-up location). "Taking a photo" answers a pretend
- * picture at once: no camera is opened. Remove with the real attendance (cleanup list).
+ * picture at once in the screen tests; on a phone (`camera`) the real in-app camera takes it. Remove with the real
+ * attendance (cleanup list).
  */
 @Composable
 fun AttendancePreviewScreen(
     sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, server: PretendAttendance = StandInServer, draft: AttendanceDraft = StandInOwnDraft,
-    settings: AppSettings = AppSettings.DEFAULTS,
-) = StandIn(sign, server) { actions, online -> AttendanceScreen(server.ownFacts(online), actions, onLeave, draft, settings) }
+    settings: AppSettings = AppSettings.DEFAULTS, camera: Boolean = false,
+) = StandIn(sign, server, camera) { actions, online -> AttendanceScreen(server.ownFacts(online), actions, onLeave, draft, settings) }
 
 /** Test builds only: the team's attendance against the same stand-in (see [AttendancePreviewScreen]). */
 @Composable
-fun TeamPreviewScreen(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, server: PretendAttendance = StandInServer, draft: AttendanceDraft = StandInTeamDraft) =
-    StandIn(sign, server) { actions, online ->
+fun TeamPreviewScreen(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, server: PretendAttendance = StandInServer, draft: AttendanceDraft = StandInTeamDraft, camera: Boolean = false) =
+    StandIn(sign, server, camera) { actions, online ->
         val pages = EntryPages(
             entry = { name, done -> done(if (online) server.entry(name)?.let(Attendance::entryPage) else null) },
             // A plain square: there is no picture behind the stand-in.
@@ -72,7 +73,9 @@ private const val PRETEND_PHOTO = "data:image/jpeg;base64,/9j/2Q=="
 enum class PretendPlace(val words: String) { INSIDE("inside"), OUTSIDE("outside"), NONE("no location"), MADE_UP("made up") }
 
 @Composable
-private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: PretendAttendance, content: @Composable (AttendanceActions, Boolean) -> Unit) {
+private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: PretendAttendance, camera: Boolean, content: @Composable (AttendanceActions, Boolean) -> Unit) {
+    // On a phone the real in-app camera takes the photo; in the screen tests a pretend photo answers at once.
+    val senses = if (camera) rememberPhoneSenses() else null
     var online by remember(server) { mutableStateOf(server.signal) }
     var where by remember(server) { mutableStateOf(server.where) }
     // Counts the answers, so the screens read the pretend server again after each one.
@@ -87,7 +90,7 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
             done(answer, codes.take(id))
         },
         place = { done -> done(server.place()) },
-        photo = { _, done -> done(PRETEND_PHOTO) },
+        photo = senses?.photo ?: PhotoTaker { _, done -> done(PRETEND_PHOTO) },
         refresh = { version++ },
         phoneSettings = null,
     )
@@ -97,6 +100,7 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
         // Reading `version` here makes this part run again after every answer.
         Box(Modifier.weight(1f)) { if (version >= 0) content(actions, online) }
     }
+    senses?.Camera()
 }
 
 /**
@@ -114,7 +118,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
     private class Entry(
         val name: String, val employee: String, val site: String, val shift: String, val date: LocalDate, var state: String, val self: Boolean, val mine: Boolean, val requestId: String,
         var status: String = Attendance.PRESENT, var checkIn: LocalDateTime? = null, var checkOut: LocalDateTime? = null, var checkoutMethod: String? = null, var locationMissing: Boolean = false,
-        var revision: Int = 1, var workMode: String = Attendance.NOT_APPLICABLE, var asset: String? = null, var remarks: String? = null, var reviewRemarks: String? = null, var hasPhoto: Boolean = false,
+        var revision: Int = 1, var workMode: String = Attendance.NOT_APPLICABLE, var asset: String? = null, var remarks: String? = null, var hasPhoto: Boolean = false,
         var lastCapture: String? = null, var lastPayload: String? = null, var changed: Int = 0,
     )
 
@@ -128,17 +132,17 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
     init {
         val today = now().toLocalDate()
         val (shift, date) = shiftNow()
-        fun past(days: Long, employee: String, state: String, self: Boolean, reason: String? = null) = Entry(
-            "FAE-${++serial}", employee, SITE_A, DAY, today.minusDays(days), state, self, mine = true, requestId = "seed-request-000$serial", reviewRemarks = reason, hasPhoto = true,
+        fun past(days: Long, employee: String, state: String, self: Boolean) = Entry(
+            "FAE-${++serial}", employee, SITE_A, DAY, today.minusDays(days), state, self, mine = true, requestId = "seed-request-000$serial", hasPhoto = true,
             checkIn = today.minusDays(days).atTime(8, 52), checkOut = if (self && state == APPROVED) today.minusDays(days).atTime(18, 5) else null,
             checkoutMethod = if (self && state == APPROVED) "Self check-out" else null, revision = 2,
         )
         entries += past(1, ME, APPROVED, true)
-        entries += past(2, ME, RETURNED, true, "The selfie is too dark. Take it again in the light.")
-        entries += past(3, ME, REJECTED, true, "You were not at the site.")
+        // No return for correction and no reason on a rejection (P155): a rejection is final.
+        entries += past(3, ME, REJECTED, true)
         entries += past(1, "EMP-W1", APPROVED, false)
-        entries += past(1, "EMP-W2", REJECTED, false, "Was not on site.")
-        entries += Entry("FAE-${++serial}", "EMP-W3", SITE_A, shift, date, RETURNED, self = false, mine = true, requestId = "seed-request-000$serial", reviewRemarks = "The photo shows another person. Take it again.", hasPhoto = true, checkIn = now().minusHours(1), revision = 2)
+        entries += past(1, "EMP-W2", REJECTED, false)
+        entries += Entry("FAE-${++serial}", "EMP-W3", SITE_A, shift, date, REJECTED, self = false, mine = true, requestId = "seed-request-000$serial", hasPhoto = true, checkIn = now().minusHours(1), revision = 2)
     }
 
     /** The shift the pretend server takes now and the date it belongs to: day from 06:00, night from 18:00. */
@@ -186,7 +190,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         mapOf(
             "name" to it.name, "site" to it.site, "shift" to it.shift, "attendance_date" to it.date.toString(), "state" to it.state, "check_in_time" to it.checkIn?.let(::stamp),
             "check_out_time" to it.checkOut?.let(::stamp), "checkout_method" to it.checkoutMethod, "captured_offline" to 0, "location_missing" to if (it.locationMissing) 1 else 0,
-            "revision" to it.revision, "review_remarks" to it.reviewRemarks,
+            "revision" to it.revision,
         )
     }
 
@@ -197,23 +201,23 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
             mapOf(
                 "employee" to worker.employee, "employee_name" to worker.name, "designation" to worker.designation, "machine_required" to if (worker.machine) 1 else 0,
                 "entry" to entry?.name, "state" to (entry?.state ?: Attendance.NOT_RECORDED), "revision" to entry?.revision, "can_capture" to true,
-                "can_edit" to (entry != null && entry.state in listOf(DRAFT, RETURNED)),
+                "can_edit" to (entry != null && entry.state == DRAFT),
             )
         }
-        return mapOf("workers" to rows, "total" to rows.size, "truncated" to false, "attendance_date" to date.toString(), "missing" to rows.count { it["state"] in listOf(Attendance.NOT_RECORDED, DRAFT, RETURNED) })
+        return mapOf("workers" to rows, "total" to rows.size, "truncated" to false, "attendance_date" to date.toString(), "missing" to rows.count { it["state"] in listOf(Attendance.NOT_RECORDED, DRAFT) })
     }
 
     fun myRecords(): List<Map<String, Any?>> = entries.filter { !it.self }.sortedWith(compareByDescending<Entry> { it.changed }.thenByDescending { it.date }).map {
         mapOf(
             "name" to it.name, "employee" to it.employee, "employee_name" to workers.first { worker -> worker.employee == it.employee }.name, "site" to it.site, "shift" to it.shift,
-            "attendance_date" to it.date.toString(), "state" to it.state, "review_remarks" to it.reviewRemarks,
+            "attendance_date" to it.date.toString(), "state" to it.state,
         )
     }
 
     fun entry(name: String): Map<String, Any?>? = entries.firstOrNull { it.name == name && !it.self }?.let {
         mapOf(
             "name" to it.name, "employee_name" to workers.first { worker -> worker.employee == it.employee }.name, "site" to it.site, "shift" to it.shift, "attendance_date" to it.date.toString(),
-            "attendance_status" to it.status, "state" to it.state, "work_mode" to it.workMode, "asset" to it.asset, "remarks" to it.remarks, "review_remarks" to it.reviewRemarks,
+            "attendance_status" to it.status, "state" to it.state, "work_mode" to it.workMode, "asset" to it.asset, "remarks" to it.remarks,
             "photo" to if (it.hasPhoto) "/private/files/field-${it.name}-${it.revision}.jpg" else null, "captured_at" to it.checkIn?.let(::stamp), "revision" to it.revision,
         )
     }
@@ -258,7 +262,6 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         return when (method) {
             Attendance.CHECK_IN -> checkIn(data, request)
             Attendance.CHECK_OUT -> checkOut(data)
-            Attendance.CORRECT -> correct(data)
             Attendance.SAVE_CAPTURE -> capture(data, request, args["payload"].orEmpty())
             else -> refuse("The stand-in does not know this call.")
         }
@@ -294,21 +297,6 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         return ok("name" to entry.name, "check_out_time" to entry.checkOut?.let(::stamp), "checkout_method" to entry.checkoutMethod, "request_id" to data.optString("request_id"))
     }
 
-    private fun correct(data: JSONObject): Reply {
-        val entry = entries.firstOrNull { it.name == data.optString("name") && it.self } ?: return refuse("This is not your check-in.", "not_yours")
-        if (entry.state == REJECTED) return refuse("This check-in was rejected. A rejection is final.", "rejected_final")
-        if (entry.state != RETURNED) return refuse("Only a returned check-in can be corrected.", "not_returned")
-        if (data.optString("remarks").isBlank()) return refuse("Say what you corrected.", "reason_needed")
-        if (data.has("revision") && data.optInt("revision") != entry.revision) return refuse("This record changed after you opened it. Refresh before deciding.")
-        if (data.optBoolean("mock_location")) return madeUp
-        placeRefusal(data, entry.site, mayBeMissing = true)?.let { return it }
-        entry.state = SUBMITTED
-        entry.revision++
-        entry.locationMissing = data.optBoolean("no_location")
-        entry.remarks = data.optString("remarks")
-        return ok("name" to entry.name, "state" to entry.state, "revision" to entry.revision, "location_missing" to entry.locationMissing, "request_id" to data.optString("request_id"))
-    }
-
     private fun capture(data: JSONObject, request: String, payload: String): Reply {
         if (data.optString("site") != SITE_A) return refuse("You cannot record attendance at this site.", status = 403)
         val employee = data.optString("employee")
@@ -323,7 +311,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
             if (!entry.mine) return refuse("Another supervisor has already recorded this worker for the shift.")
             if (entry.lastCapture == capture) return if (entry.lastPayload == payload) ok("name" to entry.name, "state" to entry.state, "revision" to entry.revision, "request_id" to request) else refuse("A retry cannot change the capture. Refresh and try again.")
             if (entry.state == REJECTED) return refuse("Attendance for this worker and shift was rejected. A rejection is final.", "rejected_final")
-            if (entry.state !in listOf(DRAFT, RETURNED)) return if (entry.requestId == request) ok("name" to entry.name, "state" to entry.state, "request_id" to request) else refuse("Attendance has already been submitted for this worker and shift.")
+            if (entry.state != DRAFT) return if (entry.requestId == request) ok("name" to entry.name, "state" to entry.state, "request_id" to request) else refuse("Attendance has already been submitted for this worker and shift.")
             if (data.optInt("revision") != entry.revision) return refuse("This record changed. Refresh before editing.")
         }
         val status = data.optString("attendance_status", Attendance.PRESENT)
@@ -344,7 +332,6 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         saved.workMode = mode
         saved.asset = asset
         saved.remarks = remarks.ifEmpty { null }
-        saved.reviewRemarks = null
         saved.hasPhoto = saved.hasPhoto || data.has("photo")
         saved.checkIn = now()
         saved.revision++
@@ -356,7 +343,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
 
     private fun submit(name: String): Reply {
         val entry = entries.firstOrNull { it.name == name && !it.self && it.mine } ?: return refuse("This is not your submission.", status = 403)
-        if (entry.state in listOf(DRAFT, RETURNED)) {
+        if (entry.state == DRAFT) {
             entry.state = if (engineerCheck) "Pending Verification" else SUBMITTED
             entry.changed = ++ticks
         }
@@ -372,7 +359,6 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         const val DRAFT = "Draft"
         const val SUBMITTED = "Submitted"
         const val APPROVED = "Approved"
-        const val RETURNED = "Returned"
         const val REJECTED = "Rejected"
         const val LATITUDE = 17.0
         const val LONGITUDE = 78.0

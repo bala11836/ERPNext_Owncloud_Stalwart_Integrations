@@ -602,7 +602,6 @@ class AccountTest {
         val task = StandInTaskDraft.requestId
         val own = ServerOwnDraft.id("check-in")
         val team = ServerTeamDraft.id("EMP-W1")
-        val photo = java.io.File(java.io.File(app.cacheDir, "photos"), "attendance.jpg").apply { parentFile!!.mkdirs(); writeText("a face") }
         assertTrue(tracer.all().isNotEmpty())
         server.requests.clear()
 
@@ -623,7 +622,6 @@ class AccountTest {
         assertNotEquals("the unsent new task", task, StandInTaskDraft.requestId)
         assertNotEquals("the unsent own attendance", own, ServerOwnDraft.id("check-in"))
         assertNotEquals("the unsent team attendance", team, ServerTeamDraft.id("EMP-W1"))
-        assertFalse("a photo the camera left behind", photo.exists())
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
         assertEquals("the phone's own Outdoor switch stays", mapOf("outdoor-forced" to true), plain("display"))

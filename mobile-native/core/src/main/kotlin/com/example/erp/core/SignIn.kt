@@ -172,7 +172,7 @@ sealed interface Door {
     data object Busy : Door
 
     /** Signed in. [problems] are the settings the server sent wrongly. */
-    data class In(val person: SignedIn, val newerServer: Boolean = false, val problems: List<String> = emptyList()) : Door
+    data class In(val person: SignedIn, val newerServer: Boolean = false, val problems: List<String> = emptyList(), val facts: Facts? = null) : Door
 
     data class Update(val have: String, val need: String) : Door
 

@@ -26,7 +26,6 @@ import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.CheckInSite
-import com.example.erp.core.EntryState
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
 import com.example.erp.core.NoPlace
@@ -57,7 +56,28 @@ fun interface PlaceReader {
  */
 fun interface PhotoTaker {
     fun take(selfie: Boolean, done: (photo: String?) -> Unit)
+
+    /**
+     * A live face capture (plan of 1 Dec 2026: the face trial's capture screen, no "take a photo" button): of [who]
+     * (oneself, or the worker the supervisor opened), or, with [who] null and [candidates], of whichever of them the
+     * phone recognises (marking the team by face). Answers with the photo and what the phone's face check said, or
+     * null when the person gave up. Where the phone has no face check (a stand-in, the regular install), only a photo.
+     */
+    fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let(::FaceShot)) }
 }
+
+/** Whose face a capture must be: the employee ID (the face record's label) and the name shown and spoken, if known. */
+class FaceWho(val employee: String, val name: String?)
+
+/** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */
+class FaceShot(val photo: String, val verdict: FaceVerdict? = null)
+
+/**
+ * What the phone's face check said (the MD's rules for picks and one's own check-in, 30 Nov; `core` `FacePicks`).
+ * [accepted]: recorded as [employee]; otherwise it is not recorded as that person, and [words] say why and who sees it.
+ * [toPm]: the capture goes to the project manager (and HR where [words] say so). The words never name another person.
+ */
+class FaceVerdict(val accepted: Boolean, val employee: String?, val words: String, val toPm: Boolean)
 
 /** Every tap in own and team attendance that reaches outside the screen. */
 class AttendanceActions(
@@ -217,9 +237,9 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
  * the site", "about N m outside", "no location": for the person to know; the server decides), one button "Check in"
  * or "Check out", a selfie only where the site wants one, the result as the server answered it, and "My days".
  * Built in: a place the phone marks as made up, or no place at all, is sent with its mark, never with invented
- * numbers; a returned check-in can be corrected only while the server's state is "Returned", and a rejected one
- * never; every save carries a request ID kept until the server answered, and after a lost answer the request is
- * locked to "Try again" and "Discard". The person's own check-in, check-out and correction are their own act in an
+ * numbers; a rejected check-in (and an older returned one) is final: there is no return for correction (P155);
+ * every save carries a request ID kept until the server answered, and after a lost answer the request is
+ * locked to "Try again" and "Discard". The person's own check-in and check-out are their own act in an
  * app that is already unlocked: they are signed with the fingerprint only where the setting asks for it (B33, off by
  * default). How a check-in not yet approved is worded follows B30. Without a connection nothing is recorded and
  * nothing is kept to send later (the waiting list is a later piece).
@@ -227,7 +247,6 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
 @Composable
 fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() }, settings: AppSettings = AppSettings.DEFAULTS) {
     var siteName by rememberSaveable { mutableStateOf<String?>(null) }
-    var correcting by rememberSaveable { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     var refusal by remember { mutableStateOf<AttendanceRefusal?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
@@ -239,7 +258,6 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     val fingerprint = settings.ownRequestFingerprint
     val sites = facts.sites.orEmpty()
     val site = sites.firstOrNull { it.name == siteName } ?: sites.firstOrNull()
-    val toCorrect = facts.days.orEmpty().firstOrNull { it.name == correcting && EntryState.of(it.state) == EntryState.RETURNED }
 
     fun readPlace() {
         place = null
@@ -248,7 +266,6 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     LaunchedEffect(Unit) { readPlace() }
 
     fun home() {
-        correcting = null
         result = null
         refusal = null
         trouble = null
@@ -278,7 +295,20 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             }
         }
         trouble = null
-        if (target.selfPhotoRequired || selfieAsked) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
+        // The selfie is the face check of oneself (plan of 1 Dec): sent only when the phone accepts it as this person.
+        // Without an employee record there is no face to check against (second review, 1 Dec): a live photo only, and
+        // the server decides (it refuses a check-in without an employee).
+        val me = facts.employee
+        if (target.selfPhotoRequired || selfieAsked) {
+            if (me == null) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
+            else actions.photo.face(true, FaceWho(me, null), emptyList()) { shot ->
+                when {
+                    shot == null -> trouble = "No selfie was taken. Nothing was sent."
+                    shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
+                    else -> begin(shot.photo)
+                }
+            }
+        }
         else begin(null)
     }
 
@@ -291,25 +321,13 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         }
     }
 
-    fun correct(entry: OwnEntry, label: String, fence: Fence?, remarks: String, photo: String?, at: PlaceRead) {
-        val key = "correct|${entry.name}|${entry.revision}"
-        val id = draft.id(key)
-        val fields = Attendance.correctFields(entry, remarks, at, photo, id, facts.clockOffsetS)
-        val what = "Send the corrected check-in of ${Format.date(entry.attendanceDate)} again"
-        send(Unsent(key, id, "Correct a check-in", Attendance.CORRECT, Attendance.payload(fields), what), label to Attendance.placeLine(fence, label, at)) {
-            selfieAsked = false
-            correcting = null
-            result = Attendance.corrected(it.fields, waiting)
-        }
-    }
-
     val unanswered = draft.unanswered
     when {
         unanswered != null -> {
             BackHandler(onBack = onLeave)
             UnansweredView(
                 unanswered, trouble, sending, facts.online, fingerprint, "My days", onBack = onLeave,
-                onRetry = { send(unanswered, null to null) { result = if (unanswered.method == Attendance.CHECK_OUT) Attendance.checkedOut(it.fields) else if (unanswered.method == Attendance.CORRECT) Attendance.corrected(it.fields, waiting) else Attendance.checkedIn(it.fields, waiting) } },
+                onRetry = { send(unanswered, null to null) { result = if (unanswered.method == Attendance.CHECK_OUT) Attendance.checkedOut(it.fields) else Attendance.checkedIn(it.fields, waiting) } },
                 onDiscard = {
                     draft.discard()
                     trouble = null
@@ -327,15 +345,6 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 OutlineButton("Back to my attendance", ::home)
             }
         }
-        toCorrect != null -> {
-            val entrySite = sites.firstOrNull { it.name == toCorrect.site }
-            BackHandler(onBack = ::home)
-            CorrectView(
-                toCorrect, entrySite?.label ?: toCorrect.site, entrySite?.fence, entrySite?.selfPhotoRequired == true || selfieAsked, place, facts.online, trouble, refusal, sending, fingerprint, actions,
-                onRead = ::readPlace, onBack = ::home, onRefresh = { home(); actions.refresh() },
-                onSend = { remarks, photo, at -> correct(toCorrect, entrySite?.label ?: toCorrect.site, entrySite?.fence, remarks, photo, at) },
-            )
-        }
         else -> {
             BackHandler(onBack = onLeave)
             OwnHome(
@@ -345,7 +354,6 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null },
                 onRefresh = { refusal = null; trouble = null; actions.refresh() },
                 onCheckIn = ::checkIn, onCheckOut = ::checkOut,
-                onCorrect = { refusal = null; trouble = null; correcting = it; readPlace() },
             )
         }
     }
@@ -369,7 +377,7 @@ private fun AfterRefusal(refusal: AttendanceRefusal?, actions: AttendanceActions
 private fun OwnHome(
     facts: OwnFacts, site: CheckInSite?, place: PlaceRead?, waiting: Boolean, fingerprint: Boolean, selfieAsked: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
     actions: AttendanceActions, onBack: () -> Unit, onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: () -> Unit, onRefresh: () -> Unit,
-    onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit, onCorrect: (String) -> Unit,
+    onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit,
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -419,7 +427,6 @@ private fun OwnHome(
                     sending -> Status(StatusKind.WAIT, SENDING)
                     // Nothing is offered that cannot be sent now.
                     !facts.online -> Unit
-                    now.action == OwnAction.CORRECT && entry != null -> MainButton("Correct and send again", { onCorrect(entry.name) }, forward = true)
                     place == null -> Unit
                     now.action == OwnAction.CHECK_IN -> MainButton((if (selfie) "Take a selfie and check in" else "Check in") + without + with, { onCheckIn(site, place) })
                     now.action == OwnAction.CHECK_OUT && entry != null -> MainButton("Check out$without$with", { onCheckOut(site, entry, place) })
@@ -435,18 +442,14 @@ private fun OwnHome(
         else -> {
             for (entry in days.take(SHOWN_DAYS)) {
                 val (tone, word) = Attendance.ownWord(entry.state, waiting)
-                val state = EntryState.of(entry.state)
                 val line = listOfNotNull(
                     sites.orEmpty().firstOrNull { it.name == entry.site }?.label ?: entry.site,
                     entry.checkInTime?.let { "in ${Attendance.clock(it)}" },
                     entry.checkOutTime?.let { "out ${Attendance.clock(it)}" },
                     "no location".takeIf { entry.locationMissing },
                     "sent later".takeIf { entry.capturedOffline },
-                    entry.reviewRemarks?.takeIf { state == EntryState.RETURNED || state == EntryState.REJECTED }?.let { "reason: ${Format.short(it, 120)}" },
                 ).joinToString(" · ")
                 RowCard(R.drawable.ic_today, Format.date(entry.attendanceDate), line, pill = attendanceKind(tone) to word)
-                // Only while the server's state is "Returned": a rejected check-in is final.
-                if (state == EntryState.RETURNED) OutlineButton("Correct the check-in of ${Format.date(entry.attendanceDate)}", { onCorrect(entry.name) })
             }
             if (days.size > SHOWN_DAYS) Text("Older days are on the web desk.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
@@ -455,37 +458,3 @@ private fun OwnHome(
 
 /** How many of the newest days the list shows (the server sends up to 100). */
 private const val SHOWN_DAYS = 31
-
-@Composable
-private fun CorrectView(
-    entry: OwnEntry, siteLabel: String, fence: Fence?, selfie: Boolean, place: PlaceRead?, online: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean, fingerprint: Boolean,
-    actions: AttendanceActions, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSend: (remarks: String, photo: String?, at: PlaceRead) -> Unit,
-) = AttendancePage {
-    // In memory only, like everything a person types; the photo too.
-    var remarks by remember(entry.name) { mutableStateOf("") }
-    var photo by remember(entry.name) { mutableStateOf<String?>(null) }
-    var noPhoto by remember(entry.name) { mutableStateOf(false) }
-    TopBar(onBack = onBack)
-    Text("Correct your check-in", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    Text("${Format.date(entry.attendanceDate)}, $siteLabel", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-    entry.reviewRemarks?.let { Notice(StatusKind.WARN, "Returned by the approver. Reason: $it") }
-    Text("The check-in time stays the first one. The corrected check-in goes to the approver again.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-    ReasonField(remarks, { remarks = it.take(Attendance.MAX_REMARKS) }, "What did you correct? (needed)")
-    PlacePart(fence, siteLabel, place, actions, onRead)
-    if (place is PlaceRead.Missing) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
-    if (selfie) {
-        Status(if (photo == null) StatusKind.INFO else StatusKind.OK, if (photo == null) "A new selfie is needed only when the first check-in had none." else "A new selfie was taken and goes along.")
-        OutlineButton(if (photo == null) "Take a selfie" else "Take the selfie again", { actions.photo.take(true) { taken -> if (taken == null) noPhoto = true else { photo = taken; noPhoto = false } } })
-        if (noPhoto) Status(StatusKind.WARN, "No selfie was taken.")
-    }
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
-    AfterRefusal(refusal, actions, null, onRefresh)
-    when {
-        sending -> Status(StatusKind.WAIT, SENDING)
-        !online -> Notice(StatusKind.NONE, NO_CONNECTION_NOW)
-        remarks.isBlank() -> Status(StatusKind.INFO, "Say what you corrected. Then it can be sent.")
-        place == null -> Unit
-        else -> MainButton(if (fingerprint) "Send again with your fingerprint" else "Send again", { onSend(remarks, photo, place) })
-    }
-    OutlineButton("Do not send", onBack)
-}

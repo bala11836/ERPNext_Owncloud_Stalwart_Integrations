@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -114,7 +115,7 @@ internal val ServerTeamDraft = AttendanceDraft()
 internal fun forgetAttendanceDrafts() {
     ServerOwnDraft.clear()
     ServerTeamDraft.clear()
-    forgetStandInAttendanceDrafts()
+    TestParts.forgetDrafts()
 }
 
 /** The screens' actions against the server: saves run off the main thread and answer on it. */
@@ -148,10 +149,14 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.own() } }
-    val actions = serverActions(server, sign, rememberPhoneSenses(), refresh = { version++ })
-    when (val shown = facts) {
-        null -> Reading("your attendance")
-        else -> AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings)
+    val senses = rememberPhoneSenses()
+    val actions = serverActions(server, sign, senses, refresh = { version++ })
+    Box {
+        when (val shown = facts) {
+            null -> Reading("your attendance")
+            else -> AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings)
+        }
+        senses.Camera()
     }
 }
 
@@ -161,7 +166,8 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
-    val actions = serverActions(server, sign, rememberPhoneSenses(), refresh = { version++ })
+    val senses = rememberPhoneSenses()
+    val actions = serverActions(server, sign, senses, refresh = { version++ })
     val scope = rememberCoroutineScope()
     val pages = EntryPages(
         entry = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.entry(name) }) } },
@@ -169,8 +175,11 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         // it cannot be shown. Read `entry_photo`'s bytes when supervisors need it on the phone (README, "Not yet").
         photo = { _, done -> done(null) },
     )
-    when (val shown = facts) {
-        null -> Reading("your team")
-        else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft)
+    Box {
+        when (val shown = facts) {
+            null -> Reading("your team")
+            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft)
+        }
+        senses.Camera()
     }
 }

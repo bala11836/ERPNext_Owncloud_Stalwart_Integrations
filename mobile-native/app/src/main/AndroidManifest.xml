@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -16,15 +17,27 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Attendance: where the phone is when the person checks in or marks the team, asked for when first needed and
-         only while the app is in use. The photo is taken by the phone's camera app, so the app needs no camera
-         permission of its own. -->
+         only while the app is in use. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- The in-app camera for the selfie and the worker's photo, asked for when first needed; photos stay in memory
+         until they are sent. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
+    <!-- The phone's own voice (the face guide's fallback, copied from the face trial): Android 11 and newer show the
+         text-to-speech engines only when asked for. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:name=".ErpApp"
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network_security"
         android:dataExtractionRules="@xml/no_backup"
         android:fullBackupContent="@xml/no_backup_old"
         android:icon="@mipmap/ic_launcher"
@@ -81,16 +94,19 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
-        <!-- Lets the phone's camera app write the one attendance photo being taken into this app's private cache
-             (res/xml/photo_paths.xml), for that photo only. Not open to other apps. -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.photos"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
-        </provider>
         <!-- The phone asks Google for a delivery address only when the app asks for one, never by itself. -->
         <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <!-- MediaPipe (the face finder of the in-app camera) sends usage statistics to Google through Google's data
+             transport, with no switch to turn it off (tasks-core 1.2.3). The MD decided (30 November 2026) to keep
+             MediaPipe and block that sending: without its one backend (Google's) the transport refuses every event
+             before storing it, and its upload job deletes any left from earlier builds. The messaging library (alerts)
+             uses the same transport for its delivery statistics to Google: those are blocked as well, in line with
+             "the messaging part only: no analytics" (app/build.gradle.kts); receiving alerts does not use it. -->
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
+        <!-- ONNX Runtime (Kokoro's voice, copied from the face trial, 1 Dec 2026) starts usage statistics to Microsoft
+             (mobile.events.data.microsoft.com, with the phone's Android ID) from this starter. The face trial never sent
+             them because it had no Internet permission; this app has one, so the starter is removed and the address is
+             refused in network_security.xml, as for MediaPipe (the MD's choice of 30 November for usage statistics). -->
+        <provider android:name="ai.onnxruntime.TelemetryInitializer" android:authorities="${applicationId}.onnxruntime_telemetry_initializer" tools:node="remove" />
     </application>
 </manifest>

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import androidx.core.content.edit
+import com.example.erp.core.Access
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Door
 import com.example.erp.core.Earlier
@@ -330,7 +331,7 @@ class Account(
                     putInt(OFFLINE, start.lock.offlineHours)
                 }
                 SettingsInUse.now = start.settings.settings
-                show(Door.In(start.person, start.newerServer, start.settings.problems))
+                show(Door.In(start.person, start.newerServer, start.settings.problems, Access.facts(answer)))
             }
         }
         settle()
@@ -403,9 +404,11 @@ class Account(
      * 5. every alert on the phone, the reminder alarm and what the alerts remembered;
      * 6. who was signed in and the kept lock numbers (this class's plain file);
      * 7. the Data trace list;
-     * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs,
-     *    and a photo the camera left in the app's cache;
-     * 9. the settings in use, back to those of nobody.
+     * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
+     *    (photos are never written to the phone: the in-app camera keeps them in memory);
+     * 9. the settings in use, back to those of nobody;
+ * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
+ *     (`FaceKit.forget`, plan of 1 Dec).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * There are no cached lists yet; whichever piece adds one adds it here.
      */
@@ -418,12 +421,13 @@ class Account(
         freshOwner = null
         freshKey = null
         lock.forget()
+        // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
+        // does it too; here as well, so this list stays whole whatever the lock does.
+        com.example.erp.face.FaceKit.forget(app)
         prefs.edit(commit = true) { clear() }
         tracer.clear()
-        forgetHrDraft()
-        forgetTaskDraft()
+        TestParts.forgetDrafts()
         forgetAttendanceDrafts()
-        forgetPhotos(app)
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 
@@ -454,7 +458,7 @@ class Account(
                 BuildConfig.VERSION_NAME,
                 PhoneLock(context.applicationContext),
                 Tracer(),
-                if (BuildConfig.DEBUG) STAND_IN_SERVER else emptyMap(),
+                TestParts.serverSettings,
             ).also { one = it }
         }
 

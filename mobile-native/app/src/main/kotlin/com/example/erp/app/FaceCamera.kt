@@ -1,0 +1,357 @@
+package com.example.erp.app
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Base64
+import android.util.Size
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.scale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.core.FrameFacts
+import com.example.erp.core.PhotoCheck
+import com.google.mediapipe.framework.image.BitmapImageBuilder
+import com.google.mediapipe.tasks.core.BaseOptions
+import com.google.mediapipe.tasks.core.Delegate
+import com.google.mediapipe.tasks.vision.core.RunningMode
+import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.hypot
+
+/**
+ * The in-app camera (face plan of 30 November 2026, piece F-1): the photo can be taken only when the rule of `core`
+ * `PhotoCheck` says the frame is good (one face, its size, the middle, the light, sharp, three frames in a row). The
+ * check is made on the frames just before the shot, so a scene that changes in that moment can still slip through;
+ * the server checks again. In the dark the screen lights the face (selfie) or the torch goes on (worker).
+ * The photo is taken in memory only (never a file, never the gallery), made at most [PHOTO_SIDE] px and handed on as
+ * a data URL. [selfie]: the front camera. [onDone] gets the photo, or null when the person gave up.
+ */
+@Composable
+fun FaceCamera(selfie: Boolean, onDone: (String?) -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
+    var refused by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        refused = !granted
+    }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+    // Back from the phone's settings: allowed there is allowed here at once.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) allowed = true
+    }
+    Box(Modifier.fillMaxSize().background(Look.Ground).systemBarsPadding()) {
+        when {
+            allowed -> Viewfinder(selfie, onDone)
+            refused -> Column(Modifier.padding(Look.Gap).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Notice(StatusKind.WARN, "The camera is not allowed for this app, so no photo can be taken. Allow the camera in the app's settings.")
+                MainButton("Open the app's settings", {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                })
+                OutlineButton("Back", { onDone(null) })
+            }
+            else -> Status(StatusKind.WAIT, "Asking for the camera.", Modifier.padding(Look.Gap))
+        }
+    }
+}
+
+@Composable
+private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
+    val context = LocalContext.current
+    // The dialog's own window carries the screen light; the activity's only where there is no dialog.
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: LocalActivity.current?.window
+    val owner = LocalLifecycleOwner.current
+    var line by remember { mutableStateOf("Starting the camera.") }
+    var ready by remember { mutableStateOf(false) }
+    var lit by remember { mutableStateOf(false) }
+    var taking by remember { mutableStateOf(false) }
+    // False once the screen is left: every late frame and photo then changes nothing and answers nothing.
+    val alive = remember { AtomicBoolean(true) }
+    // The rear camera's torch, where the phone has one; the screen is always there for a selfie.
+    var canLight by remember { mutableStateOf(selfie) }
+    val main = remember { Handler(Looper.getMainLooper()) }
+    // One thread for the face finder and the photo; it is closed with the camera.
+    val worker = remember { Executors.newSingleThreadExecutor() }
+    val finder = remember { FaceFinder(context) }
+    val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    val shot = remember {
+        ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy(Size(PHOTO_SIDE, PHOTO_SIDE * 3 / 4), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER)).build())
+            .build()
+    }
+    var control by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
+
+    // The light, once the room is dark (P7): the screen at full brightness for a selfie, the torch for a worker.
+    fun light() {
+        if (!lit) return
+        if (selfie) window?.let { it.attributes = it.attributes.apply { screenBrightness = 1f } }
+        else control?.enableTorch(true)
+    }
+
+    DisposableEffect(selfie) {
+        val future = ProcessCameraProvider.getInstance(context)
+        var steady = PhotoCheck.Steady()
+        future.addListener({
+            if (!alive.get()) return@addListener
+            val provider = runCatching { future.get() }.getOrElse {
+                line = "The camera could not be opened."
+                return@addListener
+            }
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                .build()
+            analysis.setAnalyzer(worker) { proxy ->
+                if (!alive.get()) {
+                    proxy.close()
+                    return@setAnalyzer
+                }
+                val picture = runCatching { upright(proxy) }.getOrNull()
+                proxy.close()
+                val frame = picture?.let { runCatching { finder.look(it) }.onFailure { _ -> it.recycle() }.getOrNull() }
+                if (frame == null) {
+                    // The face finder could not start on this phone: said once, never a silent wait.
+                    if (finder.failed) main.post { if (alive.get()) line = "The face check could not start on this phone. Go back and mark by hand." }
+                    return@setAnalyzer
+                }
+                val (facts, overall) = frame
+                // No light to put on (a rear camera without a torch): the darker limit never applies.
+                steady = steady.next(facts, overall, canLight)
+                val problem = PhotoCheck.problem(facts, steady.lit)
+                val now = steady
+                main.post {
+                    if (!alive.get()) return@post
+                    ready = now.ready
+                    line = problem ?: if (now.ready) "Good. Take the photo." else "Hold still."
+                    if (now.lit && !lit) lit = true
+                }
+            }
+            try {
+                provider.unbindAll()
+                val camera = provider.bindToLifecycle(owner, if (selfie) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, shot)
+                control = camera.cameraControl
+                canLight = selfie || camera.cameraInfo.hasFlashUnit()
+                // The camera closes in the background and its torch with it: when it is open again, so is the light.
+                camera.cameraInfo.cameraState.observe(owner) { state -> if (state.type == CameraState.Type.OPEN) light() }
+                line = "Look at the camera."
+            } catch (e: IllegalArgumentException) {
+                line = if (selfie) "This phone has no front camera." else "This phone has no rear camera."
+            } catch (e: IllegalStateException) {
+                line = "The camera could not be opened."
+            }
+        }, ContextCompat.getMainExecutor(context))
+        onDispose {
+            alive.set(false)
+            if (future.isDone) runCatching { future.get().unbindAll() }
+            worker.execute { finder.close() }
+            worker.shutdown()
+            window?.let { it.attributes = it.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE } }
+        }
+    }
+    LaunchedEffect(lit, control) { light() }
+
+    fun take() {
+        if (!ready || taking) return
+        taking = true
+        line = "Taking the photo."
+        shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                val photo = runCatching { dataUrl(upright(image)) }.getOrNull()
+                image.close()
+                main.post {
+                    if (!alive.get()) return@post // left meanwhile: the photo goes nowhere
+                    taking = false
+                    if (photo == null) line = "The photo could not be used. Take it again." else onDone(photo)
+                }
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                main.post {
+                    if (!alive.get()) return@post
+                    taking = false
+                    line = "The photo could not be taken. Try again."
+                }
+            }
+        })
+    }
+
+    Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(if (selfie) "Your photo" else "The worker's photo", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        // The screen light for a selfie in the dark: a white ring round the picture.
+        val ring = if (lit && selfie) Modifier.border(24.dp, Look.ScreenLight, CircleShape) else Modifier
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(0.75f).then(ring).semantics { contentDescription = "Camera" }) {
+                AndroidView({ view }, Modifier.fillMaxSize())
+            }
+        }
+        Status(if (ready) StatusKind.OK else StatusKind.WAIT, line)
+        MainButton("Take the photo", ::take, enabled = ready && !taking)
+        OutlineButton("Back", { onDone(null) })
+    }
+}
+
+/** The longest side of a photo that is sent (plan of 30 November, 4.1: at most 1280 px). */
+private const val PHOTO_SIDE = 1280
+
+/** A camera picture turned upright. */
+private fun upright(image: ImageProxy): Bitmap {
+    val raw = image.toBitmap()
+    val turn = image.imageInfo.rotationDegrees
+    if (turn == 0) return raw
+    return Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, Matrix().apply { postRotate(turn.toFloat()) }, true).also { if (it !== raw) raw.recycle() }
+}
+
+/** The photo at most [PHOTO_SIDE] px as `data:image/jpeg;base64,...`. */
+private fun dataUrl(photo: Bitmap): String {
+    val scale = minOf(1f, PHOTO_SIDE.toFloat() / maxOf(photo.width, photo.height))
+    val sized = if (scale < 1f) photo.scale((photo.width * scale).toInt(), (photo.height * scale).toInt()) else photo
+    val out = ByteArrayOutputStream()
+    sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
+    if (sized !== photo) sized.recycle()
+    photo.recycle()
+    return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+}
+
+/**
+ * MediaPipe's face finder (Face Landmarker, its model in the app's assets): how many faces, where, and how far apart
+ * the eyes are; the face area's brightness and sharpness from its grey values. The graphics chip where it works,
+ * else the main processor. Used on one thread only.
+ */
+private class FaceFinder(context: Context) {
+    private val app = context.applicationContext
+    private var marker: FaceLandmarker? = null
+    private var last = 0L
+    private var shut = false
+
+    /** True when neither the graphics chip nor the main processor could start the face finder. */
+    @Volatile
+    var failed = false
+        private set
+
+    private fun make(delegate: Delegate): FaceLandmarker = FaceLandmarker.createFromOptions(
+        app,
+        FaceLandmarker.FaceLandmarkerOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL).setDelegate(delegate).build())
+            .setRunningMode(RunningMode.VIDEO)
+            .setNumFaces(2)
+            .build(),
+    )
+
+    /** The frame's facts and its overall brightness (for the light). The frame is recycled. */
+    fun look(frame: Bitmap): Pair<FrameFacts, Double> {
+        check(!shut && !failed) { "the face finder is closed or could not start" }
+        val found = marker ?: (runCatching { make(Delegate.GPU) }.getOrNull() ?: runCatching { make(Delegate.CPU) }.getOrElse { failed = true; throw it }).also { marker = it }
+        val stamp = maxOf(SystemClock.uptimeMillis(), last + 1).also { last = it }
+        val result = found.detectForVideo(BitmapImageBuilder(frame).build(), stamp)
+        val overall = PhotoCheck.brightness(grey(frame.scale(32, 24)))
+        val faces = result.faceLandmarks()
+        if (faces.size != 1) return FrameFacts(faces.size).also { frame.recycle() } to overall
+        val points = faces[0]
+        val w = frame.width
+        val h = frame.height
+        val xs = points.map { it.x() * w }
+        val ys = points.map { it.y() * h }
+        val left = xs.min().toInt().coerceIn(0, w - 2)
+        val top = ys.min().toInt().coerceIn(0, h - 2)
+        val right = xs.max().toInt().coerceIn(left + 1, w)
+        val bottom = ys.max().toInt().coerceIn(top + 1, h)
+        val face = Bitmap.createBitmap(frame, left, top, right - left, bottom - top)
+        val small = face.scale(160, maxOf(1, 160 * face.height / face.width))
+        if (face !== small && face !== frame) face.recycle()
+        val smallWidth = small.width
+        val smallHeight = small.height
+        val values = grey(small)
+        val facts = FrameFacts(
+            faces = 1,
+            // MediaPipe's points 33 and 263: the outer corners of the two eyes.
+            eyeGap = hypot((xs[33] - xs[263]).toDouble(), (ys[33] - ys[263]).toDouble()) / w,
+            centreX = (left + right) / 2.0 / w,
+            centreY = (top + bottom) / 2.0 / h,
+            brightness = PhotoCheck.brightness(values),
+            sharpness = PhotoCheck.sharpness(values, smallWidth, smallHeight),
+        )
+        frame.recycle()
+        return facts to overall
+    }
+
+    fun close() {
+        shut = true
+        marker?.close()
+        marker = null
+    }
+
+    /** The grey values of a picture, which is recycled. */
+    private fun grey(picture: Bitmap): IntArray {
+        val pixels = IntArray(picture.width * picture.height)
+        picture.getPixels(pixels, 0, picture.width, 0, 0, picture.width, picture.height)
+        picture.recycle()
+        return IntArray(pixels.size) { i ->
+            val c = pixels[i]
+            ((c shr 16 and 0xff) * 299 + (c shr 8 and 0xff) * 587 + (c and 0xff) * 114) / 1000
+        }
+    }
+
+    private companion object {
+        /** Google's Face Landmarker model (Apache-2.0), sha256 64184e22...0bc9ff, the one the trial ran on the Samsung. */
+        const val MODEL = "face_landmarker.task"
+    }
+}

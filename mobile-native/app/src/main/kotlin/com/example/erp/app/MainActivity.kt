@@ -32,6 +32,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
+import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
 import com.example.erp.core.Format
@@ -348,6 +349,8 @@ class MainActivity : FragmentActivity() {
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
                         signedIn = (now as? Door.In)?.let { "${it.person.fullName} (${it.person.user}), on ${account.config.host}" },
+                        // What this person may be shown (piece 2): the server's facts, the face files, the modules.
+                        screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
@@ -424,21 +427,8 @@ class MainActivity : FragmentActivity() {
     }
 
     /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */
-    private fun addSample(): Trace? = sampleTraces(tracer)
+    private fun addSample(): Trace? = TestParts.sampleTraces(tracer)
 }
 
 private const val TEST_NOTE = "test-note"
 private const val ASK_ALERTS = 7
-
-/** One failed and one complete made-up trace. Used by the test-build button and by the screen tests. */
-fun sampleTraces(tracer: Tracer): Trace? {
-    val bad = UUID.randomUUID().toString()
-    tracer.start(bad, "Sample: check-out refused")
-    listOf(Point.SCREEN, Point.PHONE_STORE, Point.GATEWAY).forEach { tracer.mark(bad, it, true) }
-    tracer.mark(bad, Point.NETWORK, true, tookMs = 420)
-    tracer.mark(bad, Point.SERVER, false, "refused by a server rule (417)", detail = "sample values: distance_m=180, radius_m=100")
-    val good = UUID.randomUUID().toString()
-    tracer.start(good, "Sample: check-in saved")
-    listOf(Point.SCREEN, Point.PHONE_STORE, Point.NETWORK, Point.GATEWAY, Point.SERVER).forEach { tracer.mark(good, it, true) }
-    return tracer.mark(good, Point.READ_BACK, true, "matches")
-}

@@ -86,6 +86,7 @@ class PhoneLock(context: Context) {
         runCatching { store().deleteEntry(ALIAS) }
         Safe.wipe(app) // what the lost key protected can never be opened again
         Session.lock() // also when the key went while the app was open
+        com.example.erp.face.FaceKit.forget(app) // the face files were sealed with it too; after the lock, so none is written again (plan of 1 Dec)
         val first = loss ?: why // a later look at the empty store must not replace the real reason
         prefs.edit(commit = true) { clear(); putString(LOSS, first.name) }
         // After the key is marked gone, so a signal arriving now is refused: no alert stays behind for a key that is gone.
@@ -101,6 +102,7 @@ class PhoneLock(context: Context) {
         runCatching { store().deleteEntry(ALIAS) }
         Safe.wipe(app)
         Session.lock()
+        com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
         prefs.edit(commit = true) { clear() }
         AlertCenter.clear(app)
     }
@@ -161,6 +163,7 @@ class PhoneLock(context: Context) {
             val dataKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
             val locked = matched.iv + matched.doFinal(dataKey)
             Safe.wipe(app) // a new key starts with an empty safe
+            com.example.erp.face.FaceKit.forget(app) // and with no face files (plan of 1 Dec)
             prefs.edit(commit = true) { clear(); putString(WRAPPED, Base64.encodeToString(locked, Base64.NO_WRAP)) }
             LockResult.Opened(dataKey)
         }

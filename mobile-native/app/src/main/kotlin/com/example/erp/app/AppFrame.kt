@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Lead
 import com.example.erp.core.Palette
+import com.example.erp.core.Screen
 import com.example.erp.core.Trace
 
 /**
@@ -41,49 +42,52 @@ import com.example.erp.core.Trace
  * the rest). The app opens on Cockpit. A place whose real screen does not exist yet is shown in test builds only,
  * so the real app never offers a place that leads nowhere.
  */
-enum class Place(val label: String, val title: String, val icon: Int, val testOnly: Boolean = false, val module: String? = null) {
+enum class Place(val label: String, val title: String, val icon: Int, val testOnly: Boolean = false, val module: String? = null, val screen: Screen? = null) {
     /** Cockpit against a stand-in with made-up days, until sign-in exists. Test builds only. */
-    COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, testOnly = true, module = "cockpit"),
+    COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, testOnly = true, module = "cockpit", screen = Screen.COCKPIT),
 
     /** The tasks against a stand-in (the owner's draft #169), until sign-in and the tasks server exist. Test builds only. */
-    TASKS("Tasks", "Tasks", R.drawable.ic_tasks, testOnly = true, module = "tasks"),
+    TASKS("Tasks", "Tasks", R.drawable.ic_tasks, testOnly = true, module = "tasks", screen = Screen.TASKS),
 
     /** Inbox against a stand-in with made-up items, until sign-in exists. Test builds only. */
-    INBOX("Inbox", "Inbox", R.drawable.ic_inbox, testOnly = true, module = "inbox"),
+    INBOX("Inbox", "Inbox", R.drawable.ic_inbox, testOnly = true, module = "inbox", screen = Screen.INBOX),
 
     /** The chat screens against a stand-in, until the chat server and sign-in exist. Test builds only. */
-    CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat"),
+    CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
 
     /** Always there, whatever modules are on (A12). */
-    MORE("More", "More", R.drawable.ic_more),
+    MORE("More", "More", R.drawable.ic_more, screen = Screen.MORE),
 }
 
 /** The three groups of More (owner, 29 Nov: "More in three groups"). */
 enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }
 
 /** What "More" leads to. Each opens a finished screen and leads back. */
-enum class Tool(val title: String, val text: String, val icon: Int, val group: Group, val testOnly: Boolean = false, val module: String? = null, val needsServer: Boolean = false) {
+enum class Tool(val title: String, val text: String, val icon: Int, val group: Group, val testOnly: Boolean = false, val module: String? = null, val needsServer: Boolean = false, val screen: Screen? = null) {
     /** The person's own check-in and check-out: the server's when someone is signed in, else the stand-in (test builds). */
-    ATTENDANCE("My attendance", "Check in and out at your site, with the place and, where the site asks, a selfie.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true),
+    ATTENDANCE("My attendance", "Check in and out at your site, with the place and, where the site asks, a selfie.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_ATTENDANCE),
 
     /** Marking the team that has no phones, and sending it for approval: the server's, or the stand-in (test builds). */
-    TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true),
+    TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
 
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
-    MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail"),
+    MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
     /** Leave, attendance, payslips and holidays against a stand-in, until sign-in exists. Test builds only. */
-    HR("HR", "Leave, your attendance, payslips, holidays. Stand-in. Test builds.", R.drawable.ic_person, Group.WORK, testOnly = true, module = "hr"),
-    ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP),
-    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP),
-    PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP),
-    TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP),
+    HR("HR", "Leave, your attendance, payslips, holidays. Stand-in. Test builds.", R.drawable.ic_person, Group.WORK, testOnly = true, module = "hr", screen = Screen.MY_HR),
+    ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
+    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
+    PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
+    TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP, screen = Screen.TRACE),
 
     /** Against a stand-in until the server keeps delegations and checks them. Test builds only. */
     DELEGATION("Delegation", "Your approvals to your deputy or a peer while you are on leave. Stand-in. Test builds.", R.drawable.ic_forward, Group.TEST, testOnly = true),
 
     /** The Welcome screens against a stand-in: the access request has no server part yet, and the sign-in's screens are shown in every state. Test builds only. */
     WELCOME("Welcome preview", "The first-start screens against a stand-in. Test builds.", R.drawable.ic_key, Group.TEST, testOnly = true),
+
+    /** The face trial's own home screen inside this app, to compare the two side by side (MD, 1 Dec 2026). Test builds only. */
+    FACE_TEST("Face trial", "The face trial's screen in this app: register, check, results. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
@@ -133,6 +137,9 @@ class FrameState(
     val attendance: ServerAttendance? = null,
     /** The server is one this app was not built against (its `contract` is unknown to the app). */
     val newerServer: Boolean = false,
+    /** What the signed-in person may be shown, from the server's facts about them (core Access); null when nobody is
+     *  signed in (a test build then shows everything with its stand-ins). */
+    val screens: Set<Screen>? = null,
 )
 
 /** How long the line of an alert stays at the top of the open app. */
@@ -172,9 +179,11 @@ fun AppFrame(
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
     val changeSettings: (AppSettings) -> Unit = { settings = it; onSettings(it) }
     // A module the server switched off is not shown (B43); More and its own screens always stay.
-    val places = Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) }
+    // The person's roles decide too (piece 2): a place or tool whose screen they may not use is not shown.
+    val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
+    val places = Place.entries.filter { (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
-        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null)
+        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -188,16 +197,16 @@ fun AppFrame(
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
     // A tap on an alert asks for a place. Only a place this build shows is opened; the wish is then forgotten.
     var jump by remember { mutableStateOf<InboxJump?>(null) }
-    val delegationStandIn = remember { DelegationStandIn() }
+    val testState = TestParts.rememberState()
     // The numbers on the bar. Made up with the stand-ins, so only in test builds: a real build shows none until the
     // servers' own counts exist (never a count of alerts; cleanup list). Review, 30 Nov: More showed a made-up "2".
     val counts = remember {
         val now = LocalDateTime.now()
         if (!state.testBuild) mutableStateMapOf()
-        else mutableStateMapOf(Place.TASKS to standInTasksWaiting(now, settings.tasksCount), Place.INBOX to standInWaiting(now), Place.CHAT to standInUnreadChats(now), Place.MORE to standInUnreadMails(now))
+        else mutableStateMapOf<Place, Int>().apply { putAll(TestParts.counts(now, settings.tasksCount)) }
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
-    LaunchedEffect(settings.tasksCount) { if (state.testBuild) counts[Place.TASKS] = standInTasksWaiting(LocalDateTime.now(), settings.tasksCount) }
+    LaunchedEffect(settings.tasksCount) { if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
     // Looking at a place is what its alert asked for: the alert goes. Approvals stay until they are decided.
     LaunchedEffect(place, tool) {
         when {
@@ -241,20 +250,20 @@ fun AppFrame(
             // Something that waits for the person arrived while they are in the app: one line, no page over their work.
             if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
             when (place) {
-                Place.COCKPIT -> TodayPreviewScreen(open = leads, onOpen = {
+                Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {
                     when (it) {
                         Lead.INBOX -> go(Place.INBOX)
                         Lead.CHAT -> go(Place.CHAT)
                         Lead.MAIL -> { go(Place.MORE); open(Tool.MAIL) }
                     }
                 })
-                Place.TASKS -> TasksPreviewScreen(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
-                Place.INBOX -> InboxPreviewScreen(sign, jump = jump, onJumped = { jump = null }, standIn = delegationStandIn, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
-                Place.CHAT -> ChatPreviewScreen(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings)
+                Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
+                Place.INBOX -> TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
+                Place.CHAT -> TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings)
                 Place.MORE -> MoreScreen(
                     state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onSafeNote, onTryConnection, sign,
-                    delegationStandIn, unreadMail = mailCount(counts),
-                    mail = { leave -> MailPreviewScreen(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) },
+                    testState, unreadMail = mailCount(counts),
+                    mail = { leave -> TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
                 )
             }
@@ -275,7 +284,7 @@ private fun MoreScreen(
     onSafeNote: (() -> Unit)?,
     onTryConnection: (() -> Unit)?,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
-    delegationStandIn: DelegationStandIn,
+    testState: Any,
     unreadMail: Int,
     mail: @Composable (leave: () -> Unit) -> Unit,
     settings: AppSettings,
@@ -307,18 +316,22 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.HR) {
-        HrPreviewScreen(sign, onLeave = { onTool(null) }, settings = settings)
+        TestParts.Hr(sign, onLeave = { onTool(null) }, settings = settings)
         return
     }
     if (tool == Tool.ATTENDANCE) {
         val server = state.attendance
         if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings)
-        else AttendancePreviewScreen(sign, onLeave = { onTool(null) }, settings = settings)
+        else TestParts.Attendance(sign, onLeave = { onTool(null) }, settings = settings)
+        return
+    }
+    if (tool == Tool.FACE_TEST) {
+        TestParts.FaceTest(onBack = { onTool(null) })
         return
     }
     if (tool == Tool.TEAM) {
         val server = state.attendance
-        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }) else TeamPreviewScreen(sign, onLeave = { onTool(null) })
+        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }) else TestParts.Team(sign, onLeave = { onTool(null) })
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -326,13 +339,13 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.ATTENDANCE, Tool.TEAM -> Unit // drawn above
+                Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACE_TEST -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut)
-                Tool.WELCOME -> WelcomePreviewScreen()
-                Tool.DELEGATION -> DelegationPreviewScreen(delegationStandIn, sign)
+                Tool.WELCOME -> TestParts.Welcome()
+                Tool.DELEGATION -> TestParts.Delegation(testState, sign)
                 Tool.ALERTS -> AlertsScreen(state.alerts, state.testBuild, alertActions, settings.remindHours)
-                Tool.SETTINGS -> SettingsPreviewScreen(settings, state.settingProblems, onSettings)
+                Tool.SETTINGS -> TestParts.Settings(settings, state.settingProblems, onSettings)
                 Tool.DISPLAY -> DisplayScreen(
                     state.palette,
                     hasLightSensor = state.hasLightSensor,

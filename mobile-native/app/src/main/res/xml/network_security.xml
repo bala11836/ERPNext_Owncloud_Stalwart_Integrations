@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Encrypted connections only (as before), and none at all to Google's and Microsoft's logging addresses: MediaPipe's own
+     engine carries an uploader for usage statistics that the manifest's block may not cover, so the app refuses
+     those addresses outright (MD, 30 November 2026). The pin can match no certificate. Alerts are not affected:
+     they arrive through Google Play services, not through the app's own connections. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">play.googleapis.com</domain>
+        <domain includeSubdomains="true">firebaselogging.googleapis.com</domain>
+        <domain includeSubdomains="true">firebaselogging-pa.googleapis.com</domain>
+        <!-- ONNX Runtime's usage statistics to Microsoft (the voice engine; 1 Dec 2026). -->
+        <domain includeSubdomains="true">events.data.microsoft.com</domain>
+        <pin-set>
+            <pin digest="SHA-256">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</pin>
+            <!-- A second pin that can match no certificate either: lint asks for a backup pin. -->
+            <pin digest="SHA-256">//////////////////////////////////////////8=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>

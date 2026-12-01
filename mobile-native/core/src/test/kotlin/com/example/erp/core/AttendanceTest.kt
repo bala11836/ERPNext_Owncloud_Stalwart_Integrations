@@ -177,12 +177,14 @@ class AttendanceTest {
         assertEquals(OwnAction.CHECK_OUT, action("Submitted"))
         assertEquals(OwnAction.CHECK_OUT, action("Approved"))
         assertNull(action("Submitted", at.plusHours(1)))
-        assertEquals(OwnAction.CORRECT, action("Returned"))
+        // No return for correction (P155): an older "Returned" entry is shown as rejected, with nothing to do.
+        assertNull(action("Returned"))
         assertNull("a rejection is final", action("Rejected"))
         assertNull("an unknown word allows nothing", action("Archived"))
         assertNull(action("Pending Verification"))
-        assertEquals("Your check-in was returned to correct. Reason: Photo unclear", Attendance.ownNow(site, listOf(entry("Returned", remarks = "Photo unclear"))).line)
-        assertTrue(Attendance.ownNow(site, listOf(entry("Rejected", remarks = "Photo unclear"))).line.startsWith("Your check-in was rejected. A rejection is final"))
+        val rejected = "Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it."
+        assertEquals(rejected, Attendance.ownNow(site, listOf(entry("Returned", remarks = "Photo unclear"))).line)
+        assertEquals(rejected, Attendance.ownNow(site, listOf(entry("Rejected", remarks = "Photo unclear"))).line)
         // Closed by the system, not by the person: said so.
         assertEquals("Checked in at 08:57, checked out at 20:57 by the system. Present.", Attendance.ownNow(site, listOf(entry("Approved", out = at.plusHours(12), method = "Automatic (12 hours)"))).line)
         // No shift now: nothing to do, said plainly.
@@ -196,22 +198,10 @@ class AttendanceTest {
         for (waiting in listOf(true, false)) {
             assertEquals(Tone.GOOD to "Present", Attendance.ownWord("Approved", waiting))
             assertEquals(Tone.WRONG to "Rejected", Attendance.ownWord("Rejected", waiting))
-            assertEquals(Tone.WRONG to "Returned", Attendance.ownWord("Returned", waiting))
+            // No return for correction (P155): an older returned entry reads as rejected.
+            assertEquals(Tone.WRONG to "Rejected", Attendance.ownWord("Returned", waiting))
             assertEquals(Tone.CARE to "Unknown", Attendance.ownWord("Archived", waiting))
         }
-    }
-
-    @Test
-    fun o16_aCorrection_carriesTheEntryItsRevisionWhatWasCorrectedAndAFreshPlace() {
-        val sent = Attendance.correctFields(entry("Returned"), "  Stood at the gate  ", inside, null, "req-0000000000000001", 0)
-        assertEquals("FAE-1", sent["name"])
-        assertEquals(3, sent["revision"])
-        assertEquals("Stood at the gate", sent["remarks"])
-        assertEquals(17.0, sent["latitude"])
-        assertFalse("photo" in sent)
-        assertEquals("data:x", Attendance.correctFields(entry("Returned"), "r", inside, "data:x", "req-0000000000000001", 0)["photo"])
-        assertEquals(After.REASON, Attendance.refusal("reason_needed", "x").after)
-        assertEquals(After.REFRESH, Attendance.refusal("not_returned", "x").after)
     }
 
     @Test
@@ -224,7 +214,6 @@ class AttendanceTest {
         assertEquals("Checked in. The server answered a state this app does not know.", Attendance.checkedIn(mapOf("name" to "FAE-1"), true))
         assertEquals("Checked out at 18:04.", Attendance.checkedOut(mapOf("check_out_time" to "2026-11-30 18:04:00", "checkout_method" to "Self check-out")))
         assertEquals("Checked out at 18:04. No location was recorded.", Attendance.checkedOut(mapOf("check_out_time" to "2026-11-30 18:04:00", "checkout_method" to "Self check-out, no location")))
-        assertEquals("Sent again. With the approver: waiting for approval.", Attendance.corrected(mapOf("state" to "Submitted"), true))
     }
 
     @Test
@@ -253,9 +242,11 @@ class AttendanceTest {
         assertEquals("T4: recorded by another supervisor", null to "Recorded by another supervisor.", Attendance.workerAction(worker("W3", "Submitted", entry = null), "ME"))
         assertEquals(WorkerAction.CHANGE to null, Attendance.workerAction(worker("W1", "Draft", "FAE-9", edit = true), "ME"))
         assertEquals(WorkerAction.OPEN to null, Attendance.workerAction(worker("W1", "Submitted", "FAE-9"), "ME"))
-        assertEquals("T12", WorkerAction.CHANGE to "Returned to you to correct.", Attendance.workerAction(worker("W1", "Returned", "FAE-9", edit = true), "ME"))
-        assertEquals("a returned entry I may not edit is only opened", WorkerAction.OPEN to null, Attendance.workerAction(worker("W1", "Returned", "FAE-9"), "ME"))
-        assertEquals("T13: even if the server said can_edit", WorkerAction.OPEN to "Rejected: final. The day is not counted.", Attendance.workerAction(worker("W1", "Rejected", "FAE-9", edit = true), "ME"))
+        val rejected = WorkerAction.OPEN to "Rejected: final. The day is not counted. HR and the admin will review it."
+        // T12: no return for correction (P155); an older returned entry is rejected and only opened, even with can_edit.
+        assertEquals("T12", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9", edit = true), "ME"))
+        assertEquals("a returned entry I may not edit is only opened", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9"), "ME"))
+        assertEquals("T13: even if the server said can_edit", rejected, Attendance.workerAction(worker("W1", "Rejected", "FAE-9", edit = true), "ME"))
         assertEquals("T14", null to "The server gave a state this app does not know.", Attendance.workerAction(worker("W1", "Archived", "FAE-9", edit = true), "ME"))
     }
 

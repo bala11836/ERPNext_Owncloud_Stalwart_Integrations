@@ -2,13 +2,9 @@ package com.example.erp.app
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.location.LocationManager
 import android.net.Uri
 import android.os.CancellationSignal
@@ -16,67 +12,81 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.location.LocationCompat
 import androidx.core.location.LocationManagerCompat
 import com.example.erp.core.NoPlace
+import com.example.erp.face.FaceCheck
+import com.example.erp.face.FaceKit
 import com.example.erp.core.PlaceRead
-import java.io.ByteArrayOutputStream
-import java.io.File
 import java.time.LocalDateTime
-import kotlin.concurrent.thread
 
-/** Where the phone is and a fresh photo, as the attendance screens ask for them; [settings] opens the phone's location settings. */
-class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: () -> Unit)
+/**
+ * Where the phone is and a fresh photo, as the attendance screens ask for them; [settings] opens the phone's location
+ * settings. [Camera] must be drawn over the screen that asked: it is the in-app camera while a photo is asked for.
+ */
+class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: () -> Unit, private val asking: MutableState<Ask?>) {
+    /** A photo asked for: which camera, whose face (none: a photo only), and who gets the answer. */
+    class Ask(val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val done: (FaceShot?) -> Unit)
 
-/** One question at a time waits for the phone's answer (a permission, the camera); a second waits for nothing. */
+    /**
+     * The camera as a full-screen dialog of its own: nothing below can be tapped or reached by Back or the screen
+     * reader while it is open. One answer per ask: a photo that arrives after Back, or Back after a photo, changes
+     * nothing (review, 30 Nov: a check-in could be sent after Back).
+     */
+    @Composable
+    fun Camera() {
+        val ask = asking.value ?: return
+        val answer = { shot: FaceShot? -> answerOnce(asking, ask, shot) }
+        val context = LocalContext.current
+        // SecureOn: a worker's live face never shows in a screenshot or in the phone's list of recent apps (MD, 30 Nov).
+        Dialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+            // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
+            // ponytail: without them the F-1 camera and its "Take the photo" button stay (cleanup 2.47).
+            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, answer)
+            else FaceCamera(ask.selfie) { photo -> answer(photo?.let(::FaceShot)) }
+        }
+    }
+}
+
+/** The answer to one photo ask goes on once, and only while that ask is the open one. */
+internal fun answerOnce(asking: MutableState<PhoneSenses.Ask?>, ask: PhoneSenses.Ask, shot: FaceShot?) {
+    if (asking.value !== ask) return
+    asking.value = null
+    ask.done(shot)
+}
+
+/** One question at a time waits for the phone's answer (a permission); a second waits for nothing. */
 private class Waiting<T> {
     var done: ((T) -> Unit)? = null
 }
 
 /**
- * The phone's own location service and camera:
+ * The phone's own location service and the in-app camera:
  * - the place: precise location while the app is in use, asked for when first needed; one fresh fix from the
  *   satellites (or the network where they are off), never a stored one, within [FIX_MS]; the phone's own "made up"
  *   mark; the time of the fix itself;
- * - the photo: the phone's camera app takes it into this app's private cache (never the gallery); it is turned
- *   upright, made smaller, handed on as a data URL and the file deleted at once. The front camera is asked for a
- *   selfie; a camera app that ignores the wish opens its last camera, and the person turns it.
- *   ponytail: the camera app's photo is not proven to be from the camera; the in-app camera (face plan, piece F-1)
- *   replaces it.
+ * - the photo: [FaceCamera], taken in memory only when the frame is good (`core` `PhotoCheck`).
  */
 @Composable
 fun rememberPhoneSenses(): PhoneSenses {
     val context = LocalContext.current.applicationContext
     val placeWaits = remember { Waiting<PlaceRead>() }
-    val photoWaits = remember { Waiting<String?>() }
-    val camera = remember { Camera() }
+    val asking = remember { mutableStateOf<PhoneSenses.Ask?>(null) }
     val askPlace = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         val done = placeWaits.done ?: return@rememberLauncherForActivityResult
         placeWaits.done = null
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) readPlace(context, done) else done(PlaceRead.Missing(NoPlace.PERMISSION_REFUSED))
-    }
-    val takePhoto = rememberLauncherForActivityResult(camera) { taken ->
-        val file = photoFile(context)
-        // The screen that asked may be gone (the phone ended the app while the camera was open): the photo goes anyway.
-        val done = photoWaits.done ?: run {
-            file.delete()
-            return@rememberLauncherForActivityResult
-        }
-        photoWaits.done = null
-        // Decoding a camera photo takes a moment: off the main thread, the answer back on it.
-        thread {
-            val photo = if (taken) runCatching { dataUrl(file) }.getOrNull() else null
-            file.delete()
-            Handler(Looper.getMainLooper()).post { done(photo) }
-        }
     }
     return remember {
         PhoneSenses(
@@ -88,17 +98,14 @@ fun rememberPhoneSenses(): PhoneSenses {
                     askPlace.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }
             },
-            photo = PhotoTaker { selfie, done ->
-                if (photoWaits.done != null) return@PhotoTaker
-                val file = photoFile(context).apply { parentFile?.mkdirs(); delete() }
-                val uri: Uri = FileProvider.getUriForFile(context, context.packageName + PHOTO_AUTHORITY, file)
-                camera.front = selfie
-                photoWaits.done = done
-                try {
-                    takePhoto.launch(uri)
-                } catch (e: ActivityNotFoundException) {
-                    photoWaits.done = null
-                    done(null) // no camera app on this phone
+            // A second ask while the camera is open is the same tap twice: the camera already answers the first.
+            photo = object : PhotoTaker {
+                override fun take(selfie: Boolean, done: (photo: String?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(selfie) { done(it?.photo) }
+                }
+
+                override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(selfie, who, candidates, face = true, done = done)
                 }
             },
             // Not allowed: the app's own page, where precise location is switched on; otherwise the phone's location switch.
@@ -108,38 +115,15 @@ fun rememberPhoneSenses(): PhoneSenses {
                 else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                 context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             },
+            asking = asking,
         )
     }
 }
 
-/** The phone's camera app, asked for the front camera for a selfie (the extras are the ones camera apps read). */
-private class Camera : ActivityResultContracts.TakePicture() {
-    var front = false
-
-    override fun createIntent(context: Context, input: Uri): Intent = super.createIntent(context, input).apply {
-        if (front) {
-            putExtra("android.intent.extras.CAMERA_FACING", 1)
-            putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
-            putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
-        }
-    }
-}
-
-private const val PHOTO_AUTHORITY = ".photos"
-
 /** A fix must come within this time, or the place is "none in time" (a technical limit, not a setting). */
 private const val FIX_MS = 20_000L
 
-/** The longest side of a photo that is sent; well within the server's 3 MB. */
-private const val PHOTO_SIDE = 1600
 
-/** Where the camera app writes the one photo being taken; the folder the FileProvider shares (res/xml/photo_paths.xml). */
-private fun photoFile(context: Context) = File(File(context.cacheDir, "photos"), "attendance.jpg")
-
-/** At the app's start and at sign-out: a photo left behind (the app ended while the camera was open) goes. */
-internal fun forgetPhotos(context: Context) {
-    File(context.applicationContext.cacheDir, "photos").deleteRecursively()
-}
 
 @SuppressLint("MissingPermission") // asked for just before; a refused permission never reaches here
 private fun readPlace(context: Context, done: (PlaceRead) -> Unit) {
@@ -170,28 +154,3 @@ private fun readPlace(context: Context, done: (PlaceRead) -> Unit) {
 }
 
 private const val UNKNOWN_ACCURACY_M = 100_000.0
-
-/** The photo upright, its longest side at most [PHOTO_SIDE], as `data:image/jpeg;base64,...`. Nothing else of the file goes. */
-// The platform's ExifInterface: the faults lint warns of were fixed in Android 7, below this app's 9, so no extra library.
-@SuppressLint("ExifInterface")
-private fun dataUrl(file: File): String? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= PHOTO_SIDE) sample *= 2
-    val decoded = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    val exif = android.media.ExifInterface(file.path)
-    val turn = when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
-        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-        else -> 0f
-    }
-    val scale = minOf(1f, PHOTO_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
-    val matrix = Matrix().apply { postRotate(turn); postScale(scale, scale) }
-    val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-    val out = ByteArrayOutputStream()
-    upright.compress(Bitmap.CompressFormat.JPEG, 85, out)
-    return "data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-}

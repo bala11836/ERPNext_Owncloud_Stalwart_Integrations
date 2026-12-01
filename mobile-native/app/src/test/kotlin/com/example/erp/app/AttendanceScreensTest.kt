@@ -116,6 +116,10 @@ class AttendanceScreensTest {
         var place: PlaceRead = inside
         var photo: String? = "data:image/jpeg;base64,AAAA"
         var photos = 0
+        /** What the phone's face check says about the next capture (plan of 1 Dec); null: no face check. */
+        var verdict: FaceVerdict? = null
+        /** Whose face the last capture had to be. */
+        var faceOf: String? = null
         var refreshed = 0
         var settingsOpened = 0
         var holding = false
@@ -131,7 +135,14 @@ class AttendanceScreensTest {
                 if (holding) held = deliver else deliver()
             },
             place = { done -> done(place) },
-            photo = { _, done -> photos++; done(photo) },
+            photo = object : PhotoTaker {
+                override fun take(selfie: Boolean, done: (photo: String?) -> Unit) { photos++; done(photo) }
+                override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, done: (FaceShot?) -> Unit) {
+                    photos++
+                    faceOf = who?.employee
+                    done(photo?.let { FaceShot(it, verdict) })
+                }
+            },
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
         )
@@ -230,18 +241,9 @@ class AttendanceScreensTest {
         checkLayout("$name / office")
         tap("Site A")
 
-        tap("Correct the check-in of 28 Nov 2026")
-        heading("Correct your check-in")
-        shown("Returned by the approver. Reason: The selfie is too dark.")
-        shown("Say what you corrected. Then it can be sent.")
-        checkLayout("$name / correct")
-        tap("Take a selfie")
-        shown("A new selfie was taken and goes along.")
-        tap("Do not send")
-        heading("My attendance")
-        tap("Correct the check-in of 28 Nov 2026")
-        back()
-        heading("My attendance")
+        // No return for correction (P155): no day can be corrected, and a rejection shows no reason.
+        cannotBeTapped("Correct")
+        absent("reason:")
 
         tap("Take a selfie and check in")
         shown("Checked in at 09:00. With the approver: waiting for approval.")
@@ -277,7 +279,7 @@ class AttendanceScreensTest {
         previewTeam(palette)
         val name = palette.name
         heading("My team")
-        shown("Marked 1 of 3 for 30 Nov 2026. Sent: 0.")
+        shown("Marked 1 of 3 for 30 Nov 2026. Sent: 1.")
         shown("Nothing to send: none of your drafts is waiting.")
         checkLayout("$name / team")
         tap("Only those still to mark")
@@ -304,12 +306,13 @@ class AttendanceScreensTest {
         tap("Do not save")
         heading("My team")
 
-        // T12: the returned entry says why, and is corrected without a new photo.
+        // T13: no return for correction (P155): the rejected entry is opened, says so and offers nothing to change.
         tap("Worker C")
-        shown("Returned to correct. Reason: The photo shows another person. Take it again.")
-        tap("Present")
-        shown("The entry keeps its photo unless a new one is taken.")
-        tap("Do not save")
+        shown("Rejected. HR and the admin will review it.")
+        shown("A rejection is final.")
+        for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
+        checkLayout("$name / rejected entry")
+        if (wide) tap("Close") else back()
 
         // T22: after a save the next worker still to mark opens by itself.
         tap("Worker B")
@@ -320,7 +323,7 @@ class AttendanceScreensTest {
         heading("Worker A")
         checkLayout("$name / next worker")
         tap("Do not save")
-        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 0.")
+        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 1.")
 
         tap("Send 1 for approval")
         heading("Send for approval")
@@ -336,7 +339,7 @@ class AttendanceScreensTest {
         shown("Worker B: with the approver.")
         checkLayout("$name / sent")
         tap("Back to the team")
-        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 1.")
+        shown("Marked 2 of 3 for 30 Nov 2026. Sent: 2.")
 
         // A sent entry is opened, not changed.
         tap("Worker B")
@@ -347,7 +350,7 @@ class AttendanceScreensTest {
 
         tap("My sent records")
         heading("My sent records")
-        shown("reason: Was not on site.")
+        absent("reason:")
         checkLayout("$name / records")
         tap("Worker A")
         heading("Worker A")
@@ -618,7 +621,9 @@ class AttendanceScreensTest {
         val script = Script()
         fun entry(state: String, out: LocalDateTime? = null) = OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, state, now, out, reviewRemarks = "Photo unclear", revision = 3)
         showOwn(script, ownFacts.copy(days = listOf(entry("Rejected"))))
-        shown("Your check-in was rejected. A rejection is final: the day is not counted. Reason: Photo unclear")
+        // No reason is shown on a rejection (P155), even when an older entry carries one.
+        shown("Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.")
+        absent("Photo unclear")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Archived")))
         compose.waitForIdle()
@@ -628,10 +633,13 @@ class AttendanceScreensTest {
         compose.waitForIdle()
         shown("Checked in at 09:00, checked out at 18:00. Present.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
+        // An older returned entry reads as rejected and offers nothing (P155).
         ownFacts = ownFacts.copy(days = listOf(entry("Returned")))
         compose.waitForIdle()
-        tap("Correct and send again")
-        heading("Correct your check-in")
+        shown("Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.")
+        for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
+        absent("Photo unclear")
+        assertTrue("nothing was sent", script.sent.isEmpty())
     }
 
     @Test
@@ -645,32 +653,22 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun o16_aReturnedCheckIn_isCorrectedWithAReasonAndARejectedOneNever() {
+    fun o16_noDayIsCorrected_aRejectedOneIsFinal() {
         previewOwn()
-        // 27 November was rejected: final.
+        // 27 November was rejected: final, with no way to correct it (P155).
         cannotBeTapped("27 Nov 2026")
-        tap("Correct the check-in of 28 Nov 2026")
-        absent("Send again")
-        type("Took the selfie in the light")
-        tap("Send again")
-        shown("Sent again. With the approver: waiting for approval.")
-        tap("Back to my attendance")
-        cannotBeTapped("28 Nov 2026")
+        cannotBeTapped("Correct")
     }
 
     @Test
-    fun o16_aCorrection_sendsTheEntryItsRevisionAndTheReasonAndARefusalKeepsTheForm() {
-        val script = Script(Reply.Answer(417, "Only a returned check-in can be corrected.", mapOf("code" to "not_returned")))
+    fun o16_anOlderReturnedDay_readsAsRejectedWithNoReasonAndNoCorrection() {
+        val script = Script()
         showOwn(script, ownFacts.copy(days = listOf(OwnEntry("FAE-5", "SITE-A", "SHIFT-DAY", today.minusDays(2), "Returned", now.minusDays(2), revision = 4, reviewRemarks = "Too dark"))))
-        tap("Correct the check-in of 28 Nov 2026")
-        type("Stood at the gate")
-        tap("Send again")
-        val payload = script.sent.single().payload
-        assertEquals(listOf<Any>("self_correct", "FAE-5", 4, "Stood at the gate"), listOf(script.sent.single().method, payload.get("name"), payload.get("revision"), payload.get("remarks")))
-        shown("Only a returned check-in can be corrected. This one is no longer returned.")
-        absent("Sent again")
-        tap("Refresh")
-        assertEquals(1, script.refreshed)
+        shown("Rejected")
+        absent("Returned")
+        absent("Too dark")
+        cannotBeTapped("Correct")
+        assertTrue("nothing was sent", script.sent.isEmpty())
     }
 
     @Test
@@ -750,6 +748,46 @@ class AttendanceScreensTest {
         heading("No answer yet")
         absent("Checked in at")
         assertEquals(1, script.sent.map { it.id }.toSet().size)
+    }
+
+    // ---- The face check (plan of 1 Dec; path table entry 449, rows M1 to M4 and K2 to K5): what the phone's face check
+    // says decides whether the selfie or the worker's photo goes with the save. The check itself is `core` FacePicks.
+
+    @Test
+    fun m1_m4_aSelfieThePhoneDoesNotAcceptAsMe_isNotSent() {
+        val script = Script(checkedIn)
+        showOwn(script, ownFacts.copy(sites = listOf(ownSite.copy(selfPhotoRequired = true))))
+        script.verdict = FaceVerdict(false, "EMP-ME", "Not sent: the phone recognised someone else. The project manager and HR will check it.", toPm = true)
+        tap("Take a selfie and check in")
+        shown("Not sent: the phone recognised someone else.")
+        shown("Nothing was sent.")
+        assertEquals("the face asked for is my own", "EMP-ME", script.faceOf)
+        assertEquals(0, script.sent.size)
+        script.verdict = FaceVerdict(true, "EMP-ME", "Recognised. Sent with the photo.", toPm = false)
+        tap("Take a selfie and check in")
+        shown("Checked in at 08:57.")
+        assertEquals("data:image/jpeg;base64,AAAA", script.sent.single().payload.get("photo"))
+    }
+
+    @Test
+    fun k4_aWorkersPhotoThePhoneDoesNotAccept_isNotKeptForTheSave() {
+        val script = Script(drafted)
+        showTeam(script, team(one))
+        tap("Worker One")
+        tap("Present")
+        script.verdict = FaceVerdict(false, "EMP-1", "Not accepted: the photo does not resemble this worker. Sent to the project manager.", toPm = true)
+        tap("Take the worker's photo")
+        shown("Not accepted: the photo does not resemble this worker.")
+        assertEquals("EMP-1", script.faceOf)
+        shown("Take the worker's photo.")
+        cannotBeTapped("Save as a draft")
+        // K3: accepted, and counted as a failed attempt: the photo goes with the save, and the words say so.
+        script.verdict = FaceVerdict(true, "EMP-1", "Accepted. The picked name counts as a failed attempt.", toPm = false)
+        tap("Take the worker's photo")
+        shown("Photo taken. It goes with the save.")
+        shown("Accepted. The picked name counts as a failed attempt.")
+        tap("Save as a draft")
+        assertEquals("data:image/jpeg;base64,AAAA", script.sent.single().payload.get("photo"))
     }
 
     // ---- The team, row by row.
@@ -931,18 +969,20 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun t12_aReturnedEntry_isCorrectedWithItsNameAndRevision() {
-        val script = Script(drafted)
+    fun t12_anOlderReturnedEntry_readsAsRejectedAndCannotBeCorrected() {
+        val script = Script()
+        script.pages["FAE-1"] = EntryPage("FAE-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Present", "Returned", reviewRemarks = "Photo unclear", hasPhoto = true)
         showTeam(script, team(worker("EMP-1", "Worker One", "Returned", "FAE-1", edit = true), records = listOf(SentRecord("FAE-1", "EMP-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Returned", "Photo unclear"))))
-        shown("Returned to you to correct.")
+        // No return for correction (P155): even with can_edit, it is only opened.
+        shown("Rejected: final. The day is not counted. HR and the admin will review it.")
+        absent("to correct")
         cannotBeTapped("for approval")
         tap("Worker One")
-        shown("Returned to correct. Reason: Photo unclear")
-        tap("Present")
-        tap("Save as a draft")
-        val payload = script.sent.single().payload
-        assertEquals(listOf<Any>("FAE-1", 2), listOf(payload.get("name"), payload.get("revision")))
-        assertFalse("the entry keeps its photo", payload.has("photo"))
+        shown("Rejected. HR and the admin will review it.")
+        shown("A rejection is final. The day is not counted for this worker, and nothing can be changed here.")
+        absent("Photo unclear")
+        for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
+        assertTrue("nothing was sent", script.sent.isEmpty())
     }
 
     @Test
@@ -953,7 +993,8 @@ class AttendanceScreensTest {
         shown("Rejected: final. The day is not counted.")
         tap("Worker Five")
         shown("A rejection is final. The day is not counted for this worker, and nothing can be changed here.")
-        shown("Was not on site")
+        // A rejection shows no reason (P155), even when the server still sends one.
+        absent("Was not on site")
         shown("This entry has no photo.")
         for (button in listOf("Correct this entry", "Change this entry", "Save as a draft", "Show the photo")) absent(button)
     }
@@ -1075,9 +1116,9 @@ class AttendanceScreensTest {
         tap("My sent records")
         tap("Worker One")
         shown("Marked: absent")
-        shown("Which day?")
-        // Returned, but not in today's list: the server's fields allow no change from here.
-        shown("This entry is not in today's team list, so it cannot be corrected from here.")
+        // An older returned entry reads as rejected, with no reason and no correction (P155).
+        absent("Which day?")
+        shown("A rejection is final. The day is not counted for this worker, and nothing can be changed here.")
         absent("Correct this entry")
         tap("Show the photo")
         shown("The photo could not be loaded.")

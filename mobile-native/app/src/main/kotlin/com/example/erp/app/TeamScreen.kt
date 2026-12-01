@@ -17,12 +17,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import com.example.erp.face.FaceKit
+import com.example.erp.face.FaceRegister
 import com.example.erp.core.After
 import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceRefusal
@@ -47,7 +50,7 @@ class EntryPages(
     val photo: (name: String, done: (ImageBitmap?) -> Unit) -> Unit,
 )
 
-private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS }
+private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS, FACES }
 
 private fun stateLine(state: EntryState) = when (state) {
     EntryState.NOT_RECORDED -> "Not marked yet."
@@ -55,8 +58,8 @@ private fun stateLine(state: EntryState) = when (state) {
     EntryState.WITH_ENGINEER -> "With the engineer, who checks it first."
     EntryState.SUBMITTED, EntryState.VERIFIED -> "With the approver."
     EntryState.APPROVED -> "Approved."
-    EntryState.RETURNED -> "Returned to correct."
-    EntryState.REJECTED -> "Rejected."
+    // No return for correction (P155): an older returned entry reads as rejected.
+    EntryState.RETURNED, EntryState.REJECTED -> "Rejected. HR and the admin will review it."
     EntryState.UNKNOWN -> "The server gave a state this app does not know. Nothing can be done with it here."
 }
 
@@ -68,8 +71,8 @@ private fun stateLine(state: EntryState) = when (state) {
  * (a worker of another team, an entry another supervisor made and the person's own record are shown and cannot be
  * marked); a mark is a draft and is not signed; sending is for other people, so it is always signed with the
  * fingerprint, once for the whole sheet (A7), and where each entry went is the server's answer (the engineer where
- * the site has that check, otherwise the approver); a returned entry can be corrected while the server allows it,
- * a rejected one never. Every save carries its request ID; a mark that got no answer is locked to "Try again" and
+ * the site has that check, otherwise the approver); a rejected entry (and an older returned one) is final: there is
+ * no return for correction (P155). Every save carries its request ID; a mark that got no answer is locked to "Try again" and
  * "Discard". Without a connection nothing is marked or sent. Tablet (wide): the team on the left, the worker or the
  * entry on the right.
  */
@@ -212,6 +215,10 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
         return
     }
 
+    // The face check is on this phone (the face add-on): the team can be marked by face (plan of 1 Dec).
+    val context = LocalContext.current
+    val faceHere = remember { FaceKit.available(context) }
+    val team = sheet?.workers.orEmpty().filter { Attendance.workerAction(it, facts.employee).first == WorkerAction.MARK }.map { FaceWho(it.employee, it.employeeName) }
     val listPage = @Composable { showNote: Boolean ->
         TeamList(
             facts, site, sheet, onlyOpen, search, note.takeIf { showNote }, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
@@ -225,6 +232,27 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                 } else openMark(target)
             },
             onSend = { trouble = null; view = TeamView.SEND }, onRecords = { view = TeamView.RECORDS },
+            onFace = if (faceHere && sheet != null && team.isNotEmpty()) ({
+                note = null
+                // Marking by face (MD, 30 Nov): the phone recognises the worker, or the supervisor picks the name and
+                // the phone checks it. Accepted: that worker opens as present, with the photo.
+                actions.photo.face(false, null, team) { shot ->
+                    val verdict = shot?.verdict
+                    val target = sheet.workers.firstOrNull { it.employee == verdict?.employee }
+                    if (shot != null && verdict != null && verdict.accepted && target != null && Attendance.workerAction(target, facts.employee).first == WorkerAction.MARK) {
+                        openMark(target)
+                        form = MarkForm(present = true)
+                        photo = shot.photo
+                        note = verdict.words
+                    } else if (verdict != null && verdict.accepted && target != null) {
+                        // Recognised, but not one to mark here now (already marked, or oneself): nothing opens.
+                        note = "${target.employeeName} cannot be marked here now: already marked, or not yours to mark."
+                    } else if (verdict != null && verdict.accepted) {
+                        note = "The person recognised is not on this team's list for this shift. Nothing was marked."
+                    } else if (verdict != null) note = verdict.words
+                }
+            }) else null,
+            onFaces = if (faceHere && sheet != null) ({ note = null; view = TeamView.FACES }) else null,
         )
     }
     val shift = site?.shiftNow
@@ -235,14 +263,14 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
         val detail: (@Composable () -> Unit)? = when {
             view == TeamView.MARK && site != null && sheet != null && shift != null && worker != null -> ({
                 MarkView(
-                    worker, site, facts.records.orEmpty().firstOrNull { it.name == worker.entry }, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions,
+                    worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team,
                     onForm = { form = it }, onPhoto = { photo = it }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
                     onSave = { saveMark(site, shift, sheet, worker) },
                 )
             })
             view == TeamView.ENTRY && entryName != null -> ({
                 val back = { if (entryFromRecords) { view = TeamView.RECORDS; openEntry = null } else list() }
-                EntryView(entryName, pages, sites, sheet?.workers?.firstOrNull { it.entry == entryName && Attendance.workerAction(it, facts.employee).first == WorkerAction.CHANGE }, wide, onBack = back, onCorrect = ::openMark)
+                EntryView(entryName, pages, sites, sheet?.workers?.firstOrNull { it.entry == entryName && Attendance.workerAction(it, facts.employee).first == WorkerAction.CHANGE }, wide, onBack = back, onChange = ::openMark)
             })
             else -> null
         }
@@ -271,6 +299,11 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                     OutlineButton("Back to the team", ::list)
                 }
             }
+            view == TeamView.FACES && sheet != null -> {
+                // Registering faces (plan of 1 Dec; test mode: on this phone). The team's workers and oneself.
+                val everyone = sheet.workers.map { FaceWho(it.employee, it.employeeName) } + listOfNotNull(facts.employee?.let { FaceWho(it, null) })
+                FaceRegister(everyone.distinctBy { it.employee }, facts.online, onBack = ::list)
+            }
             view == TeamView.RECORDS -> {
                 BackHandler(onBack = ::list)
                 RecordsView(facts.records, sites, onBack = ::list, onOpen = { openEntry = it; entryFromRecords = true; view = TeamView.ENTRY })
@@ -289,6 +322,8 @@ private fun entries(count: Int) = if (count == 1) "1 entry" else "$count entries
 private fun TeamList(
     facts: TeamFacts, site: TeamSite?, sheet: TeamSheet?, onlyOpen: Boolean, search: String, note: String?, onBack: () -> Unit, onSite: (String) -> Unit, onSearch: (String) -> Unit,
     onOnlyOpen: (Boolean) -> Unit, onRefresh: () -> Unit, onWorker: (TeamWorker, WorkerAction) -> Unit, onSend: () -> Unit, onRecords: () -> Unit,
+    onFace: (() -> Unit)? = null,
+    onFaces: (() -> Unit)? = null,
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -321,6 +356,8 @@ private fun TeamList(
                         Text("Marked ${counts.marked} of ${counts.total}" + sheet.attendanceDate?.let { " for ${Format.date(it)}" }.orEmpty() + ". Sent: ${counts.sent}.", style = MaterialTheme.typography.bodyLarge)
                         if (sheet.truncated) Text("Only the first ${sheet.workers.size} of ${sheet.total} workers are shown here. The others are marked on the web desk.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                     }
+                    if (onFace != null) MainButton("Mark by face", onFace)
+                    if (onFaces != null) OutlineButton("Faces of the team", onFaces)
                     SwitchRow("Only those still to mark", "Hides the workers who are marked already.", onlyOpen, onOnlyOpen)
                     OutlinedTextField(search, onSearch, Modifier.fillMaxWidth(), label = { Text("Find a worker by name or ID") }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
                     val rows = Attendance.find(sheet.workers, search).filter { !onlyOpen || EntryState.of(it.state) == EntryState.NOT_RECORDED }
@@ -356,10 +393,12 @@ private fun TeamList(
 
 @Composable
 private fun MarkView(
-    worker: TeamWorker, site: TeamSite, record: SentRecord?, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, onForm: (MarkForm) -> Unit, onPhoto: (String?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
+    worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
+    actions: AttendanceActions, team: List<FaceWho>, onForm: (MarkForm) -> Unit, onPhoto: (String?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
 ) = AttendancePage {
     var noPhoto by remember(worker.employee) { mutableStateOf(false) }
+    // What the phone's face check said about the photo (plan of 1 Dec); null: no face check on this phone.
+    var faceNote by remember(worker.employee) { mutableStateOf<FaceVerdict?>(null) }
     val state = EntryState.of(worker.state)
     // Beside the list (tablet) the way back is the list's; here "Do not save" closes the worker.
     TopBar(onBack = onBack.takeIf { !wide })
@@ -367,7 +406,6 @@ private fun MarkView(
     Text(worker.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(listOfNotNull(worker.designation, site.label).joinToString(", "), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     if (worker.entry != null) Status(attendanceKind(state.tone), stateLine(state))
-    if (state == EntryState.RETURNED) record?.reviewRemarks?.let { Notice(StatusKind.WARN, "Returned to correct. Reason: $it") }
 
     Eyebrow("Today")
     Choice("Present", form.present == true, { onForm(form.copy(present = true)) })
@@ -392,8 +430,18 @@ private fun MarkView(
                 else -> "A photo is not needed at this site."
             },
         )
-        OutlineButton(if (photo == null) "Take the worker's photo" else "Take the photo again", { actions.photo.take(false) { taken -> if (taken == null) noPhoto = true else { onPhoto(taken); noPhoto = false } } })
+        // The photo is the face check of this worker (plan of 1 Dec): it goes with the save only when the phone accepts it.
+        OutlineButton(if (photo == null) "Take the worker's photo" else "Take the photo again", {
+            actions.photo.face(false, FaceWho(worker.employee, worker.employeeName), team) { shot ->
+                when {
+                    shot == null -> noPhoto = true
+                    shot.verdict?.accepted == false -> { faceNote = shot.verdict; noPhoto = false }
+                    else -> { onPhoto(shot.photo); faceNote = shot.verdict; noPhoto = false }
+                }
+            }
+        })
         if (noPhoto) Status(StatusKind.WARN, "No photo was taken.")
+        faceNote?.let { Notice(if (!it.accepted) StatusKind.BAD else if (it.toPm) StatusKind.WARN else StatusKind.OK, it.words) }
     }
     if (form.present != null) ReasonField(form.remarks, { onForm(form.copy(remarks = it.take(Attendance.MAX_REMARKS))) }, if (form.present == false) "Reason for the absence (needed)" else "Remarks (optional)")
     PlacePart(site.fence, site.label, place, actions, onRead)
@@ -448,7 +496,6 @@ private fun RecordsView(records: List<SentRecord>?, sites: List<TeamSite>, onBac
             val state = EntryState.of(record.state)
             val line = listOfNotNull(
                 Format.date(record.attendanceDate), sites.firstOrNull { it.name == record.site }?.label ?: record.site,
-                record.reviewRemarks?.takeIf { state == EntryState.RETURNED || state == EntryState.REJECTED }?.let { "reason: ${Format.short(it, 120)}" },
             ).joinToString(" · ")
             RowCard(R.drawable.ic_person, record.employeeName, line, pill = attendanceKind(state.tone) to state.word, onClick = { onOpen(record.name) })
         }
@@ -457,7 +504,7 @@ private fun RecordsView(records: List<SentRecord>?, sites: List<TeamSite>, onBac
 
 /** One entry as the server has it. [editable]: today's team row of this entry, when the server lets the person change it. */
 @Composable
-private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, editable: TeamWorker?, wide: Boolean, onBack: () -> Unit, onCorrect: (TeamWorker) -> Unit) = AttendancePage {
+private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, editable: TeamWorker?, wide: Boolean, onBack: () -> Unit, onChange: (TeamWorker) -> Unit) = AttendancePage {
     var page by remember(name) { mutableStateOf<EntryPage?>(null) }
     var loaded by remember(name) { mutableStateOf(false) }
     // The picture lives only while this page is open.
@@ -495,14 +542,9 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
                     entry.remarks?.let { "Remarks: $it" },
                 )) Text(line, style = MaterialTheme.typography.bodyLarge)
             }
-            entry.reviewRemarks?.takeIf { state == EntryState.RETURNED || state == EntryState.REJECTED }?.let {
-                Eyebrow("Reason given")
-                Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-            }
             when {
-                state == EntryState.REJECTED -> Text("A rejection is final. The day is not counted for this worker, and nothing can be changed here.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                editable != null -> OutlineButton(if (state == EntryState.RETURNED) "Correct this entry" else "Change this entry", { onCorrect(editable) })
-                state == EntryState.RETURNED -> Text("This entry is not in today's team list, so it cannot be corrected from here.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                state == EntryState.REJECTED || state == EntryState.RETURNED -> Text("A rejection is final. The day is not counted for this worker, and nothing can be changed here.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                editable != null -> OutlineButton("Change this entry", { onChange(editable) })
                 else -> Unit
             }
             Eyebrow("Photo")

@@ -1,0 +1,79 @@
+package com.example.erp.core
+
+/**
+ * What a person sees in the app, worked out from the server's facts about them only (production plan, piece 2;
+ * MD, 1 December 2026: "each and every screen according to their roles"). Never from a job title the app guesses.
+ * Hiding is not security: the server refuses whatever a person may not do (CLAUDE.md rule 4); this only keeps the
+ * screens a person cannot use out of their way. Modules the admin switched off (B43) are taken away afterwards.
+ *
+ * Path table (one test per row in AccessTest):
+ *
+ * | Row | Who (the server's facts)                          | Sees, besides Cockpit, Tasks, Inbox, Chat, More, Alerts, Display, This phone |
+ * |:----|:--------------------------------------------------|:-------------------------------------------------------------------------------|
+ * | R1  | staff: a check-in site, an employee record         | My attendance, My HR                                                           |
+ * | R2  | site supervisor (`sites[].supervisor`)             | + My team; + Faces of the team when the face files are on the phone            |
+ * | R3  | engineer (`sites[].verifier`)                      | + My team; + Faces of the team with the face files                             |
+ * | R4  | project manager (`sites[].approver`)               | + My team (sees; the server decides what may be marked); never Faces: PMs register no faces (MD and owner, 1 Dec) |
+ * | R5  | HR (`roles` has HR User or HR Manager)             | + Faces of the team with the face files (registers new workers at the office)  |
+ * | R6  | admin (`manager`)                                  | + My team, + Faces with the files, + Data trace                                |
+ * | R7  | management, no site role and no check-in site      | the five places and the phone's own screens only (Cockpit shows what roles allow) |
+ * | R8  | no employee record                                 | no My attendance and no My HR                                                  |
+ * | R9  | a mailbox (`has_mailbox`)                          | + Mail; without one, no Mail (the mail server would refuse the sign-in)        |
+ * | R10 | a supervisor without the face files                | My team (marking by hand), never Faces of the team                             |
+ * | R11 | a damaged or missing answer                        | only the phone's own screens: nothing is guessed                               |
+ */
+data class Facts(
+    val employee: Boolean = false,
+    val checkIn: Boolean = false,
+    val supervises: Boolean = false,
+    val verifies: Boolean = false,
+    val approves: Boolean = false,
+    val hr: Boolean = false,
+    val manager: Boolean = false,
+    val mailbox: Boolean = false,
+)
+
+/** The places on the bar and the screens under More that a person may be shown. */
+enum class Screen { COCKPIT, TASKS, INBOX, CHAT, MORE, MY_ATTENDANCE, MY_TEAM, FACES, MY_HR, MAIL, ALERTS, DISPLAY, PHONE, TRACE }
+
+object Access {
+    /** The phone's own screens: always there, also when nothing is known about the person. */
+    val PHONE_ONLY: Set<Screen> = setOf(Screen.MORE, Screen.ALERTS, Screen.DISPLAY, Screen.PHONE)
+
+    private val HR_ROLES = setOf("HR User", "HR Manager")
+
+    /** The server's `bootstrap` answer as plain values; null when it does not say who the person is (R11). */
+    fun facts(answer: Map<String, Any?>): Facts? {
+        if (SignIn.who(answer) == null) return null
+        val sites = (answer["sites"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
+        fun any(flag: String) = sites.any { it[flag] == true }
+        val roles = (answer["roles"] as? List<*>).orEmpty().mapNotNull { it as? String }
+        return Facts(
+            employee = (answer["employee"] as? String)?.isNotBlank() == true,
+            checkIn = (answer["check_in_sites"] as? List<*>).orEmpty().isNotEmpty(),
+            supervises = any("supervisor"), verifies = any("verifier"), approves = any("approver"),
+            hr = roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
+            mailbox = answer["has_mailbox"] == true,
+        )
+    }
+
+    /** What the person sees. [faceFiles]: the face files are on this phone and checked. [modules]: switched on (B43). */
+    fun screens(facts: Facts?, faceFiles: Boolean, modules: Set<String>): Set<Screen> {
+        if (facts == null) return PHONE_ONLY
+        val out = (PHONE_ONLY + setOf(Screen.COCKPIT, Screen.TASKS, Screen.INBOX, Screen.CHAT)).toMutableSet()
+        if (facts.employee && facts.checkIn) out += Screen.MY_ATTENDANCE
+        if (facts.employee) out += Screen.MY_HR
+        val team = facts.supervises || facts.verifies || facts.approves || facts.manager
+        if (team) out += Screen.MY_TEAM
+        // Who registers faces: supervisors, engineers, HR and the admin; never a project manager (MD and owner, 1 Dec).
+        if (faceFiles && (facts.supervises || facts.verifies || facts.hr || facts.manager)) out += Screen.FACES
+        if (facts.mailbox) out += Screen.MAIL
+        if (facts.manager) out += Screen.TRACE
+        // A module the admin switched off is not shown (B43); the phone's own screens stay.
+        val module = mapOf(
+            Screen.COCKPIT to "cockpit", Screen.TASKS to "tasks", Screen.INBOX to "inbox", Screen.CHAT to "chat", Screen.MAIL to "mail",
+            Screen.MY_ATTENDANCE to "hr", Screen.MY_TEAM to "hr", Screen.FACES to "hr", Screen.MY_HR to "hr",
+        )
+        return out.filterTo(mutableSetOf()) { s -> module[s]?.let { it in modules } ?: true }
+    }
+}

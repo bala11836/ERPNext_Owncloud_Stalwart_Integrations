@@ -26,7 +26,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tools'))
-from tests.test_custom_hr_face_rules import NOW, Base, Doc, Refused  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tests'))  # the bench has a top-level `tests` package of its own, which wins over ours
+from test_custom_hr_face_rules import NOW, Base, Doc, Refused  # noqa: E402
 
 QA = 'attendance-qa.example.invalid'
 UNTIL = 'custom_hr_face_test_stand_in_until'

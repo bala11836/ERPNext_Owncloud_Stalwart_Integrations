@@ -59,7 +59,7 @@ class TodayTest {
         assertEquals(listOf(CardKind.MY_ATTENDANCE, CardKind.MY_TEAM, CardKind.RETURNED, CardKind.WAITING_TO_SEND, CardKind.FACES_MISSING), cards.map { it.kind })
         assertEquals("Not checked in yet. You are outside the site.", cards[0].line)
         assertEquals("Marked 18 of 24. Not sent yet.", cards[1].line)
-        assertEquals("2 entries were sent back to correct.", cards[2].line)
+        assertEquals("2 entries were rejected.", cards[2].line)
         assertEquals("1 thing is saved on this phone and not sent yet.", cards[3].line)
         // A check-in without a time says no time; a team the app cannot describe gets no card.
         assertEquals("Checked in.", Today.cards(TodayFacts(attendance = OwnAttendance(AttendanceState.IN)), now).single().line)
@@ -101,7 +101,7 @@ class TodayTest {
         // My own request is said in the app's fixed words, and its word is a state, never an action like "Open".
         val request = cards.single { it.kind == CardKind.MY_REQUESTS }
         assertEquals("Leave: waiting for approval." to "Waiting", request.line to request.word)
-        assertEquals("Advance: returned to you to correct.", Today.cards(TodayFacts(myRequest = MyRequest(RequestKind.ADVANCE, RequestState.RETURNED)), now).single().line)
+        assertEquals("Advance: rejected.", Today.cards(TodayFacts(myRequest = MyRequest(RequestKind.ADVANCE, RequestState.RETURNED)), now).single().line)
     }
 
     @Test

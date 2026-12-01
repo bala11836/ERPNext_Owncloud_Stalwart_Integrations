@@ -255,6 +255,8 @@ class AttendanceTest {
         val helper = worker("W1")
         val driver = worker("W2", machine = true)
         assertEquals("Choose Present or Absent.", Attendance.markProblem(MarkForm(), helper, teamSite, inside, false))
+        // Present not offered (face not connected, not registered): the sentence names only what is offered.
+        assertEquals("Choose Absent, or mark the worker by face.", Attendance.markProblem(MarkForm(), helper, teamSite, inside, false, presentOffered = false))
         // T5 and T6: always by face (P155; MD, 1 Dec: every site), a change too.
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, false))
         assertNull(Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, true))

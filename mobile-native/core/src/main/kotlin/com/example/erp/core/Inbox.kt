@@ -27,7 +27,7 @@ data class Step(val who: String, val what: String, val at: LocalDateTime, val re
 /** One line of evidence. [unusual] says in words what is out of the ordinary about it, when something is. */
 data class Line(val title: String, val text: String, val unusual: String? = null)
 
-/** Someone rejected what I sent; it waits for me to correct it. */
+/** Someone rejected what I sent; it shows first so I see it. */
 data class Rejection(val by: String, val at: LocalDateTime, val reason: String? = null)
 
 enum class Decision(val done: String) { APPROVED("Approved"), REJECTED("Rejected") }
@@ -116,15 +116,15 @@ object Inbox {
         val open = rest.filter { it.delegatedTo == null }
         val due = open.filter { dueNow(it, now) }.sortedBy { it.deadline }
         val byKind = ItemKind.entries.map { kind -> Section(kind.heading, open.filter { it.kind == kind && !dueNow(it, now) }.sortedBy { it.waitingSince }) }
-        return (listOf(Section("Rejected, to correct", rejected), Section("Due today", due)) + byKind + Section("Delegated by you", passed))
+        return (listOf(Section("Rejected", rejected), Section("Due today", due)) + byKind + Section("Delegated by you", passed))
             .filter { it.items.isNotEmpty() }
             .map { it.copy(heading = "${it.heading} (${it.items.size})") }
     }
 
-    /** The number on Inbox: what I must decide myself, and what came back to me to correct. */
+    /** The number on Inbox: what I must decide myself, and what was rejected. */
     fun count(items: List<Item>): Int = items.count { it.rejection != null || (canDecide(it) && it.delegatedTo == null) }
 
-    /** I never decide what I sent myself, and what was rejected back to me is mine to correct, not to decide. */
+    /** I never decide what I sent myself, and what was rejected is mine to read, not to decide. */
     fun canDecide(item: Item): Boolean = !item.sentByMe && item.rejection == null && !amountUnreadable(item) && !workersMissing(item)
 
     /** An attendance sheet without its workers: there is nothing to look at, so nothing is decided as a whole. */

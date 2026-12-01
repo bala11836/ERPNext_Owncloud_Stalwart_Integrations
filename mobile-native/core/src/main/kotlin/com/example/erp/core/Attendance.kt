@@ -802,8 +802,9 @@ object Attendance {
      * The first reason this mark cannot be sent, or null when it may be. Only what the call itself needs: the server
      * checks everything again. [place] null: still being read.
      */
-    fun markProblem(form: MarkForm, worker: TeamWorker, site: TeamSite, place: PlaceRead?, hasPhoto: Boolean): String? {
-        val present = form.present ?: return "Choose Present or Absent."
+    fun markProblem(form: MarkForm, worker: TeamWorker, site: TeamSite, place: PlaceRead?, hasPhoto: Boolean, presentOffered: Boolean = true): String? {
+        // Where Present is not offered (no face check yet, not registered), the screen asks only for what it shows.
+        val present = form.present ?: return if (presentOffered) "Choose Present or Absent." else "Choose Absent, or mark the worker by face."
         return when {
             form.remarks.trim().length > MAX_REMARKS -> "The text is too long: at most $MAX_REMARKS characters."
             !present && form.remarks.isBlank() -> "Add the reason for the absence."

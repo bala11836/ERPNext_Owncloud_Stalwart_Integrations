@@ -26,7 +26,7 @@ class InboxTest {
         )
         val sections = Inbox.sections(items, now)
         assertEquals(
-            listOf("Rejected, to correct (1)", "Due today (2)", "Purchases (1)", "Payments (1)", "Leave (2)"),
+            listOf("Rejected (1)", "Due today (2)", "Purchases (1)", "Payments (1)", "Leave (2)"),
             sections.map { it.heading },
         )
         assertEquals(listOf("back"), sections[0].items.map { it.id })

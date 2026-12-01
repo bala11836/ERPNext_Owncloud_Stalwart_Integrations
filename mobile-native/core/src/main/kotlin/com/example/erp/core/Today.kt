@@ -31,7 +31,7 @@ enum class RequestKind(val label: String) { LEAVE("Leave"), EXPENSE("Expense cla
 enum class RequestState(val sentence: String, val word: String, val tone: Tone) {
     WAITING("waiting for approval.", "Waiting", Tone.WAITING),
     APPROVED("approved.", "Approved", Tone.GOOD),
-    RETURNED("returned to you to correct.", "Returned", Tone.WRONG),
+    RETURNED("rejected.", "Rejected", Tone.WRONG),
 }
 
 data class MyRequest(val kind: RequestKind, val state: RequestState)
@@ -119,7 +119,7 @@ object Today {
             cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word)
         }
         if (facts.returned > 0) {
-            cards += Card(CardKind.RETURNED, "Returned to me", many(facts.returned, "entry was", "entries were") + " sent back to correct.", Tone.WRONG, "${facts.returned}")
+            cards += Card(CardKind.RETURNED, "Rejected", many(facts.returned, "entry was", "entries were") + " rejected.", Tone.WRONG, "${facts.returned}")
         }
         if (facts.waitingToSend > 0) {
             cards += Card(CardKind.WAITING_TO_SEND, "Waiting to send", many(facts.waitingToSend, "thing is", "things are") + " saved on this phone and not sent yet.", Tone.WAITING, "${facts.waitingToSend}")

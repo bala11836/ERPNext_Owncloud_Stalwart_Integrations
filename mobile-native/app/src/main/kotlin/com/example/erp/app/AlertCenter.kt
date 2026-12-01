@@ -41,7 +41,7 @@ import com.google.firebase.messaging.RemoteMessage
 enum class AlertKind(val id: String, val title: String, val text: String, val importance: Int, val rings: Boolean = false) {
     APPROVALS("approvals", "Approvals: ringing", "Something waits for your decision. Rings and shows a full page.", NotificationManager.IMPORTANCE_HIGH, rings = true),
     APPROVALS_LIST("approvals-list", "Approvals: in the list", "Stays in the list after the ringing stops. No sound.", NotificationManager.IMPORTANCE_LOW),
-    REJECTED("rejected", "Rejected, to correct", "Something you sent came back. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
+    REJECTED("rejected", "Rejected", "Something you sent was rejected. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     CHAT("chat", "Chat", "A message for you. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     MAIL("mail", "Mail", "New mail. No sound.", NotificationManager.IMPORTANCE_LOW),
     NOTICES("notices", "Notices", "Information. No sound.", NotificationManager.IMPORTANCE_LOW),

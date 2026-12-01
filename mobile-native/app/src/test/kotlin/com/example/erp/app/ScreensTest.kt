@@ -609,7 +609,7 @@ class ScreensTest {
         show(Palettes.LIGHT)
         place(Place.INBOX).performClick()
         // What came back to me is first; what is due today comes before the rest.
-        shown("REJECTED, TO CORRECT (1)")
+        shown("REJECTED (1)")
         shown("DUE TODAY (1)")
         tap("Payment to a supplier")
         shown("1,50,000.00")
@@ -1282,7 +1282,7 @@ class ScreensTest {
         shown("Site supervisor · Site A")
         shown("Up to date.")
         shown("Marked 18 of 24. Not sent yet.")
-        shown("2 entries were sent back to correct.")
+        shown("2 entries were rejected.")
         assertEquals(0, compose.onAllNodes(hasText("My team today") and hasClickAction()).fetchSemanticsNodes().size)
         absent("To approve")
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.

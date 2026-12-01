@@ -146,7 +146,7 @@ object Alerts {
 
     fun waitingWords(count: Int): String = if (count <= 1) "Approval waiting" else "$count approvals waiting"
 
-    fun rejectedWords(count: Int): String = if (count <= 1) "Rejected, to correct" else "$count rejected, to correct"
+    fun rejectedWords(count: Int): String = if (count <= 1) "Rejected" else "$count rejected"
 
     fun reminderWords(count: Int, hours: Int?): String {
         val since = hours?.takeIf { it > 0 }?.let { if (it == 1) "1 hour" else "$it hours" }

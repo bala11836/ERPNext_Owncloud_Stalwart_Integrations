@@ -51,10 +51,10 @@ class AlertsTest {
     fun whatCameBackToMeIsItsOwnQuieterAlert() {
         val back = signal("returned", "v" to "2", "needs" to "decide", "mark" to mark(7), "about" to "attendance")
         val (state, actions) = run(back, approval(1), remove(7))
-        assertEquals(AlertAction.Show(Slot.REJECTED, "Rejected, to correct", Strength.ALERT), actions[0])
+        assertEquals(AlertAction.Show(Slot.REJECTED, "Rejected", Strength.ALERT), actions[0])
         assertEquals(AlertAction.Remove(Slot.REJECTED), actions[2])
         assertEquals(1, state.deciding.size) // the approval is untouched
-        assertEquals("3 rejected, to correct", Alerts.rejectedWords(3))
+        assertEquals("3 rejected", Alerts.rejectedWords(3))
     }
 
     @Test

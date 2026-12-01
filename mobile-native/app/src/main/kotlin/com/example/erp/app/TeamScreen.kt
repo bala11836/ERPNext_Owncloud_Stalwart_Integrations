@@ -513,7 +513,7 @@ private fun MarkView(
     PlacePart(site.fence, site.label, place, actions, onRead)
     if (place is PlaceRead.Fix && !place.mock && site.fence == null) Text("The server checks the place against the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
-    val problem = Attendance.markProblem(form, worker, site, place, photo != null)
+    val problem = Attendance.markProblem(form, worker, site, place, photo != null, presentOffered = noPresent == null)
     if (trouble != null) RefusalNotice(trouble)
     if (refusal != null) {
         RefusalNotice(refusal.sentence)

@@ -1873,6 +1873,32 @@ Synthetic addresses do not receive mail, so the test form addresses the
 administrator's mailbox. Production enrollment and recovery retain their
 own policies, hosts and mail transport.
 
+## 2026-11-21
+
+### Deployments move to GitHub Actions: test on every pull request, production after the owner's approval (P71)
+
+- **Decision (owner, 21 November 2026, "lets go with this github ci/cd"; plan settled the same day; scheduled for
+  later, built in part):** GitHub's standard practice replaces the hand-run deploy steps.
+  1. A pull request opened or updated (branches of this repository only) deploys that branch to the test site and
+     records the deployment (commit, time, result) on the pull request, so "tested on test" is enforced by GitHub.
+  2. A pull request closed without merging puts the test site back on `main` (built: "Forward the test reset from
+     trusted pull-request closure events").
+  3. A merge to `main` promotes the same tested build (build once, promote that image) to production, waiting in a
+     protected GitHub "production" environment for the owner's approval; rollback is approving the previous version.
+  4. Self-hosted GitHub runners on the test host and on production connect out to GitHub, so nothing depends on
+     where the test site runs.
+- **Conditions agreed with it:** job logs are public, so jobs print neutral output only and a leak check fails the
+  job; secrets stay on the servers, never in GitHub beyond what GitHub itself needs; the GitHub account becomes a key
+  to production (two-factor, protected `main`, the owner's approval, a production runner that can only deploy); fork
+  pull requests never run on our runners and never see secrets; a written break-glass deploy and rollback for when
+  GitHub is unavailable; production-only parts keep their post-release check; runners are watched and updated like any
+  component. Until it is built, the hand-run steps of the production release SOP apply. Central secrets management
+  was added to the same item on 22 November 2026.
+- **Why:** the first sketch (polling and our own scripts) had too many failure points; the owner asked for standard
+  practice.
+
+*Where:* `docs/sop/production-approval-and-break-glass.md`, `docs/sop/production-release.md`, `docs/guides/operations-release-and-promotion.md`, `docs/guides/operations-test-site.md`
+
 ## 2026-11-20
 
 ### A reboot must bring everything back by itself (P57)
@@ -1994,6 +2020,18 @@ own policies, hosts and mail transport.
 *Where:* `docs/sop/pull-request-review.md`, `docs/sop/production-release.md`, `docs/sop/test-site-deployment.md`, `docs/guides/operations-release-and-promotion.md`
 
 ## 2026-11-19
+
+### A data refresh runs between 8 pm and 8 am, and only if it can finish by 8 am (P51; decided, not built)
+
+- **Decision (owner, 19 November 2026; recorded until now only in the private work list):** scrambling the production
+  copy is heavy, so "Refresh data" queues its request for the window 8 pm to 8 am (Asia/Kolkata). A request before
+  8 pm waits for 8 pm; one inside the window runs at once only if it is expected to finish by 8 am (from earlier runs
+  plus a safety margin), otherwise it waits for the next 8 pm. Repeated presses merge into one run; the page shows who
+  asked, when it runs and its progress; a queued run can be cancelled. The scheduling is a setting per button: on for
+  "Refresh data". A developer's own branch deploys are never scheduled.
+- **Why:** a refresh pauses production briefly and loads both servers; it must never run into working hours.
+
+*Where:* `docs/sop/test-data-refresh.md`, `docs/guides/operations-test-site.md`
 
 ### Test refresh: separate code and data buttons; crippled 60-day data
 - **Decision:** the test site gets two buttons. "Refresh code" resets test to
@@ -2209,6 +2247,11 @@ own policies, hosts and mail transport.
   open production connection for any covered hostname, so test requests
   arrived inside connections opened for other names and production answered
   them itself (503). HTTP/3 (UDP) likewise reached production's own 503 page.
+- **Also decided with it (16 November 2026, recorded until now only in the private hand-off for the move):** the
+  test VM runs its **own Coolify**, installed in the VM with Coolify's standard installer, never shared with
+  production's and not as a TrueNAS catalog app (Coolify manages Docker over SSH and would bypass TrueNAS's app
+  management); the four-app one-way refresh (ERP, Drive, documents, mail) is kept; the old test server was retired
+  after acceptance, its rollback archives discarded (owner).
 - **Where:** `tools/prepare_test_relay.py`, `tools/coolify_proxy_hosts.py`,
   `tools/coolify_proxy_http3.py`, `tools/prepare_auth_bridge.py`.
 

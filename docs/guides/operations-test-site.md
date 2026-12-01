@@ -66,10 +66,16 @@ Follow `docs/test-rebuild-runbook.md` for the commands. In order:
 - **Data flows one way, production to test; never restore test data into production.** Owner (`AGENTS.md`).
 - **Test runs in a VM on the home server behind the production proxy.** Decision log, 18 November 2026, "Test site on
   a home server behind the production proxy": no extra hosting cost; plain pass-through by name failed in browsers.
+- **The test VM has its own Coolify, never shared with production's,** installed in the VM, not as a TrueNAS app.
+  Owner, 16 November 2026 (same decision-log entry): one controller per tier, so a test action can never reach
+  production, and TrueNAS's own app management is not bypassed.
 - **Forwarded headers are trusted on the sign-in host's private entry point only, and only from the test VM.**
   Decision log, 18 November 2026, "Forwarded headers are trusted on the SSO host's private entry point from the test
   VM only": the test site's sign-in passes through the production proxy, and nothing else may claim a forwarded
   address. No manual step; the proxy settings come from the repository.
+- **A data refresh runs only between 8 pm and 8 am, and only if it can finish by 8 am** (decided, not built, P51).
+  Decision log, 19 November 2026, "A data refresh runs between 8 pm and 8 am …" (owner): a refresh loads production
+  and must never run into working hours. Until built, the owner presses it in the evening.
 - **Scrambled ("crippled") data: the last 60 days only, every personal detail replaced irreversibly, documents as
   placeholders, no mail, outbound mail, WhatsApp and payments off; testers keep only their login identity.** Decision
   log, 19 November 2026, "Test refresh: separate code and data buttons; crippled 60-day data": code a developer

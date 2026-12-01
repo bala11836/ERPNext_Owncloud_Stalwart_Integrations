@@ -13,8 +13,11 @@ mail meant for others, so the steps are written here.
 - **Shared mailboxes** (owner, 26 November 2026): a mailbox for a role or an office, used by its named members.
   This is the normal case: "mailboxes are shared in the present setup".
 - **Personal mailboxes:** the owner decided on 27 November 2026 that three mailboxes moving from the old provider
-  move as personal mailboxes (P19, paused until sign-up and enrolment are ready). See "For the owner" in P162's list:
-  the leaver steps and the phone app must cover these too.
+  move as personal mailboxes (P19, paused until sign-up and enrolment are ready). **Both kinds are kept** (owner,
+  1 December 2026, "as recommended"): shared mailboxes stay the normal case, and these personal mailboxes are used by
+  their one person. When that person leaves, the personal mailbox is **kept under the mail retention rule, nobody
+  signs in to it any more, and only the owner opens it** (`leaver-offboarding.md` step 5). The phone app lists every
+  mailbox a person reaches, shared or personal.
 - **`noreply`:** the shared sender address of the ERP and the sign-in service; only their two service accounts are
   members ([sender accounts](mail-sender-accounts.md)).
 

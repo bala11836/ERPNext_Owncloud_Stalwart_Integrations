@@ -11,7 +11,8 @@ mail cannot be undone, so the purge starts only after a person has reviewed what
 
 ## Who
 
-- **Owner:** approves turning the purge on, and decides whether and how staff are told about it.
+- **Owner:** approves turning the purge on. **Staff are told once, 30 days before the purge is first turned on**, in
+  the Inbox and by mail (owner, 1 December 2026, "as recommended"); the admin sends it and records the date.
 - **Operator:** runs the counting run, installs the timers and checks them.
 
 ## When
@@ -58,8 +59,8 @@ release record.
   seven years at most, then removed everywhere by a scheduled purge after a reviewed count.
 - 30 November 2026 (owner, option A): the ban on permanent deletion stays; replaced drafts move to Trash and are
   removed after a day. ~~Giving people back permanent delete~~ and ~~leaving the pile-up~~ were set aside.
-- **Not decided yet:** whether and how staff are told before the purge is turned on (inventory D5); see P162's list
-  for the owner.
+- 1 December 2026 (owner, "as recommended"): staff are told once, 30 days before the purge is first turned on, in the
+  Inbox and by mail.
 
 ## Private companion
 

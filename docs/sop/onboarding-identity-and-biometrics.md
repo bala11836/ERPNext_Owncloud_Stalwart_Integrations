@@ -54,7 +54,7 @@ are skipped, a family member, a colleague or an impostor can sign in as the empl
 ## Record
 
 - The project manager's approval and the admin's approval are recorded by the system with their names and times.
-- The written confirmation (step 4), **proposal (owner to confirm):** given in the app, not on paper. The employee
+- The written confirmation (step 4), **decided (owner, 1 December 2026, "as recommended"):** given in the app, not on paper. The employee
   reads the text below and confirms it with their own fingerprint; the project manager then ticks that they saw the
   phone's list. The sign-up service stores it with the access request, linked to the employee in the ERP: the text
   version, both names and the time. Kept while the person is employed and for 3 years after they leave (to answer a

@@ -6,6 +6,26 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Eight more of the owner's answers to points found by the workflow guides (P162)
+
+The owner, 1 December 2026, "all as recommended":
+- **The onboarding confirmation** that only the person's own fingerprints and face are on the phone is given in the
+  app and kept while the person is employed and for 3 years after (no longer a proposal).
+- **The second agent's review of the computer QR sign-in** is the first step of building it, before any code ships
+  (P82).
+- **Personal and shared mailboxes are both kept.** A leaver's personal mailbox is kept under the retention rule; its
+  sign-in is closed and only the owner opens it.
+- **No Drive storage quota per person.** The disk-use alarm guards it; past 80 percent of a space's share the quota is
+  decided again.
+- **Staff are told once, 30 days before the mail purge is first turned on,** in the Inbox and by mail.
+- **The mail archive reader's sign-ins are reviewed once a quarter,** at the quarterly recovery check.
+- **The empty duplicate heading** "A person is named by the user in approvals and delegation" is removed; the entry of
+  28 November stands.
+
+*Where:* docs/sop/onboarding-identity-and-biometrics.md, docs/guides/sign-in.md, docs/sop/mailboxes-and-membership.md,
+docs/sop/leaver-offboarding.md, docs/sop/drive-spaces-and-access.md, docs/sop/mail-retention-and-purge.md,
+docs/sop/mail-archive-access.md, docs/sop/quarterly-recovery-check.md
+
 ### The owner's answers to the open points of the SOPs (P28, P71, P96)
 
 - **Decision (owner, 1 December 2026, "all as recommended"):**
@@ -2864,8 +2884,6 @@ check themselves in keep their existing workflows.
   `integrations/drive/workspace.js`, `integrations/dms/cloud_session/`,
   `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tests/test_desk_signout.py`,
   register entries FRAPPE-4, DRIVE-1, DMS-1 and WEBMAIL-1. AI-assisted by Claude Code.
-
-### A person is named by the user in approvals and delegation (P110)
 
 ### Chat: one left pane with a drop-down per space; only our two clients may sign in (P73, P18, P111, P53; 29 November 2026)
 

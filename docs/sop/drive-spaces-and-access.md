@@ -65,7 +65,8 @@ The quarterly comparison is noted there with its date.
 
 - 24 November 2026: work photos go to each project's Drive space, reached only through the ERP (P74).
 - 28 November 2026: the owner's account holds Admin, not Space Admin; the owner says who joins each new space.
-- **Not decided yet:** a storage quota per person (inventory B3). Until it is decided, no quota is set.
+- **No storage quota per person** (owner, 1 December 2026, "as recommended"; inventory B3). The disk-use alarm is
+  the safeguard; when a space passes 80 percent of its share, the admin tells the owner and the quota is decided again.
 
 ## Private companion
 

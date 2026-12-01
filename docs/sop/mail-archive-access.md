@@ -50,8 +50,8 @@ server's log on its data volume, which is backed up.
   sign-ins are the access log.
 - 26 November 2026 (P69): the archive reader signs in with a passkey, to mail only.
 - 1 December 2026 (owner): after a person leaves, only the owner opens their mail.
-- **Not decided yet:** how often the reader's sign-ins are reviewed. This SOP uses once a quarter, with the quarterly
-  recovery check; see P162's list for the owner.
+- 1 December 2026 (owner, "as recommended"): the reader's sign-ins are reviewed once a quarter, at the quarterly
+  recovery check (`quarterly-recovery-check.md`).
 
 ## Private companion
 

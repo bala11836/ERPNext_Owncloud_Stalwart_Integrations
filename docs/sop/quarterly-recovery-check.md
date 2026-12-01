@@ -31,6 +31,9 @@ Every three months, and after any change to one of the items.
 5. **The backup door** of every admin tool: sign in with its local administrator over the private network
    ([the backup door](../guides/backup-door.md)).
 6. **The offline copy** is current ([offline copy](offline-usb-copy.md)).
+7. **The mail archive reader's sign-ins:** the owner reads the list of its sign-ins since the last check
+   ([mail archive access](mail-archive-access.md), step 4); any sign-in nobody can explain is an incident (owner,
+   1 December 2026).
 
 ## Checks
 

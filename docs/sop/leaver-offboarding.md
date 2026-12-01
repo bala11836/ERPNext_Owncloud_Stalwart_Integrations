@@ -38,7 +38,9 @@ told where that is possible; steps 2 and 3 first.
    their workers and approvals first (the system refuses to remove a supervisor who still has active workers), then
    remove them from every Field Site. Decide their own waiting attendance entries before the account closes.
 5. **Mail (admin):** remove the person from every shared mailbox and send-as right. Mailboxes are shared in the
-   present setup, so there is no personal mailbox to close or redirect (owner, 26 November 2026). Company mail is
+   present setup (owner, 26 November 2026). **A personal mailbox** (the few moved from the old provider, owner,
+   27 November 2026) is not deleted or redirected: its sign-in is closed, it is kept under the retention rule, and only
+   the owner opens it (owner, 1 December 2026). Company mail is
    kept under the retention rule; do not delete it.
 6. **Drive, documents and chat (admin):** end their sessions and app tokens. Hand over shared spaces they managed to
    their manager. **Their personal files are kept for 90 days after the relieving date, then deleted** (owner,

@@ -21,7 +21,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from tests.test_custom_hr_face_rules import Base, Doc, NOW, Refused, Row, rules  # noqa: E402
+sys.path.insert(0, str(ROOT / 'tests'))  # the bench has a top-level `tests` package of its own, which wins over ours
+from test_custom_hr_face_rules import Base, Doc, NOW, Refused, Row, rules  # noqa: E402
 
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 

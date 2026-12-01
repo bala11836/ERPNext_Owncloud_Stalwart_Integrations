@@ -427,11 +427,6 @@ object AlertCenter {
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task -> done(if (task.isSuccessful) task.result else null) }
     }
 
-    /** Sign-out: Google drops this phone's address. Not waited for; Google finishes it once the phone is online. */
-    fun dropAddress(context: Context) {
-        if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().deleteToken()
-    }
-
     /** The same, waiting at most [seconds]; null when Google gives none in time. Blocks: off the main thread only. */
     fun addressNow(seconds: Long = 5): String? =
         runCatching { com.google.android.gms.tasks.Tasks.await(FirebaseMessaging.getInstance().token, seconds, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()

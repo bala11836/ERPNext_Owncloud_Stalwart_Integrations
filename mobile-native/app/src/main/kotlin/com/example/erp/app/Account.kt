@@ -57,11 +57,6 @@ class Account(
      * service. Used at sign-out when the address is not known yet in this process.
      */
     private val askAddress: (() -> String?)? = null,
-    /**
-     * Tells Google to drop this phone's delivery address (`deleteToken`). It does not wait: Google finishes it by
-     * itself once the phone is online, and then the server's sends fail and it drops the row.
-     */
-    private val dropAddress: () -> Unit = {},
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -439,9 +434,10 @@ class Account(
 
     /**
      * S16, S17: sign-out, after the person confirmed it once. The phone is wiped before this returns and the person
-     * reads only [SIGNED_OUT]. What it returns tells the server and Google, best effort, and must run off the main
-     * thread: the alert address removed (`unregister_device`), Google told to drop it (`deleteToken`), the token
-     * revoked. Whether they were reached is not shown (MD, 1 Dec).
+     * reads only [SIGNED_OUT]. What it returns tells the server, best effort, and must run off the main thread: the
+     * alert address removed (`unregister_device`), then the token revoked. Whether it was reached is not shown (MD,
+     * 1 Dec). Alerts that still come are dropped: a phone without its key shows none, and the server moves the
+     * address to whoever signs in on this phone next.
      * @param alertAddress this phone's delivery address for alerts. By default (null): the last one sent to the server,
      *   read after any registration on its way has ended, else the one Google gave; unknown while a registration was
      *   made (in this process or an earlier one): Google is asked again, briefly.
@@ -462,11 +458,7 @@ class Account(
                     // The alert address first: it needs the token that the revoke below ends.
                     if (address != null) http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address), id())
                 }
-                // Then Google drops the address (after it may have been asked for it above). It does not wait for the
-                // network; once done, the server's sends to it fail and the server drops the row.
-                runCatching(dropAddress)
                 alertsSent = null
-                this.alertAddress = null // Google makes a new one, given at the next start
             }
             if (last != null && http != null) {
                 http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to last.access, "client_id" to config.clientId)), id(), bearer = last.access)
@@ -540,7 +532,6 @@ class Account(
                 Tracer(),
                 TestParts.serverSettings,
                 askAddress = if (AlertCenter.connect(context.applicationContext)) ({ AlertCenter.addressNow() }) else null,
-                dropAddress = { AlertCenter.dropAddress(context.applicationContext) },
             ).also { one = it }
         }
 

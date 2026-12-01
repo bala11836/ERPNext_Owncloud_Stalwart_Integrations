@@ -443,6 +443,25 @@ class ScreensTest {
         assertEquals("Cancel changes nothing", 0, signOuts)
         absent(SIGN_OUT_QUESTION)
         shown("Person A (a@example.com), on erp.example.com")
+        // Back closes it and changes nothing.
+        tap("Sign out")
+        shown(SIGN_OUT_QUESTION)
+        (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.activity.ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        compose.waitForIdle()
+        assertEquals("Back changes nothing", 0, signOuts)
+        absent(SIGN_OUT_QUESTION)
+        // So does a tap beside it.
+        tap("Sign out")
+        shown(SIGN_OUT_QUESTION)
+        val beside = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val at = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            beside.dispatchTouchEvent(android.view.MotionEvent.obtain(at, at, action, -500f, -500f, 0))
+        }
+        compose.waitForIdle()
+        assertEquals("a tap beside it changes nothing", 0, signOuts)
+        absent(SIGN_OUT_QUESTION)
+        shown("Person A (a@example.com), on erp.example.com")
         tap("Sign out")
         compose.onNode(androidx.compose.ui.test.isDialog()).assertExists()
         checkTargets("the sign-out dialog")

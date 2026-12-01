@@ -42,8 +42,8 @@ import java.util.Base64
  * |     | a page instead of an answer, a redirect)                   |                                                                     | |
  * | S15 | 401 again right after a good renewal                       | signed out (never a loop)                                           | AccountTest s15 |
  * | S16 | sign-out (asked once in a dialog)                          | everything is wiped (the list is at `Account.wipe`), then the server| AccountTest s16 |
- * |     |                                                            | and Google are told, best effort (alert address removed, Google's   | |
- * |     |                                                            | address dropped, token revoked); the person reads only "successful" | |
+ * |     |                                                            | is told, best effort (alert address removed, then the token         | |
+ * |     |                                                            | revoked); the person reads only "successful"                        | |
  * | S17 | sign-out without a connection                              | the same wipe and the same sentence: nothing about the server shown | AccountTest s17 |
  * | S18 | a second phone signs in for the same person                | this phone learns it only when the server refuses its token: S13.   | AccountTest s13 (app side) |
  * |     |                                                            | (The server does not end the older phone today.)                    | |

@@ -699,18 +699,18 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         self.assertIn('if (address != null) http.callAs(last.access, SignIn.FORGET_PHONE', out)
         # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
-        # server; Google drops the address after the removal, never before the wipe, and without waiting.
+        # server. The order: wipe, then the alert address removed (best effort), then the token revoked. Google's
+        # address is not dropped (second review, 1 Dec: a quick new sign-in would register a dead address).
         self.assertIn('const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."', account)
         self.assertNotIn('NOT_TOLD', account)
         self.assertEqual(out.count('show('), 1)
-        self.assertLess(out.index('wipe()'), out.index('runCatching(dropAddress)'))
-        self.assertLess(out.index('SignIn.FORGET_PHONE'), out.index('runCatching(dropAddress)'))
-        self.assertLess(out.index('runCatching(dropAddress)'), out.index('SignIn.REVOKE'))
-        self.assertIn('if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().deleteToken()', center)
-        self.assertNotRegex(center.split('fun dropAddress(')[1].split('\n    }\n')[0], r'await|addOnCompleteListener')
+        self.assertLess(out.index('wipe()'), out.index('SignIn.FORGET_PHONE'))
+        self.assertLess(out.index('SignIn.FORGET_PHONE'), out.index('SignIn.REVOKE'))
+        for name, text in ((p.name, p.read_text(encoding='utf-8')) for p in KOTLIN.glob('*.kt')):
+            self.assertNotIn('deleteToken', text, name)
         parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
         self.assertIn('const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."', parts)
-        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut) }', parts)
+        self.assertIn('confirmButton = { SmallAction("Sign out", onSignOut, danger = true) }', parts)
         self.assertIn('dismissButton = { SmallAction("Cancel", onCancel) }', parts)
         for name in ('PhoneScreen.kt', 'WelcomeScreen.kt'):  # every place that offers sign-out asks through the one dialog
             text = (KOTLIN / name).read_text(encoding='utf-8')

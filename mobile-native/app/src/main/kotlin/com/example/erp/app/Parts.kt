@@ -128,7 +128,8 @@ fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
         text = { Text(SIGN_OUT_QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
-        confirmButton = { SmallAction("Sign out", onSignOut) },
+        // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
+        confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },
         dismissButton = { SmallAction("Cancel", onCancel) },
     )
 }
@@ -342,8 +343,8 @@ fun LineBar(text: String, actionLabel: String, onAct: () -> Unit, modifier: Modi
 
 /** A small action inside a card or a line: touch-high, as wide as its word. [says] is what a screen reader reads. */
 @Composable
-fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, says: String? = null, enabled: Boolean = true) {
+fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, says: String? = null, enabled: Boolean = true, danger: Boolean = false) {
     TextButton(onClick, modifier.heightIn(min = Look.Touch).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier), enabled = enabled) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) Look.Accent else Look.Muted)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = if (!enabled) Look.Muted else if (danger) Look.Bad else Look.Accent)
     }
 }

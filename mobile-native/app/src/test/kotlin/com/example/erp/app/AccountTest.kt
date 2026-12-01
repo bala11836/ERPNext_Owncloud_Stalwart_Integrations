@@ -90,8 +90,13 @@ class AccountTest {
 
         @Volatile var revoked = 0
 
+        /** Whose each access token is, and the phone rows as the real server keeps them: one per person. */
+        val owners = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val phones = java.util.concurrent.ConcurrentHashMap<String, String>()
+
         private fun issue(): String {
             issued++
+            owners["access-$issued"] = user
             valid.clear()
             if (acceptsWhatItIssues) valid += "access-$issued"
             return """{"access_token": "access-$issued", "refresh_token": "refresh-$issued", "token_type": "Bearer", "expires_in": 3600, "scope": "all openid"}"""
@@ -119,17 +124,34 @@ class AccountTest {
                 }
             }
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            // A held call was accepted when it arrived; it is answered when the gate opens.
+            val accepted = request.bearer in valid
             gate?.let { (held, latch) -> if (method == held) latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
             // Everything else needs a token the server still accepts.
-            if (request.bearer !in valid) return 401 to """{"exc_type": "AuthenticationError"}"""
+            if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
                 SignIn.BOOTSTRAP -> if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
                     "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}}}"""
                 SignIn.REVOKE -> {
                     revoked++
-                    valid.clear()
+                    valid -= request.form["token"].orEmpty() // that token only, as the server does
                     200 to "{}"
+                }
+                // As mobile_push does: one phone per person; an address signed in by someone else moves to them;
+                // a removal touches only the caller's own row.
+                SignIn.REGISTER_PHONE, SignIn.FORGET_PHONE -> {
+                    val owner = owners[request.bearer].orEmpty()
+                    val address = org.json.JSONObject(request.body).getString("token")
+                    synchronized(phones) {
+                        if (method == SignIn.REGISTER_PHONE) {
+                            phones.entries.removeIf { it.value == address }
+                            phones[owner] = address
+                        } else if (phones[owner] == address) {
+                            phones.remove(owner)
+                        }
+                    }
+                    200 to """{"message": {"ok": true}}"""
                 }
                 else -> 200 to """{"message": "pong"}"""
             }
@@ -180,8 +202,8 @@ class AccountTest {
         }
     }
 
-    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, dropAddress: () -> Unit = {}) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, dropAddress = dropAddress)
+    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress)
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -725,18 +747,15 @@ class AccountTest {
         account.alertsAt("delivery-address-1")
         assertEquals(1, registrations(server))
         account.signOut()()
-        // Google dropped that address at sign-out: the old one is never sent again, the new one Google gives is.
-        signIn(account, server) // the same person again
-        assertEquals("not with the dropped address", 1, registrations(server))
-        account.alertsAt("delivery-address-2")
+        assertEquals(emptyMap<String, String>(), server.phones)
+        signIn(account, server) // the same person again: the same address, which Google keeps, goes again
         assertEquals(2, registrations(server))
-        assertEquals("delivery-address-2", org.json.JSONObject(server.requests.last { it.path.endsWith(SignIn.REGISTER_PHONE) }.body).getString("token"))
+        assertEquals(mapOf("a@example.com" to "delivery-address-1"), server.phones)
         account.signOut()()
         server.user = "b@example.com"
-        account.alertsAt("delivery-address-3") // Google's new address arrives before the next sign-in: kept until then
-        assertEquals(2, registrations(server))
         signIn(account, server) // someone else on this phone
         assertEquals(3, registrations(server))
+        assertEquals(mapOf("b@example.com" to "delivery-address-1"), server.phones)
         assertEquals("b@example.com", account.user)
         assertEquals("under the new person's token", "access-3", server.requests.last { it.path.endsWith(SignIn.REGISTER_PHONE) }.bearer)
     }
@@ -790,26 +809,47 @@ class AccountTest {
     }
 
     @Test
-    fun signOutTellsGoogleToDropTheAddressAfterTheServerRemovedItAndNeverBeforeTheWipe() = Pretend().use { server ->
-        val order = CopyOnWriteArrayList<String>()
-        val account = account(server, dropAddress = { order += "drop: wiped=${!PhoneLock.hasKey(app) && plain(Account.FILE).isEmpty()}, asked=${server.asked.filter { it != SignIn.TOKEN && it != SignIn.BOOTSTRAP }}" })
-        signIn(account, server)
-        open(account)
+    fun signOutWipesFirstThenRemovesTheAlertAddressThenEndsTheToken() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
         account.alertsAt("delivery-address-1")
+        server.requests.clear()
         val tellServer = account.signOut()
-        assertEquals("not before the wipe, and the wipe never waits for it", emptyList<String>(), order)
+        assertEquals("wiped before anything is sent", emptyList<String>(), server.asked)
+        assertFalse(PhoneLock.hasKey(app))
         assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
         tellServer()
-        assertEquals(listOf("drop: wiped=true, asked=[${SignIn.REGISTER_PHONE}, ${SignIn.FORGET_PHONE}]"), order)
-        assertEquals("the order stays: removal, then the revoke", listOf(SignIn.REGISTER_PHONE, SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked.filter { it != SignIn.TOKEN && it != SignIn.BOOTSTRAP })
-        // Without a connection Google is still told; the person reads the same sentence.
-        val offline = account(server, dropAddress = { order += "drop offline" })
-        signIn(offline, server)
-        open(offline)
-        server.close()
-        offline.signOut()()
-        assertEquals("drop offline", order.last())
-        assertEquals(Door.Out(Account.SIGNED_OUT), offline.door)
+        assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
+        assertEquals(emptyMap<String, String>(), server.phones)
+        assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+    }
+
+    @Test
+    fun aNewSignInWhileTheRemovalIsOnItsWayRegistersTheCurrentAddressAndNothingIsLost() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        account.alertsAt("delivery-address-1")
+        assertEquals(mapOf("a@example.com" to "delivery-address-1"), server.phones)
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.gate = SignIn.FORGET_PHONE to held
+        val tellServer = account.signOut()
+        val out = thread { tellServer() }
+        until("the removal reached the server") { SignIn.FORGET_PHONE in server.asked }
+        // Meanwhile someone else signs in on this phone, and Google gives a new address.
+        server.user = "b@example.com"
+        val signing = thread {
+            signIn(account, server)
+            account.alertsAt("delivery-address-2")
+        }
+        Thread.sleep(300)
+        assertEquals("nothing registers while the removal is on its way", 1, registrations(server))
+        held.countDown()
+        out.join(5_000)
+        signing.join(5_000)
+        assertEquals("b@example.com", account.user)
+        val after = server.asked.dropWhile { it != SignIn.FORGET_PHONE }
+        assertEquals("the new sign-in registers after the removal", 2, after.count { it == SignIn.REGISTER_PHONE })
+        assertTrue(server.requests.filter { it.path.endsWith(SignIn.REGISTER_PHONE) }.drop(1).all { it.bearer == "access-2" })
+        assertEquals("the current address, for the person signed in now: nothing lost", mapOf("b@example.com" to "delivery-address-2"), server.phones)
+        assertEquals(Door.In::class, account.door::class)
     }
 
     @Test

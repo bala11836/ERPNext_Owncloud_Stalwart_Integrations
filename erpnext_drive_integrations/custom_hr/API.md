@@ -120,28 +120,32 @@ tasks keep their own form: a refusal by their rules is an ordinary answer (HTTP 
 **Every write, once (P157; owner, 1 December 2026; the developer's S-I1 to S-I9).** Since P157 every write the
 phone app makes is carried out once per ID, the same way:
 
-| Call | The ID it is kept under |
-|:--|:--|
-| `save_capture`, `face_capture` | `capture_id` in `payload` (the attempt; `request_id` names the entry and stays across a Draft's corrections) |
-| `face_identify` | `attempt_id` (a pick, with `employee`, needs it: `attempt_id_needed`; a check without one writes nothing) |
-| `self_check_in`, `self_correct`, `self_check_out` | `request_id` in `payload` |
-| `submit`, `verify`, `review`, `review_many`, `hr_confirm`, `attendance_exception_review` | `request_id` |
-| `face_enrol`, `face_registration_decide`, `face_queue_resolve`, `face_queue_reject` | `request_id` |
-| `face_api.face_sync`, `face_reregistration_request`, `face_phone_register`, `face_phone_revoke`, `face_phone_lift`, `face_unblock` | `request_id` |
-| `team_tasks.api.add`, `team_tasks.api.act`, `team_tasks.inbox.read` | `request_id` |
-| `mobile_push.api.register_device`, `unregister_device` | `request_id` |
-| `drive_store.api.upload_photo` | `client_id` in `payload` |
+| Call | The key it is kept under | `X-Request-ID` |
+|:--|:--|:--|
+| `save_capture` | `capture_id` in `payload` (the attempt; `request_id` names the entry and stays across a Draft's corrections) | not read, not compared |
+| `face_capture` | `capture_id` in `payload` | not read, not compared |
+| `face_identify` | `attempt_id`; a pick (with `employee`) under `<attempt_id>:pick`, so it may reuse the attempt ID of the face check before it. A pick without `attempt_id` is refused (`attempt_id_needed`); a check without one writes nothing | not read, not compared |
+| `drive_store.api.upload_photo` | `client_id` in `payload` | not read, not compared |
+| `self_check_in`, `self_correct`, `self_check_out` | `request_id` in `payload` | used when `request_id` is missing; refused when different |
+| `submit`, `verify`, `review`, `review_many`, `hr_confirm`, `attendance_exception_review` | `request_id` | used when missing; refused when different |
+| `face_enrol`, `face_registration_decide`, `face_queue_resolve`, `face_queue_reject` | `request_id` | used when missing; refused when different |
+| `face_api.face_sync`, `face_reregistration_request`, `face_phone_register`, `face_phone_revoke`, `face_phone_lift`, `face_unblock` | `request_id` | used when missing; refused when different |
+| `team_tasks.api.add`, `team_tasks.api.act`, `team_tasks.inbox.read` | `request_id` | used when missing; refused when different |
+| `mobile_push.api.register_device`, `unregister_device` | `request_id` | used when missing; refused when different |
+
+`request_status` takes the key: for a pick, `<attempt_id>:pick`.
 
 - **The phone app always sends one** (owner, 1 December 2026: there is no older phone app; the first release is the
   first). A write from the app (`X-App-Version` sent) without its ID is refused: "This request has no request
   identifier. Update the app.", code `request_id_needed`. The web pages, which send no app version, work without one,
-  as before. The calls kept under `capture_id`, `client_id` or `attempt_id` refuse a missing one with their own
+  as before. **The app sends `X-App-Version` only from its own API client**, never from web content it shows (a
+  page in a web view or a browser tab sends none), so a page the app hosts is treated as a web page. The calls kept under `capture_id`, `client_id` or `attempt_id` refuse a missing one with their own
   message, as before.
 - **The header:** a call sent without the argument takes its ID from the `X-Request-ID` header, when that is an ID
   (16 to 80 of `A-Z a-z 0-9 _ -`; anything else in the header is ignored, never refused). **Both sent and different
   is refused** (`request_id_mismatch`): send the same value in both, or only one. The calls kept under `capture_id`,
-  `client_id` or `attempt_id` do not compare the header with that ID (for `save_capture` and the own check-in calls,
-  the payload's `request_id` is compared). One ID belongs to one write: the same ID sent to another call is refused
+  `client_id` or `attempt_id` neither read nor compare the header (see the table); the own check-in calls compare it
+  with the payload's `request_id`. One ID belongs to one write: the same ID sent to another call is refused
   (`request_id_used`). That refusal tells only that the ID is taken, never by whom or for what; `request_status` of
   someone else's ID answers exactly as an unknown one. IDs are random, so this tells nobody anything about another
   person's work.

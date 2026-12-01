@@ -295,7 +295,10 @@ engineer assignment changes.
   a repeat reads the phone's state, limits, clock and restore marker again; rate limits count new calls only; a
   payload that is no object is refused `payload_invalid`; a row whose answer never came is abandoned after 10
   minutes; no call that keeps its ID commits inside the request (the refused phone's record is written by a
-  background job, `face_phone.record_refused`).
+  background job, `face_phone.record_refused`, which writes only when the record is unchanged since the call read it
+  and never over a revoked one). Field Face Phone has a unique index on (`user`, `device_id`), added at migrate when
+  no duplicates exist (the patch `face_phone_duplicates` reports them first). A pick is kept under
+  `<attempt_id>:pick`; `save_capture` does not read `X-Request-ID`.
 
 **Upgrading a site from the former name:** `bench migrate` runs `custom_hr/patches/rename_module.py` before the
 DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has already registered

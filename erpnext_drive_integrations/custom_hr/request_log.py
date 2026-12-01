@@ -26,6 +26,9 @@ import frappe
 LOG = 'App Request'
 ENTRY = 'Field Attendance Entry'
 ID = re.compile(r'[A-Za-z0-9_-]{16,80}')
+# The key a call is kept under: the app's ID, or the app's ID with the call's own part (`<attempt_id>:pick`, P157
+# re-review), so one attempt ID can name a face check and the pick that follows it.
+KEY = re.compile(r'[A-Za-z0-9_-]{16,80}(:[a-z]{1,10})?')
 KEEP_DAYS = 90  # the default; the admin setting `request_keep_days` (Field Face Settings, 90 to 365) decides
 USED = 'This request identifier is already used.'
 MISMATCH = 'This request identifier was already used for a different request. Make a new one for this request.'
@@ -210,7 +213,8 @@ def _earlier(method, request_id, user, current=False, digest=None):
     return answer(json.loads(row.outcome), request_id, repeated=True)
 
 
-def once(method, request_id, action, reference=None, content=None, required=True, header=True, refresh=None):
+def once(method, request_id, action, reference=None, content=None, required=True, header=True, refresh=None,
+         part=None):
     """Carry `action` out once for this request ID and answer the same on every repeat.
 
     The ID is written down first, inside the same transaction as the action: a second call that arrives while the
@@ -228,8 +232,12 @@ def once(method, request_id, action, reference=None, content=None, required=True
     app version, work as before.
 
     `refresh` gives the fields of an answer that describe now, not then (the clock, the phone's state, the limits,
-    the restore marker): a repeat gets the first answer with them read again (the review of P157)."""
+    the restore marker): a repeat gets the first answer with them read again (the review of P157).
+
+    `part` keeps the call under `<request_id>:<part>` (a pick under its attempt's ID, `face_identify`)."""
     request_id = clean(given(request_id, header))
+    if request_id and part:
+        request_id = f'{request_id}:{part}'
     if not request_id:
         if required and native():
             refuse(NEEDED, 'request_id_needed')
@@ -276,7 +284,7 @@ def is_repeat(method, request_id, header=True):
     if request_id not in (None, '') and sent and sent != request_id:
         return False  # refused by the call itself (request_id_mismatch)
     request_id = request_id if request_id not in (None, '') else sent
-    if not (isinstance(request_id, str) and ID.fullmatch(request_id)):
+    if not (isinstance(request_id, str) and KEY.fullmatch(request_id)):
         return False
     row = frappe.db.get_value(LOG, {'request_id': request_id, 'user': frappe.session.user}, ['method', 'outcome'],
                               as_dict=True)
@@ -311,7 +319,10 @@ def status(request_id):
     A call still running answers the same, since its row is not yet visible to another request; a resend then waits
     for it (`in_progress` at worst)."""
     user = frappe.session.user
-    request_id = clean(request_id)
+    if isinstance(request_id, str) and KEY.fullmatch(request_id) and ':' in request_id:
+        pass  # a call kept with its own part (`<attempt_id>:pick`)
+    else:
+        request_id = clean(request_id)
     if not request_id:
         refuse('Give the request identifier.', 'request_id_needed')
     found = []

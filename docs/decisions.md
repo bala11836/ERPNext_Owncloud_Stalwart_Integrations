@@ -363,6 +363,18 @@ discussion that led to a decision is not repeated here.
   - **The tests:** Tasks and the photo store now run the real request log on an in-memory table
     (`tests/request_log_site.py`); two test files had their `if __name__` block before their last tests, so CI (which
     runs each file as a script) skipped those tests; fixed.
+- **After the re-review of `22d316f`:**
+  - **The refused phone's record** is written by its job only when the record is still as the refused call saw it
+    (its `modified`, or no record), and never over a revoked one: a registration that succeeded, a revocation or a
+    lift since wins. **One record per person and phone:** a unique index on Field Face Phone (`user`, `device_id`),
+    added at migrate only when no duplicates exist; a patch before the model sync reports any (as a count, no names)
+    and never fails the migrate.
+  - **`save_capture` neither reads nor compares `X-Request-ID`:** its payload's `request_id` names the entry, not the
+    call. API.md's table says each call's key and what it does with the header.
+  - **A pick is kept under `<attempt_id>:pick`**, so it may reuse the attempt ID of the face check before it.
+  - **The phone app sends `X-App-Version` only from its own API client**, never from web content it shows.
+  - **The no-commit test** covers every module the log wraps (custom_hr, its record controllers, team_tasks, the photo
+    store, the push calls).
 
 ### Exceptions for supervisor reviews, a first face registration approved, HR's attendance after a rejection, no send-back in the engineer's check (P156)
 

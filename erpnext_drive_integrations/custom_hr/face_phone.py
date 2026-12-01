@@ -214,11 +214,21 @@ def _save(doc):
     return doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
 
 
-def record_refused(user, device_id, attested_at, values):
-    """Background job: the phone's record says it was refused, with the check's result, for the admin (P135). A
-    registration that succeeded after this refusal wins: the record is then left as it is."""
+NO_RECORD = 'none'
+
+
+def record_refused(user, device_id, attested_at, values, seen=NO_RECORD):
+    """Background job: the phone's record says it was refused, with the check's result, for the admin (P135).
+
+    `seen` is the record's `modified` when the refused call read it (`none`: there was no record). The job writes only
+    when the record is still exactly as the call saw it: anything that changed it since (a registration that
+    succeeded, HR's revocation or lift) wins, and the job leaves it alone. A revoked record is never touched: the
+    revocation stays the admin's (P157 re-review)."""
     doc = _phone(user, device_id)
-    if doc and doc.get('state') == 'Active' and str(doc.get('attested_at') or '') > str(attested_at):
+    if doc is None:
+        if seen != NO_RECORD:
+            return  # the record the call saw is gone: nothing to note
+    elif seen == NO_RECORD or str(doc.get('modified')) != str(seen) or doc.get('state') == 'Revoked':
         return
     doc = doc or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
     doc.update(dict(values, state='Refused', face_granted=0, public_key='', key_kind=None, key_sha256=None,
@@ -272,6 +282,7 @@ def register(device_id, chain):
         # for an answer that never comes (P157 review).
         frappe.enqueue('erpnext_drive_integrations.custom_hr.face_phone.record_refused', queue='short',
                        enqueue_after_commit=False, user=user, device_id=device_id, attested_at=str(doc.attested_at),
+                       seen=NO_RECORD if doc.is_new() else str(doc.modified),
                        values=dict(attestation_code=code, security_level=verdict.security_level,
                                    verified_boot_state=verdict.verified_boot_state,
                                    device_locked=1 if verdict.device_locked else 0,

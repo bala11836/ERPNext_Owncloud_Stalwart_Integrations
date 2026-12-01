@@ -198,11 +198,13 @@ def with_id(result, payload):
     return dict(result, request_id=payload.get('request_id'))
 
 
-def with_payload_id(payload):
+def with_payload_id(payload, header=True):
     """The request ID of a call that takes a `payload`: inside it, or else the `X-Request-ID` header; both sent and
-    different is refused (`request_id_mismatch`). A payload that is no object is refused (`payload_invalid`) (P157)."""
+    different is refused (`request_id_mismatch`). A payload that is no object is refused (`payload_invalid`) (P157).
+    `header=False` (save_capture): the payload's `request_id` names the entry, not this call, so the header is not
+    read or compared."""
     payload = request_log.payload(payload)
-    request_id = request_log.given(payload.get('request_id'))
+    request_id = request_log.given(payload.get('request_id'), header)
     if request_id:
         payload['request_id'] = request_id
     return payload
@@ -228,8 +230,9 @@ def verify(name, decision, remarks='', revision=None, request_id=None):
 def save_capture(payload):
     """Kept once per `capture_id` (the attempt, which a resend sends again with the same payload; the `request_id`
     names the entry and stays the same across a Draft's corrections). A resend answers the first answer with
-    `repeated: true`; the same `capture_id` with another payload is refused (`request_id_mismatch`)."""
-    payload = with_payload_id(payload)
+    `repeated: true`; the same `capture_id` with another payload is refused (`request_id_mismatch`). The header is
+    neither read nor compared here (P157 re-review)."""
+    payload = with_payload_id(payload, header=False)
     capture_id = payload.get('capture_id')
     out = request_log.once('save_capture', capture_id if isinstance(capture_id, str) else None,
                            lambda: service.capture(payload), content=payload, required=False, header=False)
@@ -418,11 +421,18 @@ def face_enrol(employee,photos,consent,live_step=None,override_reason=None,point
                                          override_reason=override_reason,points=data(points),straight_on=straight_on))
 
 
+def _identify_key(kwargs):
+    """For the rate limit: the key face_identify keeps the call under (a pick under `<attempt_id>:pick`)."""
+    attempt_id = kwargs.get('attempt_id')
+    return f'{attempt_id}:pick' if attempt_id and kwargs.get('employee') else attempt_id
+
+
 @frappe.whitelist(methods=['POST'])
-@face_settings.limited('identify_per_hour', 'face_identify', lambda kwargs: kwargs.get('attempt_id'), header=False)
+@face_settings.limited('identify_per_hour', 'face_identify', _identify_key, header=False)
 def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None,points=None,session_attempts=None):
     # Kept once per `attempt_id` (P157 review): a pick sent again counts once towards the picks and hand-mark limits,
-    # and the project manager is told once. A pick (`employee`) needs its `attempt_id`.
+    # and the project manager is told once. A pick (`employee`) needs its `attempt_id`, and is kept under
+    # `<attempt_id>:pick`, so it may reuse the attempt ID of the face check before it (P157 re-review).
     from erpnext_drive_integrations.custom_hr import face_service
     if employee and not attempt_id:
         request_log.refuse('A picked worker needs the attempt’s identifier. Update the app.', 'attempt_id_needed')
@@ -431,7 +441,7 @@ def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=
                                                          data(session_attempts)),
                            content=dict(site=site,photo=photo,shift=shift,live_step=live_step,employee=employee,
                                         points=data(points),session_attempts=data(session_attempts)),
-                           required=False, header=False)
+                           required=False, header=False, part='pick' if employee else None)
     out.pop('request_id', None)  # kept under the attempt_id; the answer is the check's as before
     return out
 

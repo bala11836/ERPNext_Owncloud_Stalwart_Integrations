@@ -16,7 +16,8 @@ confirmed the checksums below.
 | `MiniFASNetV1SE_float32.tflite` | 1,749,752 | `4978ad69a0e55ef037fab6f7dac70e4e58dc94bc6647202dd50ce751357450a2` |
 | `SHA256SUMS` | | the two lines above, for `sha256sum -c SHA256SUMS` |
 | `convert.py` | | the conversion, with all network access blocked |
-| `requirements.txt` | | exact versions of the converter and everything it imports |
+| `requirements.txt` | | exact versions, with hashes, of the converter and everything it imports |
+| `LICENSE` | | the Apache License 2.0 text that covers the weights |
 
 They were converted from these unmodified ONNX files (the same pins as in `face-models.json`):
 
@@ -31,50 +32,56 @@ They were converted from these unmodified ONNX files (the same pins as in `face-
   (`minivision-ai/Silent-Face-Anti-Spoofing` on GitHub), Apache License 2.0.
 - **ONNX files:** the export by `yakhyo/face-anti-spoofing` on GitHub, release `weights`, Apache License 2.0. The
   licence file pinned in `face-models.json` (`LICENSE.minifasnet`, SHA-256 `c71d239d...0ab4`) has the same checksum
-  as the standard, unmodified Apache License 2.0 text, so there are no extra terms.
+  as the standard, unmodified Apache License 2.0 text, so there are no extra terms. `LICENSE` in this folder is
+  that same text (same SHA-256).
 - **These .tflite files** are a format conversion of those weights and stay under Apache-2.0. Ship that licence
-  with the app's notices, as for the ONNX files. The training data is not published (see `docs/decisions.md`).
+  with the app's notices, as for the ONNX files. The conversion tools (onnx2tf, TensorFlow, LiteRT, ONNX,
+  ONNX Runtime) are build tools only and are listed in `docs/open-source.md`. The training data is not published (see `docs/decisions.md`).
 
 ## Input and output
 
 | | Shape and type | Meaning |
 |:--|:--|:--|
-| Input | `[1, 80, 80, 3]` float32, **NHWC** | the 80x80 face crop in **B, G, R** order, raw pixel values **0..255** (no scaling, no mean, no channel swap). The ONNX file takes the same values in NCHW order `[1, 3, 80, 80]`. |
-| Output | `[1, 3]` float32 | logits. Apply softmax; **index 1 = live**. |
+| Input `input` | `[1, 80, 80, 3]` float32, **NHWC** | the 80x80 face crop in **B, G, R** order, raw pixel values **0..255** (no scaling, no mean, no channel swap). The ONNX file takes the same values in NCHW order `[1, 3, 80, 80]`. |
+| Output `Identity` | `[1, 3]` float32 | logits. Apply softmax; **index 1 = live**. |
 
-The input and output tensor names are copied from the ONNX file (`copy_onnx_input_output_names_to_tflite`). Each model
-expects its own crop: V2 is used with crop scale 2.7 and V1SE with 4.0, as on the server.
+The tensor names are onnx2tf's own: input `input`, output `Identity` (the ONNX file calls its output `output`). The
+files have no signature, so read the tensors by index 0. Each model expects its own crop: V2 is used with crop
+scale 2.7 and V1SE with 4.0, as on the server.
 
 ## How to rebuild
 
 Needs Python 3.11 (the checksums were made with 3.11.3 on Windows x86-64; see "Reproducibility" for other systems).
 
-1. Create a fresh virtual environment and install the exact versions:
+Build **outside the repository checkout**, so that no environment or build output can be committed by mistake. The
+commands below run from the checkout's root and use a folder next to it, `../minifasnet-build`.
+
+1. Create a fresh virtual environment and install the exact versions. pip refuses any file whose hash is not listed:
 
    ```
-   python3.11 -m venv conv
-   conv/bin/python -m pip install -r deployment/face-models/minifasnet-litert/requirements.txt
+   python3.11 -m venv ../minifasnet-build/conv
+   ../minifasnet-build/conv/bin/python -m pip install --require-hashes \
+       -r deployment/face-models/minifasnet-litert/requirements.txt
    ```
 
    (On Windows the interpreter is `conv\Scripts\python.exe`.)
 
-2. Make an empty working folder and put the two original ONNX files in its `models/` subfolder. The repository's
-   fetch tool downloads every pinned face model and refuses any file whose checksum differs; only the two
-   MiniFASNet files are needed here:
+2. Put the two original ONNX files in the working folder's `models/` subfolder. The repository's fetch tool
+   downloads every pinned face model (also the larger AuraFace file) and refuses any file whose checksum differs;
+   only the two MiniFASNet files are used:
 
    ```
-   mkdir -p build/models
-   python3 tools/fetch_face_models.py --output build/models
-   cp deployment/face-models/minifasnet-litert/convert.py build/
+   python3 tools/fetch_face_models.py --output ../minifasnet-build/models
+   cp deployment/face-models/minifasnet-litert/convert.py ../minifasnet-build/
    ```
 
-3. Run the conversion from the working folder, once per model. The script refuses an ONNX file whose checksum differs
-   from the pin and blocks all network access before it imports any conversion library:
+3. Run the conversion from the working folder, once per model. The script blocks all network access before it
+   imports any conversion library, and refuses an ONNX file whose checksum differs from the pin:
 
    ```
-   cd build
-   ../conv/bin/python -I convert.py MiniFASNetV2
-   ../conv/bin/python -I convert.py MiniFASNetV1SE
+   cd ../minifasnet-build
+   conv/bin/python -I convert.py MiniFASNetV2
+   conv/bin/python -I convert.py MiniFASNetV1SE
    ```
 
    Each run takes about a minute and ends with the file's SHA-256 and `SHA-256 matches the expected value` (or exits
@@ -93,14 +100,17 @@ What `convert.py` takes care of, so the steps above stay simple:
   The file is used only for onnx2tf's check that ONNX and TensorFlow agree. It does not change the converted model:
   a run with different random content gave the same bytes.
 - **The input file is not changed.** onnx2tf rewrites the ONNX file it is given (it adds names to the operations),
-  so the script converts a copy in `work/` and leaves `models/` untouched.
-- **No separate processes.** onnx-simplifier would run as a separate program, outside the network block, and only if
-  it is on `PATH`. The script switches it off (`not_use_onnxsim=True`). Runs with onnx-simplifier on `PATH` and with it
-  switched off gave the same bytes, so this changes nothing in the result. It only makes the result independent of
-  `PATH`.
-- Everything else is the original call: `batch_size=1`, `copy_onnx_input_output_names_to_tflite=True`,
-  `check_onnx_tf_outputs_elementwise_close_full=True` (onnx2tf compares every intermediate tensor with ONNX Runtime;
-  all of them matched).
+  so the script converts a copy in `work/`, checks the SHA-256 of that copy, and leaves `models/` untouched. It also
+  deletes `out/<model>/` first, so an old result is never reported.
+- **No other programs.** onnx2tf can start other programs, which the network block does not cover:
+  onnx-simplifier when it is on `PATH`, and `flatc` plus `curl` (which downloads a schema) when
+  `copy_onnx_input_output_names_to_tflite` is on and `flatc` is installed. The script switches both features off
+  (`not_use_onnxsim=True`, `copy_onnx_input_output_names_to_tflite=False`). It also replaces `subprocess.Popen` with a
+  function that raises before it calls onnx2tf, so starting any program fails. A test run that logged every attempt
+  recorded none. The original conversion ran without onnx-simplifier and without `flatc` on `PATH`, so both settings
+  give the same bytes as the published files.
+- Everything else is the original call: `batch_size=1` and `check_onnx_tf_outputs_elementwise_close_full=True`
+  (onnx2tf compares every intermediate tensor with ONNX Runtime; all of them matched).
 
 ## Reproducibility
 
@@ -110,8 +120,9 @@ above:
 | Rebuild | Result |
 |:--|:--|
 | Fresh folder, original ONNX copies, the environment that made the files | identical bytes, both models |
-| Fresh folder, a **new** environment installed only from `requirements.txt` | identical bytes, both models |
-| onnx-simplifier on `PATH` (runs) and switched off | identical bytes |
+| Fresh folder, a **new** environment installed only from `requirements.txt` (`--require-hashes`) and this `convert.py` | identical bytes, both models |
+| onnx-simplifier on `PATH` and switched off | identical bytes |
+| Tensor-name copying on (no `flatc` installed) and off | identical bytes |
 | A different random calibration file | identical bytes |
 | Repeated clean runs (output deleted first) | identical bytes |
 

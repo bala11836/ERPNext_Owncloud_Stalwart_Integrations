@@ -1,13 +1,14 @@
 """Convert one MiniFASNet ONNX model to a float32 LiteRT (.tflite) file with onnx2tf.
 
 All network access is blocked before any conversion tool is imported (onnx2tf would
-otherwise download a sample image set from the internet for its self-check).
+otherwise download a sample image set from the internet for its self-check), and
+starting another program is refused during the conversion.
 
-Usage, from the folder that holds models/<name>.onnx:
+Usage, from a working folder OUTSIDE the repository checkout that holds models/<name>.onnx:
     python -I convert.py MiniFASNetV2
     python -I convert.py MiniFASNetV1SE
 Result: out/<name>/<name>_float32.tflite (onnx2tf also writes a float16 file and a
-SavedModel there; they are not used).
+SavedModel there; they are not used). The folder also gets work/ and a calibration file.
 """
 import os
 import socket
@@ -28,9 +29,8 @@ for _var in ("NO_PROXY", "no_proxy"):
 
 import hashlib  # noqa: E402
 import shutil  # noqa: E402
+import subprocess  # noqa: E402
 import sys  # noqa: E402
-
-import numpy as np  # noqa: E402
 
 # SHA-256 of the unmodified upstream ONNX files and of the expected results.
 ONNX_SHA256 = {
@@ -52,36 +52,49 @@ def sha256(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
+if len(sys.argv) != 2 or sys.argv[1] not in ONNX_SHA256:
+    sys.exit(f"usage: python -I convert.py {{{'|'.join(ONNX_SHA256)}}}\n"
+             "run it in a working folder that holds models/<name>.onnx (see README.md)")
 name = sys.argv[1]
-if name not in ONNX_SHA256:
-    sys.exit(f"unknown model {name!r}; expected one of {sorted(ONNX_SHA256)}")
-source = f"models/{name}.onnx"
-if sha256(source) != ONNX_SHA256[name]:
-    sys.exit(f"{source} is not the original upstream file (SHA-256 differs)")
-# onnx2tf rewrites its input file in place, so it gets a copy.
+# onnx2tf rewrites its input file in place, so it gets a copy; the copy is what is checked.
 work = f"work/{name}.onnx"
 os.makedirs("work", exist_ok=True)
-shutil.copyfile(source, work)
+shutil.copyfile(f"models/{name}.onnx", work)
+if sha256(work) != ONNX_SHA256[name]:
+    sys.exit(f"models/{name}.onnx is not the original upstream file (SHA-256 differs)")
+output = f"out/{name}"
+shutil.rmtree(output, ignore_errors=True)  # never report a stale result
+
+import numpy as np  # noqa: E402
 
 if not os.path.isfile(CALIBRATION):
     np.save(CALIBRATION, np.random.default_rng(0).random((20, 128, 128, 3), dtype=np.float32))
 
 import onnx2tf  # noqa: E402
 
+
+def _no_program(*args, **kwargs):
+    raise OSError("starting another program is refused during the conversion")
+
+
+# onnx2tf can start other programs (onnxsim; flatc and curl for tensor renaming); none may run.
+subprocess.Popen = _no_program
+
 onnx2tf.convert(
     input_onnx_file_path=work,
-    output_folder_path=f"out/{name}",
+    output_folder_path=output,
     batch_size=1,
-    copy_onnx_input_output_names_to_tflite=True,
+    # True would rename the tensors with flatc and download a schema with curl; the
+    # published files keep onnx2tf's own names (input "input", output "Identity").
+    copy_onnx_input_output_names_to_tflite=False,
     non_verbose=True,
-    # onnx-simplifier would run as a separate process, outside the network block above.
-    # It does not change these models (same .tflite bytes with or without it), so it is
-    # switched off, which also makes the result independent of PATH.
+    # onnx-simplifier would run as a separate program. It does not change these models
+    # (same .tflite bytes with or without it), so it is switched off.
     not_use_onnxsim=True,
     check_onnx_tf_outputs_elementwise_close_full=True,
 )
 
-result = f"out/{name}/{name}_float32.tflite"
+result = f"{output}/{name}_float32.tflite"
 digest = sha256(result)
 print(f"{digest}  {result}")
 if digest != TFLITE_SHA256[name]:

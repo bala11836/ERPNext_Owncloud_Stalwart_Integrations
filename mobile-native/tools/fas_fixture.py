@@ -6,6 +6,7 @@
     python -I mobile-native/tools/fas_fixture.py warp     # app/src/test/resources/warp_opencv.txt (face line-up, blob)
     python -I mobile-native/tools/fas_fixture.py maths    # app/src/test/resources/maths_opencv.txt (eigen, Cholesky, fit)
     python -I mobile-native/tools/fas_fixture.py homography  # homography_opencv.txt (flat-picture check)
+    python -I mobile-native/tools/fas_fixture.py brighten    # brighten_opencv.txt (Lab, CLAHE, LUT: dim light)
     python -I mobile-native/tools/fas_fixture.py models   # LiteRT float32 against OpenCV DNN on the same inputs
     python -I mobile-native/tools/fas_fixture.py aura --models DIR  # AuraFace: ONNX Runtime against OpenCV DNN
 
@@ -17,6 +18,7 @@ switched off below, before any library is imported (a converter fetched sample p
 """
 import argparse
 import hashlib
+import math
 import pathlib
 import re
 import socket
@@ -338,6 +340,48 @@ def homography():
     save('homography_opencv.txt', lines)
 
 
+BRIGHTEN_SIZES = [(8, 8), (9, 7), (33, 17), (64, 48), (100, 75), (255, 129), (480, 640), (640, 480)]
+
+
+def brighten_case(i):
+    """Case i of the dim-light brightening (FasSynthetic.brightenCase): seed, width, height, and how dark (1/8 to 8/8)."""
+    w, h = BRIGHTEN_SIZES[i % len(BRIGHTEN_SIZES)]
+    return r(i, 40), w, h, 1 + r(i, 41) % 8
+
+
+def dim_rgb(seed, w, h, dark):
+    """The synthetic picture as R, G, B, darkened to dark/8 of its values (rounded down)."""
+    return (cv2.cvtColor(picture(seed, w, h), cv2.COLOR_BGR2RGB).astype(np.int64) * dark // 8).astype(np.uint8)
+
+
+def gamma_lut(mean):
+    """Trial.kt brighten()'s gamma table for a mean lightness under 110."""
+    g = min(max(math.log(110 / 255.0) / math.log(mean / 255.0), 0.4), 1.0)
+    return np.array([min(max(int(255 * math.pow(i / 255.0, g)), 0), 255) for i in range(256)], np.uint8)
+
+
+def brighten():
+    """Trial.kt brighten(): RGB2Lab, CLAHE(2.0, 8 x 8) on L, the gamma LUT when the mean is under 110, Lab2RGB. Also every
+    one of the 2^24 colours through RGB2Lab, and every one of the 2^24 Lab triples through Lab2RGB."""
+    lines = ['# Trial.kt brighten(), made by OpenCV ' + cv2.__version__ + '; mobile-native/tools/fas_fixture.py brighten.',
+             '# all: sha256 of RGB2Lab of every colour (r, g, b = k >> 16, k >> 8, k), of Lab2RGB of every triple likewise.',
+             '# case: i, sha256 of Lab, of CLAHE(L), mean of CLAHE(L), sha256 of the LUT (or -), of the brightened RGB']
+    k = np.arange(1 << 24, dtype=np.uint32)
+    cube = np.stack([(k >> 16) & 255, (k >> 8) & 255, k & 255], -1).astype(np.uint8).reshape(4096, 4096, 3)
+    lines.append(f'all {sha(cv2.cvtColor(cube, cv2.COLOR_RGB2Lab))} {sha(cv2.cvtColor(cube, cv2.COLOR_Lab2RGB))}')
+    clahe = cv2.createCLAHE(2.0, (8, 8))
+    for i in range(200):
+        seed, w, h, dark = brighten_case(i)
+        lab = cv2.cvtColor(dim_rgb(seed, w, h, dark), cv2.COLOR_RGB2Lab)
+        light = clahe.apply(np.ascontiguousarray(lab[:, :, 0]))
+        mean = min(max(float(cv2.mean(light)[0]), 1.0), 254.0)
+        lut = gamma_lut(mean) if mean < 110 else None
+        out = lab.copy()
+        out[:, :, 0] = cv2.LUT(light, lut) if lut is not None else light
+        lines.append(f"case {i} {sha(lab)} {sha(light)} {mean!r} {'-' if lut is None else sha(lut)} {sha(cv2.cvtColor(out, cv2.COLOR_Lab2RGB))}")
+    save('brighten_opencv.txt', lines)
+
+
 def models(folder):
     from ai_edge_litert.interpreter import Interpreter
     folder = pathlib.Path(folder)
@@ -445,7 +489,7 @@ def aura(folder):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'homography', 'models', 'aura'])
+    parser.add_argument('what', choices=['write', 'quality', 'warp', 'maths', 'homography', 'brighten', 'models', 'aura'])
     parser.add_argument('--models', help='for models and aura: the folder with the model files (subfolders are searched)')
     args = parser.parse_args()
     if args.what in ('models', 'aura'):
@@ -453,5 +497,5 @@ if __name__ == '__main__':
             parser.error(args.what + ' needs --models')
         (models if args.what == 'models' else aura)(args.models)
     else:
-        {'write': write, 'quality': quality, 'warp': warp, 'maths': maths, 'homography': homography}[args.what]()
+        {'write': write, 'quality': quality, 'warp': warp, 'maths': maths, 'homography': homography, 'brighten': brighten}[args.what]()
     sys.exit(0)

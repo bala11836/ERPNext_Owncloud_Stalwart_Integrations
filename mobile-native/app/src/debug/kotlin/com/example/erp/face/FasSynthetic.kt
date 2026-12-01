@@ -118,6 +118,20 @@ internal object FasSynthetic {
         return src to dst
     }
 
+    private val BRIGHTEN_SIZES = listOf(8 to 8, 9 to 7, 33 to 17, 64 to 48, 100 to 75, 255 to 129, 480 to 640, 640 to 480)
+
+    /** Case i of the dim-light brightening: the synthetic picture darkened to 1/8 .. 8/8 of its values (rounded down),
+     *  as opaque ARGB, with its width and height. */
+    fun brightenCase(i: Int): Triple<IntArray, Int, Int> {
+        val (w, h) = BRIGHTEN_SIZES[i % BRIGHTEN_SIZES.size]
+        val dark = (1 + r(i, 41) % 8).toInt()
+        val p = picture(r(i, 40), w, h)
+        return Triple(IntArray(p.size) { k ->
+            val c = p[k]
+            (0xff shl 24) or ((c shr 16 and 0xff) * dark / 8 shl 16) or ((c shr 8 and 0xff) * dark / 8 shl 8) or ((c and 0xff) * dark / 8)
+        }, w, h)
+    }
+
     /** -1 .. 1 in steps of 1/1000 from a number. */
     fun unitish(k: Long) = ((mix(k) % 2001) - 1000) / 1000.0
 

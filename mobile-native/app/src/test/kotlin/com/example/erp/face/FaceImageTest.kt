@@ -123,4 +123,38 @@ class FaceImageTest {
         assertEquals("decisions changed", emptyList<String>(), changed)
         assertTrue("largest difference $worst", worst < 1e-4)
     }
+
+    /**
+     * brighten(): COLOR_RGB2Lab and COLOR_Lab2RGB on every one of the 2^24 inputs, then CLAHE(2.0, 8 x 8), the mean, the
+     * gamma table and the whole brightening on 200 seeded frames of 8 x 8 to 640 x 480, from bright to 1/8 of the light.
+     * Allowed difference: none (the mean: exact).
+     */
+    @Test
+    fun brighteningMatchesOpenCv() {
+        val all = rows("brighten_opencv.txt")
+        val (labSha, rgbSha) = all.single { it[0] == "all" }.drop(1)
+        val cube = IntArray(1 shl 24) { it }
+        assertEquals("RGB2Lab of every colour", labSha, sha(FaceLab.rgbToLab(cube)))
+        val lab = ByteArray(3 shl 24) { k -> (cube[k / 3] shr (16 - 8 * (k % 3))).toByte() }
+        val rgb = FaceLab.labToRgb(lab)
+        assertEquals("Lab2RGB of every triple", rgbSha, sha(ByteArray(3 shl 24) { k -> (rgb[k / 3] shr (16 - 8 * (k % 3))).toByte() }))
+        val cases = all.filter { it[0] == "case" }
+        assertEquals(200, cases.size)
+        val wrong = mutableListOf<String>()
+        var withLut = 0
+        for (p in cases) {
+            val (argb, w, h) = FasSynthetic.brightenCase(p[1].toInt())
+            val labs = FaceLab.rgbToLab(argb)
+            if (sha(labs) != p[2]) wrong += "lab ${p[1]}"
+            val light = FaceLab.clahe(ByteArray(w * h) { labs[3 * it] }, w, h)
+            if (sha(light) != p[3]) wrong += "clahe ${p[1]}"
+            val mean = (light.sumOf { (it.toInt() and 0xff).toLong() } * (1.0 / light.size)).coerceIn(1.0, 254.0)
+            if (mean != p[4].toDouble()) wrong += "mean ${p[1]}"
+            if (p[5] != "-") { withLut++; if (sha(FaceLab.gammaLut(mean)) != p[5]) wrong += "lut ${p[1]}" }
+            val out = FaceLab.brighten(argb, w, h)
+            if (sha(ByteArray(out.size * 3) { k -> (out[k / 3] shr (16 - 8 * (k % 3))).toByte() }) != p[6]) wrong += "rgb ${p[1]}"
+        }
+        assertEquals("steps that differ from OpenCV", emptyList<String>(), wrong)
+        assertTrue("the gamma table is used in some cases and not in others: $withLut", withLut in 1..199)
+    }
 }

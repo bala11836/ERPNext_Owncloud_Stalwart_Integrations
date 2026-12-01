@@ -26,7 +26,7 @@ import kotlin.math.max
 internal object ImageCompare {
     fun run(): String {
         check(OpenCVLoader.initLocal()) { "OpenCV did not load" }
-        return listOf(quality(), warp(), maths(), homography()).joinToString("\n")
+        return listOf(quality(), warp(), maths(), homography(), brighten()).joinToString("\n")
     }
 
     private fun bitmap(argb: IntArray, w: Int, h: Int) = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888)
@@ -140,5 +140,40 @@ internal object ImageCompare {
         }
         return "Flat-picture check, 400 point sets: largest score difference ${"%.3g".format(worst)}, decisions changed $changed, " +
             "found by one side only $missing"
+    }
+
+    /** brighten(): the old OpenCV steps (bitmapToMat, RGBA2RGB, RGB2Lab, CLAHE(2.0, 8 x 8), mean, LUT, Lab2RGB) against
+     *  FaceLab, on the PC test's 200 seeded frames. */
+    private fun brighten(): String {
+        val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
+        var frames = 0
+        var bytes = 0
+        for (i in 0 until 200) {
+            val (argb, w, h) = FasSynthetic.brightenCase(i)
+            val rgba = Mat()
+            Utils.bitmapToMat(bitmap(argb, w, h), rgba)
+            val rgb = Mat()
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+            val lab = Mat()
+            Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab)
+            val parts = ArrayList<Mat>()
+            Core.split(lab, parts)
+            clahe.apply(parts[0], parts[0])
+            val mean = Core.mean(parts[0]).`val`[0].coerceIn(1.0, 254.0)
+            if (mean < 110) {
+                val lut = Mat(1, 256, CvType.CV_8U).apply { put(0, 0, FaceLab.gammaLut(mean)) }
+                Core.LUT(parts[0], lut, parts[0])
+                lut.release()
+            }
+            Core.merge(parts, lab)
+            Imgproc.cvtColor(lab, rgb, Imgproc.COLOR_Lab2RGB)
+            val theirs = ByteArray(w * h * 3).also { rgb.get(0, 0, it) }
+            val mine = FaceLab.brighten(argb, w, h)
+            val differ = (0 until w * h * 3).count { k -> theirs[k] != (mine[k / 3] shr (16 - 8 * (k % 3))).toByte() }
+            if (differ > 0) frames++
+            bytes += differ
+            (parts + listOf(rgba, rgb, lab)).forEach { it.release() }
+        }
+        return "Dim-light brightening, 200 frames: $frames frames and $bytes bytes differ from this phone's OpenCV"
     }
 }

@@ -16,12 +16,6 @@ import androidx.core.graphics.scale
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
-import org.opencv.android.Utils
-import org.opencv.core.Core
-import org.opencv.core.CvType
-import org.opencv.core.Mat
-import org.opencv.core.Size
-import org.opencv.imgproc.Imgproc
 import java.io.ByteArrayOutputStream
 import java.io.File
 import ai.onnxruntime.OnnxTensor
@@ -121,7 +115,6 @@ class Engine(context: Context) {
     private var frame = IntArray(0) // the frame's pixels, kept between frames of the same size
     private val ort: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val aura: OrtSession
-    private val clahe = Imgproc.createCLAHE(2.0, Size(8.0, 8.0))
     val model = FaceModel.load(context)
     val strangers = Strangers.load(context)
     private var lastTs = 0L
@@ -217,29 +210,13 @@ class Engine(context: Context) {
     /** Classical brightening, no trained model: contrast lifted locally (CLAHE on the lightness), then a gamma curve that
      *  brings a dark picture's middle up towards mid-grey. */
     fun brighten(bitmap: Bitmap): Bitmap {
-        val rgba = Mat()
-        Utils.bitmapToMat(bitmap, rgba)
-        val rgb = Mat()
-        Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
-        val lab = Mat()
-        Imgproc.cvtColor(rgb, lab, Imgproc.COLOR_RGB2Lab)
-        val parts = ArrayList<Mat>()
-        Core.split(lab, parts)
-        clahe.apply(parts[0], parts[0])
-        val mean = Core.mean(parts[0]).`val`[0].coerceIn(1.0, 254.0)
-        if (mean < 110) {
-            val g = (kotlin.math.ln(110 / 255.0) / kotlin.math.ln(mean / 255.0)).coerceIn(0.4, 1.0)
-            val lut = Mat(1, 256, CvType.CV_8U)
-            lut.put(0, 0, ByteArray(256) { i -> (255 * Math.pow(i / 255.0, g)).toInt().coerceIn(0, 255).toByte() })
-            Core.LUT(parts[0], lut, parts[0])
-            lut.release()
-        }
-        Core.merge(parts, lab)
-        Imgproc.cvtColor(lab, rgb, Imgproc.COLOR_Lab2RGB)
-        Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
-        val out = createBitmap(bitmap.width, bitmap.height) // ARGB_8888, as before (the KTX form lint asks for)
-        Utils.matToBitmap(rgba, out)
-        (parts + listOf(rgba, rgb, lab)).forEach { it.release() }
+        // OpenCV's Lab, CLAHE(2.0, 8 x 8) and LUT, ported to Kotlin (FaceLab; FaceImageTest: every byte the same).
+        val w = bitmap.width
+        val h = bitmap.height
+        val argb = IntArray(w * h)
+        bitmap.getPixels(argb, 0, w, 0, 0, w, h)
+        val out = createBitmap(w, h) // ARGB_8888, as before (the KTX form lint asks for)
+        out.setPixels(FaceLab.brighten(argb, w, h), 0, w, 0, 0, w, h)
         return out
     }
 

@@ -4076,3 +4076,15 @@ check themselves in keep their existing workflows.
   (C16: rebuild, compare answers, replace only by pull request), `docs/open-source.json`,
   `deployment/upstream-watch.json`, `tools/upstream_watch.py`. The add-on manifest entries (`built_by_us` in
   `deployment/face-models.json`) are on #218's line, where the add-on lives. AI-assisted by Claude Code.
+
+### The live-check files built by us join the phone add-on (P135)
+
+- **Decision (owner, 1 December 2026, decision 14):** `MiniFASNetV2_float32.tflite` and
+  `MiniFASNetV1SE_float32.tflite`, built by us (entry "MiniFASNet LiteRT files built by us" on
+  `p135/minifasnet-ours`), are listed in the phone add-on as required face files under `built_by_us` in
+  `deployment/face-models.json`, with our SHA-256 and sizes. Since they live in this repository, each entry names its
+  `repository_copy`, and `tools/fetch_face_addon.py` takes them from there when no `--local` copy has them; the same
+  checksum decides, and a missing file is left out of the manifest rather than invented.
+- **Why:** phones download them on the first day (the developer's point 5.1), and nothing else publishes them.
+- **Where:** `deployment/face-models.json`, `tools/fetch_face_addon.py`, `tests/test_custom_hr_face_addon.py`, the
+  custom_hr README. AI-assisted by Claude Code.

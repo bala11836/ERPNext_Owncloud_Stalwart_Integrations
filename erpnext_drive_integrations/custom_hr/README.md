@@ -663,8 +663,11 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   `phone_sources`), and `python3 tools/fetch_face_addon.py --output sites/<site>/private/face-addon --local <our
   copy>` fetches them, refuses any file whose checksum differs, and writes the folder's `manifest.json` from the pins
   (`{"files": [{"name", "kind": "face" | "voice" | "notice", "version", "sha256", "size", "required", "licence"}]}`).
-  The two files built by us (`strangers.bin` from ControlFace10K, `ict468.bin` from ICT FaceKit) have no publisher
-  and come from our own copy (`--local`), checked against the same checksums. Our copy store
+  The files built by us have no publisher: `strangers.bin` (from ControlFace10K) and `ict468.bin` (from ICT FaceKit)
+  come from our own copy (`--local`), and the two live-check files `MiniFASNetV2_float32.tflite` and
+  `MiniFASNetV1SE_float32.tflite` (built by us from the pinned ONNX files, owner 1 December 2026) from this
+  repository (`deployment/face-models/minifasnet-litert/`, their `repository_copy`); all are checked against the
+  same checksums. Our copy store
   (`tools/upstream_copies.py`) keeps every publisher's files too. The server lists only the files that exist and match
   their listed SHA-256, and serves them after its own check (by nginx's X-Accel-Redirect where the proxy offers it,
   else Frappe streams the file): the face part's files to people whose role needs them, the voice files and the

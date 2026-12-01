@@ -93,7 +93,7 @@
       ]
     }
   ],
-  "_comment_phone": "P135: the phone add-on (the face part and the optional voice), served read-only from the site's private folder face-addon/ (custom_hr/face_phone.py). Files marked \"phone\" in sources and every file in phone_sources are fetched from their publishers at an exact revision by tools/fetch_face_addon.py, which checks every SHA-256 and writes the manifest the server serves; the two files built by us have no publisher and are copied from our own copy. Checked on 1 December 2026: every publisher file equals the copy the developer tested on the phone.",
+  "_comment_phone": "P135: the phone add-on (the face part and the optional voice), served read-only from the site's private folder face-addon/ (custom_hr/face_phone.py). Files marked \"phone\" in sources and every file in phone_sources are fetched from their publishers at an exact revision by tools/fetch_face_addon.py, which checks every SHA-256 and writes the manifest the server serves; the files built by us have no publisher: they are copied from our own copy (--local), or from this repository where an entry names its repository_copy (the two MiniFASNet LiteRT files, owner 1 December 2026). Checked on 1 December 2026: every publisher file equals the copy the developer tested on the phone.",
   "phone_sources": [
     {
       "name": "MediaPipe Face Landmarker (finds the face and its points on the phone)",
@@ -263,7 +263,7 @@
       ]
     },
     {
-      "name": "Built by us (no publisher): copied from our own copy, checked against these checksums",
+      "name": "Built by us (no publisher): copied from our own copy or, where noted, from this repository, checked against these checksums",
       "repository": null,
       "commit": null,
       "built_by_us": true,
@@ -291,6 +291,32 @@
           },
           "source": "https://github.com/USC-ICT/ICT-FaceKit",
           "made": "a face shape model on MediaPipe's 468 points, made by the developer from ICT FaceKit's light model (MIT; no file of the repository is this one); for the guidance only, it decides nothing."
+        },
+        {
+          "target": "MiniFASNetV2_float32.tflite",
+          "sha256": "a249a01fb3897efa914ebfe2ddd092f8a72d84bf330d5e64d881c171758c7952",
+          "size": 1751068,
+          "licence": "Apache-2.0",
+          "phone": {
+            "kind": "face",
+            "required": true
+          },
+          "source": "https://github.com/yakhyo/face-anti-spoofing",
+          "made": "MiniFASNet V2 (Silent-Face weights, Minivision, Apache-2.0) converted by us from the pinned ONNX file MiniFASNetV2.onnx to float32 LiteRT, with convert.py and the pinned tools in deployment/face-models/minifasnet-litert/ (method and script by the phone app's developer, public pull request #229); built 1 December 2026 on Windows x86-64, Python 3.11.3; same answers as the developer's build (500 seeded inputs, live score within 1.19e-7). Input [1,80,80,3] BGR 0..255, output [1,3] logits, index 1 = live; crop scale 2.7.",
+          "repository_copy": "deployment/face-models/minifasnet-litert/MiniFASNetV2_float32.tflite"
+        },
+        {
+          "target": "MiniFASNetV1SE_float32.tflite",
+          "sha256": "b0ddde56117bf7aa4514cd601642122b31d2f1f99630ad0536d0e5ceb36e2ef3",
+          "size": 1749752,
+          "licence": "Apache-2.0",
+          "phone": {
+            "kind": "face",
+            "required": true
+          },
+          "source": "https://github.com/yakhyo/face-anti-spoofing",
+          "made": "MiniFASNet V1SE (Silent-Face weights, Minivision, Apache-2.0) converted by us from the pinned ONNX file MiniFASNetV1SE.onnx to float32 LiteRT, with convert.py and the pinned tools in deployment/face-models/minifasnet-litert/ (method and script by the phone app's developer, public pull request #229); built 1 December 2026 on Windows x86-64, Python 3.11.3; same answers as the developer's build (500 seeded inputs, live score within 1.19e-7). Input [1,80,80,3] BGR 0..255, output [1,3] logits, index 1 = live; crop scale 4.0.",
+          "repository_copy": "deployment/face-models/minifasnet-litert/MiniFASNetV1SE_float32.tflite"
         }
       ]
     }

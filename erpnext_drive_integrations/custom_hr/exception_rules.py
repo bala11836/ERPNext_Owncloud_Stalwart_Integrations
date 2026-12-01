@@ -3,6 +3,8 @@
 A rejected attendance is a lapse somewhere: the supervisor, the process or a technical fault. When the project
 manager rejects an entry, the server opens one **Field Attendance Exception** for it, and HR and the admin find the
 cause and record what was done, so it does not repeat. The project manager makes no exception themself.
+Since P159 (owner, 1 December 2026) the project manager reviews a rejection's exception (attendance is theirs alone),
+and whoever the approval screen names reviews a supervisor review; HR records a corrected day's attendance.
 
 Two kinds (owner, 1 December 2026): a **Rejection** (one per rejected entry) and a **Supervisor review** (a
 supervisor who marked many workers by hand in a rolling seven days; no entry, at most one per supervisor in seven
@@ -37,50 +39,17 @@ FIXED = ('kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employ
          'hand_marks', 'team_marks', 'hand_mark_percent')
 
 # ---------- the admin settings: defaults and ranges, in one place ----------
-# Who may review: HR managers and the admin (System Manager), by role. An admin may name other roles, one to ten,
-# but never the field team's own roles nor the roles everyone has: the people whose lapse an exception may be do
-# not review it (a floor, whatever is set).
-DEFAULT_REVIEW_ROLES = ('HR Manager', 'System Manager')
-ROLES_MAX = 10
-NEVER_REVIEW = ('Guest', 'All', 'Desk User', 'Field Supervisor', 'Field Attendance Approver',
-                'Field Attendance Verifier')
+# Who reviews is no setting any more (P159; owner, 1 December 2026): a rejection's exception is the project manager's
+# (attendance is theirs alone), a supervisor review is whoever the approval screen names (Field Approval Settings).
 # How many days an exception may stay open (Open or Under review) before HR and the admin are reminded, and again
 # every so many days while it stays open. Three days: long enough to look into a lapse, short enough that it is not
 # forgotten within the week.
 REMINDER_DAYS_DEFAULT, REMINDER_DAYS_LOW, REMINDER_DAYS_HIGH = 3, 1, 14
 
 SETTINGS = (
-    {'key': 'review_roles', 'label': 'Roles that review attendance exceptions',
-     'default': '\n'.join(DEFAULT_REVIEW_ROLES), 'range': f'1 to {ROLES_MAX} roles; never ' + ', '.join(NEVER_REVIEW)},
     {'key': 'reminder_days', 'label': 'Days an exception may stay open before a reminder',
      'default': REMINDER_DAYS_DEFAULT, 'range': f'{REMINDER_DAYS_LOW} to {REMINDER_DAYS_HIGH}'},
 )
-
-
-def parse_roles(text):
-    """The roles of the setting, one per line or comma-separated, each once, in the order given."""
-    if isinstance(text, (list, tuple)):
-        parts = [str(p) for p in text]
-    else:
-        parts = str(text or '').replace(',', '\n').splitlines()
-    return tuple(dict.fromkeys(p.strip() for p in parts if p and p.strip()))
-
-
-def check_review_roles(roles, existing=None):
-    """The review roles, or a refusal: one to ten, none of the field team's or everyone's roles, and (when the
-    site's roles are given, on save) each one a role that exists."""
-    roles = parse_roles(roles)
-    if not roles:
-        raise RuleError('Name at least one role that reviews attendance exceptions.', 'roles_needed')
-    if len(roles) > ROLES_MAX:
-        raise RuleError(f'Name at most {ROLES_MAX} roles that review attendance exceptions.', 'roles_too_many')
-    for role in roles:
-        if role in NEVER_REVIEW:
-            raise RuleError(f'{role} cannot review attendance exceptions: the field team does not review its own '
-                            'lapses.', 'role_not_allowed')
-        if existing is not None and role not in existing:
-            raise RuleError(f'There is no role called {role}.', 'role_unknown')
-    return roles
 
 
 def reminder_days(value):
@@ -102,24 +71,27 @@ def reminder_days(value):
 
 
 def settings(stored=None, existing_roles=None):
-    """Both settings as they apply: the stored values checked, an empty one meaning its default."""
+    """The setting as it applies: the stored value checked, an empty one meaning its default. `existing_roles` is
+    kept for the callers."""
     stored = stored or {}
-    roles = parse_roles(stored.get('review_roles'))
-    return {'review_roles': check_review_roles(roles, existing_roles) if roles else DEFAULT_REVIEW_ROLES,
-            'reminder_days': reminder_days(stored.get('reminder_days'))}
+    return {'reminder_days': reminder_days(stored.get('reminder_days'))}
 
 
 # ---------- who reviews, and what a review changes ----------
 
-def may_review(user, user_roles, review_roles, *excluded):
-    """A person holding one of the review roles who is none of the people the exception is about: the project
-    manager who rejected the entry, the person who marked it, the worker whose attendance it is, or the supervisor
-    under review."""
+def may_review(user, kind, project_manager, named_for_review, *excluded):
+    """Who reviews an exception (P159; owner, 1 December 2026): a **Rejection** is reviewed by the project manager of
+    the site, the one who rejected included (in matters of attendance the project manager is the only authority); a
+    **Supervisor review** by whom the approval screen names (`named_for_review`: the project manager, the HR Head or
+    either). Never one of the people it is about: the person who marked it, the worker whose attendance it is, the
+    supervisor under review (`excluded`)."""
     if not user or user == 'Guest':
         return False
     if user in set(excluded) - {None, ''}:
         return False
-    return bool(set(review_roles or ()) & set(user_roles or ()))
+    if kind == SUPERVISOR_REVIEW:
+        return bool(named_for_review)
+    return bool(project_manager)
 
 
 def _count(value, label):
@@ -251,7 +223,7 @@ def supervisor_detail(values, name, days=None):
     waited = f' It has been open for {days} days.' if days else ''
     return (f'A supervisor marked {values.get("hand_marks")} of {values.get("team_marks")} team marks by hand '
             f'({values.get("hand_mark_percent")} %) between {values.get("window_from")} and '
-            f'{values.get("window_to")}, and exception {name} was opened.{waited} HR and the admin find the cause '
+            f'{values.get("window_to")}, and exception {name} was opened.{waited} the reviewer finds the cause '
             'and record the action taken, then close it.')
 
 
@@ -259,5 +231,5 @@ def alert_detail(attendance_date, name, days=None):
     """The admin inbox's text: the day, the exception and what is asked; never a person."""
     waited = f' It has been open for {days} days.' if days else ''
     return (f'An attendance entry of {attendance_date} was rejected by the project manager, and exception {name} '
-            f'was opened.{waited} HR and the admin find the cause (supervisor, process, technical or other) and '
+            f'was opened.{waited} the reviewer finds the cause (supervisor, process, technical or other) and '
             'record the action taken, then close it.')

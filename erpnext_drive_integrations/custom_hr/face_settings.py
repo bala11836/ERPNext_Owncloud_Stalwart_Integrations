@@ -3,8 +3,10 @@
 Every limit in the face SOP is an operational choice, set per deployment in the Single doctype **Field Face
 Settings** (Desk: /app/field-face-settings). Each setting ships with the default below and an allowed range that
 `validate` enforces when the settings are saved, so a setting can never break the system or weaken security below a
-floor. The security numbers (`owner_only`) can be changed only by a System Manager (the owner); HR managers and the
-admin can change the others. Changes are logged by Frappe's version history (track changes).
+floor. The security numbers (`owner_only`) can be changed only by the owner (a user listed in the server's private
+site config `custom_hr_owners`, `access.is_owner`); HR managers and the admin can change the others. Changes are
+logged by Frappe's version history (track changes), and every change is a numbered settings version (P141,
+app_settings); a security number written around the page (differing from the newest version) is not used.
 
 An empty field means "the default". For the two numbers that site config `custom_hr_face` -> `thresholds` already
 held (`match`, `margin`), that older value is read when the field is empty, so existing sites keep their line until
@@ -15,7 +17,6 @@ This module needs no Frappe for its rules; `value` and `values` read the stored 
 import math
 
 DOCTYPE = 'Field Face Settings'
-OWNER_ROLE = 'System Manager'
 
 
 class Setting:
@@ -71,6 +72,16 @@ SETTINGS = (
     Setting('identify_per_hour', 120, 10, 600, 'Face checks an hour per person', 'face_identify'),
     Setting('capture_per_hour', 120, 10, 600, 'Offline captures an hour per person', 'face_capture and face_sync'),
     Setting('enrol_per_hour', 40, 5, 200, 'Registrations an hour per person', 'face_enrol'),
+    # P157 (owner, 1 December 2026; the developer's S-I2): how long a request ID and its first answer are kept. Never
+    # under 90 days, so a phone that was offline for a long time still gets the first answer to a resend.
+    Setting('request_keep_days', 90, 90, 365, 'Days a request ID is kept', 'a save sent again with the same ID within '
+            'these days answers the first answer and does nothing twice'),
+    # P158 6(b): the server's re-check of synced captures runs in the background.
+    Setting('recheck_tries', 3, 1, 5, 'Tries of the server\'s re-check of a synced capture', 'after this many failed '
+            'tries the capture waits for the project manager (nothing to approve, only to reject) and the admin is '
+            'alerted'),
+    Setting('recheck_stale_minutes', 5, 2, 30, 'Minutes before a waiting re-check is queued again', 'also the wait '
+            'after each failed try (times the tries so far)'),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 OLD_DEFAULTS = {'match_line': 0.40}  # the site config defaults before P135 that give way to the new default
@@ -143,15 +154,23 @@ def between(values):
                            'wipe must not be fewer than the days before marking stops.')
 
 
-def validate(stored, previous=None, owner=False):
+def validate(stored, previous=None, owner=False, held=()):
     """For the doctype's validate(): every value in range, the rules between them, and the security numbers changed
-    only by the owner. Returns the resolved values."""
+    only by the owner. `held`: the security keys the database holds differently from the newest settings version
+    (written around the page), refused with a message that says so. Returns the resolved values."""
     previous = previous or {}
     if not owner:
         for key in OWNER_ONLY:
             setting = BY_KEY[key]
-            if cast(setting, stored.get(key)) != cast(setting, previous.get(key)):
-                raise SettingError(f'{setting.label} is a security number: only a System Manager can change it.')
+            before, after = cast(setting, previous.get(key)), cast(setting, stored.get(key))
+            # An empty entry stands for the default, so emptying a field is no way around the owner.
+            before = setting.default if before is None else before
+            after = setting.default if after is None else after
+            if after != before:
+                if key in held:
+                    raise SettingError(f'{setting.label}: a security setting was changed outside this page; only the '
+                                       'owner can confirm or restore it.')
+                raise SettingError(f'{setting.label} is a security number: only the owner can change it.')
     return resolve(stored)
 
 
@@ -170,14 +189,27 @@ def _legacy():
     return (frappe.conf.get('custom_hr_face') or {}).get('thresholds') or {}
 
 
-def values():
+def values(trust_stored=False, report=None):
     """All settings of this site. A stored value that is somehow out of range (written around the form) falls back
-    to the default rather than breaking face attendance."""
+    to the default rather than breaking face attendance. A security number that differs from the newest settings
+    version (written around the page) is held at the version's value (P141), unless `trust_stored` (right after the
+    page's own checked save); the hourly app_settings.check_settings tells the admin. `report`, a dict, receives the
+    held keys under `held`."""
     stored, legacy = _stored(), _legacy()
     try:
-        return resolve(stored, legacy)
+        found = resolve(stored, legacy)
     except SettingError:
-        return resolve({}, legacy)
+        found = resolve({}, legacy)
+    held = []
+    if not trust_stored:
+        from erpnext_drive_integrations.custom_hr import app_settings
+        record = (app_settings.newest_record() or {}).get('face') or {}
+        held = [key for key in OWNER_ONLY if key in record and found.get(key) != record[key]]
+        for key in held:
+            found[key] = record[key]
+    if report is not None:
+        report.update(held=held)
+    return found
 
 
 def value(key):
@@ -192,9 +224,10 @@ def limit(key):
     return lambda: value(key)
 
 
-def limited(key):
+def limited(key, method=None, id_of=None, header=True):
     """Frappe's rate limit per person and hour (POST), with the setting's number read at every call, and the code
-    `limit_reached` beside the refusal, as on every face refusal (P125, P135)."""
+    `limit_reached` beside the refusal, as on every face refusal (P125, P135). With `method` and `id_of` (P157), a
+    resend that will only get its kept first answer (request_log.is_repeat) is not counted."""
     def decorate(fn):
         import functools
 
@@ -204,6 +237,10 @@ def limited(key):
 
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
+            if method:
+                from erpnext_drive_integrations.custom_hr import request_log
+                if request_log.is_repeat(method, id_of(kwargs), header):
+                    return fn(*args, **kwargs)
             try:
                 return inner(*args, **kwargs)
             except frappe.RateLimitExceededError:

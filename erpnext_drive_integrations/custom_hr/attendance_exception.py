@@ -61,51 +61,93 @@ def settings():
         return rules.settings({})
 
 
+def _sites_of(user):
+    """The sites whose exceptions this person sees: the admin and the HR Head every one (None), otherwise where they
+    are the project manager or the HR Exec (P159)."""
+    from erpnext_drive_integrations.custom_hr import teams
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head, is_manager, member_site_ids
+    if is_manager(user) or is_hr_head(user):
+        return None
+    return set(member_site_ids(user, 'Approver')) | set(teams.hr_exec_sites(user))
+
+
 def is_reviewer(user):
-    return bool(user and user != 'Guest' and set(settings()['review_roles']) & set(frappe.get_roles(user)))
+    """Who sees attendance exceptions at all (P159): the admin, the HR Head, a project manager or an HR Exec."""
+    if not user or user == 'Guest':
+        return False
+    sites = _sites_of(user)
+    return sites is None or bool(sites)
+
+
+def may_see(doc, user):
+    sites = _sites_of(user) if user and user != 'Guest' else set()
+    return sites is None or doc.get('site') in sites
 
 
 def reviewers():
-    """Enabled people holding a review role (not Administrator or Guest)."""
-    roles = list(settings()['review_roles'])
-    users = frappe.get_all('Has Role', filters={'role': ['in', roles], 'parenttype': 'User'}, pluck='parent',
-                           distinct=True)
-    return sorted(u for u in set(users) if u not in ('Administrator', 'Guest')
-                  and frappe.db.get_value('User', u, 'enabled'))
+    """Kept for the callers: the HR Heads (whom a supervisor review may name)."""
+    from erpnext_drive_integrations.custom_hr import teams
+    return teams.hr_heads()
 
 
 def concerned(doc):
-    """The people an exception is about, who never review it: the project manager who rejected, the person who
-    marked it, the worker (their user) and the supervisor under review."""
+    """The people an exception is about, who never review it: the person who marked it, the worker (their user) and
+    the supervisor under review. Since P159 the project manager who rejected reviews their rejection's exception."""
     employee_user = frappe.db.get_value('Employee', doc.get('employee'), 'user_id') if doc.get('employee') else None
-    return (doc.get('rejected_by'), doc.get('captured_by'), employee_user, doc.get('supervisor'))
+    return (doc.get('captured_by'), employee_user, doc.get('supervisor'))
 
 
 def may_review(doc, user):
-    return rules.may_review(user, frappe.get_roles(user), settings()['review_roles'], *concerned(doc))
+    from erpnext_drive_integrations.custom_hr import teams
+    kind = doc.get('kind') or rules.REJECTION
+    site = doc.get('site')
+    return rules.may_review(user, kind, teams.is_project_manager(site, user),
+                            kind == rules.SUPERVISOR_REVIEW and teams.may_approve('supervisor_review', site, user),
+                            *concerned(doc))
 
 
 def may_see_entry(entry, user):
-    """A reviewer may open the rejected entry of an exception (`entry`, `entry_photo`) to find the cause."""
-    return is_reviewer(user) and bool(frappe.db.exists(DOCTYPE, {'entry': entry}))
+    """Someone who sees an exception may open its rejected entry (`entry`, `entry_photo`) to find the cause."""
+    if not is_reviewer(user):
+        return False
+    row = frappe.db.get_value(DOCTYPE, {'entry': entry}, ['name', 'site'], as_dict=True)
+    return bool(row) and may_see(row, user)
 
 
 def allows_hr_attendance(employee, attendance_date, user):
-    """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance):
-    a reviewer, while a rejection exception for that employee and date is open (Open or Under review), and not the
-    project manager who rejected it, the person who marked it or the worker. The exception then links to it."""
-    if not is_reviewer(user):
+    """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance;
+    P159): HR, that is the HR Exec of the exception's site or the HR Head, while a rejection exception for that
+    employee and date is open (Open or Under review); never a project manager (they approve, they do not record),
+    the person who marked it or the worker. The project manager's review then links it."""
+    from erpnext_drive_integrations.custom_hr import teams
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head, project_manager_anywhere
+    if not user or user == 'Guest' or project_manager_anywhere(user):
         return False
     name = frappe.db.get_value(DOCTYPE, {'kind': rules.REJECTION, 'employee': employee,
                                          'attendance_date': attendance_date,
                                          'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
-    return bool(name) and may_review(frappe.get_doc(DOCTYPE, name), user)
+    if not name:
+        return False
+    doc = frappe.get_doc(DOCTYPE, name)
+    if user in set(concerned(doc)) - {None, ''}:
+        return False
+    return is_hr_head(user) or teams.is_hr_exec(doc.get('site'), user)
 
 
 def people_to_tell(doc):
-    """The reviewers, without the people the exception is about."""
-    about = {doc.get('rejected_by'), doc.get('captured_by'), doc.get('supervisor')}
-    return [p for p in reviewers() if p not in about]
+    """Who reviews it (P159): for a rejection the site's project managers, and its HR Execs, who record a corrected
+    day; for a supervisor review whom the approval screen names. Never the people it is about."""
+    from erpnext_drive_integrations.custom_hr import teams
+    site = doc.get('site')
+    if (doc.get('kind') or rules.REJECTION) == rules.SUPERVISOR_REVIEW:
+        people = set(teams.approvers_for('supervisor_review', site))
+    else:
+        people = set(teams.site_project_managers(site))
+        people |= set(frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
+                                                                   'team_role': 'HR Exec', 'enabled': 1},
+                                     pluck='user')) if site else set()
+    about = {doc.get('captured_by'), doc.get('supervisor')}
+    return sorted(p for p in people if p not in about and p not in ('Administrator', 'Guest'))
 
 
 def _feature(name):
@@ -230,7 +272,7 @@ def remind():
     reminded of, in the bell of HR and the admin and in the admin's alert. Returns how many were reminded."""
     days, now, reminded = settings()['reminder_days'], now_datetime(), 0
     rows = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.NOT_CLOSED)]},
-                          fields=['name', 'kind', 'opened_at', 'rejected_at', 'last_reminder_at', 'rejected_by',
+                          fields=['name', 'kind', 'site', 'opened_at', 'rejected_at', 'last_reminder_at', 'rejected_by',
                                   'captured_by', 'supervisor', 'attendance_date', 'hand_marks', 'team_marks',
                                   'hand_mark_percent', 'window_from', 'window_to'])
     for row in rows:
@@ -252,7 +294,8 @@ def remind():
 def require_reviewer():
     user = require_user()
     if not is_reviewer(user):
-        service.stop('Only HR and the admin review attendance exceptions.', 'not_allowed', frappe.PermissionError)
+        service.stop('Only the project manager, the HR Head or the project’s HR Exec sees attendance exceptions.',
+                     'not_allowed', frappe.PermissionError)
     return user
 
 
@@ -284,8 +327,8 @@ def listing(site=None, state=None, kind=None):
     if kind:
         filters['kind'] = kind
     now = now_datetime()
-    rows = frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='opened_at asc', limit=200)
-    return [_row(row, user, now) for row in rows]
+    rows = frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='opened_at asc', limit=1000)
+    return [_row(row, user, now) for row in rows if may_see(row, user)][:200]
 
 
 def read(name):
@@ -293,6 +336,8 @@ def read(name):
     photograph itself: `entry_photo` serves it to a reviewer)."""
     user = require_reviewer()
     doc = _get(name)
+    if not may_see(doc, user):
+        service.stop('This attendance exception is of another project.', 'not_allowed', frappe.PermissionError)
     out = _row(doc, user, now_datetime())
     details = None
     if doc.get('entry'):
@@ -383,10 +428,11 @@ def desk_review(doc):
 
 
 def has_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
-    """Reviewers read every exception; they change one only when they may review it and it is not closed."""
+    """The admin and the HR Head read every exception, a project manager or HR Exec their sites' ones; they change one
+    only when they may review it and it is not closed."""
     user = user or frappe.session.user
     ptype = ptype or permission_type
-    if not is_reviewer(user):
+    if not is_reviewer(user) or not may_see(doc, user):
         return False
     if ptype in (None, 'read', 'select', 'print', 'report', 'export'):
         return True
@@ -394,5 +440,12 @@ def has_permission(doc, ptype=None, user=None, permission_type=None, **kwargs):
 
 
 def query(user=None):
-    """The list: nothing for anyone without a review role."""
-    return '' if is_reviewer(user or frappe.session.user) else '1=0'
+    """The list: every exception for the admin and the HR Head, a project manager's or HR Exec's sites' ones, nothing
+    for anyone else (P159)."""
+    user = user or frappe.session.user
+    sites = _sites_of(user) if user and user != 'Guest' else set()
+    if sites is None:
+        return ''
+    if not sites:
+        return '1=0'
+    return f"`tab{DOCTYPE}`.`site` IN ({','.join(frappe.db.escape(s) for s in sorted(sites))})"

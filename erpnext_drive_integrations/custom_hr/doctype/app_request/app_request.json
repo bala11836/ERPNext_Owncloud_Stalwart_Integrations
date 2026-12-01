@@ -10,7 +10,8 @@
     "reference_doctype",
     "reference_name",
     "outcome",
-    "app_version"
+    "app_version",
+    "content_digest"
   ],
   "fields": [
     {
@@ -65,6 +66,14 @@
       "length": 40,
       "read_only": 1,
       "description": "The X-App-Version the phone app sent with this call (P158)."
+    },
+    {
+      "fieldname": "content_digest",
+      "label": "Content fingerprint",
+      "fieldtype": "Data",
+      "length": 64,
+      "read_only": 1,
+      "description": "SHA-256 of what the call was sent (P157): the same ID with other content is refused (request_id_mismatch). Only the hash is kept."
     }
   ],
   "permissions": [

@@ -199,6 +199,8 @@ class RegistrationDecision(Base):
         self.patch(fs, 'may_confirm', type(self).real_may_confirm)
         self.patch(fs, 'require_user', lambda: 'hr@x')
         self.patch(fs, 'site_access', lambda site, role, user: user == 'pm@x' and role == 'Approver')
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_project_manager', lambda site, user: user == 'pm@x')  # P159: the site's member
         f.roles = {'hr@x': {'HR Manager'}}
         self.assertEqual(self.code(lambda: fs.confirm_registration('EMP-1', 'Confirm', 'ok')), 'not_allowed')
         f.get_all = lambda *a, **k: [Row(employee='EMP-1', site='SITE-1', pending_kind=kind,
@@ -246,6 +248,10 @@ class FacePartRoles(Base):
         # Supervisor memberships: sup@x and both@x. Engineers with a supervisor assigned: eng@x.
         self.patch(p, 'site_ids', lambda user, role=None: ['SITE-1'] if user in ('sup@x', 'both@x') else [])
         self.patch(p, 'engineer_anywhere', lambda user: user == 'eng@x')
+        # P159: no HR Exec here, and no engineer who leads a team of their own.
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'hr_exec_sites', lambda user: [])
+        self.patch(p, 'member_site_ids', lambda user, role=None: [])
         # G1 (owner, 1 December 2026): a project manager (an approver member) at any site gets no face files, whatever
         # other roles they hold; holding the approver role without being any site's project manager changes nothing.
         self.patch(p, 'project_manager_anywhere', lambda user: user in ('pm@x', 'both@x', 'hrpm@x'))
@@ -449,7 +455,8 @@ class Point7Minor(Base):
     def test_the_one_who_asked_for_a_re_registration_cannot_confirm_it(self):
         fs = self.m.face_service
         self.patch(fs, 'worker_site', lambda e: 'SITE-1')
-        self.patch(fs, 'site_access', lambda site, role, user: True)
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_project_manager', lambda site, user: True)  # P159: the site's member
         self.assertTrue(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', 'reregistration', 'eng@x'))
         self.assertFalse(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', 'reregistration', 'pm@x'))
 
@@ -486,9 +493,9 @@ class Point8ClearAndDownload(Base):
         self.assertEqual(len(f.set_values), 1)
 
     def test_a_recognition_clears_only_once_recorded(self):
+        # The synced side is a behaviour test now (tests/test_custom_hr_face_recheck.py, "a recognition whose
+        # recording is refused clears nothing"); the online check never clears by count.
         import inspect
-        capture = inspect.getsource(self.m.sync._capture)
-        self.assertLess(capture.index("doc.state, doc.employee = 'Matched'"), capture.index('face_attempts.clear('))
         self.assertNotIn('clear_count(', inspect.getsource(self.m.face_service.identify))
 
     def test_the_download_is_a_post_and_records_the_version_delivered(self):
@@ -496,7 +503,7 @@ class Point8ClearAndDownload(Base):
         self.assertIn("@frappe.whitelist(methods=['POST'])\ndef face_download(", api)
         import inspect
         download = inspect.getsource(self.m.phone.download)
-        self.assertIn("frappe.db.set_value(PHONE, doc.name, 'face_version', target", download)
+        self.assertIn("frappe.db.set_value(PHONE, doc.name, {'face_version': target, 'face_scope': mark}", download)
         self.assertNotIn("'face_version', since", download)
 
 

@@ -68,20 +68,62 @@ def validate_transfer(actor, current_supervisor, destination, approver, base_loc
             raise RuleError('HR or the admin reserved this assignment. Ask HR to reassign it.', 'not_allowed')
 
 
-PM_ALSO_MARKS = ('A project manager approves and does not mark attendance: the same person cannot be the project '
-                 'manager and a supervisor or engineer of a site.')
+PM_ALSO_MARKS = ('A project manager approves and does not mark attendance or do HR’s work: the same person cannot be '
+                 'the project manager and a supervisor, engineer or HR Exec of a site.')
 
 
 def project_managers_who_mark(members):
-    """The users a site lists, enabled, both as project manager (Approver) and as supervisor or engineer (Supervisor,
-    Verifier), sorted (owner, 1 December 2026: a project manager approves and never does transactional work such as
-    marking). `members` are rows with `user`, `team_role` and `enabled`."""
+    """The users a site lists, enabled, both as project manager (Approver) and as supervisor, engineer or HR Exec
+    (Supervisor, Verifier, HR Exec; P159), sorted (owner, 1 December 2026: a project manager approves and never does
+    transactional work such as marking). `members` are rows with `user`, `team_role` and `enabled`."""
     roles = {}
     for m in members:
         get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
         if get('enabled') and get('user'):
             roles.setdefault(get('user'), set()).add(get('team_role'))
-    return sorted(u for u, r in roles.items() if 'Approver' in r and r & {'Supervisor', 'Verifier'})
+    return sorted(u for u, r in roles.items() if 'Approver' in r and r & {'Supervisor', 'Verifier', 'HR Exec'})
+
+
+def _enabled_rows(rows):
+    found = set()
+    for m in rows or ():
+        get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
+        if get('enabled') and get('user'):
+            found.add((get('user'), get('team_role'), get('department') or None))
+    return found
+
+
+SELF_ADDED = 'Nobody adds themselves to a site’s member list: another admin does (owner, 1 December 2026).'
+
+
+def members_added_by_self(before, after, actor):
+    """The rows this person adds (or switches on) for themselves in a save of a site's members (P159, 9): refused,
+    whatever their role. A row they already had may stay."""
+    if not actor or actor == 'Administrator':
+        return []
+    return sorted(r for r in _enabled_rows(after) - _enabled_rows(before) if r[0] == actor)
+
+
+def project_managers_changed(before, after):
+    """(removed, added) project managers of a site in one save (P159, 9: every change alerts the HR Head)."""
+    def pms(rows):
+        return {r[0] for r in _enabled_rows(rows) if r[1] == 'Approver'}
+    old, new = pms(before), pms(after)
+    return sorted(old - new), sorted(new - old)
+
+
+def departments_removed(before, after):
+    """{(user, department)} that the site's supervisor and engineer rows named before a save and no longer name (an
+    enabled row deleted, switched off or given another department). Rows have `user`, `team_role`, `enabled`,
+    `department` (review of P159, M4)."""
+    def named(rows):
+        found = set()
+        for m in rows or ():
+            get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
+            if get('enabled') and get('team_role') in ('Supervisor', 'Verifier') and get('department'):
+                found.add((get('user'), get('department')))
+        return found
+    return named(before) - named(after)
 
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):
@@ -97,6 +139,8 @@ def shift_date(now, start, end):
 
 
 OFFLINE_LIMIT = timedelta(days=1)
+# The defaults of two admin settings (P141, app_settings: location_max_age_minutes, auto_check_out_hours); the callers
+# pass the value in force at the capture or check-in.
 GPS_FRESHNESS = timedelta(minutes=5)
 CLOCK_TOLERANCE = timedelta(minutes=2)
 AUTO_CHECKOUT = timedelta(hours=12)
@@ -123,24 +167,33 @@ def corrected_time(now, offline=False, device_time=None, clock_offset_s=0):
     return captured_at
 
 
-def capture_time(now, gps_time, offline=False, device_time=None, clock_offset_s=0):
-    """(captured_at, gps_time) on the server's clock; the location must have been fetched within five minutes of
-    the capture (the phone's GPS time gets the same clock correction as its capture time)."""
+def capture_time(now, gps_time, offline=False, device_time=None, clock_offset_s=0, freshness=None):
+    """(captured_at, gps_time) on the server's clock; the location must have been fetched within `freshness` (five
+    minutes unless the setting in force says otherwise, P141) of the capture (the phone's GPS time gets the same clock
+    correction as its capture time). `freshness` may be a callable of the capture time."""
     captured_at = corrected_time(now, offline, device_time, clock_offset_s)
+    if callable(freshness):
+        freshness = freshness(captured_at)
+    freshness = freshness or GPS_FRESHNESS
     if not isinstance(gps_time, datetime):
         raise RuleError('Capture a fresh GPS location.', 'location_needed')
     gps_time = gps_time + (timedelta(seconds=clock_offset_s) if offline else timedelta(0))
-    if abs(captured_at - gps_time) > GPS_FRESHNESS:
-        raise RuleError('The location is older than five minutes. Fetch it again.', 'location_old')
+    if abs(captured_at - gps_time) > freshness:
+        minutes = int(freshness.total_seconds() // 60)
+        raise RuleError(f'The location is older than {minutes} minute{"s" if minutes != 1 else ""}. Fetch it again.',
+                        'location_old')
     return captured_at, gps_time
 
 
-def checkout_time(check_in, checked_out):
-    """A check-out lies after the check-in and before the automatic check-out 12 hours later."""
+def checkout_time(check_in, checked_out, closes_at=None):
+    """A check-out lies after the check-in and before the automatic check-out (`closes_at`, fixed at the check-in
+    from the setting then in force; 12 hours later when none is recorded)."""
     if checked_out < check_in:
         raise RuleError('Check-out cannot be before check-in.', 'checkout_before_check_in')
-    if checked_out > check_in + AUTO_CHECKOUT:
-        raise RuleError('This shift was already closed automatically after 12 hours.', 'closed_automatically')
+    closes_at = closes_at or check_in + AUTO_CHECKOUT
+    if checked_out > closes_at:
+        hours = round((closes_at - check_in).total_seconds() / 3600)
+        raise RuleError(f'This shift was already closed automatically after {hours} hours.', 'closed_automatically')
     return checked_out
 
 
@@ -155,11 +208,13 @@ def checkin_allowed(blocked, allowed_roles, user_roles, user=None):
 
 
 def may_hr_confirm(user, hr_or_admin, required, state, captured_by, employee_user, checkout_only=False):
-    """Who confirms a project manager's own check-in that needs it (owner, 1 December 2026): HR or the admin, never
+    """Who confirms a project manager's own check-in that needs it (owner, 1 December 2026; P159: the approver the
+    approval screen names, by default the HR Head; `hr_or_admin` is whether this person is one), never
     the person themselves, and only while it waits (Submitted), or, for a check-out away from the site on a day
     already approved (`checkout_only`, Q5), until HR has decided it."""
     if not hr_or_admin:
-        raise RuleError('Only HR or the admin confirms this check-in.', 'not_allowed')
+        raise RuleError('Only the approver the admin set (the HR Head unless changed) confirms this check-in.',
+                        'not_allowed')
     if not required:
         raise RuleError('This check-in does not need HR’s confirmation.', 'not_for_hr')
     if user in (captured_by, employee_user):

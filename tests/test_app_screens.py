@@ -179,7 +179,7 @@ class SecondRegistration(unittest.TestCase):
         # Owner, 1 December 2026 ("4=ok"): an HR manager no longer confirms second registrations or look-alikes.
         rule = body(FACE, 'may_confirm')
         self.assertIn('user in (enrolled_by, requested_by)', rule)  # P135: nor the one who asked
-        self.assertIn("site_access(site, 'Approver', user)", rule)
+        self.assertIn('teams.is_project_manager(site, user)', rule)  # P159: the member, never the admin
         self.assertNotIn('CONFIRMER_ROLE', rule)
         confirm = body(FACE, 'confirm_registration')
         self.assertLess(confirm.index('may_confirm('), confirm.index("'worker_has_no_site'"),

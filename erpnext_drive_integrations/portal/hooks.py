@@ -46,3 +46,5 @@ website_route_rules += [{'from_route':'/signed-out','to_route':'signed_out'}]
 
 # P31, first step: the keyword search field at the top of every ERPNext and Frappe HR page.
 app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/keyword-search-20261201.js?v=1']
+# P134: the phone app's ERP sign-in return address, when it opens in a browser (www/signed_in); outside /app.
+website_route_rules += [{'from_route':'/signed-in','to_route':'signed_in'}]

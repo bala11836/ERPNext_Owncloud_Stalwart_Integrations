@@ -182,7 +182,7 @@ class Settings(Base):
     def test_only_the_owner_changes_the_days_without_a_sync(self):
         validate, error = self.m.settings.validate, self.m.settings.SettingError
         previous = dict(self.m.settings.DEFAULTS)
-        with self.assertRaisesRegex(error, 'only a System Manager'):
+        with self.assertRaisesRegex(error, 'only the owner'):
             validate(dict(previous, days_without_sync_stop=1), previous, owner=False)
         self.assertEqual(validate(dict(previous, days_without_sync_stop=1), previous, owner=True)
                          ['days_without_sync_stop'], 1)
@@ -246,8 +246,8 @@ class Standing(Base):
             if filters.get('kind') == 'failed_check':
                 floor = filters.get('at', [None, None])[1]
                 return [t for t in checks if floor is None or t > floor]
-            if fields == ['kind', 'at', 'counts_as_failure']:
-                return [Row(kind='hand', at=hand, counts_as_failure=0)]
+            if fields == ['kind', 'at', 'counts_as_failure', 'withdrawn']:  # P158: a withdrawn hand mark counts nowhere
+                return [Row(kind='hand', at=hand, counts_as_failure=0, withdrawn=0)]
             return []
         f.get_all = get_all
         f.db.get_value = lambda *a, **k: Row()

@@ -41,8 +41,8 @@
       "fieldname": "new_supervisor",
       "label": "New supervisor",
       "fieldtype": "Link",
-      "reqd": 1,
-      "options": "User"
+      "options": "User",
+      "description": "Empty when the team ended because the employee left (P159)."
     },
     {
       "fieldname": "changed_by",

@@ -27,7 +27,7 @@ from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service, handshake
 from erpnext_drive_integrations.custom_hr.access import (SUPERVISOR, VERIFIER, engineer_anywhere, is_manager,
-                                                         project_manager_anywhere, require_user, site_ids)
+                                                         project_manager_anywhere, require_user, site_ids, member_site_ids)
 
 PHONE = 'Field Face Phone'
 CHANGE = 'Field Face Change'
@@ -53,13 +53,18 @@ def needs_face_part(user):
     hold (owner, 1 December 2026, G1). P141 makes this list the admin setting `face_part_roles`."""
     if project_manager_anywhere(user):
         return False
-    roles = set(frappe.get_roles(user))
-    if is_manager(user) or face_service.HR_ROLES & roles:
+    # Owner, 1 December 2026 (P159, 11): supervisors, engineers, HR Execs (at their sites), the HR Head and the
+    # admin only; not every HR User.
+    from erpnext_drive_integrations.custom_hr import teams
+    if is_manager(user) or teams.is_hr_head(user) or teams.hr_exec_sites(user):
         return True
+    roles = set(frappe.get_roles(user))
     if not ({SUPERVISOR, VERIFIER} & roles):
         return False
-    # P158 (R7): an engineer only where a supervisor is assigned to them, the same rule as bootstrap's `verifier`.
-    return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user)
+    # P158 (R7): an engineer where a supervisor is assigned to them, the same rule as bootstrap's `verifier`; since
+    # P159 also an engineer who leads a team of their own.
+    return bool(site_ids(user, 'Supervisor')) or engineer_anywhere(user) or bool(
+        member_site_ids(user, 'Verifier') and frappe.db.exists('Field Worker Assignment', {'supervisor': user}))
 
 
 def _attestation_config():
@@ -214,6 +219,28 @@ def _save(doc):
     return doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
 
 
+NO_RECORD = 'none'
+
+
+def record_refused(user, device_id, attested_at, values, seen=NO_RECORD):
+    """Background job: the phone's record says it was refused, with the check's result, for the admin (P135).
+
+    `seen` is the record's `modified` when the refused call read it (`none`: there was no record). The job writes only
+    when the record is still exactly as the call saw it: anything that changed it since (a registration that
+    succeeded, HR's revocation or lift) wins, and the job leaves it alone. A revoked record is never touched: the
+    revocation stays the admin's (P157 re-review)."""
+    doc = _phone(user, device_id)
+    if doc is None:
+        if seen != NO_RECORD:
+            return  # the record the call saw is gone: nothing to note
+    elif seen == NO_RECORD or str(doc.get('modified')) != str(seen) or doc.get('state') == 'Revoked':
+        return
+    doc = doc or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
+    doc.update(dict(values, state='Refused', face_granted=0, public_key='', key_kind=None, key_sha256=None,
+                    attested_at=attested_at, last_contact=attested_at))
+    _save(doc)
+
+
 def register(device_id, chain):
     """Register this phone for the face part with its key's attestation chain (leaf first, Base64 DER each)."""
     user = require_user()
@@ -253,11 +280,19 @@ def register(device_id, chain):
         except face_crypto.KeyUnsupported as error:
             receivable, why = False, str(error)
     if not (verdict.ok and receivable):
-        doc.update(dict(state='Refused', face_granted=0, public_key='', key_kind=None, key_sha256=None,
-                        attestation_code=verdict.code if not verdict.ok else 'key_unsupported'))
-        _save(doc)
-        frappe.db.commit()  # the refusal stays on the phone's record for the admin, although the call fails
-        frappe.local.response['attestation_code'] = doc.attestation_code
+        code = verdict.code if not verdict.ok else 'key_unsupported'
+        # The refusal stays on the phone's record for the admin, although the call fails. It is written by a
+        # background job queued now (not after a commit), never by a commit inside this request: a commit here would
+        # also commit the request ID's row (request_log.once) without its answer, and every resend would then wait
+        # for an answer that never comes (P157 review).
+        frappe.enqueue('erpnext_drive_integrations.custom_hr.face_phone.record_refused', queue='short',
+                       enqueue_after_commit=False, user=user, device_id=device_id, attested_at=str(doc.attested_at),
+                       seen=NO_RECORD if doc.is_new() else str(doc.modified),
+                       values=dict(attestation_code=code, security_level=verdict.security_level,
+                                   verified_boot_state=verdict.verified_boot_state,
+                                   device_locked=1 if verdict.device_locked else 0,
+                                   os_patch_level=verdict.os_patch_level, package=verdict.package))
+        frappe.local.response['attestation_code'] = code
         if verdict.ok:
             refuse(f'This phone’s key cannot receive face data ({why}). Update the app.', 'phone_key_unsupported')
         refuse('This phone did not pass the hardware check (a locked, unmodified phone running our app is needed). '
@@ -273,12 +308,25 @@ def register(device_id, chain):
     return {'phone': doc.name, **answer_state(doc)}
 
 
+def fresh_state(device_id):
+    """The phone's state, limits, clock and restore marker now, for a repeated answer (P157 review): a resend must
+    not tell a phone it may keep face data that was taken away since, nor give it old limits. The face part's version
+    too, which `face_sync` answers. Nothing when the phone has no record."""
+    from erpnext_drive_integrations.custom_hr.access import require_user
+    doc = _phone(require_user(), _device_id(device_id))
+    return dict(answer_state(doc), version=current_version()) if doc else {}
+
+
 def answer_state(doc, limits=None):
     limits = limits or face_service.all_rules()
     granted = doc.state == 'Active' and bool(doc.face_granted)
     state = face_offline.phone_state(granted, doc.state == 'Revoked', doc.last_contact, now_datetime(), limits)
     # P158: the clock in UTC with the site's time zone, and the restore marker, as bootstrap answers them.
     state.update(handshake.clock(), data_epoch=handshake.data_epoch())
+    # P141: the number of the settings in force, as bootstrap answers it; a different one tells the phone to read
+    # bootstrap's settings again.
+    from erpnext_drive_integrations.custom_hr import app_settings
+    state['settings_version'] = app_settings.settings_version()
     return {'phone_state': state, 'limits': face_offline.phone_limits(limits)}
 
 
@@ -417,9 +465,38 @@ def _number(value, what):
     return number
 
 
+def phone_scope(user):
+    """The workers whose faces this person's phone holds (owner, 1 December 2026, "as recommended"; P159): None for
+    the admin and the HR Head, who cover every project (every registered face); otherwise the workers in a team at
+    the sites (and those sites' projects) where the person is a supervisor, an engineer (a team lead too) or the HR
+    Exec. An empty set: no site, no faces."""
+    from erpnext_drive_integrations.custom_hr import teams
+    if is_manager(user) or teams.is_hr_head(user):
+        return None
+    sites = set(member_site_ids(user, 'Supervisor')) | set(member_site_ids(user, 'Verifier')) | set(
+        teams.hr_exec_sites(user))
+    everywhere = set()
+    for site in sites:
+        everywhere |= set(face_service.project_sites(site))
+    if not everywhere:
+        return set()
+    return set(frappe.get_all('Field Worker Assignment', filters={'site': ['in', sorted(everywhere)]},
+                              pluck='employee', limit=100000))
+
+
+def scope_mark(scope):
+    """A short fixed mark of a phone's scope, kept on its record: when it changes (a site added or removed, a worker
+    moved), the next face download is a full one, so faces outside the new scope are dropped from the phone."""
+    if scope is None:
+        return 'all'
+    return hashlib.sha256('\n'.join(sorted(scope)).encode()).hexdigest()[:32]
+
+
 def download(device_id, since=None, after=None, version=None):
     """One page of the face download for this phone. First page: `since` = the version the phone holds (none or 0 for
-    everything). Next pages: the same `since`, `version` from the first answer and `after` = its `next`."""
+    everything). Next pages: the same `since`, `version` from the first answer and `after` = its `next`. Since P159 the
+    phone holds only the faces of its person's sites (`phone_scope`); a change of that scope makes the download full,
+    and `full` means the phone drops every worker not in it."""
     user = require_user()
     doc = contact(device_id, user)
     limits = face_service.all_rules()
@@ -432,18 +509,31 @@ def download(device_id, since=None, after=None, version=None):
     target = version if (version is not None and after) else current
     if target > current:
         refuse('The download version is not valid. Start the download again.', 'refused')
-    full = not since or since > current or since < oldest_version() - 1
+    scope = phone_scope(user)
+    mark = scope_mark(scope)
+    full = (not since or since > current or since < oldest_version() - 1
+            or (doc.get('face_scope') or '') != mark)  # P159: another scope, so everything again
     model_id = str(face_service.engine().model_id)
     deletions = []
     if full:
         filters = {'model_id': model_id, 'templates': ['is', 'set']}
         if after:
             filters['name'] = ['>', after]
-        page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc', limit=PAGE)
+        if scope is not None:
+            if not scope:
+                filters['name'] = ['in', ['']]
+            elif not after:
+                filters['name'] = ['in', sorted(scope)]
+        page = frappe.get_all(face_service.ENROLMENT, filters=filters, pluck='name', order_by='name asc',
+                              limit=PAGE if scope is None else 100000)
+        if scope is not None:
+            page = [e for e in page if e in scope and (not after or e > after)][:PAGE]
     else:
         touched = sorted(set(frappe.get_all(CHANGE, filters=[['name', '>', since], ['name', '<=', target]],
                                             pluck='employee', limit=100000)))
         live = set(face_service.active_templates(model_id, employees=touched)) if touched else set()
+        if scope is not None:
+            live &= scope  # P159: only the faces of the person's sites
         if not after:
             deletions = [e for e in touched if e not in live]  # deletions first, on the first page
         page = [e for e in sorted(live) if not after or e > after][:PAGE]
@@ -463,7 +553,7 @@ def download(device_id, since=None, after=None, version=None):
     except face_crypto.KeyUnsupported:
         refuse('This phone’s key cannot receive face data. Register the phone again.', 'phone_key_unsupported')
     if following is None:  # the last page: this version is now delivered (the call is a POST, review of #218)
-        frappe.db.set_value(PHONE, doc.name, 'face_version', target, update_modified=False)
+        frappe.db.set_value(PHONE, doc.name, {'face_version': target, 'face_scope': mark}, update_modified=False)
     return {**state, 'version': target, 'full': full, 'next': following, 'model_id': model_id, 'envelope': envelope,
             'workers': len(names), 'deletions': len(deletions)}
 

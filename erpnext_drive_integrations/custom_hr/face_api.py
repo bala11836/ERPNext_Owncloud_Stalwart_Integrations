@@ -5,7 +5,7 @@ handshake (contract.py). Writes are POST only; every refusal carries a `code` (f
 """
 import frappe
 
-from erpnext_drive_integrations.custom_hr import face_settings
+from erpnext_drive_integrations.custom_hr import face_settings, request_log
 
 
 def data(value):
@@ -19,9 +19,13 @@ def face_phone_challenge(device_id):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_phone_register(device_id, chain):
+def face_phone_register(device_id, chain, request_id=None):
+    # Optional `request_id` (P157): a resend after a lost answer answers the first answer.
     from erpnext_drive_integrations.custom_hr import face_phone
-    return face_phone.register(device_id, data(chain))
+    # A repeat re-reads the phone's state now (revoked since? limits changed?), not the state of the first answer.
+    return request_log.once('face_phone_register', request_id, lambda: face_phone.register(device_id, data(chain)),
+                            content=dict(device_id=device_id, chain=data(chain)),
+                            refresh=lambda: face_phone.fresh_state(device_id))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -31,21 +35,24 @@ def face_phone_status(device_id):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_phone_revoke(name, reason):
+def face_phone_revoke(name, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_phone
-    return face_phone.revoke(name, reason)
+    return request_log.once('face_phone_revoke', request_id, lambda: face_phone.revoke(name, reason),
+                            content=dict(name=name, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])
-def face_phone_lift(name, reason):
+def face_phone_lift(name, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_phone
-    return face_phone.lift(name, reason)
+    return request_log.once('face_phone_lift', request_id, lambda: face_phone.lift(name, reason),
+                            content=dict(name=name, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])
-def face_unblock(name, reason):
+def face_unblock(name, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.unblock_face(name, reason)
+    return request_log.once('face_unblock', request_id, lambda: face_service.unblock_face(name, reason),
+                            content=dict(name=name, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -55,10 +62,19 @@ def face_download(device_id, since=None, after=None, version=None):
 
 
 @frappe.whitelist(methods=['POST'])
-@face_settings.limited('capture_per_hour')
+@face_settings.limited('capture_per_hour', 'face_sync', lambda kwargs: kwargs.get('request_id'))
 def face_sync(device_id, captures=None, attempts=None, request_id=None, complete=True):
     from erpnext_drive_integrations.custom_hr import face_sync as sync
     return sync.sync(device_id, data(captures), data(attempts), request_id, complete)
+
+
+@frappe.whitelist(methods=['POST'])
+def face_capture_states(capture_ids):
+    """Where the caller's own synced captures stand (P158 6(b)): `Checking` while the server's re-check runs in the
+    background, then the decided state. POST only: asking may queue a lost re-check again, and a GET's writes are
+    rolled back."""
+    from erpnext_drive_integrations.custom_hr import face_sync as sync
+    return sync.capture_states(capture_ids)
 
 
 @frappe.whitelist(methods=['POST'])

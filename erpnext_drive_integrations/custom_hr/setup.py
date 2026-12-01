@@ -29,6 +29,9 @@ def install():
     one_attendance_path()
     from erpnext_drive_integrations.custom_hr import face_settings
     face_settings.materialise()  # P135: the face limits in force, shown on the settings screen
+    from erpnext_drive_integrations.custom_hr import app_settings
+    app_settings.record_version('Install or migrate')  # P141: a first settings version (none when nothing changed)
+    app_settings.check_settings()  # P141 review: also hourly; at once after a migrate
     frappe.clear_cache()
 
 

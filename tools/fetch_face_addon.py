@@ -6,9 +6,10 @@ refusing any file whose SHA-256 differs from its pin, and write the manifest the
 
 Reads `deployment/face-models.json`: every file marked `phone` in `sources` and every file in `phone_sources`, each
 from its publisher at an exact revision (Hugging Face at a commit, GitHub at a commit, MediaPipe's versioned model
-URL). The two files built by us (`built_by_us`) have no publisher: they are copied from `--local` (our own copy, kept
-privately as the "own copy of every upstream" rule asks) and checked against the same checksums. Without `--local`
-they are left out and the manifest does not list them. `manifest.json` is generated from the pins, never written by
+URL). The files built by us (`built_by_us`) have no publisher: they are copied from `--local` (our own copy, kept
+privately as the "own copy of every upstream" rule asks) or, for an entry with `repository_copy` (the two MiniFASNet
+LiteRT files), from that path in this repository, and checked against the same checksums. Without either they are
+left out and the manifest does not list them. `manifest.json` is generated from the pins, never written by
 hand; the server (custom_hr/face_phone.py) lists only files that exist and match it.
 """
 import argparse
@@ -19,7 +20,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
-PINS = Path(__file__).resolve().parents[1] / 'deployment' / 'face-models.json'
+ROOT = Path(__file__).resolve().parents[1]
+PINS = ROOT / 'deployment' / 'face-models.json'
 
 
 def phone_files(pins):
@@ -76,10 +78,15 @@ def fetch(output, pins=None, local=None, get=download):
             present.append(item['target'])
             continue
         if source.get('built_by_us'):
-            if not local or not (Path(local) / item['target']).is_file():
+            # Our own copy first; else, for a file kept in this repository, that copy (P135: the MiniFASNet LiteRT
+            # files, built by us on 1 December 2026). Either way the same checksum decides.
+            copy = Path(local) / item['target'] if local else None
+            if not (copy and copy.is_file()) and item.get('repository_copy'):
+                copy = ROOT / item['repository_copy']
+            if not (copy and copy.is_file()):
                 print(f"left out (built by us, no --local copy): {item['target']}", file=sys.stderr)
                 continue
-            shutil.copyfile(Path(local) / item['target'], partial)
+            shutil.copyfile(copy, partial)
             digest = sha256_of(partial)
         else:
             digest = get(item['url'], partial)

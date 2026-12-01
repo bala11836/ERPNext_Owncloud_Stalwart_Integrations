@@ -10,15 +10,16 @@ worker at the site. Approving without looking turns every other check into paper
 
 ## Who
 
-- **Project manager** (approver of the site): approves or rejects. There is no sending back to correct (owner,
-  1 December 2026).
+- **Project manager** (approver of the site): approves or rejects. **Approving attendance is the project
+  manager's alone** (owner, 1 December 2026; P159): not the admin, not HR. There is no sending back to correct
+  (owner, 1 December 2026).
 - **Supervisor or engineer:** corrects an entry returned before 1 December 2026. Nobody returns an entry any more:
   where the engineer's check is on, the engineer verifies it or flags it with a remark for you.
 - **Admin:** sets the site settings below, as the owner decides for each site.
-- **HR and the admin:** review every rejection as an attendance exception
-  ([attendance exception review](attendance-exception-review.md)), and follow up on patterns (offline captures).
-  They also confirm or reject a **project manager's own check-in away from the site** (below): the project
-  manager's own site approvers never see it.
+- **Project manager, again:** reviews every rejection's attendance exception
+  ([attendance exception review](attendance-exception-review.md)); HR records a corrected day.
+- **HR Head** (HR Manager), or whom the admin set on the approval screen: confirms or rejects a **project manager's
+  own check-in or check-out away from the site** (below); the project manager never confirms their own.
 
 Nobody approves their own attendance or their own submission; the system refuses it, and another approver of the
 site must do it.
@@ -36,7 +37,8 @@ reports. Entries from earlier shifts stay in the list until decided.
    - the **shift date and shift** are right;
    - the **work allocation** (operating with which machine, or standby) is right for machine workers;
    - an entry marked **Captured offline** carries the phone's clock, not the server's: look at it more carefully,
-     and compare the time with what you know of the day;
+     and compare the time with what you know of the day. A capture synced more than a day after it was taken is never
+     recorded alone: it reaches you through the face queue (P135);
    - an entry recorded by an engineer shows **Verified by** and the method;
    - an entry **flagged by the engineer** carries the engineer's remark: check what it points at before deciding.
 3. If it is right, **Approve**. This creates the HR attendance.
@@ -53,12 +55,26 @@ reports. Entries from earlier shifts stay in the list until decided.
      the worker waited for confirmation: check the photograph against the worker with extra care.
    - **Worker chosen by** shows how the supervisor chose the worker: matched by the face check, picked from the
      workers it offered, or by hand; with the face score. Look more carefully at "by hand" and low scores.
+   - **"Marked by another team's supervisor of the department"** (P159): a supervisor or engineer marked a worker of
+     another team in their own department. It is a normal face mark, not a hand mark, but it always waits for you
+     and is flagged so you look at it as you would a hand mark: the entry shows who marked it and the worker's own
+     supervisor. When the same worker is flagged day after day, ask the HR Exec to change their team
+     ([teams](field-teams.md)).
+   - **An engineer's own marks** (verification method "Engineer capture") skip the engineer's check, since nobody
+     checks their own marks; they come to you in the same list and in **Approve selected**: look at them as you look
+     at any entry.
+   - **"Marked by someone no longer marking at this site"**: a capture taken offline by a supervisor or engineer
+     before they were removed from the site (or became a project manager), which you decided in the face queue.
+     Check the photograph with extra care.
    - At every site (face attendance is always on; owner, 1 December 2026; P155), a worker can be marked by hand,
      or by a picked name, only after several failed face checks in a row; such an entry **always waits for you**, even at a site
      that approves automatically. **"Hand-mark photo does not look like the worker"** means the server compared the
      photo with the worker's registered face and it did not match (you are also told): check in person, or with the
      supervisor, that it was the worker before approving. A note **"Supervisor review: many marks by hand in 7 days"**
      means a supervisor marks too many workers by hand: look at their marks this week with HR.
+   - **In the phone app**, the list can be read without a signal (for one day), but **Approve and Reject need a
+     connection** (owner, 23 November 2026): a decision is checked against the entry as it is now. Entries waiting more
+     than a day turn amber, more than two days red.
 5. Use **Approve selected** only for entries whose evidence you have opened. Bulk approval is for speed, not for
    skipping the look.
 6. **Self check-ins** by staff with the app appear in the same list; check them the same way.
@@ -81,14 +97,14 @@ reports. Entries from earlier shifts stay in the list until decided.
    and the admin, and the supervisor is told to mark the worker again (by face, or by hand after the failed
    checks). A rejected capture keeps its photograph for 30 days, then only the record and your reason remain.
 
-## A project manager's own check-in away from the site (HR and the admin)
+## A project manager's own check-in or check-out away from the site (the HR Head)
 
 Owner, 1 December 2026: a project manager goes out on official work, so their own check-in at their own site has no
 fence. Outside the fence, or without a location, it is accepted and marked **Needs HR's confirmation**; it is never
 approved automatically.
 
-1. **Who:** HR (HR Manager, HR User) or the admin (System Manager). Never the project manager themselves, never the
-   site's approvers.
+1. **Who:** whom the approval screen (Field Approval Settings) names: by default the **HR Head** (HR Manager); the
+   admin may set the project manager or either (P159). Never the person themselves. The admin does not confirm it.
 2. **When:** as soon as the notice arrives (bell and Inbox: "A project manager's check-in away from the site needs
    HR's confirmation"), and at the latest before the day's attendance is needed for reports.
 3. **Check:** the place on the entry (or "no location"), the time and the selfie, against what you know of the
@@ -104,7 +120,9 @@ approved automatically.
 ## Checks
 
 - No entry of the day is left waiting without a reason.
-- Every rejected entry has its attendance exception (the system opens it; HR and the admin see it in their Inbox).
+- Every rejected entry has its attendance exception (the system opens it; you review it).
+- Every entry flagged as marked by another team's supervisor has been looked at, and a team change asked for where
+  the same worker keeps being flagged.
 - Every entry **flagged by the engineer** has been looked at with the engineer's remark in mind.
 - Engineer's check: only at a site where the admin ticked **"Engineer checks attendance before the project
   manager"** (off by default) does a sent entry wait for the engineer (Pending Verification) first.
@@ -117,17 +135,18 @@ exception records the review. Nothing else needs to be written down.
 
 ## When it goes wrong
 
-- **An entry was rejected by mistake:** it cannot be reopened in the app, and a rejected day is not counted. Tell
-  HR while the entry's attendance exception is open: if the worker did work, HR records the day in its own
-  Attendance screen with the reason and links it on the exception.
+- **An entry was rejected by mistake:** it cannot be reopened in the app, and a rejected day is not counted. While
+  the entry's attendance exception is open, ask the HR Exec (or the HR Head) to record the day in HR's own Attendance
+  screen with the reason; you then link it on the exception when you review it.
 - **An approved entry turns out to be wrong:** do not delete or edit the HR attendance directly. Tell HR; the
   correction and cancellation rules are not agreed yet (inventory C6, P24).
 - **You are the only approver and the entry is your own submission:** another approver must be added to the site
   by the admin; do not ask someone to use your account.
 - **A site shows no entries although people worked:** ask the supervisor whether captures are still on the phone
   (offline) and have them open the app with a connection.
-- **The same worker is photographed by two supervisors:** the second capture is refused by the system; settle with
-  the supervisors who records the worker (worker assignments, inventory C2).
+- **The same worker is photographed by two supervisors:** the first mark wins and the second is refused
+  (`already_marked`). If it keeps happening, the worker's team is wrong: ask the HR Exec to change it
+  ([teams](field-teams.md)).
 
 ## Private companion
 

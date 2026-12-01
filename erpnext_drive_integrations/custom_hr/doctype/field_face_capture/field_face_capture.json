@@ -41,14 +41,19 @@
     "result",
     "reason",
     "hr_told",
-    "alignment"
+    "alignment",
+    "check_tries",
+    "next_check_at",
+    "phone_claim",
+    "phone_points",
+    "taken_long_ago"
   ],
   "fields": [
     {
       "fieldname": "state",
       "label": "State",
       "fieldtype": "Select",
-      "options": "Needs review\nMatched\nResolved\nRejected",
+      "options": "Checking\nNeeds review\nMatched\nResolved\nRejected",
       "reqd": 1,
       "in_list_view": 1,
       "read_only": 1
@@ -284,6 +289,45 @@
       "label": "Re-check lined up on (phone or server points)",
       "fieldtype": "Data",
       "read_only": 1
+    },
+    {
+      "fieldname": "check_tries",
+      "label": "Server re-check tries",
+      "fieldtype": "Int",
+      "read_only": 1,
+      "default": "0",
+      "description": "P158: how many times the background re-check of this synced capture failed and was tried again."
+    },
+    {
+      "fieldname": "next_check_at",
+      "label": "Server re-check due",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "search_index": 1,
+      "description": "P158: when the background re-check takes this capture (again); while a try runs, the time after which it may be taken again. Indexed with the site and the state (site_state_next_check_index)."
+    },
+    {
+      "fieldname": "phone_claim",
+      "label": "What the phone said (for the re-check)",
+      "fieldtype": "Small Text",
+      "read_only": 1,
+      "hidden": 1,
+      "description": "P158: the phone's claim (workers and scores, no face data) kept until the background re-check has decided; cleared then."
+    },
+    {
+      "fieldname": "phone_points",
+      "label": "The phone's face points (for the re-check)",
+      "fieldtype": "Small Text",
+      "read_only": 1,
+      "hidden": 1,
+      "description": "P158: the phone's five face points, moved onto the stored photo, kept until the background re-check has decided; cleared then."
+    },
+    {
+      "fieldname": "taken_long_ago",
+      "label": "Taken offline more than a day ago",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "default": "0"
     }
   ],
   "permissions": [

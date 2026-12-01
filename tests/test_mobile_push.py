@@ -91,8 +91,11 @@ class Surface(unittest.TestCase):
 
     def test_calls_are_post_only_and_for_the_signed_in_person(self):
         for name in ('register_device', 'unregister_device'):
-            self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*@rate_limit\([^)]*user_based=True\)\s*def "
+            # P157 review: the rate limit counts new calls only (request_log.repeats_unlimited).
+            self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*@_limit\('" + name + r"'\)\s*def "
                              + name + r'\(', name)
+        self.assertRegex(self.API, r"rate_limit\(limit=30, seconds=60 \* 60, methods=\['POST'\], ip_based=False,\s*"
+                                   r"user_based=True\)")
         self.assertNotIn('user=None', self.API, 'nobody registers a phone for someone else')
         self.assertIn("filters={'user': user, 'token_hash'", self.API, 'sign-out removes only the own record')
         self.assertIn("platform != 'android' or not rules.valid_token(token)", self.API)

@@ -29,7 +29,9 @@ fingerprint looks exactly the same.
    into the site's settings and switches native sign-in on) or, in the production operator profile's
    `site_settings`, `cloud_native_app` together with `cloud_native_mobile_enabled: true`. The values: `client_id`,
    `package` (the app ID), `fingerprints` (a list), and `link_path` only when the build uses another path than
-   `/app/signed-in`.
+   `/signed-in`; it is the only path the site accepts (Frappe redirects `/app` to `/desk` with the sign-in code, and
+   the sign-in gate lets only `/signed-in` through). `/signed-in` is a plain page that drops the code and says "Open
+   the app".
    While the app is still under test (P38), add `under_test: true` on production: the client is then made but
    kept blocked there (an `urn:blocked:` return link and the consent page), and the test site opens it after every
    refresh. Remove it when the owner releases the app to production.
@@ -56,8 +58,11 @@ The client ID, the app ID and the fingerprints (with which key and build each be
 the private release record of the deployment that set them. Never the key itself.
 
 ## When it goes wrong
-- The link opens in the browser: compare the fingerprint in `assetlinks.json` with the key the build was signed
-  with; Android rechecks after the app is reinstalled.
+- The link opens in the browser (the page says "Open the app"): compare the fingerprint in `assetlinks.json` with the
+  key the build was signed with; Android rechecks after the app is reinstalled.
+- **Moving a site from the old `/app/signed-in` (1 December 2026):** set the profile's `link_path` to `/signed-in`
+  (or remove it), deploy, and check the OAuth client's redirect URI; give the build `erpAppLinkPath` `/signed-in` in
+  the same round. A build still sending the old path gets "redirect_uri mismatch" until it is updated.
 - The migrate stops with "cloud_native_app ...": a value is wrong; the message names it. Fix the profile and
   deploy again.
 - Sign-in answers "Mobile sign-in requires PKCE S256" or "authorization has expired": the app's sign-in flow, not

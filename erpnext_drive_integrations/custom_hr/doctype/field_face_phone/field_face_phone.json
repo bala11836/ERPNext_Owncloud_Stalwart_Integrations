@@ -24,6 +24,7 @@
     "last_contact",
     "last_sync",
     "face_version",
+    "face_scope",
     "revoked_at",
     "revoked_by",
     "revoked_reason",
@@ -152,6 +153,13 @@
       "label": "Face data version delivered",
       "fieldtype": "Int",
       "read_only": 1
+    },
+    {
+      "fieldname": "face_scope",
+      "label": "Face scope delivered",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "description": "A mark of the workers whose faces the phone holds (its person's sites; P159). When it changes, the next download is full."
     },
     {
       "fieldname": "revoked_at",

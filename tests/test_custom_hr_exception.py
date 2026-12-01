@@ -4,8 +4,9 @@ first face registration waits for the project manager, HR links the attendance i
 the engineer's check has no send-back either (Verify or Flag). One test (or more) per point, each failing without
 its code.
 
-The services run for real here (service.review_entry and review_many, attendance_exception, exception_rules); only
-Frappe, the records, the notification service and the admin alert inbox are faked. The live part runs on the test
+The services run for real here (service.review_entry and review_many, attendance_exception, exception_rules, and
+since the review of P159 (L12) the notification service and the admin alert inbox too); only Frappe and the records
+are faked. The live part runs on the test
 site in custom_hr/integration_tests.py.
 """
 import json
@@ -20,8 +21,10 @@ sys.path.insert(0, str(ROOT))
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 NOW = datetime(2026, 12, 1, 9)
 EXCEPTION = 'Field Attendance Exception'
-FAKED = ('frappe', 'frappe.utils', 'frappe.utils.password', 'erpnext_drive_integrations.notifications.service',
+FAKED = ('frappe', 'frappe.utils', 'frappe.utils.password', 'frappe.rate_limiter',
+         'erpnext_drive_integrations.notifications.service', 'erpnext_drive_integrations.notifications.rules',
          'erpnext_drive_integrations.admin_alerts.api')
+RECORD, ALERT = 'Notification Record', 'System Alert'  # the real modules' records, kept in the test's stores
 # The people of the tests, by name, so a test can say that none of them is named in an alert.
 NAMES = ('Asha Worker', 'Sam Supervisor', 'Pat Manager', 'sup@x', 'pm@x', 'EMP-1')
 
@@ -46,13 +49,21 @@ class Record(Row):
 
     def insert(self, **kw):
         store = self['_store']
-        self['name'] = self.get('name') or f'exc{len(store) + 1:03d}'
+        prefix = {RECORD: 'rec', ALERT: 'alert'}.get(self.get('doctype'), 'exc')
+        self['name'] = self.get('name') or f'{prefix}{len(store) + 1:03d}'
         store[self['name']] = self
+        if self.get('_written') is not None:
+            self['_written'].append(dict(self))
         return self
 
     def save(self, **kw):
         self['_saved'] = self.get('_saved', 0) + 1
+        if self.get('_written') is not None:
+            self['_written'].append(dict(self))
         return self
+
+    def update(self, values=None, **kw):
+        dict.update(self, values or {}, **kw)
 
 
 def fake_frappe():
@@ -92,6 +103,8 @@ def matches(record, filters):
             op, arg = wanted
             if (op == 'in' and value not in arg) or (op == '>=' and (value is None or value < arg)):
                 return False
+            if op == 'is' and (arg == 'set') != bool(value):
+                return False
         elif value != wanted:
             return False
     return True
@@ -104,13 +117,20 @@ class Base(unittest.TestCase):
         cls.frappe, utils = fake_frappe()
         password = types.ModuleType('frappe.utils.password')
         password.encrypt = password.decrypt = lambda value: value
-        cls.notices = types.ModuleType('notifications.service')
-        cls.alerts = types.ModuleType('admin_alerts.api')
+        limiter = types.ModuleType('frappe.rate_limiter')
+        limiter.rate_limit = lambda **kw: (lambda fn: fn)
+        cls.frappe.whitelist = lambda *a, **k: (lambda fn: fn)
+        utils.escape_html = lambda text: str(text)
+        utils.get_url = lambda path='': 'https://erp.example' + str(path or '')
         sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils, 'frappe.utils.password': password,
-                            'erpnext_drive_integrations.notifications.service': cls.notices,
-                            'erpnext_drive_integrations.admin_alerts.api': cls.alerts})
-        for name in [m for m in sys.modules if m.startswith('erpnext_drive_integrations.custom_hr')]:
+                            'frappe.rate_limiter': limiter})
+        for name in [m for m in sys.modules if m.startswith(('erpnext_drive_integrations.custom_hr',
+                                                             'erpnext_drive_integrations.notifications',
+                                                             'erpnext_drive_integrations.admin_alerts'))]:
             del sys.modules[name]
+        from erpnext_drive_integrations.admin_alerts import api as alerts
+        from erpnext_drive_integrations.notifications import service as notices
+        cls.alerts, cls.notices = alerts, notices
         from erpnext_drive_integrations.custom_hr import (attendance_exception, domain, exception_rules, face_service,
                                                           service)
         cls.m = types.SimpleNamespace(exc=attendance_exception, rules=exception_rules, domain=domain,
@@ -123,8 +143,42 @@ class Base(unittest.TestCase):
                 sys.modules.pop(key, None)
             else:
                 sys.modules[key] = module
-        for name in [m for m in sys.modules if m.startswith('erpnext_drive_integrations.custom_hr')]:
+        for name in [m for m in sys.modules if m.startswith(('erpnext_drive_integrations.custom_hr',
+                                                             'erpnext_drive_integrations.notifications',
+                                                             'erpnext_drive_integrations.admin_alerts'))]:
             del sys.modules[name]
+
+    # What the real notification service and alert inbox wrote, read back from the test's stores.
+    @property
+    def inbox(self):
+        """[(sorted users, kind, doctype, name, {reason, site})], one per thing told, in order."""
+        groups = {}
+        for row in self.records.values():
+            key = (row.get('kind'), row.get('reference_doctype'), row.get('reference_name'))
+            entry = groups.setdefault(key, [set(), {'reason': row.get('reason'), 'site': row.get('site')}])
+            entry[0].add(row.get('user'))
+        return [(sorted(users), *key, more) for key, (users, more) in groups.items()]
+
+    @property
+    def raised(self):
+        """[(source, {key, severity, state, title, detail, link})], one per write of an alert."""
+        out = []
+        for row in self.alert_writes:
+            source, key = row['alert_key'].split(':', 1)
+            out.append((source, {'key': key, 'severity': row.get('severity'), 'title': row.get('title'),
+                                 'detail': row.get('detail'), 'link': row.get('link'),
+                                 'state': 'resolved' if row.get('status') == 'Resolved' else 'open'}))
+        return out
+
+    @property
+    def resolved(self):
+        """[(doctype, name)] whose waiting records were closed, each once."""
+        out = []
+        for row in self.records.values():
+            pair = (row.get('reference_doctype'), row.get('reference_name'))
+            if row.get('closed') and pair not in out:
+                out.append(pair)
+        return out
 
     def setUp(self):
         f, m = self.frappe, self.m
@@ -133,18 +187,18 @@ class Base(unittest.TestCase):
         f.conf = {}
         f.roles = {'hr@x': {'HR Manager'}, 'admin@x': {'System Manager'}, 'pm@x': {'Field Attendance Approver'},
                    'pmhr@x': {'Field Attendance Approver', 'HR Manager'}, 'sup@x': {'Field Supervisor'},
-                   'clerk@x': {'Employee'}}
-        self.patched, self.exceptions, self.bells, self.inbox, self.resolved, self.raised = [], {}, [], [], [], []
+                   'clerk@x': {'Employee'}, 'hrx@x': {'HR User'}}
+        self.patched, self.exceptions, self.bells = [], {}, []
+        self.records, self.alert_store, self.alert_writes = {}, {}, []
         self.entries, self.singles, self.saved_entries, self.attendance, self.locked = {}, {}, [], {}, []
         self.employees = {'EMP-1': None}
-        self.notices.notify = lambda users, kind, doctype, name, **kw: self.inbox.append(
-            (sorted(users), kind, doctype, name, kw))
-        self.notices.resolve = lambda doctype, name, current_state=None: self.resolved.append((doctype, name))
-        self.alerts.enabled = lambda: True
-        self.alerts.validate = lambda body: dict(body)
-        self.alerts.upsert = lambda source, alert: self.raised.append((source, alert))
+        f.enqueue = lambda *a, **k: None
+        f.UniqueValidationError = type('UniqueValidationError', (Exception,), {})
 
         def get_value(doctype, filters=None, fields=None, as_dict=False, **kw):
+            if doctype == ALERT:
+                row = next((d for d in self.alert_store.values() if matches(d, filters)), None)
+                return Row(name=row['name'], status=row.get('status')) if row else None
             if doctype == EXCEPTION and isinstance(filters, dict):
                 return next((n for n, d in self.exceptions.items() if matches(d, filters)), None)
             if doctype == 'Attendance':
@@ -165,24 +219,52 @@ class Base(unittest.TestCase):
                 return [u for u, held in f.roles.items() if held & roles]
             if doctype == EXCEPTION:
                 return [Row(d) for d in self.exceptions.values() if matches(d, filters)]
+            if doctype == RECORD:
+                return [Row(d) for d in self.records.values() if matches(d, filters)]
             return []
 
         def get_doc(arg, name=None):
             if isinstance(arg, dict):
+                if arg.get('doctype') == RECORD:
+                    return Record(arg, _store=self.records)
+                if arg.get('doctype') == ALERT:
+                    return Record(arg, _store=self.alert_store, _written=self.alert_writes)
                 return Record(arg, _store=self.exceptions, flags=types.SimpleNamespace(field_service=False))
             if arg == EXCEPTION:
                 return self.exceptions[name]
+            if arg == ALERT:
+                return self.alert_store[name]
             raise LookupError(name)
+
+        def set_value(doctype, name, field, value=None, **kw):
+            store = {RECORD: self.records, ALERT: self.alert_store}.get(doctype, self.exceptions)
+            values = field if isinstance(field, dict) else {field: value}
+            store[name].update(values)
+            if doctype == RECORD and 'open_key' in values and values['open_key'] is None:
+                store[name]['closed'] = True
 
         f.db = types.SimpleNamespace(
             get_value=get_value, exists=lambda doctype, name=None: (
                 name in self.exceptions if doctype == EXCEPTION and isinstance(name, str)
                 else any(matches(d, name) for d in self.exceptions.values())
-                if doctype == EXCEPTION else False),
+                if doctype == EXCEPTION
+                else any(matches(d, name) for d in self.records.values()) if doctype == RECORD else False),
             get_singles_dict=lambda doctype, cast=False: dict(self.singles),
-            set_value=lambda doctype, name, field, value=None, **kw: self.exceptions[name].__setitem__(field, value),
+            set_value=set_value,
             savepoint=lambda name: None, rollback=lambda **k: None, sql=lambda *a, **k: self.locked.append(a))
         f.get_all, f.get_doc = get_all, get_doc
+        f.db.escape = lambda value: f"'{value}'"
+        # P159: the project managers of SITE-1 hold the approver role; the HR Exec of SITE-1 holds HR User; the HR
+        # Heads hold HR Manager. The approval screen is the real one (its settings in self.singles).
+        from erpnext_drive_integrations.custom_hr import access, teams
+        pms = lambda: sorted(u for u, held in f.roles.items() if 'Field Attendance Approver' in held)
+        self.patch(teams, 'is_project_manager', lambda site, user: site == 'SITE-1' and user in pms())
+        self.patch(teams, 'site_project_managers', lambda site: pms() if site == 'SITE-1' else [])
+        self.patch(teams, 'hr_heads', lambda: sorted(u for u, held in f.roles.items() if 'HR Manager' in held))
+        self.patch(teams, 'is_hr_exec', lambda site, user: site == 'SITE-1' and 'HR User' in f.roles.get(user, set()))
+        self.patch(teams, 'hr_exec_sites', lambda user: ['SITE-1'] if 'HR User' in f.roles.get(user, set()) else [])
+        self.patch(access, 'member_site_ids', lambda user, role=None: ['SITE-1'] if user in pms() else [])
+        self.patch(access, 'project_manager_anywhere', lambda user: user in pms())
         s = m.service
         self.patch(s, 'require_user', lambda: f.session.user)
         self.patch(m.exc, 'require_user', lambda: f.session.user)
@@ -368,11 +450,13 @@ class OneExceptionPerEntry(Base):
 
 
 class Alerts(Base):
-    def test_hr_and_the_admin_are_told_with_no_names_and_a_link(self):
+    def test_the_project_managers_are_told_with_no_names_and_a_link(self):
+        # P159: a rejection's exception is the project manager's (attendance is theirs alone), the one who rejected
+        # included; HR is not told, except the project's HR Exec, who records a corrected day.
         answer = self.rejected(remarks='Asha Worker was not on site, Sam Supervisor marked her')
         name = answer['exception']
         told = {user for user, _, ref in self.bells if ref == name}
-        self.assertEqual(told, {'hr@x', 'admin@x', 'pmhr@x'}, 'the reviewers, not the project manager who rejected')
+        self.assertEqual(told, {'pm@x', 'pmhr@x'}, 'the project managers of the site')
         texts = [title for _, title, ref in self.bells if ref == name]
         source, alert = self.raised[0]
         self.assertEqual((source, alert['severity'], alert['state']), ('custom_hr', 'warning', 'open'))
@@ -387,7 +471,9 @@ class Alerts(Base):
     def test_the_exception_waits_in_the_inbox_of_the_reviewers(self):
         name = self.rejected()['exception']
         users, kind, doctype, docname, more = self.inbox[0]
-        self.assertEqual((users, kind, doctype, docname), (['admin@x', 'hr@x', 'pmhr@x'], 'decide', EXCEPTION, name))
+        # The real notification service gives the person whose action caused it no Inbox item: the project manager
+        # who rejected has the exception in their bell and list, the other project manager in the Inbox.
+        self.assertEqual((users, kind, doctype, docname), (['pmhr@x'], 'decide', EXCEPTION, name))
         self.assertEqual(more['reason'], 'verify')
         from erpnext_drive_integrations.notifications import rules as notice_rules
         self.assertEqual(notice_rules.about(EXCEPTION), 'attendance', 'the phone says "Attendance waiting"')
@@ -401,7 +487,7 @@ class Alerts(Base):
     def test_a_broken_alert_inbox_does_not_undo_the_rejection(self):
         def broken(source, alert):
             raise RuntimeError('inbox down')
-        self.alerts.upsert = broken
+        self.patch(self.alerts, 'upsert', broken)
         self.assertEqual(self.rejected()['state'], 'Rejected')
         self.assertEqual(len(self.exceptions), 1)
 
@@ -414,52 +500,56 @@ class Reviewers(Base):
     def as_user(self, user):
         self.frappe.session.user = user
 
-    def test_only_a_review_role_lists_reads_and_reviews(self):
+    def test_the_project_manager_reviews_a_rejection_and_hr_only_reads(self):
+        # P159 (owner, 1 December 2026): "in the matters of attendance PM is the only authority".
         x = self.m.exc
-        for user in ('clerk@x', 'sup@x', 'pm@x'):
+        for user in ('clerk@x', 'sup@x'):
             self.as_user(user)
             self.assertEqual(self.code(lambda: x.listing()), 'not_allowed', user)
             self.assertEqual(self.code(lambda: x.read(self.name)), 'not_allowed', user)
             self.assertEqual(self.code(lambda: x.review(self.name, 'Process', 'Fixed')), 'not_allowed', user)
-        self.as_user('hr@x')
-        rows = x.listing()
-        self.assertEqual([(r['name'], r['can_review']) for r in rows], [(self.name, True)])
-        self.as_user('admin@x')
+        self.as_user('pm@x')
+        self.assertEqual([(r['name'], r['can_review']) for r in x.listing()], [(self.name, True)],
+                         'the project manager who rejected reviews it')
+        for user in ('hr@x', 'admin@x', 'hrx@x'):
+            self.as_user(user)
+            self.assertEqual([(r['name'], r['can_review']) for r in x.listing()], [(self.name, False)], user)
+            self.assertEqual(self.code(lambda: x.review(self.name, 'Process', 'Fixed')), 'not_allowed', user)
+            self.assertTrue(x.has_permission(self.exceptions[self.name], 'read', user))
+            self.assertFalse(x.has_permission(self.exceptions[self.name], 'write', user))
         self.assertEqual(x.read(self.name)['causes'], ['Supervisor', 'Process', 'Technical', 'Other'])
+        self.as_user('pm@x')
+        self.assertEqual(x.review(self.name, 'Process', 'Fixed')['reviewed_by'], 'pm@x')
 
-    def test_the_project_manager_who_rejected_cannot_review_it_even_with_the_hr_role(self):
-        self.entry('FAE-9')
+    def test_the_marker_and_the_worker_themself_never_review_it(self):
+        self.employees['EMP-1'] = 'pm@x'
+        self.as_user('pm@x')
+        self.assertEqual(self.code(lambda: self.m.exc.review(self.name, 'Other', 'x')), 'not_allowed')
+        self.employees['EMP-1'] = None
+        self.exceptions[self.name]['captured_by'] = 'pmhr@x'
         self.as_user('pmhr@x')
-        name = self.m.service.review_entry('FAE-9', 'Reject', '')['exception']
-        self.assertEqual(self.code(lambda: self.m.exc.review(name, 'Supervisor', 'Talked to them')), 'not_allowed')
-        self.assertFalse(self.m.exc.read(name)['can_review'])
-        self.assertFalse(self.m.exc.has_permission(self.exceptions[name], 'write', 'pmhr@x'))
-        self.assertTrue(self.m.exc.has_permission(self.exceptions[name], 'read', 'pmhr@x'))
-
-    def test_the_worker_themself_cannot_review_their_own(self):
-        self.employees['EMP-1'] = 'hr@x'
-        self.as_user('hr@x')
         self.assertEqual(self.code(lambda: self.m.exc.review(self.name, 'Other', 'x')), 'not_allowed')
 
-    def test_the_admin_setting_decides_the_roles(self):
-        self.singles = {'review_roles': 'HR Manager'}
-        self.as_user('admin@x')
-        self.assertEqual(self.code(lambda: self.m.exc.listing()), 'not_allowed')
-        self.assertEqual(self.m.exc.query('admin@x'), '1=0')
-        self.assertEqual(self.m.exc.query('hr@x'), '')
-        self.assertFalse(self.m.exc.has_permission(self.exceptions[self.name], 'read', 'admin@x'))
+    def test_who_sees_them_follows_the_sites(self):
+        x = self.m.exc
+        self.assertEqual(x.query('admin@x'), '')
+        self.assertEqual(x.query('hr@x'), '', 'the HR Head sees every project')
+        self.assertIn("'SITE-1'", x.query('pm@x'))
+        self.assertIn("'SITE-1'", x.query('hrx@x'))
+        self.assertEqual(x.query('clerk@x'), '1=0')
+        other = dict(self.exceptions[self.name], site='SITE-2')
+        self.assertFalse(x.may_see(other, 'pm@x'), 'another project')
 
-    def test_a_stored_setting_out_of_range_falls_back_to_the_defaults(self):
+    def test_there_is_no_review_roles_setting_any_more(self):
         self.singles = {'review_roles': 'Field Supervisor', 'reminder_days': 99}
-        self.assertEqual(self.m.exc.settings(), {'review_roles': ('HR Manager', 'System Manager'),
-                                                 'reminder_days': 3})
+        self.assertEqual(self.m.exc.settings(), {'reminder_days': 3})
 
 
 class Review(Base):
     def setUp(self):
         super().setUp()
         self.name = self.rejected()['exception']
-        self.frappe.session.user = 'hr@x'
+        self.frappe.session.user = 'pm@x'
 
     def review(self, **kw):
         return self.m.exc.review(self.name, kw.get('cause'), kw.get('action'), kw.get('state'), kw.get('revision'))
@@ -470,7 +560,7 @@ class Review(Base):
         self.assertEqual(self.exceptions[self.name].state, 'Open', 'a refused close changes nothing')
         answer = self.review(state='Closed', cause='Supervisor', action='Retrained the supervisor', revision=1)
         self.assertEqual((answer['state'], answer['cause'], answer['reviewed_by'], answer['revision']),
-                         ('Closed', 'Supervisor', 'hr@x', 2))
+                         ('Closed', 'Supervisor', 'pm@x', 2))
         self.assertEqual(self.resolved, [(EXCEPTION, self.name)], 'its Inbox items close')
         self.assertEqual(self.raised[-1][1]['state'], 'resolved', 'its admin alert is resolved')
 
@@ -507,13 +597,13 @@ class Review(Base):
         good.get_doc_before_save = lambda: before
         good.is_new = lambda: False
         self.m.exc.desk_review(good)
-        self.assertEqual((good.state, good.reviewed_by, good.revision), ('Closed', 'hr@x', 2))
+        self.assertEqual((good.state, good.reviewed_by, good.revision), ('Closed', 'pm@x', 2))
         no_cause = Record(doc, cause=None, state='Closed')
         no_cause.get_doc_before_save = lambda: before
         no_cause.is_new = lambda: False
         self.assertTrue(self.refused(lambda: self.m.exc.desk_review(no_cause)))
-        self.frappe.session.user = 'pm@x'
-        self.assertTrue(self.refused(lambda: self.m.exc.desk_review(good)), 'the project manager cannot edit it')
+        self.frappe.session.user = 'hr@x'
+        self.assertTrue(self.refused(lambda: self.m.exc.desk_review(good)), 'HR cannot decide a rejection (P159)')
 
     def test_reminders_after_the_set_days(self):
         x = self.m.exc
@@ -541,38 +631,34 @@ class Settings(Base):
                 r.reminder_days(bad)
             self.assertEqual(caught.exception.code, 'reminder_days_range')
 
-    def test_review_roles_default_and_floor(self):
+    def test_who_reviews_is_no_setting_any_more(self):
         r = self.m.rules
-        existing = {'HR Manager', 'System Manager', 'Accounts Manager', 'Field Supervisor'}
-        self.assertEqual(r.settings({})['review_roles'], ('HR Manager', 'System Manager'))
-        self.assertEqual(r.settings({'review_roles': 'HR Manager, Accounts Manager\nHR Manager'},
-                                    existing)['review_roles'], ('HR Manager', 'Accounts Manager'))
-        cases = (('Field Supervisor', 'role_not_allowed'), ('Field Attendance Approver', 'role_not_allowed'),
-                 ('Guest', 'role_not_allowed'), ('Nobody Role', 'role_unknown'))
-        for roles, code in cases:
-            with self.assertRaises(self.m.domain.RuleError) as caught:
-                r.settings({'review_roles': roles}, existing)
-            self.assertEqual(caught.exception.code, code, roles)
-        with self.assertRaises(self.m.domain.RuleError) as caught:
-            r.check_review_roles([f'Role {i}' for i in range(11)])
-        self.assertEqual(caught.exception.code, 'roles_too_many')
-        with self.assertRaises(self.m.domain.RuleError):
-            r.check_review_roles('  ')
+        self.assertEqual(r.settings({}), {'reminder_days': 3})
+        self.assertEqual(r.settings({'review_roles': 'HR Manager'}), {'reminder_days': 3}, 'an old value is ignored')
+        for gone in ('DEFAULT_REVIEW_ROLES', 'check_review_roles', 'parse_roles', 'NEVER_REVIEW'):
+            self.assertFalse(hasattr(r, gone), gone)
+        # P159: a rejection is the project manager's; a supervisor review is whom the approval screen names.
+        self.assertTrue(r.may_review('pm@x', 'Rejection', True, False))
+        self.assertFalse(r.may_review('hr@x', 'Rejection', False, True), 'the screen never gives HR a rejection')
+        self.assertTrue(r.may_review('hr@x', 'Supervisor review', False, True))
+        self.assertFalse(r.may_review('pm@x', 'Supervisor review', True, False), 'not named on the screen')
+        self.assertFalse(r.may_review('pm@x', 'Rejection', True, False, 'pm@x'), 'one of the people it is about')
 
     def test_the_settings_doctype_ships_the_same_defaults_and_is_checked_on_save(self):
         data = json.loads((HR / 'doctype/field_attendance_exception_settings/'
                                 'field_attendance_exception_settings.json').read_text(encoding='utf-8'))
         fields = {f['fieldname']: f for f in data['fields']}
         self.assertEqual((data['issingle'], data['track_changes']), (1, 1))
-        self.assertEqual(fields['review_roles']['default'].split('\n'), list(self.m.rules.DEFAULT_REVIEW_ROLES))
+        self.assertNotIn('review_roles', fields)
+        self.assertEqual(data['field_order'], ['reminder_days'])
         self.assertEqual(int(fields['reminder_days']['default']), self.m.rules.REMINDER_DAYS_DEFAULT)
         controller = (HR / 'doctype/field_attendance_exception_settings/'
                            'field_attendance_exception_settings.py').read_text(encoding='utf-8')
-        self.assertIn("exception_rules.settings(stored, set(frappe.get_all('Role', pluck='name')))", controller)
+        self.assertIn("exception_rules.settings({'reminder_days': self.reminder_days})", controller)
         self.assertEqual([p['role'] for p in data['permissions'] if p.get('write')], ['System Manager'])
         readme = (HR / 'README.md').read_text(encoding='utf-8')
-        for key in ('review_roles', 'reminder_days'):
-            self.assertIn(f'`{key}`', readme)
+        self.assertIn('`reminder_days`', readme)
+        self.assertNotIn('`review_roles`', readme)
 
 
 class Records(unittest.TestCase):
@@ -598,7 +684,8 @@ class Records(unittest.TestCase):
         for name in ('entry', 'site', 'project', 'employee', 'captured_by', 'rejected_by', 'rejected_at',
                      'rejection_remarks', 'reviewed_by', 'reviewed_at', 'revision'):
             self.assertEqual(fields[name].get('read_only'), 1, name)
-        self.assertEqual(sorted(p['role'] for p in data['permissions']), ['HR Manager', 'System Manager'])
+        self.assertEqual(sorted(p['role'] for p in data['permissions']),
+                         ['Field Attendance Approver', 'HR Manager', 'HR User', 'System Manager'])
         for p in data['permissions']:
             self.assertFalse(p.get('create') or p.get('delete'), 'only a rejection opens one; nobody deletes one')
         self.assertEqual(set(data['field_order']), set(fields))
@@ -630,8 +717,6 @@ class Records(unittest.TestCase):
         self.assertNotIn('Return for correction** appears', approval)
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class SupervisorReview(Base):
@@ -643,7 +728,7 @@ class SupervisorReview(Base):
         values.update(more)
         return self.m.exc.open_supervisor_review(**values)
 
-    def test_it_opens_one_with_no_entry_and_tells_hr_and_the_admin_without_names(self):
+    def test_it_opens_one_with_no_entry_and_tells_whom_the_screen_names_without_names(self):
         self.frappe.roles['sup@x'] = {'Field Supervisor', 'HR Manager'}
         name = self.open()
         doc = self.exceptions[name]
@@ -652,7 +737,7 @@ class SupervisorReview(Base):
         self.assertEqual((doc.hand_marks, doc.team_marks, doc.hand_mark_percent, doc.opened_at), (6, 20, 30.0, NOW))
         self.assertEqual(self.locked[0][1], ('sup@x',), 'two reviews of one supervisor wait for each other')
         told = {user for user, _, ref in self.bells if ref == name}
-        self.assertEqual(told, {'hr@x', 'admin@x', 'pmhr@x'}, 'not the supervisor under review, even with HR')
+        self.assertEqual(told, {'hr@x', 'pm@x', 'pmhr@x'}, 'the screen: either; not the supervisor under review')
         source, alert = self.raised[0]
         self.assertEqual((alert['title'], alert['link']), ('Supervisor review: an exception to review',
                                                            '/app/field-attendance-exception/' + name))
@@ -704,6 +789,18 @@ class SupervisorReview(Base):
         self.frappe.session.user = 'sup@x'
         self.assertEqual(self.code(lambda: self.m.exc.review(name, 'Other', 'x')), 'not_allowed')
 
+    def test_the_approval_screen_decides_who_reviews_it(self):
+        name = self.open()
+        x = self.m.exc
+        self.singles = {'supervisor_review_approver': 'HR Head'}
+        self.assertTrue(x.may_review(self.exceptions[name], 'hr@x'))
+        self.assertFalse(x.may_review(self.exceptions[name], 'pm@x'))
+        self.singles = {'supervisor_review_approver': 'Project manager'}
+        self.assertFalse(x.may_review(self.exceptions[name], 'hr@x'))
+        self.assertTrue(x.may_review(self.exceptions[name], 'pm@x'))
+        self.singles = {'supervisor_review_approver': 'Nobody'}
+        self.assertTrue(x.may_review(self.exceptions[name], 'pm@x'), 'an unknown value gives way to the default')
+
 
 class AttendanceAfterRejection(Base):
     """Owner, 1 December 2026: a rejected day is not counted. When HR finds the worker did work, HR records the
@@ -712,7 +809,7 @@ class AttendanceAfterRejection(Base):
     def setUp(self):
         super().setUp()
         self.name = self.rejected()['exception']
-        self.frappe.session.user = 'hr@x'
+        self.frappe.session.user = 'pm@x'
         self.attendance = {'ATT-1': Row(employee='EMP-1', attendance_date=date(2026, 11, 30), docstatus=1),
                            'ATT-2': Row(employee='EMP-2', attendance_date=date(2026, 11, 30), docstatus=1),
                            'ATT-3': Row(employee='EMP-1', attendance_date=date(2026, 11, 29), docstatus=1),
@@ -738,10 +835,13 @@ class AttendanceAfterRejection(Base):
     def test_hr_may_record_that_day_by_hand_while_the_exception_is_open(self):
         x = self.m.exc
         day = date(2026, 11, 30)
-        self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hr@x'))
+        self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'the HR Head')
+        self.assertTrue(x.allows_hr_attendance('EMP-1', day, 'hrx@x'), 'the HR Exec of the site')
         self.assertFalse(x.allows_hr_attendance('EMP-1', date(2026, 11, 29), 'hr@x'), 'another day')
         self.assertFalse(x.allows_hr_attendance('EMP-2', day, 'hr@x'), 'another worker')
-        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'pm@x'), 'not a reviewer')
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'pm@x'), 'a project manager approves, never records')
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'pmhr@x'), 'not even with the HR role')
+        self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'admin@x'), 'the admin is no HR')
         self.exceptions[self.name]['state'] = 'Closed'
         self.assertFalse(x.allows_hr_attendance('EMP-1', day, 'hr@x'), 'a closed exception allows nothing more')
         guard = (HR / 'guards.py').read_text(encoding='utf-8').split('def validate_attendance(')[1].split('\ndef ')[0]
@@ -851,7 +951,8 @@ class FirstRegistration(Base):
         fs = self.m.face_service
         self.assertFalse(hasattr(fs, 'PM_ONLY'), 'every kind is the project manager\'s: no list of exceptions')
         self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
-        self.patch(fs, 'site_access', lambda site, role, user: user in ('pm@x', 'pmhr@x') and role == 'Approver')
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'is_project_manager', lambda site, user: user in ('pm@x', 'pmhr@x') and site == 'SITE-1')
         self.patch(fs, 'is_manager', lambda user: user in ('fam@x', 'admin@x'))
         self.frappe.roles = {'hr@x': {'HR Manager'}, 'admin@x': {'System Manager'}}
         for kind in ('first', 'second', 'look_alike', 'reregistration', 'after_deletion', None):
@@ -871,3 +972,6 @@ class FirstRegistration(Base):
         self.patch(fs, 'tell', lambda people, title, *a, **k: told.append((people, title)))
         fs.notify_confirmers('EMP-1', 'sup@x', 'first')
         self.assertEqual(told, [(['pm@x'], 'A first face registration needs your approval')])
+
+if __name__ == '__main__':
+    unittest.main()

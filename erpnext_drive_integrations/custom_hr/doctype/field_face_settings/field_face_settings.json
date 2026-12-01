@@ -4,7 +4,7 @@
   "module": "Custom HR",
   "issingle": 1,
   "track_changes": 1,
-  "description": "The limits of face attendance (P135): each with a default and an allowed range checked on save. Security numbers can be changed only by a System Manager. Every change is kept in the version history.",
+  "description": "The limits of face attendance (P135): each with a default and an allowed range checked on save. Security numbers can be changed only by the owner (a user listed in the private site config custom_hr_owners on the server). Every change is kept in the version history.",
   "field_order": [
     "section_1",
     "match_line",
@@ -28,12 +28,16 @@
     "section_5",
     "identify_per_hour",
     "capture_per_hour",
-    "enrol_per_hour"
+    "enrol_per_hour",
+    "section_6",
+    "request_keep_days",
+    "recheck_tries",
+    "recheck_stale_minutes"
   ],
   "fields": [
     {
       "fieldname": "section_1",
-      "label": "Matching (security numbers: System Manager only)",
+      "label": "Matching (security numbers: the owner only)",
       "fieldtype": "Section Break"
     },
     {
@@ -209,6 +213,35 @@
       "reqd": 1,
       "default": "40",
       "description": "Default 40; allowed 5 to 200. Face_enrol."
+    },
+    {
+      "fieldname": "section_6",
+      "label": "The phone app's saves",
+      "fieldtype": "Section Break"
+    },
+    {
+      "fieldname": "request_keep_days",
+      "label": "Days a request ID is kept",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "90",
+      "description": "Default 90; allowed 90 to 365. A save sent again with the same ID within these days answers the first answer and does nothing twice (P157)."
+    },
+    {
+      "fieldname": "recheck_tries",
+      "label": "Tries of the server's re-check of a synced capture",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "3",
+      "description": "Default 3; allowed 1 to 5. After this many failed tries the capture waits for the project manager (nothing to approve, only to reject) and the admin is alerted."
+    },
+    {
+      "fieldname": "recheck_stale_minutes",
+      "label": "Minutes before a waiting re-check is queued again",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "5",
+      "description": "Default 5; allowed 2 to 30. Also the wait after each failed try (times the tries so far)."
     }
   ],
   "permissions": [

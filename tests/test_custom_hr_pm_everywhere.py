@@ -16,6 +16,7 @@ import ast
 import json
 import sys
 import unittest
+from types import SimpleNamespace
 from datetime import timedelta
 from pathlib import Path
 
@@ -182,11 +183,33 @@ class RemovedSupervisor(More):
         self.frappe.get_doc = lambda values, *a: Doc(values, name='FFC-9')
         claim = {'employee': 'EMP-1', 'recognised': 'EMP-1', 'how': 'recognised', 'score': 0.7, 'picked_score': None}
         site = Row(name='SITE-1', latitude=17, longitude=78, radius_m=100, maximum_accuracy_m=200)
-        return sync._removed_capture({'photo': 'x', 'offline': True}, claim, 'c' * 20, 'gone@x',
-                                     Doc(name='PH-1', synced_up_to=NOW - timedelta(days=1)), site, rules(), None)
+        callbacks = []
+        self.frappe.db.after_commit = SimpleNamespace(add=callbacks.append)  # what Frappe runs after the commit
+        self.frappe.local.face_recheck_queued = None
+        self.patch(sync, '_job_status', lambda job_id: None)
+        out = sync._removed_capture({'photo': 'x', 'offline': True}, claim, 'c' * 20, 'gone@x',
+                                    Doc(name='PH-1', synced_up_to=NOW - timedelta(days=1)), site, rules(), None)
+        for callback in callbacks:
+            callback()
+        self.checking = (out, list(self.frappe.queued))
+        if out.get('state') != 'Checking':
+            return out
+        # P158 6(b): the server's re-check runs in the background; run the job's decision as the worker would.
+        self.frappe.queued.clear()
+        doc = Doc(self.saved[-1], name='FFC-9')
+        kept = {}
+        for args in self.frappe.set_values:  # written with db.set_value, so the capture's history keeps no copy
+            if args[0] == 'Field Face Capture' and isinstance(args[2], dict):
+                kept.update(args[2])
+        return sync._decide_removed(doc, json.loads(kept['phone_claim'])['claim'],
+                                    server or {'decision': 'match', 'employee': 'EMP-1', 'score': 0.7})
 
     def test_a_capture_taken_before_the_removal_waits_for_the_project_manager(self):
         out = self.removed_capture(NOW - timedelta(hours=3))
+        arrived, queued = self.checking
+        self.assertEqual((arrived['state'], arrived['reason']), ('Checking', 'supervisor_removed'),
+                         'P158 6(b): the sync answers at once; the re-check follows in the background')
+        self.assertEqual([m for m, kw in queued], ['erpnext_drive_integrations.custom_hr.face_sync.drain_site'])
         last = self.saved[-1]
         self.assertEqual((last['state'], last['reason'], last['captured_by'], last['suggested_employee'], last['result']),
                          ('Needs review', 'supervisor_removed', 'gone@x', 'EMP-1', 'agrees'))
@@ -213,11 +236,11 @@ class RemovedSupervisor(More):
         capture = source('service', 'capture')
         self.assertIn("removed=bool(evidence and evidence.get('removed_member'))", capture)
         self.assertIn('if not (supervisor_access or verifier_access or removed):', capture)
-        self.assertIn('if not (can_capture_own_team or can_capture_subteam or removed):', capture)
+        self.assertIn('if not (can_capture_own_team or can_capture_subteam or removed or other_team):', capture)
         self.assertIn('doc.captured_by_removed=cint(removed)', capture)
         submit = source('service', 'submit_entry')
         self.assertIn("removed = bool(doc.get('captured_by_removed'))", submit)
-        self.assertIn('if engineer_capture and not removed:', submit)
+        self.assertIn('if engineer_capture and not removed and not own_engineer_team:', submit)
 
 
 # ---------- Q5: a project manager's check-out away from the site ----------
@@ -235,7 +258,7 @@ class OwnCheckOut(More):
         self.patch(s, 'has_membership', lambda site, user, role, user_role: approver)
         self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'save', lambda doc: doc)
-        self.patch(s, 'hr_confirmers', lambda skip=None: ['hr@x'])
+        self.patch(s, 'hr_confirmers', lambda site=None, skip=None: ['hr@x'])
         self.told = []
         self.patch(s, 'notify', lambda user, title, doc=None: self.told.append((user, title)))
         return s.self_checkout(dict(name='FAE-9', latitude=latitude, longitude=78, accuracy_m=10, no_location=no_location))
@@ -266,7 +289,8 @@ class OwnCheckOut(More):
 
     def confirm(self, user, decision='Approve', doc=None):
         s, f = self.m.service, self.frappe
-        f.roles = {'hr@x': {'HR User'}, 'sm@x': {'System Manager'}}
+        # P159: the approval screen's default for a project manager's away check-in or check-out: the HR Head.
+        f.roles = {'hr@x': {'HR Manager'}, 'hr2@x': {'HR Manager'}, 'sm@x': {'System Manager'}}
         f.db.get_value = lambda doctype, name, field=None, **k: 'pm@x' if doctype == 'Employee' else None
         self.patch(s, 'require_user', lambda: user)
         self.patch(s, 'lock_entry_for_submission', lambda name: doc)
@@ -292,7 +316,9 @@ class OwnCheckOut(More):
 
     def test_a_rejected_check_out_keeps_the_day_and_opens_an_exception(self):
         doc = self.approved_day()
-        out = self.confirm('sm@x', 'Reject', doc=doc)
+        self.assertEqual(self.code(lambda: self.confirm('sm@x', 'Reject', doc=self.approved_day())), 'not_allowed',
+                         'the admin is no HR Head (P159)')
+        out = self.confirm('hr2@x', 'Reject', doc=doc)
         self.assertEqual((out['state'], out['exception'], out['checkout_confirmed'], doc.attendance),
                          ('Approved', 'EXC-9', False, 'ATT-1'))
         self.assertEqual(self.told, [('pm@x', 'Your check-out away from the site was not accepted: HR puts the day right')])
@@ -303,7 +329,7 @@ class OwnCheckOut(More):
         with self.assertRaises(d.RuleError):
             d.may_hr_confirm('hr@x', True, True, 'Approved', 'pm@x', 'pm@x')
         s, f = self.m.service, self.frappe
-        f.roles = {'hr@x': {'HR User'}}
+        f.roles = {'hr@x': {'HR Manager'}}
         self.patch(s, 'require_user', lambda: 'hr@x')
         calls = []
 

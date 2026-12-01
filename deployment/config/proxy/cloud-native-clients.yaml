@@ -20,6 +20,26 @@ http:
       - cloud-native-clean-headers
       - cloud-native-app-links
       tls: {}
+    cloud-native-app-download:
+      rule: Host(`erp.example.com`) && Path(`/app-download`) && Method(`GET`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      - cloud-native-app-download
+      tls: {}
+    cloud-native-app-file:
+      rule: Host(`erp.example.com`) && Path(`/app-download/app.apk`) && Method(`GET`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      - cloud-native-app-file
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer
@@ -45,6 +65,13 @@ http:
     cloud-native-app-links:
       replacePath:
         path: /api/method/erpnext_drive_integrations.portal.native_app.assetlinks
+    # P143: the app's download page and file open before the person has a key (owner, 1 December 2026).
+    cloud-native-app-download:
+      replacePath:
+        path: /api/method/erpnext_drive_integrations.custom_hr.app_release.page
+    cloud-native-app-file:
+      replacePath:
+        path: /api/method/erpnext_drive_integrations.custom_hr.app_release.file
     cloud-native-auth:
       forwardAuth:
         address: http://erp-frontend:8080/api/method/erpnext_drive_integrations.portal.mobile.check_access

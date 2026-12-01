@@ -1,9 +1,9 @@
 """Face enrolment, identification and deletion for field team attendance (P95).
 
-* Enrolment: HR, a manager (`access.is_manager`), or the worker's own supervisor or assigned engineer enrols a
-  field worker from several angles after checking their identity document and recording their consent; never the
-  project manager (approver) of the site, who confirms it (`may_confirm`, the only one who does since the owner's
-  decision of 1 December 2026). Only encrypted templates are kept (site
+* Enrolment (P159; owner, 1 December 2026): the HR Exec of the worker's project, the HR Head or the admin registers
+  a field worker from several angles after checking their identity document and recording their consent; never a
+  supervisor or engineer as such, never a project manager (at any site), and nobody their own face. The project
+  manager of the worker's site alone confirms it (`may_confirm`). Only encrypted templates are kept (site
   encryption key); the photographs are not stored. Re-enrolment replaces the templates. A photograph that looks like
   a photo of a photo or a screen is refused, and so is a face already enrolled as another employee (one person, one
   employee; owner and MD, 29 November 2026).
@@ -12,13 +12,11 @@
   smaller). Whether the person may record the worker it finds is still decided by the capture rules. The result is a
   match, a short list of candidates, or none. On a test site, HR may also try it (`hr_may_capture`), and the synthetic
   test crowd can join every search (`test_crowd`, see face_crowd.py).
-* Deletion: templates are deleted permanently (not kept in Deleted Documents) only for two reasons (owner, 30 November
-  2026: face attendance is part of the employment contract, there is no withdrawal by the worker): "Employment
-  ended" (also automatically when the worker leaves or the employee record is deleted) and "Wrong face found" (that
-  face then stays blocked under every name), and only by HR or the admin (owner, 1 December 2026: "HR and Admin only
-  can do that"; a project manager, supervisor or engineer never removes a face). The registration record stays as
-  evidence, marked ended, with who, when and why. Re-registration removes nothing: a confirmed one replaces the
-  earlier face.
+* Deletion: nobody removes a face by hand (owner, 1 December 2026: "there's no removing a face. It happens only upon
+  resignation or termination"; P159). The templates are deleted permanently (not kept in Deleted Documents) by
+  themselves when the employee's status becomes Left, or the employee record is deleted; `face_withdraw` is refused
+  (`no_manual_removal`). The registration record stays as evidence, marked ended, with when and why. A wrong face is
+  put right by re-registration: a confirmed one replaces the earlier face. Faces blocked before stay blocked.
 * Since P135 (offline face attendance): every refusal carries a `code`; matching uses the registration's templates
   and the self-update templates the server added (face_sync.py); re-registration only by the rule of three failed
   attempts (face_attempts.py) and with the project manager's approval; every change to the active templates is a
@@ -35,7 +33,7 @@ from erpnext_drive_integrations.custom_hr import domain, face, face_crowd, face_
 from erpnext_drive_integrations.custom_hr.access import (HR_ROLES, is_hr_or_admin, is_manager, refuse_project_manager,
                                                          require_site, require_user, site_access, site_ids,
                                                          supervised_users)
-from erpnext_drive_integrations.custom_hr.face_engine import EngineMissing, load
+from erpnext_drive_integrations.custom_hr.face_engine import NOT_READY, EngineMissing, load
 
 ENROLMENT = 'Field Face Enrolment'
 CONSENT = 'Biometric Consent'
@@ -125,6 +123,13 @@ def engine():
         refuse(str(error), 'engine_off')
 
 
+def engine_configured():
+    """Refuses (`engine_off`) when no face engine is configured, without building it (the sync, which no longer reads
+    photos itself, P158 6(b))."""
+    if not str((config() or {}).get('engine') or '').strip():
+        refuse(NOT_READY, 'engine_off')
+
+
 def checked(fn, *args, **kwargs):
     try:
         return fn(*args, **kwargs)
@@ -133,7 +138,13 @@ def checked(fn, *args, **kwargs):
 
 
 def worker_site(employee):
-    return frappe.db.get_value('Field Worker Assignment', {'employee': employee}, 'site')
+    """The worker's site: their team's, or (P159) the site of the first team that waits for approval, so a new
+    worker's face can be registered and confirmed while their team is approved."""
+    site = frappe.db.get_value('Field Worker Assignment', {'employee': employee}, 'site')
+    if site or not employee:
+        return site
+    from erpnext_drive_integrations.custom_hr import teams
+    return teams.setup_site(employee)
 
 
 def worker_supervisor(employee):
@@ -154,39 +165,45 @@ def may_enrol(user, site, supervisor):
     return bool(supervisor) and supervisor in supervised_users(site, user)
 
 
-def may_register(user, site, supervisor):
-    """Who registers a worker's face (the MD and the owner, 1 December 2026): the worker's own team, their responsible
-    supervisor or the engineer assigned to that supervisor at that site; HR and the admin through
-    `require_registrar`. Not the project manager: they confirm registrations on the server (`may_confirm`) and see a
-    worker's standing (`may_enrol`), and their phone gets no face files (`needs_face_part`)."""
-    if not site:
-        return False
-    if supervisor and supervisor == user and site_access(site, 'Supervisor', user):
-        return True
-    return bool(supervisor) and supervisor in supervised_users(site, user)
+def may_register(user, site, supervisor=None):
+    """Who registers a worker's face (owner, 1 December 2026; P159): the HR Exec of the worker's site, the HR Head or
+    the admin (teams.may_register_at); never a supervisor or engineer as such, never a project manager. The project
+    manager confirms registrations on the server (`may_confirm`) and sees a worker's standing (`may_enrol`).
+    `supervisor` is kept for the callers."""
+    from erpnext_drive_integrations.custom_hr import teams
+    return bool(site) and teams.may_register_at(site, user)
 
 
 def require_registrar(employee, user):
-    """HR, the admin, or the worker's own supervisor or engineer (`may_register`). Nobody registers their own face,
-    HR and the admin included (the MD, 1 December 2026): HR registers staff faces at the office."""
-    if frappe.db.get_value('Employee', employee, 'user_id') == user:
+    """The HR Exec of the worker's site, the HR Head or the admin (`may_register`; P159). Nobody registers their own
+    face, HR and the admin included (the MD, 1 December 2026): HR registers staff faces at the office. A worker
+    without a site (no team, none asked for) is registered by the HR Head or the admin only."""
+    worker_user = frappe.db.get_value('Employee', employee, 'user_id')
+    if worker_user == user:
         refuse('You cannot register your own face. HR registers it.', 'not_allowed', frappe.PermissionError)
     # A project manager at any site registers no face at any site, whatever other roles they hold (owner,
     # 1 December 2026, G1).
     refuse_project_manager(user)
-    if is_manager(user) or HR_ROLES & set(frappe.get_roles(user)):
+    if is_manager(user) or is_hr_head(user):
         return
-    if not may_register(user, worker_site(employee), worker_supervisor(employee)):
-        refuse('Only HR or the worker’s own supervisor or engineer can register a face.', 'not_allowed',
+    # An HR person's own face (an HR Exec's, say) is registered by the HR Head or the admin, never by a fellow HR
+    # Exec (review of P159, L11).
+    if worker_user and HR_ROLES & set(frappe.get_roles(worker_user)):
+        refuse('An HR person’s face is registered by the HR Head or the admin.', 'not_allowed', frappe.PermissionError)
+    if not may_register(user, worker_site(employee)):
+        refuse('Only the HR Exec of the worker’s project, the HR Head or the admin registers a face.', 'not_allowed',
                frappe.PermissionError)
 
 
 def may_remove(user):
-    """Who may remove a face (owner, 1 December 2026: "face will be removed only on certain conditions, not at will
-    ... HR and Admin only can do that. Project Manager as an approving authority can never do transactional
-    operations such as enrolling and removing"): HR (`HR_ROLES`) and the admin (System Manager, or the user
-    Administrator). Not a project manager, supervisor or engineer."""
-    return is_hr_or_admin(user)
+    """Nobody removes a face by hand (owner, 1 December 2026; P159): it is removed by itself when the employee leaves
+    (`on_employee_update`). Kept for the callers; always False."""
+    return False
+
+
+def is_hr_head(user):
+    from erpnext_drive_integrations.custom_hr.access import is_hr_head as head
+    return head(user)
 
 
 def is_hr(user):
@@ -389,9 +406,11 @@ def live_step_passed(site, live_step):
     return checked(face.live_step_outcome, live_step, live_step_required(site))
 
 
-def duplicate_message(user, other):
-    """Only HR and the manager learn whom: anyone else could otherwise test any photograph against the company."""
-    if is_manager(user) or is_hr(user):
+def duplicate_message(user, other, site=None):
+    """Only the admin, the HR Head and the HR Exec of the registered worker's site learn whom (review of P159, L6):
+    anyone else could otherwise test any photograph against the company."""
+    from erpnext_drive_integrations.custom_hr import teams
+    if is_manager(user) or is_hr_head(user) or (site and teams.is_hr_exec(site, user)):
         name = frappe.db.get_value('Employee', other, 'employee_name') or other
         return f'This face is already enrolled as {name} ({other}). One person can be enrolled as one employee only.'
     return ('This face is already enrolled as another employee. One person can be enrolled as one employee only; '
@@ -443,7 +462,7 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
         None if exists else deleted_before(worker.name))
     kind = first_or(kind, worker.name)  # a first registration waits for the project manager (1 December 2026)
     after_deletion = kind == 'after_deletion'
-    if after_deletion and not (is_manager(user) or is_hr(user)):
+    if after_deletion and not may_register(user, worker_site(worker.name)) and not is_manager(user):
         refuse('This worker’s face was deleted before. Registering it again needs HR’s identity check in person.',
                'hr_identity_check_needed', frappe.PermissionError)
     if points not in (None, '') and (not isinstance(points, list) or len(points) != len(photos)):
@@ -459,6 +478,11 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     if face.same_face_elsewhere(templates, blocked_faces(str(model.model_id)), limits):
         # A face found wrong stays blocked under every name (owner, 30 November 2026). Nobody is told whose.
         refuse('This face cannot be registered. HR can look into it.', 'face_blocked')
+    if kind is None and existing and existing.model_id and str(existing.model_id) != str(model.model_id):
+        # Owner, 1 December 2026 (P159, 8): again after the face model changed is used at once only when the server
+        # finds it is the same person as the confirmed old face; otherwise it waits for the project manager.
+        if not same_person_after_upgrade(model, worker.name, templates, limits['match']):
+            kind = MODEL_CHANGE
     failed_check = None
     if kind == 'reregistration':
         # At least one photo of a failed attempt the server checked, and the new face must reach the match line
@@ -472,8 +496,8 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     if twin:
         # A genuine look-alike (a twin): only HR or the manager, who are told whom, may enrol anyway with a reason
         # (P125). Anyone else gets the nameless refusal, with or without a reason.
-        if not (reason and (is_manager(user) or is_hr(user))):
-            refuse(duplicate_message(user, twin[0]), 'duplicate_face')
+        if not (reason and (is_manager(user) or may_register(user, worker_site(worker.name)))):
+            refuse(duplicate_message(user, twin[0], worker_site(worker.name)), 'duplicate_face')
         override = dict(look_alike_of=twin[0], look_alike_reason=reason, look_alike_override_by=user,
                         look_alike_override_at=now_datetime())
     # A registration that waits (the look-alike override, a re-registration, one after a deletion) is not used for
@@ -499,6 +523,8 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
             doc.update(dict(model_id=str(model.model_id), angle_count=0, enrolled_by=user, enrolled_at=now_datetime(),
                             templates=''))
     else:
+        if exists and doc.get('templates'):
+            doc.face_replaced_at = now_datetime()  # again after the face model changed (P159: shown in face_people)
         doc.update(dict(model_id=str(model.model_id), angle_count=len(templates), enrolled_by=user,
                         enrolled_at=now_datetime(), templates=encrypt(json.dumps(templates)), **afresh(),
                         **NOTHING_PENDING))
@@ -521,6 +547,9 @@ NOTHING_PENDING = dict(awaiting_confirmation=0, pending_model_id=None, pending_a
 # approver of the worker's site; owner, 1 December 2026), so the kinds that were "project manager only" are no list
 # any more.
 FIRST = 'first'
+# Again after the face model changed, when the server could not confirm it is the same person (P159).
+MODEL_CHANGE = 'model_change'
+SAME_PERSON_PHOTOS = 5  # how many of the worker's latest approved face marks the new face is compared with
 
 
 def waiting_first(existing):
@@ -559,7 +588,8 @@ def notify_confirmers(employee, user, kind=None):
     """Tell the project managers of the worker's site that a registration waits for them."""
     title = {'reregistration': 'A face re-registration needs your approval',
              'after_deletion': 'A face registration after a deletion needs your approval',
-             FIRST: 'A first face registration needs your approval'}.get(
+             FIRST: 'A first face registration needs your approval',
+             MODEL_CHANGE: 'A face registered again after the face model changed needs your approval'}.get(
         kind, 'A second face registration needs your confirmation')
     tell(site_approvers(worker_site(employee)), title, ENROLMENT, employee, skip=user)
 
@@ -573,7 +603,9 @@ def may_confirm(employee, user, enrolled_by, kind=None, requested_by=None):
     if user in (enrolled_by, requested_by) or frappe.db.get_value('Employee', employee, 'user_id') == user:
         return False
     site = worker_site(employee)
-    return bool(site and site_access(site, 'Approver', user))
+    # The project manager of the site, as a member: not the admin, not HR (P159: fixed in the code).
+    from erpnext_drive_integrations.custom_hr import teams
+    return bool(site and teams.is_project_manager(site, user))
 
 
 def may_confirm_somewhere(employee, user, enrolled_by, requested_by=None):
@@ -656,6 +688,8 @@ def confirm_registration(employee, decision, reason=None, version=None):
     decision, reason = checked(face.validate_confirmation, decision, reason)
     registered_by, request = doc.pending_enrolled_by, doc.get('reregistration')
     if decision == 'Confirm':
+        if doc.get('templates'):
+            doc.face_replaced_at = now_datetime()  # a face in use is replaced (P159: shown in face_people)
         # The new face replaces the old one; the old face's self-update templates and failed attempts go with it.
         doc.update(dict(model_id=doc.pending_model_id, angle_count=doc.pending_angle_count, enrolled_by=registered_by,
                         enrolled_at=doc.pending_enrolled_at, templates=doc.pending_templates, **afresh()))
@@ -770,6 +804,29 @@ def recognise(site, photo_bytes, model, limits, picked_employee=None, points=Non
         result['picked_score'] = round(face.worker_score(unit, theirs), 4) if theirs else None
         result['probe'] = unit
     return result
+
+
+def same_person_after_upgrade(model, employee, templates, line, limit=SAME_PERSON_PHOTOS):
+    """Whether the new face (`templates`, of the new model) is the same person as the worker's confirmed old face
+    (P159): the photos of their latest attendance entries that a matched face mark recorded and the project manager
+    approved are read with the new model, and the best must reach the match line. The old face's own numbers are of
+    the old model and cannot be compared. No such photo: not confirmed (it waits for the project manager)."""
+    photos = frappe.get_all('Field Attendance Entry', filters={'employee': employee, 'state': 'Approved',
+                                                              'face_chosen_by': 'matched', 'photo': ['is', 'set']},
+                            pluck='photo', order_by='attendance_date desc', limit=limit)
+    best = None
+    for url in photos:
+        name = frappe.db.get_value('File', {'file_url': url, 'is_private': 1,
+                                            'attached_to_doctype': 'Field Attendance Entry'}, 'name')
+        if not name:
+            continue
+        try:
+            probe, _ = examine(model, frappe.get_doc('File', name).get_content())
+        except Exception:  # an unreadable or faceless photo proves nothing
+            continue
+        score = face.worker_score(face.normalise(probe, len(templates[0])), templates)
+        best = score if best is None else max(best, score)
+    return best is not None and best >= line
 
 
 def failed_probes(employee):
@@ -1034,8 +1091,8 @@ def sites_for_faces():
     """The sites this person may use for face enrolment or attendance by face: HR and the admin
     see every enabled site (they may enrol anyone); everyone else their own sites."""
     user = require_user()
-    names = (frappe.get_all('Field Site', filters={'enabled': 1}, pluck='name')
-             if is_manager(user) or is_hr(user) else site_ids(user))
+    from erpnext_drive_integrations.custom_hr import teams
+    names = sorted(set(site_ids(user)) | set(teams.hr_sites(user)))  # P159: the HR Head every site, an HR Exec theirs
     rows = frappe.get_all('Field Site', filters={'name': ['in', names or ['']]}, fields=['name', 'site_name', 'project'],
                           order_by='site_name asc')
     return {'sites': rows, 'test_crowd': face_crowd.CREDIT if face_crowd.enabled(config()) else None,
@@ -1047,7 +1104,9 @@ def people(site):
     face model changed) or not enrolled; `may_enrol` says whether this person may register them. A project manager
     sees their site's workers (reading) and may register none."""
     user = require_user()
-    manager = is_manager(user) or is_hr(user)
+    from erpnext_drive_integrations.custom_hr import teams
+    # The admin and the HR Head see the whole project; so does its HR Exec (P159), who registers its faces.
+    manager = is_manager(user) or is_hr_head(user) or teams.is_hr_exec(site, user)
     if not (manager or site_access(site, None, user) or supervised_users(site, user)):
         refuse('You do not have access to this site.', 'not_allowed', frappe.PermissionError)
     employees = roster_for(site)
@@ -1055,7 +1114,9 @@ def people(site):
         return {'workers': []}
     model_id = str(engine().model_id)
     enrolments = frappe.get_all(ENROLMENT, filters={'employee': ['in', employees]},
-                                fields=['employee', 'model_id', 'angle_count', 'awaiting_confirmation'])
+                                fields=['employee', 'model_id', 'angle_count', 'awaiting_confirmation',
+                                        'face_replaced_at'])
+    replaced = {row.employee: row.face_replaced_at for row in enrolments if row.get('face_replaced_at')}
     state = {row.employee: ('enrolled' if row.model_id == model_id and row.angle_count != 0 else
                             'awaiting confirmation' if row.awaiting_confirmation else 'enrol again') for row in enrolments}
     waiting = {row.employee for row in enrolments if row.awaiting_confirmation}
@@ -1074,17 +1135,54 @@ def people(site):
                         # The phone's three states (P135): registered, waiting (for the confirmation), none.
                         'face_state': face_offline.face_state(face_now, row.name in waiting),
                         'awaiting_confirmation': row.name in waiting,
-                        'may_enrol': manager or bool(where and may_register(user, where.site, where.supervisor))})
-    return {'workers': workers}
+                        # P159 (the developer's 5.4): a face replaced by a confirmed re-registration, with when.
+                        'face_event': 'replaced' if row.name in replaced else None,
+                        'face_event_at': str(replaced[row.name]) if row.name in replaced else None,
+                        'may_enrol': bool(where and may_register(user, where.site, where.supervisor))})
+    return {'workers': workers, 'removed': removed_faces(site, user, manager)}
+
+
+REMOVED_SHOWN_DAYS = 30  # how long a removed face stays in the people list, for the supervisor to learn of it
+
+
+def removed_faces(site, user, manager):
+    """The workers of this site's project whose face was removed (they left: P159, removal happens only then) in the
+    last days, with when, for the people who see them: `face_event` `removed`, code `employment_ended`."""
+    from datetime import timedelta
+    assigned = {row.employee: row for row in frappe.get_all(
+        'Field Worker Assignment', filters={'site': ['in', project_sites(site)]}, fields=['employee', 'site', 'supervisor'])}
+    if not assigned:
+        return []
+    since = now_datetime() - timedelta(days=REMOVED_SHOWN_DAYS)
+    removed = {}
+    for row in frappe.get_all(CHANGE, filters={'employee': ['in', sorted(assigned)], 'action': 'Removed',
+                                               'changed_at': ['>=', since]}, fields=['employee', 'changed_at'],
+                              order_by='changed_at asc', limit=1000):
+        removed[row.employee] = row.changed_at
+    if not removed:
+        return []
+    out = []
+    for row in frappe.get_all('Employee', filters={'name': ['in', sorted(removed)], 'status': ['!=', 'Active']},
+                              fields=['name', 'employee_name'], order_by='employee_name asc'):
+        where = assigned.get(row.name)
+        if not where or row.name not in removed:
+            continue
+        if manager or may_enrol(user, where.site, where.supervisor):
+            out.append({'employee': row.name, 'employee_name': row.employee_name, 'site': where.site,
+                        'face_state': 'none', 'face_event': 'removed', 'code': 'employment_ended',
+                        'face_event_at': str(removed[row.name])})
+    return out
 
 
 def withdraw(employee, reason, remarks=None):
-    """Delete a worker's face, only because the employment ended or a wrong face was found (owner, 30 November 2026:
-    face attendance is part of the employment contract; there is no withdrawal by the worker). Who, when and why are
-    kept on the registration record; HR and the project manager are told. A wrong face stays blocked under every
-    name. Only HR or the admin remove a face (`may_remove`; owner, 1 December 2026). This never depends on the face
-    switch: deleting face data must always work."""
-    user = require_user()
+    """Nobody removes a face by hand (owner, 1 December 2026: "there's no removing a face. It happens only upon
+    resignation or termination"; P159): always refused with `no_manual_removal`. The face is removed by itself when
+    the employee's status becomes Left (`on_employee_update`); a wrong face is put right by re-registration. The
+    rest of this function is kept for the record of how it worked and is never reached."""
+    require_user()
+    refuse('A face is never removed by hand. It is removed by itself when the employee leaves (status Left); a wrong '
+           'face is put right by registering the worker again.', 'no_manual_removal', frappe.PermissionError)
+    user = frappe.session.user
     if not may_remove(user):
         refuse('Only HR or the admin can remove a face. Tell HR.', 'not_allowed', frappe.PermissionError)
     code = checked(face_offline.deletion_reason, reason)
@@ -1107,11 +1205,18 @@ def withdraw(employee, reason, remarks=None):
 
 
 def on_employee_update(doc, method=None):
-    if doc.status != 'Active' and frappe.db.exists(ENROLMENT, doc.name):
+    """The only removal of a face (owner, 1 December 2026; P159): when the employee's status becomes Left
+    (resignation or termination). Inactive or Suspended keep the face. Logged: a Field Face Change (Removed) and the
+    consent ended with the code `employment_ended`; the phones delete it at their next face download."""
+    if doc.status == 'Left' and frappe.db.exists(ENROLMENT, doc.name):
         delete_templates(doc.name)
-        end_consent(doc.name, 'Ended', f'Employment ended (employee status {doc.status})', 'employment_ended')
+        end_consent(doc.name, 'Ended', 'Employment ended (employee status Left)', 'employment_ended')
 
 
 def on_employee_trash(doc, method=None):
+    # Review of P159 (L9): deleting the record is no way around "a face goes only when the employee leaves".
+    if doc.get('status') != 'Left' and frappe.db.exists(ENROLMENT, doc.name):
+        refuse('This employee has a registered face. Set the status to Left before deleting the record.',
+               'not_allowed', frappe.PermissionError)
     delete_templates(doc.name)
     end_consent(doc.name, 'Ended', 'Employment ended (employee record deleted)', 'employment_ended')

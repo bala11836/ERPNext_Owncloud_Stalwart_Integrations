@@ -50,6 +50,7 @@
     "checkout_method",
     "checkout_outside_fence",
     "captured_by_removed",
+    "other_team_mark",
     "face_chosen_by",
     "face_score",
     "face_registration_unconfirmed",
@@ -460,6 +461,15 @@
       "read_only": 1,
       "no_copy": 1,
       "description": "Marked offline by a supervisor or engineer who was later removed from this site (or became a project manager), and decided by the project manager in the face queue (owner, 1 December 2026). Captured by says who marked it."
+    },
+    {
+      "fieldname": "other_team_mark",
+      "label": "Marked by another team's supervisor of the department",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "P159 (owner, 1 December 2026): a supervisor or engineer marked a worker of another team in one of their departments. A normal face mark, not a hand mark; it goes straight to the project manager, flagged, until the worker's team is matched again. Responsible supervisor is the worker's own supervisor; Captured by is who marked."
     }
   ],
   "track_changes": 1,

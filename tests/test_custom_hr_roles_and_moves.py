@@ -109,29 +109,38 @@ class Moving(More):
         self.user = user
         return self.m.service.transfer(['EMP-1'], 'SITE-1', 'sup2@x', scope, 'Day Shift')
 
-    def test_a_project_manager_or_an_engineer_is_refused(self):
-        for user in ('pm@x', 'eng@x'):
-            self.assertEqual(self.sentence(lambda: self.move(user)),
-                             ('Only HR or the admin can move workers.', 'not_allowed'), user)
-        self.assertEqual(self.saved, [], 'nothing moved')
+    # P159 (owner, 1 December 2026): "nobody moves workers from one team to other". The HR Exec of the project, the
+    # HR Head or the admin asks for a team change, which waits for approval; nothing moves at once.
+    def asking(self):
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'may_request', lambda site, user: user in ('hrx@x', 'hrh@x', 'sm@x'))
+        self.asked = []
+        self.patch(teams, 'request', lambda employees, site, destination, remarks='': self.asked.append(
+            (employees, site, destination)) or [{'name': 'TR-1', 'state': 'Pending'}])
 
-    def test_hr_and_the_admin_move_any_worker_and_reserve_it(self):
-        for user in ('hr@x', 'sm@x'):
-            self.base.update(supervisor='sup@x', locked_by=None)
-            self.assertEqual(self.move(user), {'moved': ['EMP-1'], 'scope': 'Ongoing', 'locked': True}, user)
-            self.assertEqual((self.base.supervisor, self.base.locked_by), ('sup2@x', user))
+    def test_a_supervisor_a_project_manager_or_an_engineer_is_refused(self):
+        self.asking()
+        for user in ('pm@x', 'eng@x', 'sup@x'):
+            self.assertEqual(self.sentence(lambda: self.move(user))[1], 'not_allowed', user)
+        self.assertEqual((self.saved, self.asked), ([], []), 'nothing moved, nothing asked')
 
-    def test_a_supervisor_keeps_moving_their_own_team_but_not_a_reserved_worker(self):
-        self.assertEqual(self.move('sup@x')['locked'], False)
-        self.assertEqual(self.base.supervisor, 'sup2@x')
-        self.base.update(supervisor='sup@x', locked_by='hr@x')
-        self.assertEqual(self.sentence(lambda: self.move('sup@x')),
-                         ('HR or the admin reserved this assignment. Ask HR to reassign it.', 'not_allowed'))
+    def test_the_hr_exec_the_hr_head_and_the_admin_ask_and_nothing_moves_yet(self):
+        self.asking()
+        for user in ('hrx@x', 'hrh@x', 'sm@x'):
+            answer = self.move(user)
+            self.assertEqual((answer['moved'], answer['requested'], answer['pending']), ([], ['TR-1'], True), user)
+        self.assertEqual(self.base.supervisor, 'sup@x', 'the team changes only when the request is approved')
+        self.assertEqual(self.saved, [])
 
-    def test_the_team_screen_offers_the_move_to_hr_and_the_admin_not_to_the_project_manager(self):
+    def test_a_move_for_one_shift_is_gone(self):
+        self.asking()
+        self.assertEqual(self.sentence(lambda: self.move('hrx@x', 'This shift'))[1], 'shift_moves_off')
+        self.assertEqual(self.asked, [])
+
+    def test_the_team_screen_offers_the_request_to_hr_not_to_supervisors_or_the_project_manager(self):
         team = source('api', 'team')
-        self.assertIn('row.can_transfer = may_move or (own and can_capture and not row.locked)', team)
-        self.assertIn('may_move=is_hr_or_admin(user)', team)
+        self.assertIn('row.can_transfer = may_move', team)
+        self.assertIn('may_move=teams.may_request(site,user)', team)
 
 
 # ---------- (b) the face queue ----------
@@ -171,9 +180,8 @@ class Queue(More):
         older = Row(decision='match', candidates=[{'employee': 'EMP-3', 'score': 0.6}], source=None)
         self.assertEqual(q.suggestion(older), 'EMP-3')
         self.assertIsNone(q.suggestion(Row(older, source='Phone sync')), 'a synced one without the field: none')
-        sync = source('face_sync', '_capture')
-        self.assertIn("doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None",
-                      sync)
+        # A synced capture's suggestion is the server's own match only: a behaviour test in
+        # tests/test_custom_hr_face_recheck.py ("the only suggestion is the server's own match").
         self.assertIn('doc.suggested_employee = matched or None', source('face_queue', 'add'))
 
     def test_a_rejection_opens_an_exception_naming_the_capture_and_the_supervisor_marks_again(self):
@@ -251,7 +259,7 @@ class OwnCheckIn(More):
         self.patch(s, 'save', lambda doc: doc.__setitem__('name', 'FAE-9') or self.saved.append(dict(doc)) or doc)
         self.patch(s, 'has_membership', lambda site, user, role, user_role: approver)
         self.patch(s, 'approve_without_review', lambda doc, own=False: self.auto.append(own) or True)
-        self.patch(s, 'hr_confirmers', lambda skip=None: ['hr@x', 'sm@x'])
+        self.patch(s, 'hr_confirmers', lambda site=None, skip=None: ['hr@x', 'sm@x'])
         self.patch(s, 'notify', lambda user, title, doc=None: self.told.append((user, title)))
         self.patch(s, 'notify_approvers', lambda *a, **k: self.told.append(('approvers', a[2] if len(a) > 2 else '')))
         from erpnext_drive_integrations.custom_hr import face_service
@@ -296,7 +304,9 @@ class OwnCheckIn(More):
     def confirm(self, user, decision='Approve', doc=None):
         s, f = self.m.service, self.frappe
         doc = doc or self.entry()
-        f.roles = {'hr@x': {'HR User'}, 'sm@x': {'System Manager'}, 'pm2@x': {'Field Attendance Approver'}}
+        # P159: the approval screen's default for a project manager's away check-in: the HR Head.
+        f.roles = {'hr@x': {'HR Manager'}, 'hr2@x': {'HR Manager'}, 'sm@x': {'System Manager'},
+                   'pm2@x': {'Field Attendance Approver'}}
         f.db.get_value = lambda doctype, name, field=None, **k: 'pm@x' if doctype == 'Employee' else None
         self.patch(s, 'require_user', lambda: user)
         self.patch(s, 'lock_entry_for_submission', lambda name: doc)
@@ -310,13 +320,14 @@ class OwnCheckIn(More):
         self.patch(attendance_exception, 'open_for', lambda d, u: 'EXC-9')
         return s.hr_confirm('FAE-9', decision), doc
 
-    def test_hr_or_the_admin_confirm_or_reject_it(self):
+    def test_the_hr_head_confirms_or_rejects_it(self):
         out, doc = self.confirm('hr@x')
         self.assertEqual((out['state'], doc.hr_confirmed_by, doc.hr_confirmed_at, doc.reviewed_by),
                          ('Approved', 'hr@x', NOW, 'hr@x'))
         self.assertEqual(self.told, [('pm@x', 'Your check-in away from the site was confirmed')])
-        out, doc = self.confirm('sm@x', 'Reject')
-        self.assertEqual((out['state'], out['exception'], doc.hr_confirmed_by), ('Rejected', 'EXC-9', 'sm@x'))
+        out, doc = self.confirm('hr2@x', 'Reject')
+        self.assertEqual((out['state'], out['exception'], doc.hr_confirmed_by), ('Rejected', 'EXC-9', 'hr2@x'))
+        self.assertEqual(self.code(lambda: self.confirm('sm@x')), 'not_allowed', 'the admin is no HR Head (P159)')
 
     def test_nobody_else_decides_it(self):
         self.assertEqual(self.code(lambda: self.confirm('pm2@x')), 'not_allowed', 'another project manager')
@@ -357,8 +368,13 @@ class OneRolePerSite(More):
         validate = guards.split('class FieldSiteBase(Document):')[1].split('def on_trash')[0]
         self.assertIn('if project_managers_who_mark(self.members):', validate)
         self.assertIn('frappe.throw(PM_ALSO_MARKS)', validate)
-        self.assertEqual(d.PM_ALSO_MARKS, 'A project manager approves and does not mark attendance: the same person '
-                                          'cannot be the project manager and a supervisor or engineer of a site.')
+        self.assertEqual(d.PM_ALSO_MARKS, 'A project manager approves and does not mark attendance or do HR’s work: '
+                                          'the same person cannot be the project manager and a supervisor, engineer '
+                                          'or HR Exec of a site.')
+        # P159: nor its HR Exec; an HR Exec may also be a supervisor (owner: they mark a few support employees).
+        rows = [Row(user='ph@x', team_role='Approver', enabled=1), Row(user='ph@x', team_role='HR Exec', enabled=1),
+                Row(user='hs@x', team_role='HR Exec', enabled=1), Row(user='hs@x', team_role='Supervisor', enabled=1)]
+        self.assertEqual(d.project_managers_who_mark(rows), ['ph@x'])
 
     def test_the_read_only_list_of_sites_that_break_it(self):
         s, f = self.m.service, self.frappe

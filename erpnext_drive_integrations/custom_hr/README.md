@@ -55,13 +55,87 @@ an existing site also gets at the migrate that adds it.
 | A worker marked present needs a photograph (`team_photo_required`) | **on** | Off: a supervisor or engineer marking a worker present needs no photograph; the place and time are still taken. `bootstrap` gives it per site (P134) |
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
 | Face check at own check-in (`own_checkin_face`) | Not required | Required: a person's own check-in selfie must match their own registered face on the server (P155) |
-| Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval |
+| Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval. Smaller projects leave it off. An engineer's own marks, and another team's worker marked by a supervisor of the department (P159), skip it and go to the project manager |
 
 **P134, the native app (30 November 2026):** `bootstrap`, `team`, `entry` and `my_records` answer GET (and POST,
 for older apps; `my_attendance` stays GET only); saves stay POST. A site with only a day or only a night shift (or
 none) no longer fails `bootstrap` (it asked for the empty shift and failed the whole sign-in); `shifts[]` lists only
 the site's shifts and `shift_now` is null without one. An account with no site of its own, no manager role and no
 active employee record gets **403** from `bootstrap` (code `no_access`). Details in `API.md`.
+
+### Teams by department, HR's two levels and who approves what (P159; owner, 1 December 2026)
+
+SOPs: [setting up a project](../../docs/sop/field-project-setup.md), [teams](../../docs/sop/field-teams.md),
+[who does what](../../docs/sop/field-roles.md).
+
+- **Roles.** The **HR Head** is the role **HR Manager** and works across every project. An **HR Exec** is the role
+  **HR User**, named **"HR Exec"** on a project's Field Site member list, and works for that project only. The
+  admin is the System Manager. A project manager (Approver) is never also a supervisor, engineer or HR Exec of the
+  same site (`pm_also_marks` when the site is saved); an HR Exec may also be a supervisor there (the owner: they
+  mark a few support employees), and their marks go to the project manager like anyone's.
+- **Teams by department.** A worker belongs to one ERPNext **Department** (the employee record). Each supervisor
+  and engineer row of a site names the department they mark for (`department`; one row per department for someone
+  who marks for two). They mark their own team as before, and a worker of **another team of one of their
+  departments** too: a normal face mark, **never a hand mark** and not counted in any hand-marking limit, flagged
+  `other_team_mark` on the entry (the worker's own supervisor stays `responsible_supervisor`). Such an entry skips
+  the engineer's check and always waits for the project manager, who sees it flagged as a hand mark is, until the
+  worker's team is matched again. **Another department is refused** (`other_department`). A row without a
+  department marks only its own team, as before (`not_your_team`).
+- **Nobody moves workers.** A worker's first team and every change of team is a **request** (Field Team Request) by
+  the project's HR Exec, the HR Head or the admin (`team_request`, and `move` / `enroll`, which now ask instead of
+  moving), decided by whom the approval screen names (`team_request_decide`); never by the person who asked. Until
+  then nothing changes: the worker stays in the old team, and a new worker with no approved team cannot be marked
+  (`no_team`). Teams never cross departments (`other_department`, `no_department`). A move for one shift is gone
+  (`shift_moves_off`); a supervisor's own move is refused (`not_allowed`). A new managed worker's first team named
+  on the employee record (import or form) is asked for the same way, never assigned directly.
+- **Faces.** The HR Exec of the worker's project, the HR Head or the admin registers a face; never a supervisor or
+  engineer as such, never a project manager, nobody their own. The project manager of the worker's site alone
+  confirms it. A new worker whose first team waits may be registered at that team's site meanwhile. **Nobody
+  removes a face by hand** (`face_withdraw` answers `no_manual_removal`): it is removed by itself when the
+  employee's status becomes **Left** (Inactive or Suspended keep it). `face_people` shows a face replaced by a
+  confirmed re-registration (`face_event: replaced`, with `face_event_at`) and, for 30 days, the workers whose face
+  was removed because they left (`removed[]`, code `employment_ended`).
+- **Approving attendance is the project manager's alone**, in the code: approving or rejecting entries, the face
+  queue's captures, and reviewing a rejection's exception. Not the admin, not HR; only the delegation matrix (P110)
+  may later change it. The user Administrator holds none of the roles that decide approvals (`access.holds_role`).
+- **After the review of P159 and the owner's further decisions (1 December 2026):**
+  - a worker's own team no longer marks them once their department is not one the marker marks for; the employee
+    record refuses such a department, and any department change while a team request waits; a team change may carry
+    the worker's new department (`department`, written on the record when approved);
+  - removing a department row a team still needs is refused when the site is saved; the read-only release check
+    `bench --site <site> execute erpnext_drive_integrations.custom_hr.service.teams_outside_departments` lists teams
+    outside their departments and workers with no department;
+  - the employee form's first team becomes a request only for someone who may ask at that site (`not_allowed`
+    otherwise); only the HR Exec of the project, the HR Head or the admin sets a field worker to Left, which ends the
+    team (Field Assignment Event), closes waiting requests (state Closed) and tells the project manager and the HR
+    Head; a rehire is a new onboarding; an employee with a registered face is deleted only once Left;
+  - an **engineer may lead a team** like a supervisor; its marks go straight to the project manager;
+  - **nobody adds themselves** to a site's member list (`self_added`); every change of a site's project manager is
+    told to the HR Head (bell, Inbox, admin alert inbox);
+  - a face registered again after a **face-model change** is used at once only when the server finds it is the same
+    person as the confirmed old face (the latest approved face-matched attendance photos, read with the new model,
+    against the match line); otherwise it waits for the project manager (kind `model_change`);
+  - the **face files** go to supervisors, engineers, HR Execs, the HR Head and the admin only (`needs_face_part`),
+    and a phone holds only the faces of its person's sites (`face_phone.phone_scope`; the HR Head and the admin
+    every site's); a change of that set makes the next face download full, so faces outside it are dropped;
+  - duplicate-face names and a worker's standing are told to the admin, the HR Head and the site's HR Exec (and the
+    standing to the worker's project manager and own team), not to every HR User; an HR person's face is registered
+    by the HR Head or the admin;
+  - `team_request_decide` needs `version`; a repeated request ID answers only the same decision of the same request.
+
+**The approval screen** (Single doctype **Field Approval Settings**, `/app/field-approval-settings`; the System
+Manager changes it; version history on; defaults and ranges in one place, `approval_rules.py`, checked on save):
+
+| Setting | Default | Range | What |
+|---|---|---|---|
+| `team_setup_approver` | Either | Project manager, HR Head, Either | who approves a worker's first team |
+| `team_change_approver` | Either | Project manager, HR Head, Either | who approves a change of team |
+| `away_check_in_approver` | HR Head | Project manager, HR Head, Either | who confirms a project manager's own check-in or check-out away from the site or without a location |
+| `supervisor_review_approver` | Either | Project manager, HR Head, Either | who reviews a supervisor review (many hand marks) |
+
+Fixed in the code, not on the screen: approving attendance and reviewing a rejection's exception, and confirming a
+face registration (the project manager). Every item always has an approver (an empty field means the default; a
+value written around the form gives way to it), and nobody approves their own request.
 
 ### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
@@ -111,12 +185,15 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   who rejected it and when, the rejection remark (may be empty); then the review: `cause` (Supervisor, Process,
   Technical, Other), `action_taken`, `reviewed_by`, `reviewed_at`, `state` (Open, Under review, Closed) and a
   `revision`. Track changes is on.
-- **Who reviews:** the people holding a review role (setting below; HR Manager and System Manager by default),
-  never the project manager who rejected it, the person who marked it, or the worker. The doctype's permissions are
-  HR Manager and System Manager (read and write, no create, no delete); a permission hook and a list condition
-  (`attendance_exception.has_permission`, `query`) narrow that to the review roles and keep the rejecting project
-  manager out of editing. In the Desk form a reviewer changes only the review (`desk_review`): what the rejection
-  wrote is fixed.
+- **Who reviews (P159):** a **rejection's** exception is reviewed by the **project manager of the site**, the one
+  who rejected included (attendance is theirs alone); a **supervisor review** by whom the approval screen names
+  (`supervisor_review_approver`, default either the project manager or the HR Head). Never the person who marked it,
+  the worker, or the supervisor under review. The admin and the HR Head see every exception, a project manager and
+  an HR Exec their sites' ones (`attendance_exception.has_permission`, `query`); the doctype's permissions add read
+  and write for Field Attendance Approver and read for HR User, which the hook narrows. In the Desk form a reviewer
+  changes only the review (`desk_review`): what the rejection wrote is fixed. HR (the site's HR Exec or the HR
+  Head), never a project manager, records the corrected day's attendance by hand while the exception is open; the
+  project manager links it in the review.
 - **Closing** needs a cause and the action taken; a closed exception is final. The first review of an open one
   puts it Under review.
 - **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
@@ -138,11 +215,10 @@ on save; version history on):
 
 | Setting | Default | Range | What |
 |---|---|---|---|
-| `review_roles` | HR Manager, System Manager | 1 to 10 existing roles, one per line; never Field Supervisor, Field Attendance Approver, Field Attendance Verifier, Guest, All or Desk User | who reviews attendance exceptions (the app's calls, the Desk form, who is told). A role added here also needs read and write on Field Attendance Exception in the Role Permission Manager for the Desk list |
 | `reminder_days` | 3 | 1 to 14 | days an exception may stay open before the reviewers are reminded, and again every so many days |
 
 An empty field means the default; a stored value somehow out of range (written around the form) falls back to the
-defaults rather than leaving exceptions without reviewers.
+default. Who reviews is no setting since P159 (see above; the former review-roles setting is gone).
 
 ### Engineer verification (where the site's `engineer_verification` is on)
 
@@ -272,11 +348,33 @@ engineer assignment changes.
   lookups the app's screens make on every visit.
 - **Request IDs and revisions (P103):** every save answers with the request ID the app sent. `submit`,
   `self_check_out`, `verify`, `review` and `review_many` are carried out once per ID (`request_log.py`, the read-only
-  record `App Request`, kept 90 days); `request_status` tells a person what happened to their own ID. `verify`,
+  record `App Request`, kept `request_keep_days`, default 90); `request_status` tells a person what happened to their own ID. `verify`,
   `review` and `review_many` take the revision the person saw and refuse a decision on an entry that changed
   since. All of it is optional for the caller: the web page and older apps work as before. Since P158 every refusal
   of `review`, `verify` and `review_many` carries a code (`changed`, `not_ready`, `own_record`, …; per entry of
   `review_many` as `rule`). Details: `API.md`. A site gets the new record with `bench migrate`.
+- **Every save happens once (P157; owner, 1 December 2026, "like how Razorpay works"):** every write the phone app
+  makes goes through the same log: attendance (`save_capture` and `face_capture` by their `capture_id`,
+  `self_check_in`, `self_correct`, `self_check_out`, `submit`, `verify`, `review`, `review_many`, `hr_confirm`,
+  `attendance_exception_review`), faces (`face_enrol`, `face_registration_decide`, `face_queue_resolve`,
+  `face_queue_reject`, `face_sync`, `face_reregistration_request`, `face_phone_register`, `face_phone_revoke`,
+  `face_phone_lift`, `face_unblock`), Tasks (`add`, `act`), the Inbox's `read`, `register_device`,
+  `unregister_device` and `upload_photo` (by its `client_id`). The ID is the argument or, without it, the
+  `X-Request-ID` header. A SHA-256 of what was sent is kept beside the first answer (never the content itself); a
+  repeat answers the first answer with `repeated: true`, and the same ID with other content is refused with
+  `request_id_mismatch`. IDs are kept `request_keep_days` (default 90, at least 90). `request_status` answers
+  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID. Team moves and face
+  removal are not included: they are being rebuilt (P159). After the independent review (owner, 1 December 2026:
+  there is no older phone app): a write from the phone app (`X-App-Version`) without its ID is refused
+  `request_id_needed`, while the web pages work as before; a header and an argument that differ are refused
+  (`request_id_mismatch`); `face_identify` is kept once per `attempt_id` and a pick needs one (`attempt_id_needed`);
+  a repeat reads the phone's state, limits, clock and restore marker again; rate limits count new calls only; a
+  payload that is no object is refused `payload_invalid`; a row whose answer never came is abandoned after 10
+  minutes; no call that keeps its ID commits inside the request (the refused phone's record is written by a
+  background job, `face_phone.record_refused`, which writes only when the record is unchanged since the call read it
+  and never over a revoked one). Field Face Phone has a unique index on (`user`, `device_id`), added at migrate when
+  no duplicates exist (the patch `face_phone_duplicates` reports them first). A pick is kept under
+  `<attempt_id>:pick`; `save_capture` does not read `X-Request-ID`.
 
 **Upgrading a site from the former name:** `bench migrate` runs `custom_hr/patches/rename_module.py` before the
 DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has already registered
@@ -442,15 +540,16 @@ face again when the phone syncs. Calls in `custom_hr/face_api.py`; what each tak
 and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 - **Field attendance phones** (`face_phone.py`, record **Field Face Phone**): only the people who register faces or
-  take field attendance (HR, the admin, and the supervisors, engineers and project managers of an
-  enabled site) get the face part. The phone proves itself by Android hardware key attestation (`attestation.py`,
+  take field attendance get the face part: the supervisors and engineers of an enabled site (an engineer leading a
+  team too), HR Execs, the HR Head and the admin (P159). **A project manager never gets it**, at any site (G1), nor
+  does an HR User who is no project's HR Exec; and a phone holds only the faces of its person's sites. The phone proves itself by Android hardware key attestation (`attestation.py`,
   checked against a one-time challenge kept 10 minutes and used once): a locked bootloader, verified boot, our app's
   package and signing certificate, and Google's revocation list. The key must be able to open what the server seals
   to it (EC P-256 for key agreement, or RSA with OAEP and SHA-256). A refused phone is recorded, and gets no face data.
-  The face part is taken away when the role ends (at the next contact, and a daily sweep), or by HR or the manager
-  (`face_phone_revoke`, a lost phone); the phone then wipes. A removal by HR applies to the person and to the
-  attested key, not only to one install ID: neither registers again until HR or the manager lifts it with a reason
-  (`face_phone_lift`, kept in the version history). Google's revocation list is used only when it is no older than
+  The face part is taken away when the role ends (at the next contact, and a daily sweep), or by the HR Head or
+  the admin (`face_phone_revoke`, a lost phone); the phone then wipes. A removal applies to the person and to the
+  attested key, not only to one install ID: neither registers again until the HR Head or the admin lifts it with a
+  reason (`face_phone_lift`, kept in the version history). Google's revocation list is used only when it is no older than
   `attestation_list_max_days`; past that, or with none, no phone is registered (`attestation_list_stale`) and the
   admin is alerted. The daily sweep checks every active phone's chain against the current list and removes a revoked
   one.
@@ -459,7 +558,12 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   version number (**Field Face Change**, kept 180 days) and only the changes since the phone's version, deletions
   first, in pages of 200. Templates leave the server only this way.
 - **Sync and re-check** (`face_sync.py`): the phone sends its offline captures and failed checks; the server checks
-  every capture again. "Agrees" is recorded and submitted in the supervisor's name; "disagrees", a picked name the
+  every capture again, in the background (P158 point 6(b): the sync answers at once with `Checking`; one drain job
+  per site on the `short` queue, without the scheduler, decides each capture with the face settings in force when it
+  arrived; after `recheck_tries` the capture goes to the project manager as `server_check_failed` and the admin is
+  alerted; `face_capture_states` tells the app the outcome; a lost check is queued again every five minutes and at
+  the person's next sync; run `bench migrate` before the new code serves). "Agrees" is recorded and submitted in the
+  supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
   (request ID, capture ID, attempt ID). Only workers of the person's own team (or the team they verify) are counted
@@ -559,8 +663,11 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   `phone_sources`), and `python3 tools/fetch_face_addon.py --output sites/<site>/private/face-addon --local <our
   copy>` fetches them, refuses any file whose checksum differs, and writes the folder's `manifest.json` from the pins
   (`{"files": [{"name", "kind": "face" | "voice" | "notice", "version", "sha256", "size", "required", "licence"}]}`).
-  The two files built by us (`strangers.bin` from ControlFace10K, `ict468.bin` from ICT FaceKit) have no publisher
-  and come from our own copy (`--local`), checked against the same checksums. Our copy store
+  The files built by us have no publisher: `strangers.bin` (from ControlFace10K) and `ict468.bin` (from ICT FaceKit)
+  come from our own copy (`--local`), and the two live-check files `MiniFASNetV2_float32.tflite` and
+  `MiniFASNetV1SE_float32.tflite` (built by us from the pinned ONNX files, owner 1 December 2026) from this
+  repository (`deployment/face-models/minifasnet-litert/`, their `repository_copy`); all are checked against the
+  same checksums. Our copy store
   (`tools/upstream_copies.py`) keeps every publisher's files too. The server lists only the files that exist and match
   their listed SHA-256, and serves them after its own check (by nginx's X-Accel-Redirect where the proxy offers it,
   else Frappe streams the file): the face part's files to people whose role needs them, the voice files and the
@@ -592,7 +699,12 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 Every limit of face attendance is an admin setting in the Single doctype **Field Face Settings** (`/app/field-face-settings`),
 with a default and an allowed range checked when it is saved (`face_settings.py`). The **security numbers** (marked
-"owner") can be changed only by a System Manager; HR managers and the admin change the others.
+"owner") can be changed only by the owner: named in the private site config `custom_hr_owners` on the server as
+`{"user", "sub"}` (the ERP user and their sign-in subject; set there, never from the Desk) and signed in through the
+sign-in service as that subject in the same session (the user Administrator only while the site is installed or
+migrated); HR managers and the admin change the others. A security number written around the page (one that differs
+from the newest settings version) is not used, a save is compared with that version, and the hourly check tells the
+admin.
 Every change is kept in the version history (who, what, when). On install and every migrate the values in force are
 written into empty fields; until then, for `match_line` and `match_margin`, the older site config `custom_hr_face` ->
 `thresholds` (`match`, `margin`) is read, except that `match` 0.40, the server's old default, gives way to the new
@@ -619,12 +731,93 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `identify_per_hour` | 120 | 10 to 600 | face checks an hour per person |
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
+| `request_keep_days` | 90 | 90 to 365 | days a request ID and its first answer are kept: a resend within them answers the first answer and does nothing twice (P157) |
+| `recheck_tries` | 3 | 1 to 5 | tries of the server's background re-check of a synced capture; then it waits for the project manager (only to reject) and the admin is alerted (P158 6(b)) |
+| `recheck_stale_minutes` | 5 | 2 to 30 | minutes before a re-check still waiting is queued again; also the wait after each failed try, times the tries so far (P158 6(b)) |
 
 The match line is 0.45 for phone and server, the owner's decision of 1 December 2026 ("use 0.45 for both"): the phone
 trial's line, where different people reached at most 0.44, and the phone searches every registered worker rather than
 one project. Its known cost: re-scoring the server's trial (`docs/face-trial.md`), 0.45 would have dropped about a
 quarter of one tester's recognitions. The phone takes the line, the floor, the margin and the live-face numbers from
 the server in every answer (`limits`), never from its own built-in values.
+
+### Phone app settings (Phone App Settings, P141)
+
+The phone app reads every operational number and choice from `bootstrap`'s `settings` (one flat object) and keeps a
+default of its own only for a key the server leaves out (`app_settings.py`; the keys are the developer's table on #212,
+A3, minus `field_app_roles`: one app). They are set in the Single doctype **Phone App Settings**
+(`/app/phone-app-settings`) by the admin (System Manager); HR managers can read them. Each has its default in one
+place in the code and its range checked when it is saved; the **security settings** (marked "owner") can be changed
+only by the owner (`custom_hr_owners`, as on Field Face Settings; the owner also needs the System Manager role to edit
+the fields). The face numbers above come in the same `settings` object under their own names, so the phone has one
+list.
+
+- **Written around the page** (a script, a direct database write): a stored value out of range falls back to its
+  default, key by key; a security setting that differs from the newest settings version is not used (the version's
+  value is), and a save of the page is compared with that version and says so when refused. The hourly
+  `app_settings.check_settings` (also run after a migrate) tells the admin once, as a critical alert for a held security
+  value with a notice and a mail to the owners named on the server, and closes the alert when all is well; it also
+  reports server scripts switched on (`server_script_enabled`).
+- **Enforced where:** `auto_check_out_hours` and `location_max_age_minutes` by the server too (the stricter of the
+  setting in force at the capture and now); `trace_visible_to` by the server (a task's trail is answered only to the
+  people it names); `key_unused_days` by the app until the server's device keys (P82) are built; `chat_one_to_one`
+  and `mail_save_attachments` are the app's display choices, which no server of ours enforces.
+- `latest_app_version` reaches the app as `bootstrap`'s own field only while the download page really offers it.
+
+- **Modules by role:** the table "Modules by role" gives a role its own list of modules; a person holding listed
+  roles sees all their rows' modules together, and the company-wide `modules` when none of their roles is listed.
+- **Every change is a numbered settings version** (Phone App Settings Version, written by the server, never edited):
+  every save of this page or of Field Face Settings that changes a value records the whole list as it now applies,
+  with the time and who saved it. `bootstrap` and `phone_state` answer the number (`settings_version`). A capture is
+  judged by the settings in force when it was taken (the location's age), and an automatic check-out is fixed at the
+  check-in from the setting then in force; an older number a phone sends never chooses the rule (G7 on #225).
+- **Who downloads the face files is not a setting** (G1, owner, 1 December 2026: a project manager never gets them;
+  a setting could hand them back). `face_phone.needs_face_part` decides.
+
+| Setting | Default | Range | What |
+|---|---|---|---|
+| `modules` | cockpit, tasks, inbox, chat, mail, hr | cockpit, tasks, inbox, chat, mail, hr, drive | Modules shown in the app: for everyone; a role in the table below may get its own list. |
+| `lock_away_minutes` (owner) | 3 | 1 to 30 | Minutes away before the app locks: the app asks for the screen lock again. |
+| `lock_misses` (owner) | 5 | 3 to 10 | Wrong unlocks before the app signs out: on the phone. |
+| `offline_lock_hours` (owner) | 12 | 1 to 24 | Hours offline before the app locks: until the phone reaches the server again. |
+| `remind_hours` | 2 | 1 to 24 | Hours between reminders of waiting items: in the app. |
+| `language` | en | en | Language: more later. |
+| `attendance_unapproved_shown_as` | waiting | waiting, present | An unapproved attendance is shown as: to the person. |
+| `own_request_fingerprint` | no | yes or no | Fingerprint before sending one's own requests. |
+| `leave_apply` | yes | yes or no | Leave applications in the app. |
+| `payslips` | yes | yes or no | Payslips in the app. |
+| `tasks_small_step_fingerprint` | no | yes or no | Fingerprint for a small task step. |
+| `tasks_count` | overdue, today, to_confirm | overdue, today, to_confirm | What the Tasks number counts. |
+| `chat_one_to_one` | no | yes or no | One-to-one chats: a display choice the app applies; no server of ours enforces it. |
+| `chat_announcement_posters` | HR User | roles that exist | Roles that post announcements: a role that does not exist on the site is left out. |
+| `chat_pin_announcements` | yes | yes or no | Pin announcements. |
+| `chat_pinned_rooms` |  | room addresses | Pinned rooms: room addresses, one per line. |
+| `chat_own_site_first` | yes | yes or no | The person's own site's room first. |
+| `chat_archive_hours` | 72 | 1 to 720 | Hours before a quiet room is archived in the app. |
+| `chat_keep_days` | 7 | 1 to 30 | Days of chat kept on the phone. |
+| `chat_make_task` | managers | nobody, managers | Who may make a task from a message. |
+| `mail_save_attachments` | no | yes or no | Attachments may be saved to the phone: a display choice the app applies; no server of ours enforces it. |
+| `mail_company_domains` |  | domain names | The company's mail domains: one per line; left out when empty, so the app uses its own default. |
+| `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
+| `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
+| `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
+| `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
+| `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
+| `date_format` | d MMM yyyy | d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "26 Nov 2026" by default. |
+| `time_format` | 24h | 24h, 12h | How the app writes times: 24h: 18:04; 12h: 6:04 pm. |
+| `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
+| `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
+| `app_download_per_hour` | 300 | 30 to 3000 | Downloads of the release an hour from one address: a whole site behind one connection downloads at once on its first day. Not in `settings`. |
+
+**The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
+so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
+private site config `cloud_mail_logins`, else their own address) and every group account it belongs to, read through
+the mail alerts' account-listing login (`cloud_mail_alerts`, P149) and kept for ten minutes. Without it, nobody is
+shown a mailbox. Nothing is set by hand in the ERP: access is given on the mail server only.
+
+**The download page** (P143): `/app-download` and `/app-download/app.apk` open without signing in (`app_release.py`);
+the release is the file `app-<latest_app_version>.apk` in the site's private folder `app-release/`, offered only
+while it matches `latest_app_sha256`. Publishing a release: `docs/sop/app-release.md`.
 
 ### Phone hardware check (attestation) (P135, in progress)
 

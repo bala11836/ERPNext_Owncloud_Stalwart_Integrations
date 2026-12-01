@@ -695,6 +695,11 @@ class FacesPerSite(More):
         f.roles = {'hrh@x': {'HR Manager'}, 'sm@x': {'System Manager'}}
 
     def get_all(self, doctype, filters=None, pluck=None, **kw):
+        if isinstance(filters, list):  # list form, [[field, op, value], ...] (the download since the join with P144)
+            merged = {}
+            for field, op, value in filters:
+                merged[field] = [op, value]
+            filters = merged
         if doctype == 'Field Worker Assignment':
             return [e for s in filters['site'][1] for e in self.assignments.get(s, [])]
         if doctype == self.m.fs.ENROLMENT:
@@ -726,7 +731,7 @@ class FacesPerSite(More):
         self.patch(p, 'allowed', lambda doc: True)
         self.patch(p, 'current_version', lambda: 9)
         self.patch(p, 'oldest_version', lambda: 1)
-        self.patch(p, 'standing_list', lambda limits: [])
+        self.patch(p, 'standing_list', lambda limits, made_up_only=False: [])
         self.patch(fs, 'all_rules', lambda: {})
         self.patch(fs, 'engine', lambda: Row(model_id='m'))
         self.patch(fs, 'active_templates', lambda model_id, employees=None: {

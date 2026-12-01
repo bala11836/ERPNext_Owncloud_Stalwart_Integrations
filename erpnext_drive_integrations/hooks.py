@@ -28,10 +28,12 @@ def _feature_enabled(name, configured):
     """cloud_features switch for one feature; `custom_hr` was called `field` before, and that key still counts."""
     return configured.get(name, configured.get("field", True) if name == "custom_hr" else True) is not False
 
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "phone_app"):
-    if not _feature_enabled(_feature, _configured):
+# The pay privacy hooks (owner, decisions 13 and 26) load always, whatever features are switched off.
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "phone_app", "pay"):
+    if _feature != "pay" and not _feature_enabled(_feature, _configured):
         continue
-    _fragment = import_module(f"erpnext_drive_integrations.{_feature}.hooks")
+    _fragment = import_module("erpnext_drive_integrations.custom_hr.pay_hooks" if _feature == "pay"
+                              else f"erpnext_drive_integrations.{_feature}.hooks")
     for _key in _list_hooks:
         if hasattr(_fragment, _key):
             globals()[_key].extend(_values(getattr(_fragment, _key)))

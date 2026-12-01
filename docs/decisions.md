@@ -7,6 +7,16 @@ discussion that led to a decision is not repeated here.
 ## 2026-12-01
 
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
+### Three field answers of the owner (P162, P24, P155)
+
+The owner, 1 December 2026, "all as recommended":
+- **A phone that has not synced for 2 days stops marking** (`days_without_sync_stop`, default 2, range 1 to 3): the
+  owner's answer of 2 ("a site without signal needs a day of slack") replaced the first answer of 1 day.
+- **Correcting or cancelling an approved day:** HR cancels the day's HR attendance with a reason and records it
+  through an attendance exception; the project manager never edits attendance. To be in place before the pilot (P24).
+- **The selfie at one's own check-in stays a site setting** until the phone's fingerprint sign-in (P82) is built.
+
+*Where:* docs/sop/field-phones.md, docs/sop/attendance-exception-review.md, docs/sop/own-check-in.md, docs/guides/field-attendance.md
 
 ### The phone app's first release: one app, what is in it, a pilot, the release key, day one (P50, P137, P141, P158; recorded for P162)
 
@@ -102,6 +112,76 @@ ERPNext screens that submitted documents directly, and the face files limited to
   manager still gets none. The download itself is still the company's registered faces for every one of them; making
   it per site is not part of this.
 - **Where (SOP, guide):** `docs/sop/field-roles.md`, `docs/sop/field-teams.md`, `docs/sop/field-project-setup.md`, `docs/sop/leaver-offboarding.md`, `docs/guides/field-attendance.md` (P162).
+
+### Pay records only for the person, the HR Head and the admin (P144; decisions 13 and 26)
+
+- **Owner (1 December 2026, "all as recommended", decisions 13 and 26):** pay records are seen only by the person
+  themselves, the HR Head (role HR Manager) and the admin (System Manager). HR User (the HR Exec) sees none of anyone
+  else's, a manager never sees them through the "reports to" chain, and nobody can share or assign them to anyone
+  else. A person still sees their own salary package and bank details. Found on the test site the same day: a project
+  manager listed the payslips of the two made-up people reporting to them.
+- **What:**
+  - **Permission hooks** (`custom_hr/pay_privacy.py`, loaded by `custom_hr/pay_hooks.py` whatever features a site
+    runs): every pay record of Frappe HR v16.60.0 that the Employee role can read is narrowed to the person's own
+    Employee, for every kind of access (list, open, write, submit, delete), unless the user is the HR Head or the
+    admin. Salary Slip, Salary Structure Assignment, Additional Salary, Employee Tax Exemption Declaration and Proof
+    Submission, Employee Benefit Application, Claim and Ledger, Salary Withholding, Employee Incentive, Retention
+    Bonus, Leave Encashment, Employee Promotion, Employee Other Income, Payroll Correction and Bank Details Change
+    Request.
+  - **No sharing or assigning** a pay record to anyone but its person, the HR Head or the admin, and never to
+    everyone (DocShare and ToDo checks; Assign To and Assignment Rules make ToDos).
+  - **Frappe HR's "salary slip from timesheet"** call is wrapped (a manager reads their reports' timesheets), and
+    so are its Employee Profile page's two calls that read bank details, and the Employee record's counts.
+  - **The Employee record's pay fields** (CTC, salary mode, bank name, account number, IBAN, IFSC) move to
+    permission level 1, read and written by the HR Head and the admin only. Frappe's permission levels follow roles,
+    not records, so a person reads their own through `my_pay_details` (the app's My HR).
+  - **The admin really sees them:** System Manager gets read on Employee and every pay record at every migrate, and
+    old shares and open assignments the rule refuses are removed.
+- **What it means for people:** the HR Head, not the HR Exec, sets and sees salary packages and bank details,
+  reviews bank change requests, and makes promotions, payroll corrections and additional salaries. Frappe HR's own
+  phone pages no longer show a person their pay (our My HR does), and an HR Exec's saved report views with pay
+  columns stop working.
+- **Insights:** Insights shows the ERP's own tables to each reader with that reader's permissions, so these rules
+  apply there too. But a chart or dashboard shared with "Everyone", and an alert, run with the permissions of the
+  person who made them. So never share a chart, dashboard or alert built on pay records with "Everyone", or with a
+  role other than the HR Head and the admin. Never connect Insights to the ERP database through a separate database
+  connection: that connection applies none of these rules.
+- **Why this way:** ticking "hide descendants" on the managers' Employee permissions would also hide their team's
+  Employee records, leave and attendance. Left out on purpose: Employee Advance and Overtime Slip (their approver,
+  often the manager, must read them), and Gratuity, Full and Final Statement and Arrear (HR roles only already).
+- **Found with it:** the field records' own permission hook (`custom_hr/permissions.has_permission`) took
+  `permission_type`, but Frappe sends `ptype`, so every check was judged as a read. It now takes `ptype`: reading
+  follows the person's sites as before; every other kind of access is refused, except the admin's write and create on
+  a Field Site. No path was open in practice (role permissions give non-admins read only, and the controlled records
+  refuse saves that do not come from the services).
+- **Where:** SOP `docs/sop/field-roles.md` ("Pay records, for every role"); register HRMS-6 in
+  `docs/upstream-customizations.md`; the module README (`erpnext_drive_integrations/custom_hr/README.md`) and
+  `custom_hr/API.md` (`my_pay_details`). AI-assisted by Claude Code.
+
+### The load test's stand-in for the phone hardware check, test site only (P144, decision 12)
+
+- **Owner (1 December 2026, "all as recommended", decision 12):** the face sync accepts only phones that pass
+  Google's hardware check, so 30 to 50 supervisors syncing at the start of a shift cannot be simulated without real
+  phones. The test site gets a stand-in for that check, and the code refuses it anywhere else.
+- **What:**
+  - it works only on a marked test copy (deployment tier `test` and site config `cloud_test_copy`, the marker P38's
+    restore already uses), only until the time in site config `custom_hr_face_test_stand_in_until`, at most 8 hours
+    ahead, and only for made-up accounts of the seed's domain, never a real person;
+  - the made-up phone sends a key of its own (a self-signed certificate), so the face download stays sealed to a key
+    only that client holds; it receives made-up workers only; every rule after the hardware check is the same; the
+    phone's record says `test_stand_in` and the server logs each one;
+  - after the run it keeps nothing: at its next contact, at the daily sweep, or with `load_test.remove_keys` (which
+    also takes the load accounts' keys away and disables them), it loses its face part and wipes;
+  - `operations/bootstrap.configure` refuses a production profile that sets the switch and removes it on every
+    deploy, the test site included; the drift check asks each production site (yes, no and a count only) and counts
+    the switch or any stand-in phone as drift; a drift check configured without the site is a problem;
+  - the load test (`tools/load_test_field.py`, with the accounts, a team and the keys from `custom_hr.load_test`)
+    times `bootstrap`, `team`, every page of `face_download`, `face_sync` and a refused `save_capture` for every
+    account at once, records nothing as attendance, and stops when a phone cannot register.
+- **Why a time instead of a switch:** a switch left on keeps a way around the hardware check open; a time ends by
+  itself, and a deploy ends it earlier.
+- **Where:** SOP `docs/sop/load-test.md` (G14); the module README (`erpnext_drive_integrations/custom_hr/README.md`)
+  and `custom_hr/API.md` (`face_phone_register`). AI-assisted by Claude Code.
 
 ### Teams by department, HR's two levels, team requests, one approval screen, no manual face removal (P159)
 
@@ -396,6 +476,100 @@ ERPNext screens that submitted documents directly, and the face files limited to
 - **What:** test providers sign out through a test flow with production's two steps (end the session, then the ERP's
   `/signed-out`, which forwards to the landing page), made by `configure_test_clients.py`. Production is unchanged.
 - **Why:** the isolated test sign-in service had only the first step, so it had nowhere to send the browser.
+### Other approvals decided in the phone app, in front of ERPNext's workflow; nobody moves their own document's state; a Desk link on every waiting item (P118)
+
+- **Decision (owner, 28 November 2026: "for other ERPNext approvals the app shows the actions each workflow has";
+  1 December 2026: "finish up what's due from your side so the app development is not held up"; the app's points
+  4.1 to 4.3 on #225):**
+  - Each item of "what waits for me" carries `path`, its Desk link.
+  - Three calls in the notification service: `approvals` (the list, with what each screen shows), `approval` (one)
+    and `approval_decide` (take one of the workflow's actions). The list comes from the same waiting records as the
+    numbers.
+  - ERPNext's own workflow decides who may act, by role and condition; our call stands in front of it and adds: the
+    version (required) and state the person saw are checked on the locked document (`decided`, someone else decided
+    first, with who and when from the workflow's own comment; `changed`); two approvers at the same moment get
+    `busy` (409) instead of a server error; a request ID (required) is carried out once (P103), and the same ID for
+    another document or action is refused; a background submission or cancellation answers `queued`.
+  - Only the business apps' document types are decided here (an allow-list), and the list's query names only them.
+    Our own modules' documents keep their own calls and rules (for example a face registration is the project
+    manager's alone), even when an admin attaches a workflow to one of them. The list comes in pages of 100 (`after`).
+  - The amount comes from the document as it is now, never from an alert, and amount and title respect field-level
+    permissions: Payment Entry `paid_amount`, Purchase Order and Purchase Invoice `grand_total`, Expense Claim
+    `total_claimed_amount`; no amount for other types.
+  - The Desk keeps ERPNext's own workflow buttons unchanged.
+  - Point 4.3 (attendance review) was already true: revision on the locked entry, request ID once, `review_many` per
+    entry, one's own entry refused.
+- **Nobody approves their own document, on every path (owner, 1 December 2026: nobody approves their own request,
+  across the organisation).** "Their own" means: who made it or an earlier version it was amended from; the employee
+  it is for (a leave application, an expense claim, an Employee record); the employee a payment goes to.
+  - The app's call refuses it (`own_document`) and shows such a person no actions; the document does not wait for
+    them (no alert, not in their numbers or their list).
+  - A guard on the saves that can move a workflow's state (validate, before submit, before update after submit,
+    before cancel) holds the Desk's buttons, ERPNext's bulk approval, a direct save of the state field and our call
+    to the same rule; Frappe's own workflow check has none, and the workflow's "allow self approval" is overruled. A
+    save that does not move the state is not touched, so the documents ERPNext, Frappe HR and the payment apps insert
+    and submit inside a person's request (a gain or loss Journal Entry, a payroll accrual and its slips, Attendance
+    from a leave, attendance, shift or compensatory request, a payout) are made as before. Patches, migrations,
+    installs, imports and the Administrator are not checked.
+  - **What the document's own person may still do, because none of it is a decision:** send it for approval (only
+    through a transition the admin ticked **Sends for approval**), withdraw it (a transition ticked **Withdraws the
+    request**), cancel it (into a state of document status 2), and take it back into the workflow's first state.
+    The last is deliberate: it is an undo, not an approval. Every other move of the state by them is refused. An
+    explicit mark replaced the first idea, "a move out of the first state is sending", because a workflow that starts
+    in its waiting state (Pending to Approved) would then have let its own person approve (review of P118). The migrate
+    that adds the marks ticks the existing sending steps (out of a Draft first state, by the role that edits it, into
+    another draft state), so existing workflows keep working; the admin ticks any new one
+    (`docs/sop/workflow-approvals.md`).
+  - **A document under an active workflow is submitted or cancelled through it** (decided on the reviews of P118),
+    checked only where the person's own request names the document, never on the saves the system makes inside that
+    request: on a document type with an active workflow, a submission (also a new document inserted already submitted) is refused when the workflow has a submitted state, and a cancellation only when the workflow has a transition into a cancelled state (as Frappe's own `can_cancel_document`; without one, a plain Cancel is how the document is cancelled). The entry points are Frappe's whitelisted calls that insert, save, submit,
+    cancel or set a value (the client calls, the form's save, submit, update and cancel, bulk update,
+    `run_doc_method`, cancelling all linked documents with their root; every document named is checked before Frappe
+    runs or queues any) and, after the caller is signed in (an auth hook), the REST routes (`/api/resource`,
+    `/api/v1/resource`, `/api/v2/document`, including v2's `/method/submit` and `/method/cancel` and v1's
+    `run_method`), v2's `/method/run_doc_method` and the MCP endpoint.
+  - **The Bank Reconciliation Tool makes drafts, and Data Import does not submit** (owner, 1 December 2026, "all as
+    recommended"; the same decision is in #218's decision log, commit `6265197`): for a document type with an active
+    workflow that has a submitted state, the tool's Journal Entries, Payment Entries and internal transfers (single
+    and bulk, and its bank-entry and payment-entry "and reconcile" calls, which do the same) are made by ERPNext's
+    own code as drafts, with only the submit held back, and the answer says which entry waits for approval; the bank
+    transaction is matched after the approval. Data Import's "Submit after import" is refused for such a document
+    type, on save and again at start, and so is a "Document Status" column of 1 (the row fails), so imports stay
+    drafts. On the fifth review the same hold was put on ERPNext's other user-facing calls that make and submit one
+    document (a payment request, a raw material request, a stock entry, a subcontracting order, an asset transfer, a
+    project budget, a proforma invoice). Only the outermost document is held: one submitted inside another's
+    submission goes through with it, so nothing is half submitted. The screens get the answer shape they expect, and
+    the Desk shows a link to the draft. On the sixth review (owner's rule: an approval is never skipped), three more
+    were closed: splitting a batch keeps its Repack Stock Entry as a draft and still answers the new batch; a
+    Production Plan's "Make Material Request" and a Job Card's semi-finished stock entry run with their own submit
+    switch off when Material Request or Stock Entry has such a workflow, so what they make stays a draft; and a
+    Subcontracting Order asked to be submitted is saved as a draft instead (ERPNext catches errors around its own
+    submit, so holding it would leave a "Submit Action Failed" comment). The wrappers take positional arguments, as
+    Frappe's mapper sends them, and keep ERPNext's own HTTP methods. On the REST and MCP routes that run a document
+    method through Frappe's own runners, which no override reaches (v2's fixed `run_doc_method`, v2's
+    `/document/.../method/...`, v1's `run_method`, MCP's `call_document_method`), the Production Plan and Job Card
+    methods are refused when they would submit what they make, pointing to the Desk button. Cancel All past Frappe's listing cap (which it
+    hands to a discovery job) is refused like one without a list. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
+    document status on every save, was dropped: it broke the submits and cancels ERPNext makes inside a request and
+    a plain Cancel on a workflow without a cancel step.
+  - **A mark can never let a person decide:** saving a workflow refuses "Sends for approval" except on a step out of
+    the first state into a draft state that waits for someone else's decision (not an end state, not a state only
+    the sender moves on from), and "Withdraws the request" on a step into a submitted state. Every change
+    to a workflow is kept in its history (change tracking on Workflow). The migrate ticks existing sending steps
+    only the first time; later ones are ticked by the admin.
+  - Frappe HR's own "prevent self approval" settings for leave and expense claims (which work without a workflow) are
+    switched on at every migrate and cannot be unticked, not even by the System Manager: business rules, not an
+    admin's choice.
+  - The app decides only the business apps' document types (ERPNext, Frappe HR, India Compliance, India Payroll, the
+    payment apps); on the test site on 1 December 2026 the only workflows were two inactive ones of the payment apps,
+    on ERPNext's Payment Entry and Bank Account.
+- **Why:** the app's Inbox must decide payments, purchases and leave without sending the person to the Desk, and a
+  decision must never be made on something that changed or was already decided while the screen was open. The owner's
+  rule must hold however a state is moved, not only through our call.
+- **Where:** `erpnext_drive_integrations/notifications/approvals.py`, `entry_points.py`, `api.py`, `rules.py`,
+  `events.py`, `hooks.py`, `setup.py`, `custom_hr/API.md` ("Other approvals in the app"), the notifications README,
+  `docs/sop/workflow-approvals.md`, register FRAPPE-35, `tests/test_app_approvals.py`,
+  `tests/test_notification_service.py`. AI-assisted by Claude Code.
 
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 

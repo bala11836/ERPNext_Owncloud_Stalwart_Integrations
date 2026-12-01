@@ -53,7 +53,6 @@ an existing site also gets at the migrate that adds it.
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
 | Face attendance at this site (`face_attendance`) | off | On (where the deployment's face attendance is on): team marking fully by face, marking by hand only as a small, watched allowance (P155, below). Once on, only the owner (System Manager) switches it off. `bootstrap`'s `face_on` is true only where both are on |
 | Face check at own check-in (`own_checkin_face`) | Not required | Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server (P155) |
-| Approvers may send attendance back to correct (`return_for_correction`) | off | On: Return beside Approve and Reject |
 | Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval |
 
 **P134, the native app (30 November 2026):** `bootstrap`, `team`, `entry` and `my_records` answer GET (and POST,
@@ -62,21 +61,86 @@ none) no longer fails `bootstrap` (it asked for the empty shift and failed the w
 the site's shifts and `shift_now` is null without one. An account with no site of its own, no manager role and no
 active employee record gets **403** from `bootstrap` (code `no_access`). Details in `API.md`.
 
-### Approve or reject; the engineer's check and "send back" are site settings (owner, 30 November 2026)
+### Approve or reject; the engineer's check is a site setting (owner, 30 November and 1 December 2026)
 
 - **A rejection is final.** The project manager approves or **rejects** (`review` / `review_many` with
-  `Reject`, a reason required). A rejected entry makes no HR attendance, cannot be captured or corrected again (an
-  own check-in too), and the person who recorded it is told that the day is not counted.
-- **Send back to correct (`Return`)** is the Field Site setting **"Approvers may send attendance back to correct"**
-  (`return_for_correction`), **off by default**. Off, `Return` is refused (code `return_off`); a returned own
-  check-in made before can still be corrected.
+  `Reject`). A rejected entry makes no HR attendance, cannot be captured or corrected again (an own check-in too),
+  and the person who recorded it is told that the day is not counted. **A rejection needs no reason** (owner,
+  1 December 2026, replacing the rule of 30 November); remarks stay optional, at most 2,000 characters. **Every
+  rejection opens an attendance exception** for HR and the admin (P156, below).
+- **There is no sending back to correct (`Return`) anywhere** (owner, 1 December 2026). The Field Site setting
+  `return_for_correction` is gone; `review` and `review_many` refuse `Return` with the code `return_off`, the one
+  older apps already know. Entries already `Returned` (from before) stay readable and are still corrected and sent
+  again: a supervisor's capture through `save_capture` and `submit`, an own check-in through `self_correct`.
 - **The engineer's check (`Pending Verification`)** is the Field Site setting **"Engineer checks attendance before
   the project manager"** (`engineer_verification`), **off by default**. Off, a sent entry goes straight to the
-  project manager; an engineer's own capture is still marked Verified, as before. Entries already waiting for an
-  engineer stay there until verified or returned.
-- **This changes behaviour on existing sites**: both settings are new and start off, so after the migrate a site
-  that used Return or an engineer's check must tick them to keep doing so.
-- `entry` answers `can_reject` and `can_return`; the field team page shows Reject, and Return only where allowed.
+  project manager; an engineer's own capture is still marked Verified, as before. **The engineer sends nothing
+  back either** (owner, 1 December 2026): `verify` takes `Verify` (a remark optional) or `Flag` (a remark needed);
+  either way the entry is Verified and goes on to the project manager, a flagged one marked
+  (`verification_flagged`, `verification_remarks`). `Return` is refused with `return_off`. No path sets an entry
+  to `Returned` any more.
+- `entry` answers `can_reject` (the same as `can_review`) and `can_return`, which is always false now, so an older
+  app offers no Return; the field team page shows Approve and Reject, and for the engineer Verify and Flag.
+
+### Attendance exceptions (P156; owner, 1 December 2026)
+
+A rejected attendance is a lapse somewhere: the supervisor, the process or a technical fault. It is reviewed so it
+does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-exception-review.md)).
+
+- **Two kinds** (`kind`): **Rejection** (below) and **Supervisor review**: a supervisor who marked many workers by
+  hand in a rolling seven days. `attendance_exception.open_supervisor_review(supervisor, site, hand_marks,
+  team_marks, percent, window_from, window_to)` opens one, with no entry: the supervisor, the site, the window and
+  the counts; at most one per supervisor in seven days (it returns the one already open in that time); values that
+  cannot be right are refused (`supervisor_review_invalid`). P155's rolling hand-mark review calls it once both
+  branches are merged. It is told, reviewed and closed the same way; the supervisor under review never reviews it.
+- **A rejected day is not counted.** When HR's investigation finds the worker did work, HR records the attendance
+  in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
+  `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
+  link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
+  automatically. Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
+  it is allowed to a reviewer for the employee and date of an open rejection exception
+  (`attendance_exception.allows_hr_attendance`).
+
+- **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
+  `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
+  (`attendance_exception.open_for`). One per entry: a repeated Reject answers the one already there, and the entry
+  link is unique in the database too. The answer to the Reject carries its name as `exception`.
+- **What it holds:** the entry, site, project, employee (and name), attendance date, who marked it (`captured_by`),
+  who rejected it and when, the rejection remark (may be empty); then the review: `cause` (Supervisor, Process,
+  Technical, Other), `action_taken`, `reviewed_by`, `reviewed_at`, `state` (Open, Under review, Closed) and a
+  `revision`. Track changes is on.
+- **Who reviews:** the people holding a review role (setting below; HR Manager and System Manager by default),
+  never the project manager who rejected it, the person who marked it, or the worker. The doctype's permissions are
+  HR Manager and System Manager (read and write, no create, no delete); a permission hook and a list condition
+  (`attendance_exception.has_permission`, `query`) narrow that to the review roles and keep the rejecting project
+  manager out of editing. In the Desk form a reviewer changes only the review (`desk_review`): what the rejection
+  wrote is fixed.
+- **Closing** needs a cause and the action taken; a closed exception is final. The first review of an open one
+  puts it Under review.
+- **Who is told:** the reviewers (not the project manager who rejected, not the person who marked it) in their bell
+  (Notification Log, linked to the exception), as a decision waiting in their Inbox (the notification service,
+  reason `verify`, about `attendance`, when the `notifications` feature is on), and in the admin's alert inbox
+  (source `custom_hr`, severity warning, linked to `/app/field-attendance-exception/<name>`, resolved when it is
+  closed). The texts name no worker, supervisor or project manager.
+- **Reminder:** a daily job (`attendance_exception.remind`) reminds the reviewers, and updates the admin's alert, of
+  an exception still open the set number of days after the rejection, and again every so many days.
+- **The rejected entry:** a reviewer may open an entry that has an exception (`entry`, `entry_photo`, and in the Desk:
+  HR Manager reads Field Attendance Entry, narrowed by the permission hook to such entries).
+- **Desk:** the list **Field Attendance Exception** (`/app/field-attendance-exception`), filtered by site, cause
+  and state. **Phone app:** `attendance_exceptions`, `attendance_exception_detail` and
+  `attendance_exception_review` (see [API.md](API.md)).
+
+**Settings** (Single doctype **Field Attendance Exception Settings**, `/app/field-attendance-exception-settings`;
+System Manager changes them, HR Manager reads them; defaults and ranges in one place, `exception_rules.py`, checked
+on save; version history on):
+
+| Setting | Default | Range | What |
+|---|---|---|---|
+| `review_roles` | HR Manager, System Manager | 1 to 10 existing roles, one per line; never Field Supervisor, Field Attendance Approver, Field Attendance Verifier, Guest, All or Desk User | who reviews attendance exceptions (the app's calls, the Desk form, who is told). A role added here also needs read and write on Field Attendance Exception in the Role Permission Manager for the Desk list |
+| `reminder_days` | 3 | 1 to 14 | days an exception may stay open before the reviewers are reminded, and again every so many days |
+
+An empty field means the default; a stored value somehow out of range (written around the form) falls back to the
+defaults rather than leaving exceptions without reviewers.
 
 ### Engineer verification (where the site's `engineer_verification` is on)
 
@@ -85,15 +149,15 @@ active employee record gets **403** from `bootstrap` (code `no_access`). Details
 3. Keep **Attendance needs approval** enabled and configure a separate project manager as an **Approver** member
    with **Field Attendance Approver**. Workers use Field Worker Assignments and can remain ERP employees without logins.
 
-A supervisor's submission waits in **Pending Verification** until their assigned engineer verifies it or returns it
-with a reason. The engineer can also capture attendance for workers whose effective supervisor for that site,
+A supervisor's submission waits in **Pending Verification** until their assigned engineer verifies it, or flags it
+with a remark for the project manager (no send-back since 1 December 2026). The engineer can also capture attendance for workers whose effective supervisor for that site,
 date and shift is assigned to them. On submit, this capture is marked **Verified** automatically and enters the
 project manager's approval queue. Both paths record the verifier, timestamp and method. The project manager's
 approval creates the official HR Attendance. The recorder and verifier cannot issue final approval for that entry.
 
 The field team page shows **Verification** for assigned engineers. API consumers use `bootstrap.sites[].verifier`,
 the worker-level `team` action flags, `verifications(site)`, and the POST-only `verify(name, decision, remarks)`
-with **Verify** or **Return**. `entry` returns `can_verify` and verification audit fields. `approvals` includes
+with **Verify** or **Flag**. `entry` returns `can_verify`, verification audit fields and the flag. `approvals` includes
 verified entries and direct submissions. Sites or teams without an engineer assignment keep their existing flow,
 as do self check-ins. An in-progress capture that already requires verification continues to require it if the
 engineer assignment changes.
@@ -113,7 +177,7 @@ engineer assignment changes.
   `bootstrap` gives `shift_now`); a check-in **without any location** is accepted with the mark `location_missing`
   and always goes to an approver; a location the phone marks as **made up** is refused and the approvers and
   attendance managers get a note; a **returned** own check-in is corrected on the same entry with
-  `api.self_correct`; every refusal of the own check-in carries a **`code`**. Details in `API.md`.
+  `api.self_correct` (since 1 December 2026 only one returned before: nobody returns an entry any more); every refusal of the own check-in carries a **`code`**. Details in `API.md`.
 - **Changed on 30 November 2026 (P136):** a **team mark** (`api.save_capture`, `api.face_capture`) whose phone
   marks the location as made up (`mock_location`) is refused the same way, with the code `mock_location`, and the
   site's approvers and the attendance managers get the note "Team attendance refused: the phone of ... reported a
@@ -190,7 +254,11 @@ November 2026 (P95).
   refused; withdrawal (`api.face_withdraw`) follows the same rule. The consent (`accepted`, `agreement_version`,
   `language` the worker read: English by default, or the translation they chose; `identity_checked`) is stored as a
   **Biometric Consent** record, with who recorded it. Only encrypted templates are kept, in **Field Face Enrolment** (site encryption key; the templates field
-  is readable by no role and keeps no version history). The photographs are not stored. **A second registration**
+  is readable by no role and keeps no version history). The photographs are not stored. **A first registration
+  waits for the project manager's approval too** (owner, 1 December 2026; until then it was used at once):
+  `pending_kind` `first`, only the project manager of the worker's site decides (the Field Attendance Manager for a
+  worker without a site), never the person who registered it, and until then nothing of it is matched and the
+  worker counts as not registered. **A second registration**
   (the worker already has a face enrolled with the current model, or HR uses the look-alike override) is kept apart
   (`pending_templates`, encrypted the same way) and is **not used for matching** until the project manager of the
   worker's site or an HR manager, other than the person who registered it, confirms it
@@ -509,7 +577,10 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_own_check_in.py` (offline: the person's own check-in)
 - `tests/test_native_bootstrap.py` (offline, `bootstrap` run for real on a fake Frappe: one-shift sites, 403 for an
   account without access, `team_photo_required`, GET for the reading calls; P134)
-- `tests/test_app_screens.py` (offline: Reject, the two site settings, `chosen_by`, the second registration, the
+- `tests/test_custom_hr_exception.py` (offline, P156: Return refused, a rejection without a reason, one exception
+  per rejected entry and none on a repeat, alert texts without names, review roles, closing rules, the settings'
+  ranges, reminders; the services run for real on a faked Frappe)
+- `tests/test_app_screens.py` (offline: Approve and Reject only, the engineer's site setting, `chosen_by`, the second registration, the
   agreement, `bootstrap`'s per-site fields)
 - `tests/test_mobile_contract.py` (offline: the version handshake; fails when a mobile-facing function or field
   changes without the fingerprint)

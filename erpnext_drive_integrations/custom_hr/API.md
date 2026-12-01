@@ -5,7 +5,7 @@ module. It covers the person's own check-in and check-out, team attendance, veri
 functions. The rules behind them are in the [module README](README.md).
 
 Written from the code (`custom_hr/api.py`, `service.py`, `access.py`, `domain.py`, `face_service.py`,
-`face_queue.py`) by the owner's AI agent (Claude). The code is the authority: a change to a call updates this page in
+`face_queue.py`, `attendance_exception.py`, `exception_rules.py`) by the owner's AI agent (Claude). The code is the authority: a change to a call updates this page in
 the same pull request.
 
 ## How to call
@@ -71,6 +71,7 @@ location answers `mock_location` too (P136):
 | `no_employee`, `supervisor_records`, `not_your_site`, `company_mismatch` | who may check in where |
 | `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
 | `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
+| `return_off`, `decision_unknown` | `review`: `Return` is no longer possible (P156); a decision that is not `Approve` or `Reject` |
 | `refused` | any other rule; the supervisors' screens still answer only this, except `mock_location` (P136) |
 
 Inside `review_many` the code of each entry is in its own result, never at the top.
@@ -81,7 +82,8 @@ Inside `review_many` the code of each entry is in its own result, never at the t
 
 - The calls that make an entry (`self_check_in`, `save_capture`) need one and keep it on the entry, as before.
 - The calls that only change an entry (`submit`, `self_check_out`, `verify`, `review`, `review_many`), and
-  `face_registration_decide` and `face_enrol` for a face registration, take
+  `face_registration_decide` and `face_enrol` for a face registration and `attendance_exception_review` for an
+  attendance exception, take
   `request_id` as an optional argument (`self_check_out`: inside `payload`). With it, the call is carried out
   **once**: a repeat with the same ID changes nothing and answers the first answer again, with `repeated: true`.
   An ID is 16 to 80 characters of `A-Z a-z 0-9 _ -`. It belongs to the person and the call that used it first;
@@ -122,8 +124,9 @@ the capture time.
 
 **Identifiers the client makes:** `request_id` and `capture_id` are 16 to 80 characters from `A-Z a-z 0-9 _ -`.
 
-**States of an attendance entry:** `Draft`, `Pending Verification`, `Submitted`, `Verified`, `Approved`, `Returned`.
-In `team`, a worker with no entry has the state `Not recorded`.
+**States of an attendance entry:** `Draft`, `Pending Verification`, `Submitted`, `Verified`, `Approved`, `Rejected`,
+`Returned`. `Returned` comes only from before 1 December 2026: since then nobody returns an entry (neither the
+approver nor the engineer); such entries stay readable and are still corrected. In `team`, a worker with no entry has the state `Not recorded`.
 
 **Versions:** a team capture carries the entry's `revision`, and the server refuses an edit made from an older one.
 `verify`, `review` and `review_many` take no version today.
@@ -331,7 +334,8 @@ Takes nothing. Answers the entries the person captured at their sites, last chan
 ### `entry` (any)
 
 Takes `name`. Who: the person who captured it, the engineer of its supervisor and the site's approvers (both once it
-is no longer a draft), the person themselves for a self check-in, and managers.
+is no longer a draft), the person themselves for a self check-in, and managers; and the reviewers of attendance
+exceptions (HR and the admin) for an entry whose rejection opened one (P156).
 
 Answers `name`, `employee`, `employee_name`, `site`, `project`, `attendance_date`, `shift`, `attendance_status`,
 `state`, `work_mode`, `asset`, `machine_required`, `remarks`, `review_remarks`, `photo` (a private file address;
@@ -340,12 +344,13 @@ use `entry_photo`), `latitude`, `longitude`, `accuracy_m`, `captured_at`, `captu
 `verification_method`, `revision`, `request_id`, `attendance`, `face_chosen_by`, `face_score`,
 `face_registration_unconfirmed`, `hand_photo_check` (P155: for a mark by hand or by a picked name, the server's
 comparison of the photo with the registered face: `Matches`, `Does not match`, `No clear face`, `Not checked`, or
-empty), `hand_photo_mismatch`, and what the person may do now: `can_review`, `can_verify`, `can_reject` (the
-same as `can_review`) and `can_return` (only where the site's `return_for_correction` is on).
+empty), `hand_photo_mismatch`, `verification_flagged` and `verification_remarks` (the engineer's flag), and what the
+person may do now: `can_review`, `can_verify`, `can_reject` (the same as `can_review`) and `can_return`, always
+`false` since 1 December 2026 (there is no Return; the field stays so an older app that reads it offers none).
 
 ### `entry_photo` (GET)
 
-Takes `name`. Same people as `entry`. Answers the photograph itself (`image/jpeg`), not JSON; 404 when the entry has
+Takes `name`. Same people as `entry` (so also HR and the admin for a rejected entry with an exception). Answers the photograph itself (`image/jpeg`), not JSON; 404 when the entry has
 none.
 
 ## Verification (the engineer)
@@ -358,14 +363,19 @@ when no supervisor is assigned to them.
 
 ### `verify` (POST)
 
-Takes `name`, `decision` (`Verify` or `Return`), `remarks` (needed for `Return`; at most 2,000 characters), and
-optionally `revision` and `request_id`.
+Takes `name`, `decision` (`Verify` or `Flag`), `remarks` (optional for `Verify`, needed for `Flag`; at most 2,000
+characters), and optionally `revision` and `request_id`.
 
 Who: the engineer assigned to the entry's supervisor; never the person who captured it, never the person whose
 attendance it is, never a self check-in.
 
-Answers `name`, `state` (`Verified` or `Returned`), `revision` (the new one). A repeat of `Verify` by the same
-person answers the same.
+There is no send-back in the engineer's check (owner, 1 December 2026): either way the entry becomes `Verified` and
+goes on to the project manager; a flagged one is marked (`verification_flagged`, with the remark as
+`verification_remarks`) and the approvers are told "Attendance flagged by the engineer: please review".
+
+Answers `name`, `state` (`Verified`), `revision` (the new one) and `flagged`. A repeat by the same person answers
+the same (`name`, `state`, `flagged`). Refusals (417, `code` at the top of the answer): `return_off` (`Return`, which
+older apps may still send), `decision_unknown`, `reason_needed` (a flag without a remark), `remarks_too_long`.
 
 ## Approval (the site's approvers)
 
@@ -377,39 +387,111 @@ Answers the entries ready for approval, oldest first, at most 200: `name`, `site
 `attendance_date`, `shift`, `attendance_status`, `state`, `work_mode`, `asset`, `captured_by`, `submitted_at`,
 `entry_type` (`Self` for a self check-in), `captured_offline`, `check_in_time`, `accuracy_m`,
 `verification_required`, `verified_by`, `verification_method`, `revision`, `face_chosen_by`, `face_score`,
-`face_registration_unconfirmed`, and `can_review` (false for the
+`face_registration_unconfirmed`, `verification_flagged`, and `can_review` (false for the
 person's own submission, own attendance, or an entry they verified).
 
 ### `review` and `review_many` (POST)
 
-`review` takes `name`, `decision` (`Approve`, `Reject`, or `Return` where the site allows it), `remarks` (needed
-for `Reject` and `Return`; at most 2,000 characters), and optionally `revision` and `request_id`. It answers
-`name`, `state` (`Approved`, `Rejected` or `Returned`), `attendance` (the HR Attendance made by the approval),
-`revision` (the new one).
+`review` takes `name`, `decision` (`Approve` or `Reject`), `remarks` (optional, also for `Reject`; at most 2,000
+characters), and optionally `revision` and `request_id`. It answers `name`, `state` (`Approved` or `Rejected`),
+`attendance` (the HR Attendance made by the approval; `null` for a rejection), `revision` (the new one), and for
+`Reject` also `exception` (the name of the attendance exception the rejection opened).
 
 - **`Reject` is final** (owner, 30 November 2026): no HR attendance is made, the entry cannot be captured or
-  corrected again, and the person who recorded it is told that the day is not counted. A repeat of `Reject` answers
-  the same.
-- **`Return`** (send back to correct) is refused with code `return_off` unless the site's Field Site setting
-  `return_for_correction` is on; **off by default**.
+  corrected again, and the person who recorded it is told that the day is not counted. **It needs no reason**
+  (owner, 1 December 2026; before, an empty remark was refused with `reason_needed`). **It opens one attendance
+  exception** for HR and the admin (P156, below), in the same transaction. A repeat of `Reject` answers the same,
+  with the same `exception` (`null` for an entry rejected before 1 December 2026), and opens no second one.
+- **`Return`** is refused at every site (owner, 1 December 2026), with the code `return_off` (417), the code
+  older apps already know from a site that did not allow it. The Field Site setting `return_for_correction` is gone;
+  `save_site` ignores it when sent.
 
 `review_many` takes `names` (a list of 1 to 200) with the same `decision` and `remarks` for all, and optionally
 `request_id`. An entry in `names` is its name, or `{"name": …, "revision": …}`. Each entry is reviewed on its own;
 one refusal does not stop the rest. It answers a list, one per entry:
 
-- decided: `name`, `state`, `attendance`, `revision`, `ok: true`, `code: "done"`;
+- decided: `name`, `state`, `attendance`, `revision`, `ok: true`, `code: "done"`, and for a rejection
+  `exception`;
 - not decided: `name`, `ok: false`, `error` (the sentence) and `code`:
   - `changed`: the entry is no longer what the person saw. Then also `state` and `revision` as they are now, and
     `decided_by` (a user) and `decided_at` when someone has reviewed it;
   - `not_allowed`: this person may not review it. Nothing about the entry is told;
-  - `refused`: a rule refused it (not ready for approval, HR attendance already exists, no remark for a reject
-    or a return, a return where the site does not allow it).
+  - `refused`: a rule refused it (not ready for approval, HR attendance already exists, remarks over 2,000
+    characters, `Return`).
 
 With `request_id` the answer is `{"results": [the list], "request_id": …}`, since a list has no place for the ID.
 
 Who: an approver of the entry's site; never the person who captured it, the person whose attendance it is, or the
 person who verified it. A repeat of `Approve` on an approved entry answers the same. An approval is refused when HR
 attendance for that worker, date and shift already exists; nothing is overwritten.
+
+## Attendance exceptions (HR and the admin, P156)
+
+Two kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** for the entry (see `review`); a
+**Supervisor review** is opened by the server when a supervisor marked many workers by hand in a rolling seven days
+(at most one per supervisor in seven days; no entry). The people holding a review role
+review it: HR Manager and System Manager by default (Field Attendance Exception Settings, `review_roles`). Every
+call below checks that role on the server; anyone else is refused with 403 and the code `not_allowed`. Nobody
+reviews an exception they rejected or marked, or one about their own attendance (403, `not_allowed`).
+
+**An exception** is: `name`, `kind` (`Rejection` or `Supervisor review`), `opened_at`, `site`, `project`;
+for a rejection `entry` (the Field Attendance Entry), `employee`, `employee_name`, `attendance_date`,
+`captured_by` (a user: who marked it), `rejected_by` (a user), `rejected_at`, `rejection_remarks` (may be empty);
+for a supervisor review `supervisor` (a user), `window_from`, `window_to`, `hand_marks`, `team_marks`,
+`hand_mark_percent` (the others `null`); then `state` (`Open`, `Under review` or `Closed`), `cause` (`Supervisor`,
+`Process`, `Technical`, `Other` or `null`), `action_taken`, `attendance_record` (the HR Attendance HR recorded
+after the rejection, or `null`), `correction_reason`, `reviewed_by` (a user or `null`), `reviewed_at`, `revision`
+(1 when opened, one more at every review), `can_review` (this person may review it now: a review role, not closed,
+not about their own rejection, marking, attendance or supervision) and `days_open` (whole days since it was
+opened).
+
+### `attendance_exceptions` (GET)
+
+Takes optionally `site` (one site), `state` (`Open`, `Under review` or `Closed`; any other value is refused with
+417, code `state_unknown`) and `kind` (`Rejection` or `Supervisor review`; otherwise `kind_unknown`). Without
+`state`: those not closed (`Open` and `Under review`). Answers a list of exceptions as above, oldest first, at most
+200.
+
+### `attendance_exception_detail` (GET)
+
+Takes `name`. Answers the exception as above, plus `causes` (the list of causes, in order) and `entry_details`, the
+rejected entry as it is now: `state`, `attendance_status`, `shift`, `entry_type`, `work_mode`, `asset`,
+`captured_at`, `check_in_time`, `remarks`, `review_remarks`, `latitude`, `longitude`, `accuracy_m`,
+`location_missing`, `captured_offline`, `face_chosen_by`, `face_score`, `face_registration_unconfirmed`,
+`verified_by`, `verification_method`, `verification_flagged`, `verification_remarks`, and `has_photo` (the
+photograph itself through `entry_photo`); `null` for a supervisor review. An unknown name: 404, code `not_found`.
+
+### `attendance_exception_review` (POST)
+
+Takes `name`, and optionally `cause`, `action_taken`, `state` (`Under review` or `Closed`), `revision` (the revision
+the person opened), `request_id` (as on the other saves: a repeat answers the first answer, with
+`repeated: true`), and for a rejection `attendance_record` (an HR Attendance) with `correction_reason` (at most 500
+characters). A value that is not sent keeps what is there; an empty one clears it.
+
+**A rejected day is not counted** (owner, 1 December 2026). When HR finds that the worker did work, HR records the
+attendance in its own Attendance screen with the reason (allowed by hand for a field worker only to a reviewer,
+for the employee and date of an open rejection exception), and links it here. The server creates no attendance. The
+record must be for the same employee and date as the rejected entry and not cancelled. Without
+`state`, an `Open` exception moves to `Under review` and any other keeps its state.
+
+Answers `name`, `kind`, `state`, `cause`, `action_taken`, `attendance_record`, `correction_reason`, `reviewed_by`,
+`reviewed_at`, `revision` (the new one), and `request_id` when one was sent. Closing closes the exception's Inbox items and resolves its admin alert.
+
+Refusals (417 unless said otherwise), with `code` at the top of the answer:
+
+| Code | Why |
+|---|---|
+| `not_allowed` (403) | no review role; or the person rejected or marked it, it is their own attendance, or they are the supervisor under review |
+| `not_found` (404) | no such exception |
+| `changed` (`TimestampMismatchError`) | `revision` is not the exception's revision now: refresh before saving |
+| `exception_closed` | the exception is closed; a closed exception is final |
+| `cause_needed`, `action_needed` | closing needs a cause and the action taken |
+| `cause_unknown` | the cause is not one of `causes` |
+| `state_unknown` | the state is not `Under review` or `Closed` (nobody moves one back to `Open`) |
+| `action_too_long` | the action taken is over 2,000 characters |
+| `correction_reason_needed`, `correction_reason_too_long` | an attendance record needs a reason, at most 500 characters |
+| `attendance_not_found`, `attendance_cancelled`, `attendance_mismatch` | no such Attendance; it is cancelled; it is not for the rejected entry's employee and date |
+| `correction_not_for_kind` | a supervisor review has no attendance to link |
 
 ## Face attendance
 
@@ -452,9 +534,14 @@ answer, with `request_id` and `repeated: true`. Without it the call works as bef
 - **A worker whose face was deleted** ("Employment ended" or "Wrong face found"): only HR or the Field Attendance
   Manager register again (`hr_identity_check_needed` otherwise), and the registration waits for the project
   manager.
-- **The look-alike override** (a twin) waits for the project manager or an HR manager, as before.
-- Otherwise (a first registration, or again after the face model changed) the templates are used at once and the
-  phones get them at their next download.
+- **The look-alike override** (a twin) of a worker with a face in use waits for the project manager or an HR
+  manager, as before.
+- **A first registration waits for the project manager** (owner, 1 December 2026; until then it was used at once):
+  `awaiting_confirmation: true`, `kind: first`. Nothing of it is matched or sent to the phones until it is
+  confirmed, so the worker counts as not registered. Registering again while it waits replaces it, still as a first
+  registration. A first registration of a look-alike is a `first` too.
+- Again after the face model changed, for a worker with a face in use: the templates are used at once and the
+  phones get them at their next download, as before.
 
 The photographs are not kept. Refused when a photograph looks like a photo of a photo or a screen (`not_live`),
 when the face is already registered as another employee (`duplicate_face`; only HR and the Field Attendance Manager
@@ -521,7 +608,8 @@ enrolled`, `awaiting_confirmation`, `may_enrol`, and since P135 `face_state`, th
 Takes `site` (optional). Who: an HR manager (every site) or the site's project manager (approver). Answers
 `registrations[]`: `employee`, `employee_name`, `site`, `registered_by`, `registered_at`, `look_alike` (true for
 the look-alike override), `replaces_a_face` (true when templates are in use today), `may_decide` (false for the
-person's own registration), and since P135 `kind` (`second`, `look_alike`, `reregistration`, `after_deletion`),
+person's own registration), and since P135 `kind` (`first` since 1 December 2026, `second`, `look_alike`,
+`reregistration`, `after_deletion`),
 `requested_by` and `request_reason` (a re-registration's request), `failed_photos_score` (the new face against the
 failed photos), and `version` (the waiting registration's time, to send back with the decision). No templates, no
 photographs.
@@ -532,8 +620,8 @@ Takes `employee`, `decision` (`Confirm` or `Reject`) and `reason` (needed for `R
 and, optional (owner, 1 December 2026): `version` from `face_registrations_pending`, so a registration that changed
 since it was opened is not decided (`changed`, 417), and `request_id`, so a repeat gets the first answer.
 Who: the project manager of the worker's site or an HR manager, never the person who registered the face again nor
-the worker; a `reregistration` or `after_deletion` only the project manager (or the Field Attendance Manager for a
-worker without a site). `Confirm` puts the new templates in use, removes the old face's self-update templates and
+the worker; a `first`, `reregistration` or `after_deletion` only the project manager (or the Field Attendance
+Manager for a worker without a site). `Confirm` puts the new templates in use, removes the old face's self-update templates and
 starts the worker's failed attempts and picks afresh; `Reject` deletes them (a look-alike with no earlier face keeps
 no record, and its consent is ended). The request of a re-registration is closed as approved or rejected. Answers
 `employee`, `decision`, `record_removed`. The person who registered it is told.

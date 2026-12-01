@@ -345,7 +345,10 @@ class EntryPhoto(unittest.TestCase):
     def test_read_only_checked_and_limited_to_the_entrys_own_file(self):
         self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['GET'\]\)\s*def entry_photo\(name\):")
         body = self.API.split('def entry_photo(')[1].split('\ndef ')[0]
-        self.assertLess(body.index('entry_access(doc)'), body.index('get_content()'))
+        self.assertLess(body.index('seen_by(doc)'), body.index('get_content()'))
+        seen = self.API.split('def seen_by(')[1].split('\n\n\n')[0]
+        self.assertIn('entry_access(doc, user) or attendance_exception.may_see_entry(doc.name, user)', seen,
+                      'as before, and HR for a rejected entry with an exception (P156)')
         for part in ("'attached_to_doctype':'Field Attendance Entry'", "'attached_to_name':doc.name", "'is_private':1"):
             self.assertIn(part, body)
 

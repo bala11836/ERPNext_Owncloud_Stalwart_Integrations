@@ -217,7 +217,8 @@ def own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon,
 
 def may_correct(entry_type, captured_by, user, state, reason):
     """A returned own check-in is put right by the person who made it, on the same entry, with a word on what was
-    corrected. Anything else is refused."""
+    corrected. Anything else is refused. Since 1 December 2026 no approver returns an entry; one returned before
+    is still corrected here, so nothing old breaks."""
     if entry_type != 'Self' or captured_by != user:
         raise RuleError('This is not your check-in.', 'not_yours')
     if state == 'Rejected':
@@ -228,18 +229,42 @@ def may_correct(entry_type, captured_by, user, state, reason):
         raise RuleError('Say what you corrected.', 'reason_needed')
 
 
-# The project manager's decision (owner, 30 November 2026, on the developer's request): a rejection is final and
-# carries a reason; sending back to correct (Return) is a site setting, off by default.
-REVIEW_DECISIONS = ('Approve', 'Reject', 'Return')
+# The project manager's decision: Approve or Reject, and a rejection is final (owner, 30 November 2026). There is
+# no sending back to correct anywhere (owner, 1 December 2026: the Field Site setting `return_for_correction` is
+# gone), and a rejection needs no reason; it opens an attendance exception for HR and the admin (P156).
+REVIEW_DECISIONS = ('Approve', 'Reject')
 
 
-def review_decision(decision, return_allowed):
-    """The approver's decision as given, or a refusal: Approve or Reject always; Return only where the site allows it."""
+def review_decision(decision):
+    """The approver's decision as given, or a refusal. `Return`, which older apps may still send, is refused with
+    the code it had where a site did not allow it (`return_off`), so those apps show a refusal they already know."""
+    if decision == 'Return':
+        raise RuleError('Attendance is no longer sent back to correct. Approve or Reject it.', 'return_off')
     if decision not in REVIEW_DECISIONS:
         raise RuleError('Choose Approve or Reject.', 'decision_unknown')
-    if decision == 'Return' and not return_allowed:
-        raise RuleError('This site does not send attendance back to correct. Approve or Reject it.', 'return_off')
     return decision
+
+
+# The engineer's check (owner, 1 December 2026): no sending back there either. The engineer confirms (`Verify`, a
+# remark optional) or flags it with a remark (`Flag`); either way the entry goes on to the project manager.
+VERIFY_DECISIONS = ('Verify', 'Flag')
+REMARKS_LIMIT = 2000
+
+
+def verify_decision(decision, remarks):
+    """(decision, remarks) of the engineer's check, or a refusal. `Return`, which older apps may still send, is refused
+    with the code `return_off`."""
+    remarks = str(remarks or '').strip()
+    if decision == 'Return':
+        raise RuleError('Attendance is no longer sent back to correct. Verify it, or flag it with a remark for the '
+                        'project manager.', 'return_off')
+    if decision not in VERIFY_DECISIONS:
+        raise RuleError('Choose Verify or Flag.', 'decision_unknown')
+    if len(remarks) > REMARKS_LIMIT:
+        raise RuleError('Keep remarks under 2,000 characters.', 'remarks_too_long')
+    if decision == 'Flag' and not remarks:
+        raise RuleError('Say what the project manager should look at.', 'reason_needed')
+    return decision, remarks
 
 
 def verification_needed(site_setting, engineer_capture, assigned_engineer):

@@ -823,16 +823,14 @@ class Review(Base):
         else:
             sys.modules['erpnext_drive_integrations.admin_alerts.api'] = self.saved_alerts
 
-    def test_at_the_percent_hr_the_pm_and_the_admin_are_told_once_in_a_rolling_7_days(self):
-        review = self.m.sync.hand_review
-        self.assertTrue(review('sup@x', 'SITE-1'), '2 of 20 is 10 %')
-        self.assertEqual(self.told, [(['hr@x', 'pm@x'], 'Supervisor review: many marks by hand in 7 days')])
-        (alert,), = [self.raised]
-        self.assertTrue(alert['key'].startswith('face-hand-review:2026-12-01:'))
-        self.assertNotIn('sup@x', alert['key'])
-        self.assertFalse(review('sup@x', 'SITE-1'), 'once in 7 days')
-        self.assertEqual(self.frappe.cached, {'custom_hr:face-hand-review:sup@x': 1})
-        self.assertEqual(len(self.told), 1)
+    def test_at_the_percent_the_review_opens_an_exception(self):
+        # P156 merged: the exception (attendance_exception.open_supervisor_review) tells HR and the admin and keeps
+        # it to one per supervisor in a rolling 7 days; its own tests cover that.
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        opened = []
+        self.patch(attendance_exception, 'open_supervisor_review', lambda *a: opened.append(a) or 'EXC-1')
+        self.assertEqual(self.m.sync.hand_review('sup@x', 'SITE-1'), 'EXC-1', '2 of 20 is 10 %')
+        self.assertEqual(opened, [('sup@x', 'SITE-1', 2, 20, 10.0, NOW - timedelta(days=7), NOW)])
 
     def test_below_the_percent_nothing(self):
         self.hands = 1
@@ -843,15 +841,17 @@ class Review(Base):
         self.assertTrue(self.m.offline.review_reached(3, 0, 10), 'offline hand marks not yet in an entry')
         self.assertFalse(self.m.offline.review_reached(0, 0, 10))
 
-    def test_no_face_data_and_no_names_in_the_text(self):
-        text = (HR / 'face_sync.py').read_text(encoding='utf-8')
-        due = text.split('def supervisor_review_due(')[1].split('\ndef ')[0]
-        message = due.split('text = (')[1].split(')\n')[0]
-        for word in ('template', 'probe', 'score', 'photo', 'employee', '{supervisor}', 'user'):
-            self.assertNotIn(word, message, word)
-        self.assertEqual(self.raised, [])
-        self.m.sync.supervisor_review_due('sup@x', 'SITE-1', 2, 20, 10, NOW - timedelta(days=7), NOW)
-        self.assertNotIn('sup@x', self.raised[0]['detail'])
+    def test_a_due_review_opens_one_supervisor_review_exception(self):
+        # P156 merged (owner, 1 December 2026): one review, and it is an exception for HR and the admin. The review
+        # line (10) decides when; the exception records the supervisor's own share (2 of 20 = 10.0 %).
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        opened = []
+        self.patch(attendance_exception, 'open_supervisor_review', lambda *a: opened.append(a) or 'EXC-1')
+        self.assertEqual(self.m.sync.supervisor_review_due('sup@x', 'SITE-1', 2, 20, 10, NOW - timedelta(days=7), NOW),
+                         'EXC-1')
+        self.assertEqual(opened, [('sup@x', 'SITE-1', 2, 20, 10.0, NOW - timedelta(days=7), NOW)])
+        self.m.sync.supervisor_review_due('sup@x', 'SITE-1', 3, 0, 10, NOW - timedelta(days=7), NOW)
+        self.assertEqual(opened[-1][4], 100.0, 'hand marks not yet in an entry count as all of them')
 
     def test_the_review_acts_in_one_function_with_the_agreed_arguments(self):
         # The coordinator, 1 December 2026: after the merge with P156 this opens a "Supervisor review" exception.

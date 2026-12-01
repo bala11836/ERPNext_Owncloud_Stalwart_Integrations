@@ -26,10 +26,13 @@ permission_query_conditions = {
     "Field Assignment Event": "erpnext_drive_integrations.custom_hr.permissions.event_query",
     "Field Site": "erpnext_drive_integrations.custom_hr.permissions.site_query",
     "Field Face Capture": "erpnext_drive_integrations.custom_hr.permissions.face_capture_query",
+    # P156: only the roles that review attendance exceptions see them
+    "Field Attendance Exception": "erpnext_drive_integrations.custom_hr.attendance_exception.query",
 }
 has_permission = {doctype: "erpnext_drive_integrations.custom_hr.permissions.has_permission" for doctype in [
     "Field Attendance Entry", "Field Worker Assignment", "Field Shift Allocation", "Field Assignment Event", "Field Site", "Field Face Capture"
 ]}
+has_permission["Field Attendance Exception"] = "erpnext_drive_integrations.custom_hr.attendance_exception.has_permission"
 website_route_rules = [{"from_route": "/field-team", "to_route": "field_team"},
                        {"from_route": "/face-trial", "to_route": "face_trial"}]
 
@@ -41,4 +44,6 @@ scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr
                               "erpnext_drive_integrations.custom_hr.face_phone.refresh_revocations",
                               "erpnext_drive_integrations.custom_hr.face_phone.sweep",
                               "erpnext_drive_integrations.custom_hr.face_phone.prune_changes",
-                              "erpnext_drive_integrations.custom_hr.face_attempts.purge"]}
+                              "erpnext_drive_integrations.custom_hr.face_attempts.purge",
+                              # P156: attendance exceptions still open after the set days
+                              "erpnext_drive_integrations.custom_hr.attendance_exception.remind"]}

@@ -148,6 +148,9 @@ class World:
         return [Row(r) for r in self.log.values() if r['request_id'] == values[0]]
 
     def exists(self, doctype, name=None):
+        if isinstance(name, dict):  # P156's has_confirmed_face: {'employee': ..., 'templates': ['is', 'set']}
+            row = self.enrolments.get(name.get('employee')) or {}
+            return doctype == face_service.ENROLMENT and bool(row.get('templates'))
         return doctype == face_service.ENROLMENT and name in self.enrolments
 
     def set_value(self, doctype, name, values, update_modified=True):
@@ -195,7 +198,11 @@ class FaceEnrolOnce(unittest.TestCase):
         self.assertNotIn('repeated', first)
         again = self.enrol(RID)
         self.assertEqual(again, dict(first, repeated=True), 'the first answer, word for word')
-        self.assertEqual(self.registered, ['EMP-1'], 'one registration: the phones get one new face')
+        self.assertEqual(list(self.world.enrolments), ['EMP-1'], 'one registration')
+        # Since P156 (owner, 1 December 2026) a first registration waits for the project manager, so the phones get
+        # no new face yet; a resend changes nothing either.
+        self.assertTrue(self.world.enrolments['EMP-1'].get('awaiting_confirmation'))
+        self.assertEqual(self.registered, [], 'nothing reaches the phones before the project manager confirms')
         self.assertEqual(list(self.world.consents), ['CONSENT-1'], 'no second consent record')
         self.assertEqual(self.world.consents['CONSENT-1']['status'], 'Active', 'the consent is not replaced')
         self.assertEqual(self.world.saved, [], 'nothing saved again')

@@ -71,6 +71,7 @@ private companion.
 | C9 | Uncertain matches and the offline queue (P95) | supervisor, project manager | after capture or sync | designed | — | no |
 | C10 | Legal opinion on face attendance (P95) | owner | see P95 | designed | — | yes |
 | C11 | Team tasks: the level of each designation, a person's projects and departments at onboarding, giving and following tasks, leavers' open tasks (P121) | HR manager, managers, everyone | new designation, onboarding, move, daily work, person leaves | partly | [team tasks](team-tasks.md) (draft) | no |
+| C12 | Review an attendance exception (a rejection, or a supervisor review after many marks by hand): find the cause (supervisor, process, technical, other), record the action taken, link the attendance HR recorded when the worker did work, close it (P156) | HR, admin | each rejection; reminder after the set days | designed | [attendance exception review](attendance-exception-review.md) | no |
 
 ### D. Mail
 

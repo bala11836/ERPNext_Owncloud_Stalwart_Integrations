@@ -210,6 +210,7 @@
         "tests/test_custom_hr_face_review.py",
         "tests/test_custom_hr_face_addon.py",
         "tests/test_custom_hr_face_rules.py",
+        "tests/test_custom_hr_exception.py",
         "tools/fetch_face_addon.py",
         "tests/attestation/**"
       ],
@@ -236,7 +237,8 @@
         "tests/test_custom_hr_face_sync_mock.py",
         "tests/test_custom_hr_face_review.py",
         "tests/test_custom_hr_face_addon.py",
-        "tests/test_custom_hr_face_rules.py"
+        "tests/test_custom_hr_face_rules.py",
+        "tests/test_custom_hr_exception.py"
       ],
       "upstream": [
         {

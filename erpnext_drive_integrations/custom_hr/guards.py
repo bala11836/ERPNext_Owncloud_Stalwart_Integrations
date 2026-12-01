@@ -144,6 +144,12 @@ def validate_attendance(doc,method=None):
     # Leave approval (HRMS) creates On Leave / Half Day attendance itself; presence still needs field evidence.
     if doc.is_new() and not doc.get('custom_field_entry') and doc.status in HR_LEAVE_STATUSES and doc.get('leave_type'):return
     if (doc.get('custom_field_entry') or (doc.is_new() and frappe.db.exists('Field Worker Assignment',{'employee':doc.employee}))) and not doc.flags.field_service:
+        # P156 (owner, 1 December 2026): HR records the day itself when its investigation of a rejection found that
+        # the worker did work: a reviewer, for the employee and date of an open rejection exception.
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        if doc.is_new() and not doc.get('custom_field_entry') and attendance_exception.allows_hr_attendance(
+                doc.employee, doc.attendance_date, frappe.session.user):
+            return
         frappe.throw('Approved field attendance must be changed through the field attendance review process.',frappe.PermissionError)
 
 

@@ -20,7 +20,6 @@
     "face_live_step_required",
     "face_attendance",
     "own_checkin_face",
-    "return_for_correction",
     "engineer_verification",
     "members",
     "assets"
@@ -130,13 +129,6 @@
       "options": "Not required\nRequired",
       "default": "Not required",
       "description": "Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server; a selfie is then always needed. Not required: as before."
-    },
-    {
-      "fieldname": "return_for_correction",
-      "label": "Approvers may send attendance back to correct (Return)",
-      "fieldtype": "Check",
-      "default": "0",
-      "description": "Off: the project manager approves or rejects; a rejection is final."
     },
     {
       "fieldname": "engineer_verification",

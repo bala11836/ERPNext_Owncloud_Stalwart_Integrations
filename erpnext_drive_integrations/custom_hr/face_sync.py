@@ -378,30 +378,15 @@ def hand_review(user, site):
 
 
 def supervisor_review_due(supervisor, site, hand_marks, team_marks, percent, window_from, window_to):
-    """THE ONE PLACE a due supervisor review acts (P155; keep these arguments: after the merge with P156 it opens a
-    "Supervisor review" exception with the same ones). Today: HR, the site's project managers (notices) and the admin
-    (the alert inbox) are told, at most once per supervisor in a rolling 7 days. No names, no workers and no face data
-    in the texts; the notice links the supervisor's user. Returns True when told now."""
-    key = f'custom_hr:face-hand-review:{supervisor}'
-    if frappe.cache.get_value(key):
-        return False
-    frappe.cache.set_value(key, 1, expires_in_sec=face_offline.WEEK_DAYS * 24 * 3600)
-    share = round(hand_marks * 100 / team_marks) if team_marks else 100
-    text = (f'A supervisor marked {hand_marks} of {team_marks} team marks between {window_from:%d %b %H:%M} and '
-            f'{window_to:%d %b %H:%M} by hand or by a picked name, {share} % (the review line is {percent} %). Review '
-            f'their marks of these 7 days.')
-    face_service.tell(face_service.hr_managers() + face_service.site_approvers(site),
-                      'Supervisor review: many marks by hand in 7 days', 'User', supervisor, skip=supervisor)
-    try:
-        from erpnext_drive_integrations.admin_alerts import api as alerts
-        if alerts.enabled():
-            alerts.upsert('custom_hr', alerts.validate({
-                'key': f'face-hand-review:{window_to:%Y-%m-%d}:{hashlib.sha256(supervisor.encode()).hexdigest()[:12]}',
-                'severity': 'warning', 'title': 'Supervisor review: many marks by hand in 7 days', 'detail': text,
-                'link': '/app/field-face-attempt?kind=hand'}))
-    except Exception:  # the inbox is the admin's; the notices above already reached HR and the project manager
-        frappe.log_error(title='Supervisor review alert not raised')
-    return True
+    """THE ONE PLACE a due supervisor review acts (P155). Since P156 (owner, 1 December 2026: one review, and it is an
+    exception): it opens one "Supervisor review" exception (`attendance_exception.open_supervisor_review`), which tells
+    HR and the admin (bell, Inbox, alert inbox, no names) and is reviewed and closed like a rejection; at most one per
+    supervisor in a rolling 7 days. `percent` is the review line; the exception records the supervisor's own share.
+    Returns the exception's name."""
+    from erpnext_drive_integrations.custom_hr import attendance_exception
+    share = round(hand_marks * 100 / team_marks, 1) if team_marks else 100.0
+    return attendance_exception.open_supervisor_review(supervisor, site, hand_marks, team_marks, share, window_from,
+                                                       window_to)
 
 
 def _mark_by_hand_notice(employee, site, user, limits):

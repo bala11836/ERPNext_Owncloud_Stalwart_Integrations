@@ -443,40 +443,36 @@ def submit_entry(name, actor=None):
     return {'name':doc.name,'state':doc.state}
 
 
-def mark_verified(doc, user, method):
+def mark_verified(doc, user, method, flagged=False, remarks=''):
     doc.state = 'Verified'
     doc.verified_by = user
     doc.verified_at = now_datetime()
     doc.verification_method = method
+    doc.verification_flagged = cint(flagged)
+    doc.verification_remarks = remarks
 
 
 def verify_entry(name, decision, remarks='', revision=None):
+    """The engineer's check: `Verify` (a remark optional) or `Flag` (with a remark); either way the entry is Verified
+    and goes on to the project manager, marked when flagged. Nobody sends an entry back any more (owner, 1 December
+    2026): `Return` is refused with `return_off`, and no path sets an entry to Returned."""
     user = require_user()
     doc = lock_doc('Field Attendance Entry', name)
     if not can_verify(doc, user):
         frappe.throw('Only the assigned engineer can verify this record.', frappe.PermissionError)
     check_revision(doc, revision)
-    if doc.state == 'Verified' and doc.verified_by == user and decision == 'Verify':
-        return {'name': doc.name, 'state': doc.state}
+    if doc.state == 'Verified' and doc.verified_by == user and decision in domain.VERIFY_DECISIONS:
+        return {'name': doc.name, 'state': doc.state, 'flagged': bool(doc.get('verification_flagged'))}
     if doc.state != 'Pending Verification':
         frappe.throw('This record is not pending verification.')
-    if decision not in ('Verify', 'Return'):
-        frappe.throw('Choose Verify or Return.')
-    remarks = review_remarks(remarks, decision)
-    if decision == 'Verify':
-        mark_verified(doc, user, 'Manual')
-    else:
-        doc.state = 'Returned'
-    doc.review_remarks = remarks
-    doc.reviewed_by = user
-    doc.reviewed_at = now_datetime()
+    decision, remarks = fail_rule(domain.verify_decision, decision, remarks)
+    flagged = decision == 'Flag'
+    mark_verified(doc, user, 'Manual', flagged, remarks)
     doc.revision += 1
     save(doc)
-    if decision == 'Verify':
-        notify_approvers(doc, user)
-    else:
-        notify(doc.captured_by, 'Attendance returned for correction', doc)
-    return {'name': doc.name, 'state': doc.state, 'revision': doc.revision}
+    notify_approvers(doc, user, 'Attendance flagged by the engineer: please review' if flagged
+                     else 'Attendance ready for review')
+    return {'name': doc.name, 'state': doc.state, 'revision': doc.revision, 'flagged': flagged}
 
 
 def check_revision(doc, revision):
@@ -506,13 +502,11 @@ def ready_for_approval(doc):
 
 
 def review_remarks(remarks, decision):
+    """Remarks are optional and at most 2,000 characters. A rejection needs no reason (owner, 1 December 2026: it
+    opens an attendance exception, P156, where HR and the admin find the cause)."""
     remarks = str(remarks or '').strip()
     if len(remarks) > 2000:
         frappe.throw('Keep review remarks under 2,000 characters.')
-    if decision == 'Return' and not remarks:
-        frappe.throw('Explain what needs correcting.')
-    if decision == 'Reject' and not remarks:
-        stop('Say why this attendance is rejected.', 'reason_needed')
     return remarks
 
 
@@ -656,8 +650,8 @@ def self_checkout(data):
 
 
 def review_many(names,decision,remarks=''):
-    """Approve, reject or (where the site allows it) return several entries; each is reviewed on its own (all rules apply), one failure does not stop
-    the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
+    """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
+    own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103)."""
     require_user()
     seen={}
@@ -712,11 +706,6 @@ def approve_without_review(doc, own_site_approver=False):
     return True
 
 
-def return_allowed(site):
-    """Field Site `return_for_correction`: may the approver send an entry back to correct (off by default)."""
-    return bool(frappe.db.get_value('Field Site',site,'return_for_correction'))
-
-
 def review_entry(name,decision,remarks='',revision=None):
     user = require_user()
     doc = lock_entry_for_submission(name)
@@ -725,17 +714,24 @@ def review_entry(name,decision,remarks='',revision=None):
         frappe.throw('A different approver must review this verified record.', frappe.PermissionError)
     check_revision(doc, revision)
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
-    if doc.state=='Rejected' and decision=='Reject':return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision}
+    from erpnext_drive_integrations.custom_hr import attendance_exception
+    if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
+        return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,
+                'exception':attendance_exception.exception_of(doc.name)}
     if not ready_for_approval(doc):
         frappe.throw('This record is not ready for final approval.')
-    # Approve or Reject (final, with a reason); Return only where the site allows it (owner, 30 November 2026).
-    fail_rule(domain.review_decision,decision,return_allowed(doc.site))
+    # Approve, or Reject: final, no reason needed, and it opens an attendance exception for HR and the admin. There
+    # is no sending back to correct (owner, 1 December 2026; P156).
+    fail_rule(domain.review_decision,decision)
     remarks = review_remarks(remarks, decision)
     if decision=='Approve':
         lock_employee(doc.employee)
         if existing_attendance(doc):frappe.throw('HR attendance already exists for this worker and shift. Ask HR to resolve the conflict; nothing was overwritten.')
         hr_attendance(doc)
-    else:doc.state='Rejected' if decision=='Reject' else 'Returned'
+    else:doc.state='Rejected'
     doc.review_remarks=remarks;doc.reviewed_by=user;doc.reviewed_at=now_datetime();doc.revision+=1;save(doc)
     notify(doc.captured_by,'Attendance rejected: the day is not counted' if doc.state=='Rejected' else f'Attendance {doc.state.lower()}',doc)
-    return {'name':doc.name,'state':doc.state,'attendance':doc.attendance,'revision':doc.revision}
+    answer={'name':doc.name,'state':doc.state,'attendance':doc.attendance,'revision':doc.revision}
+    if doc.state=='Rejected':
+        answer['exception']=attendance_exception.open_for(doc,user)  # in the rejection's transaction, once per entry
+    return answer

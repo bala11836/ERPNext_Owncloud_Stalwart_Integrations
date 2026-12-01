@@ -295,14 +295,10 @@ class Watch(unittest.TestCase):
         self.assertNotIn('watch(', function('face_sync', 'after_pick'))
         self.assertEqual(face_offline.week_key(datetime(2026, 11, 30)), '2026-w49')
 
-    def test_the_alert_goes_through_the_inbox_without_face_data(self):
+    def test_the_review_opens_an_exception(self):
         due = function('face_sync', 'supervisor_review_due')
-        self.assertIn('alerts.upsert(', due)
-        self.assertIn('alerts.validate(', due)
-        self.assertIn('face_service.hr_managers() + face_service.site_approvers(site)', due)
-        for word in ('template', 'probe', 'score', 'photo', '{supervisor}'):
-            self.assertNotIn(word, due.split('text = ')[1].split(')\n')[0], word)
-
+        self.assertIn('attendance_exception.open_supervisor_review(', due)
+        self.assertNotIn('text = ', due)
 
 class OfflineTime(unittest.TestCase):
     def test_a_capture_some_days_old_is_accepted_but_marked_for_the_project_manager(self):

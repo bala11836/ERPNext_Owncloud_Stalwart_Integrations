@@ -52,7 +52,9 @@
     "verification_required",
     "verified_by",
     "verified_at",
-    "verification_method"
+    "verification_method",
+    "verification_flagged",
+    "verification_remarks"
   ],
   "fields": [
   {
@@ -119,6 +121,20 @@
    "label": "Verification method",
    "fieldtype": "Select",
    "options": "\nManual\nEngineer capture",
+   "read_only": 1
+  },
+  {
+   "fieldname": "verification_flagged",
+   "label": "Flagged by the engineer",
+   "fieldtype": "Check",
+   "default": "0",
+   "read_only": 1,
+   "description": "The engineer passed it on to the project manager with a remark (P156, 1 December 2026): look at it more carefully."
+  },
+  {
+   "fieldname": "verification_remarks",
+   "label": "Engineer's remark",
+   "fieldtype": "Small Text",
    "read_only": 1
   },
     {
@@ -407,6 +423,10 @@
     },
     {
       "role": "Field Attendance Approver",
+      "read": 1
+    },
+    {
+      "role": "HR Manager",
       "read": 1
     }
   ],

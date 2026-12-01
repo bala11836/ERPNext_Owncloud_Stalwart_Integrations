@@ -529,6 +529,8 @@ class ServerInboxTest {
         compose.waitForIdle()
         waitFor("Check-out to confirm")
         absent("My Own Day")
+        // S1: exactly the one check-in of someone else to confirm.
+        assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
     }
 
     @Test

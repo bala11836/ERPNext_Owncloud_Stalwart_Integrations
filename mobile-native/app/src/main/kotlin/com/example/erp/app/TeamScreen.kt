@@ -338,7 +338,7 @@ fun TeamScreen(
             view == TeamView.MARK && site != null && sheet != null && shift != null && worker != null -> ({
                 MarkView(
                     worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team, run, presentBlocked(worker),
-                    reregister = siteFaces?.reregister?.takeIf { siteFaces.face(worker.employee) == WorkerFace.REGISTERED },
+                    reregister = siteFaces?.reregister?.takeIf { siteFaces.face(worker.employee) == WorkerFace.REGISTERED && Attendance.mayAskReregistration(worker, facts.user) },
                     // A late answer for a worker no longer open (a tablet, Back) is dropped.
                     onForm = { form = it }, onPhoto = { who, shot, mark -> if (who == openWorker) { photo = shot; faceMark = mark } }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
                     onSave = { saveMark(site, shift, sheet, worker) },
@@ -453,14 +453,14 @@ private fun TeamList(
                         val state = EntryState.of(row.state)
                         val (action, why) = markAction(row)
                         // The face as the server says it (P159), read-only; a face that is not usable says so in [why] already.
-                        val face = facePeople.firstOrNull { it.employee == row.employee }?.takeIf { it.face == WorkerFace.REGISTERED }?.let { "face " + FaceRegistration.stateWords(it) }
+                        val face = facePeople.firstOrNull { it.employee == row.employee }?.takeIf { it.face == WorkerFace.REGISTERED }?.let { if (it.event == FaceRegistration.REPLACED) FaceRegistration.stateWords(it) else "face registered" }
                         val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, "a team change waits for approval".takeIf { row.teamRequestPending }, face, why).joinToString(" · ")
                         // Marking and changing need a connection; looking at an entry is tried in any case.
                         val tap = action?.takeIf { facts.online || it == WorkerAction.OPEN }
                         RowCard(R.drawable.ic_person, row.employeeName, line, pill = attendanceKind(state.tone) to state.word, onClick = tap?.let { { onWorker(row, it) } })
                     }
                     // Workers who left the company, their face removed (P159, `removed[]`).
-                    for (gone in facePeople.filter { it.event == FaceRegistration.REMOVED }) Text("${gone.name ?: gone.employee} · ${FaceRegistration.stateWords(gone)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                    for (gone in facePeople.filter { it.event == FaceRegistration.REMOVED && it.site == site.name }) Text("${gone.name ?: gone.employee} · ${FaceRegistration.stateWords(gone)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                     when {
                         counts.toSend == 0 -> Text("Nothing to send: none of your drafts is waiting.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                         // Nothing is offered that cannot be sent now; a PM anywhere sends nothing (T30), and is told so.

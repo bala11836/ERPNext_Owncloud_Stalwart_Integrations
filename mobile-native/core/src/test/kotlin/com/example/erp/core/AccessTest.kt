@@ -143,6 +143,9 @@ class AccessTest {
         // 6fb435cb: face files only for supervisors, engineers, HR Execs, the HR Head and the admin.
         assertEquals("an HR user who registers nowhere", true, Access.faceWithdrawn(Access.facts(answer("hr" to true))))
         assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true, "hr_head" to true))))
+        // M3: face work for an engineer alone and for the admin alone.
+        assertEquals(true, Access.faceWork(Access.facts(answer("employee" to "E1", "sites" to listOf(site("verifier"))))!!))
+        assertEquals(true, Access.faceWork(Access.facts(answer("manager" to true))!!))
         assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true, "sites" to listOf(site("hr_exec", "may_register"))))))
         assertEquals("nobody known: nothing is wiped on a guess", false, Access.faceWithdrawn(null))
     }

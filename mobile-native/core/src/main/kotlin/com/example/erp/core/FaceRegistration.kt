@@ -55,7 +55,7 @@ data class Agreement(val version: String, val text: String)
  * One worker of `face_people`. [mayEnrol]: the person may register this face. [event]: P159 `face_event`, `replaced`
  * (a confirmed re-registration replaced the face) or `removed` (one of `removed[]`: the worker left), on [eventOn].
  */
-data class FacePerson(val employee: String, val name: String?, val face: WorkerFace, val mayEnrol: Boolean, val event: String? = null, val eventOn: java.time.LocalDate? = null)
+data class FacePerson(val employee: String, val name: String?, val face: WorkerFace, val mayEnrol: Boolean, val event: String? = null, val eventOn: java.time.LocalDate? = null, val site: String? = null)
 
 /** One straight-on frame for `face_enrol`: the photo and its five points `[x, y]` in the photo's pixels. */
 data class EnrolShot(val photo: String, val points: List<Pair<Double, Double>>)
@@ -101,7 +101,6 @@ object FaceRegistration {
     const val NEEDS_SERVER = "Registration needs the server. Try again with signal."
     const val SENT = "Sent. Waiting for the project manager."
     const val REGISTERED = "Registered."
-    const val NO_RECORD = "Nobody can be registered from this phone: your sign-in has no employee record. Ask HR."
     const val OWN_FACE = "You cannot register your own face. HR registers it."
     const val AFTER_DELETION = "This worker's face was deleted. Only HR or the admin can register it again."
     const val NO_AGREEMENT = "The face agreement could not be loaded. Try again with signal."
@@ -174,7 +173,8 @@ object FaceRegistration {
         "face_part_not_granted" -> Attendance.NO_FACE_PART
         "engine_off" -> Attendance.ENGINE_OFF
         "worker_has_no_site" -> "This worker has no site yet. Ask your admin to assign one."
-        "reregistration_not_open" -> "Re-registration is not open for this worker yet."
+        // M2: the server's own sentence carries the counts (how many failed checks or hand marks are still needed).
+        "reregistration_not_open" -> readable(server) ?: "Re-registration is not open for this worker yet."
         "employment_not_ended" -> "This worker's employment has not ended."
         "employee_inactive" -> "This worker is no longer active."
         // R12 (P159): nobody removes a face; it goes when the employee leaves.
@@ -199,7 +199,7 @@ object FaceRegistration {
             val employee = w["employee"] as? String ?: return@mapNotNull null
             if (me != null && employee.trim().equals(me.trim(), ignoreCase = true)) return@mapNotNull null
             FacePerson(employee, w["employee_name"] as? String, FacePicks.workerFace(w["face_state"] as? String), w["may_enrol"] == true,
-                (w["face_event"] as? String)?.takeIf { it == REPLACED }, eventOn(w))
+                (w["face_event"] as? String)?.takeIf { it == REPLACED }, eventOn(w), w["site"] as? String)
         }
     }
 
@@ -207,7 +207,7 @@ object FaceRegistration {
     fun removed(rows: Any?, me: String? = null): List<FacePerson> = (rows as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.mapNotNull { w ->
         val employee = (w["employee"] as? String)?.takeIf { w["face_event"] == REMOVED } ?: return@mapNotNull null
         if (me != null && employee.trim().equals(me.trim(), ignoreCase = true)) return@mapNotNull null
-        FacePerson(employee, w["employee_name"] as? String, WorkerFace.NOT_REGISTERED, mayEnrol = false, event = REMOVED, eventOn = eventOn(w))
+        FacePerson(employee, w["employee_name"] as? String, WorkerFace.NOT_REGISTERED, mayEnrol = false, event = REMOVED, eventOn = eventOn(w), site = w["site"] as? String)
     }
 
     private fun eventOn(w: Map<*, *>) = (w["face_event_at"] as? String)?.let { Attendance.time(it)?.toLocalDate() ?: Attendance.day(it) }
@@ -223,7 +223,8 @@ object FaceRegistration {
         val on = person.eventOn?.let { " on ${Format.date(it)}" }.orEmpty()
         return when {
             person.event == REMOVED -> "face removed$on: the worker left the company"
-            person.face == WorkerFace.REGISTERED -> "registered" + (if (person.event == REPLACED) ", face replaced$on" else "")
+            person.face == WorkerFace.REGISTERED && person.event == REPLACED -> "face replaced$on"
+            person.face == WorkerFace.REGISTERED -> "registered"
             person.face == WorkerFace.WAITING_FOR_PM -> FacePicks.WAITING_FOR_PM_WORDS
             else -> "not registered"
         }

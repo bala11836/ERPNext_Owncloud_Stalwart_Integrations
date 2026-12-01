@@ -888,7 +888,15 @@ class AttendanceScreensTest {
     fun aSupervisorAsksForAReRegistrationWithAReason() {
         val asked = mutableListOf<Pair<String, String>>()
         val faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED }, reregister = { employee, reason, done -> asked += employee to reason; done(com.example.erp.core.FaceRegistration.REREGISTRATION_ASKED) })
-        showTeam(Script(), team(one, site = faceSite), faces = faces)
+        // M1: only the worker's own supervisor as the team row names them, never for another team's worker.
+        showTeam(Script(), team(one.copy(supervisor = "me@example.com"), worker("EMP-2", "Worker Two").copy(supervisor = "other@example.com"),
+            worker("EMP-3", "Worker Three").copy(supervisor = "me@example.com", otherTeam = true), site = faceSite).copy(user = "me@example.com"), faces = faces)
+        tap("Worker Two")
+        absent("Ask for re-registration")
+        back()
+        tap("Worker Three")
+        absent("Ask for re-registration")
+        back()
         tap("Worker One")
         tap("Ask for re-registration")
         compose.onNode(hasText("Send the request") and hasClickAction()).assertIsNotEnabled()
@@ -903,11 +911,14 @@ class AttendanceScreensTest {
     fun theTeamShowsTheFacesAsTheServerSaysThem() {
         val people = listOf(
             com.example.erp.core.FacePerson("EMP-1", "Worker One", com.example.erp.core.WorkerFace.REGISTERED, false, com.example.erp.core.FaceRegistration.REPLACED, today),
-            com.example.erp.core.FacePerson("EMP-9", "Worker Nine", com.example.erp.core.WorkerFace.NOT_REGISTERED, false, com.example.erp.core.FaceRegistration.REMOVED, today),
+            com.example.erp.core.FacePerson("EMP-9", "Worker Nine", com.example.erp.core.WorkerFace.NOT_REGISTERED, false, com.example.erp.core.FaceRegistration.REMOVED, today, site = faceSite.name),
+            // Another site's leaver is not listed here (S2).
+            com.example.erp.core.FacePerson("EMP-8", "Worker Eight", com.example.erp.core.WorkerFace.NOT_REGISTERED, false, com.example.erp.core.FaceRegistration.REMOVED, today, site = "OTHER-SITE"),
         )
         showTeam(Script(), team(one, site = faceSite), faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED }, people = people))
-        shown("face registered, face replaced on")
+        shown("face replaced on")
         shown("Worker Nine · face removed on")
+        absent("Worker Eight")
     }
 
     /** Walk F12: a shown photo can be hidden again. */

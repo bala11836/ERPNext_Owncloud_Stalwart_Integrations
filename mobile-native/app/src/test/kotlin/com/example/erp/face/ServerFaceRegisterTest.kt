@@ -169,7 +169,7 @@ class ServerFaceRegisterTest {
             FacePerson("EMP-9", "Worker Nine", WorkerFace.NOT_REGISTERED, false, FaceRegistration.REMOVED, java.time.LocalDate.of(2026, 11, 28)),
         ))
         show(hrOrAdmin = true)
-        shown("Worker Three · registered, face replaced on 30 Nov 2026")
+        shown("Worker Three · face replaced on 30 Nov 2026")
         shown("Worker Nine · face removed on 28 Nov 2026: the worker left the company")
         assertEquals(0, compose.onAllNodesWithText("Remove", substring = true).fetchSemanticsNodes().size)
         assertEquals("a removed face is not registered again here", 0, compose.onAllNodesWithText("Register Worker Nine").fetchSemanticsNodes().size)
@@ -205,6 +205,35 @@ class ServerFaceRegisterTest {
         }
         val server = com.example.erp.app.ServerAttendance(reader, com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, com.example.erp.core.Tracer())
         val got = server.facePeople(listOf("S1"), "EMP-SUP").list!!
-        assertEquals(listOf("registered, face replaced on 30 Nov 2026", "face removed on 28 Nov 2026: the worker left the company"), got.map(FaceRegistration::stateWords))
+        assertEquals(listOf("face replaced on 30 Nov 2026", "face removed on 28 Nov 2026: the worker left the company"), got.map(FaceRegistration::stateWords))
+    }
+
+    /**
+     * M3: a re-registration from My team through the real ServerAttendance: the same request ID after no answer (kept
+     * in the store that outlives the screen), a new one after a final answer (taken or refused), or another reason.
+     */
+    @Test
+    fun aReRegistrationKeepsItsRequestIdUntilAFinalAnswer() {
+        val replies = ArrayDeque(listOf<com.example.erp.core.Reply>(
+            com.example.erp.core.Reply.NoConnection("no signal"),
+            com.example.erp.core.Reply.Answer(200, fields = mapOf("request" to "FRR-1", "state" to "Open")),
+            com.example.erp.core.Reply.Answer(417, "Two more failed checks are needed.", mapOf("code" to "reregistration_not_open")),
+            com.example.erp.core.Reply.Answer(200, fields = mapOf("request" to "FRR-2", "state" to "Open")),
+        ))
+        val ids = mutableListOf<String?>()
+        val writer = com.example.erp.core.Transport { _, args, _ -> ids += args["request_id"]; replies.removeFirst() }
+        val server = com.example.erp.app.ServerAttendance(com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }, writer, com.example.erp.core.Tracer())
+        val store = mutableMapOf<String, Unanswered>()
+        val reason = "Failed again and again"
+        server.askReregistration("EMP-1", reason, store)
+        assertEquals("kept for the same request", 1, store.size)
+        assertEquals(FaceRegistration.REREGISTRATION_ASKED, server.askReregistration("EMP-1", reason, store))
+        assertEquals("no answer, then the same request", ids[0], ids[1])
+        assertEquals(0, store.size)
+        // M2: the server's own sentence, with its counts.
+        assertEquals("Two more failed checks are needed.", server.askReregistration("EMP-1", reason, store))
+        assertNotEquals("a final answer: a new request", ids[1], ids[2])
+        server.askReregistration("EMP-1", reason, store)
+        assertNotEquals("after a refusal: a new request", ids[2], ids[3])
     }
 }

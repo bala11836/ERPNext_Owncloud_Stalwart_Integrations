@@ -1644,8 +1644,11 @@ class ScreensTest {
         val facts = com.example.erp.core.Access.facts(mapOf("user" to "sup@example.com", "employee" to "E2", "hr" to false, "hr_head" to false, "manager" to false,
             "sites" to listOf(site), "check_in_sites" to emptyList<Any>(), "contract" to "a6edef44805b"))!!
         val screens = com.example.erp.core.Access.screens(facts, faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
+        // The activity's own decision (MainActivity hands `markByFace(door)` to the frame).
+        val door = com.example.erp.core.Door.In(com.example.erp.core.SignedIn("sup@example.com", "Supervisor A", false, emptyList(), listOf("Site A")), facts = facts)
         val state = FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = screens,
-            markByFace = com.example.erp.core.Access.faceWork(facts))
+            markByFace = markByFace(door))
+        assertEquals("nobody signed in: no face marking", false, markByFace(com.example.erp.core.Door.Busy))
         assertEquals(false, com.example.erp.core.Screen.FACES in screens)
         assertEquals(true, com.example.erp.core.Screen.MY_TEAM in screens)
         assertEquals(true, teamFacesAllowed(state))

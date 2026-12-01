@@ -3587,7 +3587,14 @@ check themselves in keep their existing workflows.
 - **Decision (owner, 1 December 2026, "all as recommended"):** a payslip is seen by the person it is for, HR and the
   admin, never by a manager through the "reports to" chain. Found on the test site the same day: a project manager
   listed the payslips of the two made-up people reporting to them.
-- **How:** permission hooks on Salary Slip, Salary Structure Assignment and Additional Salary narrow a person without
-  an HR role to their own Employee's records; nothing else a manager sees changes (register HRMS-6).
+- **How:** permission hooks on the pay records narrow a person without an HR role to their own Employee's records:
+  Salary Slip, Salary Structure Assignment, Additional Salary, Employee Tax Exemption Declaration and Proof Submission,
+  Employee Benefit Application and Claim, Salary Withholding, Employee Incentive, Retention Bonus and Leave Encashment.
+  Nothing else a manager sees changes; Employee Advance stays with its Expense Approver (register HRMS-6).
+- **Found with it (1 December 2026):** the field records' own permission hook (`custom_hr/permissions.has_permission`)
+  took `permission_type`, but Frappe sends `ptype`, so every check was judged as a read. It now takes `ptype`: reading
+  follows the person's sites as before, and every other kind of access is refused, except the admin's write and create
+  on a Field Site. No path was open in practice: the role permissions give non-admins read only, and the controlled
+  records refuse any save that does not come from the services.
 - **Where:** `custom_hr/pay_privacy.py`, `custom_hr/hooks.py`, `docs/upstream-customizations.md` (HRMS-6),
   `docs/sop/field-roles.md`. AI-assisted by Claude Code.

@@ -290,6 +290,85 @@ class PayPrivacy(Harness):
         self.assertEqual(self.m.pay.query('odd@x', doctype='Salary Slip'), "`tabSalary Slip`.`employee` in ('EMP-''1')")
 
 
+    def test_the_pay_doctypes_the_employee_role_reads(self):
+        """Frappe HR v16.60.0: the Employee role reads these, so the "reports to" tree opens them (checked 1 December
+        2026 against the pinned release); Employee Advance stays out (its Expense Approver must read it)."""
+        for doctype in ('Salary Slip', 'Salary Structure Assignment', 'Employee Tax Exemption Declaration',
+                        'Employee Tax Exemption Proof Submission', 'Employee Benefit Application',
+                        'Employee Benefit Claim', 'Salary Withholding', 'Employee Incentive', 'Retention Bonus',
+                        'Leave Encashment'):
+            self.assertIn(doctype, self.m.pay.PAY_DOCTYPES)
+        self.assertNotIn('Employee Advance', self.m.pay.PAY_DOCTYPES)
+
+    def test_a_manager_cannot_submit_or_delete_a_report_s_declaration(self):
+        pay = self.m.pay
+        self.frappe.roles = {'pm@x': {'Employee'}}
+        declaration = Doc(doctype='Employee Tax Exemption Declaration', employee='EMP-W')
+        for ptype in ('read', 'write', 'create', 'submit', 'cancel', 'delete'):
+            self.assertIs(pay.has_permission(declaration, ptype, 'pm@x'), False, ptype)
+        own = Doc(doctype='Employee Tax Exemption Declaration', employee='EMP-PM')
+        self.assertIs(pay.has_permission(own, 'submit', 'pm@x'), True)  # one's own, as Frappe HR allows
+
+
+# ---------- custom_hr/permissions.has_permission: Frappe sends `ptype` ----------
+
+class FieldRecordPermissions(Harness):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from erpnext_drive_integrations.custom_hr import permissions
+        cls.m.perms = permissions
+
+    def setUp(self):
+        super().setUp()
+        p = self.m.perms
+        self.patch(p, 'is_manager', lambda user: user == 'admin@x')
+        self.patch(p, 'site_ids', lambda user, role=None: ['SITE-1'] if user in ('sup@x', 'admin@x') else [])
+        self.patch(p, 'entry_access', lambda doc, user: user in ('sup@x', 'admin@x'))
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        self.patch(attendance_exception, 'may_see_entry', lambda name, user: False)
+
+    def check(self, doc, user, **kw):
+        """As Frappe 16 calls a controller hook: frappe.call(method, doc=doc, ptype=..., user=..., debug=...), which
+        passes only the names the function takes."""
+        return self.m.perms.has_permission(doc=doc, user=user, **kw)
+
+    def test_frappe_s_keyword_reaches_the_function(self):
+        import inspect
+        self.assertIn('ptype', inspect.signature(self.m.perms.has_permission).parameters)
+
+    def test_reading_follows_the_sites(self):
+        for doctype in ('Field Worker Assignment', 'Field Shift Allocation', 'Field Assignment Event'):
+            doc = Doc(doctype=doctype, site='SITE-1')
+            for ptype in (None, 'read', 'select', 'print', 'report', 'export'):
+                self.assertIs(self.check(doc, 'sup@x', ptype=ptype), True, (doctype, ptype))
+                self.assertIs(self.check(doc, 'other@x', ptype=ptype), False, (doctype, ptype))
+        self.assertIs(self.check(Doc(doctype='Field Site', name='SITE-1'), 'sup@x', ptype='read'), True)
+
+    def test_nothing_is_written_through_frappe_s_forms(self):
+        """Before the fix these were judged as reads: a supervisor 'could' write their site's records as far as this
+        hook went (role permissions and the controlled records still refused it)."""
+        for doctype in ('Field Attendance Entry', 'Field Worker Assignment', 'Field Shift Allocation',
+                        'Field Assignment Event', 'Field Face Capture'):
+            doc = Doc(doctype=doctype, site='SITE-1', captured_by='sup@x')
+            for ptype in ('write', 'create', 'delete', 'submit', 'cancel', 'amend', 'share', 'email', 'import'):
+                for user in ('sup@x', 'admin@x'):
+                    self.assertIs(self.check(doc, user, ptype=ptype), False, (doctype, ptype, user))
+
+    def test_the_admin_keeps_the_site_form_only(self):
+        site = Doc(doctype='Field Site', name='SITE-1')
+        self.assertIs(self.check(site, 'admin@x', ptype='write'), True)
+        self.assertIs(self.check(site, 'admin@x', ptype='create'), True)
+        for ptype in ('delete', 'submit', 'cancel', 'share'):
+            self.assertIs(self.check(site, 'admin@x', ptype=ptype), False, ptype)
+        self.assertIs(self.check(site, 'sup@x', ptype='write'), False)
+
+    def test_the_old_keyword_still_counts_and_a_guest_gets_nothing(self):
+        doc = Doc(doctype='Field Worker Assignment', site='SITE-1')
+        self.assertIs(self.check(doc, 'sup@x', permission_type='write'), False)
+        self.assertIs(self.check(doc, 'Guest', ptype='read'), False)
+
+
 class LoadTool(unittest.TestCase):
     def test_refuses_plain_http_and_never_prints_a_key(self):
         import load_test_field

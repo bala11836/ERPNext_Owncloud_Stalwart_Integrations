@@ -66,8 +66,9 @@ Find your role below.
 
 ### Pay records, for every role
 
-A payslip, a salary structure assignment and an additional salary are seen by the person they are for, HR (HR
-Manager, HR User) and the admin only. A manager never sees the pay records of the people reporting to them (owner,
+Payslips and every other pay record (salary structure, additional salary, tax exemption declarations and proofs,
+benefit applications and claims, withholdings, incentives, retention bonuses, leave encashments) are seen by the
+person they are for, HR (HR Manager, HR User) and the admin only. A manager never sees the pay records of the people reporting to them (owner,
 1 December 2026, decision 13): the system shows a manager only their own, whatever "reports to" says.
 
 ## Checks

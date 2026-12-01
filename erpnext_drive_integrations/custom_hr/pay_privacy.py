@@ -15,8 +15,14 @@ Manager, Administrator) are not narrowed here; Frappe's own role permissions sti
 """
 import frappe
 
-# The pay records narrowed to their own person: each has an `employee` link and shows pay figures.
-PAY_DOCTYPES = ('Salary Slip', 'Salary Structure Assignment', 'Additional Salary')
+# The pay records narrowed to their own person: each has an `employee` link and shows pay figures. Checked against
+# Frappe HR v16.60.0 (1 December 2026): the Employee role reads every one of them except Additional Salary (kept here
+# so a later role change cannot open it), so they leak through the "reports to" tree the same way. Left out:
+# Gratuity and Full and Final Statement (HR roles only), Payroll Entry (no `employee` link), and Employee Advance
+# (its Expense Approver, often the manager, must read it to approve it).
+PAY_DOCTYPES = ('Salary Slip', 'Salary Structure Assignment', 'Additional Salary', 'Employee Tax Exemption Declaration',
+                'Employee Tax Exemption Proof Submission', 'Employee Benefit Application', 'Employee Benefit Claim',
+                'Salary Withholding', 'Employee Incentive', 'Retention Bonus', 'Leave Encashment')
 # The roles that see every person's pay records (owner: "the person, HR and the admin").
 SEE_ALL = frozenset({'HR Manager', 'HR User', 'System Manager'})
 

@@ -811,9 +811,15 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   "hide descendants" is ticked (Frappe 16.60.2 `permissions.has_user_permission` / `get_allowed_docs_for_doctype`).
   So a manager read the payslips of everyone reporting to them (found on the test site, 1 December 2026). The owner
   decided (1 December 2026, decision 13): a payslip is seen by the person, HR and the admin only.
-- **How:** our hooks, nothing of Frappe HR is patched: `permission_query_conditions` and `has_permission` for Salary
-  Slip, Salary Structure Assignment and Additional Salary (`custom_hr/pay_privacy.py`, listed in
-  `custom_hr/hooks.py`). For a person without HR Manager, HR User or System Manager, the list shows only records of
+- **How:** our hooks, nothing of Frappe HR is patched: `permission_query_conditions` and `has_permission` for the
+  pay records the Employee role reads in Frappe HR v16.60.0 (checked 1 December 2026): Salary Slip, Salary Structure
+  Assignment, Employee Tax Exemption Declaration and Proof Submission, Employee Benefit Application and Claim, Salary
+  Withholding, Employee Incentive, Retention Bonus and Leave Encashment; plus Additional Salary, which only HR and the
+  admin read today (`custom_hr/pay_privacy.py`, listed in `custom_hr/hooks.py`). Left out: Gratuity and Full and Final
+  Statement (HR roles only), Payroll Entry (no `employee` link) and Employee Advance (its Expense Approver, often the
+  manager, must read it to approve it). Where the Employee role may also write, create, submit or delete (the tax
+  exemption and benefit records, Leave Encashment), the same rule holds for every kind of access: a manager cannot
+  act on a report's record either. For a person without HR Manager, HR User or System Manager, the list shows only records of
   their own Employee (`user_id`), and opening any other one is refused. The hook answers True where it does not
   object, because Frappe 16's `has_controller_permissions` treats any falsy answer as a refusal. "Hide descendants"
   was not used: it would also hide the team's Employee records, leave and attendance from managers.
@@ -821,8 +827,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 - **Upgrade:** **re-check** that Frappe still calls `permission_query_conditions` hooks with the user and the doctype
   and ANDs them with the user permissions (`model/db_query.get_permission_query_conditions`), that a falsy
   `has_permission` answer still refuses, that the three doctypes keep their `employee` link, and whether Frappe HR
-  added other pay doctypes the Employee role can read (Employee Tax Exemption Declaration and Proof Submission,
-  Employee Benefit Claim were not checked). **Silent** if a hook stops being called: managers see their reports'
+  added other pay doctypes the Employee role can read (compare its doctype permissions with this list). **Silent** if a hook stops being called: managers see their reports'
   slips again. Test on the test site with two made-up people and their manager: each lists and opens only their own
   slip; the manager lists only their own and is refused the others' (403); HR and the admin list all.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).

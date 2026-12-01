@@ -127,6 +127,7 @@ discussion that led to a decision is not repeated here.
   an open application; Chat gets its own colour and the DMS its own symbol (an archive box), so no two
   applications look alike.
 - **Not covered:** one ranked list across applications (the search engine stays on record as a later step).
+- **Replaced in part on 30 November 2026** by "Each application's own search again; the Desk keeps no search box" (P53, P111): the Desk has no search box. The rest of this entry stands.
 
 ### What the app's attendance and face screens need from the server (P122)
 
@@ -720,6 +721,7 @@ replaced by its default, so the service never stops over a setting.
   "inform" yet (admin alerts and document notices will); the portal's older opt-in browser alerts keep their own
   triggers for now.
 - **Where:** `erpnext_drive_integrations/notifications/`, `erpnext_drive_integrations/mobile_push/`.
+- **Replaced in part on 29 November 2026** by "The phone app has five places" (three kinds of notice, only a decision rings) and "No personal Notices room in chat; notices are in the Inbox": inform no longer goes to a Notices room in chat. The rest of this entry stands.
 
 ### Version handshake between the server and the mobile apps (P104)
 
@@ -933,6 +935,7 @@ replaced by its default, so the service never stops over a setting.
   the chat server each time makes every run a repair, so a missed run or a manual change heals itself.
 - **Where:** `erpnext_drive_integrations/chat_rooms/` (`rules.py`, `matrix.py`, `sync.py`, `hooks.py`),
   `tests/test_chat_rooms.py`, `integrations/chat/configure.py` (the bot also owns `#notices-…` addresses).
+- **Replaced in part on 29 November 2026** by "No personal Notices room in chat; notices are in the Inbox": the bot makes no read-only Notices room per person. The site and team rooms stand.
 
 ### Chat: the business system acts through a bot that invites; nothing holds an admin token (P73)
 
@@ -1439,6 +1442,7 @@ replaced by its default, so the service never stops over a setting.
   rights also gets a Desk widget listing them, each linked to where it is handled (scope added to the parked P53).
 - **Why:** owner, 26 November 2026: alerts nobody watches are no alerts; the admin is the one who acts on them.
 - **Where:** P72 and P53 in the P list; SOP F5.
+- **Replaced:** the widget by an Alerts entry on the Desk (26 November 2026, "One alert inbox for the admin"), and that entry on 29 November 2026 by the Inbox ("One Inbox is the home of the Desk and the phone"). The admin still receives the alerts.
 
 ### ERP Mobile keys not used for 7 days are removed by the sign-in server (P82)
 
@@ -1627,6 +1631,7 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
 - **How:** the service-account key is a file on each server (`mobile_push_fcm_key_file`), never in the
   repository; one phone per person; dead push addresses are switched off on Google's 404 / `UNREGISTERED`.
 - **Where:** `erpnext_drive_integrations/mobile_push/` (server), `mobile/` (app).
+- **Replaced in part on 29 November 2026** by "The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off" (P123): a bare 404 no longer switches a phone off; and on 28 November 2026 by "Phone alerts carry a sort and a mark, never the document or the site" (P108): the message no longer carries a document type, ID or site. The rest of this entry stands.
 
 ## 2026-11-25
 
@@ -1897,6 +1902,7 @@ own policies, hosts and mail transport.
   parameter or browsers keep the old picture.
 - **Where:** `tools/render_runtime.py`, `tools/prepare_runtime.py`,
   `erpnext_drive_integrations/www/place_holder.*`, `tests/test_brand_assets.py`.
+- **Replaced in part** by "The portal page keeps its name; only the logo changed": the portal page is not named Desk. The rest of this entry stands.
 
 ### The order of work: branch, test, merge, main, production
 - **Decision:** every change follows branch → test → merge → `main` →
@@ -1937,6 +1943,7 @@ own policies, hosts and mail transport.
 - **Where:** `tools/cripple_snapshot.py`, `tools/export_snapshot.py`,
   `tools/test_refresh_worker.py`, `tools/rehearse_cripple.py`,
   [test-refresh module](modules/test-refresh.md).
+- **Replaced in part** by "Keep only data refresh on the test Desk" (P71): the "Refresh code" button is retired; the code baseline is restored when an unmerged test pull request closes. The data refresh and its rules stand.
 
 ### Test access through one flat "Testers" group
 - **Decision:** the test site's applications admit only members of one flat
@@ -2035,6 +2042,7 @@ own policies, hosts and mail transport.
   from the repository (module, stack, tests, build tool, renderer branches);
   ONLYOFFICE is the renderer's only editor and its default.
 - **Where:** P42, `integrations/onlyoffice/`, `integrations/drive/workspace.js`.
+- **Replaced in part on 29 November 2026** by "Drive, the DMS and the editor after the owner's look": light or dark follows Drive instead of always the light theme. The rest of this entry stands.
 
 
 ### TEST SITE marker in every app
@@ -2153,6 +2161,7 @@ own policies, hosts and mail transport.
 - **Why:** with seven or more apps a single column no longer fits short
   windows and needs scrolling. **Where:** `erpnext_drive_integrations/www/place_holder.html`,
   `tests/test_portal_menu_columns.py`, P58.
+- **Replaced on 28 November 2026** by "One always-visible top bar on the Desk; applications only inside the Desk" (P111): there is no auto-hiding menu any more.
 
 ### Forwarded headers are trusted on the SSO host's private entry point from the test VM only
 - **Decision:** the SSO host's proxy trusts forwarded headers (`X-Forwarded-Uri` and the others) on the private
@@ -2719,6 +2728,7 @@ check themselves in keep their existing workflows.
   `integrations/dms/cloud_session/`, `integrations/mail/overlay/components/cloud-session-guard.tsx`,
   `tools/prepare_ingress.py`, `tools/about_components.py`, register entries FRAPPE-5, FRAPPE-7,
   DRIVE-1, DMS-1, WEBMAIL-1 and PROXY-7. AI-assisted by Claude Code.
+- **Replaced in part:** the universal search by "Each application's own search again; the Desk keeps no search box" (30 November 2026), and the bell by "The brand icon is the Home button; no full screen, no bell" (29 November 2026), notifications moving into the Inbox (P121). The bar itself stands.
 
 ### The applications' left panes inside the Desk; chat inside the Desk; one mode for all (P111, P114, P115, P116)
 
@@ -2846,6 +2856,7 @@ check themselves in keep their existing workflows.
   inbox itself is down.
 - **Where:** `erpnext_drive_integrations/admin_alerts/`, `erpnext_drive_integrations/www/admin_alerts.*`,
   `erpnext_drive_integrations/www/place_holder.py`, `tools/send_alert.py`, SOP F5. AI-assisted by Claude Code.
+- **Replaced in part on 29 November 2026** by "One Inbox is the home of the Desk and the phone" (P121): there is no Alerts entry on the Desk; alerts move into the Inbox, and until then `/admin-alerts` is opened directly. The rest of this entry stands.
 
 ### Every check reports to the alert inbox (P72, stage 2)
 

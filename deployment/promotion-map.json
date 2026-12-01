@@ -109,6 +109,13 @@
       "live": ["run archive-reader/archive_reader_access.py in ak shell (plan, apply with a receipt, check) on the instance whose mail applications should admit the reader"]
     },
     {
+      "name": "Phone add-on files (operator tool, P135)",
+      "paths": ["tools/fetch_face_addon.py"],
+      "stacks": [],
+      "live": ["when the add-on pins in deployment/face-models.json change: on the ERP host, run tools/fetch_face_addon.py --output <the site's private/face-addon folder> --local <our copy of the files built by us>; it fetches every file from its publisher, checks every SHA-256 and writes manifest.json"],
+      "not_covered": "The test site covers the tool and the manifest call; on production check the manifest call's list and one file's checksum right after the fetch."
+    },
+    {
       "name": "First administrator (operator tool, P77)",
       "paths": ["integrations/authentik/first-admin/**"],
       "stacks": [],

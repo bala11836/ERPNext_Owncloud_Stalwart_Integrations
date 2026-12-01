@@ -1,6 +1,6 @@
 # Approve field attendance
 
-**Status:** in use · **Owner of this SOP:** HR · **Last reviewed:** 30 November 2026
+**Status:** in use · **Owner of this SOP:** HR · **Last reviewed:** 1 December 2026
 
 ## Purpose
 
@@ -10,10 +10,15 @@ worker at the site. Approving without looking turns every other check into paper
 
 ## Who
 
-- **Project manager** (approver of the site): approves or rejects; returns only where the site allows it.
-- **Supervisor or engineer:** corrects returned entries (only at sites that send entries back).
-- **Admin:** sets the two site settings below, as the owner decides for each site.
-- **HR:** follows up on patterns (repeated returns, offline captures).
+- **Project manager** (approver of the site): approves or rejects. There is no sending back to correct (owner,
+  1 December 2026).
+- **Supervisor or engineer:** corrects an entry returned before 1 December 2026. Nobody returns an entry any more:
+  where the engineer's check is on, the engineer verifies it or flags it with a remark for you.
+- **Admin:** sets the site settings below, as the owner decides for each site.
+- **HR and the admin:** review every rejection as an attendance exception
+  ([attendance exception review](attendance-exception-review.md)), and follow up on patterns (offline captures).
+  They also confirm or reject a **project manager's own check-in away from the site** (below): the project
+  manager's own site approvers never see it.
 
 Nobody approves their own attendance or their own submission; the system refuses it, and another approver of the
 site must do it.
@@ -32,19 +37,28 @@ reports. Entries from earlier shifts stay in the list until decided.
    - the **work allocation** (operating with which machine, or standby) is right for machine workers;
    - an entry marked **Captured offline** carries the phone's clock, not the server's: look at it more carefully,
      and compare the time with what you know of the day;
-   - an entry recorded by an engineer shows **Verified by** and the method.
+   - an entry recorded by an engineer shows **Verified by** and the method;
+   - an entry **flagged by the engineer** carries the engineer's remark: check what it points at before deciding.
 3. If it is right, **Approve**. This creates the HR attendance.
-4. If it is wrong, write the reason in **Review remarks** and choose **Reject**. **A rejection is final** (owner,
-   30 November 2026): no HR attendance is made, the entry cannot be recorded or corrected again, and the person who
-   recorded it is told that the day is not counted. Reject only when you are sure; when you are unsure, ask the
-   supervisor first and decide afterwards. Do not approve "to fix later".
-   - **Return for correction** appears only at a site where the admin ticked **"Approvers may send attendance back
-     to correct"** (off by default). There, for something the supervisor can put right, write what to correct and
-     choose Return; the supervisor is told and corrects it.
+4. If it is wrong, choose **Reject**. A reason in **Review remarks** helps HR but is not needed (owner, 1 December
+   2026). **A rejection is final** (owner, 30 November 2026): no HR attendance is made, the entry cannot be recorded
+   or corrected again, and the person who recorded it is told that the day is not counted. Reject only when you are
+   sure; when you are unsure, ask the supervisor first and decide afterwards. Do not approve "to fix later".
+   - **Every rejection opens an attendance exception** (P156) for HR and the admin, who find out why it happened
+     (the supervisor, the process or a technical fault) so it does not repeat. You do not open it yourself, and you
+     cannot edit it. HR may ask you what you saw.
+   - There is **no Return** (send back to correct) any more, at any site (owner, 1 December 2026). An older app
+     that still offers it is refused.
    - An entry marked **"Second face registration not yet confirmed"** was recorded while a new face registration of
      the worker waited for confirmation: check the photograph against the worker with extra care.
    - **Worker chosen by** shows how the supervisor chose the worker: matched by the face check, picked from the
      workers it offered, or by hand; with the face score. Look more carefully at "by hand" and low scores.
+   - At every site (face attendance is always on; owner, 1 December 2026; P155), a worker can be marked by hand,
+     or by a picked name, only after several failed face checks in a row; such an entry **always waits for you**, even at a site
+     that approves automatically. **"Hand-mark photo does not look like the worker"** means the server compared the
+     photo with the worker's registered face and it did not match (you are also told): check in person, or with the
+     supervisor, that it was the worker before approving. A note **"Supervisor review: many marks by hand in 7 days"**
+     means a supervisor marks too many workers by hand: look at their marks this week with HR.
 5. Use **Approve selected** only for entries whose evidence you have opened. Bulk approval is for speed, not for
    skipping the look.
 6. **Self check-ins** by staff with the app appear in the same list; check them the same way.
@@ -52,32 +66,60 @@ reports. Entries from earlier shifts stay in the list until decided.
      the place and the time instead, and whether the person was expected at the site.
    - An entry marked **"Checked in without a location"** came from a phone that had no location at all (for
      example deep in a tunnel). It never approves itself. Approve it only when you know the person was at the site
-     (you saw them, the supervisor confirms, the work log shows it); otherwise return it and ask them to correct it
-     with a place from the site's edge.
-   - A **returned** own check-in comes back corrected on the same entry, with a word from the person on what was
-     corrected; the earlier place and your remark are in its comments.
+     (you saw them, the supervisor confirms, the work log shows it); otherwise reject it.
+   - An own check-in **returned before 1 December 2026** may still come back corrected on the same entry, with a
+     word from the person on what was corrected; the earlier place and the remark are in its comments.
    - A note **"Check-in refused: the phone reported a made-up location"** means someone tried to check in with a
      faked place. Nothing was recorded. Talk to the person; tell the admin if it happens again.
-7. When face attendance is in use (P95): first clear the **Face queue** tab. There, pick the worker in each
-   photograph the system could not settle, or reject it with a reason; recorded captures then appear in Approvals.
-   A rejected capture keeps its photograph for 30 days, then only the record and your reason remain.
+   - A note **"Team attendance refused: the phone of ... reported a made-up location"** (P136) means a supervisor or
+     engineer tried to mark a worker with a faked place. Nothing was recorded for that worker. Talk to the person
+     whose phone it was, check that the worker was really there, and tell the admin if it happens again.
+7. When face attendance is in use (P95): first clear the **Face queue** tab. For each photograph the system could
+   not settle, **approve the worker the server suggests** if the photograph shows that worker, or **reject it**
+   with a reason. You never choose a worker by name (owner, 1 December 2026); a capture without a suggestion can
+   only be rejected. Approved captures then appear in Approvals. A rejection opens an attendance exception for HR
+   and the admin, and the supervisor is told to mark the worker again (by face, or by hand after the failed
+   checks). A rejected capture keeps its photograph for 30 days, then only the record and your reason remain.
+
+## A project manager's own check-in away from the site (HR and the admin)
+
+Owner, 1 December 2026: a project manager goes out on official work, so their own check-in at their own site has no
+fence. Outside the fence, or without a location, it is accepted and marked **Needs HR's confirmation**; it is never
+approved automatically.
+
+1. **Who:** HR (HR Manager, HR User) or the admin (System Manager). Never the project manager themselves, never the
+   site's approvers.
+2. **When:** as soon as the notice arrives (bell and Inbox: "A project manager's check-in away from the site needs
+   HR's confirmation"), and at the latest before the day's attendance is needed for reports.
+3. **Check:** the place on the entry (or "no location"), the time and the selfie, against what you know of the
+   official work that day (the project manager's plan, a call, a travel note). Ask the project manager when it is
+   not clear.
+4. **Decide:** **Confirm** (this creates the HR attendance) or **Reject** (the day is not counted; it opens an
+   attendance exception, reviewed by another HR person or the admin). Add a remark when it helps.
+5. **Record:** the system keeps who confirmed or rejected it and when (Confirmed or rejected by, Confirmed or
+   rejected at) and tells the project manager.
+6. **When it goes wrong:** a pattern of check-ins away from the site without official work: talk to the project
+   manager and tell the admin; nothing in the system changes a decision once made.
 
 ## Checks
 
 - No entry of the day is left waiting without a reason.
-- Every rejected entry has a reason; every returned entry has a reason the supervisor can act on.
+- Every rejected entry has its attendance exception (the system opens it; HR and the admin see it in their Inbox).
+- Every entry **flagged by the engineer** has been looked at with the engineer's remark in mind.
 - Engineer's check: only at a site where the admin ticked **"Engineer checks attendance before the project
   manager"** (off by default) does a sent entry wait for the engineer (Pending Verification) first.
 
 ## Record
 
-The system records who approved, rejected or returned each entry, when, and the remarks, and links the HR attendance to its
-evidence. Nothing else needs to be written down.
+The system records who approved or rejected each entry (and who returned it, for entries from before 1 December
+2026), who verified or flagged it, when, and the remarks, and links the HR attendance to its evidence. A rejection's
+exception records the review. Nothing else needs to be written down.
 
 ## When it goes wrong
 
-- **An entry was rejected by mistake:** it cannot be reopened in the app. Tell HR; how a mistaken rejection is
-  put right is not agreed yet (inventory C6, P24).
+- **An entry was rejected by mistake:** it cannot be reopened in the app, and a rejected day is not counted. Tell
+  HR while the entry's attendance exception is open: if the worker did work, HR records the day in its own
+  Attendance screen with the reason and links it on the exception.
 - **An approved entry turns out to be wrong:** do not delete or edit the HR attendance directly. Tell HR; the
   correction and cancellation rules are not agreed yet (inventory C6, P24).
 - **You are the only approver and the entry is your own submission:** another approver must be added to the site

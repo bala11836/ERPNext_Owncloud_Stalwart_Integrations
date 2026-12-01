@@ -27,10 +27,21 @@
     "candidates",
     "note",
     "employee",
+    "suggested_employee",
     "entry",
     "resolved_by",
     "resolved_at",
-    "remarks"
+    "remarks",
+    "source",
+    "face_phone",
+    "claimed_employee",
+    "phone_how",
+    "phone_score",
+    "server_score",
+    "result",
+    "reason",
+    "hr_told",
+    "alignment"
   ],
   "fields": [
     {
@@ -174,6 +185,14 @@
       "read_only": 1
     },
     {
+      "fieldname": "suggested_employee",
+      "label": "Worker the server suggests",
+      "fieldtype": "Link",
+      "options": "Employee",
+      "read_only": 1,
+      "description": "The worker the server's own face match found for this capture (owner, 1 December 2026): the project manager may approve only this worker, or reject the capture. Empty: no suggestion; reject only."
+    },
+    {
       "fieldname": "entry",
       "label": "Attendance entry",
       "fieldtype": "Link",
@@ -198,14 +217,76 @@
       "label": "Reason or remarks",
       "fieldtype": "Small Text",
       "read_only": 1
+    },
+    {
+      "fieldname": "source",
+      "label": "Came from",
+      "fieldtype": "Select",
+      "read_only": 1,
+      "options": "Face capture\nPhone sync",
+      "default": "Face capture"
+    },
+    {
+      "fieldname": "face_phone",
+      "label": "Field attendance phone",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Field Face Phone"
+    },
+    {
+      "fieldname": "claimed_employee",
+      "label": "Worker the phone named",
+      "fieldtype": "Link",
+      "read_only": 1,
+      "options": "Employee"
+    },
+    {
+      "fieldname": "phone_how",
+      "label": "How the phone chose the worker",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "phone_score",
+      "label": "Phone score",
+      "fieldtype": "Float",
+      "read_only": 1,
+      "precision": "4"
+    },
+    {
+      "fieldname": "server_score",
+      "label": "Server score",
+      "fieldtype": "Float",
+      "read_only": 1,
+      "precision": "4"
+    },
+    {
+      "fieldname": "result",
+      "label": "Phone and server",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "reason",
+      "label": "Why it is here",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "hr_told",
+      "label": "HR told",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "default": "0"
+    },
+    {
+      "fieldname": "alignment",
+      "label": "Re-check lined up on (phone or server points)",
+      "fieldtype": "Data",
+      "read_only": 1
     }
   ],
   "permissions": [
-    {
-      "role": "Field Attendance Manager",
-      "read": 1,
-      "report": 1
-    },
     {
       "role": "System Manager",
       "read": 1,

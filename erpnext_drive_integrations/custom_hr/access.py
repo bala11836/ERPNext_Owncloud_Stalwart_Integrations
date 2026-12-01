@@ -1,15 +1,26 @@
 import frappe
 from frappe import _
 
-MANAGER = 'Field Attendance Manager'
+# The admin is the System Manager (and the user Administrator). The role "Field Attendance Manager" is retired (owner,
+# 1 December 2026: the organisation has no such designation); a site may still have users holding it, which now gives
+# nothing here.
+ADMIN_ROLE = 'System Manager'
+HR_ROLES = frozenset({'HR Manager', 'HR User'})
 SUPERVISOR = 'Field Supervisor'
 APPROVER = 'Field Attendance Approver'
 VERIFIER = 'Field Attendance Verifier'
 
 
 def is_manager(user=None):
+    """The admin: the user Administrator or a System Manager."""
     user = user or frappe.session.user
-    return user == 'Administrator' or bool({MANAGER, 'System Manager'} & set(frappe.get_roles(user)))
+    return user == 'Administrator' or ADMIN_ROLE in set(frappe.get_roles(user))
+
+
+def is_hr_or_admin(user=None):
+    """HR (HR Manager, HR User) or the admin (owner, 1 December 2026): who removes a face and moves workers."""
+    user = user or frappe.session.user
+    return is_manager(user) or bool(HR_ROLES & set(frappe.get_roles(user)))
 
 
 def require_user():
@@ -19,10 +30,23 @@ def require_user():
     return user
 
 
+def is_hr(user=None):
+    """HR (HR Manager, HR User): may use the phone app without an Employee record of their own (P158, R5)."""
+    user = user or frappe.session.user
+    return bool(HR_ROLES & set(frappe.get_roles(user)))
+
+
 def site_ids(user=None, role=None):
     user = user or require_user()
     if is_manager(user):
         return frappe.get_all('Field Site', filters={'enabled': 1}, pluck='name')
+    return member_site_ids(user, role)
+
+
+def member_site_ids(user, role=None):
+    """The enabled sites where the person really is a team member in this role (and holds the role), whatever an
+    admin may see: what bootstrap's `supervisor` and `approver` say (P158, R6). The server's permissions use
+    `site_ids`, which lets an admin act at every site."""
     roles = set(frappe.get_roles(user))
     permitted = []
     if SUPERVISOR in roles and role in (None, 'Supervisor'):
@@ -37,6 +61,25 @@ def site_ids(user=None, role=None):
         JOIN `tabField Site` s ON s.name=m.parent
         WHERE m.user=%s AND m.enabled=1 AND m.team_role IN %s AND s.enabled=1''',
         (user, permitted), pluck=True)
+
+
+PM_EVERYWHERE = ('A project manager approves and does not mark attendance or register faces, at any site.')
+
+
+def project_manager_anywhere(user):
+    """A project manager (an enabled Approver member of an enabled site) at any site counts as one at every site
+    (owner, 1 December 2026, G1): no team marking, no face registration and no face files on their phone, at any
+    site, whatever other roles they hold. Their own check-in and their approvals are unchanged."""
+    return bool(user) and user not in ('Guest',) and bool(member_site_ids(user, 'Approver'))
+
+
+def refuse_project_manager(user):
+    """Refuse a team mark or a face registration by a project manager (G1), with the code `not_allowed`."""
+    if project_manager_anywhere(user):
+        response = getattr(getattr(frappe, 'local', None), 'response', None)
+        if isinstance(response, dict):
+            response['code'] = 'not_allowed'
+        frappe.throw(_(PM_EVERYWHERE), frappe.PermissionError)
 
 
 def site_access(site, role=None, user=None):
@@ -89,6 +132,18 @@ def supervised_users(site, verifier):
     }, pluck='user')
 
 
+def engineer_at(site, user):
+    """One rule for an engineer (P158, R7): the person counts as the engineer at a site only when at least one
+    enabled supervisor there is assigned to them. Used by bootstrap's `verifier` and by who gets the face part
+    (face_phone.needs_face_part), so the two never disagree."""
+    return bool(supervised_users(site, user))
+
+
+def engineer_anywhere(user):
+    """Whether the person is the engineer (engineer_at) at any enabled site of theirs."""
+    return any(engineer_at(site, user) for site in member_site_ids(user, 'Verifier'))
+
+
 def can_verify(doc, user):
     return (doc.get('entry_type') != 'Self' and doc.captured_by != user
             and doc.responsible_supervisor in supervised_users(doc.site, user)
@@ -98,7 +153,7 @@ def can_verify(doc, user):
 def require_manager():
     require_user()
     if not is_manager():
-        frappe.throw(_('Only a Field Attendance Manager can configure this module.'), frappe.PermissionError)
+        frappe.throw(_('Only the admin can configure this module.'), frappe.PermissionError)
 
 
 def entry_access(doc, user=None):
@@ -115,6 +170,8 @@ def entry_access(doc, user=None):
         return True
     if doc.get('entry_type') == 'Self' and doc.captured_by == user:
         return True
+    if doc.get('hr_confirmation_required') and is_hr_or_admin(user):
+        return True  # a project manager's check-in away from the site, which HR or the admin confirm
     return doc.state != 'Draft' and site_access(doc.site, 'Approver', user)
 
 

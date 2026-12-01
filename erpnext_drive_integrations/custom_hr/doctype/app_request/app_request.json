@@ -9,7 +9,8 @@
     "method",
     "reference_doctype",
     "reference_name",
-    "outcome"
+    "outcome",
+    "app_version"
   ],
   "fields": [
     {
@@ -56,6 +57,14 @@
       "label": "Answer",
       "fieldtype": "Long Text",
       "read_only": 1
+    },
+    {
+      "fieldname": "app_version",
+      "label": "App version",
+      "fieldtype": "Data",
+      "length": 40,
+      "read_only": 1,
+      "description": "The X-App-Version the phone app sent with this call (P158)."
     }
   ],
   "permissions": [

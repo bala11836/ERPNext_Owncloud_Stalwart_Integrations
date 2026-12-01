@@ -47,6 +47,12 @@ class FieldSiteBase(Document):
                     frappe.throw(f'{member.user} must be enabled and have the {role} role first.')
         if not any(m.enabled and m.team_role=='Approver' for m in self.members):
             frappe.throw('Add at least one attendance approver.')
+        # Owner, 1 December 2026: the project manager approves and never marks; checked whenever a site is saved
+        # (sites saved before keep their members until then; service.sites_with_project_managers_who_mark lists them).
+        from erpnext_drive_integrations.custom_hr.domain import PM_ALSO_MARKS, project_managers_who_mark
+        if project_managers_who_mark(self.members):
+            frappe.local.response['code']='pm_also_marks'
+            frappe.throw(PM_ALSO_MARKS)
         verifiers = {m.user for m in self.members if m.enabled and m.team_role == 'Verifier'}
         for member in self.members:
             if not member.enabled or not member.verifier:
@@ -129,6 +135,12 @@ def validate_attendance(doc,method=None):
     # Leave approval (HRMS) creates On Leave / Half Day attendance itself; presence still needs field evidence.
     if doc.is_new() and not doc.get('custom_field_entry') and doc.status in HR_LEAVE_STATUSES and doc.get('leave_type'):return
     if (doc.get('custom_field_entry') or (doc.is_new() and frappe.db.exists('Field Worker Assignment',{'employee':doc.employee}))) and not doc.flags.field_service:
+        # P156 (owner, 1 December 2026): HR records the day itself when its investigation of a rejection found that
+        # the worker did work: a reviewer, for the employee and date of an open rejection exception.
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        if doc.is_new() and not doc.get('custom_field_entry') and attendance_exception.allows_hr_attendance(
+                doc.employee, doc.attendance_date, frappe.session.user):
+            return
         frappe.throw('Approved field attendance must be changed through the field attendance review process.',frappe.PermissionError)
 
 

@@ -1,50 +1,74 @@
 import frappe
-from frappe.rate_limiter import rate_limit
 from frappe.utils import now_datetime, nowdate, cint
-from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, entry_access, self_sites, supervised_users, can_verify, approval_access
-from erpnext_drive_integrations.custom_hr import contract, request_log, service
+from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
+from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, handshake, request_log, service
 
 
 def data(value):
     return frappe.parse_json(value) if isinstance(value,str) else value
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['GET','POST'])
 def bootstrap():
+    """What the app needs after signing in. The app reads it with GET (P134); POST still works for older apps. An
+    account that may not use the app at all (no site, no manager or HR role, no employee record) is refused with 403
+    (PermissionError, code `no_access`). HR and the admin need no Employee record (P158)."""
     user=require_user();sites=[]
+    team_site_names=site_ids(user)
+    employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
+    own_names=self_sites(user) if employee and not frappe.db.exists('Field Worker Assignment',{'employee':employee}) else []
+    manager=is_manager(user);hr=is_hr(user)
+    try:
+        domain.may_use_app(manager,team_site_names,own_names,employee,hr)
+    except domain.RuleError as exc:
+        service.stop(str(exc),exc.code,frappe.PermissionError)
+    # P158 (R6): the flags say what the person really is at each site; a site an admin sees only as admin is
+    # `managed`. They are hints for the app: every call checks again on the server, where an admin may act anywhere.
+    supervising,approving=set(member_site_ids(user,'Supervisor')),set(member_site_ids(user,'Approver'))
+    member_of=set(member_site_ids(user))
+    # G1 (owner, 1 December 2026): a project manager at any site marks nobody at any site, so the app is told they
+    # are no supervisor or engineer anywhere (the server refuses it in any case).
+    marks=not approving
+    if not marks:supervising=set()
     from erpnext_drive_integrations.custom_hr import face_service
-    face_on=face_service.enabled()  # the site config's face switch; the app no longer learns it from a refused call
-    for name in site_ids(user):
+    # Each site's face_on is always true (owner, 1 December 2026, after the legal opinion: face attendance is always
+    # on; there is no server-wide or per-site switch). Kept in the shape for the apps that read it.
+    face_on=True
+    for name in team_site_names:
         doc=frappe.get_doc('Field Site',name)
         sites.append(dict(name=name,label=doc.site_name,project=doc.project,project_name=frappe.db.get_value('Project',doc.project,'project_name'),company=doc.company,
-            supervisor=site_access(name,'Supervisor',user),approver=site_access(name,'Approver',user),
-            verifier=bool(supervised_users(name, user)),
-            shift_now=service.shift_now(doc) if (doc.day_shift or doc.night_shift) else None,face_on=face_on,
-            shifts=[dict(service.shift_details(doc,s),label=label) for s,label in [(doc.day_shift,'Day'),(doc.night_shift,'Night')]],
+            supervisor=name in supervising,approver=name in approving,
+            verifier=marks and engineer_at(name,user),managed=manager and name not in member_of,
+            shift_now=service.current_shift(doc),face_on=face_on,
+            team_photo_required=service.team_photo_required(doc),
+            shifts=service.site_shifts(doc),
             supervisors=[dict(user=m.user,label=frappe.db.get_value('User',m.user,'full_name') or m.user)
                 for m in doc.members if m.enabled and m.team_role=='Supervisor'],
             assets=[dict(name=r.asset,label=frappe.db.get_value('Asset',r.asset,'asset_name') or r.asset) for r in doc.assets]))
-    employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     # Sites for the person's own check-in, with the fence so the app can warn before sending (the server decides).
     check_in_sites=[]
-    if employee and not frappe.db.exists('Field Worker Assignment',{'employee':employee}):
-        for name in self_sites(user):
-            doc=frappe.get_doc('Field Site',name)
-            check_in_sites.append(dict(name=name,label=doc.site_name,project=doc.project,latitude=doc.latitude,longitude=doc.longitude,
-                radius_m=doc.radius_m,maximum_accuracy_m=doc.maximum_accuracy_m,
-                shift_now=service.shift_now(doc),self_photo_required=not doc.get('self_photo_optional'),
-                shifts=[dict(service.shift_details(doc,s),label=label) for s,label in [(doc.day_shift,'Day'),(doc.night_shift,'Night')]]))
-    return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=is_manager(user),
-        sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,version='0.2.0',
+    for name in own_names:
+        doc=frappe.get_doc('Field Site',name)
+        check_in_sites.append(dict(name=name,label=doc.site_name,project=doc.project,latitude=doc.latitude,longitude=doc.longitude,
+            radius_m=doc.radius_m,maximum_accuracy_m=doc.maximum_accuracy_m,
+            shift_now=service.current_shift(doc),self_photo_required=not doc.get('self_photo_optional') or face_service.own_face_required(doc),
+            own_face_required=face_service.own_face_required(doc),
+            shifts=service.site_shifts(doc)))
+    return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
+        sites=sites,check_in_sites=check_in_sites,server_now=str(now_datetime()),employee=employee,
+        # P158: the deployed release, the clock in UTC with the site's time zone, and the restore marker.
+        version=handshake.release(),**handshake.clock(),data_epoch=handshake.data_epoch(),
         # The version handshake (P104): what the apps depend on, and the oldest app this site still accepts.
         contract=contract.FINGERPRINT,
         minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['GET','POST'])
 def team(site,shift,search='',offset=0):
-    user=require_user();location=require_site(site);details=service.shift_details(location,shift)
-    can_approve=site_access(site,'Approver',user)
+    user=require_user();may_move=is_hr_or_admin(user)  # owner, 1 December 2026: HR and the admin move workers
+    location=frappe.get_doc('Field Site',site) if may_move and not site_access(site,None,user) else require_site(site)
+    details=service.shift_details(location,shift)
+    can_approve=site_access(site,'Approver',user) or may_move  # who sees the whole site's team
     values={'site':site,'day':details['attendance_date'],'shift':shift,'user':user,'q':'%'+str(search or '')[:100]+'%'}
     join="""FROM `tabField Worker Assignment` a JOIN `tabEmployee` e ON e.name=a.employee
         LEFT JOIN `tabField Shift Allocation` x ON x.employee=a.employee AND x.attendance_date=%(day)s AND x.shift=%(shift)s
@@ -71,27 +95,37 @@ def team(site,shift,search='',offset=0):
         row.can_edit = bool(row.entry and row.captured_by == user and row.state in ('Draft', 'Returned')
                             and (can_capture and row.responsible_supervisor == user
                                  or row.supervisor == row.responsible_supervisor and row.supervisor in subteam))
-        row.can_transfer = can_approve or (own and can_capture and not row.locked)
+        row.can_transfer = may_move or (own and can_capture and not row.locked)
         row.pop('responsible_supervisor', None)
         row.pop('captured_by',None)
     return dict(workers=rows,total=counts.total,truncated=counts.total>500,attendance_date=details['attendance_date'],missing=cint(counts.missing))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['GET','POST'])
 def entry(name):
     require_user();doc=frappe.get_doc('Field Attendance Entry',name)
-    if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
+    if not seen_by(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     fields=['name','employee','employee_name','site','project','attendance_date','shift','attendance_status','state','work_mode','asset',
             'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required',
-            'face_chosen_by','face_score','face_registration_unconfirmed']
+            'face_chosen_by','face_score','face_registration_unconfirmed','hand_photo_check','hand_photo_mismatch',
+            'verification_flagged','verification_remarks']
+    fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
+    fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
-    # Reject is always offered to a reviewer; Return only where the site allows it (owner, 30 November 2026).
+    # Reject is always offered to a reviewer. There is no Return (owner, 1 December 2026): `can_return` stays in
+    # the answer, always false, so an older app that reads it offers no Return.
     result['can_reject'] = result['can_review']
-    result['can_return'] = result['can_review'] and service.return_allowed(doc.site)
+    result['can_return'] = False
     return result
 
+
+def seen_by(doc, user=None):
+    """Who may look at an entry: as before (entry_access), and HR and the admin for an entry whose rejection opened
+    an attendance exception, to find the cause (P156)."""
+    user = user or frappe.session.user
+    return entry_access(doc, user) or attendance_exception.may_see_entry(doc.name, user)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -100,7 +134,7 @@ def entry_photo(name):
     (/private/files) applies ERPNext's user permissions on Employee, which stop a site's approver from opening another
     employee's photo; this answers from our site rules instead, and only for the file attached to this entry."""
     require_user();doc=frappe.get_doc('Field Attendance Entry',name)
-    if not entry_access(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
+    if not seen_by(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     file_name=doc.photo and frappe.db.get_value('File',{'file_url':doc.photo,'is_private':1,
         'attached_to_doctype':'Field Attendance Entry','attached_to_name':doc.name},'name')
     if not file_name:frappe.throw('This record has no photo.',frappe.DoesNotExistError)
@@ -129,8 +163,9 @@ def approvals(site,shift=None):
         'name', 'site', 'employee', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'state',
         'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline', 'location_missing',
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
-        'face_chosen_by', 'face_score', 'face_registration_unconfirmed',
-    ).where(eligible)
+        'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
+        'verification_flagged',
+    ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
     docs = query.orderby(entry_table.submitted_at).limit(200).run(as_dict=True)
@@ -181,9 +216,41 @@ def review(name, decision, remarks='', revision=None, request_id=None):
     return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name)
 
 
+@frappe.whitelist(methods=['GET'])
+def hr_confirmations():
+    """A project manager's own check-ins away from the site, waiting for HR or the admin (owner, 1 December 2026)."""
+    return service.hr_confirmations()
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
+    return request_log.once('hr_confirm', request_id, lambda: service.hr_confirm(name, decision, remarks, revision),
+                            name)
+
+
 @frappe.whitelist(methods=['POST'])
 def review_many(names, decision, remarks='', request_id=None):
     return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks))
+
+
+# Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
+# checks on the server that the person holds a review role (Field Attendance Exception Settings).
+@frappe.whitelist(methods=['GET'])
+def attendance_exceptions(site=None, state=None, kind=None):
+    return attendance_exception.listing(site, state, kind)
+
+
+@frappe.whitelist(methods=['GET'])
+def attendance_exception_detail(name):
+    return attendance_exception.read(name)
+
+
+@frappe.whitelist(methods=['POST'])
+def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None,
+                                attendance_record=None, correction_reason=None):
+    return request_log.once('attendance_exception_review', request_id,
+                            lambda: attendance_exception.review(name, cause, action_taken, state, revision,
+                                                                attendance_record, correction_reason))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -260,8 +327,8 @@ def save_site(payload):
         doc.set(f,p.get(f))
     # Only when sent: a client that does not know the setting must not switch it off by saving the site.
     if 'self_photo_optional' in p:doc.self_photo_optional=cint(p.get('self_photo_optional'))
-    if 'return_for_correction' in p:doc.return_for_correction=cint(p.get('return_for_correction'))
     if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
+    if 'team_photo_required' in p:doc.team_photo_required=cint(p.get('team_photo_required'))
     doc.enabled=1;doc.set('members',[]);doc.set('assets',[])
     for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier')))
     for asset in p.get('assets',[]):doc.append('assets',dict(asset=asset))
@@ -288,7 +355,7 @@ def enroll(employees,site,supervisor,machine_required=0,locked=0):
     return [service.enroll_employee(e,site,supervisor,cint(machine_required),locked=cint(locked)) for e in employees]
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=['GET','POST'])
 def my_records():
     user=require_user()
     sites=sorted(set(site_ids(user,'Supervisor')) | set(site_ids(user,'Verifier')))
@@ -296,20 +363,25 @@ def my_records():
     return frappe.get_all('Field Attendance Entry',filters={'captured_by':user,'site':['in',sites]},fields=['name','employee','employee_name','site','shift','attendance_date','state','review_remarks'],order_by='modified desc',limit=100)
 
 
-# Face attendance for field teams (P95). Templates never leave the server; see face_service.py.
-# Rate limits per person (P125): a face search is a lookup against the project, so nobody may run it without bound.
+# Face attendance for field teams (P95). Templates leave the server only sealed to an attested phone (P135,
+# face_phone.py); see face_service.py. Rate limits per person (P125): a face search is a lookup against the project,
+# so nobody may run it without bound; the numbers are admin settings since P135 (Field Face Settings, face_settings.py).
 @frappe.whitelist(methods=['POST'])
-@rate_limit(limit=40, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
-def face_enrol(employee,photos,consent,live_step=None,override_reason=None):
+@face_settings.limited('enrol_per_hour')
+def face_enrol(employee,photos,consent,live_step=None,override_reason=None,points=None,straight_on=None,request_id=None):
+    # Optional for older apps: `request_id`, so a resend after a lost answer gets the first answer and registers
+    # nothing again, nor replaces the consent just recorded (P157, owner 1 December 2026).
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.enrol(employee,data(photos),data(consent),live_step,override_reason)
+    return request_log.once('face_enrol', request_id,
+                            lambda: face_service.enrol(employee,data(photos),data(consent),live_step,override_reason,
+                                                       data(points),straight_on in (True,1,'1','true')))
 
 
 @frappe.whitelist(methods=['POST'])
-@rate_limit(limit=120, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
-def face_identify(site,photo,shift=None,live_step=None):
+@face_settings.limited('identify_per_hour')
+def face_identify(site,photo,shift=None,live_step=None,employee=None,attempt_id=None,points=None,session_attempts=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.identify(site,photo,shift,live_step)
+    return face_service.identify(site,photo,shift,live_step,employee,attempt_id,data(points),data(session_attempts))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -337,20 +409,23 @@ def face_registrations_pending(site=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_registration_decide(employee,decision,reason=None):
+def face_registration_decide(employee,decision,reason=None,version=None,request_id=None):
+    # Optional for older apps: `version` (the waiting registration the person opened) and `request_id` (a repeat
+    # gets the first answer) (P135, owner 1 December 2026).
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.confirm_registration(employee,decision,reason)
+    return request_log.once('face_registration_decide', request_id,
+                            lambda: face_service.confirm_registration(employee,decision,reason,version))
 
 
 @frappe.whitelist(methods=['POST'])
-def face_withdraw(employee,reason):
+def face_withdraw(employee,reason,remarks=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.withdraw(employee,reason)
+    return face_service.withdraw(employee,reason,remarks)
 
 
 # Face capture queue (P95): team photographs sent without choosing the worker; see face_queue.py.
 @frappe.whitelist(methods=['POST'])
-@rate_limit(limit=120, seconds=60 * 60, methods=['POST'], ip_based=False, user_based=True)
+@face_settings.limited('capture_per_hour')
 def face_capture(payload):
     from erpnext_drive_integrations.custom_hr import face_queue
     return face_queue.add(data(payload))
@@ -369,7 +444,7 @@ def face_queue_mine(site):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_queue_resolve(name,employee,work_mode='Not applicable',asset=None,remarks=''):
+def face_queue_resolve(name,employee=None,work_mode='Not applicable',asset=None,remarks=''):
     from erpnext_drive_integrations.custom_hr import face_queue
     return face_queue.resolve(name,employee,work_mode,asset,remarks)
 

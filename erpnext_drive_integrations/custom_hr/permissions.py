@@ -53,7 +53,10 @@ def has_permission(doc, user=None, permission_type=None):
     if user=='Guest':return False
     if permission_type not in (None,'read','select','print','report','export'):
         return is_manager(user) and doc.doctype=='Field Site'
-    if doc.doctype=='Field Attendance Entry':return entry_access(doc,user)
+    if doc.doctype=='Field Attendance Entry':
+        # P156: HR and the admin also open an entry whose rejection opened an attendance exception (its photograph too).
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        return entry_access(doc,user) or attendance_exception.may_see_entry(doc.name,user)
     if doc.doctype=='Field Face Capture':return face_capture_access(doc,user)
     site=doc.name if doc.doctype=='Field Site' else doc.site
     return is_manager(user) or site in site_ids(user)

@@ -470,13 +470,19 @@ Made against: v16.60.2 (`2df0425`).
 - **What:** routes that bypass or forward-authenticate
   `/api/method/frappe.integrations.oauth2.get_token`,
   `/api/method/frappe.push_notification.auth_webhook`, Bearer `/api/`,
-  `/private/files/` and `/socket.io`.
+  `/private/files/` and `/socket.io`; and (P134) `GET /.well-known/assetlinks.json` on the ERP host, passed without
+  the sign-in gate and rewritten (`replacePath`) to `portal.native_app.assetlinks`, because Frappe 16 answers every
+  GET `/.well-known/*` itself in `frappe/app.py` (`handle_wellknown`, NotFound for unknown paths) and has no hook
+  for another one.
 - **How:** `deployment/config/proxy/cloud-native-clients.yaml` (was `cloud-raven-native.yaml` until P108),
   `cloud-push-registration.yaml`.
 - **Upgrade:** **re-check:** **silent** if an endpoint is renamed (it falls behind the
   sign-in gate, which breaks mobile sign-in and push registration).
 - **Tests:** `tests/test_rebuild_templates.py::test_test_ingress_has_production_native_app_routes`
-  (structure only).
+  (structure only); `tests/portal/test_native_app.py::Gateway` (exactly that path and method, no broader
+  `/.well-known/` route on the ERP host, the Bearer route method-free behind `check_access`). **Re-check** on a
+  Frappe upgrade that `/.well-known/` is still answered by Frappe itself (if Frappe starts serving the file or
+  offers a hook, drop the rewrite).
 
 ### FRAPPE-15 Realtime server: Node preload that wraps Frappe's code (high priority)
 
@@ -610,7 +616,8 @@ Made against: v16.60.2 (`2df0425`).
   keeping copies again. Test: `tests/test_mobile_push_behaviour.py` (fake site), and on the test site one
   registration replaced, then no Mobile Device row in Deleted Document.
 - **Also relied on (Google, not an app we change):** FCM HTTP v1 answers `UNREGISTERED` in its error details for a
-  dead phone address; only that switches a phone off.
+  dead phone address (status `NOT_FOUND`); only that removes a phone, and since P158 its record is deleted for good
+  (`mobile_push/sender.py`), not only switched off.
 
 ### FRAPPE-27 Face templates rely on Frappe's encryption, field levels and permanent deletion (P95)
 
@@ -662,6 +669,79 @@ Made against: v16.60.2 (`2df0425`).
   but outside the slice could open the photo. Test on the test site: finish a task with a photo, then open the
   file's link as a person who cannot see the task (refused) and as its manager (shown).
 - **Tests:** `tests/test_team_tasks.py` (offline; Frappe's file check itself only on the test site).
+
+### FRAPPE-32 The native app's OAuth client made at every migrate; Frappe's token lifetimes (P134)
+
+- **What:** `portal/native_app.py` makes or puts back one `OAuth Client` from the site config `cloud_native_app`:
+  named by its `client_id`, `token_endpoint_auth_method` "None" (public; Frappe's `OAuthClient.validate` still
+  writes a random client secret, which is never used), grant "Authorization Code", response "Code", scopes
+  `all openid`, `software_id` `erpnext_drive_integrations.native_app` (how we find the clients we made),
+  `skip_authorization` 1, one redirect URI `https://<host_name><link_path>`; or, when native sign-in is off or P38
+  blocks the app, P38's blocked state (`urn:blocked:` redirect URIs, `skip_authorization` 0). We rely on Frappe
+  16.60.2's provider: `authorize` skips the consent page when `skip_authorization` is ticked;
+  `validate_redirect_uri` compares the exact URI; `validate_code` checks PKCE S256; `validate_client_id` needs one
+  of the client's `allowed_roles` (Frappe adds "Desk User" when empty); `validate_bearer_token` checks expiry,
+  revocation and that the user is enabled. Lifetimes are not configurable: `get_oauth_server()` makes oauthlib's
+  `WebApplicationServer(validator)` without `token_expires_in`, so an access token lasts 3600 s, and a refresh
+  token lives until revoked (`validate_refresh_token` checks only its status). Our binding (FRAPPE-11) ends it
+  earlier, at the latest at the owner's maximum age (Native Sign-in Settings): a `before_request` hook on
+  `/api/method/frappe.integrations.oauth2.get_token` reads `grant_type` and `refresh_token` from
+  `frappe.form_dict`, and revokes an over-age pair by setting `OAuth Bearer Token.status` to Revoked (filtered by
+  `refresh_token`) before oauthlib runs.
+- **How:** `erpnext_drive_integrations/portal/native_app.py` (`ensure_client`, run by `portal/hooks.py`
+  `after_migrate` and by `operations/bootstrap.py`), `portal/mobile.py` (`clients`).
+- **Upgrade:** **re-check** the OAuth Client fields (`token_endpoint_auth_method` options, `skip_authorization`,
+  `redirect_uris`), the consent skip in `authorize`, PKCE in `validate_code`, and whether a token lifetime setting
+  appeared (then make the session length an admin setting). Loud if a field is renamed (the migrate fails);
+  **silent** if the consent page comes back or a lifetime changes: test a sign-in on the test site.
+- **Tests:** `tests/portal/test_native_app.py` (the values and the idempotent make; Frappe's provider itself only on
+  the test site).
+
+### FRAPPE-33 On-phone face attendance relies on Frappe's rate limiter, private files and Singles (P135)
+
+- **What:** (1) the face calls' hourly limits are admin settings: `rate_limit(limit=<callable>, ...)`, whose
+  callable limit Frappe reads at every call, wrapped so a `RateLimitExceededError` also carries our code
+  `limit_reached` (extends FRAPPE-30; `face_sync` is limited the same way). (2) The add-on files are answered with
+  `frappe.utils.response.send_private_file('face-addon/<name>')`, a werkzeug Response that Frappe's handler passes
+  through: nginx's X-Accel-Redirect (`/protected/`) when the proxy sends `X-Use-X-Accel-Redirect`, else werkzeug
+  streams the file with range requests. (3) Field Face Settings are read raw with `frappe.db.get_singles_dict(...,
+  cast=False)` so an empty field means "the default", and filled on migrate with `frappe.db.set_single_value`.
+  (4) Field Face Change is named `autoincrement`; the version is `MAX(name)`. Made against Frappe 16.60.2 on 30
+  November 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/face_settings.py`, `face_phone.py`, `api.py`, `face_api.py`.
+- **Upgrade:** **re-check** that `rate_limit` still accepts a callable `limit`, that a whitelisted method may answer
+  a Response, that `send_private_file` keeps its path rule (`<private_path>/<path>`) and its X-Accel header, and that
+  `get_singles_dict(cast=False)` still answers the stored text. **Loud** if a name moves (an import fails); **silent**
+  if a whitelisted Response is wrapped as JSON (the app would get a broken file: it checks the SHA-256, so it refuses
+  it). Test on the test site: the manifest and one file download with its checksum; the 121st sync within an hour
+  refused with `limit_reached`; after the migrate the settings screen shows the values in force.
+- **Tests:** `tests/test_custom_hr_face.py`, `tests/test_custom_hr_face_offline.py` (offline; Frappe's side only on the
+  test site).
+
+### FRAPPE-34 Server points for the phone app rely on Frappe's index hook, defaults and request headers (P158)
+
+- **What:** (1) Field Attendance Entry's controller defines `on_doctype_update`, which Frappe runs after it syncs the
+  DocType at migrate; it calls `frappe.db.add_index(doctype, fields, name)`, which makes an index only when that
+  name is missing. (2) The restore marker is a site default (`frappe.db.get_default` / `set_default`, key
+  `custom_hr_data_epoch`), raised with `bench execute`, which commits after the function. (3) The app's
+  `X-App-Version` is read with `frappe.get_request_header`, which answers the default outside a request. (4) The
+  site's time zone comes from `frappe.utils.get_system_timezone`. (5) Google's FCM (not an app we change): a data
+  message at `android.priority` `NORMAL` may wait while the phone sleeps, and Android lowers an app that sends
+  `HIGH` messages that show nothing; we send `remove` at `NORMAL` without a `collapse_key`. Made against Frappe
+  16.60.2 on 1 December 2026.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/custom_hr/doctype/field_attendance_entry/field_attendance_entry.py`,
+  `custom_hr/handshake.py`, `custom_hr/request_log.py`, `custom_hr/service.py`, `mobile_push/rules.py`,
+  `tools/restore_test_data.py`.
+- **Upgrade:** **re-check** that `on_doctype_update` is still called at migrate and `add_index` still skips an
+  existing name, that `get_default` / `set_default` and `get_request_header` keep their names, and that
+  `get_system_timezone` still exists. **Loud** if a name moves (the call fails at bootstrap or migrate; the time
+  zone falls back to null); **silent** if `on_doctype_update` stops being called (no indexes: slower screens). Test on
+  the test site: after the migrate, the Field Attendance Entry table's index list (`SHOW INDEX`) names the three;
+  `bootstrap` answers `time_zone`, `server_now_utc` and `data_epoch`; a refresh raises `data_epoch`.
+- **Tests:** `tests/test_native_bootstrap.py`, `tests/test_request_ids.py`, `tests/test_mobile_push.py` (offline;
+  Frappe's and Google's side only on the test site).
 
 ## ERPNext
 
@@ -1782,8 +1862,8 @@ Made against: 3.4.2.
 
 ### PROXY-2 Routes that bypass the sign-in gate
 
-- **What:** push, native phone-app, onboarding response and invitation routes at higher
-  priority, each stripping identity headers (AUTHENTIK-12, FRAPPE-14).
+- **What:** push, native phone-app (also the app link file, P134), onboarding response and invitation routes at
+  higher priority, each stripping identity headers (AUTHENTIK-12, FRAPPE-14).
 - **Upgrade:** **re-check.**
 
 ### PROXY-3 HTTP/3 off and `Alt-Svc: clear` for the relayed test host (temporary)

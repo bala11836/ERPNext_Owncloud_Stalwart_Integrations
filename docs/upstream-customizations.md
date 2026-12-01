@@ -1523,7 +1523,7 @@ Made against: 1.1.1.
 
 ## Bulwark webmail
 
-Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
+Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `integrations/mail/upstream.json`.
 
 ### WEBMAIL-1 Whole-file overlay on upstream's source (re-apply every upgrade)
 
@@ -1533,9 +1533,11 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   button and `lib/cloud-session.ts`.
 - **Automatic sign-in after a sign-out (P139, owner, 1 December 2026; made against the pinned Bulwark commit):** in
   the login page's automatic SSO, upstream's rule "after a sign-out, show the login page" (#905, `consumeSignedOut`)
-  is kept only outside the Desk: inside it the Desk's sign-out also ends the sign-in service's session (P133). And
-  the redirect-loop guard `sso_attempted` holds the attempt's time and refuses only for 30 s: as a flag it stayed set
-  once the page had left, so every later visit in that tab stopped at "Sign in with SSO" (an upstream bug to post).
+  is kept only outside the Desk: inside it the Desk's sign-out also ends the sign-in service's session (P133). Since
+  1.22.1 the same rule covers upstream's second automatic path (the Lite sign-in with a login hint, #1860).
+  The redirect-loop guard was ours too until 1.22.1: upstream fixed the stuck `sso_attempted` flag itself (#1819,
+  `claimAutoSsoAttempt` in `lib/auto-sso-guards.ts`: the attempt's time, refused for 30 s), so that part of our change
+  is **retired** (P163, 2 December 2026).
   **Upgrade: re-apply** with the file; **re-check** a Desk sign-out, then sign-in: Mail opens by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
   packs the matching source for the AGPL.

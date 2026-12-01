@@ -12,7 +12,7 @@
   when the rule of three failed attempts is met; the project manager approves the new registration
   (`face_registration_decide`); the old face stays in use until then.
 * **Mark by hand**: notices, without face data.
-* **P155** (owner, 1 December 2026): where a site's face rules apply (face_service.site_face_on), a capture taken
+* **P155** (owner, 1 December 2026): wherever face attendance is on (a sync runs only then), a capture taken
   more than `days_without_sync_stop` days after the phone's previous complete sync is refused
   (`phone_sync_too_old`), a worker without a registered face is not marked (`face_not_registered`), and a mark by
   hand or by a picked name needs its capture session's failed face checks in a row (`mark_by_hand_not_open`); each
@@ -188,12 +188,13 @@ def _capture(item, user, phone, limits, model, touched):
         captured_at, gps_time = service.moment(item, with_gps=True)
         old = False
     details = service.shift_details(site, item.get('shift'), captured_at)
-    # P155 (owner, 1 December 2026): where the site's face rules apply, a phone that had not synced for the setting's
-    # days marks nobody, a worker without a registered face is not marked, and a mark by hand or by a picked name is
-    # the small allowance that its capture session's failed face checks in a row open.
+    # P155 (owner, 1 December 2026): a phone that had not synced for the setting's days marks nobody, a worker without
+    # a registered face is not marked, and a mark by hand or by a picked name is the small allowance that its capture
+    # session's failed face checks in a row open. At every site (owner, 1 December 2026: no per-site switch; a sync
+    # runs only where face attendance is on).
     hand_key = f'{service.key(claim["employee"], details["attendance_date"], details["name"])}:hand'
     allowance, session = _face_rules(claim, phone, captured_at, offline, limits, hand_key, user, site.name,
-                                     item.get('session_attempts')) if face_service.site_face_on(site) else (False, [])
+                                     item.get('session_attempts'))
     doc = frappe.get_doc(dict(doctype=QUEUE, state='Needs review', source='Phone sync', face_phone=phone.name,
                               site=site.name, shift=details['name'], attendance_date=details['attendance_date'],
                               captured_by=user, captured_at=captured_at, capture_id=capture_id, latitude=lat,
@@ -217,6 +218,8 @@ def _capture(item, user, phone, limits, model, touched):
     doc.decision, doc.server_score, doc.result = server.get('decision'), server.get('score'), verdict['result']
     doc.employee = None
     doc.candidates = '[]'
+    # The server's own match, the only worker the project manager may approve (owner, 1 December 2026).
+    doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None
     doc.hr_told = 1 if verdict['hr'] else 0
 
     if verdict['pick']:
@@ -355,15 +358,15 @@ def _result(doc):
 def after_pick(user, site, employee, standing_now, hr_told):
     """The notice that follows a picked name (online or synced): the project manager when picking that worker is now
     blocked. The older picks watch is replaced by the supervisor review (`hand_review`; owner, 1 December 2026: "one
-    supervisor review, not two", now that picks count as hand marks where a site's face rules apply)."""
+    supervisor review, not two", now that picks count as hand marks where face attendance is on)."""
     if standing_now['pick_blocked'] and standing_now['picks'] == standing_now['picks_limit']:
         face_service.tell(face_service.site_approvers(site), 'Picking a worker by name is now blocked until the face is '
                           'registered again', 'Employee', employee, skip=user)
 
 
 def hand_review(user, site):
-    """The supervisor review (P155): a supervisor's marks by hand (and by a picked name, where a site's face rules
-    apply) in a rolling 7 days, against their team marks in the same days. At `hand_mark_review_percent` the review is
+    """The supervisor review (P155): a supervisor's marks by hand (and by a picked name, where face attendance is
+    on) in a rolling 7 days, against their team marks in the same days. At `hand_mark_review_percent` the review is
     due (`supervisor_review_due`)."""
     limits = face_service.all_rules()
     window_to = now_datetime()

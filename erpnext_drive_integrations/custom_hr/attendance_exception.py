@@ -3,7 +3,9 @@
 Two kinds open an exception:
 
 - **Rejection:** `open_for` is called by `service.review_entry` when the project manager rejects an entry, in the
-  same transaction; one exception per entry (a repeated Reject answers the one already there).
+  same transaction; one exception per entry (a repeated Reject answers the one already there). A rejected face
+  capture (`face_queue.reject`; owner, 1 December 2026) opens one the same way (`open_for_capture`): a capture is no
+  entry, so the exception names the capture (`face_capture`) and the worker the server suggested, if any.
 - **Supervisor review:** `open_supervisor_review` is called when a supervisor marked many workers by hand in a
   rolling seven days; at most one per supervisor in seven days. It has no entry.
 
@@ -26,7 +28,7 @@ DOCTYPE = rules.DOCTYPE
 LINK = '/app/field-attendance-exception/'
 # How the exception waits in the Inbox: a decision of the kind "something to check" (`verify`), about attendance.
 INBOX_REASON = 'verify'
-FIELDS = ['name', 'kind', 'entry', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
+FIELDS = ['name', 'kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
           'rejected_by', 'rejected_at', 'rejection_remarks', 'supervisor', 'window_from', 'window_to', 'hand_marks',
           'team_marks', 'hand_mark_percent', 'opened_at', 'state', 'cause', 'action_taken', 'attendance_record',
           'correction_reason', 'reviewed_by', 'reviewed_at', 'revision']
@@ -36,6 +38,9 @@ ENTRY_FIELDS = ['state', 'attendance_status', 'shift', 'entry_type', 'work_mode'
                 'location_missing', 'captured_offline', 'face_chosen_by', 'face_score',
                 'face_registration_unconfirmed', 'verified_by', 'verification_method', 'verification_flagged',
                 'verification_remarks', 'photo']
+# What HR sees of a rejected face capture (`read`).
+CAPTURE_FIELDS = ['state', 'shift', 'captured_at', 'captured_offline', 'decision', 'note', 'suggested_employee',
+                  'remarks', 'source', 'phone_how', 'server_score', 'reason', 'photo']
 
 
 # ---------- settings and people ----------
@@ -132,6 +137,22 @@ def open_for(entry, user):
         employee=entry.employee, employee_name=entry.get('employee_name'), attendance_date=entry.attendance_date,
         captured_by=entry.captured_by, rejected_by=user, rejected_at=at, opened_at=at,
         rejection_remarks=entry.get('review_remarks') or ''))
+
+
+def open_for_capture(capture, user):
+    """The rejected face capture's exception (owner, 1 December 2026), opened in the rejection's transaction, or the
+    one it already has. `employee` is the worker the server suggested (none when it suggested nobody)."""
+    existing = frappe.db.get_value(DOCTYPE, {'face_capture': capture.name}, 'name')
+    if existing:
+        return existing
+    at = capture.get('resolved_at') or now_datetime()
+    employee = capture.get('suggested_employee')
+    return _insert(dict(
+        kind=rules.REJECTION, face_capture=capture.name, site=capture.site,
+        project=frappe.db.get_value('Field Site', capture.site, 'project'), employee=employee,
+        employee_name=frappe.db.get_value('Employee', employee, 'employee_name') if employee else None,
+        attendance_date=capture.attendance_date, captured_by=capture.captured_by, rejected_by=user, rejected_at=at,
+        opened_at=at, rejection_remarks=capture.get('remarks') or ''))
 
 
 def open_supervisor_review(supervisor, site, hand_marks, team_marks, percent, window_from, window_to):
@@ -279,6 +300,12 @@ def read(name):
         details = {f: entry.get(f) for f in ENTRY_FIELDS if f != 'photo'}
         details['has_photo'] = bool(entry.get('photo'))
     out['entry_details'] = details
+    capture = None
+    if doc.get('face_capture'):
+        row = frappe.db.get_value('Field Face Capture', doc.face_capture, CAPTURE_FIELDS, as_dict=True) or {}
+        capture = {f: row.get(f) for f in CAPTURE_FIELDS if f != 'photo'}
+        capture['has_photo'] = bool(row.get('photo'))
+    out['capture_details'] = capture
     out['causes'] = list(rules.CAUSES)
     return out
 

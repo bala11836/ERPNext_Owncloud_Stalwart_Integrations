@@ -487,10 +487,10 @@ class Settings(Base):
 
     def test_review_roles_default_and_floor(self):
         r = self.m.rules
-        existing = {'HR Manager', 'System Manager', 'Field Attendance Manager', 'Field Supervisor'}
+        existing = {'HR Manager', 'System Manager', 'Accounts Manager', 'Field Supervisor'}
         self.assertEqual(r.settings({})['review_roles'], ('HR Manager', 'System Manager'))
-        self.assertEqual(r.settings({'review_roles': 'HR Manager, Field Attendance Manager\nHR Manager'},
-                                    existing)['review_roles'], ('HR Manager', 'Field Attendance Manager'))
+        self.assertEqual(r.settings({'review_roles': 'HR Manager, Accounts Manager\nHR Manager'},
+                                    existing)['review_roles'], ('HR Manager', 'Accounts Manager'))
         cases = (('Field Supervisor', 'role_not_allowed'), ('Field Attendance Approver', 'role_not_allowed'),
                  ('Guest', 'role_not_allowed'), ('Nobody Role', 'role_unknown'))
         for roles, code in cases:
@@ -790,17 +790,22 @@ class FirstRegistration(Base):
         self.assertLess(enrol.index('first_or(kind, worker.name)'), enrol.index('second = kind is not None'))
 
     def test_only_the_project_manager_of_the_site_decides_never_the_registrar(self):
+        # Owner, 1 December 2026 ("4=ok"): every kind (first, second, look-alike, re-registration, after a deletion)
+        # is confirmed by the project manager of the worker's site only; never HR, never the registrar.
         fs = self.m.face_service
-        self.assertIn('first', fs.PM_ONLY)
+        self.assertFalse(hasattr(fs, 'PM_ONLY'), 'every kind is the project manager\'s: no list of exceptions')
         self.patch(fs, 'worker_site', lambda employee: 'SITE-1')
         self.patch(fs, 'site_access', lambda site, role, user: user in ('pm@x', 'pmhr@x') and role == 'Approver')
-        self.patch(fs, 'is_manager', lambda user: user == 'fam@x')
-        self.assertTrue(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', 'first'))
-        self.assertFalse(fs.may_confirm('EMP-1', 'hr@x', 'sup@x', 'first'), 'an HR manager does not')
-        self.assertFalse(fs.may_confirm('EMP-1', 'pmhr@x', 'pmhr@x', 'first'), 'never the person who registered it')
+        self.patch(fs, 'is_manager', lambda user: user in ('fam@x', 'admin@x'))
+        self.frappe.roles = {'hr@x': {'HR Manager'}, 'admin@x': {'System Manager'}}
+        for kind in ('first', 'second', 'look_alike', 'reregistration', 'after_deletion', None):
+            self.assertTrue(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', kind), kind)
+            for other in ('hr@x', 'fam@x', 'admin@x'):
+                self.assertFalse(fs.may_confirm('EMP-1', other, 'sup@x', kind), (other, kind))
+            self.assertFalse(fs.may_confirm('EMP-1', 'pmhr@x', 'pmhr@x', kind), 'never the person who registered it')
         self.patch(fs, 'worker_site', lambda employee: None)
-        self.assertTrue(fs.may_confirm('EMP-1', 'fam@x', 'sup@x', 'first'), 'no site: the Field Attendance Manager')
-        self.assertFalse(fs.may_confirm('EMP-1', 'pm@x', 'sup@x', 'first'))
+        for user in ('fam@x', 'hr@x', 'admin@x', 'pm@x'):
+            self.assertFalse(fs.may_confirm('EMP-1', user, 'sup@x', 'first'), 'no site: nobody decides')
 
     def test_the_project_manager_is_told(self):
         fs = self.m.face_service

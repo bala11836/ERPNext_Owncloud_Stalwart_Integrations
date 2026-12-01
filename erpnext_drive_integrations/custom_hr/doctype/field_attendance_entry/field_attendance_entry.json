@@ -25,6 +25,10 @@
     "longitude",
     "accuracy_m",
     "location_missing",
+    "outside_fence",
+    "hr_confirmation_required",
+    "hr_confirmed_by",
+    "hr_confirmed_at",
     "captured_at",
     "entry_type",
     "captured_offline",
@@ -86,7 +90,7 @@
    "fieldtype": "Select",
    "options": "\nMatches\nDoes not match\nNo clear face\nNot checked",
    "read_only": 1,
-   "description": "A worker marked by hand (or by a picked name, where the site's face rules apply): the server compared the photo with the worker's registered face afterwards. Not checked: the face engine or the photo was not available."
+   "description": "A worker marked by hand (or by a picked name, where face attendance is on): the server compared the photo with the worker's registered face afterwards. Not checked: the face engine or the photo was not available."
   },
   {
    "fieldname": "hand_photo_mismatch",
@@ -272,6 +276,39 @@
       "description": "The phone had no location at all (for example deep in a tunnel). Such an entry is never approved without an approver."
     },
     {
+      "fieldname": "outside_fence",
+      "label": "Checked in outside the site's fence",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "A project manager's own check-in away from the site (official work; owner, 1 December 2026): accepted, and HR or the admin confirms it."
+    },
+    {
+      "fieldname": "hr_confirmation_required",
+      "label": "Needs HR's confirmation",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "A project manager's own check-in outside the site's fence or without a location: never approved automatically; HR or the admin confirms (approves) or rejects it."
+    },
+    {
+      "fieldname": "hr_confirmed_by",
+      "label": "Confirmed or rejected by (HR or the admin)",
+      "fieldtype": "Link",
+      "options": "User",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "hr_confirmed_at",
+      "label": "Confirmed or rejected at",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
       "fieldname": "captured_at",
       "label": "Server capture time",
       "fieldtype": "Datetime",
@@ -403,19 +440,12 @@
       "read": 1
     },
     {
-      "role": "Field Attendance Manager",
+      "role": "System Manager",
       "read": 1,
       "write": 0,
       "create": 0,
       "report": 1,
       "export": 1
-    },
-    {
-      "role": "System Manager",
-      "read": 1,
-      "write": 0,
-      "create": 0,
-      "report": 1
     },
     {
       "role": "Field Supervisor",

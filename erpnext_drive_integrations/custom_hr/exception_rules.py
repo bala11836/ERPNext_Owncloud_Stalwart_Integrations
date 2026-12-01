@@ -32,7 +32,7 @@ KINDS = (REJECTION, SUPERVISOR_REVIEW)
 SUPERVISOR_WINDOW = timedelta(days=7)  # a supervisor review is opened at most once per supervisor in this time
 
 # What opened the exception; a review never changes it (in the Desk form or through the app).
-FIXED = ('kind', 'entry', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
+FIXED = ('kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
          'rejected_by', 'rejected_at', 'rejection_remarks', 'opened_at', 'supervisor', 'window_from', 'window_to',
          'hand_marks', 'team_marks', 'hand_mark_percent')
 

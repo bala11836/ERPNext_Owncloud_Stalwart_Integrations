@@ -153,7 +153,9 @@ class Service(unittest.TestCase):
         self.assertLess(made_up.index('frappe.enqueue('), made_up.index('domain.refuse_made_up'))
         for never in ('frappe.db.commit()', 'frappe.db.rollback()'):
             self.assertNotIn(never, made_up, 'the call never commits or undoes part of its own work')
-        self.assertIn('Field Attendance Manager', self.body('note_made_up_location'))
+        # The admin is the System Manager; the role "Field Attendance Manager" is retired (owner, 1 December 2026).
+        self.assertIn("'role': 'System Manager'", self.body('note_made_up_location'))
+        self.assertNotIn('Field Attendance Manager', self.body('note_made_up_location'))
 
     def test_a_team_mark_with_a_made_up_location_is_refused_too(self):
         # P136: the app sends `mock_location` on a team mark too and tells the supervisor the server refuses it.

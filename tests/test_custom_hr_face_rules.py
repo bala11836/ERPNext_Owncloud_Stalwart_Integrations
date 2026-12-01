@@ -352,7 +352,7 @@ class TeamMark(Base):
     def test_capture_applies_the_rules_before_saving_and_counts_the_mark_after(self):
         source = (HR / 'service.py').read_text(encoding='utf-8')
         capture = source.split('def capture(')[1].split('\ndef ')[0]
-        self.assertIn("if status=='Present' and face_rules_on(site):", capture)
+        self.assertIn("if status=='Present' and face_rules_on():", capture)
         self.assertIn("session=data.get('session_attempts')", capture)
         self.assertLess(capture.index('team_mark_rules('), capture.index('save(doc)'))
         self.assertLess(capture.rindex('save(doc)'), capture.index('if allowance:hand_marked('))
@@ -456,49 +456,52 @@ class Session(Base):
         self.assertFalse(fields['employee'].get('reqd'), 'an online session check names no worker yet')
 
 
-# ---------- 2. the site's switches ----------
+# ---------- 2. no per-site switch: the server's face switch only (owner, 1 December 2026) ----------
 
 class SiteSwitch(Base):
-    def test_the_rules_apply_only_where_both_switches_are_on(self):
-        fs = self.m.fs
-        site = Row(name='SITE-1', face_attendance=1, own_checkin_face='Required')
-        self.assertFalse(fs.site_face_on(site), 'the deployment switch is off')
+    def test_the_rules_apply_wherever_the_servers_switch_is_on(self):
+        # The owner, 1 December 2026: "go with what my colleague wanted": team (field) attendance is by face at every
+        # site from day one. The server's face switch alone decides; the own check-in setting stays per site.
+        fs, s = self.m.fs, self.m.service
+        self.assertFalse(hasattr(fs, 'site_face_on'), 'no per-site face switch')
+        self.assertFalse(s.face_rules_on(), 'the server switch is off')
+        site = Row(name='SITE-1', own_checkin_face='Required')
         self.assertFalse(fs.own_face_required(site))
         self.face_on()
-        self.assertTrue(fs.site_face_on(site))
+        self.assertTrue(s.face_rules_on())
         self.assertTrue(fs.own_face_required(site))
-        self.assertFalse(fs.site_face_on(Row(name='SITE-2', face_attendance=0)))
         self.assertFalse(fs.own_face_required(Row(name='SITE-2', own_checkin_face='Not required')))
-        self.frappe.db.get_value = lambda doctype, name, field, **k: 1 if field == 'face_attendance' else None
-        self.assertTrue(fs.site_face_on('SITE-1'), 'by the site name too')
+        self.frappe.db.get_value = lambda *a, **k: self.fail('no site value is read for the team rules')
+        self.assertTrue(s.face_rules_on())
 
-    def test_once_on_only_the_owner_switches_it_off(self):
-        switch = self.m.offline.site_face_switch
-        self.assertEqual(self.code(lambda: switch(True, False, False)), 'face_switch_owner_only')
-        for allowed in ((True, False, True), (False, True, False), (True, True, False), (False, False, False)):
-            self.assertIsNone(self.code(lambda: switch(*allowed)), allowed)
+    def test_the_site_switch_and_its_owner_only_guard_are_gone(self):
+        self.assertFalse(hasattr(self.m.offline, 'site_face_switch'))
+        self.assertNotIn('face_switch_owner_only', self.m.offline.CODES)
         guards = (HR / 'guards.py').read_text(encoding='utf-8')
-        validate = guards.split('class FieldSiteBase(Document):')[1].split('def on_trash')[0]
-        self.assertIn('self.check_face_switch()', validate)
-        check = guards.split('def check_face_switch(self):')[1].split('\n    def ')[0]
-        self.assertIn('self.get_doc_before_save()', check)
-        self.assertIn("'System Manager' in frappe.get_roles()", check)
-        self.assertIn('site_face_switch(was_on,', check)
+        self.assertNotIn('check_face_switch', guards)
+        self.assertNotIn('face_attendance', guards)
+        api = (HR / 'API.md').read_text(encoding='utf-8')
+        self.assertNotIn('face_switch_owner_only', api)
+        for module in ('face_service', 'face_sync', 'service', 'api', 'face_offline'):
+            text = (HR / f'{module}.py').read_text(encoding='utf-8')
+            self.assertNotIn('site_face_on', text, module)
+            self.assertNotIn("'face_attendance'", text, module)
 
     def test_the_site_fields(self):
         site = json.loads((HR / 'doctype/field_site/field_site.json').read_text(encoding='utf-8'))
         fields = {f['fieldname']: f for f in site['fields']}
-        self.assertEqual((fields['face_attendance']['fieldtype'], fields['face_attendance']['default']), ('Check', '0'))
+        self.assertNotIn('face_attendance', fields, 'no per-site face switch')
+        self.assertNotIn('face_attendance', site['field_order'])
         own = fields['own_checkin_face']
         self.assertEqual((own['fieldtype'], own['options'], own['default']),
                          ('Select', 'Not required\nRequired', 'Not required'))
-        for name in ('face_attendance', 'own_checkin_face'):
-            self.assertIn(name, site['field_order'])
+        self.assertIn('own_checkin_face', site['field_order'])
 
-    def test_bootstrap_gives_face_on_per_site_from_both_switches(self):
+    def test_bootstrap_gives_face_on_per_site_from_the_servers_switch(self):
         api = (HR / 'api.py').read_text(encoding='utf-8')
         boot = api.split('def bootstrap(')[1].split('\ndef ')[0]
-        self.assertIn('face_on=face_on and face_service.site_face_on(doc)', boot)
+        self.assertIn('face_on=face_service.enabled()', boot)
+        self.assertIn('face_on=face_on,', boot)
         self.assertIn('own_face_required=face_service.own_face_required(doc)', boot)
 
 
@@ -509,8 +512,7 @@ class Synced(Base):
         super().setUp()
         s, fs = self.m.sync, self.m.fs
         self.face_on()
-        self.patch(s, 'require_site', lambda name: Row(name='SITE-1', latitude=1, longitude=2, radius_m=100,
-                                                       face_attendance=1))
+        self.patch(s, 'require_site', lambda name: Row(name='SITE-1', latitude=1, longitude=2, radius_m=100))
         self.patch(s, 'site_access', lambda site, role, user: True)
         self.patch(s, 'own_worker', lambda *a, **k: True)
         self.patch(fs, 'live_step_passed', lambda site, step: 0)
@@ -583,13 +585,15 @@ class Synced(Base):
                          'sup@x', rules(), set())
         self.assertEqual((out['result'], recorded[0]['site']), ('counted', 'SITE-1'))
 
-    def test_a_site_not_switched_on_keeps_todays_behaviour(self):
+    def test_every_site_follows_the_rules_whatever_an_old_site_value_says(self):
+        # The owner, 1 December 2026: no per-site switch. A value the removed field left in the database is never read.
         self.patch(self.m.sync, 'require_site', lambda name: Row(name='SITE-1', latitude=1, longitude=2,
                                                                  radius_m=100, face_attendance=0))
         self.registered.clear()
-        self.frappe.get_doc = lambda values: Row(values)
-        with self.assertRaises(AssertionError):  # it goes on to store the capture, faked to stop here
-            self.result(self.item({'by_hand': 'EMP-1'}), Row(name='PHONE-1', synced_up_to=NOW - timedelta(days=3)))
+        self.assertEqual(self.result(self.item({'by_hand': 'EMP-1'}))['code'], 'face_not_registered')
+        self.registered.add('EMP-1')
+        self.assertEqual(self.result(self.item({'by_hand': 'EMP-1'}), Row(name='PHONE-1',
+                         synced_up_to=NOW - timedelta(days=3)))['code'], 'phone_sync_too_old')
 
     def test_a_hand_mark_or_pick_synced_is_counted_as_one(self):
         capture = ast.get_source_segment(*self.source('face_sync', '_capture'))
@@ -628,8 +632,6 @@ class OnlinePick(Base):
         self.standing = {'mark_by_hand': False, 'pick_blocked': False, 'failed_checks_recent': 2,
                          'failed_checks_limit': 5}
         self.patch(self.m.attempts, 'standing', lambda e, r, now=None: self.standing)
-        self.on = True
-        self.patch(fs, 'site_face_on', lambda site: self.on)
 
     def identify(self, employee='EMP-1', session=None):
         return self.m.fs.identify('SITE-1', 'photo', employee=employee, attempt_id='a' * 20, session_attempts=session)
@@ -665,17 +667,16 @@ class OnlinePick(Base):
         self.identify(employee=None)
         self.assertEqual(matched, [], "another team's worker backs nothing")
         self.assertEqual(len(failed), 1)
-        failed.clear()
-        self.on = False
-        self.result.update(decision='none', employee=None, candidates=[])
-        self.identify(employee=None)
-        self.assertEqual(failed, [], 'only where the rules apply')
 
-    def test_where_the_rules_do_not_apply_picking_stays_as_today(self):
-        self.on = False
-        self.assertIn('pick', self.identify())
+    def test_a_pick_always_needs_its_session_no_site_decides_otherwise(self):
+        # The owner, 1 December 2026: identification runs only where face attendance is on, and there the rules
+        # always apply; the old "picking as today" path (refused with mark_by_hand) is gone.
+        self.patch(self.m.attempts, 'session_rows', lambda ids: [])
         self.standing['mark_by_hand'] = True
-        self.assertEqual(self.code(self.identify), 'mark_by_hand')
+        self.assertEqual(self.code(self.identify), 'mark_by_hand_not_open')
+        identify = ast.get_source_segment(*Synced.source(self, 'face_service', 'identify'))
+        self.assertNotIn("'mark_by_hand')", identify)
+        self.assertNotIn('face_rules', identify)
 
     def test_the_hourly_limit_never_opens_marking_by_hand(self):
         for module in ('face_service', 'face_sync', 'service', 'face_offline'):
@@ -772,7 +773,7 @@ class Approval(Base):
         self.patch(s, 'hr_attendance', lambda doc: self.approved.append(doc.name))
         self.patch(s, 'save', lambda doc: None)
         self.on = False
-        self.patch(s, 'face_rules_on', lambda site: self.on)
+        self.patch(s, 'face_rules_on', lambda: self.on)
 
     def entry(self, chosen):
         return Doc(name='FAE-1', site='SITE-1', employee='EMP-1', captured_offline=0, face_chosen_by=chosen,
@@ -912,7 +913,7 @@ class Codes(Base):
     def test_every_new_code_is_listed_and_documented(self):
         api = (HR / 'API.md').read_text(encoding='utf-8')
         for code in ('face_not_registered', 'face_needed', 'mark_by_hand_not_open', 'phone_sync_too_old',
-                     'own_face_not_matched', 'face_switch_owner_only'):
+                     'own_face_not_matched', 'worker_has_no_site'):
             self.assertIn(code, self.m.offline.CODES)
             self.assertIn(f'`{code}`', api, code)
         decisions = (ROOT / 'docs/decisions.md').read_text(encoding='utf-8')

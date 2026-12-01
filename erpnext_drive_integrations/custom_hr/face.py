@@ -256,7 +256,7 @@ def live_step_outcome(value, required):
     return 1 if step and step[1] else 0
 
 
-OVERRIDE_ROLES_ONLY = 'Only HR or the Field Attendance Manager can enrol a look-alike.'
+OVERRIDE_ROLES_ONLY = 'Only HR or the admin can enrol a look-alike.'
 
 
 def validate_override_reason(reason):

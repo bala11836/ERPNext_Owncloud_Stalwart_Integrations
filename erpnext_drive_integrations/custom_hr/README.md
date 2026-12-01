@@ -37,7 +37,10 @@ from the HR "Shift and Attendance" sidebar.
 ## Configuration
 
 Site config `cloud_features` key `custom_hr` (the former key `field` is still honoured); no other keys. Roles are
-created on install. Permissions are enforced on the server in `custom_hr/permissions.py`, `custom_hr/access.py` and
+created on install: Field Supervisor, Field Attendance Approver (the project manager) and Field Attendance Verifier
+(the engineer). The admin is the **System Manager** (and the user Administrator); the role "Field Attendance
+Manager" is retired and no longer created (owner, 1 December 2026: the organisation has no such designation), and a
+site that still has it gets nothing from it. Permissions are enforced on the server in `custom_hr/permissions.py`, `custom_hr/access.py` and
 `custom_hr/guards.py`.
 
 ### Field Site settings (each site, in the Desk's Field Site form)
@@ -51,7 +54,6 @@ an existing site also gets at the migrate that adds it.
 | Own check-in without a selfie (`self_photo_optional`) | off | On: place and time are enough for a person's own check-in (P122) |
 | A worker marked present needs a photograph (`team_photo_required`) | **on** | Off: a supervisor or engineer marking a worker present needs no photograph; the place and time are still taken. `bootstrap` gives it per site (P134) |
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
-| Face attendance at this site (`face_attendance`) | off | On (where the deployment's face attendance is on): team marking fully by face, marking by hand only as a small, watched allowance (P155, below). Once on, only the owner (System Manager) switches it off. `bootstrap`'s `face_on` is true only where both are on |
 | Face check at own check-in (`own_checkin_face`) | Not required | Required (where the deployment's face attendance is on): a person's own check-in selfie must match their own registered face on the server (P155) |
 | Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval |
 
@@ -195,8 +197,26 @@ engineer assignment changes.
   approvers, and so does a clash with HR attendance created elsewhere; so such a site also keeps an approver.
 - **Project manager's own check-in** (owner, 25 November 2026): when an **Approver** member of a site checks in
   themselves at that site, online and with no clash, the entry becomes HR attendance at once (remark "Own check-in
-  of the site approver"). Selfie and fence rules are unchanged. Offline check-ins and clashes still go to another
-  approver or a Field Attendance Manager. Team entries the approver records still need another approver.
+  of the site approver"). Offline check-ins and clashes still go to another approver or the admin. **No fence for
+  them** (owner, 1 December 2026: they go out on official work): a check-in outside the fence, or without a location,
+  is accepted and marked (`outside_fence`, `location_missing`, `hr_confirmation_required`), is never approved
+  automatically and does not go to the site's approvers: HR and the admin are told (bell and Inbox, no names) and
+  confirm or reject it (`api.hr_confirmations`, `api.hr_confirm`; `hr_confirmed_by`, `hr_confirmed_at`; a rejection
+  opens an attendance exception, P156). Inside the fence, as before. The location must still be accurate and real,
+  and the check-out keeps the fence. Everyone else's own check-in keeps the fence.
+- **Who moves workers** (owner, 1 December 2026: "HR and Admin only"; a project manager approves and never does
+  transactional work): `api.move` (`service.transfer`) for HR (HR Manager, HR User) and the admin (System Manager,
+  Administrator), who move any worker of the site to another of its supervisors and whose move is reserved; the
+  worker's own supervisor keeps moving their own team's workers (ongoing, or for one shift as a temporary assignee),
+  never a reserved one. A project manager or an engineer is refused (`not_allowed`). `team` answers `can_transfer`
+  accordingly, and HR and the admin may read a site's team for it. There is no move between sites (`enroll`, by the
+  admin, assigns a worker without an assignment).
+- **One person, one place at a site** (owner, 1 December 2026): the Field Site refuses a site whose enabled members
+  make one person both its project manager (Approver) and a supervisor or engineer ("A project manager approves and
+  does not mark attendance: the same person cannot be the project manager and a supervisor or engineer of a site.",
+  `pm_also_marks`). Sites saved before keep their members until they are next saved;
+  `bench --site <site> execute erpnext_drive_integrations.custom_hr.service.sites_with_project_managers_who_mark`
+  lists them (read only).
 - **One attendance path, the administrator's choice:** HR Settings has **"Block Frappe HR check-ins (use the
   company app)"** (ticked on first install) and **"Roles that may still create check-ins"** (first "System
   Manager"; one role per line, for example for an attendance machine). While ticked:
@@ -247,22 +267,27 @@ November 2026 (P95).
   anything is read or stored. Naming an engine does not switch it on. **Withdrawal, the deletion of a leaver's or
   deleted employee's face data and the daily removal of rejected photographs always work.** Production stays off
   until the legal opinion and the owner's decision (P95); the test site has it on.
-- **Enrolment** (`api.face_enrol(employee, photos, consent)`, POST): HR, a Field Attendance Manager, an approver of
-  the worker's site, or the worker's own team (owner, 27 November 2026: the responsible supervisor on the worker's
+- **Enrolment** (`api.face_enrol(employee, photos, consent)`, POST): HR, a manager (`access.is_manager`), or the
+  worker's own team (owner, 27 November 2026: the responsible supervisor on the worker's
   Field Worker Assignment, or the engineer assigned to that supervisor on the site's member list) enrols the worker
   from several angles (at least 3) after checking their identity document. Another team's supervisor or engineer is
-  refused; withdrawal (`api.face_withdraw`) follows the same rule. The consent (`accepted`, `agreement_version`,
+  refused. The project manager registers no face (the MD and the owner, 1 December 2026), and nobody registers
+  their own face, HR and the admin included (the MD, 1 December 2026: HR registers staff faces at the office;
+  `not_allowed`, "You cannot register your own face. HR registers it."). Removing a face
+  (`api.face_withdraw`) is for HR and the admin only (below). The consent (`accepted`, `agreement_version`,
   `language` the worker read: English by default, or the translation they chose; `identity_checked`) is stored as a
   **Biometric Consent** record, with who recorded it. Only encrypted templates are kept, in **Field Face Enrolment** (site encryption key; the templates field
   is readable by no role and keeps no version history). The photographs are not stored. **A first registration
   waits for the project manager's approval too** (owner, 1 December 2026; until then it was used at once):
-  `pending_kind` `first`, only the project manager of the worker's site decides (the Field Attendance Manager for a
-  worker without a site), never the person who registered it, and until then nothing of it is matched and the
-  worker counts as not registered. **A second registration**
+  `pending_kind` `first`, only the project manager of the worker's site decides, never the person who registered
+  it, and until then nothing of it is matched and the worker counts as not registered. **A second registration**
   (the worker already has a face enrolled with the current model, or HR uses the look-alike override) is kept apart
   (`pending_templates`, encrypted the same way) and is **not used for matching** until the project manager of the
-  worker's site or an HR manager, other than the person who registered it, confirms it
-  (`api.face_registrations_pending`, `api.face_registration_decide`; owner, 30 November 2026). Meanwhile the
+  worker's site, other than the person who registered it, confirms it (`api.face_registrations_pending`,
+  `api.face_registration_decide`; owner, 30 November 2026; since 1 December 2026 the project manager only, for every
+  kind: an HR manager no longer confirms second registrations or look-alikes). A worker without a site has no
+  project manager, so nobody confirms until they are assigned to one (`worker_has_no_site`). A confirmed
+  registration replaces the earlier face by itself: a re-registration needs no removal. Meanwhile the
   earlier templates (if any) stay in use, and team attendance of that worker is marked
   `face_registration_unconfirmed` and always goes to the project manager. Enrolling again after a model change is
   not a second registration.
@@ -289,7 +314,7 @@ November 2026 (P95).
   match needs the threshold and a clear margin over the next worker, so look-alikes are never decided alone; a face
   not surely live is never matched alone.
 - **Trial helpers** (`api.face_sites()`, `api.face_people(site)`, GET): the sites a person may use for faces (HR
-  and the Field Attendance Manager: all), and the workers deployed on a site's project with where each face stands
+  and the admin: all), and the workers deployed on a site's project with where each face stands
   (`enrolled`, `enrol again`, `not enrolled`). HR and the manager see everyone; others only the workers they may
   enrol (their own team, or the site's workers for its approvers). The page **`/face-trial`**
   uses them to enrol a face and to show whom the server recognises (it records no attendance), until the mobile
@@ -300,9 +325,13 @@ November 2026 (P95).
   `wrong_face`. The templates are deleted permanently (not kept in Deleted Documents); the registration record stays
   as evidence, marked Ended with the reason code, who and when; HR and the project manager are told. A wrong face is
   kept encrypted as a **Blocked Face** and refused under every name; registering the worker again after either
-  reason needs HR's identity check and the project manager's approval. Only HR, the Field Attendance Manager or the
-  project manager of the worker's site may record a wrong face; "Employment ended" only for an employee who is no
-  longer Active or whose relieving date has come (`employment_not_ended` otherwise). An HR manager can lift a
+  reason needs HR's identity check and the project manager's approval. **Only HR (HR Manager, HR User) and the admin
+  (System Manager, or Administrator) remove a face**, for either reason (owner, 1 December 2026: "face will be
+  removed only on certain conditions, not at will ... HR and Admin only can do that. Project Manager as an approving
+  authority can never do transactional operations such as enrolling and removing"): a supervisor, engineer or
+  project manager is refused (`not_allowed`, "Only HR or the admin can remove a face. Tell HR."). "Employment ended"
+  only for an employee who is no longer Active or whose relieving date has come (`employment_not_ended`
+  otherwise). An HR manager can lift a
   blocked face with a reason (`face_unblock`; the templates are removed, the record and its history stay, HR and
   the project manager are told).
 - **Face model** (since 29 November 2026; `custom_hr/face_auraface.py`): YuNet finds the face and its five points,
@@ -343,7 +372,7 @@ November 2026 (P95).
     Since P135 these are settings (`identify_per_hour`, `capture_per_hour`, `enrol_per_hour`), read at every call,
     and a refusal carries the code `limit_reached`.
   - **Genuine look-alikes (twins).** When enrolment finds the face already enrolled as another employee, HR or the
-    Field Attendance Manager (who are told whom) may enrol anyway with `override_reason` (10 to 300 characters),
+    admin (who are told whom) may enrol anyway with `override_reason` (10 to 300 characters),
     after checking both identity documents ([SOP](../../docs/sop/field-face-enrolment-and-consent.md), step 5a). The
     Biometric Consent records `look_alike_of`, `look_alike_reason`, `look_alike_override_by` and
     `look_alike_override_at`. Anyone else still gets the refusal without a name, with or without a reason.
@@ -358,9 +387,13 @@ November 2026 (P95).
     same `capture_id` returns the same capture.
   - **Face queue** screen on the field team page (approvers only) and `api.face_queue_pending(site)`,
     `api.face_queue_resolve(name, employee, work_mode, asset, remarks)`, `api.face_queue_reject(name, reason)`:
-    the project manager picks the worker (the closest matches are offered) or rejects with a reason. The chosen
-    worker must be one the capturing supervisor may record on that shift; an approver cannot decide their own
-    capture or record themselves. `api.face_queue_mine(site)` shows a supervisor what became of their captures of
+    the project manager **approves the worker the server suggests** (`suggested_employee`, the server's own face
+    match; `can_approve` in the list) **or rejects the capture** with a reason (owner, 1 December 2026: never another
+    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`). An
+    approved capture is recorded as the server's match (`matched`) for a worker the capturing supervisor may record
+    on that shift; a rejection opens an attendance exception for HR and the admin (P156; it names the capture,
+    `face_capture`) and tells the supervisor to mark the worker again, under the hand-marking rules. An approver
+    cannot decide their own capture or record themselves. `api.face_queue_mine(site)` shows a supervisor what became of their captures of
     the last three days.
   - **Photographs:** private; only the site's approvers and the capturing supervisor can read a queued capture.
     The queue's copy is deleted as soon as the capture is recorded (the attendance entry keeps its own). A rejected
@@ -379,7 +412,7 @@ face again when the phone syncs. Calls in `custom_hr/face_api.py`; what each tak
 and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 - **Field attendance phones** (`face_phone.py`, record **Field Face Phone**): only the people who register faces or
-  take field attendance (HR, the Field Attendance Manager, and the supervisors, engineers and project managers of an
+  take field attendance (HR, the admin, and the supervisors, engineers and project managers of an
   enabled site) get the face part. The phone proves itself by Android hardware key attestation (`attestation.py`,
   checked against a one-time challenge kept 10 minutes and used once): a locked bootloader, verified boot, our app's
   package and signing certificate, and Google's revocation list. The key must be able to open what the server seals
@@ -419,9 +452,9 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   the new face must match those photos; the project manager approves it (`face_registration_decide`), never the
   person who asked or registered; the old face stays in use until then. Registering again while it waits replaces it
   as the same re-registration, with the same checks. `failed_checks_mark_by_hand` failed checks **in a row** mean
-  "mark by hand" (P155: of a capture session where a site's face rules apply, see below; elsewhere the worker's own,
-  since their last recorded recognition, last hand mark or last confirmed registration, with no time window), and the
-  project manager is told. `hand_marks_before_reregistration` marks by hand in a rolling 7 days open
+  "mark by hand" (P155: of a capture session, see below; the worker's own count in a row, since their last recorded
+  recognition, last hand mark or last confirmed registration, with no time window, only informs), and the project
+  manager is told. `hand_marks_before_reregistration` marks by hand in a rolling 7 days open
   re-registration too.
 - **Self-update:** a capture the server confirms as a strong, live match (above the match line plus the margin, a
   live-face reading at or above `live_ok`, and above the match line against the registration's own templates) is
@@ -434,8 +467,9 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 - **Codes on every face refusal** (`face_offline.CODES`), as attendance has.
 - **Field attendance fully by face (P155; owner, 1 December 2026: "my objective is to fully automate field
   attendance so manual errors or lapses can be minimized. at the same time a small allowance is given to supervisor
-  to avoid workers suffering from a genuine issues").** At a site where the deployment's face switch and the site's
-  **Face attendance at this site** (`face_attendance`) are both on, every team mark of a present worker (online
+  to avoid workers suffering from a genuine issues").** Wherever the server's face switch is on, at every site
+  (owner, 1 December 2026: team attendance is always by face, at every site, from day one; the per-site switch
+  "Face attendance at this site" that P155 first added is removed), every team mark of a present worker (online
   `save_capture` and the phone's `face_sync`):
   - is refused for a worker with no registered face (`face_not_registered`): register first; hand marking is only
     for registered workers;
@@ -460,7 +494,7 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
     complete sync (`phone_sync_too_old`): a phone that has not synced for that long marks nobody.
 
   A mark by hand **always** waits for the project manager's approval, at every site, even one that approves
-  automatically; one by a picked name too where the rules apply. Its photo is compared afterwards on the server with
+  automatically; one by a picked name too where face attendance is on. Its photo is compared afterwards on the server with
   the worker's registered face (a background job): below the match line, or with no clear face, the entry is marked
   **Hand-mark photo does not look like the worker** (`hand_photo_mismatch`, `hand_photo_check`) and the site's project
   managers are told, with no face data; without the face engine it is recorded as "Not checked". The **supervisor
@@ -515,7 +549,7 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 Every limit of face attendance is an admin setting in the Single doctype **Field Face Settings** (`/app/field-face-settings`),
 with a default and an allowed range checked when it is saved (`face_settings.py`). The **security numbers** (marked
-"owner") can be changed only by a System Manager; HR managers and the Field Attendance Manager change the others.
+"owner") can be changed only by a System Manager; HR managers and the admin change the others.
 Every change is kept in the version history (who, what, when). On install and every migrate the values in force are
 written into empty fields; until then, for `match_line` and `match_margin`, the older site config `custom_hr_face` ->
 `thresholds` (`match`, `margin`) is read, except that `match` 0.40, the server's old default, gives way to the new
@@ -533,7 +567,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `reregistration_min_hours` | 1 | 0 to 48 | hours between the first and the last attempt |
 | `attempt_window_minutes` | 10 | 1 to 120 | tries within these minutes are one attempt |
 | `picks_before_block` | 5 | 1 to 20 | picked names before picking that worker is blocked |
-| `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and, where a site's face rules apply, a picked name); P155 |
+| `failed_checks_mark_by_hand` | 5 | 1 to 5 | failed face checks **in a row of one capture session** before "mark by hand" (and, where face attendance is on, a picked name); P155 |
 | `hand_marks_before_reregistration` | 3 | 3 to 5 | marks by hand (or by a picked name) of one worker in a rolling 7 days that open re-registration; P155 |
 | `hand_mark_review_percent` | 10 | 5 to 15 | a supervisor's marks by hand (and by a picked name) in a rolling 7 days, % of their team marks, that put them on review; P155 |
 | `days_without_sync_stop` (owner) | 2 | 1 to 3 | days without a sync before the phone marks nobody, by face or by hand; the server refuses what it marked later (P155) |
@@ -573,7 +607,10 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_custom_hr_face.py` (offline: face matching rules, consent, engine slot, stored records)
 - `tests/test_custom_hr_face_queue.py` (offline: who the queue acts for, who decides, photographs, the web screen)
 - `tests/test_custom_hr_face_switch.py` (offline: the off switch, where it applies and where it never does)
-- `tests/test_custom_hr_face_enrolers.py` (offline: who may enrol or remove a face)
+- `tests/test_custom_hr_face_enrolers.py` (offline: who may enrol or remove a face: removing is HR's and the admin's
+  only; nobody registers their own face)
+- `tests/test_custom_hr_roles_and_moves.py` (offline: who moves workers, the face queue's suggestion, a project
+  manager's own check-in away from the site, the admin role, one person per place at a site)
 - `tests/test_own_check_in.py` (offline: the person's own check-in)
 - `tests/test_native_bootstrap.py` (offline, `bootstrap` run for real on a fake Frappe: one-shift sites, 403 for an
   account without access, `team_photo_required`, GET for the reading calls; P134)

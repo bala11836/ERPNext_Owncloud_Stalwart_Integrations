@@ -1,15 +1,26 @@
 import frappe
 from frappe import _
 
-MANAGER = 'Field Attendance Manager'
+# The admin is the System Manager (and the user Administrator). The role "Field Attendance Manager" is retired (owner,
+# 1 December 2026: the organisation has no such designation); a site may still have users holding it, which now gives
+# nothing here.
+ADMIN_ROLE = 'System Manager'
+HR_ROLES = frozenset({'HR Manager', 'HR User'})
 SUPERVISOR = 'Field Supervisor'
 APPROVER = 'Field Attendance Approver'
 VERIFIER = 'Field Attendance Verifier'
 
 
 def is_manager(user=None):
+    """The admin: the user Administrator or a System Manager."""
     user = user or frappe.session.user
-    return user == 'Administrator' or bool({MANAGER, 'System Manager'} & set(frappe.get_roles(user)))
+    return user == 'Administrator' or ADMIN_ROLE in set(frappe.get_roles(user))
+
+
+def is_hr_or_admin(user=None):
+    """HR (HR Manager, HR User) or the admin (owner, 1 December 2026): who removes a face and moves workers."""
+    user = user or frappe.session.user
+    return is_manager(user) or bool(HR_ROLES & set(frappe.get_roles(user)))
 
 
 def require_user():
@@ -98,7 +109,7 @@ def can_verify(doc, user):
 def require_manager():
     require_user()
     if not is_manager():
-        frappe.throw(_('Only a Field Attendance Manager can configure this module.'), frappe.PermissionError)
+        frappe.throw(_('Only the admin can configure this module.'), frappe.PermissionError)
 
 
 def entry_access(doc, user=None):
@@ -115,6 +126,8 @@ def entry_access(doc, user=None):
         return True
     if doc.get('entry_type') == 'Self' and doc.captured_by == user:
         return True
+    if doc.get('hr_confirmation_required') and is_hr_or_admin(user):
+        return True  # a project manager's check-in away from the site, which HR or the admin confirm
     return doc.state != 'Draft' and site_access(doc.site, 'Approver', user)
 
 

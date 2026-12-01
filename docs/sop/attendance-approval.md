@@ -17,6 +17,8 @@ worker at the site. Approving without looking turns every other check into paper
 - **Admin:** sets the site settings below, as the owner decides for each site.
 - **HR and the admin:** review every rejection as an attendance exception
   ([attendance exception review](attendance-exception-review.md)), and follow up on patterns (offline captures).
+  They also confirm or reject a **project manager's own check-in away from the site** (below): the project
+  manager's own site approvers never see it.
 
 Nobody approves their own attendance or their own submission; the system refuses it, and another approver of the
 site must do it.
@@ -51,8 +53,8 @@ reports. Entries from earlier shifts stay in the list until decided.
      the worker waited for confirmation: check the photograph against the worker with extra care.
    - **Worker chosen by** shows how the supervisor chose the worker: matched by the face check, picked from the
      workers it offered, or by hand; with the face score. Look more carefully at "by hand" and low scores.
-   - At a site where **Face attendance at this site** is on (P155), a worker can be marked by hand, or by a picked
-     name, only after several failed face checks in a row; such an entry **always waits for you**, even at a site
+   - Wherever face attendance is on (at every site, owner, 1 December 2026; P155), a worker can be marked by hand,
+     or by a picked name, only after several failed face checks in a row; such an entry **always waits for you**, even at a site
      that approves automatically. **"Hand-mark photo does not look like the worker"** means the server compared the
      photo with the worker's registered face and it did not match (you are also told): check in person, or with the
      supervisor, that it was the worker before approving. A note **"Supervisor review: many marks by hand in 7 days"**
@@ -72,9 +74,32 @@ reports. Entries from earlier shifts stay in the list until decided.
    - A note **"Team attendance refused: the phone of ... reported a made-up location"** (P136) means a supervisor or
      engineer tried to mark a worker with a faked place. Nothing was recorded for that worker. Talk to the person
      whose phone it was, check that the worker was really there, and tell the admin if it happens again.
-7. When face attendance is in use (P95): first clear the **Face queue** tab. There, pick the worker in each
-   photograph the system could not settle, or reject it with a reason; recorded captures then appear in Approvals.
-   A rejected capture keeps its photograph for 30 days, then only the record and your reason remain.
+7. When face attendance is in use (P95): first clear the **Face queue** tab. For each photograph the system could
+   not settle, **approve the worker the server suggests** if the photograph shows that worker, or **reject it**
+   with a reason. You never choose a worker by name (owner, 1 December 2026); a capture without a suggestion can
+   only be rejected. Approved captures then appear in Approvals. A rejection opens an attendance exception for HR
+   and the admin, and the supervisor is told to mark the worker again (by face, or by hand after the failed
+   checks). A rejected capture keeps its photograph for 30 days, then only the record and your reason remain.
+
+## A project manager's own check-in away from the site (HR and the admin)
+
+Owner, 1 December 2026: a project manager goes out on official work, so their own check-in at their own site has no
+fence. Outside the fence, or without a location, it is accepted and marked **Needs HR's confirmation**; it is never
+approved automatically.
+
+1. **Who:** HR (HR Manager, HR User) or the admin (System Manager). Never the project manager themselves, never the
+   site's approvers.
+2. **When:** as soon as the notice arrives (bell and Inbox: "A project manager's check-in away from the site needs
+   HR's confirmation"), and at the latest before the day's attendance is needed for reports.
+3. **Check:** the place on the entry (or "no location"), the time and the selfie, against what you know of the
+   official work that day (the project manager's plan, a call, a travel note). Ask the project manager when it is
+   not clear.
+4. **Decide:** **Confirm** (this creates the HR attendance) or **Reject** (the day is not counted; it opens an
+   attendance exception, reviewed by another HR person or the admin). Add a remark when it helps.
+5. **Record:** the system keeps who confirmed or rejected it and when (Confirmed or rejected by, Confirmed or
+   rejected at) and tells the project manager.
+6. **When it goes wrong:** a pattern of check-ins away from the site without official work: talk to the project
+   manager and tell the admin; nothing in the system changes a decision once made.
 
 ## Checks
 

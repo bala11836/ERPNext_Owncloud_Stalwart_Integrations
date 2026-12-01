@@ -348,7 +348,10 @@ class Deletion(unittest.TestCase):
         self.assertIn('face_offline.reregistration_photos_check', enrol)
         self.assertIn("'not_same_person'", function('face_offline', 'reregistration_photos_check'))
         confirm = function('face_service', 'may_confirm')
-        self.assertIn('if kind in PM_ONLY:', confirm)
+        # Owner, 1 December 2026: every kind is the project manager's only (no HR manager, no manager role).
+        self.assertIn("return bool(site and site_access(site, 'Approver', user))", confirm)
+        for other in ('CONFIRMER_ROLE', 'is_manager', 'get_roles'):
+            self.assertNotIn(other, confirm)
         request = function('face_sync', '_request')
         self.assertIn("if not standing_now['reregistration_open']:", request)
         self.assertIn("'reregistration_not_open'", request)

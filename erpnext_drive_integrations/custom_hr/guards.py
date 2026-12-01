@@ -19,7 +19,6 @@ class FieldSiteBase(Document):
     def validate(self):
         if not self.is_new():
             frappe.db.sql('SELECT name FROM `tabField Site` WHERE name=%s FOR UPDATE',(self.name,))
-        self.check_face_switch()
         if self.project and frappe.db.get_value('Project',self.project,'company') != self.company:
             frappe.throw('The project must belong to this company.')
         if self.day_shift == self.night_shift:
@@ -48,6 +47,12 @@ class FieldSiteBase(Document):
                     frappe.throw(f'{member.user} must be enabled and have the {role} role first.')
         if not any(m.enabled and m.team_role=='Approver' for m in self.members):
             frappe.throw('Add at least one attendance approver.')
+        # Owner, 1 December 2026: the project manager approves and never marks; checked whenever a site is saved
+        # (sites saved before keep their members until then; service.sites_with_project_managers_who_mark lists them).
+        from erpnext_drive_integrations.custom_hr.domain import PM_ALSO_MARKS, project_managers_who_mark
+        if project_managers_who_mark(self.members):
+            frappe.local.response['code']='pm_also_marks'
+            frappe.throw(PM_ALSO_MARKS)
         verifiers = {m.user for m in self.members if m.enabled and m.team_role == 'Verifier'}
         for member in self.members:
             if not member.enabled or not member.verifier:
@@ -71,20 +76,6 @@ class FieldSiteBase(Document):
                 for assigned in frappe.get_all(doctype,filters=filters,fields=['supervisor','employee']):
                     if frappe.db.get_value('Employee',assigned.employee,'status')=='Active' and assigned.supervisor not in supervisors:
                         frappe.throw('Reassign every active worker before removing a supervisor or disabling the site.')
-
-    def check_face_switch(self):
-        """P155: "Face attendance at this site", once on, is switched off only by the owner (System Manager), whatever
-        screen or route saves the site."""
-        from erpnext_drive_integrations.custom_hr.domain import RuleError
-        from erpnext_drive_integrations.custom_hr.face_offline import site_face_switch
-        before=None if self.is_new() else self.get_doc_before_save()
-        was_on=bool(before and int(before.get('face_attendance') or 0))
-        owner=frappe.session.user=='Administrator' or 'System Manager' in frappe.get_roles()
-        try:
-            site_face_switch(was_on,bool(int(self.get('face_attendance') or 0)),owner)
-        except RuleError as error:
-            frappe.local.response['code']=error.code
-            frappe.throw(str(error),frappe.PermissionError)
 
     def on_trash(self):
         if frappe.db.exists('Field Worker Assignment',{'site':self.name}) or frappe.db.exists('Field Attendance Entry',{'site':self.name}):

@@ -3,7 +3,9 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 
 def roles():
-    for name in ('Field Supervisor','Field Attendance Approver','Field Attendance Manager','Field Attendance Verifier'):
+    # The role "Field Attendance Manager" is no longer created (owner, 1 December 2026: the admin is the System Manager);
+    # a site that has it keeps it, and it gives nothing in this app.
+    for name in ('Field Supervisor','Field Attendance Approver','Field Attendance Verifier'):
         if not frappe.db.exists('Role',name):frappe.get_doc(dict(doctype='Role',role_name=name,desk_access=1)).insert(ignore_permissions=True)
 
 

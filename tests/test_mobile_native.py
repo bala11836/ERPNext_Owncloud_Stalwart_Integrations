@@ -48,7 +48,8 @@ class MobileNativeTests(unittest.TestCase):
                              {'root', 'file', 'database', 'sharedpref', 'external'}, part)
         self.assertNotIn('<include', rules)
         # Screenshots are blocked in every build for people; only a test build, on made-up data, allows them.
-        self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
+            self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
@@ -680,6 +681,45 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('"ALERTS_APP" to "erpAlertsApp"', build)
         self.assertNotIn('erpAlerts', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
         self.assertFalse((NATIVE / 'app/google-services.json').exists() and 'google-services.json' not in (NATIVE / '.gitignore').read_text(encoding='utf-8'))
+
+    def test_this_phone_is_registered_for_alerts_and_a_tap_is_never_lost(self):
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        sign_in = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8')
+        self.assertIn('const val REGISTER_PHONE = "erpnext_drive_integrations.mobile_push.api.register_device"', sign_in)
+        # Through the one calling layer, signed, with its own request ID; only for a signed-in person.
+        tell = account.split('private fun tellAlerts() {')[1].split('\n    }\n')[0]
+        self.assertIn('Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))', tell)
+        self.assertIn('if (door !is Door.In || alertsTold == (mine to address)) return', tell)
+        self.assertIn('override fun onNewToken(token: String) = Account.of(this).alertsAt(token)', center)
+        self.assertIn('work { account.alertsAt(address) }', main)
+        self.assertIn('val tellServer = account.signOut()', main)
+        # The address is never written down or logged.
+        for name, text in ((p.name, p.read_text(encoding='utf-8')) for p in KOTLIN.glob('*.kt')):
+            self.assertNotRegex(text, r'Log\.[dewiv]\(|println\(|printStackTrace', name)
+        self.assertNotRegex(account, r'put\w*\([^)]*alertAddress')
+        # A tap for a place the build does not have says so in one line.
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertIn('const val WEB_FOR_NOW = "Open this on the web for now."', frame)
+        self.assertIn('if (webOnly) LineBar(WEB_FOR_NOW, "OK", { webOnly = false }', frame)
+        self.assertIn('oneThing = item != null && Place.INBOX.shownIn(BuildConfig.DEBUG)', (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8'))
+        # The reminder sentence follows the setting; no fixed time of day.
+        self.assertNotIn('07:00', (KOTLIN / 'AlertsScreen.kt').read_text(encoding='utf-8'))
+
+    def test_a_refusal_buzzes_through_one_helper(self):
+        parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
+        self.assertIn('if (view.context.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_SILENT) return false', parts)
+        self.assertIn('view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)', parts)
+        # The attendance screens show no bad notice for a refusal or an unsigned step without the buzz.
+        for name in ('AttendanceScreen.kt', 'TeamScreen.kt'):
+            text = (KOTLIN / name).read_text(encoding='utf-8')
+            self.assertNotRegex(text, r'Notice\(StatusKind\.BAD, (trouble|refusal\.sentence)\)', name)
+            self.assertIn('RefusalNotice(', text, name)
+        face = (APP / 'kotlin/com/example/erp/face/FaceScreens.kt').read_text(encoding='utf-8')
+        self.assertIn('if (ok == false) buzzNo(view)', face)
+        # No vibration permission: the buzz is the screen's own touch feedback.
+        self.assertNotIn('android.permission.VIBRATE', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
 
     def test_the_look_follows_the_phone_and_never_the_wallpaper(self):
         kotlin = ''.join(p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt'))

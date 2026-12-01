@@ -455,7 +455,7 @@ private fun ResultPage(title: String, result: TaskResult, stillThere: Boolean, o
         is TaskResult.Refused -> {
             val changed = result.refusal.code == RefusalCode.CHANGED
             // "Changed" may follow a retry whose first try was saved, so it never claims that nothing was saved.
-            Notice(if (changed) StatusKind.WARN else StatusKind.BAD, if (changed) result.refusal.sentence else result.refusal.sentence + " Nothing was changed.")
+            if (changed) Notice(StatusKind.WARN, result.refusal.sentence) else RefusalNotice(result.refusal.sentence + " Nothing was changed.")
             if (changed && stillThere) MainButton("Look at it again", onTask)
         }
         // A timeout is "no connection" too: the step may have reached the server.

@@ -295,6 +295,7 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                 AttendancePage {
                     TopBar(onBack = ::list)
                     Text("Sent for approval", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                    RefusalBuzz(sentLines.takeIf { lines -> lines.any { it.first == StatusKind.BAD } })
                     for ((kind, words) in sentLines) Notice(kind, words)
                     OutlineButton("Back to the team", ::list)
                 }
@@ -441,16 +442,16 @@ private fun MarkView(
             }
         })
         if (noPhoto) Status(StatusKind.WARN, "No photo was taken.")
-        faceNote?.let { Notice(if (!it.accepted) StatusKind.BAD else if (it.toPm) StatusKind.WARN else StatusKind.OK, it.words) }
+        faceNote?.let { if (!it.accepted) RefusalNotice(it.words) else Notice(if (it.toPm) StatusKind.WARN else StatusKind.OK, it.words) }
     }
     if (form.present != null) ReasonField(form.remarks, { onForm(form.copy(remarks = it.take(Attendance.MAX_REMARKS))) }, if (form.present == false) "Reason for the absence (needed)" else "Remarks (optional)")
     PlacePart(site.fence, site.label, place, actions, onRead)
     if (place is PlaceRead.Fix && !place.mock && site.fence == null) Text("The server checks the place against the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
     val problem = Attendance.markProblem(form, worker, site, place, photo != null)
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
+    if (trouble != null) RefusalNotice(trouble)
     if (refusal != null) {
-        Notice(StatusKind.BAD, refusal.sentence)
+        RefusalNotice(refusal.sentence)
         if (refusal.after == After.REFRESH) OutlineButton("Refresh the team", onRefresh)
         if (refusal.after == After.PHONE_SETTINGS && actions.phoneSettings != null) OutlineButton("Phone settings", actions.phoneSettings)
     }
@@ -474,7 +475,7 @@ private fun SendView(site: TeamSite, sheet: TeamSheet, online: Boolean, trouble:
     Panel { for (worker in drafts) Text(worker.employeeName, style = MaterialTheme.typography.bodyLarge) }
     if (open > 0) Notice(StatusKind.INFO, (if (open == 1) "1 worker is" else "$open workers are") + " not marked yet. They can be sent later.")
     Notice(StatusKind.INFO, "The server decides where each entry goes: to the engineer where the site has that check, otherwise to the approver. A sent entry can no longer be changed here.")
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
+    if (trouble != null) RefusalNotice(trouble)
     when {
         sending -> Status(StatusKind.WAIT, SENDING)
         // Nothing is signed that cannot be sent now.

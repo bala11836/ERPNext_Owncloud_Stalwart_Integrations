@@ -79,6 +79,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.erp.app.TopBar
+import com.example.erp.app.buzzNo
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -194,6 +195,8 @@ fun FaceCapture(
     LaunchedEffect(ui.result, ok) {
         if (ui.result == null) return@LaunchedEffect
         if (ok == true) view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.LONG_PRESS)
+        // A failed face check buzzes like every other refusal (MD, 1 Dec: "2 b"); the ring and the voice stay as in the trial.
+        if (ok == false) buzzNo(view)
         kotlinx.coroutines.delay(if (ok == true && !reduced) 1300 else 300) // the tick draws itself first
         showCard = true
     }

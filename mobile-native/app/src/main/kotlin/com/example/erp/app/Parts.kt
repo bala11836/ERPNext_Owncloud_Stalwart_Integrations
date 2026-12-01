@@ -33,6 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.LaunchedEffect
+import android.media.AudioManager
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +109,33 @@ fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
             Text(text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
         }
     }
+}
+
+/**
+ * A refusal shown to the person: the bad notice, with one short "no" buzz when it first shows (MD, 1 Dec 2026).
+ * Use it wherever the server, the fingerprint or a check refused something the person did.
+ */
+@Composable
+fun RefusalNotice(text: String, modifier: Modifier = Modifier) {
+    RefusalBuzz(text)
+    Notice(StatusKind.BAD, text, modifier)
+}
+
+/** One short buzz each time [key] becomes something new; none for null. For a refusal shown some other way. */
+@Composable
+fun RefusalBuzz(key: Any?) {
+    val view = LocalView.current
+    LaunchedEffect(key) { if (key != null) buzzNo(view) }
+}
+
+/**
+ * The refusal buzz; true when the phone was asked to give it. The phone's own settings win: nothing on silent
+ * without vibration, and the phone itself skips it when touch vibration is off. It is the screen's own touch
+ * feedback, so no permission is needed. Before Android 11 there is no "reject" feel: a long press stands in.
+ */
+fun buzzNo(view: View): Boolean {
+    if (view.context.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_SILENT) return false
+    return view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS)
 }
 
 /**

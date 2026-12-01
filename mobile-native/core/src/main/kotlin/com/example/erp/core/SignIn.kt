@@ -186,6 +186,7 @@ object SignIn {
     const val TOKEN = "frappe.integrations.oauth2.get_token"
     const val REVOKE = "frappe.integrations.oauth2.revoke_token"
     const val BOOTSTRAP = "erpnext_drive_integrations.custom_hr.api.bootstrap"
+    const val REGISTER_PHONE = "erpnext_drive_integrations.mobile_push.api.register_device"
     const val FORGET_PHONE = "erpnext_drive_integrations.mobile_push.api.unregister_device"
     const val SCOPE = "all openid"
 

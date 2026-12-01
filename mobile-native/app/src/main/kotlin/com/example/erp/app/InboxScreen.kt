@@ -445,9 +445,9 @@ private fun Result(title: String, result: DecisionResult, now: LocalDateTime, ne
             Notice(StatusKind.WARN, "This was changed after you opened it. Nothing was decided. Look at it again.")
             MainButton("Look at it again", onLookAgain)
         }
-        DecisionResult.NotAllowed -> Notice(StatusKind.BAD, "You are not allowed to decide this. Nothing was decided.")
+        DecisionResult.NotAllowed -> RefusalNotice("You are not allowed to decide this. Nothing was decided.")
         DecisionResult.NoConnection -> Notice(StatusKind.NONE, "No connection. Nothing was decided. Try again when you have signal.")
-        is DecisionResult.Failed -> Notice(StatusKind.BAD, result.sentence)
+        is DecisionResult.Failed -> RefusalNotice(result.sentence)
     }
     if (result !is DecisionResult.Changed && next != null) {
         MainButton(if (waitingCount == 1) "Open the next one" else "Open the next one ($waitingCount more)", { onNext(next.id) }, forward = true)

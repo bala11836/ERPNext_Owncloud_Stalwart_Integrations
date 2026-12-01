@@ -128,7 +128,7 @@ class MainActivity : FragmentActivity() {
 
     /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
     private fun signOut() {
-        val tellServer = account.signOut(alerts.address)
+        val tellServer = account.signOut()
         traces = tracer.all()
         readLock()
         work(tellServer)
@@ -155,8 +155,14 @@ class MainActivity : FragmentActivity() {
         val blocked = AlertCenter.blocked(this)
         val connected = AlertCenter.connect(this)
         alerts = alerts.copy(blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected)
-        // Test builds only: the delivery address, for one test signal from the owner.
-        if (connected && BuildConfig.DEBUG && alerts.address == null) AlertCenter.address { address -> alerts = alerts.copy(address = address) }
+        // The delivery address goes to the server for the signed-in person (the account says when). Test builds
+        // also show it on the Alerts screen, for one test signal from the owner.
+        if (connected && alerts.address == null) AlertCenter.address { address ->
+            if (address != null) {
+                alerts = alerts.copy(address = address)
+                work { account.alertsAt(address) }
+            }
+        }
     }
 
     /** Some phones lack one of the detailed settings pages; the app's own alert settings are always there. */

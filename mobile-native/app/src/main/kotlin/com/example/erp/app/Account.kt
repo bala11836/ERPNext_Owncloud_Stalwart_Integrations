@@ -80,6 +80,17 @@ class Account(
      */
     private var freshKey: String? = null
 
+    /**
+     * This phone's delivery address for alerts (Google's), when known: the phone's, not a person's. In memory only,
+     * never written to a file, a trace or a log.
+     */
+    @Volatile
+    private var alertAddress: String? = null
+
+    /** The sign-in and the address the server last took for this phone, so it is told once per sign-in and address. */
+    @Volatile
+    private var alertsTold: Pair<Int, String>? = null
+
     /** Held for the whole of one renewal, network and all; never while holding this object's own lock. */
     private val renewing = Any()
 
@@ -292,11 +303,37 @@ class Account(
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
         when (result.outcome) {
-            Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> use(startText(result.fields), firstHand = true)
+            Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
+                use(startText(result.fields), firstHand = true)
+                tellAlerts()
+            }
             Outcome.NOT_ALLOWED -> show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             else -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
         }
+    }
+
+    /**
+     * Google gave this phone its delivery address, at start or anew (`onNewToken`). The server is told at once when
+     * someone is signed in and the app is open; otherwise at the next start answer. Blocks: off the main thread.
+     */
+    fun alertsAt(address: String) {
+        if (address.isEmpty() || address.length > 4096) return
+        alertAddress = address
+        tellAlerts()
+    }
+
+    /**
+     * Tells the server that this phone takes the signed-in person's alerts (`register_device`, one phone per person),
+     * once per sign-in and address. Through the Saver and the signed connection, with its own request ID; the trace
+     * names the fields only. Refused, locked or without an answer: tried again at the next start answer.
+     */
+    private fun tellAlerts() {
+        val address = alertAddress ?: return
+        val mine = generation
+        if (door !is Door.In || alertsTold == (mine to address)) return
+        val result = Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))
+        if (result.outcome == Outcome.SAVED && generation == mine) alertsTold = mine to address
     }
 
     /** "Try again" on a sign-in that got stuck. */
@@ -375,9 +412,9 @@ class Account(
     /**
      * S16, S17: sign-out. The phone is wiped before this returns. What it returns tells the server (the alert
      * address removed, the token revoked) and must run off the main thread; without a connection it says so.
-     * @param alertAddress this phone's delivery address for alerts, when it has one.
+     * @param alertAddress this phone's delivery address for alerts, when it has one (by default the one Google gave).
      */
-    fun signOut(alertAddress: String?): () -> Unit {
+    fun signOut(alertAddress: String? = this.alertAddress): () -> Unit {
         // A pair waiting in memory is told to the server too: ending a pair is not handing it out (second review).
         val last = tokens() ?: fresh
         wipe()

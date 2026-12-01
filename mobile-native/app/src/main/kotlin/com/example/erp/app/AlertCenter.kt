@@ -68,7 +68,7 @@ data class AlertsView(
     val onTop: Boolean? = true,
     /** False when this build was made without the values for Google's messaging: it can show alerts, but receives none. */
     val connected: Boolean = false,
-    /** Test builds: the address Google delivers this phone's alerts to, for one test signal from the owner. */
+    /** The address Google delivers this phone's alerts to. Shown in test builds only, for one test signal from the owner. */
     val address: String? = null,
 )
 
@@ -314,7 +314,8 @@ object AlertCenter {
         return when {
             alert.test -> builder.addAction(0, "Stop", tap(ACTION_STOP)).addAction(0, "Open", open(context, alert))
             // The phone shows three choices on a banner at most; "Delegate" is on the full page and in the thing itself.
-            alert.item != null -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
+            // Until Inbox is in a real build, one thing is only opened, like several: "Approve" would promise too much.
+            alert.item != null && Place.INBOX.shownIn(BuildConfig.DEBUG) -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
             else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
         }
     }
@@ -421,7 +422,7 @@ object AlertCenter {
         return true
     }
 
-    /** Asks Google for this phone's delivery address. Only called where it is used (test builds today; sign-in later). */
+    /** Asks Google for this phone's delivery address; the account tells the server once someone is signed in. */
     fun address(done: (String?) -> Unit) {
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task -> done(if (task.isSuccessful) task.result else null) }
     }
@@ -450,8 +451,8 @@ class AlertService : FirebaseMessagingService() {
         if (message.data["kind"] != "test") AlertCenter.receive(this, message.data)
     }
 
-    // ponytail: the address is sent to our server after sign-in (Phase 1 part 4); until then a new one is only shown in test builds.
-    override fun onNewToken(token: String) = Unit
+    /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */
+    override fun onNewToken(token: String) = Account.of(this).alertsAt(token)
 }
 
 /**

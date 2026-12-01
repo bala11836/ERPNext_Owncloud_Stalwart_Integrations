@@ -350,7 +350,7 @@ private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tro
     val type = facts.types.orEmpty().firstOrNull { it.name == form.type }
     if (refusal != null) Notice(StatusKind.WARN, refusal.sentence)
     else Status(StatusKind.INFO, "This asks for ${MyHr.days(MyHr.count(form, type, facts.holidays.orEmpty().map { it.date }.toSet()))} of ${type?.name}.")
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
+    if (trouble != null) RefusalNotice(trouble)
     when {
         sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the server answers.")
         refusal != null -> Unit
@@ -379,7 +379,7 @@ private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
         Text("This asked for ${MyHr.days(MyHr.count(form, type, facts.holidays.orEmpty().map { it.date }.toSet()))}.", style = MaterialTheme.typography.bodyLarge)
         if (form.reason.isNotBlank()) Text(form.reason.trim(), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     }
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
+    if (trouble != null) RefusalNotice(trouble)
     when {
         sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the server answers.")
         !facts.online -> Notice(StatusKind.NONE, "No connection: you can send it when you have signal.")
@@ -412,7 +412,7 @@ private fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?,
     TopBar(onBack = onBack)
     Text("Cancel this request?", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(StatusKind.WARN, "Your request for ${request.type}, ${MyHr.span(request.from, request.to)}, is cancelled and your leave approver no longer has it. This cannot be undone; a new request can be made.")
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
+    if (trouble != null) RefusalNotice(trouble)
     when {
         sending -> Status(StatusKind.WAIT, "Cancelling. It counts as cancelled only when the server answers.")
         // Nothing is signed that cannot be sent now.

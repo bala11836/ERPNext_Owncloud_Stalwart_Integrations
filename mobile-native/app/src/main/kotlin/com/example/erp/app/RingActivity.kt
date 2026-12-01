@@ -103,6 +103,8 @@ class RingActivity : ComponentActivity() {
         enableEdgeToEdge()
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        // No screenshots and a blank card in the app switcher, as for the app itself (MD, 1 Dec: blocked everywhere).
+        if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // for the 30 seconds of ringing only: see read()
         showing = WeakReference(this)
         read()
@@ -111,7 +113,8 @@ class RingActivity : ComponentActivity() {
                 BackHandler(onBack = ::stop) // Back only stops the ringing; the alert stays in the list
                 Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) {
                     RingPage(
-                        words, oneThing = item != null, test = test, onOpen = { if (settled()) open(InboxJump.Start.ITEM) }, onReject = { if (settled()) open(InboxJump.Start.REJECT) },
+                        // Until Inbox is in a real build, one thing is only opened, as several are (the app then says where).
+                        words, oneThing = item != null && Place.INBOX.shownIn(BuildConfig.DEBUG), test = test, onOpen = { if (settled()) open(InboxJump.Start.ITEM) }, onReject = { if (settled()) open(InboxJump.Start.REJECT) },
                         onDelegate = { if (settled()) open(InboxJump.Start.DELEGATE) }, onRemind = { if (settled()) remind() },
                     )
                 }

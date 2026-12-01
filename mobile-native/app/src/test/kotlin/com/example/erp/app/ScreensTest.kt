@@ -24,6 +24,7 @@ import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Tracer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1118,14 +1119,57 @@ class ScreensTest {
     }
 
     @Test
-    fun inARealBuildATappedAlertCannotOpenAnUnfinishedPlace() {
+    fun inARealBuildATappedAlertCannotOpenAnUnfinishedPlaceAndSaysWhereToGoInstead() {
+        // What every tap of an alert becomes in the frame: the list entry, the in-app line's "Open" and the full page's
+        // buttons all ask for Inbox with the thing; a chat alert for Chat; a mail alert for More, Mail.
+        val asked = listOf(Triple(Place.INBOX, null, InboxJump("0123456789abcdef0123456789abcdef")), Triple(Place.INBOX, null, null), Triple(Place.CHAT, null, InboxJump("room-1")), Triple(Place.MORE, Tool.MAIL, null))
+        var goTo by mutableStateOf<Place?>(null)
+        var goTool by mutableStateOf<Tool?>(null)
+        var goItem by mutableStateOf<InboxJump?>(null)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, goTo = Place.INBOX)
+                AppFrame(
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null },
+                )
             }
         }
-        compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        absent("Waiting for me")
+        for ((place, tool, item) in asked) {
+            goTo = place; goTool = tool; goItem = item
+            compose.waitForIdle()
+            compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
+            absent("Waiting for me")
+            // Never dropped without a word: one line says where it can be opened for now.
+            shown(WEB_FOR_NOW)
+            checkLayout("real build, the line after a tapped alert for $place")
+            tap("OK")
+            absent(WEB_FOR_NOW)
+        }
+        // The line goes by itself too, like the line of an alert.
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        shown(WEB_FOR_NOW)
+        compose.mainClock.advanceTimeBy(16_000)
+        compose.waitForIdle()
+        absent(WEB_FOR_NOW)
+    }
+
+    @Test
+    fun aRefusalBuzzesOnceWhenItShowsAndNotOnASilentPhone() {
+        val audio = org.robolectric.RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java)
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
+        var view: android.view.View? = null
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            ErpTheme(Palettes.LIGHT) { RefusalNotice("Not sent. Ask your admin.") }
+        }
+        shown("Not sent. Ask your admin.")
+        assertEquals(android.view.HapticFeedbackConstants.REJECT, org.robolectric.Shadows.shadowOf(view!!).lastHapticFeedbackPerformed())
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_VIBRATE
+        assertTrue("on vibrate it still buzzes", buzzNo(view!!))
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_SILENT
+        assertFalse("silent without vibration: no buzz", buzzNo(view!!))
+        audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
     }
 
     private fun day(day: Day) {
@@ -1340,6 +1384,9 @@ class ScreensTest {
         shown("You will be reminded in 4 hours, and again every 4 hours while it waits.")
         tool(Tool.ALERTS)
         shown("\"Remind me in 4 hours\" on a real approval brings it back every 4 hours")
+        // The sentence above it says the same set hours, and no fixed times of day.
+        shown("Reminders come every 4 hours, at any hour, while something waits.")
+        absent("07:00")
     }
 
     @Test

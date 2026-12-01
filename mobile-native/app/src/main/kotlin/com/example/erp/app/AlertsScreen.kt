@@ -62,7 +62,7 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
             }
             if (!view.connected) Notice(StatusKind.NONE, "This build is not connected to the alert service, so nothing arrives by itself. The test below still works.")
             Text(
-                "Approvals ring at any time, unless your phone is on silent or on Do not disturb. Reminders come every 4 hours between 07:00 and 21:00. An alert never shows a name or an amount; you see those after your fingerprint.",
+                "Approvals ring at any time, unless your phone is on silent or on Do not disturb. Reminders come $every, at any hour, while something waits. An alert never shows a name or an amount; you see those after your fingerprint.",
                 style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
             )
             MainButton("Test my alerts", { actions.signal(mapOf("kind" to "test")) })

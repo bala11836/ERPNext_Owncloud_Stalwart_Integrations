@@ -223,7 +223,7 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
             "Discard forgets it on this phone only: it may still exist on the server, so check $checkWhere.",
     )
     Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
-    if (trouble != null) Notice(StatusKind.BAD, trouble)
+    if (trouble != null) RefusalNotice(trouble)
     when {
         sending -> Status(StatusKind.WAIT, SENDING)
         !online -> Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
@@ -363,7 +363,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
 @Composable
 private fun AfterRefusal(refusal: AttendanceRefusal?, actions: AttendanceActions, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit) {
     if (refusal == null) return
-    Notice(StatusKind.BAD, refusal.sentence)
+    RefusalNotice(refusal.sentence)
     when (refusal.after) {
         After.WITHOUT_LOCATION -> if (onWithoutPlace != null) OutlineButton("Go on without a location", onWithoutPlace)
         After.PHONE_SETTINGS -> if (actions.phoneSettings != null) OutlineButton("Phone settings", actions.phoneSettings)
@@ -418,7 +418,7 @@ private fun OwnHome(
                 }
                 val selfie = now.action == OwnAction.CHECK_IN && (site.selfPhotoRequired || selfieAsked)
                 if (selfie) Status(StatusKind.INFO, "This site asks for a selfie with the check-in.")
-                if (trouble != null) Notice(StatusKind.BAD, trouble)
+                if (trouble != null) RefusalNotice(trouble)
                 AfterRefusal(refusal, actions, onWithoutPlace.takeIf { acts }, onRefresh)
                 val without = if (place is PlaceRead.Missing) " without a location" else ""
                 val with = if (fingerprint) ", with your fingerprint" else ""

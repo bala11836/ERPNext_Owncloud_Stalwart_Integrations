@@ -62,6 +62,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   comes from these: a cool white page with white **row cards** (an icon in a tinted square, a title, one line, and
   a status **pill** that moves under the text at large font sizes), tinted **notice cards**, and one wide main
   button. The tints behind a status are part of the tested palette; Outdoor mode uses heavy lines and no tints.
+  A refusal shown to the person (`RefusalNotice`, `RefusalBuzz`; also a failed face check, MD 1 Dec "2 b") gives
+  one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
+  when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
 - **The Welcome screens** (`core` `Welcome`, `app` `WelcomeScreen.kt`): the app's first screen is decided by a
   rule, never by the person, from what the phone knows (its key) and what the server says about this phone's
   access request: request access, pending approval (two approvers, with cancel that asks once more), refused with
@@ -250,9 +253,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   decides nothing: a tap opens the app behind its fingerprint lock (asked again after 3 minutes away, by default) and shows the place. A lost key
   removes every alert, and a phone without its key shows none. The Alerts screen (under More) says whether alerts can show and what fixes it, and has
   "Test my alerts" for every person. Signals arrive through Google's messaging library (the messaging part only;
-  its four values are private build properties, there is no settings file and no build plug-in). **Not live:**
-  nothing sends real signals yet and no phone is registered with the server (that needs sign-in); test builds
-  have one button per kind of signal and show the phone's delivery address for one test from Google's console.
+  its four values are private build properties, there is no settings file and no build plug-in). **This phone
+  is registered** for the signed-in person (`mobile_push.api.register_device`, one phone per person) after each
+  start answer and whenever Google gives a new address, once per sign-in and address, through the Saver and the
+  signed connection with its own request ID; the address is kept in memory only and never logged. Sign-out removes
+  it (`unregister_device`) before the token is revoked. Test builds have one button per kind of signal and show the
+  phone's delivery address for one test from Google's console.
+  **Until Inbox, Chat and Mail are in a real build**, a tapped alert (the list entry, the in-app line, the full
+  page) says "Open this on the web for now." instead of opening nothing, and the full page and the banner offer
+  "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
   The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
   reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
 

@@ -640,6 +640,71 @@ class AccountTest {
         assertEquals(2, server.asked.size)
     }
 
+    /** The header that carries a call's request ID. */
+    private fun requestId(request: Request) = request.head.lineSequence().firstOrNull { it.startsWith("X-Request-ID:", ignoreCase = true) }?.substringAfter(":")?.trim()
+
+    @Test
+    fun alertsThisPhoneIsRegisteredForThePersonOnceAndRemovedAtSignOut() = Pretend().use { server ->
+        val tracer = Tracer()
+        val account = account(server, tracer = tracer)
+        // Google gives the address before anyone is signed in: nothing is sent for nobody.
+        account.alertsAt("delivery-address-1")
+        assertEquals(emptyList<String>(), server.asked)
+        signIn(account, server)
+        assertEquals("told right after the start answer", listOf(SignIn.TOKEN, SignIn.BOOTSTRAP, SignIn.REGISTER_PHONE), server.asked)
+        val register = server.requests[2]
+        assertEquals("through the signed connection", "access-1", register.bearer)
+        assertEquals(mapOf("token" to "delivery-address-1", "platform" to "android"), org.json.JSONObject(register.body).let { json -> json.keys().asSequence().associateWith { json.getString(it) } })
+        assertTrue("with its own request ID", requestId(register).orEmpty().length >= 16)
+        assertFalse("the address is never part of an address", server.requests.any { "delivery" in it.path })
+        val saved = tracer.all().single { it.action == "Alerts on this phone" }
+        assertTrue("through the Saver, accepted", saved.marks.all { it.ok })
+        assertFalse("the trace names the fields, never the address", saved.report(withValues = true).contains("delivery-address"))
+
+        // Every opening asks for the start again; the phone is told once per sign-in and address.
+        assertTrue(open(account))
+        account.start()
+        assertEquals(1, server.asked.count { it == SignIn.REGISTER_PHONE })
+        // Google replaces the address (onNewToken): the server is told at once.
+        account.alertsAt("delivery-address-2")
+        assertEquals(2, server.asked.count { it == SignIn.REGISTER_PHONE })
+        assertEquals("delivery-address-2", org.json.JSONObject(server.requests.last().body).getString("token"))
+        // Replaced while the app is locked: nothing leaves now; the next start answer tells it.
+        Session.lock()
+        account.alertsAt("delivery-address-3")
+        assertEquals(2, server.asked.count { it == SignIn.REGISTER_PHONE })
+        assertTrue(open(account))
+        account.start()
+        assertEquals(3, server.asked.count { it == SignIn.REGISTER_PHONE })
+        assertNotEquals("each its own request ID", requestId(server.requests[2]), requestId(server.requests.last()))
+
+        // Sign-out: wiped first, then the address is removed while the token still works, then the token ends.
+        server.requests.clear()
+        val tellServer = account.signOut()
+        assertEquals(emptyList<String>(), server.asked)
+        tellServer()
+        assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
+        assertEquals("""{"token":"delivery-address-3"}""", server.requests[0].body)
+        assertEquals("access-1", server.requests[0].bearer)
+        assertTrue(requestId(server.requests[0]).orEmpty().length >= 16)
+        assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+    }
+
+    @Test
+    fun alertsARefusedRegistrationIsTriedAgainAtTheNextStart() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.valid.clear() // the server takes no token for a moment, and renews none
+        server.renewStatus = 503
+        account.alertsAt("delivery-address-1")
+        assertEquals("asked, refused, not taken", 1, server.asked.count { it == SignIn.REGISTER_PHONE })
+        server.renewStatus = 200
+        server.valid += "access-1"
+        account.start()
+        assertEquals(2, server.asked.count { it == SignIn.REGISTER_PHONE })
+        account.start()
+        assertEquals("accepted once: not again", 2, server.asked.count { it == SignIn.REGISTER_PHONE })
+    }
+
     @Test
     fun s17SignOutWithoutAConnectionWipesTheSameAndSaysTheServerWasNotTold() = Pretend().use { server ->
         val account = signedInAndOpen(server)

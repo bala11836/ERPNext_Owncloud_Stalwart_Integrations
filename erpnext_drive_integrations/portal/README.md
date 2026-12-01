@@ -13,6 +13,7 @@ Turns ERPNext into the office portal behind authentik SSO: sign-in and global lo
 - `erpnext_drive_integrations/public/push-client.js`
 - `erpnext_drive_integrations/public/push-worker.js`
 - `erpnext_drive_integrations/public/module-header-*.js`
+- `erpnext_drive_integrations/public/keyword-search-*.js`
 - `erpnext_drive_integrations/www/signed_out.*`
 - `erpnext_drive_integrations/www/place_holder.*`
 - `erpnext_drive_integrations/www/__init__.py`
@@ -37,6 +38,7 @@ Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_
 ## Tests
 
 - `tests/portal/test_mobile.py`
+- `tests/test_keyword_search.py`
 
 Run all suites offline with `python tools/run_unit_tests.py` in the matching ERP Python environment.
 
@@ -82,6 +84,24 @@ person's button with About, font size, mode and Sign out.
 - **Addresses:** `/place_holder#drive` shows an application, `/place_holder#drive:/files/...` a place inside it,
   `/place_holder#open:/desk/...` a page of the business system. The proxy sends a person's page visit to an
   application's own address there (P112, register PROXY-7).
+
+### Keyword search on every ERPNext and Frappe HR page (P31, first step)
+
+A search field at the top of every ERPNext and Frappe HR page (`public/keyword-search-*.js`), in the page's title
+row before its own buttons. On a phone-width page (under 768 px) it is a search button that opens the field across
+the title row. Typing keywords lists, best match first, the modules, lists, settings, new forms, reports and pages of
+the application on screen that the person may open; every keyword must match. Arrow keys and Enter, or a click,
+open one; Escape clears the field, a second Escape leaves it.
+
+- **What it may show:** only what Frappe already allows this person: `frappe.boot.user.can_read`, `can_create`,
+  `can_search` and `can_get_report`, `frappe.boot.allowed_reports`, `page_info` and `module_sidebars`. Only the
+  modules of the application on screen: its sidebars and the modules Frappe files under it (`module_app`).
+- **One question to the server:** `portal.keyword_search.doctype_modules` (GET) gives the module of each DocType
+  the person can read, from Frappe's own list (`frappe.get_user().get_can_read()`). It writes nothing. Without
+  an answer the field still offers the forms of the application's own sidebars.
+- **What it does:** a choice only opens a page through Frappe's router, or a new form that is not saved. Nothing is
+  saved, submitted or changed, and nothing typed is run. Short codes (such as PO) are not part of this step.
+- **Which applications** get the field is a list in the script (`APPS`: `erpnext`, `hrms`).
 
 ### Sign-out on the Desk (P53)
 

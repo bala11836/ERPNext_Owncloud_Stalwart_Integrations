@@ -8,8 +8,8 @@ a condition of every pull request instead of something someone has to remember:
    least one SOP (`docs/sop/<name>.md`) or workflow guide (`docs/guides/<name>.md`), or saying
    "no manual step: <reason>";
 2. every SOP or guide a Where line names exists;
-3. an SOP or guide changed by the pull request holds no open point ("Open:", "Still open") without a P item on
-   the same line;
+3. an SOP or guide changed by the pull request holds no open point without a P item on the same line: a line or
+   list item labelled "Open:" or "Still open:", or a list item under an "Open points" heading;
 4. a pull request that changes behaviour (code, doctypes, hooks, settings, deployment files) also changes an SOP
    or a guide, or its description has a line "No doc change: <reason>".
 
@@ -38,7 +38,14 @@ ENTRY = re.compile(r'^###\s+(.+?)\s*$')
 WHERE = re.compile(r'^\s*(?:[-*]\s*)?\**\s*Where\s*:?\s*\**\s*:?', re.I)
 DOC_REF = re.compile(r'(?:docs/)?(sop|guides)/([A-Za-z0-9._-]+\.md)')
 NO_MANUAL = re.compile(r'no manual step\s*:\s*\S', re.I)
-OPEN_POINT = re.compile(r'(?:^|[\s*_(|-])(?:Open:|Still open)', re.I)
+# A real open point is a line or list item that starts with the label "Open:" (case-sensitive) or "Still open:",
+# bold or not, or a list item under a heading "Open points". Ordinary words ("what is still open", "a file will not
+# open") are not open points.
+OPEN_LABEL = re.compile(r'^\s*(?:[-*+]|\d+[.)])?\s*(?:\*\*|__|\*|_)?(?:Open|Still open|still open)'
+                        r'(?:(?:\*\*|__|\*|_)?\s*:|:\s*(?:\*\*|__|\*|_))')
+OPEN_SECTION = re.compile(r'^#{2,6}\s+Open points(?:\s|$)')
+HEADING = re.compile(r'^#{1,6}\s')
+LIST_ITEM = re.compile(r'^\s*(?:[-*+]|\d+[.)])\s+(.*)$')
 P_ITEM = re.compile(r'\bP\d{1,4}\b')
 NO_DOC_CHANGE = re.compile(r'^\s*No doc change\s*:\s*\S', re.I | re.M)
 
@@ -104,9 +111,17 @@ def entry_problems(entry, root=ROOT):
 
 
 def open_points(path, text):
-    problems = []
+    problems, in_section = [], False
     for number, line in enumerate(text.splitlines(), 1):
-        if OPEN_POINT.search(line) and not P_ITEM.search(line) and not line.lstrip().startswith(('~~', '>')):
+        if HEADING.match(line):
+            in_section = bool(OPEN_SECTION.match(line))
+            continue
+        item = LIST_ITEM.match(line)
+        is_open = bool(OPEN_LABEL.match(line))
+        if not is_open and in_section and item:
+            content = item.group(1).lstrip('*_ ')
+            is_open = not content.startswith(('Decided', 'decided', '~~', 'None', 'No open'))
+        if is_open and not P_ITEM.search(line) and not line.lstrip().lstrip('-*+ ').startswith('~~'):
             problems.append(f'{path}:{number}: an open point without a P item on the same line: {line.strip()[:120]}')
     return problems
 

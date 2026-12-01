@@ -172,6 +172,37 @@ class PullRequest(unittest.TestCase):
         self.assertEqual(self.repo.run(), [])
 
 
+class OpenPoints(unittest.TestCase):
+    """Only a real open point counts: a line or item labelled "Open:" / "Still open:", or an item under an
+    "Open points" heading. Ordinary words do not (false positives found on #230)."""
+
+    def found(self, text):
+        return [p.split(':')[1] for p in check.open_points('x.md', text)]
+
+    def test_ordinary_words_are_not_open_points(self):
+        text = ('5. **An incident:** what happened, when it was found, what was done, and what is still open.\n'
+                '- **A file will not open: never delete it and never upload a copy.** Close the editor.\n'
+                '- Runbook: "A file will not open: do not delete it" in `integrations/onlyoffice/README.md`.\n'
+                'The door stays open: for a few days.\n')
+        self.assertEqual(self.found(text), [])
+
+    def test_labelled_open_points_count(self):
+        text = ('Open: who signs.\n- Open: how long.\n- **Open:** where it lives.\n- **Open**: who reads.\n'
+                '1. Still open: the hold.\n- still open: the days.\n')
+        self.assertEqual(self.found(text), ['1', '2', '3', '4', '5', '6'])
+
+    def test_open_is_case_sensitive(self):
+        self.assertEqual(self.found('- open: lower case is an ordinary word here.\n'), [])
+
+    def test_a_p_item_or_strike_through_closes_it(self):
+        self.assertEqual(self.found('- Open: how long (P160).\n- ~~Open: who signs.~~ Decided.\n'), [])
+
+    def test_items_under_an_open_points_heading_count(self):
+        text = ('## Open points for the owner\n\n- Decided on 26 November: shared mailboxes.\n'
+                '- Who may open the files afterwards.\n- How long they are kept (P160).\n\n## Next\n\n- Not open.\n')
+        self.assertEqual(self.found(text), ['4'])
+
+
 class WorkList(unittest.TestCase):
     def test_all_lists_every_entry_without_an_sop_or_guide_and_never_fails(self):
         repo = Repo()

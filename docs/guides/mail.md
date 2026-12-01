@@ -88,6 +88,13 @@ through sender-only service accounts. Every message is kept in an archive.
   search"; P53, P111).
 - **A light JMAP mail client in the phone app** (owner, 27 November 2026; decision "Raven leaves ERPNext", P109).
   Being built.
+- **Mailboxes are shared** for roles and offices (owner, 26 November 2026), and **the existing mailboxes moved from
+  the old provider are personal mailboxes** (owner, 27 November 2026; decision "Moving the existing mailboxes",
+  P19, paused). Being allowed into Mail does not by itself give a mailbox; membership is set by hand
+  ([mailboxes-and-membership.md](../sop/mailboxes-and-membership.md)).
+- **The domain move: mail only, DNS with its current provider during the move, paused until sign-up and
+  enrolment are ready** (owner, 27 November 2026; P19).
+- **After a person leaves, only the owner opens their mail** (owner, 1 December 2026; the leaver SOP).
 
 ## 5. In the code
 
@@ -114,8 +121,12 @@ through sender-only service accounts. Every message is kept in an archive.
 
 ## 6. SOPs and related guides
 
-- SOPs: [invite-a-user.md](../sop/invite-a-user.md) (no password, app password or API key on a mailbox),
-  [leaver-offboarding.md](../sop/leaver-offboarding.md) (step 5, mail).
+- SOPs: [mailboxes-and-membership.md](../sop/mailboxes-and-membership.md) (who uses which mailbox, send-as),
+  [mail-sender-accounts.md](../sop/mail-sender-accounts.md), [mail-server-restart.md](../sop/mail-server-restart.md),
+  [mail-archive-access.md](../sop/mail-archive-access.md), [mail-retention-and-purge.md](../sop/mail-retention-and-purge.md),
+  [mail-domain-cutover.md](../sop/mail-domain-cutover.md), [invite-a-user.md](../sop/invite-a-user.md) (no password,
+  app password or API key on a mailbox), [leaver-offboarding.md](../sop/leaver-offboarding.md) (step 5, mail; only
+  the owner opens a leaver's mail).
 - Notes: `docs/mail-smtp.md`.
 - Guides: [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md),
   [drive-and-work-photos.md](drive-and-work-photos.md).

@@ -78,6 +78,11 @@ open in the editor; a click in the editor closes Drive's open file menu.
   below 640 px; narrow screens show spaces as compact rows; Drive's own search is shown over its pane, never moved
   into it.
 - **The sign-in page is plain white, without the upstream logo** (theme `cloud`).
+- **The owner's Drive account holds Drive's Admin role, not Space Admin; only the owner says who joins a new
+  space** (owner, 28 November 2026: "I'll not sign into administration role for usual work anyway"; decision
+  "Drive's Admin role and who joins a new space"). SOP [drive-spaces-and-access.md](../sop/drive-spaces-and-access.md).
+- **A leaver's personal files are kept 90 days, then deleted** (owner, 1 December 2026; P160). ~~Personal files
+  stay; nothing is deleted~~ (26 November 2026).
 - **After every Drive restart, the editor bridge is restarted and checked** (decision "The office editor stays
   registered with Drive after every Drive restart", P80). Why: restarting Drive alone empties the editor list
   without any error, and editing was down for about 6.5 hours on 25 November 2026.
@@ -116,8 +121,11 @@ open in the editor; a click in the editor closes Drive's open file menu.
 
 ## 6. SOPs and related guides
 
-- SOPs: [invite-a-user.md](../sop/invite-a-user.md) (Drive access at joining),
-  [leaver-offboarding.md](../sop/leaver-offboarding.md) (personal files stay).
+- SOPs: [drive-spaces-and-access.md](../sop/drive-spaces-and-access.md) (spaces, members, Drive's Admin role),
+  [photo-store-drive-account.md](../sop/photo-store-drive-account.md) (the store's account and token),
+  [editor-bridge-after-drive-restart.md](../sop/editor-bridge-after-drive-restart.md),
+  [upgrade-checklist.md](../sop/upgrade-checklist.md), [invite-a-user.md](../sop/invite-a-user.md) (Drive access at
+  joining), [leaver-offboarding.md](../sop/leaver-offboarding.md) (personal files kept 90 days, then deleted).
 - Guides: [office-editor.md](office-editor.md), [documents-dms.md](documents-dms.md), [mail.md](mail.md) (the
   Files picker).
 - Work items: P74, P80, P111, P115, P126, P127, P138.

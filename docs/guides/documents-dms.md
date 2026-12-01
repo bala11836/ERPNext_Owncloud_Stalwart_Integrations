@@ -59,8 +59,10 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 ## 4. The rules
 
 - **One sign-in:** the DMS follows the Desk's sign-in and sign-out (register DMS-1, DMS-5).
-- **A document keeps its owner's permissions;** shared documents only through the office group. Built into the
-  worker; no separate decision entry was found for it (see the report on gaps).
+- **A document keeps its owner's permissions;** shared documents only through the office group, read through the
+  office processor's enrolment; a duplicate with a different sharing stops for review; the worker never deletes
+  (built with the worker, 19 November 2026; recorded on 1 December 2026 as "The document worker keeps each
+  document's owner", P162). SOP [document-worker-enrolment.md](../sop/document-worker-enrolment.md).
 - **Project photo spaces stay outside the worker** (owner, 24 November 2026; decision "Work photos in each
   project's Drive space", P74).
 - **The DMS inside the Desk** (owner, 28 and 29 November 2026; decision "Drive, the DMS and the editor after the
@@ -97,6 +99,8 @@ Receipts, bills and scanned documents go to the DMS first. Site work photos neve
 
 ## 6. SOPs and related guides
 
-- SOPs: [invite-a-user.md](../sop/invite-a-user.md) (joiner access), [leaver-offboarding.md](../sop/leaver-offboarding.md).
+- SOPs: [document-worker-enrolment.md](../sop/document-worker-enrolment.md) (enrolling and removing people, the
+  office processor, after a test refresh), [invite-a-user.md](../sop/invite-a-user.md) (joiner access),
+  [leaver-offboarding.md](../sop/leaver-offboarding.md).
 - Guides: [drive-and-work-photos.md](drive-and-work-photos.md).
 - Work items: P53, P74, P111, P114.

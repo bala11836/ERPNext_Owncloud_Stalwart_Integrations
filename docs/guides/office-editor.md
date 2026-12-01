@@ -106,6 +106,9 @@ document or a Drive file.
 
 - Runbook: "A file will not open: do not delete it" in `integrations/onlyoffice/README.md`; planned reboot in
   `docs/production-moves.md`.
-- SOP: [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md) (step 5, editor safety).
+- SOPs: [file-will-not-open.md](../sop/file-will-not-open.md),
+  [editor-bridge-after-drive-restart.md](../sop/editor-bridge-after-drive-restart.md),
+  [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md) (step 5, editor safety),
+  [planned-reboot.md](../sop/planned-reboot.md).
 - Guides: [drive-and-work-photos.md](drive-and-work-photos.md), [admin-alerts.md](admin-alerts.md).
 - Work items: P42, P61, P80, P117.

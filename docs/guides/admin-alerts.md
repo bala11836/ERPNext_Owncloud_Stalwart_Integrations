@@ -107,7 +107,9 @@ Anything else is refused, and control characters are removed.
 
 ## 6. SOPs and related guides
 
-- SOP: [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md) (with "Network lost on a
-  server").
+- SOPs: [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md) (with "Network lost on a
+  server"; a certificate is renewed at 21 days, owner, 1 December 2026),
+  [host-checks-install.md](../sop/host-checks-install.md) (installing the sender on a server),
+  [planned-reboot.md](../sop/planned-reboot.md).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [office-editor.md](office-editor.md).
 - Work items: P53, P57, P72, P128.

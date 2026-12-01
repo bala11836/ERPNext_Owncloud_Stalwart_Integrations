@@ -50,6 +50,7 @@ discussion that led to a decision is not repeated here.
   too; the final 9.0.0 has it.
 - **Way back:** 8.2 to 9.0 only goes forward; going back means restoring Drive's data from the backup taken just
   before the switch, so the release takes that backup first.
+- **Where (SOP, guide):** `docs/sop/upgrade-checklist.md`, `docs/sop/production-release.md`, `docs/guides/drive-and-work-photos.md` (P162).
 
 ### After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)
 
@@ -59,7 +60,8 @@ discussion that led to a decision is not repeated here.
   counts 30 seconds instead of staying set; chat finishes Element's identity step as its close button does.
 - **Why:** the Desk's sign-out now ends the sign-in service's session (P133), so the reason for Mail's rule does not
   apply there; no chat room is encrypted (CHAT-2), so the identity step protects nothing.
-- **Where:** SOP `docs/sop/sign-in-check-after-deploy.md`; guide `docs/guides/sign-in.md`.
+- **Where:** SOP `docs/sop/sign-in-check-after-deploy.md`; guides `docs/guides/sign-in.md`, `docs/guides/mail.md`,
+  `docs/guides/chat.md` (the Desk signs Mail and chat in again by itself; the SOP checks it after a deploy).
 
 ### Search in every business application; Drive's search and page changes that stay (P138)
 
@@ -72,6 +74,7 @@ discussion that led to a decision is not repeated here.
   prompt.
 - **Why:** moving an element that Drive draws let Drive lose it; an empty page record made Drive build an address
   ending in "undefined".
+- **Where (SOP, guide):** `docs/guides/drive-and-work-photos.md`; no manual step: a screen behaviour of the Desk and Drive (P162).
 
 ### Sign-out ends on the landing page on the test site too (P133)
 
@@ -115,6 +118,7 @@ discussion that led to a decision is not repeated here.
   (`branding.welcome_background_url`), but its footer keeps a dark band and white links, which a white image would
   leave behind. The module's style covers both, needs no new file and is checked with the module at every Element
   upgrade (register CHAT-8).
+- **Where (SOP, guide):** `docs/guides/chat.md`; no manual step: the page is built into the chat stack (P162).
 
 ### Team tasks: a request ID on adding and acting (P121)
 
@@ -123,6 +127,7 @@ discussion that led to a decision is not repeated here.
 - **What:** `add` and `act` take the app's `request_id` through the attendance calls' `request_log.once` (P103):
   a repeat answers the first answer; the same ID with other content is refused; a refused call keeps nothing.
   Optional, so older apps keep working.
+- **Where (SOP, guide):** `docs/guides/team-tasks-and-inbox.md`; no manual step: the server keeps the request ID by itself (P162).
 
 ### Each application's own search again; the Desk keeps no search box (P53, P111)
 
@@ -255,6 +260,7 @@ discussion that led to a decision is not repeated here.
 - **Why:** the phone app shows names, not addresses, and needs a history of finished work; proof photos must
   follow the task's own permission (register FRAPPE-31). All new arguments are optional; no DocType change, so no
   migrate.
+- **Where (SOP, guide):** `docs/sop/team-tasks.md`, `docs/guides/team-tasks-and-inbox.md` (P162).
 
 ### The Desk's home in two columns (P121)
 
@@ -296,6 +302,7 @@ discussion that led to a decision is not repeated here.
 - **Where:** `erpnext_drive_integrations/team_tasks/` (`inbox.py`, `inbox_rules.py`, `README.md`),
   `erpnext_drive_integrations/public/team_tasks/`, one line in `www/place_holder.html`; register FRAPPE-28 and
   ERPNEXT-4.
+- **Where (SOP, guide):** `docs/sop/how-we-use-the-system.md`, `docs/sop/team-tasks.md`, `docs/guides/team-tasks-and-inbox.md` (P162).
 
 ### The phone app has five places: Cockpit, Tasks, Inbox, Chat, More; the Desk keeps one Inbox (P50, P121, P108, P73)
 
@@ -342,6 +349,7 @@ discussion that led to a decision is not repeated here.
   notices in the Inbox's call (P121 step 2); the chat message as the source of a task (`team_tasks`, P121).
 - **Where:** P50 (the app), P121 (tasks and the Inbox's call), P108 (notification service), P73 (chat);
   `docs/sop/how-we-use-the-system.md` ("The Inbox").
+- **Where (SOP, guide):** `docs/sop/how-we-use-the-system.md`, `docs/sop/team-tasks.md`, `docs/guides/team-tasks-and-inbox.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 
 ### One Inbox is the home of the Desk and the phone; no separate Tasks screen (P121, P53, P111)
 
@@ -382,6 +390,7 @@ discussion that led to a decision is not repeated here.
   work" and "Team" parts of the Inbox.
 - **Where:** P121 (the build), P111 (the bar), P53, P118 to P120 (the phone's Inbox calls);
   `docs/sop/how-we-use-the-system.md` ("The Inbox").
+- **Where (SOP, guide):** `docs/sop/how-we-use-the-system.md`, `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/team-tasks-and-inbox.md`, `docs/guides/admin-alerts.md` (P162).
 
 ### Team tasks: our own record; a person's level comes from the designation, set at onboarding (P121)
 
@@ -413,6 +422,7 @@ discussion that led to a decision is not repeated here.
   counter, the phone screen (P121, steps 2 to 6).
 - **Where:** SOP `docs/sop/joiner-access.md`, `docs/sop/team-tasks.md`; guide `docs/guides/roles-and-access.md`, `docs/guides/team-tasks-and-inbox.md`. Also: `erpnext_drive_integrations/team_tasks/` (`rules.py`, `service.py`, `api.py`, `permissions.py`),
   `tests/test_team_tasks.py`, `docs/sop/team-tasks.md`, register entry ERPNEXT-4.
+- **Where (SOP, guide):** `docs/sop/team-tasks.md`, `docs/guides/team-tasks-and-inbox.md` (P162).
 
 ## 2026-11-29
 
@@ -423,6 +433,7 @@ discussion that led to a decision is not repeated here.
 - **What changes:** the bot no longer makes a read-only Notices room per person, and the chat module's `notify`
   call is gone; the notification service records a notice for the Inbox instead (#151). Rooms made earlier are
   left as they are. A group room for announcements in a space's layout (a room marked "everyone") is not affected.
+- **Where (SOP, guide):** `docs/sop/chat-spaces-and-rooms.md`, `docs/guides/chat.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 
 ### Mail only in our own clients: the server refuses other mail apps (P18)
 
@@ -449,6 +460,7 @@ discussion that led to a decision is not repeated here.
 - **Where:** SOP `docs/sop/invite-a-user.md` (and the phone-app mail SOP when #226 merges); guide `docs/guides/sign-in.md`, `docs/guides/mail.md`. Also: `integrations/mail/stalwart_bootstrap.py` (`restrict_people`), `tools/prepare_runtime.py`
   (`check_mail_port`), `integrations/mail/overlay/components/cloud-mail-policy.tsx`; register entry MAIL-6; the
   SOP step in `docs/sop/invite-a-user.md`.
+- **Where (SOP, guide):** `docs/sop/mailboxes-and-membership.md`, `docs/sop/invite-a-user.md`, `docs/guides/mail.md` (P162).
 
 ## 2026-11-30
 
@@ -462,6 +474,7 @@ discussion that led to a decision is not repeated here.
   back, and changes nothing; the SOP says what the administrator does.
 - **Why not repair it automatically:** re-applying a card's settings is safe on the test server, but on production a
   network change waits for a person who sees the whole picture.
+- **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md` (P162).
 
 ### Drive: stays on ownCloud Infinite Scale and moves to 9.0; Stalwart's file storage and OpenCloud set aside (P126, P127)
 
@@ -520,6 +533,7 @@ discussion that led to a decision is not repeated here.
   - Not tested: opening and saving in ONLYOFFICE, and sign-in through authentik in a browser.
 - **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
   (considered, set aside for now).
+- **Where (SOP, guide):** `docs/sop/upgrade-checklist.md`, `docs/sop/editor-bridge-after-drive-restart.md`, `docs/guides/drive-and-work-photos.md` (P162).
 
 ## 2026-11-29
 
@@ -549,6 +563,7 @@ discussion that led to a decision is not repeated here.
 - **Also (owner, 30 November 2026, "go"):** only the service's listed extra fields go into a message, each short; a
   daily clean-up deletes phone records switched off or not seen for 90 days; the feature switch also closes the two
   calls.
+- **Where (SOP, guide):** `docs/sop/phone-alert-key.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 
 ### Face engine: AuraFace replaces SFace, with a live-face check, a project-wide search and a test crowd (P95)
 
@@ -621,6 +636,7 @@ are the defaults. (It was first called "Notification Settings", which is Frappe'
 notification choices; on the test site the migrate replaced Frappe's and broke clearing the cache, so it was
 renamed before merge.) A stored value outside its limits is refused on save and, if it reaches the service anyway, is logged and
 replaced by its default, so the service never stops over a setting.
+- **Where (SOP, guide):** `docs/guides/notifications-and-phone-alerts.md`; no manual step: the times are admin settings in Notification Service Settings, with defaults and ranges (P162).
 
 ### The person's own check-in: the server picks the shift; a selfie per site; no location and made-up locations; correcting a returned check-in; refusal codes (P122)
 
@@ -691,6 +707,7 @@ replaced by its default, so the service never stops over a setting.
 - **Where:** `erpnext_drive_integrations/cameras/`, `www/cameras.*`, `public/cameras/`, the `/cameras/stream/`
   location in `deployment/erp/frappe.conf.template`, `integrations/frigate/config.yml` (restream, retention),
   register FRIGATE-1 to FRIGATE-3 and BUILD-2, `docs/sop/cameras.md`, `tests/test_cameras.py`.
+- **Where (SOP, guide):** `docs/sop/cameras.md`, `docs/guides/cameras.md` (P162).
 
 ### Recordings are kept until the space runs out (P87, P46)
 
@@ -701,8 +718,19 @@ replaced by its default, so the service never stops over a setting.
   night). Snapshots are outside that cleanup and keep 30 days.
 - **Why:** the owner wants the longest history the disk allows, not a fixed number of days.
 - **Where:** `integrations/frigate/config.yml`, register FRIGATE-2.
+- **Where (SOP, guide):** `docs/sop/cameras.md`, `docs/guides/cameras.md` (P162).
 
 ## 2026-11-28
+
+### Drive's Admin role and who joins a new space (recorded for P162)
+
+- **Decision (owner, 28 November 2026):** the owner's own Drive account holds Drive's **Admin** role, not Space Admin
+  ("I'll not sign into administration role for usual work anyway"). Only the owner is a member of a newly made
+  shared space until the owner says who else joins it and with which right.
+- **Why:** shared spaces show their files to every member, and nothing in code decides membership; the owner decides
+  it, and the admin carries it out.
+- Recorded on 1 December 2026 from the private handover of 28 November, where it was taken but not logged.
+- **Where (SOP, guide):** `docs/sop/drive-spaces-and-access.md`, `docs/guides/drive-and-work-photos.md` (P162).
 
 ### Phone alerts carry a sort and a mark, never the document or the site (P108)
 
@@ -719,6 +747,7 @@ replaced by its default, so the service never stops over a setting.
   neither from the message: it asks the server as the signed-in person.
 - **Where:** `erpnext_drive_integrations/notifications/` (`rules.about`, `rules.mark`, `api.waiting`),
   `erpnext_drive_integrations/mobile_push/rules.py` (`message`).
+- **Where (SOP, guide):** `docs/sop/phone-alert-key.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 
 ### The owner's answers to the native app's list of server needs (P50)
 
@@ -758,6 +787,7 @@ replaced by its default, so the service never stops over a setting.
   triggers for now.
 - **Where:** `erpnext_drive_integrations/notifications/`, `erpnext_drive_integrations/mobile_push/`.
 - **Replaced in part on 29 November 2026** by "The phone app has five places" (three kinds of notice, only a decision rings) and "No personal Notices room in chat; notices are in the Inbox": inform no longer goes to a Notices room in chat. The rest of this entry stands.
+- **Where (SOP, guide):** `docs/guides/notifications-and-phone-alerts.md`; no manual step: the service runs by itself; its settings are on its admin page (P162).
 
 ### Version handshake between the server and the mobile apps (P104)
 
@@ -836,6 +866,7 @@ replaced by its default, so the service never stops over a setting.
   (`docs/upstream-customizations.md`) in the pull requests that build it, with "re-check" at an upgrade.
 - **Where:** P121 (scope, the board's three dimensions and levels, build order, the questions still open);
   `docs/open-source.json` (Vikunja and Frappe Gameplan, status `evaluating`, set aside).
+- **Where (SOP, guide):** `docs/sop/team-tasks.md`, `docs/guides/team-tasks-and-inbox.md` (P162).
 
 ### One header row in every office editor; new sheet views recognised by being new (P117)
 
@@ -860,6 +891,7 @@ replaced by its default, so the service never stops over a setting.
   `tests/test_onlyoffice_editor.py`, `tests/test_onlyoffice_private_views.py`,
   `integrations/onlyoffice/README.md`, register entry OFFICE-1. AI-assisted by
   Claude Code.
+- **Where (SOP, guide):** `docs/guides/office-editor.md`; no manual step: a screen behaviour of the editor (P162).
 
 ### The repository carries the application's internal name (P113)
 
@@ -916,6 +948,7 @@ replaced by its default, so the service never stops over a setting.
   screen at all (chat only in the phone app).
 - **Where:** `integrations/chat/element-config.json`, `deployment/stacks/chat.compose.json`,
   `tools/prepare_ingress.py`, `erpnext_drive_integrations/www/place_holder.*`; register entry CHAT-7.
+- **Where (SOP, guide):** `docs/guides/chat.md`; no manual step: set once at set-up (`cloud_chat_web_url`, guide part 2) (P162).
 
 ### The phone app is named "UNformat ERP" (P85, P50)
 
@@ -949,8 +982,28 @@ replaced by its default, so the service never stops over a setting.
     stack cannot be reached from outside.
   - Without the key nothing is written and nothing starts, so a site without phone alerts is unaffected.
 - **Where:** `integrations/chat/configure.py`, `deployment/stacks/chat.compose.json`, register CHAT-5, the chat README.
+- **Where (SOP, guide):** `docs/sop/phone-alert-key.md`, `docs/guides/chat.md` (P162).
 
 ## 2026-11-27
+
+### Moving the existing mailboxes from the old provider: mail only, as personal mailboxes (P19, recorded for P162)
+
+- **Decision (owner, 27 November 2026):**
+  - the move covers **mail only**; contacts and calendars stay out of scope;
+  - the three existing mailboxes move as **personal mailboxes**, one of them even though it has not been used for
+    over a year;
+  - the domain's DNS stays with its current provider for the move; the registrar transfer is a later, separate step,
+    done before any cancellation of the old service;
+  - the move is **paused** until the app's sign-up and enrolment are ready, so people can be enrolled and use mail
+    straight away.
+- **Why:** the old provider holds about 11 GB of mail that must not be lost; keeping its DNS during the move keeps the
+  way back open.
+- **Note:** on 26 November 2026 the owner said mailboxes are shared in the present setup. Both kinds now exist:
+  shared mailboxes for roles and offices, and these personal ones. The question of how the leaver steps treat a
+  personal mailbox is in P162's list for the owner.
+- Recorded on 1 December 2026 from the work item (P19), where it was taken but not logged.
+- **Where (SOP, guide):** `docs/sop/mail-domain-cutover.md`, `docs/sop/mailboxes-and-membership.md`,
+  `docs/guides/mail.md` (P162).
 
 ### Chat rooms follow the sites, and the business system stores nothing about them (P73)
 
@@ -972,6 +1025,7 @@ replaced by its default, so the service never stops over a setting.
 - **Where:** `erpnext_drive_integrations/chat_rooms/` (`rules.py`, `matrix.py`, `sync.py`, `hooks.py`),
   `tests/test_chat_rooms.py`, `integrations/chat/configure.py` (the bot also owns `#notices-…` addresses).
 - **Replaced in part on 29 November 2026** by "No personal Notices room in chat; notices are in the Inbox": the bot makes no read-only Notices room per person. The site and team rooms stand.
+- **Where (SOP, guide):** `docs/sop/chat-spaces-and-rooms.md`, `docs/guides/chat.md` (P162).
 
 ### Chat: the business system acts through a bot that invites; nothing holds an admin token (P73)
 
@@ -985,6 +1039,7 @@ replaced by its default, so the service never stops over a setting.
   automatic acceptance cannot be used from outside. Synapse's own "server notices" need the admin interface too,
   so the Notices room is an ordinary room in which only the bot may write.
 - **Where:** `integrations/chat/configure.py` (`bridge`, `auto_accept_invites`), register CHAT-4, the chat README.
+- **Where (SOP, guide):** `docs/sop/chat-spaces-and-rooms.md`, `docs/guides/chat.md` (P162).
 
 ### The chat stack: two settings files written by a one-time service; the server name is `chat.<domain>` (P73)
 
@@ -1007,6 +1062,7 @@ replaced by its default, so the service never stops over a setting.
     and is tested offline.
 - **Where:** `deployment/stacks/chat.compose.json`, `integrations/chat/configure.py`, `tools/prepare_ingress.py`
   (test routes), `tools/prepare_runtime.py` (the two host names), `tests/test_chat_stack.py`, register CHAT-1 to -3.
+- **Where (SOP, guide):** `docs/guides/chat.md`; no manual step: set once at set-up (guide part 2); the server name can never change (P162).
 
 ### Raven leaves ERPNext; Matrix chat and a light mail client in the phone app, all now (P108, P73, P109)
 
@@ -1054,6 +1110,7 @@ replaced by its default, so the service never stops over a setting.
   - **Room on the test VM:** 8 GB memory with about 3.5 GB available, 3 CPUs, 120 GB disk free: enough for Synapse,
     its database and the authentication service on test. Production's room is checked before promotion.
 - **Where:** P108, P73, P109, P50, P04.
+- **Where (SOP, guide):** `docs/sop/chat-spaces-and-rooms.md`, `docs/guides/chat.md`, `docs/guides/notifications-and-phone-alerts.md`, `docs/guides/mail.md` (P162).
 
 ### Removing Raven: the phone sign-in keeps working under a neutral name; uninstall before the new image (P108)
 
@@ -1075,6 +1132,7 @@ replaced by its default, so the service never stops over a setting.
   `tools/prepare_ingress.py`, `deployment/upstream-lock.json`, `deployment/stacks/erp.compose.json`,
   `tools/initialize_erp.py`, `portal/sso.py`, `public/session.js`, `www/place_holder.html`, `onboarding/access.py`,
   `tests/portal/test_mobile.py`, `tests/test_portal_deep_link.py`, the register (Raven section removed).
+- **Where (SOP, guide):** `docs/sop/production-release.md`, `docs/guides/chat.md`; no manual step: a one-time release step (P162).
 
 ### Native app Phase 1 and sign-up: lock, offline window, photo cache, user name, verification codes, video (P50, P74, P82, P04, P106)
 
@@ -1146,6 +1204,7 @@ replaced by its default, so the service never stops over a setting.
   setting. The onboarding form mail already uses the same pattern (`address` in `test_form_smtp`).
 - **Where:** `tools/host_check.py` (`verified_smtp`), `tools/render_host_checks.py`,
   `deployment/host-checks.example.json`, `docs/production-moves.md`, `tests/test_host_checks.py`.
+- **Where (SOP, guide):** `docs/sop/mail-sender-accounts.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md`, `docs/guides/mail.md` (P162).
 
 ## 2026-11-26
 
@@ -1179,6 +1238,7 @@ replaced by its default, so the service never stops over a setting.
 - **Where:** `tools/host_check.py`, `tools/render_host_checks.py`, `deployment/host-checks.example.json`,
   `integrations/monitoring/observability/compose.yml` and README, `docs/production-moves.md`,
   `tests/test_host_checks.py`.
+- **Where (SOP, guide):** `docs/sop/planned-reboot.md`, `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/admin-alerts.md` (P162).
 
 ### The ERP web server clears two forwarded headers now; trusted forwarding waits for the frappe_docker bump (P98)
 
@@ -1480,6 +1540,7 @@ replaced by its default, so the service never stops over a setting.
 - **Why:** owner, 26 November 2026: alerts nobody watches are no alerts; the admin is the one who acts on them.
 - **Where:** P72 and P53 in the P list; SOP F5.
 - **Replaced:** the widget by an Alerts entry on the Desk (26 November 2026, "One alert inbox for the admin"), and that entry on 29 November 2026 by the Inbox ("One Inbox is the home of the Desk and the phone"). The admin still receives the alerts.
+- **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/admin-alerts.md` (P162).
 
 ### ERP Mobile keys not used for 7 days are removed by the sign-in server (P82)
 
@@ -1629,6 +1690,7 @@ replaced by its default, so the service never stops over a setting.
   view-only accounts until GHSA-74x4-gw64-2mq5 is fixed. Production is decided after the
   trial, including whether detection is needed at all.
 - **Where:** `integrations/frigate/`, `deployment/upstream-watch.json`. AI-assisted by Claude.
+- **Where (SOP, guide):** `docs/sop/cameras.md`, `docs/guides/cameras.md` (P162).
 
 ### The mail archive reader signs in with a passkey, to mail only (P69)
 
@@ -1641,6 +1703,7 @@ replaced by its default, so the service never stops over a setting.
   passkey sign-in limited to mail.
 - **Where:** SOP `docs/sop/sign-in-groups.md`; guide `docs/guides/roles-and-access.md`. Also: `integrations/authentik/archive-reader/`, `configuration.json` (group, gate, mail binding),
   `configure_test_clients.py` (`also_groups`), README "Mail archive reader (P69)".
+- **Where (SOP, guide):** `docs/sop/mail-archive-access.md`, `docs/guides/mail.md` (P162).
 
 ### Upgrade authentik to 2026.8.7 for its security fixes (P83)
 
@@ -1669,6 +1732,7 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
   repository; one phone per person; dead push addresses are switched off on Google's 404 / `UNREGISTERED`.
 - **Where:** `erpnext_drive_integrations/mobile_push/` (server), `mobile/` (app).
 - **Replaced in part on 29 November 2026** by "The phone channel: Google's trouble never stops a notice, only "UNREGISTERED" switches a phone off" (P123): a bare 404 no longer switches a phone off; and on 28 November 2026 by "Phone alerts carry a sort and a mark, never the document or the site" (P108): the message no longer carries a document type, ID or site. The rest of this entry stands.
+- **Where (SOP, guide):** `docs/sop/phone-alert-key.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 
 ## 2026-11-25
 
@@ -1720,6 +1784,7 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
 - **Where:** `tools/host_check.py`, `tools/render_host_checks.py`,
   `integrations/backup/backup.py`, `docs/production-moves.md`. Follow-ups:
   a Compose dependency safety net and the release rule (P81). AI-assisted by Claude.
+- **Where (SOP, guide):** `docs/sop/editor-bridge-after-drive-restart.md`, `docs/sop/planned-reboot.md`, `docs/guides/office-editor.md`, `docs/guides/drive-and-work-photos.md` (P162).
 
 ### Invitation links allow 1 to 5 attempts (P78)
 
@@ -1810,6 +1875,7 @@ policy in `tools/prepare_runtime.py`.
 - **Set aside:** giving people back permanent delete in webmail (B). It fixes drafts with no patch, but a
   person could clear their own mailbox and restoring their mail would always go through the archive.
   Leaving the pile-up (C) was also set aside.
+- **Where (SOP, guide):** `docs/sop/mail-retention-and-purge.md`, `docs/sop/mail-archive-access.md`, `docs/guides/mail.md` (P162).
 
 ### Upgrade the mail server to Stalwart 1.1.1 before mail retention (P75)
 
@@ -1824,6 +1890,7 @@ a manual role-permission step and new Exchange protocols that the retention
 policy would also have to cover.
 
 Release notes: [Stalwart 1.1.1](https://github.com/stalwartlabs/stalwart/releases/tag/v1.1.1).
+- **Where (SOP, guide):** `docs/sop/mail-server-restart.md`, `docs/sop/upgrade-checklist.md`, `docs/guides/mail.md` (P162).
 
 ### Work photos in each project's Drive space, reached only through ERPNext (P74)
 - **Decision:** the mobile app's site photos (progress, hindrance, incident) go straight to the project's
@@ -1840,6 +1907,7 @@ Release notes: [Stalwart 1.1.1](https://github.com/stalwartlabs/stalwart/release
   permissions from ERPNext only, no new service to run or back up, and photos next to the project's other
   files in Drive.
 - **Where:** `erpnext_drive_integrations/drive_store/`, `tests/test_drive_store.py`, issue #53.
+- **Where (SOP, guide):** `docs/sop/photo-store-drive-account.md`, `docs/sop/drive-spaces-and-access.md`, `docs/sop/document-worker-enrolment.md`, `docs/guides/drive-and-work-photos.md`, `docs/guides/documents-dms.md` (P162).
 
 ### Patch the production identity images before the P49 cutover
 
@@ -1934,6 +2002,7 @@ own policies, hosts and mail transport.
   licence and credit question and loads in a few kilobytes.
 - **Where:** `integrations/website/`, `deployment/stacks/website.compose.json`,
   `deployment/production/website.traefik.yaml`, `tools/prepare_ingress.py`.
+- **Where (SOP, guide):** `docs/sop/website-front-page.md`, `docs/guides/insights-and-website.md` (P162).
 ### No "All apps" item in the app sidebars
 - **Decision:** the sidebar of ERPNext, HRMS, Onboarding, India Compliance and
   every other module-sidebar app has no "All apps" item. The app's logo at the
@@ -1984,6 +2053,21 @@ own policies, hosts and mail transport.
 - **Where:** `AGENTS.md`, `CONTRIBUTING.md`, the pull request template.
 
 ## 2026-11-19
+
+### The document worker keeps each document's owner (recorded for P162)
+
+- **Decision (built with the worker, first public release, 19 November 2026):**
+  - a document taken from a person's own Drive belongs to that person alone in the DMS ("ownCloud Personal");
+  - the shared office space is read only through one named person's enrolment (the office processor), and its
+    documents are visible to the office group ("ownCloud Office");
+  - other project spaces are skipped;
+  - a duplicate is reused only within the same owner and the same sharing; otherwise it stops for a manual review, so
+    a personal document never becomes shared by accident;
+  - the worker never deletes in Drive and never changes the original; it leaves the tags `paperless` and `dms-<id>`
+    and a `.url` shortcut in a `DMS Links` folder beside the file.
+- **Why:** the DMS must not show anyone a document they could not see in Drive.
+- Recorded on 1 December 2026: these rules were in the code only (found by the workflow guides, P162).
+- **Where (SOP, guide):** `docs/sop/document-worker-enrolment.md`, `docs/guides/documents-dms.md` (P162).
 
 ### Test refresh: separate code and data buttons; crippled 60-day data
 - **Decision:** the test site gets two buttons. "Refresh code" resets test to
@@ -2106,6 +2190,7 @@ own policies, hosts and mail transport.
   ONLYOFFICE is the renderer's only editor and its default.
 - **Where:** P42, `integrations/onlyoffice/`, `integrations/drive/workspace.js`.
 - **Replaced in part on 29 November 2026** by "Drive, the DMS and the editor after the owner's look": light or dark follows Drive instead of always the light theme. The rest of this entry stands.
+- **Where (SOP, guide):** `docs/sop/file-will-not-open.md`, `docs/guides/office-editor.md` (P162).
 
 
 ### TEST SITE marker in every app
@@ -2168,7 +2253,8 @@ own policies, hosts and mail transport.
   worker fetches navigations itself without that header, so the server alone
   cannot tell; the page checks `window.top` instead. Frames and installed app
   windows are never redirected. **Where:** `portal/sso.py`, `public/session.js`, `www/place_holder.html`.
-- **Where:** no manual step: Desk behaviour in code; guide `docs/guides/desk-portal.md`.
+- **Where:** no manual step: the portal does it by itself; guides `docs/guides/desk-portal.md`,
+  `docs/guides/insights-and-website.md`.
 
 ### Test site on a home server behind the production proxy
 - **Decision:** the permanent test site runs in a VM on the owner's TrueNAS.
@@ -2217,6 +2303,7 @@ own policies, hosts and mail transport.
 - **Correction (26 November 2026, P92):** this is a plan, not built yet. The
   folder does not exist and frappe_whatsapp is not installed; the wrapper will
   be built with P04, and the decision above still applies when it is.
+- **Where (SOP, guide):** no manual step: frappe_whatsapp is being evaluated and not in use; an SOP follows if it is adopted (P162).
 
 ### App menu in two columns above five apps
 - **Decision:** the portal's auto-hiding app menu switches from one to two
@@ -2387,6 +2474,7 @@ the biometric and the location fence, no selfie" above).
   click and read "Apps", and the address should not show an internal page name. The landing page options default to
   the production look. **Where:** `tools/prepare_ingress.py`, `tools/prepare_runtime.py`,
   `integrations/website/`, `erpnext_drive_integrations/www/place_holder.*`, `public/test-refresh.*`.
+- **Where (SOP, guide):** `docs/sop/website-front-page.md`, `docs/guides/insights-and-website.md` (P162).
 
 ### A daily upstream watch reports releases and flaws; it never upgrades (P62)
 - **Decision:** once a day a watch compares every pinned component (locks, image digests, host components from a
@@ -2441,6 +2529,7 @@ the biometric and the location fence, no selfie" above).
   against the pinned build (its method names are right) and now cleans the list in place. **Where:**
   `integrations/onlyoffice/editor-wopi.ejs`, `tests/test_onlyoffice_private_views.py`,
   `tests/test_onlyoffice_sheetview_filter.py`.
+- **Where (SOP, guide):** `docs/sop/file-will-not-open.md`, `docs/guides/office-editor.md` (P162).
 
 ### Security before features and deployments
 - **Decision:** every production promotion, upgrade or new dependency starts with a check of the official security
@@ -2463,6 +2552,7 @@ the biometric and the location fence, no selfie" above).
   failure is seen within minutes, no edit is lost and a stuck file is recoverable without deleting it. **Where:**
   `tools/editor_safety.py`, `integrations/onlyoffice/` (runbook, systemd and settings examples),
   `deployment/stacks/editor-onlyoffice.compose.json`, `docs/production-moves.md`, `tests/test_editor_safety.py`.
+- **Where (SOP, guide):** `docs/sop/file-will-not-open.md`, `docs/sop/admin-alerts-and-daily-checks.md`, `docs/guides/office-editor.md` (P162).
 
 
 
@@ -2565,6 +2655,7 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/drive/README.md`, `deployment/README.md`,
   `tools/prepare_ingress.py`, `.client-identity-fingerprints`, `docs/retained.md`,
   register entry OFFICE-7. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/client-identity-guard.md`, `docs/guides/office-editor.md` (P162).
 
 ### Every public name has its own certificate; no copied wildcard (P11)
 
@@ -2657,6 +2748,7 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/chat/web-module/`, `integrations/chat/element-config.json`, `integrations/chat/configure.py`,
   `tools/prepare_ingress.py`, `deployment/stacks/chat.compose.json`, `tests/test_chat_web_module.py`,
   `tests/test_chat_stack.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/mailboxes-and-membership.md`, `docs/guides/chat.md`; no manual step: the layout is built in; only our two clients can sign in (P162).
 
 ### Chat: spaces and department rooms, no encryption, other servers off; Cameras kept apart (P73, P87, P50; 29 November 2026)
 
@@ -2683,6 +2775,7 @@ check themselves in keep their existing workflows.
   in `erpnext_drive_integrations/chat_rooms/README.md`.
 - **Where:** `integrations/chat/configure.py`, `erpnext_drive_integrations/chat_rooms/`, `tools/prepare_ingress.py`,
   `tools/prepare_test_profiles.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/chat-spaces-and-rooms.md`, `docs/sop/cameras.md`, `docs/guides/chat.md`, `docs/guides/cameras.md` (P162).
 
 ### Alerts in the native app: Google's messaging library, and every word written by the app (P50, P108)
 
@@ -2723,6 +2816,7 @@ check themselves in keep their existing workflows.
   the first download and not compared with a second source.
 - **Where:** `mobile-native/core/.../Alerts.kt`, `mobile-native/app/.../AlertCenter.kt`,
   `AlertsScreen.kt`, `tests/test_mobile_native.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/phone-alert-key.md`, `docs/guides/notifications-and-phone-alerts.md` (P162).
 
 ### Native app: the approval's full page also while the phone is in use, by the person's own switch (P50, P108)
 
@@ -2745,6 +2839,7 @@ check themselves in keep their existing workflows.
 - **Where:** `mobile-native/app/.../AlertCenter.kt` (`onTop`, `inUse`, `show`),
   `AlertsScreen.kt`, `AndroidManifest.xml`, `tests/test_mobile_native.py`. AI-assisted by
   Claude Code.
+- **Where (SOP, guide):** `docs/guides/notifications-and-phone-alerts.md`; no manual step: each person sets it in the app (P162).
 
 ### One always-visible top bar on the Desk; applications only inside the Desk (P111, P112, P114, P115, P116)
 
@@ -2827,6 +2922,7 @@ check themselves in keep their existing workflows.
   `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js`,
   `integrations/mail/overlay/components/cloud-session-guard.tsx`, `tools/prepare_ingress.py`; register entries
   FRAPPE-5, DRIVE-1, DMS-1, WEBMAIL-1, CHAT-7, PROXY-7. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/drive-and-work-photos.md`, `docs/guides/mail.md`, `docs/guides/chat.md`, `docs/guides/documents-dms.md`; no manual step: screen behaviour inside the Desk (P162).
 
 ### Drive, the DMS and the editor after the owner's look (P111, P53; 29 November 2026)
 
@@ -2846,6 +2942,7 @@ check themselves in keep their existing workflows.
     Desk asks: Drive's results page, the DMS's documents list with the words as its full-text query.
 - **Where:** `integrations/drive/workspace.js`, `integrations/dms/cloud_session/session.js` and
   `middleware.py`, `integrations/onlyoffice/editor-wopi.ejs`; register entries DRIVE-1, DMS-1 and OFFICE-1.
+- **Where (SOP, guide):** `docs/guides/drive-and-work-photos.md`, `docs/guides/documents-dms.md`, `docs/guides/office-editor.md`; no manual step: screen behaviour inside the Desk (P162).
 
 ### The brand icon is the Home button; no full screen, no bell (P111, P121; 29 November 2026)
 
@@ -2923,6 +3020,7 @@ check themselves in keep their existing workflows.
 - **Where:** `erpnext_drive_integrations/admin_alerts/`, `erpnext_drive_integrations/www/admin_alerts.*`,
   `erpnext_drive_integrations/www/place_holder.py`, `tools/send_alert.py`, SOP F5. AI-assisted by Claude Code.
 - **Replaced in part on 29 November 2026** by "One Inbox is the home of the Desk and the phone" (P121): there is no Alerts entry on the Desk; alerts move into the Inbox, and until then `/admin-alerts` is opened directly. The rest of this entry stands.
+- **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md` (P162).
 
 ### Every check reports to the alert inbox (P72, stage 2)
 
@@ -2960,6 +3058,7 @@ check themselves in keep their existing workflows.
   `integrations/onlyoffice/editor-safety.service.example`, `deployment/cloud-alerts.example.json`,
   `deployment/config/proxy/cloud-alert-report.yaml`, `tools/prepare_ingress.py`, register entry PROXY-7,
   `erpnext_drive_integrations/admin_alerts/README.md`, SOP F5. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/admin-alerts-and-daily-checks.md`, `docs/sop/host-checks-install.md`, `docs/guides/admin-alerts.md` (P162).
 
 ### Every upstream finding gets a decision; the watch reads what the NAS really runs (P130)
 

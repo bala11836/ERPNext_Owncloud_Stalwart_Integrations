@@ -92,7 +92,7 @@ def entry(name):
     if not seen_by(doc):frappe.throw('You cannot view this record.',frappe.PermissionError)
     fields=['name','employee','employee_name','site','project','attendance_date','shift','attendance_status','state','work_mode','asset',
             'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required',
-            'face_chosen_by','face_score','face_registration_unconfirmed']
+            'face_chosen_by','face_score','face_registration_unconfirmed','verification_flagged','verification_remarks']
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
@@ -145,7 +145,7 @@ def approvals(site,shift=None):
         'name', 'site', 'employee', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'state',
         'work_mode', 'asset', 'captured_by', 'submitted_at', 'entry_type', 'captured_offline', 'location_missing',
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
-        'face_chosen_by', 'face_score', 'face_registration_unconfirmed',
+        'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'verification_flagged',
     ).where(eligible)
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -205,8 +205,8 @@ def review_many(names, decision, remarks='', request_id=None):
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
 # checks on the server that the person holds a review role (Field Attendance Exception Settings).
 @frappe.whitelist(methods=['GET'])
-def attendance_exceptions(site=None, state=None):
-    return attendance_exception.listing(site, state)
+def attendance_exceptions(site=None, state=None, kind=None):
+    return attendance_exception.listing(site, state, kind)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -215,9 +215,11 @@ def attendance_exception_detail(name):
 
 
 @frappe.whitelist(methods=['POST'])
-def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None):
+def attendance_exception_review(name, cause=None, action_taken=None, state=None, revision=None, request_id=None,
+                                attendance_record=None, correction_reason=None):
     return request_log.once('attendance_exception_review', request_id,
-                            lambda: attendance_exception.review(name, cause, action_taken, state, revision))
+                            lambda: attendance_exception.review(name, cause, action_taken, state, revision,
+                                                                attendance_record, correction_reason))
 
 
 @frappe.whitelist(methods=['POST'])

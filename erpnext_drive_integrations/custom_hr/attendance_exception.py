@@ -1,11 +1,18 @@
 """Attendance exceptions on a site (P156; owner, 1 December 2026). The rules are in exception_rules.py.
 
-`open_for` is called by `service.review_entry` when the project manager rejects an entry, in the same transaction:
-one exception per entry (a repeated Reject answers the one already there). HR and the admin are told in their bell
-(Notification Log), the exception waits in their Inbox (the notification service, P108, when it is on) and the
-admin's alert inbox carries it (P72). The texts name no person. `remind` (daily) reminds them of an exception still
-open after the days the admin set. `listing`, `read` and `review` are the phone app's calls (custom_hr/api.py); the
-Desk form keeps the same rules through the doctype's controller (`desk_review`).
+Two kinds open an exception:
+
+- **Rejection:** `open_for` is called by `service.review_entry` when the project manager rejects an entry, in the
+  same transaction; one exception per entry (a repeated Reject answers the one already there).
+- **Supervisor review:** `open_supervisor_review` is called when a supervisor marked many workers by hand in a
+  rolling seven days; at most one per supervisor in seven days. It has no entry.
+
+HR and the admin are told in their bell (Notification Log), the exception waits in their Inbox (the notification
+service, P108, when it is on) and the admin's alert inbox carries it (P72). The texts name no person. `remind`
+(daily) reminds them of an exception still open after the days the admin set. `listing`, `read` and `review` are
+the phone app's calls (custom_hr/api.py); the Desk form keeps the same rules through the doctype's controller
+(`desk_review`). A rejection's review may link the HR Attendance that HR recorded itself (`attendance_record`, with
+a `correction_reason`); nothing here creates attendance.
 """
 import re
 
@@ -19,14 +26,16 @@ DOCTYPE = rules.DOCTYPE
 LINK = '/app/field-attendance-exception/'
 # How the exception waits in the Inbox: a decision of the kind "something to check" (`verify`), about attendance.
 INBOX_REASON = 'verify'
-FIELDS = ['name', 'entry', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
-          'rejected_by', 'rejected_at', 'rejection_remarks', 'state', 'cause', 'action_taken', 'reviewed_by',
-          'reviewed_at', 'revision']
+FIELDS = ['name', 'kind', 'entry', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
+          'rejected_by', 'rejected_at', 'rejection_remarks', 'supervisor', 'window_from', 'window_to', 'hand_marks',
+          'team_marks', 'hand_mark_percent', 'opened_at', 'state', 'cause', 'action_taken', 'attendance_record',
+          'correction_reason', 'reviewed_by', 'reviewed_at', 'revision']
 # What HR sees of the rejected entry itself, to find the cause (`read`).
 ENTRY_FIELDS = ['state', 'attendance_status', 'shift', 'entry_type', 'work_mode', 'asset', 'captured_at',
                 'check_in_time', 'remarks', 'review_remarks', 'latitude', 'longitude', 'accuracy_m',
                 'location_missing', 'captured_offline', 'face_chosen_by', 'face_score',
-                'face_registration_unconfirmed', 'verified_by', 'verification_method', 'photo']
+                'face_registration_unconfirmed', 'verified_by', 'verification_method', 'verification_flagged',
+                'verification_remarks', 'photo']
 
 
 # ---------- settings and people ----------
@@ -60,10 +69,15 @@ def reviewers():
                   and frappe.db.get_value('User', u, 'enabled'))
 
 
-def may_review(doc, user):
+def concerned(doc):
+    """The people an exception is about, who never review it: the project manager who rejected, the person who
+    marked it, the worker (their user) and the supervisor under review."""
     employee_user = frappe.db.get_value('Employee', doc.get('employee'), 'user_id') if doc.get('employee') else None
-    return rules.may_review(user, frappe.get_roles(user), settings()['review_roles'], doc.get('rejected_by'),
-                            doc.get('captured_by'), employee_user)
+    return (doc.get('rejected_by'), doc.get('captured_by'), employee_user, doc.get('supervisor'))
+
+
+def may_review(doc, user):
+    return rules.may_review(user, frappe.get_roles(user), settings()['review_roles'], *concerned(doc))
 
 
 def may_see_entry(entry, user):
@@ -71,9 +85,22 @@ def may_see_entry(entry, user):
     return is_reviewer(user) and bool(frappe.db.exists(DOCTYPE, {'entry': entry}))
 
 
+def allows_hr_attendance(employee, attendance_date, user):
+    """Whether this person may record HR attendance by hand for a field worker on this day (guards.validate_attendance):
+    a reviewer, while a rejection exception for that employee and date is open (Open or Under review), and not the
+    project manager who rejected it, the person who marked it or the worker. The exception then links to it."""
+    if not is_reviewer(user):
+        return False
+    name = frappe.db.get_value(DOCTYPE, {'kind': rules.REJECTION, 'employee': employee,
+                                         'attendance_date': attendance_date,
+                                         'state': ['in', list(rules.NOT_CLOSED)]}, 'name')
+    return bool(name) and may_review(frappe.get_doc(DOCTYPE, name), user)
+
+
 def people_to_tell(doc):
-    """The reviewers, without the project manager who rejected and the person who marked it."""
-    return [p for p in reviewers() if p not in (doc.get('rejected_by'), doc.get('captured_by'))]
+    """The reviewers, without the people the exception is about."""
+    about = {doc.get('rejected_by'), doc.get('captured_by'), doc.get('supervisor')}
+    return [p for p in reviewers() if p not in about]
 
 
 def _feature(name):
@@ -86,20 +113,44 @@ def exception_of(entry):
     return frappe.db.get_value(DOCTYPE, {'entry': entry}, 'name')
 
 
+def _insert(values):
+    doc = frappe.get_doc(dict(doctype=DOCTYPE, state=rules.OPEN, revision=1, **values))
+    doc.flags.field_service = True
+    doc.insert(ignore_permissions=True)
+    tell_opened(doc)
+    return doc.name
+
+
 def open_for(entry, user):
     """The rejected entry's exception, opened now in the rejection's transaction, or the one it already has."""
     existing = exception_of(entry.name)
     if existing:
         return existing
-    doc = frappe.get_doc(dict(
-        doctype=DOCTYPE, entry=entry.name, site=entry.site, project=entry.get('project'), employee=entry.employee,
-        employee_name=entry.get('employee_name'), attendance_date=entry.attendance_date,
-        captured_by=entry.captured_by, rejected_by=user, rejected_at=entry.get('reviewed_at') or now_datetime(),
-        rejection_remarks=entry.get('review_remarks') or '', state=rules.OPEN, revision=1))
-    doc.flags.field_service = True
-    doc.insert(ignore_permissions=True)
-    tell_opened(doc)
-    return doc.name
+    at = entry.get('reviewed_at') or now_datetime()
+    return _insert(dict(
+        kind=rules.REJECTION, entry=entry.name, site=entry.site, project=entry.get('project'),
+        employee=entry.employee, employee_name=entry.get('employee_name'), attendance_date=entry.attendance_date,
+        captured_by=entry.captured_by, rejected_by=user, rejected_at=at, opened_at=at,
+        rejection_remarks=entry.get('review_remarks') or ''))
+
+
+def open_supervisor_review(supervisor, site, hand_marks, team_marks, percent, window_from, window_to):
+    """A supervisor who marked many workers by hand in a rolling seven days (P155's review calls this): one
+    exception for HR and the admin, at most one per supervisor in seven days. Returns its name (the one already
+    opened in the last seven days, if any). Refuses values that cannot be right (RuleError,
+    `supervisor_review_invalid`)."""
+    values = rules.supervisor_review(supervisor, site, hand_marks, team_marks, percent,
+                                     get_datetime(window_from) if window_from else None,
+                                     get_datetime(window_to) if window_to else None)
+    # Two reviews of the same supervisor at the same moment wait for each other here.
+    frappe.db.sql('SELECT name FROM `tabUser` WHERE name=%s FOR UPDATE', (supervisor,))
+    now = now_datetime()
+    existing = frappe.db.get_value(DOCTYPE, {'kind': rules.SUPERVISOR_REVIEW, 'supervisor': supervisor,
+                                             'opened_at': ['>=', now - rules.SUPERVISOR_WINDOW]}, 'name')
+    if existing:
+        return existing
+    project = frappe.db.get_value('Field Site', site, 'project')
+    return _insert(dict(values, kind=rules.SUPERVISOR_REVIEW, project=project, opened_at=now))
 
 
 def _link(doc):
@@ -109,7 +160,7 @@ def _link(doc):
 def tell_opened(doc):
     people = people_to_tell(doc)
     for person in people:
-        service.notify(person, rules.OPENED_TITLE, _link(doc))
+        service.notify(person, rules.opened_title(doc.get('kind')), _link(doc))
     if _feature('notifications'):
         from erpnext_drive_integrations.notifications import rules as notice_rules
         from erpnext_drive_integrations.notifications import service as notices
@@ -121,6 +172,12 @@ def _alert_key(name):
     return 'attendance-exception:' + re.sub(r'[^a-z0-9]', '', str(name).lower())[:50]
 
 
+def _detail(doc, days=None):
+    if doc.get('kind') == rules.SUPERVISOR_REVIEW:
+        return rules.supervisor_detail(doc, doc.name, days)
+    return rules.alert_detail(doc.get('attendance_date'), doc.name, days)
+
+
 def alert(doc, resolved=False, days=None):
     """The admin's alert inbox (P72): one alert per exception, resolved when it is closed. Never fails the call."""
     try:
@@ -128,7 +185,7 @@ def alert(doc, resolved=False, days=None):
         if alerts.enabled():
             alerts.upsert('custom_hr', alerts.validate({
                 'key': _alert_key(doc.name), 'severity': 'warning', 'state': 'resolved' if resolved else 'open',
-                'title': rules.ALERT_TITLE, 'detail': rules.alert_detail(doc.get('attendance_date'), doc.name, days),
+                'title': rules.alert_title(doc.get('kind')), 'detail': _detail(doc, days),
                 'link': LINK + doc.name}))
     except Exception:  # the inbox is the admin's; the bell and the Inbox above already reached them
         frappe.log_error(title='Attendance exception alert not raised')
@@ -142,15 +199,21 @@ def closed(doc):
     alert(doc, resolved=True)
 
 
+def _opened(doc):
+    at = doc.get('opened_at') or doc.get('rejected_at')
+    return get_datetime(at) if at else None
+
+
 def remind():
     """Daily: an exception still open the set number of days after it was opened (or after its last reminder) is
     reminded of, in the bell of HR and the admin and in the admin's alert. Returns how many were reminded."""
     days, now, reminded = settings()['reminder_days'], now_datetime(), 0
     rows = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.NOT_CLOSED)]},
-                          fields=['name', 'rejected_at', 'last_reminder_at', 'rejected_by', 'captured_by',
-                                  'attendance_date'])
+                          fields=['name', 'kind', 'opened_at', 'rejected_at', 'last_reminder_at', 'rejected_by',
+                                  'captured_by', 'supervisor', 'attendance_date', 'hand_marks', 'team_marks',
+                                  'hand_mark_percent', 'window_from', 'window_to'])
     for row in rows:
-        opened = get_datetime(row.rejected_at) if row.rejected_at else None
+        opened = _opened(row)
         last = get_datetime(row.last_reminder_at) if row.get('last_reminder_at') else None
         if not rules.reminder_due(now, opened, last, days):
             continue
@@ -180,48 +243,69 @@ def _get(name):
 
 def _row(doc, user, now):
     out = {f: doc.get(f) for f in FIELDS}
+    out['kind'] = out['kind'] or rules.REJECTION
     out['can_review'] = doc.get('state') != rules.CLOSED and may_review(doc, user)
-    opened = doc.get('rejected_at')
-    out['days_open'] = rules.days_open(now, get_datetime(opened)) if opened else 0
+    out['days_open'] = rules.days_open(now, _opened(doc))
     return out
 
 
-def listing(site=None, state=None):
+def listing(site=None, state=None, kind=None):
     """The exceptions for the signed-in reviewer: by default those not closed (Open and Under review), oldest
-    first, at most 200; `state` picks one state, `site` one site."""
+    first, at most 200; `state` picks one state, `site` one site, `kind` one kind."""
     user = require_reviewer()
     if state not in (None, '') and state not in rules.STATES:
         service.stop('Choose Open, Under review or Closed.', 'state_unknown')
+    if kind not in (None, '') and kind not in rules.KINDS:
+        service.stop('Choose Rejection or Supervisor review.', 'kind_unknown')
     filters = {'state': state} if state else {'state': ['in', list(rules.NOT_CLOSED)]}
     if site:
         filters['site'] = site
+    if kind:
+        filters['kind'] = kind
     now = now_datetime()
-    rows = frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='rejected_at asc', limit=200)
+    rows = frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by='opened_at asc', limit=200)
     return [_row(row, user, now) for row in rows]
 
 
 def read(name):
-    """One exception, what HR may do with it, and the rejected entry as it is now (without the photograph itself:
-    `entry_photo` serves it to a reviewer)."""
+    """One exception, what HR may do with it, and for a rejection the rejected entry as it is now (without the
+    photograph itself: `entry_photo` serves it to a reviewer)."""
     user = require_reviewer()
     doc = _get(name)
     out = _row(doc, user, now_datetime())
-    entry = frappe.db.get_value('Field Attendance Entry', doc.entry, ENTRY_FIELDS, as_dict=True) or {}
-    details = {f: entry.get(f) for f in ENTRY_FIELDS if f != 'photo'}
-    details['has_photo'] = bool(entry.get('photo'))
+    details = None
+    if doc.get('entry'):
+        entry = frappe.db.get_value('Field Attendance Entry', doc.entry, ENTRY_FIELDS, as_dict=True) or {}
+        details = {f: entry.get(f) for f in ENTRY_FIELDS if f != 'photo'}
+        details['has_photo'] = bool(entry.get('photo'))
     out['entry_details'] = details
     out['causes'] = list(rules.CAUSES)
     return out
 
 
-def review(name, cause=None, action_taken=None, state=None, revision=None):
-    """Record the review: the cause, the action taken, and Under review or Closed. `None` keeps what is there.
-    Decided on the revision the person opened, when they send it."""
+def _attendance(record):
+    record = str(record or '').strip()
+    if not record:
+        return None
+    return frappe.db.get_value('Attendance', record, ['employee', 'attendance_date', 'docstatus'], as_dict=True)
+
+
+def checked_correction(doc, attendance_record, correction_reason):
+    """The attendance link of a review, checked (rules.correction)."""
+    return rules.correction(doc.get('kind') or rules.REJECTION, attendance_record, correction_reason,
+                            _attendance(attendance_record), doc.get('employee'), doc.get('attendance_date'))
+
+
+def review(name, cause=None, action_taken=None, state=None, revision=None, attendance_record=None,
+           correction_reason=None):
+    """Record the review: the cause, the action taken, Under review or Closed, and for a rejection the HR
+    Attendance that HR recorded with its reason. `None` keeps what is there. Decided on the revision the person
+    opened, when they send it."""
     user = require_reviewer()
     _get(name)
     doc = service.lock_doc(DOCTYPE, name)
     if not may_review(doc, user):
-        service.stop('You cannot review this exception: you rejected or marked this attendance, or it is your own.',
+        service.stop('You cannot review this exception: it is about your own decision, marking or attendance.',
                      'not_allowed', frappe.PermissionError)
     if revision not in (None, '') and str(revision).strip() != str(doc.revision):
         service.stop('This exception changed after you opened it. Refresh before saving.', 'changed',
@@ -229,15 +313,21 @@ def review(name, cause=None, action_taken=None, state=None, revision=None):
     new_state, new_cause, action = service.fail_rule(
         rules.review_change, doc.state, state, doc.cause if cause is None else cause,
         doc.action_taken if action_taken is None else action_taken)
+    record, reason = service.fail_rule(
+        checked_correction, doc, doc.get('attendance_record') if attendance_record is None else attendance_record,
+        doc.get('correction_reason') if correction_reason is None else correction_reason)
     doc.state, doc.cause, doc.action_taken = new_state, new_cause, action
+    doc.attendance_record, doc.correction_reason = record, reason
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()
     doc.revision = (doc.revision or 0) + 1
     doc.flags.field_service = True
     doc.save(ignore_permissions=True)
     if new_state == rules.CLOSED:
         closed(doc)
-    return {'name': doc.name, 'state': doc.state, 'cause': doc.cause, 'action_taken': doc.action_taken,
-            'reviewed_by': doc.reviewed_by, 'reviewed_at': str(doc.reviewed_at), 'revision': doc.revision}
+    return {'name': doc.name, 'kind': doc.get('kind') or rules.REJECTION, 'state': doc.state, 'cause': doc.cause,
+            'action_taken': doc.action_taken, 'attendance_record': doc.attendance_record,
+            'correction_reason': doc.correction_reason, 'reviewed_by': doc.reviewed_by,
+            'reviewed_at': str(doc.reviewed_at), 'revision': doc.revision}
 
 
 # ---------- the Desk form and Frappe's permission hooks ----------
@@ -247,7 +337,8 @@ def desk_review(doc):
     under the same rules as `review`."""
     before = doc.get_doc_before_save()
     if doc.is_new() or not before:
-        frappe.throw('An attendance exception is opened only by a rejection.', frappe.PermissionError)
+        frappe.throw('An attendance exception is opened only by a rejection or a supervisor review.',
+                     frappe.PermissionError)
     user = frappe.session.user
     if not may_review(before, user):
         frappe.throw('You cannot review this exception.', frappe.PermissionError)
@@ -256,6 +347,8 @@ def desk_review(doc):
         state = doc.state if doc.state != before.state else None
         doc.state, doc.cause, doc.action_taken = rules.review_change(before.state, state, doc.cause,
                                                                      doc.action_taken)
+        doc.attendance_record, doc.correction_reason = checked_correction(before, doc.get('attendance_record'),
+                                                                          doc.get('correction_reason'))
     except domain.RuleError as error:
         frappe.throw(str(error))
     doc.reviewed_by, doc.reviewed_at = user, now_datetime()

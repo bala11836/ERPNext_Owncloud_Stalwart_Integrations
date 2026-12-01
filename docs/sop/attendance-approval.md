@@ -12,8 +12,8 @@ worker at the site. Approving without looking turns every other check into paper
 
 - **Project manager** (approver of the site): approves or rejects. There is no sending back to correct (owner,
   1 December 2026).
-- **Supervisor or engineer:** corrects an entry the engineer returned (only where the engineer's check is on), and
-  an entry returned before 1 December 2026.
+- **Supervisor or engineer:** corrects an entry returned before 1 December 2026. Nobody returns an entry any more:
+  where the engineer's check is on, the engineer verifies it or flags it with a remark for you.
 - **Admin:** sets the site settings below, as the owner decides for each site.
 - **HR and the admin:** review every rejection as an attendance exception
   ([attendance exception review](attendance-exception-review.md)), and follow up on patterns (offline captures).
@@ -35,7 +35,8 @@ reports. Entries from earlier shifts stay in the list until decided.
    - the **work allocation** (operating with which machine, or standby) is right for machine workers;
    - an entry marked **Captured offline** carries the phone's clock, not the server's: look at it more carefully,
      and compare the time with what you know of the day;
-   - an entry recorded by an engineer shows **Verified by** and the method.
+   - an entry recorded by an engineer shows **Verified by** and the method;
+   - an entry **flagged by the engineer** carries the engineer's remark: check what it points at before deciding.
 3. If it is right, **Approve**. This creates the HR attendance.
 4. If it is wrong, choose **Reject**. A reason in **Review remarks** helps HR but is not needed (owner, 1 December
    2026). **A rejection is final** (owner, 30 November 2026): no HR attendance is made, the entry cannot be recorded
@@ -73,21 +74,21 @@ reports. Entries from earlier shifts stay in the list until decided.
 
 - No entry of the day is left waiting without a reason.
 - Every rejected entry has its attendance exception (the system opens it; HR and the admin see it in their Inbox).
-- Every entry the engineer returned has a reason the supervisor can act on.
+- Every entry **flagged by the engineer** has been looked at with the engineer's remark in mind.
 - Engineer's check: only at a site where the admin ticked **"Engineer checks attendance before the project
   manager"** (off by default) does a sent entry wait for the engineer (Pending Verification) first.
 
 ## Record
 
-The system records who approved or rejected each entry (and who returned it, for the engineer's check and entries
-from before 1 December 2026), when, and the remarks, and links the HR attendance to its evidence. A rejection's
+The system records who approved or rejected each entry (and who returned it, for entries from before 1 December
+2026), who verified or flagged it, when, and the remarks, and links the HR attendance to its evidence. A rejection's
 exception records the review. Nothing else needs to be written down.
 
 ## When it goes wrong
 
-- **An entry was rejected by mistake:** it cannot be reopened in the app. Tell HR: they record it on the entry's
-  attendance exception (cause "Other" or "Process"); how the attendance itself is put right is not agreed yet
-  (inventory C6, P24).
+- **An entry was rejected by mistake:** it cannot be reopened in the app, and a rejected day is not counted. Tell
+  HR while the entry's attendance exception is open: if the worker did work, HR records the day in its own
+  Attendance screen with the reason and links it on the exception.
 - **An approved entry turns out to be wrong:** do not delete or edit the HR attendance directly. Tell HR; the
   correction and cancellation rules are not agreed yet (inventory C6, P24).
 - **You are the only approver and the entry is your own submission:** another approver must be added to the site

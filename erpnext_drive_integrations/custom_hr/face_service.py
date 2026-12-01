@@ -404,11 +404,13 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
     # waiting keeps its kind and its request when registered again.
     open_request = frappe.db.get_value(REREGISTRATION, {'employee': worker.name, 'state': 'Open'}, 'name') \
         if existing else None
-    kind, request = checked(face_offline.registration_kind, existing.model_id if existing else None,
-                            str(model.model_id), bool(existing and existing.awaiting_confirmation),
-                            existing.pending_kind if existing else None, open_request,
-                            existing.reregistration if existing else None,
-                            None if exists else deleted_before(worker.name))
+    kind, request = (FIRST, None) if waiting_first(existing) else checked(
+        face_offline.registration_kind, existing.model_id if existing else None,
+        str(model.model_id), bool(existing and existing.awaiting_confirmation),
+        existing.pending_kind if existing else None, open_request,
+        existing.reregistration if existing else None,
+        None if exists else deleted_before(worker.name))
+    kind = first_or(kind, worker.name)  # a first registration waits for the project manager (1 December 2026)
     after_deletion = kind == 'after_deletion'
     if after_deletion and not (is_manager(user) or is_hr(user)):
         refuse('This worker’s face was deleted before. Registering it again needs HR’s identity check in person.',
@@ -485,7 +487,29 @@ NOTHING_PENDING = dict(awaiting_confirmation=0, pending_model_id=None, pending_a
                        pending_enrolled_at=None, pending_templates='', pending_kind=None, reregistration=None,
                        failed_photos_score=None)
 # Kinds of a pending registration that only the project manager (an approver of the worker's site) may confirm.
-PM_ONLY = ('reregistration', 'after_deletion')
+# A first registration too, since the owner's decision of 1 December 2026.
+FIRST = 'first'
+PM_ONLY = ('reregistration', 'after_deletion', FIRST)
+
+
+def waiting_first(existing):
+    """A first registration that still waits for the project manager: registering again replaces it, and it stays a
+    first registration (owner, 1 December 2026)."""
+    return bool(existing and existing.get('awaiting_confirmation') and existing.get('pending_kind') == FIRST)
+
+
+def has_confirmed_face(employee):
+    """Whether the worker has a confirmed face in use (registration templates), whatever the model."""
+    return bool(frappe.db.exists(ENROLMENT, {'employee': employee, 'templates': ['is', 'set']}))
+
+
+def first_or(kind, employee):
+    """The kind of a registration, with a first one named as such (owner, 1 December 2026: a first registration
+    waits for the project manager's approval like a second one, and until then the worker is not registered).
+    "Again after the face model changed" for a worker with a confirmed face stays in use at once, as before."""
+    if kind is None and not has_confirmed_face(employee):
+        return FIRST
+    return kind
 
 
 def afresh():
@@ -499,7 +523,8 @@ CONFIRMER_ROLE = 'HR Manager'
 def notify_confirmers(employee, user, kind=None):
     """Tell the project managers of the worker's site that a registration waits for them."""
     title = {'reregistration': 'A face re-registration needs your approval',
-             'after_deletion': 'A face registration after a deletion needs your approval'}.get(
+             'after_deletion': 'A face registration after a deletion needs your approval',
+             FIRST: 'A first face registration needs your approval'}.get(
         kind, 'A second face registration needs your confirmation')
     tell(site_approvers(worker_site(employee)), title, ENROLMENT, employee, skip=user)
 
@@ -592,7 +617,7 @@ def confirm_registration(employee, decision, reason=None, version=None):
     removed = False
     if decision == 'Reject' and not doc.templates:
         removed = delete_templates(employee)
-        end_consent(employee, 'Ended', f'Second registration rejected: {reason}')
+        end_consent(employee, 'Ended', f'{"First" if kind == FIRST else "Second"} registration rejected: {reason}')
     else:
         save_doc(doc)
         if decision == 'Confirm':
@@ -603,7 +628,8 @@ def confirm_registration(employee, decision, reason=None, version=None):
                                                       'decision_remarks': reason})
     from erpnext_drive_integrations.custom_hr.service import notify
     if registered_by and registered_by != user:
-        notify(registered_by, f'Second face registration {"confirmed" if decision == "Confirm" else "rejected"}',
+        notify(registered_by, f'{"First" if kind == FIRST else "Second"} face registration '
+                              f'{"confirmed" if decision == "Confirm" else "rejected"}',
                frappe._dict(doctype=ENROLMENT, name=employee))
     return {'employee': employee, 'decision': decision, 'record_removed': removed}
 

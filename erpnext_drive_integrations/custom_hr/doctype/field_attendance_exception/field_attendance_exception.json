@@ -5,8 +5,9 @@
   "engine": "InnoDB",
   "autoname": "hash",
   "track_changes": 1,
-  "description": "A rejected field attendance (P156): opened by the server when the project manager rejects an entry, once per entry. HR and the admin find the cause (supervisor, process, technical or other), record the action taken and close it, so the lapse does not repeat. Closing needs a cause and the action taken; a closed exception is final.",
+  "description": "An attendance exception (P156): opened by the server when the project manager rejects an entry (once per entry), or when a supervisor marked many workers by hand in a rolling seven days (once per supervisor in seven days). HR and the admin find the cause (supervisor, process, technical or other), record the action taken and close it, so the lapse does not repeat. Closing needs a cause and the action taken; a closed exception is final.",
   "field_order": [
+    "kind",
     "entry",
     "site",
     "project",
@@ -14,14 +15,25 @@
     "employee_name",
     "attendance_date",
     "captured_by",
+    "opened_at",
     "column_rejection",
     "rejected_by",
     "rejected_at",
     "rejection_remarks",
+    "section_supervisor",
+    "supervisor",
+    "window_from",
+    "window_to",
+    "column_supervisor",
+    "hand_marks",
+    "team_marks",
+    "hand_mark_percent",
     "section_review",
     "state",
     "cause",
     "action_taken",
+    "attendance_record",
+    "correction_reason",
     "column_review",
     "reviewed_by",
     "reviewed_at",
@@ -30,14 +42,27 @@
   ],
   "fields": [
     {
+      "fieldname": "kind",
+      "label": "Kind",
+      "fieldtype": "Select",
+      "options": "Rejection\nSupervisor review",
+      "default": "Rejection",
+      "read_only": 1,
+      "reqd": 1,
+      "in_list_view": 1,
+      "in_standard_filter": 1,
+      "description": "Rejection: the project manager rejected an attendance entry. Supervisor review: a supervisor marked many workers by hand in a rolling seven days."
+    },
+    {
       "fieldname": "entry",
       "label": "Attendance entry",
       "fieldtype": "Link",
       "options": "Field Attendance Entry",
       "read_only": 1,
-      "reqd": 1,
       "unique": 1,
-      "in_list_view": 1
+      "in_list_view": 1,
+      "description": "A rejection only; unique where set.",
+      "search_index": 1
     },
     {
       "fieldname": "site",
@@ -62,8 +87,7 @@
       "label": "Employee",
       "fieldtype": "Link",
       "options": "Employee",
-      "read_only": 1,
-      "reqd": 1
+      "read_only": 1
     },
     {
       "fieldname": "employee_name",
@@ -86,6 +110,14 @@
       "read_only": 1
     },
     {
+      "fieldname": "opened_at",
+      "label": "Opened at",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "reqd": 1,
+      "search_index": 1
+    },
+    {
       "fieldname": "column_rejection",
       "fieldtype": "Column Break"
     },
@@ -94,15 +126,13 @@
       "label": "Rejected by",
       "fieldtype": "Link",
       "options": "User",
-      "read_only": 1,
-      "reqd": 1
+      "read_only": 1
     },
     {
       "fieldname": "rejected_at",
       "label": "Rejected at",
       "fieldtype": "Datetime",
-      "read_only": 1,
-      "reqd": 1
+      "read_only": 1
     },
     {
       "fieldname": "rejection_remarks",
@@ -110,6 +140,55 @@
       "fieldtype": "Small Text",
       "read_only": 1,
       "description": "What the project manager wrote when rejecting; a rejection needs no reason, so it may be empty."
+    },
+    {
+      "fieldname": "section_supervisor",
+      "label": "Supervisor review",
+      "fieldtype": "Section Break",
+      "depends_on": "eval:doc.kind=='Supervisor review'"
+    },
+    {
+      "fieldname": "supervisor",
+      "label": "Supervisor",
+      "fieldtype": "Link",
+      "options": "User",
+      "read_only": 1,
+      "search_index": 1
+    },
+    {
+      "fieldname": "window_from",
+      "label": "Window from",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "window_to",
+      "label": "Window to",
+      "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "column_supervisor",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "hand_marks",
+      "label": "Marks by hand",
+      "fieldtype": "Int",
+      "read_only": 1
+    },
+    {
+      "fieldname": "team_marks",
+      "label": "Team marks",
+      "fieldtype": "Int",
+      "read_only": 1
+    },
+    {
+      "fieldname": "hand_mark_percent",
+      "label": "Marks by hand (%)",
+      "fieldtype": "Float",
+      "precision": "1",
+      "read_only": 1
     },
     {
       "fieldname": "section_review",
@@ -141,6 +220,21 @@
       "label": "Action taken",
       "fieldtype": "Small Text",
       "description": "What was done so the lapse does not repeat (at most 2,000 characters)."
+    },
+    {
+      "fieldname": "attendance_record",
+      "label": "Attendance recorded by HR",
+      "fieldtype": "Link",
+      "options": "Attendance",
+      "depends_on": "eval:doc.kind!='Supervisor review'",
+      "description": "Only when HR found that the worker did work: HR records the attendance in its own Attendance screen, then links it here. It must be for the same employee and date as the rejected entry."
+    },
+    {
+      "fieldname": "correction_reason",
+      "label": "Why it was recorded",
+      "fieldtype": "Small Text",
+      "depends_on": "eval:doc.attendance_record",
+      "description": "Needed with an attendance record; at most 500 characters."
     },
     {
       "fieldname": "column_review",

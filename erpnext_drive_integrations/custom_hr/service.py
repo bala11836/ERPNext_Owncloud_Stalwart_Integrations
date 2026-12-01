@@ -370,40 +370,36 @@ def submit_entry(name, actor=None):
     return {'name':doc.name,'state':doc.state}
 
 
-def mark_verified(doc, user, method):
+def mark_verified(doc, user, method, flagged=False, remarks=''):
     doc.state = 'Verified'
     doc.verified_by = user
     doc.verified_at = now_datetime()
     doc.verification_method = method
+    doc.verification_flagged = cint(flagged)
+    doc.verification_remarks = remarks
 
 
 def verify_entry(name, decision, remarks='', revision=None):
+    """The engineer's check: `Verify` (a remark optional) or `Flag` (with a remark); either way the entry is Verified
+    and goes on to the project manager, marked when flagged. Nobody sends an entry back any more (owner, 1 December
+    2026): `Return` is refused with `return_off`, and no path sets an entry to Returned."""
     user = require_user()
     doc = lock_doc('Field Attendance Entry', name)
     if not can_verify(doc, user):
         frappe.throw('Only the assigned engineer can verify this record.', frappe.PermissionError)
     check_revision(doc, revision)
-    if doc.state == 'Verified' and doc.verified_by == user and decision == 'Verify':
-        return {'name': doc.name, 'state': doc.state}
+    if doc.state == 'Verified' and doc.verified_by == user and decision in domain.VERIFY_DECISIONS:
+        return {'name': doc.name, 'state': doc.state, 'flagged': bool(doc.get('verification_flagged'))}
     if doc.state != 'Pending Verification':
         frappe.throw('This record is not pending verification.')
-    if decision not in ('Verify', 'Return'):
-        frappe.throw('Choose Verify or Return.')
-    remarks = review_remarks(remarks, decision)
-    if decision == 'Verify':
-        mark_verified(doc, user, 'Manual')
-    else:
-        doc.state = 'Returned'
-    doc.review_remarks = remarks
-    doc.reviewed_by = user
-    doc.reviewed_at = now_datetime()
+    decision, remarks = fail_rule(domain.verify_decision, decision, remarks)
+    flagged = decision == 'Flag'
+    mark_verified(doc, user, 'Manual', flagged, remarks)
     doc.revision += 1
     save(doc)
-    if decision == 'Verify':
-        notify_approvers(doc, user)
-    else:
-        notify(doc.captured_by, 'Attendance returned for correction', doc)
-    return {'name': doc.name, 'state': doc.state, 'revision': doc.revision}
+    notify_approvers(doc, user, 'Attendance flagged by the engineer: please review' if flagged
+                     else 'Attendance ready for review')
+    return {'name': doc.name, 'state': doc.state, 'revision': doc.revision, 'flagged': flagged}
 
 
 def check_revision(doc, revision):
@@ -434,13 +430,10 @@ def ready_for_approval(doc):
 
 def review_remarks(remarks, decision):
     """Remarks are optional and at most 2,000 characters. A rejection needs no reason (owner, 1 December 2026: it
-    opens an attendance exception, P156, where HR and the admin find the cause). The engineer's `Return` in
-    `verify_entry` still says what needs correcting."""
+    opens an attendance exception, P156, where HR and the admin find the cause)."""
     remarks = str(remarks or '').strip()
     if len(remarks) > 2000:
         frappe.throw('Keep review remarks under 2,000 characters.')
-    if decision == 'Return' and not remarks:
-        frappe.throw('Explain what needs correcting.')
     return remarks
 
 

@@ -334,15 +334,17 @@ class LookAlike(Base):
         self.assertTrue(self.enrolment['pending_templates'])
         self.assertEqual(self.told, [('EMP-NEW', 'hr')], 'the project managers are told')
 
-    def test_a_first_enrolment_is_used_at_once(self):
+    def test_a_first_enrolment_waits_for_the_project_manager_and_nothing_of_it_is_matched(self):
+        # Owner, 1 December 2026: until now a first registration was used at once; now it waits like a second one.
         face_service.enrolled_templates = lambda model_id, exclude=None: {}
         answer = self.enrol('sup')
-        self.assertFalse(answer['awaiting_confirmation'])
-        self.assertEqual(self.enrolment['awaiting_confirmation'], 0)
-        self.assertTrue(self.enrolment['templates'])
-        self.assertEqual(self.enrolment['pending_templates'], '')
-        self.assertEqual(self.told, [])
-        self.assertEqual(self.changes, [('EMP-NEW', 'Changed')], 'a new version of the phones’ face download')
+        self.assertTrue(answer['awaiting_confirmation'])
+        self.assertEqual(answer['kind'], 'first')
+        self.assertEqual((self.enrolment['awaiting_confirmation'], self.enrolment['pending_kind'],
+                          self.enrolment['templates'], self.enrolment['angle_count']), (1, 'first', '', 0))
+        self.assertTrue(self.enrolment['pending_templates'])
+        self.assertEqual(self.told, [('EMP-NEW', 'sup')], 'the project managers are told')
+        self.assertEqual(self.changes, [], 'nothing new for the phones to download until it is confirmed')
 
     def test_anyone_else_gets_the_nameless_refusal_even_with_a_reason(self):
         with self.assertRaises(Exception) as refused:

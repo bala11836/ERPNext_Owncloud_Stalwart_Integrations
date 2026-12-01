@@ -6,6 +6,42 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Exceptions for supervisor reviews, a first face registration approved, HR's attendance after a rejection, no send-back in the engineer's check (P156)
+
+- **Decision (owner, 1 December 2026, "all as recommended" plus one change):**
+  1. **A supervisor review opens an exception.** Field Attendance Exception gets a `kind`: `Rejection` (default) and
+     `Supervisor review`. A supervisor review has no entry; it names the supervisor, the site, the rolling seven
+     days (from, to) and the counts (marks by hand, team marks, percent), and is reviewed and closed the same way.
+     `attendance_exception.open_supervisor_review(...)` opens at most one per supervisor in seven days (under a lock
+     on the supervisor's user row) and tells the reviewers and the admin's inbox with no names. P155's rolling
+     hand-mark review will call it once both branches are merged. The `entry` link stays unique where it is set.
+  2. **A first face registration needs the project manager's approval** before the worker may start work (the
+     owner's change: until now it was used at once). `face_service.enrol` keeps it apart like a second one
+     (`pending_kind` `first`); only the project manager of the worker's site decides (the Field Attendance Manager
+     for a worker without a site), never the person who registered it; nothing of it is matched or downloaded until
+     then, so the worker counts as not registered. Registering again while it waits replaces it as a first. Again
+     after a model change, for a worker with a face in use, stays in use at once.
+  3. **A rejected day is not counted.** If HR's investigation finds the worker did work, HR records the attendance in
+     its own Attendance screen with the reason, and the exception links to it (`attendance_record`,
+     `correction_reason`), checked to be for the rejected entry's employee and date and not cancelled. Nothing
+     creates attendance automatically. Hand-made attendance for a field worker stays blocked, except for a reviewer
+     for the employee and date of an open rejection exception.
+  4. **No send-back in the engineer's check either.** `verify` takes `Verify` (remark optional) or `Flag` (remark
+     needed); either way the entry is Verified and goes on to the project manager, a flagged one marked
+     (`verification_flagged`, `verification_remarks`). `Return` is refused with `return_off`. No path sets an
+     entry to `Returned` any more; old Returned entries stay readable and correctable.
+- **Why:** one place for every lapse HR and the admin look into; nobody works on an unapproved face; HR, not the
+  project manager, puts a wrong rejection right, with a record of why; a flag keeps the engineer's knowledge without
+  sending work back and forth.
+- **Choices made in building it:** `Flag` beside the existing `Verify` (simplest for the apps, which keep sending
+  `Verify`); the supervisor review's seven days count from when it was opened; a first registration of a look-alike
+  is a `first` (the project manager decides); an attendance link needs its reason (at most 500 characters) and is
+  possible only while the exception is open.
+- **Where:** `custom_hr/attendance_exception.py`, `exception_rules.py`, `face_service.py` (`waiting_first`,
+  `has_confirmed_face`, `first_or`), `service.verify_entry`, `domain.verify_decision`, `guards.validate_attendance`,
+  the two doctypes, `API.md`, the README, the SOPs; tests in `tests/test_custom_hr_exception.py` and
+  `tests/test_custom_hr_face_privacy.py`.
+
 ### No sending back to correct, a rejection without a reason, and an exception for every rejection (P156)
 
 - **Decision (owner, 1 December 2026):**

@@ -245,6 +245,28 @@ def review_decision(decision):
     return decision
 
 
+# The engineer's check (owner, 1 December 2026): no sending back there either. The engineer confirms (`Verify`, a
+# remark optional) or flags it with a remark (`Flag`); either way the entry goes on to the project manager.
+VERIFY_DECISIONS = ('Verify', 'Flag')
+REMARKS_LIMIT = 2000
+
+
+def verify_decision(decision, remarks):
+    """(decision, remarks) of the engineer's check, or a refusal. `Return`, which older apps may still send, is refused
+    with the code `return_off`."""
+    remarks = str(remarks or '').strip()
+    if decision == 'Return':
+        raise RuleError('Attendance is no longer sent back to correct. Verify it, or flag it with a remark for the '
+                        'project manager.', 'return_off')
+    if decision not in VERIFY_DECISIONS:
+        raise RuleError('Choose Verify or Flag.', 'decision_unknown')
+    if len(remarks) > REMARKS_LIMIT:
+        raise RuleError('Keep remarks under 2,000 characters.', 'remarks_too_long')
+    if decision == 'Flag' and not remarks:
+        raise RuleError('Say what the project manager should look at.', 'reason_needed')
+    return decision, remarks
+
+
 def verification_needed(site_setting, engineer_capture, assigned_engineer):
     """Whether a sent entry stops for the engineer's check (Pending Verification) first. Only where the site switches
     the check on (owner, 30 November 2026: off by default) and an engineer is assigned. An engineer's own capture is

@@ -72,15 +72,32 @@ active employee record gets **403** from `bootstrap` (code `no_access`). Details
   again: a supervisor's capture through `save_capture` and `submit`, an own check-in through `self_correct`.
 - **The engineer's check (`Pending Verification`)** is the Field Site setting **"Engineer checks attendance before
   the project manager"** (`engineer_verification`), **off by default**. Off, a sent entry goes straight to the
-  project manager; an engineer's own capture is still marked Verified, as before. The engineer's own **Return**
-  (`verify` with `Return`, with a reason) is unchanged.
+  project manager; an engineer's own capture is still marked Verified, as before. **The engineer sends nothing
+  back either** (owner, 1 December 2026): `verify` takes `Verify` (a remark optional) or `Flag` (a remark needed);
+  either way the entry is Verified and goes on to the project manager, a flagged one marked
+  (`verification_flagged`, `verification_remarks`). `Return` is refused with `return_off`. No path sets an entry
+  to `Returned` any more.
 - `entry` answers `can_reject` (the same as `can_review`) and `can_return`, which is always false now, so an older
-  app offers no Return; the field team page shows Approve and Reject (Return only on the engineer's check).
+  app offers no Return; the field team page shows Approve and Reject, and for the engineer Verify and Flag.
 
 ### Attendance exceptions (P156; owner, 1 December 2026)
 
 A rejected attendance is a lapse somewhere: the supervisor, the process or a technical fault. It is reviewed so it
 does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-exception-review.md)).
+
+- **Two kinds** (`kind`): **Rejection** (below) and **Supervisor review**: a supervisor who marked many workers by
+  hand in a rolling seven days. `attendance_exception.open_supervisor_review(supervisor, site, hand_marks,
+  team_marks, percent, window_from, window_to)` opens one, with no entry: the supervisor, the site, the window and
+  the counts; at most one per supervisor in seven days (it returns the one already open in that time); values that
+  cannot be right are refused (`supervisor_review_invalid`). P155's rolling hand-mark review calls it once both
+  branches are merged. It is told, reviewed and closed the same way; the supervisor under review never reviews it.
+- **A rejected day is not counted.** When HR's investigation finds the worker did work, HR records the attendance
+  in its own **Attendance** screen with the reason, and links it on the exception (`attendance_record`, with a
+  `correction_reason` of at most 500 characters), in the Desk form or through `attendance_exception_review`. The
+  link must be for the rejected entry's employee and date and not cancelled. Nothing creates attendance
+  automatically. Recording attendance by hand for a field worker is otherwise blocked (`guards.validate_attendance`);
+  it is allowed to a reviewer for the employee and date of an open rejection exception
+  (`attendance_exception.allows_hr_attendance`).
 
 - **Opened by the server, never by hand.** When the project manager rejects an entry (`review` or `review_many`),
   `service.review_entry` opens one **Field Attendance Exception** for it in the same transaction
@@ -130,15 +147,15 @@ defaults rather than leaving exceptions without reviewers.
 3. Keep **Attendance needs approval** enabled and configure a separate project manager as an **Approver** member
    with **Field Attendance Approver**. Workers use Field Worker Assignments and can remain ERP employees without logins.
 
-A supervisor's submission waits in **Pending Verification** until their assigned engineer verifies it or returns it
-with a reason. The engineer can also capture attendance for workers whose effective supervisor for that site,
+A supervisor's submission waits in **Pending Verification** until their assigned engineer verifies it, or flags it
+with a remark for the project manager (no send-back since 1 December 2026). The engineer can also capture attendance for workers whose effective supervisor for that site,
 date and shift is assigned to them. On submit, this capture is marked **Verified** automatically and enters the
 project manager's approval queue. Both paths record the verifier, timestamp and method. The project manager's
 approval creates the official HR Attendance. The recorder and verifier cannot issue final approval for that entry.
 
 The field team page shows **Verification** for assigned engineers. API consumers use `bootstrap.sites[].verifier`,
 the worker-level `team` action flags, `verifications(site)`, and the POST-only `verify(name, decision, remarks)`
-with **Verify** or **Return**. `entry` returns `can_verify` and verification audit fields. `approvals` includes
+with **Verify** or **Flag**. `entry` returns `can_verify`, verification audit fields and the flag. `approvals` includes
 verified entries and direct submissions. Sites or teams without an engineer assignment keep their existing flow,
 as do self check-ins. An in-progress capture that already requires verification continues to require it if the
 engineer assignment changes.
@@ -235,7 +252,11 @@ November 2026 (P95).
   refused; withdrawal (`api.face_withdraw`) follows the same rule. The consent (`accepted`, `agreement_version`,
   `language` the worker read: English by default, or the translation they chose; `identity_checked`) is stored as a
   **Biometric Consent** record, with who recorded it. Only encrypted templates are kept, in **Field Face Enrolment** (site encryption key; the templates field
-  is readable by no role and keeps no version history). The photographs are not stored. **A second registration**
+  is readable by no role and keeps no version history). The photographs are not stored. **A first registration
+  waits for the project manager's approval too** (owner, 1 December 2026; until then it was used at once):
+  `pending_kind` `first`, only the project manager of the worker's site decides (the Field Attendance Manager for a
+  worker without a site), never the person who registered it, and until then nothing of it is matched and the
+  worker counts as not registered. **A second registration**
   (the worker already has a face enrolled with the current model, or HR uses the look-alike override) is kept apart
   (`pending_templates`, encrypted the same way) and is **not used for matching** until the project manager of the
   worker's site or an HR manager, other than the person who registered it, confirms it

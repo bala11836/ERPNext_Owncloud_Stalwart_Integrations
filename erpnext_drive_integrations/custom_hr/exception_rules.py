@@ -4,6 +4,11 @@ A rejected attendance is a lapse somewhere: the supervisor, the process or a tec
 manager rejects an entry, the server opens one **Field Attendance Exception** for it, and HR and the admin find the
 cause and record what was done, so it does not repeat. The project manager makes no exception themself.
 
+Two kinds (owner, 1 December 2026): a **Rejection** (one per rejected entry) and a **Supervisor review** (a
+supervisor who marked many workers by hand in a rolling seven days; no entry, at most one per supervisor in seven
+days). Both are reviewed and closed the same way. A rejection's review may link the HR Attendance that HR recorded
+when it found the worker did work (`attendance_record`, with a short `correction_reason`).
+
 This module holds what can be decided without a site: the two admin settings with their defaults and ranges (one
 place; checked when **Field Attendance Exception Settings** is saved), who may review an exception, what a review
 may change, when a reminder is due, and the alert texts, which carry no person's name.
@@ -21,10 +26,15 @@ OPEN, UNDER_REVIEW, CLOSED = 'Open', 'Under review', 'Closed'
 STATES = (OPEN, UNDER_REVIEW, CLOSED)
 NOT_CLOSED = (OPEN, UNDER_REVIEW)
 ACTION_LIMIT = 2000
+CORRECTION_LIMIT = 500
+REJECTION, SUPERVISOR_REVIEW = 'Rejection', 'Supervisor review'
+KINDS = (REJECTION, SUPERVISOR_REVIEW)
+SUPERVISOR_WINDOW = timedelta(days=7)  # a supervisor review is opened at most once per supervisor in this time
 
-# What the rejection wrote on the exception; a review never changes it (in the Desk form or through the app).
-FIXED = ('entry', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by', 'rejected_by',
-         'rejected_at', 'rejection_remarks')
+# What opened the exception; a review never changes it (in the Desk form or through the app).
+FIXED = ('kind', 'entry', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
+         'rejected_by', 'rejected_at', 'rejection_remarks', 'opened_at', 'supervisor', 'window_from', 'window_to',
+         'hand_marks', 'team_marks', 'hand_mark_percent')
 
 # ---------- the admin settings: defaults and ranges, in one place ----------
 # Who may review: HR managers and the admin (System Manager), by role. An admin may name other roles, one to ten,
@@ -101,14 +111,75 @@ def settings(stored=None, existing_roles=None):
 
 # ---------- who reviews, and what a review changes ----------
 
-def may_review(user, user_roles, review_roles, rejected_by, captured_by, employee_user):
-    """A person holding one of the review roles, who is neither the project manager who rejected the entry, nor the
-    person who marked it, nor the worker whose attendance it is."""
+def may_review(user, user_roles, review_roles, *excluded):
+    """A person holding one of the review roles who is none of the people the exception is about: the project
+    manager who rejected the entry, the person who marked it, the worker whose attendance it is, or the supervisor
+    under review."""
     if not user or user == 'Guest':
         return False
-    if user in {rejected_by, captured_by, employee_user} - {None, ''}:
+    if user in set(excluded) - {None, ''}:
         return False
     return bool(set(review_roles or ()) & set(user_roles or ()))
+
+
+def _count(value, label):
+    if isinstance(value, bool):
+        raise RuleError(f'{label} must be a whole number.', 'supervisor_review_invalid')
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise RuleError(f'{label} must be a whole number.', 'supervisor_review_invalid')
+    if not math.isfinite(number) or number != int(number) or number < 0:
+        raise RuleError(f'{label} must be a whole number, not below 0.', 'supervisor_review_invalid')
+    return int(number)
+
+
+def supervisor_review(supervisor, site, hand_marks, team_marks, percent, window_from, window_to):
+    """The checked values of a supervisor review: who and where, the counts, the percent (0 to 100) and the window
+    (from before to)."""
+    if not supervisor or not site:
+        raise RuleError('A supervisor review names the supervisor and the site.', 'supervisor_review_invalid')
+    hand, team = _count(hand_marks, 'The hand marks'), _count(team_marks, 'The team marks')
+    if hand > team:
+        raise RuleError('The hand marks cannot be more than the team marks.', 'supervisor_review_invalid')
+    try:
+        share = float(percent)
+    except (TypeError, ValueError):
+        share = float('nan')
+    if isinstance(percent, bool) or not math.isfinite(share) or not 0 <= share <= 100:
+        raise RuleError('The percent lies between 0 and 100.', 'supervisor_review_invalid')
+    if window_from is None or window_to is None or window_from > window_to:
+        raise RuleError('The window runs from a time before its end.', 'supervisor_review_invalid')
+    return {'supervisor': supervisor, 'site': site, 'hand_marks': hand, 'team_marks': team,
+            'hand_mark_percent': round(share, 1), 'window_from': window_from, 'window_to': window_to}
+
+
+def correction(kind, attendance_record, reason, found, employee, attendance_date):
+    """(attendance_record, correction_reason) of a review, or a refusal (owner, 1 December 2026: a rejected day is
+    not counted; when HR finds the worker did work, HR records the attendance in its own Attendance screen with the
+    reason, and the exception links to it; nothing is created here).
+
+    `found` is the linked Attendance as {employee, attendance_date, docstatus}, or None when there is none. It must
+    be for the rejected entry's employee and date, and not cancelled; a link needs a reason (at most 500
+    characters). Only a rejection has an attendance to correct."""
+    record = str(attendance_record or '').strip() or None
+    reason = str(reason or '').strip()
+    if len(reason) > CORRECTION_LIMIT:
+        raise RuleError('Keep the correction reason under 500 characters.', 'correction_reason_too_long')
+    if not record:
+        return None, reason
+    if kind != REJECTION:
+        raise RuleError('Only a rejected attendance has an attendance record to link.', 'correction_not_for_kind')
+    if not reason:
+        raise RuleError('Say why the attendance was recorded after the rejection.', 'correction_reason_needed')
+    if not found:
+        raise RuleError('There is no such attendance record.', 'attendance_not_found')
+    if int(found.get('docstatus') or 0) == 2:
+        raise RuleError('This attendance record is cancelled.', 'attendance_cancelled')
+    if found.get('employee') != employee or str(found.get('attendance_date')) != str(attendance_date):
+        raise RuleError('The attendance record must be for the same employee and date as the rejected entry.',
+                        'attendance_mismatch')
+    return record, reason
 
 
 def review_change(current_state, state, cause, action_taken):
@@ -159,8 +230,29 @@ OPENED_TITLE = 'A rejected attendance opened an exception: please review'
 ALERT_TITLE = 'Rejected attendance: an exception to review'
 
 
+SUPERVISOR_TITLE = 'Many workers marked by hand: a supervisor review to do'
+SUPERVISOR_ALERT_TITLE = 'Supervisor review: an exception to review'
+
+
+def opened_title(kind):
+    return SUPERVISOR_TITLE if kind == SUPERVISOR_REVIEW else OPENED_TITLE
+
+
+def alert_title(kind):
+    return SUPERVISOR_ALERT_TITLE if kind == SUPERVISOR_REVIEW else ALERT_TITLE
+
+
 def reminder_title(days):
     return f'An attendance exception has been open for {days} days: please review'
+
+
+def supervisor_detail(values, name, days=None):
+    """The admin inbox's text of a supervisor review: the counts and the window; never the supervisor's name."""
+    waited = f' It has been open for {days} days.' if days else ''
+    return (f'A supervisor marked {values.get("hand_marks")} of {values.get("team_marks")} team marks by hand '
+            f'({values.get("hand_mark_percent")} %) between {values.get("window_from")} and '
+            f'{values.get("window_to")}, and exception {name} was opened.{waited} HR and the admin find the cause '
+            'and record the action taken, then close it.')
 
 
 def alert_detail(attendance_date, name, days=None):

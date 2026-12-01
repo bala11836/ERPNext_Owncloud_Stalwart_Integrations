@@ -6,7 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 import frappe
 from frappe.utils import now_datetime,nowdate,add_days,get_datetime
-from erpnext_drive_integrations.custom_hr import service,api
+from erpnext_drive_integrations.custom_hr import service,api,attendance_exception
 from erpnext_drive_integrations.custom_hr.access import entry_access
 
 
@@ -109,9 +109,22 @@ def run():
         check('HR lists the open exception',exc in [r['name'] for r in api.attendance_exceptions()])
         check('HR may open the rejected entry',api.entry(rejected['name'])['name']==rejected['name'])
         denied('closing needs a cause',lambda:api.attendance_exception_review(exc,None,'Talked to them','Closed'))
-        closed=api.attendance_exception_review(exc,'Supervisor','Talked to the supervisor','Closed',revision=1,request_id='rq'+uuid.uuid4().hex)
-        check('HR closes the exception with a cause and the action taken',closed['state']=='Closed' and closed['revision']==2)
+        # The worker did work after all: HR records the day itself and links it (owner, 1 December 2026).
+        day_of=frappe.db.get_value('Field Attendance Entry',rejected['name'],'attendance_date')
+        hr_day=frappe.get_doc(dict(doctype='Attendance',employee=wr.name,company=company,attendance_date=day_of,status='Present')).insert(ignore_permissions=True)
+        denied('a link needs its reason',lambda:api.attendance_exception_review(exc,attendance_record=hr_day.name))
+        linked=api.attendance_exception_review(exc,attendance_record=hr_day.name,correction_reason='The site log shows the worker')
+        check('HR links the attendance it recorded, with the reason',linked['attendance_record']==hr_day.name and linked['state']=='Under review')
+        closed=api.attendance_exception_review(exc,'Supervisor','Talked to the supervisor','Closed',revision=linked['revision'],request_id='rq'+uuid.uuid4().hex)
+        check('HR closes the exception with a cause and the action taken',closed['state']=='Closed' and closed['attendance_record']==hr_day.name)
         denied('a closed exception is final',lambda:api.attendance_exception_review(exc,None,'more'))
+        frappe.set_user('Administrator')
+        # A supervisor who marked many workers by hand opens one review, once in seven days (P155 calls this).
+        review=attendance_exception.open_supervisor_review(a,site.name,6,20,30,add_days(now_datetime(),-7),now_datetime())
+        check('a supervisor review opens an exception without an entry',
+              frappe.db.get_value('Field Attendance Exception',review,['kind','entry','supervisor'])==('Supervisor review',None,a))
+        check('at most one supervisor review in seven days',attendance_exception.open_supervisor_review(a,site.name,7,20,35,add_days(now_datetime(),-7),now_datetime())==review)
+        frappe.set_user(hr)
         frappe.set_user(a)
         denied('a rejected entry cannot be captured again',lambda:service.capture(dict(payload(wr.name),name=rejected['name'],revision=frappe.db.get_value('Field Attendance Entry',rejected['name'],'revision'))))
         frappe.set_user(boss)  # the repeated request below is the approver's own
@@ -308,15 +321,12 @@ def run():
         check('assigned engineer can view the private photo',
               frappe.get_doc('File', {'file_url': photo_url}).has_permission('read'))
         check('assigned engineer sees the pending queue', [r.name for r in api.verifications(site.name)] == [name])
-        check('engineer can return evidence for correction', service.verify_entry(name, 'Return', 'Check remarks')['state'] == 'Returned')
-        frappe.set_user(b)
-        corrected = payload(manual.name)
-        corrected.update(name=name, revision=frappe.db.get_value('Field Attendance Entry', name, 'revision'),
-                         photo=None, remarks='Reviewed test remarks')
-        service.capture(corrected)
-        service.submit_entry(name)
-        frappe.set_user(engineer)
-        check('manual verification routes to final approval', service.verify_entry(name, 'Verify')['state'] == 'Verified')
+        # No send-back in the engineer's check (owner, 1 December 2026): Verify, or Flag with a remark.
+        denied('the engineer no longer returns evidence', lambda: service.verify_entry(name, 'Return', 'Check remarks'))
+        denied('a flag needs a remark', lambda: service.verify_entry(name, 'Flag', ''))
+        flagged = service.verify_entry(name, 'Flag', 'Check the work allocation')
+        check('a flagged entry routes to final approval, marked', flagged['state'] == 'Verified' and flagged['flagged']
+              and api.entry(name)['verification_flagged'] and api.entry(name)['verification_remarks'])
         check('verification retry is idempotent', service.verify_entry(name, 'Verify')['state'] == 'Verified')
         check('manual verification records engineer and time', all([
             api.entry(name)['verified_by'] == engineer, api.entry(name)['verification_method'] == 'Manual',

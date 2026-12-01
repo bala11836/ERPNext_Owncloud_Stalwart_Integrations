@@ -54,6 +54,10 @@ The private work item for a leak; the fingerprints file for a new client.
 
 - **A short name matches by chance:** names under 6 characters match only as whole words, so this should not happen;
   report it.
+- **A client identifier, a real person's name or a business file's name is found in a public file:** tell the owner
+  at once, replace it in the current files with an invented one in the same day, and open a private work item. The
+  owner decides whether the git history is rewritten; so far (26, 27 and 28 November 2026) the owner chose each time
+  to leave the history as it is and clean the current files only (decision log, P84).
 
 ## Private companion
 

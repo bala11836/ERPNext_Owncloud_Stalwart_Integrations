@@ -1680,6 +1680,13 @@ replaced by its default, so the service never stops over a setting.
   words; this is accepted, as the check is a guard against accidents, not a secret store.
 - **Where:** `tools/check_client_identity.py`, `.client-identity-fingerprints`, `.github/workflows/check.yml`,
   `tests/test_client_identity.py`, `tools/rehearse_cripple.py`, `AGENTS.md`, `CONTRIBUTING.md`.
+- **Two later finds, handled the same way (recorded for P162 from public #145 and #147):** a real person's first
+  name in the chat-name examples (owner, 27 November 2026) and a business workbook's short name in the office
+  editor module (owner, 28 November 2026) were replaced in the current files by invented ones. Both times the
+  owner chose to leave the git history as it is; the registrar's name in the recovery document stays too (owner,
+  28 November 2026), as it is a provider, not a client.
+
+*Where:* `docs/sop/client-identity-guard.md` ("When it goes wrong"), `docs/guides/operations-branding-and-client-identity.md`
 
 *Where:* `docs/sop/client-identity-guard.md`, `docs/guides/operations-branding-and-client-identity.md`
 
@@ -1820,7 +1827,14 @@ Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#
 - **Where:** `tools/host_check.py`, `tools/render_host_checks.py`,
   `integrations/backup/backup.py`, `docs/production-moves.md`. Follow-ups:
   a Compose dependency safety net and the release rule (P81). AI-assisted by Claude.
-- **Where (SOP, guide):** `docs/sop/editor-bridge-after-drive-restart.md`, `docs/sop/planned-reboot.md`, `docs/guides/office-editor.md`, `docs/guides/drive-and-work-photos.md` (P162).
+- **Found in the retest (28 November 2026, public #76; recorded for P162):** the test host's installed check
+  program had been replaced by an older copy without the editor commands, so the editor timer failed every five
+  minutes with a usage error and nobody noticed. So after every install of the host checks the operator confirms that
+  the installed program offers every command its units call, and the units' first run succeeds; a failing timer
+  reports to the alert inbox (P72).
+- **Where (SOP, guide):** `docs/sop/editor-bridge-after-drive-restart.md`, `docs/sop/planned-reboot.md`,
+  `docs/sop/host-checks-install.md` (Checks), `docs/guides/office-editor.md`, `docs/guides/drive-and-work-photos.md`,
+  `docs/guides/operations-build-and-deploy.md` (P162).
 
 ### Invitation links allow 1 to 5 attempts (P78)
 
@@ -1936,7 +1950,8 @@ Release notes: [Stalwart 1.1.1](https://github.com/stalwartlabs/stalwart/release
   oCIS app token renewed every 30 days, the document worker's pattern. Nobody deletes a work photo: the
   records cannot be deleted and the store never deletes in Drive. Receipts, bills and scans keep going to the
   DMS first; project photo spaces stay outside the document worker. Immich and PhotoPrism were compared and
-  not adopted for now (no user groups / single sign-on only in a paid edition).
+  not adopted for now (no user groups / single sign-on only in a paid edition). Scanning documents from the phone
+  into the DMS comes later, not in this step (owner, 24 November 2026, issue #53).
   Drive's thumbnail sizes gain `256x256` (upstream defaults kept): oCIS serves only listed sizes and returned
   1080 px for the 256 px preview on test.
 - **Why:** one sign-in for staff (no Drive key on the phone, no Drive account needed to see project photos),
@@ -2020,8 +2035,13 @@ own policies, hosts and mail transport.
   `tools/host_check.py`, `tools/render_host_checks.py`,
   [procedures](production-moves.md), `tests/test_reboot_resilience.py`,
   `tests/test_host_checks.py`.
+- **Found in the test drill (21 November 2026, public #7; recorded for P162):** a database's or Redis' shutdown time
+  takes effect only when that container is recreated; a plain deploy left the ERP database and both Redis services at
+  their old setting. So a promotion that changes these times also recreates the database and Redis containers of the
+  stacks whose files changed, at a quiet moment, logs saved first.
 
-*Where:* `docs/sop/planned-reboot.md`, `docs/sop/host-checks-install.md`, `docs/guides/operations-build-and-deploy.md`
+*Where:* `docs/sop/planned-reboot.md`, `docs/sop/host-checks-install.md`, `docs/sop/production-release.md` (step 7),
+`docs/guides/operations-build-and-deploy.md`
 
 ### Logout ends on the website; one passkey prompt per sign-in (P56)
 - **Decision:** every logout (ERP, Drive, Mail, DMS, the portal, idle logout)
@@ -2039,6 +2059,9 @@ own policies, hosts and mail transport.
   passkey login) without the second prompt. One named landing address avoids
   five copies drifting apart, and changing only the ERP avoids rebuilding Mail
   or restarting Drive and DMS.
+- **Also (owner, 21 November 2026, public #11; recorded for P162):** the sign-in card has rounded corners (16 px),
+  set in the sign-in service's brand style in `integrations/authentik/configuration.json`, shared by test and
+  production; no manual step.
 - **Where:** SOP `docs/sop/sign-in-check-after-deploy.md`; guide `docs/guides/sign-in.md`. Also: `erpnext_drive_integrations/portal/sso.py`, `tools/render_runtime.py`,
   `tests/test_logout_and_signin.py`.
 
@@ -2776,12 +2799,17 @@ check themselves in keep their existing workflows.
   passed CI while mounting our old copy over the new upstream files (register
   entries BUILD-1, INSIGHTS-1, OFFICE-1, WEBMAIL-1). The generated build files are
   byte-identical before and after this change.
+- **No test-site deploy for this change, by the owner's decision (26 November 2026, public #88; recorded for
+  P162):** nothing that runs changed, so a byte-identical proof of the generated build files replaced the
+  test-site deploy. This was the owner's exception for this change only; skipping the test site is always the
+  owner's decision, recorded in the pull request, and never the agent's.
 - **Where:** `tools/prepare_erp_image.py`, `integrations/insights/patch_session.py`,
   `tools/prepare_mail.py`, the two refresh tools, `tools/upstream_watch.py`,
   `deployment/upstream-watch.json`, their tests and module READMEs. AI-assisted by
   Claude Code.
 
-*Where:* `docs/sop/upgrade-checklist.md`, `docs/guides/operations-upstream-watch-and-copies.md`
+*Where:* `docs/sop/upgrade-checklist.md`, `docs/sop/production-release.md`, `docs/guides/operations-upstream-watch-and-copies.md`,
+`docs/guides/operations-release-and-promotion.md`
 
 ### Retired Collabora material removed; private operational names checked like client identity (P92)
 

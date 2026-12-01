@@ -65,6 +65,9 @@ GitHub private address.
   (P84; owner's norm for all projects): a plain list in a public check would publish the names, and a check needing a
   secret would not run on forks. Guessing short names from their hashes is accepted: the check guards against
   accidents. The history was left as it is (owner).
+- **A real person's name or a business file's name found later is cleaned the same way.** Owner, 27 and 28 November
+  2026 (public #145, #147; decision log under P84): replaced by invented ones in the current files; the git history
+  is left as it is, each time by the owner's choice. SOP `client-identity-guard.md`, "When it goes wrong".
 - **Private operational names are checked like client identity.** Decision log, "Retired Collabora material removed;
   private operational names checked like client identity (P92)".
 - **Our own people's names and mail addresses stay out of public commits.** Owner, 28 November 2026 (working

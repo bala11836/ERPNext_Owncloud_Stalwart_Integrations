@@ -83,6 +83,12 @@ registers again.
   by itself (P57)", after the editor bridge crash-looped 181 times. Amended 26 November 2026 (owner): the boot check
   also starts, once, every container that ran before the reboot and mails the admin ("After a reboot every container
   that ran before must run again; the admin is mailed (P57)").
+- **A changed shutdown time needs the container recreated.** Found in the test drill, 21 November 2026 (public #7,
+  P57): a database's or Redis' `stop_grace_period` applies only after that container is recreated, so a promotion
+  that changes it recreates those containers at the quiet moment (SOP `production-release.md`, step 7).
+- **The installed host-check program is checked after every install.** Found in the retest, 28 November 2026
+  (public #76, P80): an older copy without the editor commands had replaced it unnoticed. The SOP
+  `host-checks-install.md` now checks every command and each timer's first run.
 - **Keep logs and images across releases:** archive container logs before every recreate (root-only, compressed,
   30 days); no forced nightly image cleanup. Decision log, 26 November 2026, "Keep logs and images across releases
   (P59)": a recreate deleted the logs of a failed save, and the cleanup deleted the core image three times.

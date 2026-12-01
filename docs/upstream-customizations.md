@@ -1161,8 +1161,9 @@ every authentik upgrade.**
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
 9.0.0-rc.3 on 30 November 2026. Every setting the stack uses exists unchanged. The page parts, embed messages
 and token key used by DRIVE-1 and DRIVE-2 are still there. The theme assets of DRIVE-4 are still there. The
-configuration file has the same structure. No storage migration is needed. The checks on the test site
-are still to do; until they are done, every entry below stays **re-check**.
+configuration file has the same structure. No storage migration is needed. Running on the test site since
+30 November 2026, and going to production with the 1 December batch (owner's decision). Every entry below is
+re-checked on the test site from main before that release, and again for the final 9.0.0.
 
 ### DRIVE-1 Our script inside ownCloud Web (`workspace.js`)
 

@@ -141,6 +141,7 @@
         "erpnext_drive_integrations/public/module-header-*.js",
         "erpnext_drive_integrations/public/narrow-layout-*.js",
         "tests/test_narrow_layout.py",
+        "tests/test_loading_cover.py",
         "erpnext_drive_integrations/www/signed_out.*",
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/__init__.py",
@@ -164,6 +165,7 @@
         "tests/portal/test_mobile.py",
         "tests/test_desk_top_bar.py",
         "tests/test_narrow_layout.py",
+        "tests/test_loading_cover.py",
         "tests/test_portal_site_look.py"
       ],
       "upstream": [

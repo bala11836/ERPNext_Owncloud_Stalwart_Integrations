@@ -311,10 +311,13 @@ def my_records():
 # so nobody may run it without bound; the numbers are admin settings since P135 (Field Face Settings, face_settings.py).
 @frappe.whitelist(methods=['POST'])
 @face_settings.limited('enrol_per_hour')
-def face_enrol(employee,photos,consent,live_step=None,override_reason=None,points=None,straight_on=None):
+def face_enrol(employee,photos,consent,live_step=None,override_reason=None,points=None,straight_on=None,request_id=None):
+    # Optional for older apps: `request_id`, so a resend after a lost answer gets the first answer and registers
+    # nothing again, nor replaces the consent just recorded (P157, owner 1 December 2026).
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.enrol(employee,data(photos),data(consent),live_step,override_reason,data(points),
-                              straight_on in (True,1,'1','true'))
+    return request_log.once('face_enrol', request_id,
+                            lambda: face_service.enrol(employee,data(photos),data(consent),live_step,override_reason,
+                                                       data(points),straight_on in (True,1,'1','true')))
 
 
 @frappe.whitelist(methods=['POST'])

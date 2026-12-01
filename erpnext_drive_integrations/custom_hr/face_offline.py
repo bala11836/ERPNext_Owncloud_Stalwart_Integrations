@@ -33,7 +33,7 @@ CODES = (
     'not_registered', 'sync_too_large', 'capture_invalid', 'file_not_found', 'override_reason', 'decision_invalid',
     'settings_invalid', 'clock_invalid', 'time_needed', 'time_future', 'offline_too_old', 'location_needed',
     'location_old', 'mock_location', 'reregistration_needs_photo', 'attestation_list_stale', 'attempt_too_old',
-    'employment_not_ended', 'unblock_reason', 'lift_reason', 'changed', 'refused',
+    'employment_not_ended', 'unblock_reason', 'lift_reason', 'changed', 'request_id_used', 'in_progress', 'refused',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 

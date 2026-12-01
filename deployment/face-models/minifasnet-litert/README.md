@@ -188,7 +188,8 @@ a phone. Advisories at the pinned versions (GitHub Advisory Database and OSV.dev
 `requirements.txt`): see `docs/decisions.md`, "MiniFASNet LiteRT files built by us". In short: **onnx 1.17.0** has
 13 GitHub advisories (4 high) and **protobuf 3.20.3** has 2 (high), all about loading untrusted models, external
 data, symlinks, the model hub or untrusted JSON. None applies to this use (trusted, pinned input; no external data;
-no hub; network blocked), so they were accepted for the build only. A newer onnx needs an onnx2tf that supports it
+no hub; network blocked), so the owner accepted them in writing for this offline build only (1 December 2026,
+decision 18); any other use needs a new check, and every rebuild re-checks them first. A newer onnx needs an onnx2tf that supports it
 and a rebuild through a pull request. No advisories for the other 53 pins.
 
 ## Our own copy of the build

@@ -3027,10 +3027,18 @@ check themselves in keep their existing workflows.
     these tools ships to a server or a phone (only the two `.tflite` files do). A newer onnx needs an onnx2tf that
     supports it and a rebuild through a pull request (the files would change). This is not "a flaw in what we
     ship" under the release rule; it is recorded so the next rebuild re-checks it.
+  - **Accepted in writing by the owner (1 December 2026, "all as recommended", decision 18):** the published
+    advisories on onnx 1.17.0 (13, 4 of them high) and protobuf 3.20.3 (2, high) are accepted **for the offline
+    MiniFASNet LiteRT build only**: trusted, hash-checked input, network blocked, and nothing from these tools ships
+    to a server or a phone. Any other use of these versions needs a new check. The acceptance is recorded in
+    `docs/upstream-findings.json` (disposition `accepted`, by the owner, until 2027-03-01, the next quarterly
+    recovery check), and every rebuild re-checks the advisories first.
+  - **Where:** `docs/sop/face-model-files-built-by-us.md` (step 1, the advisories before a rebuild),
+    `docs/upstream-findings.json`, `deployment/face-models/minifasnet-litert/requirements.txt`.
 - **Watched from now on:** the five tools are in `deployment/upstream-watch.json` with exposure `build`, their
   versions read from `requirements.txt` (a new `requirements` field the watch reads), so their releases, advisories
   and licences are reported like every other component. This replaces the `not_watched` reasons of #229. The onnx
-  advisories are decided in `docs/upstream-findings.json` (not affected, with the reasons above).
+  advisories are decided in `docs/upstream-findings.json` (accepted by the owner, decision 18, as below).
 - **ONNX Runtime's repository is gone from GitHub (finding, 1 December 2026):** `github.com/microsoft/onnxruntime`
   answers 404 on the web and through the API, while PyPI still lists 1.32.0 (13 November 2026) and points its
   download link there. Our exposure: build-only, pinned 1.18.1, and we hold our own copy of the exact wheel. Decision

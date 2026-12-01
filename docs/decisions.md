@@ -140,6 +140,146 @@ ERPNext screens that submitted documents directly, and the face files limited to
 - **Then decided by the owner the same day** (see the entry above): a face registered again after a model change
   waits unless the server confirms the same person, and an engineer may lead a team.
 
+### Real client addresses are kept from now on: personal data for the privacy notice (P141, P143)
+
+- **Decision (1 December 2026, with the per-address download limit):** the ERP's web server takes each request's
+  address from the proxy's X-Forwarded-For, trusting only the proxy's network, one hop (`UPSTREAM_REAL_IP_*` in the
+  ERP stack). So the ERP now keeps **each person's own address**, no longer the proxy's, in: Frappe's **Access Log**
+  and **Activity Log** (sign-ins, sign-outs, downloads), the **rate limits** (kept for an hour in the cache),
+  **"Restrict IP"** checks on users, and the **onboarding replies'** event rows (`onboarding/respond.py`, `ip`).
+- **Why:** a limit per address must count phones, not the proxy (a whole site downloads the app on its first day);
+  the logs become useful for finding who did what.
+- **Consequences:** these addresses are personal data. They stay under the access and retention those logs already
+  have (Frappe's log settings), are not copied elsewhere, and are named in the privacy notice when it is written
+  (what is kept, why, for how long, who sees it). Before the release that brings this, list the users whose
+  "Restrict IP" names the proxy's network, who would be refused afterwards:
+  `bench --site <site> execute erpnext_drive_integrations.operations.release_checks.users_restricted_to_network
+  --kwargs "{'network': '<workspace network>'}"`.
+- **Where:** `deployment/stacks/erp.compose.json` and `deployment/stacks/inputs.json`
+  (`CI_ERP_FRONTEND_UPSTREAM_REAL_IP_*`), `tools/prepare_runtime.py`, `erpnext_drive_integrations/operations/
+  release_checks.py`, `erpnext_drive_integrations/custom_hr/app_release.py` (the limit), this entry. AI-assisted by
+  Claude Code.
+
+### The phone app's ERP sign-in returns to `/signed-in`, outside `/app` (P134)
+
+- **Decision (1 December 2026, found by the mail work):** the native app's return link moves from `/app/signed-in` to
+  **`/signed-in`**. Frappe 16 redirects `/app/*` to `/desk/*` and keeps the query, so when the link opened in a
+  browser (the app not installed, or Android did not verify the link) the sign-in code was carried into the Desk and
+  through the sign-in gate. `/signed-in` is a plain page (`www/signed_in`) that removes the code from the address bar
+  without reading it and says "Open the app"; the sign-in gate lets exactly that path through
+  (`deployment/config/proxy/identity-apps.yaml`), as `/mail-signed-in` for the mail sign-in (P148). Only `/signed-in`
+  is accepted in the profile (the path the gate lets through; an allow list, not a block list). No transition period: the app is on the test site
+  only, and the build's `erpAppLinkPath` changes in the same round.
+- **PKCE, checked at the same time:** Frappe 16.60.2's own server does not require PKCE (it saves a challenge only
+  when one is sent and accepts `plain`), so a public client's code could be redeemed without a verifier. Our app
+  clients were already held to S256 by `portal/mobile.py` (`code_created`); the register entry FRAPPE-32 said Frappe
+  did it and is corrected, and a test for a code without any challenge is added.
+- **Where:** `portal/native_app.py`, `portal/hooks.py`, `www/signed_in.*`, `identity-apps.yaml`,
+  `deployment/test-runtime.example.json`, the portal README, `docs/sop/native-app-link.md`, FRAPPE-32.
+  AI-assisted by Claude Code.
+
+### The phone app's settings from the server, its start answer, and a download page open before sign-in (P141, P142, P143)
+
+- **One list of settings from the server (P141; owner, 1 December 2026: the developer's shape, "our
+  recommendation").** `bootstrap` answers `settings`, one flat object, and `settings_version`. The keys, defaults and
+  ranges are the developer's table on #212 (A3) minus `field_app_roles` (one app), plus `date_format` ("26 Nov 2026",
+  management's choice) and `time_format` (24h, management's choice), set on the new Single doctype **Phone App Settings** and checked on save in
+  `custom_hr/app_settings.py` (one place for every default and range). The security settings (the lock numbers, the
+  photo size, the days a key may stay unused, the release's SHA-256) are owner-only, as on Field Face Settings. The
+  face numbers come in the same object under their own names, so the phone has one list; they stay on their own page.
+  A role may get its own modules (the table "Modules by role"; a person sees all their rows together). A key without
+  a value (no mail domains, no release) is left out, so the app uses its own default.
+- **Every change is a numbered settings version; a capture is judged by the settings in force when it was taken
+  (G7).** Saving either settings page writes the whole list, with the time and who saved it, as a **Phone App
+  Settings Version** that is never changed or deleted. `bootstrap` and `phone_state` answer the number; a different
+  one tells the app to read the settings again. The server does not take the number a phone sends as the rule:
+  a phone could send an older, laxer one. Why: a rule that changes while a phone is offline must not be bent by the
+  phone.
+- **Two of the numbers are the server's own rules too,** so phone and server never disagree: the automatic check-out
+  (`auto_check_out_hours`, 12 by default, 1 to 24, fixed for each entry at its check-in: `auto_checkout_at`) and the
+  age of a location at a capture (`location_max_age_minutes`, 5 by default, 1 to 30, judged at the capture's time).
+  Both were fixed numbers in the code before (the agreements: a hard-coded choice becomes a setting when that code is
+  next changed).
+- **Who downloads the face files is not a setting.** P141 had planned `face_part_roles`; since G1 (owner, 1 December
+  2026) a project manager never gets the files, and a setting could hand them back, so `face_phone.needs_face_part`
+  keeps deciding.
+- **The start answer (P142).** `employee_name`, `roles` (as `frappe.get_roles`), the organisation's word for what the
+  person is (`role_word`, `role_words`: Admin, HR Head, HR Exec, Project Manager, Engineer, Supervisor; the owner's
+  words), `latest_app_version` and `app_download_url`.
+- **Mailboxes (M3).** Mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox), so
+  `bootstrap` answers `mailboxes`, `has_mailbox` (at least one) and `office_mailbox` (the first, for the shape the
+  developer asked for). They come from how the mail server grants access, never from a second list kept by hand: the
+  person's mail login (the private `cloud_mail_logins`, the same table as the sign-in service's mail scope, else their
+  own address; it may be a shared account) reaches its own account and every group account it belongs to, read
+  through the mail alerts' account-listing login (P149) and kept for ten minutes. Why: two places kept the same by
+  hand drift apart; the app's own JMAP session lists the mailboxes in any case.
+- **The download page (P143; owner, 1 December 2026: "show QR over there. note that the user wouldn't have generated
+  key when he access this page").** `/app-download` and `/app-download/app.apk` open without signing in: the proxy
+  lets exactly these two GET addresses past the sign-in gateway (`deployment/config/proxy/cloud-native-clients.yaml`,
+  also on the test site). The page is self-contained (no scripts, no files behind the gateway) and shows the current
+  release's version, size and SHA-256, the download button, install steps and a QR code of the page's own address (so
+  a printed QR always leads to the newest release; P143's open point, decided: the page, not the file). The file is
+  `app-<version>.apk` in the site's private folder `app-release/`, served by the web server with range requests, and
+  only while it matches the SHA-256 the owner entered; otherwise the page offers nothing. Both are limited per address
+  and hour (`app_download_per_hour`, 300 by default: a whole site behind one connection downloads at once).
+- **After an independent review of the first version (same day):**
+  - **The owner is named on the server, not by a role.** "Owner-only" meant any System Manager, which is also the
+    admin, so it protected nothing. The owner is now a user listed in the private site config `custom_hr_owners`
+    (`access.is_owner`; set on the server, never from the Desk); the user Administrator counts only while the site is
+    installed, migrated or patched. Both settings pages use it, and compare with what the database holds, not with
+    what the form says it held.
+  - **Writes around the page do not count.** A stored security value that differs from the newest settings version is
+    not used (the version's value is), and a value out of range falls back to its default key by key; both alert the
+    admin. Only the server writes a settings version. A migrate alerts when server scripts are on. (The drift check
+    compares files and commits, not site config, so it cannot see `server_script_enabled`; the alert is the check.)
+  - **The stricter of then and now** for the two rules the server applies (location age, automatic check-out), and
+    every place that applied them uses the setting (team marks, synced captures).
+  - **`trace_visible_to` is applied by the server** (a task's trail); `key_unused_days` waits for the device keys
+    (P82); `chat_one_to_one` and `mail_save_attachments` are the app's display choices.
+  - **The per-address download limit counts phones:** the ERP's web server takes the address from the proxy's
+    X-Forwarded-For, trusting only the proxy's network, one hop (`UPSTREAM_REAL_IP_*` in the ERP stack). Without
+    Frappe's rate limiter the download refuses rather than serve unlimited.
+  - **`latest_app_version` is the release the page really offers**, left out when none; the default announcement
+    role is `HR User` only.
+- **After a second review (same day):**
+  - **The owner is bound to the sign-in identity, not to an ERP account.** `custom_hr_owners` entries are
+    `{"user": ..., "sub": ...}`: the ERP user and the sign-in service's subject. `is_owner` is true only in that
+    user's own session made by a verified sign-in as that subject (the session records its `sub`); a password
+    session, or an ERP account renamed or made again under the owner's name by an admin, is not the owner. The cost:
+    whoever administers the sign-in service can sign in as anyone, so is in effect the owner too (SOP).
+  - **A save compares the security settings with the newest settings version**, not with the database, so a value
+    written around the page cannot become official through someone else's save; only the owner can make it so.
+  - **The admin is told once, hourly** (`app_settings.check_settings`), not on every read: a read may be rolled back
+    and happens at every capture. The alert closes when all is well again.
+  - **A task's trail is at permlevel 1** (System Manager only) in REST and the Desk; the app call answers it by
+    `trace_visible_to`. Frappe's permission levels are per role, so "all" applies to the app call only.
+  - **PKCE S256 also for every OAuth client our code made** (by its `software_id`), whatever the site config lists;
+    when it cannot be read, the rule applies (fails closed).
+  - **The return path is an allow list:** only `/signed-in`.
+  - **Release together:** the promotion plan for the return path says to release the app build that uses
+    `/signed-in` in the same batch (an older build stops signing in).
+  - **Real client addresses are now stored.** With the web server taking the address from the proxy's
+    X-Forwarded-For, Frappe's Access Log and Activity Log, the rate limits, `restrict_ip` checks and the onboarding
+    replies' event rows (`onboarding/respond.py`, `ip`) hold each person's own address, no longer the proxy's.
+    That is personal data: it stays under the same access and retention as those logs, and is named in the privacy
+    notice when the notice is written. A user whose "Restrict IP" names the proxy's network would be refused after
+    the release: `operations/release_checks.users_restricted_to_network` lists them first (a release step).
+  - **Third review (same day):** every field of a trail row (Team Task Step) is at permlevel 1 too, and trail rows
+    follow their task in lists and single reads (`team_tasks.permissions.step_query`, `step_has_permission`; the
+    child table was not limited before). A held security value is a **critical** alert, and the owners named on the
+    server get a notice and a mail (once per change of what is held). Server scripts are checked hourly. The
+    sessions' `sub` column is added at migrate, with retries on a busy registry; a sign-in before that is stored
+    without it (and proves no owner).
+  - **Not done (optional): the address bar's code in the access log.** `/signed-in?code=...` still reaches the proxy's
+    and web server's access logs with its query when the link opens in a browser. The code is single-use and bound to
+    PKCE, so it is useless without the app's verifier; leaving it out of the logs needs a log format per path, noted
+    for later.
+- **Where:** `custom_hr/app_settings.py`, `app_start.py`, `mail_reach.py`, `app_release.py`, `access.py`
+  (`is_owner`), `team_tasks/api.py` (the trail), the ERP stack's web server inputs, the doctypes Phone App Settings, Phone App
+  Module Rule and Phone App Settings Version, `checkout.py`, `domain.py`, `service.py`, `face_phone.py`
+  (`settings_version` in `phone_state`), `setup.py` (the first settings version), `API.md`, the module README
+  ("Phone app settings"), `docs/sop/app-release.md`, `docs/sop/phone-app-settings.md`. AI-assisted by Claude Code.
+
 ### Face attendance always on; a project manager anywhere is one everywhere; marks of a removed supervisor go to the project manager; a project manager's check-out away from the site (P155, P158)
 
 - **No face switch (owner, 1 December 2026, the legal opinion being done: "remove it. Face is always on, and a

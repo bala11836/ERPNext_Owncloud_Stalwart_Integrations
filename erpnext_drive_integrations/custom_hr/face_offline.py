@@ -519,7 +519,7 @@ def week_key(moment):
 
 # ---------- time of an offline capture ----------
 
-def offline_time(now, device_time, clock_offset_s, gps_time, max_days):
+def offline_time(now, device_time, clock_offset_s, gps_time, max_days, freshness=None):
     """(captured_at, gps_time, older_than_a_day) on the server's clock, for a capture synced later.
 
     The same correction as an offline team capture (domain.corrected_time), but accepted up to `max_days` (the
@@ -539,8 +539,14 @@ def offline_time(now, device_time, clock_offset_s, gps_time, max_days):
     if gps_time is None:
         raise RuleError('Capture a fresh GPS location.', 'location_needed')
     gps_time = gps_time + timedelta(seconds=clock_offset_s)
-    if abs(captured_at - gps_time) > GPS_FRESHNESS:
-        raise RuleError('The location is older than five minutes. Fetch it again.', 'location_old')
+    # P141: how old the location may be is an admin setting, judged for the capture's time (a callable of it).
+    if callable(freshness):
+        freshness = freshness(captured_at)
+    freshness = freshness or GPS_FRESHNESS
+    if abs(captured_at - gps_time) > freshness:
+        minutes = int(freshness.total_seconds() // 60)
+        raise RuleError(f'The location is older than {minutes} minute{"s" if minutes != 1 else ""}. Fetch it again.',
+                        'location_old')
     return captured_at, gps_time, captured_at < now - OFFLINE_LIMIT
 
 

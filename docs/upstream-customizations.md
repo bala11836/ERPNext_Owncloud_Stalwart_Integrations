@@ -636,10 +636,17 @@ Made against: v16.60.2 (`2df0425`).
   named by its `client_id`, `token_endpoint_auth_method` "None" (public; Frappe's `OAuthClient.validate` still
   writes a random client secret, which is never used), grant "Authorization Code", response "Code", scopes
   `all openid`, `software_id` `erpnext_drive_integrations.native_app` (how we find the clients we made),
-  `skip_authorization` 1, one redirect URI `https://<host_name><link_path>`; or, when native sign-in is off or P38
+  `skip_authorization` 1, one redirect URI `https://<host_name><link_path>` (`/signed-in` since 1 December 2026: a
+  plain page outside `/app`, because Frappe 16 redirects `/app/*` to `/desk/*` with the query, so a return link
+  opened in a browser would carry the code into the Desk); or, when native sign-in is off or P38
   blocks the app, P38's blocked state (`urn:blocked:` redirect URIs, `skip_authorization` 0). We rely on Frappe
   16.60.2's provider: `authorize` skips the consent page when `skip_authorization` is ticked;
-  `validate_redirect_uri` compares the exact URI; `validate_code` checks PKCE S256; `validate_client_id` needs one
+  `validate_redirect_uri` compares the exact URI; `validate_code` checks the verifier **only when a challenge was
+  saved** with the code (read at 2df0425, 1 December 2026: `frappe/oauth.py` saves a challenge only when one is
+  sent, accepts `plain`, and does not override oauthlib's `is_pkce_required`, so Frappe alone does not require
+  PKCE for a public client). **We enforce S256 ourselves:** `portal/mobile.py` `code_created`, an `after_insert`
+  hook on OAuth Authorization Code, refuses (and so rolls back) a code for any of our app clients (`mobile.clients()`,
+  which includes the native client) without a challenge or with a method other than S256; `validate_client_id` needs one
   of the client's `allowed_roles` (Frappe adds "Desk User" when empty); `validate_bearer_token` checks expiry,
   revocation and that the user is enabled. Lifetimes are not configurable: `get_oauth_server()` makes oauthlib's
   `WebApplicationServer(validator)` without `token_expires_in`, so an access token lasts 3600 s, and a refresh
@@ -651,11 +658,15 @@ Made against: v16.60.2 (`2df0425`).
 - **How:** `erpnext_drive_integrations/portal/native_app.py` (`ensure_client`, run by `portal/hooks.py`
   `after_migrate` and by `operations/bootstrap.py`), `portal/mobile.py` (`clients`).
 - **Upgrade:** **re-check** the OAuth Client fields (`token_endpoint_auth_method` options, `skip_authorization`,
-  `redirect_uris`), the consent skip in `authorize`, PKCE in `validate_code`, and whether a token lifetime setting
+  `redirect_uris`), the consent skip in `authorize`, PKCE in `validate_code` and `save_authorization_code` (if Frappe
+  starts requiring S256 itself, our hook stays as a second check), the `/app` to `/desk` redirect (if it stops
+  carrying the query, `/signed-in` still stays), and whether a token lifetime setting
   appeared (then make the session length an admin setting). Loud if a field is renamed (the migrate fails);
   **silent** if the consent page comes back or a lifetime changes: test a sign-in on the test site.
-- **Tests:** `tests/portal/test_native_app.py` (the values and the idempotent make; Frappe's provider itself only on
-  the test site).
+- **Tests:** `tests/portal/test_native_app.py` (the values, the idempotent make, the return path outside `/app`),
+  `tests/portal/test_mobile.py` (S256 required: `plain` and no challenge refused); Frappe's provider itself only on
+  the test site: an authorize request for the native client without `code_challenge`, and one with `plain`, must
+  both fail.
 
 ### FRAPPE-33 On-phone face attendance relies on Frappe's rate limiter, private files and Singles (P135)
 

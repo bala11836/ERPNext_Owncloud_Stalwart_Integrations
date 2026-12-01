@@ -691,7 +691,12 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 Every limit of face attendance is an admin setting in the Single doctype **Field Face Settings** (`/app/field-face-settings`),
 with a default and an allowed range checked when it is saved (`face_settings.py`). The **security numbers** (marked
-"owner") can be changed only by a System Manager; HR managers and the admin change the others.
+"owner") can be changed only by the owner: named in the private site config `custom_hr_owners` on the server as
+`{"user", "sub"}` (the ERP user and their sign-in subject; set there, never from the Desk) and signed in through the
+sign-in service as that subject in the same session (the user Administrator only while the site is installed or
+migrated); HR managers and the admin change the others. A security number written around the page (one that differs
+from the newest settings version) is not used, a save is compared with that version, and the hourly check tells the
+admin.
 Every change is kept in the version history (who, what, when). On install and every migrate the values in force are
 written into empty fields; until then, for `match_line` and `match_margin`, the older site config `custom_hr_face` ->
 `thresholds` (`match`, `margin`) is read, except that `match` 0.40, the server's old default, gives way to the new
@@ -725,6 +730,84 @@ trial's line, where different people reached at most 0.44, and the phone searche
 one project. Its known cost: re-scoring the server's trial (`docs/face-trial.md`), 0.45 would have dropped about a
 quarter of one tester's recognitions. The phone takes the line, the floor, the margin and the live-face numbers from
 the server in every answer (`limits`), never from its own built-in values.
+
+### Phone app settings (Phone App Settings, P141)
+
+The phone app reads every operational number and choice from `bootstrap`'s `settings` (one flat object) and keeps a
+default of its own only for a key the server leaves out (`app_settings.py`; the keys are the developer's table on #212,
+A3, minus `field_app_roles`: one app). They are set in the Single doctype **Phone App Settings**
+(`/app/phone-app-settings`) by the admin (System Manager); HR managers can read them. Each has its default in one
+place in the code and its range checked when it is saved; the **security settings** (marked "owner") can be changed
+only by the owner (`custom_hr_owners`, as on Field Face Settings; the owner also needs the System Manager role to edit
+the fields). The face numbers above come in the same `settings` object under their own names, so the phone has one
+list.
+
+- **Written around the page** (a script, a direct database write): a stored value out of range falls back to its
+  default, key by key; a security setting that differs from the newest settings version is not used (the version's
+  value is), and a save of the page is compared with that version and says so when refused. The hourly
+  `app_settings.check_settings` (also run after a migrate) tells the admin once, as a critical alert for a held security
+  value with a notice and a mail to the owners named on the server, and closes the alert when all is well; it also
+  reports server scripts switched on (`server_script_enabled`).
+- **Enforced where:** `auto_check_out_hours` and `location_max_age_minutes` by the server too (the stricter of the
+  setting in force at the capture and now); `trace_visible_to` by the server (a task's trail is answered only to the
+  people it names); `key_unused_days` by the app until the server's device keys (P82) are built; `chat_one_to_one`
+  and `mail_save_attachments` are the app's display choices, which no server of ours enforces.
+- `latest_app_version` reaches the app as `bootstrap`'s own field only while the download page really offers it.
+
+- **Modules by role:** the table "Modules by role" gives a role its own list of modules; a person holding listed
+  roles sees all their rows' modules together, and the company-wide `modules` when none of their roles is listed.
+- **Every change is a numbered settings version** (Phone App Settings Version, written by the server, never edited):
+  every save of this page or of Field Face Settings that changes a value records the whole list as it now applies,
+  with the time and who saved it. `bootstrap` and `phone_state` answer the number (`settings_version`). A capture is
+  judged by the settings in force when it was taken (the location's age), and an automatic check-out is fixed at the
+  check-in from the setting then in force; an older number a phone sends never chooses the rule (G7 on #225).
+- **Who downloads the face files is not a setting** (G1, owner, 1 December 2026: a project manager never gets them;
+  a setting could hand them back). `face_phone.needs_face_part` decides.
+
+| Setting | Default | Range | What |
+|---|---|---|---|
+| `modules` | cockpit, tasks, inbox, chat, mail, hr | cockpit, tasks, inbox, chat, mail, hr, drive | Modules shown in the app: for everyone; a role in the table below may get its own list. |
+| `lock_away_minutes` (owner) | 3 | 1 to 30 | Minutes away before the app locks: the app asks for the screen lock again. |
+| `lock_misses` (owner) | 5 | 3 to 10 | Wrong unlocks before the app signs out: on the phone. |
+| `offline_lock_hours` (owner) | 12 | 1 to 24 | Hours offline before the app locks: until the phone reaches the server again. |
+| `remind_hours` | 2 | 1 to 24 | Hours between reminders of waiting items: in the app. |
+| `language` | en | en | Language: more later. |
+| `attendance_unapproved_shown_as` | waiting | waiting, present | An unapproved attendance is shown as: to the person. |
+| `own_request_fingerprint` | no | yes or no | Fingerprint before sending one's own requests. |
+| `leave_apply` | yes | yes or no | Leave applications in the app. |
+| `payslips` | yes | yes or no | Payslips in the app. |
+| `tasks_small_step_fingerprint` | no | yes or no | Fingerprint for a small task step. |
+| `tasks_count` | overdue, today, to_confirm | overdue, today, to_confirm | What the Tasks number counts. |
+| `chat_one_to_one` | no | yes or no | One-to-one chats: a display choice the app applies; no server of ours enforces it. |
+| `chat_announcement_posters` | HR User | roles that exist | Roles that post announcements: a role that does not exist on the site is left out. |
+| `chat_pin_announcements` | yes | yes or no | Pin announcements. |
+| `chat_pinned_rooms` |  | room addresses | Pinned rooms: room addresses, one per line. |
+| `chat_own_site_first` | yes | yes or no | The person's own site's room first. |
+| `chat_archive_hours` | 72 | 1 to 720 | Hours before a quiet room is archived in the app. |
+| `chat_keep_days` | 7 | 1 to 30 | Days of chat kept on the phone. |
+| `chat_make_task` | managers | nobody, managers | Who may make a task from a message. |
+| `mail_save_attachments` | no | yes or no | Attachments may be saved to the phone: a display choice the app applies; no server of ours enforces it. |
+| `mail_company_domains` |  | domain names | The company's mail domains: one per line; left out when empty, so the app uses its own default. |
+| `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
+| `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
+| `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
+| `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
+| `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
+| `date_format` | d MMM yyyy | d MMM yyyy, dd-MM-yyyy, dd/MM/yyyy, yyyy-MM-dd | How the app writes dates: "26 Nov 2026" by default. |
+| `time_format` | 24h | 24h, 12h | How the app writes times: 24h: 18:04; 12h: 6:04 pm. |
+| `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
+| `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
+| `app_download_per_hour` | 300 | 30 to 3000 | Downloads of the release an hour from one address: a whole site behind one connection downloads at once on its first day. Not in `settings`. |
+
+**The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
+so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
+private site config `cloud_mail_logins`, else their own address) and every group account it belongs to, read through
+the mail alerts' account-listing login (`cloud_mail_alerts`, P149) and kept for ten minutes. Without it, nobody is
+shown a mailbox. Nothing is set by hand in the ERP: access is given on the mail server only.
+
+**The download page** (P143): `/app-download` and `/app-download/app.apk` open without signing in (`app_release.py`);
+the release is the file `app-<latest_app_version>.apk` in the site's private folder `app-release/`, offered only
+while it matches `latest_app_sha256`. Publishing a release: `docs/sop/app-release.md`.
 
 ### Phone hardware check (attestation) (P135, in progress)
 

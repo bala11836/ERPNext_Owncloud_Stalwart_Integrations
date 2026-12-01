@@ -26,7 +26,7 @@ import frappe
 from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import domain, face, face_attempts, face_crowd, face_offline, face_phone, face_queue
-from erpnext_drive_integrations.custom_hr import face_service, request_log, service
+from erpnext_drive_integrations.custom_hr import app_settings, face_service, request_log, service
 from erpnext_drive_integrations.custom_hr.access import (refuse_project_manager, require_site, require_user, site_access,
                                                          supervised_users)
 
@@ -147,7 +147,7 @@ def _attempt(item, user, limits, touched, floor=None):
     try:
         device_at = get_datetime(item.get('device_at')) if item.get('device_at') else None
         at, _, _ = face_offline.offline_time(now_datetime(), device_at, item.get('clock_offset_s', 0), device_at,
-                                             limits['days_without_contact_wipe'] + 1)
+                                             limits['days_without_contact_wipe'] + 1, app_settings.location_max_age)
         face_offline.after_last_sync(at, get_datetime(floor) if floor else None)
     except (domain.RuleError, ValueError, TypeError) as error:
         return {'attempt_id': attempt_id, 'result': 'refused', 'code': getattr(error, 'code', 'capture_invalid')}
@@ -204,7 +204,7 @@ def _capture(item, user, phone, limits, model, touched, last_upload=False):
     if offline:
         captured_at, gps_time, old = face_service.checked(
             face_offline.offline_time, now, device_at, item.get('clock_offset_s', 0),
-            moment_of(item.get('gps_captured_at')), limits['days_without_sync_stop'] + 1)
+            moment_of(item.get('gps_captured_at')), limits['days_without_sync_stop'] + 1, app_settings.location_max_age)
     else:
         captured_at, gps_time = service.moment(item, with_gps=True)
         old = False
@@ -365,7 +365,7 @@ def _removed_capture(item, claim, capture_id, user, phone, site, limits, model):
     device_at = moment_of(item.get('device_captured_at'))
     captured_at, gps_time, _ = face_service.checked(
         face_offline.offline_time, now, device_at, item.get('clock_offset_s', 0),
-        moment_of(item.get('gps_captured_at')), limits['days_without_sync_stop'] + 1)
+        moment_of(item.get('gps_captured_at')), limits['days_without_sync_stop'] + 1, app_settings.location_max_age)
     floor = phone.get('synced_up_to') or phone.get('attested_at')
     face_service.checked(face_offline.sync_fresh, captured_at, get_datetime(floor) if floor else None,
                          limits['days_without_sync_stop'])

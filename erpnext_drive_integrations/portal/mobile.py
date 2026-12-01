@@ -112,13 +112,26 @@ def active(binding):
         revoked=db.execute('SELECT 1 FROM revoked_oidc WHERE sid=?',(binding['oidc_sid'],)).fetchone()
     return bool(browser and browser['user']==binding['user'] and not browser['revoked'] and not revoked)
 
+def made_by_us(client):
+    """An OAuth client our code made (portal/native_app.py marks it with its software_id), whatever the site config
+    says. When it cannot be read, the answer is yes: the PKCE rule below fails closed."""
+    from . import native_app
+    try:
+        return frappe.db.get_value('OAuth Client',client,'software_id')==native_app.SOFTWARE_ID
+    except Exception:  # noqa: BLE001 - fail closed
+        return True
+
 def code_created(doc,method=None):
-    if doc.client not in clients():return
+    listed=doc.client in clients()
+    # PKCE S256 for every app client of ours: those the site config lists and those our code made (P141 review), so
+    # a change of the site config cannot switch the rule off. Frappe 16.60.2 alone does not require PKCE (FRAPPE-32).
+    if listed or made_by_us(doc.client):
+        if str(doc.code_challenge_method).lower()!='s256' or not doc.code_challenge:
+            raise frappe.AuthenticationError('Mobile sign-in requires PKCE S256')
+    if not listed:return
     record=sso.current_record()
     if not record or sso.revoked(record) or record['user']!=doc.user:
         raise frappe.AuthenticationError('Authorize the mobile app through a fresh Authentik passkey session')
-    if str(doc.code_challenge_method).lower()!='s256' or not doc.code_challenge:
-        raise frappe.AuthenticationError('Mobile sign-in requires PKCE S256')
     # The age counts from the passkey sign-in of the browser session (sessions.created), not from this
     # authorization: with "Skip Authorization" a live browser session would otherwise give the app a fresh age
     # without a passkey. A browser session older than the maximum age gives no code (renew_stale_browser_sign_in

@@ -107,7 +107,7 @@ class Description(unittest.TestCase):
 
     def test_the_defaults_and_the_fingerprint_in_capitals(self):
         app = native_app.read(APP)
-        self.assertEqual(app['link_path'], '/app/signed-in')
+        self.assertEqual(app['link_path'], '/signed-in')  # outside /app: Frappe redirects /app to /desk with the code
         self.assertEqual(app['app_name'], 'Unformat app')
         self.assertEqual(app['fingerprints'], [FINGERPRINT])
 
@@ -125,6 +125,12 @@ class Description(unittest.TestCase):
             {'client_id': 'nativeapp01', 'link_path': 'app/signed-in'},
             {'client_id': 'nativeapp01', 'link_path': '/app/../desk'},
             {'client_id': 'nativeapp01', 'link_path': '/app/signed-in?x=1'},
+            {'client_id': 'nativeapp01', 'link_path': '/app/signed-in'},  # Frappe's own routes: never a return link
+            {'client_id': 'nativeapp01', 'link_path': '/desk/signed-in'},
+            {'client_id': 'nativeapp01', 'link_path': '/api/method/x'},
+            {'client_id': 'nativeapp01', 'link_path': '/app'},
+            {'client_id': 'nativeapp01', 'link_path': '/signed-in-too'},  # only the exempted path, nothing else
+            {'client_id': 'nativeapp01', 'link_path': '/welcome'},
             {'client_id': 'nativeapp01', 'secret': 'x'},
             ['nativeapp01'],
         ]
@@ -133,8 +139,31 @@ class Description(unittest.TestCase):
                 native_app.read(value)
 
 
-LIVE = 'https://erp.example.com/app/signed-in'
+LIVE = 'https://erp.example.com/signed-in'
 ON = {'cloud_native_mobile_enabled': 1, 'host_name': 'https://erp.example.com'}
+
+
+class ReturnPage(unittest.TestCase):
+    """The return link opened in a browser (1 December 2026): outside /app, a page that drops the code, and the sign-in
+    gate open for exactly that path."""
+
+    def test_the_page_drops_the_code_and_reads_nothing(self):
+        page = (ROOT / 'erpnext_drive_integrations/www/signed_in.html').read_text(encoding='utf-8')
+        self.assertIn("history.replaceState(null,'',location.pathname)", page)
+        self.assertIn('Open the app', page)
+        for read in ('URLSearchParams', 'fetch(', 'XMLHttpRequest', 'localStorage', 'document.cookie', '<form'):
+            self.assertNotIn(read, page)
+        hooks = (ROOT / 'erpnext_drive_integrations/portal/hooks.py').read_text(encoding='utf-8')
+        self.assertIn("{'from_route':'/signed-in','to_route':'signed_in'}", hooks)
+
+    def test_the_gate_lets_exactly_that_path_through(self):
+        import yaml
+        http = yaml.safe_load((ROOT / 'deployment/config/proxy/identity-apps.yaml').read_text())['http']['routers']
+        for name in ('erp-public-login', 'erp-public-login-consolidated'):
+            rule = http[name]['rule']
+            self.assertIn('Path(`/signed-in`)', rule, name)
+            self.assertNotIn('PathPrefix(`/signed-in', rule, name)
+            self.assertNotIn('Path(`/app/signed-in`)', rule, name)
 
 
 class Client(unittest.TestCase):
@@ -154,8 +183,8 @@ class Client(unittest.TestCase):
             'skip_authorization': 1, 'redirect_uris': LIVE, 'default_redirect_uri': LIVE})
 
     def test_the_return_link_is_on_the_sites_own_https_host(self):
-        app = native_app.read(dict(APP, link_path='/m/back'))
-        self.assertEqual(native_app.redirect_uri(app, 'https://test.example.com:8443/'), 'https://test.example.com:8443/m/back')
+        app = native_app.read(dict(APP, link_path='/signed-in'))
+        self.assertEqual(native_app.redirect_uri(app, 'https://test.example.com:8443/'), 'https://test.example.com:8443/signed-in')
         for wrong in ('http://erp.example.com', '', None, 'erp.example.com'):
             with self.assertRaises(native_app.ConfigError):
                 native_app.redirect_uri(app, wrong)

@@ -4,7 +4,7 @@
   "module": "Custom HR",
   "issingle": 1,
   "track_changes": 1,
-  "description": "The limits of face attendance (P135): each with a default and an allowed range checked on save. Security numbers can be changed only by a System Manager. Every change is kept in the version history.",
+  "description": "The limits of face attendance (P135): each with a default and an allowed range checked on save. Security numbers can be changed only by the owner (a user listed in the private site config custom_hr_owners on the server). Every change is kept in the version history.",
   "field_order": [
     "section_1",
     "match_line",
@@ -35,7 +35,7 @@
   "fields": [
     {
       "fieldname": "section_1",
-      "label": "Matching (security numbers: System Manager only)",
+      "label": "Matching (security numbers: the owner only)",
       "fieldtype": "Section Break"
     },
     {

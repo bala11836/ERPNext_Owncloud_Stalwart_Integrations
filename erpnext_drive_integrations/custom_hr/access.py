@@ -28,6 +28,39 @@ def is_hr_or_admin(user=None):
     return is_manager(user) or bool(HR_ROLES & set(frappe.get_roles(user)))
 
 
+OWNERS_KEY = 'custom_hr_owners'
+
+
+def owner_subject(user, owners):
+    """The sign-in subject the server's `custom_hr_owners` binds to this user: entries are {"user", "sub"}, the user
+    and the sign-in service's subject (the `sub` of their sign-in); an entry without a subject binds nobody."""
+    for entry in owners if isinstance(owners, (list, tuple)) else ():
+        if isinstance(entry, dict) and entry.get('user') == user and str(entry.get('sub') or '').strip():
+            return str(entry['sub']).strip()
+    return None
+
+
+def is_owner(user=None):
+    """The owner, who alone changes the security settings (P141 review): a user listed in the server's private site
+    config `custom_hr_owners` (entries {"user": ERP user, "sub": the sign-in service's subject}; set on the server,
+    never from the Desk), enabled, and signed in in this very session through the sign-in service as that subject.
+    A password session, someone else's session, or an ERP account renamed or made again under the owner's name is not
+    the owner: the subject comes from the verified sign-in, which the ERP's admin cannot set. The user Administrator
+    counts only while the site is installed, migrated or patched (the settings are written then)."""
+    user = user or frappe.session.user
+    if user == 'Administrator':
+        flags = getattr(frappe, 'flags', None)
+        return bool(flags and (flags.get('in_install') or flags.get('in_migrate') or flags.get('in_patch')))
+    subject = owner_subject(user, frappe.conf.get(OWNERS_KEY) or [])
+    if not subject or user != frappe.session.user or not frappe.db.get_value('User', user, 'enabled'):
+        return False
+    try:
+        from erpnext_drive_integrations.portal import sso
+    except ImportError:
+        return False
+    return sso.session_subject() == subject
+
+
 def require_user():
     user = frappe.session.user
     if user == 'Guest' or not frappe.db.get_value('User', user, 'enabled'):

@@ -1,7 +1,7 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
 from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access, member_site_ids, engineer_at, is_hr
-from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, handshake, request_log, service, teams
+from erpnext_drive_integrations.custom_hr import app_start, attendance_exception, contract, domain, face_settings, handshake, request_log, service, teams
 
 
 def data(value):
@@ -71,7 +71,11 @@ def bootstrap():
         version=handshake.release(),**handshake.clock(),data_epoch=handshake.data_epoch(),
         # The version handshake (P104): what the apps depend on, and the oldest app this site still accepts.
         contract=contract.FINGERPRINT,
-        minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')))
+        minimum_app_version=contract.minimum(frappe.conf.get('mobile_minimum_app_version')),
+        # P141, P142, P143, M3: the settings with their version, the name, roles and role word, the current release and
+        # the download page, and the person's mailboxes.
+        **app_start.extras(user,employee,approver=bool(approving),supervisor=bool(supervising),
+                           engineer=marks and bool(member_site_ids(user,'Verifier'))))
 
 
 @frappe.whitelist(methods=['GET','POST'])

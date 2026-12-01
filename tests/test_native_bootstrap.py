@@ -102,6 +102,11 @@ class Fixture(unittest.TestCase):
         api.teams.may_approve = lambda item, name, user: False
         api.teams.marking_departments = lambda name, user: set(departments.get(name, ()))
         api.teams.led_sites = lambda user: set(led)
+        # P141, P142: what app_start adds is tested in test_custom_hr_app_settings; here only what bootstrap hands it.
+        self.extras = []
+        self.addCleanup(setattr, api, 'app_start', api.app_start)  # the real module again after this test
+        api.app_start = types.SimpleNamespace(extras=lambda user, employee=None, **kw: self.extras.append(
+            (user, employee, kw)) or {'settings': {'lock_misses': 5}, 'settings_version': 7})
 
         def get_value(doctype, filters, fields=None, as_dict=False):
             if doctype == 'Shift Type':
@@ -123,6 +128,23 @@ class Fixture(unittest.TestCase):
         frappe.db = types.SimpleNamespace(get_value=get_value, exists=exists,
                                           get_default=lambda key: epoch if key == 'custom_hr_data_epoch' else None)
         frappe.get_doc = lambda doctype, name: SHIFTS[name] if doctype == 'Shift Type' else self.sites[name]
+
+
+class StartExtras(Fixture):
+    def test_bootstrap_adds_the_settings_and_says_what_the_person_is(self):
+        self.given([site('A'), site('B')], team=['A', 'B'], employee='EMP-1',
+                   members={'A': {'Approver'}, 'B': {'Supervisor', 'Verifier'}})
+        answer = api.bootstrap()
+        self.assertEqual((answer['settings'], answer['settings_version']), ({'lock_misses': 5}, 7))
+        user, employee, kw = self.extras[-1]
+        self.assertEqual((user, employee), ('person@x', 'EMP-1'))
+        # G1: a project manager anywhere is no supervisor or engineer anywhere, so no such word either.
+        self.assertEqual(kw, {'approver': True, 'supervisor': False, 'engineer': False})
+
+    def test_a_supervisor_and_engineer(self):
+        self.given([site('B')], team=['B'], employee='EMP-1', members={'B': {'Supervisor', 'Verifier'}})
+        api.bootstrap()
+        self.assertEqual(self.extras[-1][2], {'approver': False, 'supervisor': True, 'engineer': True})
 
 
 class OneShiftSite(Fixture):

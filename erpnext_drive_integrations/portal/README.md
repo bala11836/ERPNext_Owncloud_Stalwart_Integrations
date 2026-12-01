@@ -37,7 +37,7 @@ Site config keys: `cloud_sso_enforced`, `cloud_sso_auto_provision`, `cloud_oidc_
 ### Our native app's sign-in (P134)
 
 The native Android app signs in in the phone's browser with Frappe's own OAuth (`frappe.integrations.oauth2.authorize`,
-`get_token`, `revoke_token`; PKCE S256, a public client without a secret) and comes back through the https App Link
+`get_token`, `revoke_token`; PKCE S256, required by our own hook `mobile.code_created` because Frappe alone does not require it; a public client without a secret) and comes back through the https App Link
 `https://<this site's host><link_path>`. `portal/native_app.py` does the server's part from the site config key
 **`cloud_native_app`** (set from the private deployment profile; on the test site the profile's `native_app`):
 
@@ -46,7 +46,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 | `client_id` | yes | The OAuth client's ID, 8 to 40 small letters or digits. Not a secret; the app build carries the same (`erpClientId`) |
 | `package` | for the link file | The Android app ID (`erpAppId`) |
 | `fingerprints` | for the link file | SHA-256 fingerprint(s) of the app's signing certificate(s), `AA:BB:...` (32 pairs). Never in this repository; see `docs/sop/native-app-link.md` |
-| `link_path` | no | The return link's path (`erpAppLinkPath`), default `/app/signed-in`. Its host is always the site's own `host_name` |
+| `link_path` | no | The return link's path (`erpAppLinkPath`), default `/signed-in` (since 1 December 2026; before, `/app/signed-in`). Only `/signed-in` is accepted: Frappe 16 redirects `/app/*` to `/desk/*` with the query, so a return link opened in a browser would carry the sign-in code into the Desk. `/signed-in` is a plain page (`www/signed_in`) that drops the code from the address bar and says "Open the app"; the sign-in gate lets exactly that path through. Its host is always the site's own `host_name` |
 | `app_name` | no | The client's name in the Desk, default `Unformat app` |
 | `under_test` | no | `true` on production while the app is under test (P38): the client stays blocked there; a marked test copy opens it |
 

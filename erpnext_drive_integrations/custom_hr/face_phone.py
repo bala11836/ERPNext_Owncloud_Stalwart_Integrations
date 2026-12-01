@@ -323,6 +323,10 @@ def answer_state(doc, limits=None):
     state = face_offline.phone_state(granted, doc.state == 'Revoked', doc.last_contact, now_datetime(), limits)
     # P158: the clock in UTC with the site's time zone, and the restore marker, as bootstrap answers them.
     state.update(handshake.clock(), data_epoch=handshake.data_epoch())
+    # P141: the number of the settings in force, as bootstrap answers it; a different one tells the phone to read
+    # bootstrap's settings again.
+    from erpnext_drive_integrations.custom_hr import app_settings
+    state['settings_version'] = app_settings.settings_version()
     return {'phone_state': state, 'limits': face_offline.phone_limits(limits)}
 
 

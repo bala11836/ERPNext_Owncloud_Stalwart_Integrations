@@ -20,7 +20,7 @@ from authentik.providers.oauth2.models import ScopeMapping
 from authentik.providers.proxy.models import ProxyProvider
 
 # P148: the phone app's mail sign-in return path on the ERP's host (the same in integrations/authentik/configuration.json).
-MAIL_APP_RETURN_PATH = '/app/mail-signed-in'
+MAIL_APP_RETURN_PATH = '/mail-signed-in'
 
 
 def test_signout_flow(prefix, erp_url):

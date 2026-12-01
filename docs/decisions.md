@@ -10,27 +10,39 @@ discussion that led to a decision is not repeated here.
 
 - **Owner (1 December 2026, "go as recommended", on the developer's M1 to M10):** the app signs in to mail through
   `office-mail` (below) and gets "New mail" alerts in the first release, without content.
-- **Return link:** `https://<ERP host>/app/mail-signed-in` (strict) on `office-mail`. **Why the ERP's host:** the
-  App Link needs `/.well-known/assetlinks.json` on its host, and the ERP already serves it (P134); the mail host
-  serves no such file. The test client gets the same path (`app_return_host`).
+- **Return link:** `https://<ERP host>/mail-signed-in` (strict) on `office-mail`. **Why the ERP's host:** the App
+  Link needs `/.well-known/assetlinks.json` on its host, and the ERP already serves it (P134). **Why not under
+  `/app`:** Frappe 16 redirects `/app/*` to `/desk/*` with the query, so a browser would carry the sign-in answer
+  into the Desk and through the sign-in gate. A static page there needs no sign-in and removes the answer from the
+  address bar. PKCE rests on the app: the pinned sign-in service cannot require it for a public client.
 - **Alerts:** the mail server posts a signed webhook (Stalwart's telemetry webhook, HMAC-SHA256) to the ERP with two
-  events only: new mail from outside, and changed mail (`Email/set`). The ERP sends `mail` or `read` and the
-  mailbox's JMAP account ID through the existing phone path (P123): no sender, subject or text, and nothing to Google
-  but the kind and an opaque short ID. **Why a webhook and not JMAP push subscriptions:** a push subscription is made
-  by each person's own session, so the server could not alert a phone whose app had not run, and it would need every
-  person's token on the server. The webhook needs one shared key and one account that may only list accounts.
+  events only: new mail from outside, and changed mail (`Email/set`). The ERP sends `mail` or `read`, the mailbox's
+  JMAP account ID and the sound through the existing phone path (P123): no sender, subject or text, and nothing to
+  Google but those. **Why a webhook and not JMAP push subscriptions:** a push subscription is made by each person's
+  own session, so the server could not alert a phone whose app had not run, and it would need every person's token
+  on the server. The webhook needs one shared key and one login that may only list accounts.
+- **Checked on the real mail server first** (test, 1 December 2026; register MAIL-8): the header, the body's keys and
+  types, the ID conversion, the list-only login, and that a change names the **caller's** account. So a `read`
+  refreshes every mailbox the caller reaches, and the app refreshes every account on any alert.
+- **Safe against misuse:** an event older than its window (360 s, above the mail server's 300-second retry) or seen
+  before is dropped; two keys are accepted while a key is changed; wrong signatures open an admin inbox alert;
+  anything after the signature check that fails is logged as a fixed text with the error's type only, because
+  Frappe's error snapshot would keep local values; the method is served on the private entry point only.
+- **No manual step on the mail server:** the set-up makes the list-only login and keeps exactly one webhook, removing
+  copies (a test refresh brings production's).
 - **Shared mailboxes** (owner, 26 November 2026): mail to a group mailbox alerts every person who reaches it; a
   person's mail login is their own address unless the private `cloud_mail_logins` says otherwise (the same table as
-  the sign-in service's mail scope).
-- **Settings (admin, Notification Service Settings):** "Alert phones about new mail" (on) and "Silent outside the day
-  window" (on, so new mail does not sound at night; the count still changes). `read` is always silent and at most
-  once per mailbox in 30 seconds, because the webmail changes mail often.
+  the sign-in service's mail scope; only enabled system users).
+- **Settings (admin, Notification Service Settings):** two switches and four numbers with limits (mail README).
+  `read` is always silent; after a sounding alert further mail in the same mailbox is silent for a minute.
 - **Limits and Trash:** attachments follow the mail server's own limits from the JMAP session (50 000 000 bytes on
   the test server, Stalwart's defaults); delete moves to Trash (P69).
-- **Where:** `erpnext_drive_integrations/notifications/mail.py` and `mail_rules.py`,
-  `integrations/mail/stalwart_bootstrap.py` (`alert_webhook`), `integrations/authentik/configuration.json` and
-  `configure_test_clients.py`, `tests/test_mail_alerts.py`, `tests/test_signin_clients.py`; register MAIL-8 and
-  AUTHENTIK-15. AI-assisted by Claude Code.
+- **Where:** `erpnext_drive_integrations/notifications/mail.py` and `mail_rules.py`, the settings page,
+  `integrations/mail/stalwart_bootstrap.py` (`alerts_setup`), `integrations/authentik/configuration.json` and
+  `configure_test_clients.py`, `erpnext_drive_integrations/www/mail_signed_in.*`, the routes in
+  `deployment/config/proxy/` and `tools/prepare_ingress.py`, `tests/test_mail_alerts.py`,
+  `tests/test_signin_clients.py`; register MAIL-8 and AUTHENTIK-15; SOP `docs/sop/mail-in-the-phone-app.md`.
+  AI-assisted by Claude Code.
 
 ### Sign-in clients offer only the authorization code; the phone app joins the mail client (P148)
 

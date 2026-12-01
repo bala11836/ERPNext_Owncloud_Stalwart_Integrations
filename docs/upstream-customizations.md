@@ -1161,14 +1161,19 @@ every authentik upgrade.**
 - **What:** in `integrations/authentik/configuration.json` no OAuth client offers the `password` grant and nothing
   is listed twice. `office-mail` serves both the webmail and the phone app: it keeps `issuer_mode: per_provider`
   (one issuer, because Stalwart has `lenientIssuerMatch: False`) and gains the app's return link
-  `https://<ERP host>/app/mail-signed-in` (strict), the App Link on the ERP's host where `assetlinks.json` is
+  `https://<ERP host>/mail-signed-in` (strict), the App Link on the ERP's host where `assetlinks.json` is
   served (P134). The test site's copy gets the same path from `app_return_host` in `configure_test_clients.py`'s
   private profile. The gateways (proxy providers) keep authentik's own grant set: authentik resets it on every start
   (`ProxyProvider.set_oauth_defaults`).
 - **How:** the fresh-install graph above; on the live production instance the provider is changed by hand in the
   admin with the release batch (promotion plan of #226).
-- **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly.
-- **Tests:** `tests/test_signin_clients.py`.
+- **PKCE:** authentik 2026.8.7 checks a `code_challenge` when one is sent but has no setting that requires it for a
+  public client (`providers/oauth2/views/authorize.py`, checked on the test sign-in service, 1 December 2026). So
+  PKCE rests on the app; the return page `/mail-signed-in` on the ERP (outside `/app`, which Frappe redirects with
+  the query) needs no sign-in and removes the answer from the address bar.
+- **Upgrade:** **re-check** that authentik still stores grant types as set and still checks return links strictly;
+  look for a setting that requires PKCE and switch it on when one appears.
+- **Tests:** `tests/test_signin_clients.py`, `tests/test_mail_alerts.py` (the return page and its route).
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -1539,22 +1544,41 @@ Made against: 1.1.1.
 
 Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
 
-### MAIL-8 Webhook to the ERP for mail alerts (P149; made against Stalwart 1.1.1)
+### MAIL-8 Webhook to the ERP for mail alerts, and the ERP's account-listing login (P149; made against Stalwart 1.1.1)
 
-- **What:** `alert_webhook` in `integrations/mail/stalwart_bootstrap.py` makes one `x:WebHook` (found by its
-  address) when the profile has `alerts`: the events `message-ingest.ham` and `jmap.method-call` only,
-  `eventsPolicy` `include` (Stalwart's default is `exclude`, which would send every other event), level `trace`,
-  `throttle` 1 s, a `Value` signature key, and the header `X-Frappe-Site-Name`. The ERP checks the signature
-  (`X-Signature`: base64 of HMAC-SHA256 over the body), reads `accountId` (and `command` for `Email/set`) and turns
-  the numeric account ID into the JMAP ID with Stalwart's numeral alphabet (`abcdefghijklmnopqrstuvwxyz792013`).
-  It lists accounts with `x:Account/get` through a login that holds only `sysAccountGet`.
-- **Seen on the test server (1 December 2026):** the stored object's fields and their defaults
-  (`eventsPolicy` `exclude`, `throttle` 1000, `timeout` 30000, `discardAfter` 300000); account IDs `b`, `c`, `d`
-  for users 1 to 3 and `d333333` for the system account. **Not yet seen:** a delivery. An enabled webhook made
-  through the API had delivered nothing after 20 seconds without a restart, so a change restarts the server.
-- **Upgrade:** **re-check.** **Silent** if event names, the payload keys (`events[].type`, `data.accountId`,
-  `data.command`), the signature header or the ID alphabet change: alerts would stop without an error. The test
-  `tests/test_mail_alerts.py` pins what we rely on.
+- **What:** `alerts_setup` in `integrations/mail/stalwart_bootstrap.py`, when the profile has `alerts`:
+  - **the login** `mail-alert-reader`: `x:Account` with a custom role and `permissions` `Replace` with only
+    `authenticate` and `sysAccountGet`, and one `x:AppPassword` with the same two; its login and secret are written
+    to `reader_file` (0600). Kept on reruns; replaced when its app password is gone. Spared by the test clean-up of
+    other accounts' credentials;
+  - **one `x:WebHook`**, found by its header `X-Cloud-Webhook: mail-alerts` (the object has no name field); any
+    other webhook with that mark or pointing at the ERP method is destroyed. Fields: events `message-ingest.ham` and
+    `jmap.method-call`, `eventsPolicy` `include` (Stalwart's default is `exclude`, which would send every other
+    event), level `trace`, `throttle` 1000, `timeout` 10000, a `Value` signature key, and the headers
+    `X-Frappe-Site-Name` and `X-Cloud-Key-Id` (the key's 12-character SHA-256 fingerprint, so a new key counts as a
+    change).
+  - The set-up restarts the mail server when either changed.
+- **What the ERP relies on** (`erpnext_drive_integrations/notifications/mail_rules.py`, pinned by
+  `tests/test_mail_alerts.py`), **captured on the test server on 1 December 2026** (types only):
+  - headers: `X-Signature` (base64 of HMAC-SHA256 over the raw body) with `Content-Type`, `Accept`,
+    `Accept-Encoding`, `Content-Length` and the headers we set;
+  - body `{"events": [{"id": "<digits>", "createdAt": "YYYY-MM-DDTHH:MM:SSZ", "type": "...", "data": {...}}]}`;
+  - `jmap.method-call` data: `command` (str), `accountId` (int), `spanId`, `elapsed`, `listenerId`, `localPort`,
+    `remoteIp`, `remotePort`. **`accountId` is the caller's account, not the account the call acted on** (an
+    administrator's `Mailbox/get` on a user's account named the administrator);
+  - the numeric `accountId` turned into Stalwart's base32 numeral (`abcdefghijklmnopqrstuvwxyz792013`) equals the
+    account's ID in `x:Account/get` (checked with a user login; `d333333` is the system account);
+  - the reader login with only `authenticate` and `sysAccountGet` may call `/jmap` `x:Account/get` (by full or short
+    name) and gets `id`, `@type`, `name`, `emailAddress`, `memberGroupIds`; `x:Domain/get`, `x:WebHook/get` and
+    `Mailbox/get` are refused.
+  - **A webhook made through the API delivered nothing until the server restarted** (20 seconds without; at once
+    after a restart). The network from the mail container to the host was fine.
+- **Not captured:** `message-ingest.ham`, because the test server has no SMTP listener by design (P18). Its data
+  (`accountId` of the receiving account) is from Stalwart's source (`email_ingest_finish`), serialized by the same
+  code as the captured event.
+- **Upgrade:** **re-check** with the capture above. **Silent** if event names, the payload keys, the signature
+  header, the caller-not-target meaning of `accountId`, the ID alphabet or the permission names change: alerts
+  would stop without an error.
 
 ### WEBMAIL-1 Whole-file overlay on upstream's source (re-apply every upgrade)
 

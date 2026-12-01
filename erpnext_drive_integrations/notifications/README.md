@@ -124,19 +124,26 @@ setting never stops the service (`rules.Timing`, `rules.timing`, `service.timing
 | Keep closed records (days) | 90 | 30 to 3650 |
 | Alert phones about new mail (P149) | on | |
 | Silent outside the day window (new mail without a sound at night) | on | |
+| Mail: refresh counts at most every (seconds) | 30 | 10 to 600 |
+| Mail: sound for new mail at most every (seconds) | 60 | 0 to 900 |
+| Mail: ignore mail-server events older than (seconds) | 360 | 60 to 3600 |
+| Mail: keep the list of who reaches which mailbox (seconds) | 600 | 60 to 3600 |
 
 Switch the service off with `cloud_features: {"notifications": false}`; then nothing triggers a phone alert either.
 
 ### Mail alerts (P149; owner, 1 December 2026)
 
-`mail.stalwart_events` takes the mail server's signed webhook (POST only; refused unless signed with the shared key;
-the body is never stored or logged) and sends the phones of everyone who reaches the mailbox one content-free alert:
-the kind `mail` (new mail from outside) or `read` (mail changed elsewhere, at most once per mailbox in 30 seconds,
-always silent) and the mailbox's JMAP account ID as the mark. Mailboxes may be shared (owner, 26 November 2026): every
-person who reaches a group mailbox is told. The rules are in `mail_rules.py`; the set-up is in
-`integrations/mail/README.md` ("Setting up the alerts"). Private site config: `cloud_mail_alerts`
-(`signature_key_file`, `jmap_url`, `account_reader_file`) and, optionally, `cloud_mail_logins`.
-`cloud_features: {"mail_alerts": false}` switches it off.
+`mail.stalwart_events` takes the mail server's signed webhook (POST only, rate-limited, served on the private entry
+point only; refused unless signed with the current or, during a change of key, the previous key; the body is never
+stored or logged) and sends the phones of everyone who reaches the mailbox one content-free alert: the kind `mail`
+(new mail from outside) or `read` (mail changed elsewhere; always silent, at most once per mailbox per interval) and
+the mailbox's JMAP account ID as the mark. Events older than their window or seen before are dropped. Wrong
+signatures open an admin inbox alert; other trouble is logged as a fixed text, at most once an hour. Mailboxes may be
+shared (owner, 26 November 2026): every person who reaches a group mailbox is told. The rules are in `mail_rules.py`;
+the set-up is in `integrations/mail/README.md` and the SOP `docs/sop/mail-in-the-phone-app.md`. Private site config:
+`cloud_mail_alerts` (`signature_key_file`, `previous_signature_key_file`, `jmap_url`, `account_reader_file`) and,
+optionally, `cloud_mail_logins`. `cloud_features: {"mail_alerts": false}` switches it off (the method then answers
+`ignored`).
 
 On a test site, mail follows the test site's own rules for outgoing mail (see the work list, test-site items).
 

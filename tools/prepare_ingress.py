@@ -86,7 +86,8 @@ def prepare(source, profile):
     # These app endpoints perform their own signed OIDC / CSRF / token checks.
     # Only the exact public bootstrap/static endpoints bypass the outpost.
     method='/api/method/erpnext_drive_integrations.portal.'
-    public=['Path(`/login`)','Path(`/signed-out`)','PathPrefix(`/assets/`)']
+    # P148: /mail-signed-in is the phone app's mail sign-in return page (static; it drops the sign-in answer).
+    public=['Path(`/login`)','Path(`/signed-out`)','Path(`/mail-signed-in`)','PathPrefix(`/assets/`)']
     public += ['Path(`'+method+name+'`)' for name in ['sso.start_signin','sso.finish_logout',
                 'sso.session_status','sso.backchannel','push.worker']]
     route('erp-bootstrap',hosts['erp'],'erp',250,'('+' || '.join(public)+')',middleware=['identity-clean'])

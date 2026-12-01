@@ -406,7 +406,7 @@
           },
           {
             "matching_mode": "strict",
-            "url": "https://erp.example.com/app/mail-signed-in",
+            "url": "https://erp.example.com/mail-signed-in",
             "redirect_uri_type": "authorization"
           }
         ],

@@ -32,8 +32,8 @@ from frappe.utils import now_datetime
 from frappe.utils.password import decrypt, encrypt
 
 from erpnext_drive_integrations.custom_hr import domain, face, face_crowd, face_offline, face_settings
-from erpnext_drive_integrations.custom_hr.access import (is_manager, require_site, require_user, site_access,
-                                                         site_ids, supervised_users)
+from erpnext_drive_integrations.custom_hr.access import (HR_ROLES, is_hr_or_admin, is_manager, require_site,
+                                                         require_user, site_access, site_ids, supervised_users)
 from erpnext_drive_integrations.custom_hr.face_engine import EngineMissing, load
 
 ENROLMENT = 'Field Face Enrolment'
@@ -41,7 +41,6 @@ CONSENT = 'Biometric Consent'
 CHANGE = 'Field Face Change'
 BLOCKED = 'Blocked Face'
 REREGISTRATION = 'Field Face Reregistration'
-HR_ROLES = {'HR Manager', 'HR User'}
 MAXIMUM_PHOTOS = face.MAXIMUM_ANGLES
 NO_CLEAR_FACE = 'No single clear face was found in a photograph. Capture it again in good light.'
 
@@ -163,7 +162,7 @@ def may_enrol(user, site, supervisor):
 
 def may_register(user, site, supervisor):
     """Who registers a worker's face (the MD and the owner, 1 December 2026): the worker's own team, their responsible
-    supervisor or the engineer assigned to that supervisor at that site; HR and the Field Attendance Manager through
+    supervisor or the engineer assigned to that supervisor at that site; HR and the admin through
     `require_registrar`. Not the project manager: they confirm registrations on the server (`may_confirm`) and see a
     worker's standing (`may_enrol`), and their phone gets no face files (`needs_face_part`)."""
     if not site:
@@ -174,7 +173,10 @@ def may_register(user, site, supervisor):
 
 
 def require_registrar(employee, user):
-    """HR, a Field Attendance Manager, or the worker's own supervisor or engineer (`may_register`)."""
+    """HR, the admin, or the worker's own supervisor or engineer (`may_register`). Nobody registers their own face,
+    HR and the admin included (the MD, 1 December 2026): HR registers staff faces at the office."""
+    if frappe.db.get_value('Employee', employee, 'user_id') == user:
+        refuse('You cannot register your own face. HR registers it.', 'not_allowed', frappe.PermissionError)
     if is_manager(user) or HR_ROLES & set(frappe.get_roles(user)):
         return
     if not may_register(user, worker_site(employee), worker_supervisor(employee)):
@@ -186,8 +188,8 @@ def may_remove(user):
     """Who may remove a face (owner, 1 December 2026: "face will be removed only on certain conditions, not at will
     ... HR and Admin only can do that. Project Manager as an approving authority can never do transactional
     operations such as enrolling and removing"): HR (`HR_ROLES`) and the admin (System Manager, or the user
-    Administrator). Not a project manager, supervisor or engineer, and not by the Field Attendance Manager role."""
-    return user == 'Administrator' or bool((HR_ROLES | {'System Manager'}) & set(frappe.get_roles(user)))
+    Administrator). Not a project manager, supervisor or engineer."""
+    return is_hr_or_admin(user)
 
 
 def is_hr(user):
@@ -1034,7 +1036,7 @@ def identify(site, photo, shift=None, live_step=None, employee=None, attempt_id=
 
 
 def sites_for_faces():
-    """The sites this person may use for face enrolment or attendance by face: HR and the Field Attendance Manager
+    """The sites this person may use for face enrolment or attendance by face: HR and the admin
     see every enabled site (they may enrol anyone); everyone else their own sites."""
     require_enabled()
     user = require_user()

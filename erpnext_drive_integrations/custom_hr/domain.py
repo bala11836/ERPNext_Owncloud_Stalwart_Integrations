@@ -61,11 +61,27 @@ def validate_work_mode(required, status, mode, asset, allowed_assets):
 def validate_transfer(actor, current_supervisor, destination, approver, base_locked=False, shift_locked=False):
     if not destination or destination == current_supervisor:
         raise RuleError('Choose a different responsible supervisor.')
-    if not approver:
+    if not approver:  # `approver`: HR or the admin (owner, 1 December 2026), whose move is reserved
         if actor != current_supervisor:
-            raise RuleError('Only the responsible supervisor or site approver can transfer this worker.')
+            raise RuleError('Only the responsible supervisor, HR or the admin can transfer this worker.', 'not_allowed')
         if base_locked or shift_locked:
-            raise RuleError('This assignment was made by an approver. Ask the approver to reassign it.')
+            raise RuleError('HR or the admin reserved this assignment. Ask HR to reassign it.', 'not_allowed')
+
+
+PM_ALSO_MARKS = ('A project manager approves and does not mark attendance: the same person cannot be the project '
+                 'manager and a supervisor or engineer of a site.')
+
+
+def project_managers_who_mark(members):
+    """The users a site lists, enabled, both as project manager (Approver) and as supervisor or engineer (Supervisor,
+    Verifier), sorted (owner, 1 December 2026: a project manager approves and never does transactional work such as
+    marking). `members` are rows with `user`, `team_role` and `enabled`."""
+    roles = {}
+    for m in members:
+        get = m.get if hasattr(m, 'get') else (lambda k, _m=m: getattr(_m, k, None))
+        if get('enabled') and get('user'):
+            roles.setdefault(get('user'), set()).add(get('team_role'))
+    return sorted(u for u, r in roles.items() if 'Approver' in r and r & {'Supervisor', 'Verifier'})
 
 
 def validate_reviewer(actor, captured_by, employee_user, eligible):
@@ -136,6 +152,19 @@ def checkin_allowed(blocked, allowed_roles, user_roles, user=None):
         return True
     allowed = {r.strip() for r in str(allowed_roles or '').replace(',', '\n').splitlines() if r.strip()}
     return bool(allowed & set(user_roles or ()))
+
+
+def may_hr_confirm(user, hr_or_admin, required, state, captured_by, employee_user):
+    """Who confirms a project manager's own check-in that needs it (owner, 1 December 2026): HR or the admin, never
+    the person themselves, and only while it waits (Submitted)."""
+    if not hr_or_admin:
+        raise RuleError('Only HR or the admin confirms this check-in.', 'not_allowed')
+    if not required:
+        raise RuleError('This check-in does not need HR’s confirmation.', 'not_for_hr')
+    if user in (captured_by, employee_user):
+        raise RuleError('You cannot confirm your own check-in.', 'not_allowed')
+    if state != 'Submitted':
+        raise RuleError('This check-in has already been decided.', 'already_decided')
 
 
 def skips_approval(offline, site_needs_approval, clash, own_site_approver=False, location_missing=False):
@@ -213,6 +242,20 @@ def own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon,
     if no_location:
         return None, None, None, True
     return (*validate_location(latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy), False)
+
+
+def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy):
+    """(latitude, longitude, accuracy, missing, outside) for a site approver's (project manager's) own check-in at
+    their own site (owner, 1 December 2026: they go out on official work, so the fence does not stop them). Without a
+    location, or outside the fence, it is accepted and marked; the location must still be a real one, accurate
+    enough. Everyone else's own check-in keeps `own_location`."""
+    if no_location:
+        return None, None, None, True, False
+    lat, lon, acc = coordinates(latitude, longitude, accuracy)
+    if acc > maximum_accuracy:
+        raise RuleError('GPS is not accurate enough. Move outdoors and fetch the location again.', 'location_inaccurate')
+    outside = radius > 0 and distance_metres(lat, lon, float(site_lat), float(site_lon)) > radius
+    return lat, lon, acc, False, bool(outside)
 
 
 def may_correct(entry_type, captured_by, user, state, reason):

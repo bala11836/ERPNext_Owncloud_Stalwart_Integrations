@@ -238,7 +238,7 @@ class RegistrationDecision(Base):
 
 class FacePartRoles(Base):
     """The MD and the owner, 1 December 2026: project managers get no face files; supervisors and engineers of an
-    enabled site, HR and the Field Attendance Manager do."""
+    enabled site, HR and the admin do."""
 
     def test_a_project_manager_gets_no_face_files(self):
         from erpnext_drive_integrations.custom_hr import access

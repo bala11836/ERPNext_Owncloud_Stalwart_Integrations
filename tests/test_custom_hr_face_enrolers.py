@@ -44,9 +44,9 @@ MEMBERS = {
     ('site-2', 'Approver'): {'elsewhere'},
 }
 ENGINEERS = {('site-1', 'eng'): ['sup'], ('site-1', 'other-eng'): ['other-sup']}
-ROLES = {'hr': {'HR User'}, 'hr-manager': {'HR Manager'}, 'admin': {'System Manager'},
+ROLES = {'hr': {'HR User'}, 'hr-manager': {'HR Manager'}, 'admin': {'System Manager'}, 'self-hr': {'HR Manager'},
          'manager': {'Field Attendance Manager'}}
-ASSIGNMENT = {'worker': ('site-1', 'sup'), 'unassigned': (None, None)}
+ASSIGNMENT = {'worker': ('site-1', 'sup'), 'unassigned': (None, None), 'self': ('site-1', 'sup')}
 
 
 class WhoMayEnrol(unittest.TestCase):
@@ -55,8 +55,11 @@ class WhoMayEnrol(unittest.TestCase):
                       ('is_manager', 'site_access', 'supervised_users', 'worker_site', 'worker_supervisor',
                        'require_user')}
         self.saved_frappe = {name: getattr(FRAPPE, name, None) for name in ('throw', 'get_roles', 'PermissionError',
-                                                                            'local')}
+                                                                            'local', 'db')}
         FRAPPE.local = types.SimpleNamespace(response={})
+        # Each employee's own user (only `self-hr`'s record is linked to its user, for the own-face rule).
+        FRAPPE.db = types.SimpleNamespace(get_value=lambda doctype, name, field=None, **k:
+                                          'self-hr' if (doctype, name, field) == ('Employee', 'self', 'user_id') else None)
         FRAPPE.PermissionError = Refused  # only while these tests run, so other suites keep their own stand-in
         face_service.is_manager = lambda user: user == 'manager'
         face_service.site_access = lambda site, role, user: user in MEMBERS.get((site, role), set())
@@ -110,6 +113,14 @@ class WhoMayEnrol(unittest.TestCase):
                 face_service.withdraw('worker', 'wrong_face')
             self.assertEqual(str(refused.exception), 'Only HR or the admin can remove a face. Tell HR.', user)
             self.assertEqual(FRAPPE.local.response.get('code'), 'not_allowed', user)
+
+    def test_nobody_registers_their_own_face_hr_included(self):
+        # The MD, 1 December 2026: HR registers staff faces at the office; nobody registers their own.
+        with self.assertRaises(Refused) as refused:
+            face_service.require_registrar('self', 'self-hr')
+        self.assertEqual(str(refused.exception), 'You cannot register your own face. HR registers it.')
+        self.assertEqual(FRAPPE.local.response.get('code'), 'not_allowed')
+        self.assertTrue(self.allowed('hr', 'self'), 'another HR person registers it')
 
     def test_the_workers_own_supervisor_and_their_engineer(self):
         self.assertTrue(self.allowed('sup'))

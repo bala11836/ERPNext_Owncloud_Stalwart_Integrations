@@ -1,6 +1,6 @@
 import frappe
 from frappe.utils import now_datetime, nowdate, cint
-from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, entry_access, self_sites, supervised_users, can_verify, approval_access
+from erpnext_drive_integrations.custom_hr.access import require_user, require_site, require_manager, site_ids, site_access, is_manager, is_hr_or_admin, entry_access, self_sites, supervised_users, can_verify, approval_access
 from erpnext_drive_integrations.custom_hr import attendance_exception, contract, domain, face_settings, request_log, service
 
 
@@ -55,8 +55,10 @@ def bootstrap():
 
 @frappe.whitelist(methods=['GET','POST'])
 def team(site,shift,search='',offset=0):
-    user=require_user();location=require_site(site);details=service.shift_details(location,shift)
-    can_approve=site_access(site,'Approver',user)
+    user=require_user();may_move=is_hr_or_admin(user)  # owner, 1 December 2026: HR and the admin move workers
+    location=frappe.get_doc('Field Site',site) if may_move and not site_access(site,None,user) else require_site(site)
+    details=service.shift_details(location,shift)
+    can_approve=site_access(site,'Approver',user) or may_move  # who sees the whole site's team
     values={'site':site,'day':details['attendance_date'],'shift':shift,'user':user,'q':'%'+str(search or '')[:100]+'%'}
     join="""FROM `tabField Worker Assignment` a JOIN `tabEmployee` e ON e.name=a.employee
         LEFT JOIN `tabField Shift Allocation` x ON x.employee=a.employee AND x.attendance_date=%(day)s AND x.shift=%(shift)s
@@ -83,7 +85,7 @@ def team(site,shift,search='',offset=0):
         row.can_edit = bool(row.entry and row.captured_by == user and row.state in ('Draft', 'Returned')
                             and (can_capture and row.responsible_supervisor == user
                                  or row.supervisor == row.responsible_supervisor and row.supervisor in subteam))
-        row.can_transfer = can_approve or (own and can_capture and not row.locked)
+        row.can_transfer = may_move or (own and can_capture and not row.locked)
         row.pop('responsible_supervisor', None)
         row.pop('captured_by',None)
     return dict(workers=rows,total=counts.total,truncated=counts.total>500,attendance_date=details['attendance_date'],missing=cint(counts.missing))
@@ -97,6 +99,7 @@ def entry(name):
             'remarks','review_remarks','photo','latitude','longitude','accuracy_m','location_missing','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_at','captured_by','responsible_supervisor','verified_by','verified_at','verification_method','revision','request_id','attendance','machine_required',
             'face_chosen_by','face_score','face_registration_unconfirmed','hand_photo_check','hand_photo_mismatch',
             'verification_flagged','verification_remarks']
+    fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
     result={f:doc.get(f) for f in fields}
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
@@ -151,7 +154,7 @@ def approvals(site,shift=None):
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged',
-    ).where(eligible)
+    ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
     docs = query.orderby(entry_table.submitted_at).limit(200).run(as_dict=True)
@@ -200,6 +203,18 @@ def submit(name, request_id=None):
 @frappe.whitelist(methods=['POST'])
 def review(name, decision, remarks='', revision=None, request_id=None):
     return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name)
+
+
+@frappe.whitelist(methods=['GET'])
+def hr_confirmations():
+    """A project manager's own check-ins away from the site, waiting for HR or the admin (owner, 1 December 2026)."""
+    return service.hr_confirmations()
+
+
+@frappe.whitelist(methods=['POST'])
+def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
+    return request_log.once('hr_confirm', request_id, lambda: service.hr_confirm(name, decision, remarks, revision),
+                            name)
 
 
 @frappe.whitelist(methods=['POST'])
@@ -418,7 +433,7 @@ def face_queue_mine(site):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_queue_resolve(name,employee,work_mode='Not applicable',asset=None,remarks=''):
+def face_queue_resolve(name,employee=None,work_mode='Not applicable',asset=None,remarks=''):
     from erpnext_drive_integrations.custom_hr import face_queue
     return face_queue.resolve(name,employee,work_mode,asset,remarks)
 

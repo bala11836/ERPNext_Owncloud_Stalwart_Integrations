@@ -47,6 +47,12 @@ class FieldSiteBase(Document):
                     frappe.throw(f'{member.user} must be enabled and have the {role} role first.')
         if not any(m.enabled and m.team_role=='Approver' for m in self.members):
             frappe.throw('Add at least one attendance approver.')
+        # Owner, 1 December 2026: the project manager approves and never marks; checked whenever a site is saved
+        # (sites saved before keep their members until then; service.sites_with_project_managers_who_mark lists them).
+        from erpnext_drive_integrations.custom_hr.domain import PM_ALSO_MARKS, project_managers_who_mark
+        if project_managers_who_mark(self.members):
+            frappe.local.response['code']='pm_also_marks'
+            frappe.throw(PM_ALSO_MARKS)
         verifiers = {m.user for m in self.members if m.enabled and m.team_role == 'Verifier'}
         for member in self.members:
             if not member.enabled or not member.verifier:

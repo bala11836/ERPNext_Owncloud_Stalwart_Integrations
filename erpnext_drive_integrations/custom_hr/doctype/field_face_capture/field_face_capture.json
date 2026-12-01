@@ -27,6 +27,7 @@
     "candidates",
     "note",
     "employee",
+    "suggested_employee",
     "entry",
     "resolved_by",
     "resolved_at",
@@ -184,6 +185,14 @@
       "read_only": 1
     },
     {
+      "fieldname": "suggested_employee",
+      "label": "Worker the server suggests",
+      "fieldtype": "Link",
+      "options": "Employee",
+      "read_only": 1,
+      "description": "The worker the server's own face match found for this capture (owner, 1 December 2026): the project manager may approve only this worker, or reject the capture. Empty: no suggestion; reject only."
+    },
+    {
       "fieldname": "entry",
       "label": "Attendance entry",
       "fieldtype": "Link",
@@ -278,11 +287,6 @@
     }
   ],
   "permissions": [
-    {
-      "role": "Field Attendance Manager",
-      "read": 1,
-      "report": 1
-    },
     {
       "role": "System Manager",
       "read": 1,

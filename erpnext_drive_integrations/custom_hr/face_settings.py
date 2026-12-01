@@ -4,7 +4,7 @@ Every limit in the face SOP is an operational choice, set per deployment in the 
 Settings** (Desk: /app/field-face-settings). Each setting ships with the default below and an allowed range that
 `validate` enforces when the settings are saved, so a setting can never break the system or weaken security below a
 floor. The security numbers (`owner_only`) can be changed only by a System Manager (the owner); HR managers and the
-Field Attendance Manager can change the others. Changes are logged by Frappe's version history (track changes).
+admin can change the others. Changes are logged by Frappe's version history (track changes).
 
 An empty field means "the default". For the two numbers that site config `custom_hr_face` -> `thresholds` already
 held (`match`, `margin`), that older value is read when the field is empty, so existing sites keep their line until

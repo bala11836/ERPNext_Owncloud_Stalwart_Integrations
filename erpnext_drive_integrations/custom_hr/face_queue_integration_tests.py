@@ -74,7 +74,7 @@ def run():
             doctype='Field Site', site_name=token, company=company, project=project.name, day_shift=day.name,
             night_shift=night.name, enabled=1, maximum_accuracy_m=200,
             members=[{'user': u, 'team_role': r, 'enabled': 1} for u, r in
-                     [(a, 'Supervisor'), (b, 'Supervisor'), (boss, 'Approver'), (a, 'Approver'), (c, 'Supervisor'),
+                     [(a, 'Supervisor'), (b, 'Supervisor'), (boss, 'Approver'), (c, 'Supervisor'),
                       (eng, 'Verifier'), (other_eng, 'Verifier')]])).insert(
             ignore_permissions=True)
 
@@ -145,26 +145,24 @@ def run():
         denied('another user cannot reuse a capture identifier', lambda: face_queue.add(first))
         frappe.set_user(boss)
         check('the project manager sees it', doc.name in [r.name for r in face_queue.pending(site.name)])
-        denied('a worker outside the capturing supervisor\'s team is refused', lambda: face_queue.resolve(doc.name, of_a.name))
+        # Owner, 1 December 2026: the project manager approves only the server's suggestion, or rejects.
+        check('without a suggestion the list says so', not next(r for r in face_queue.pending(site.name)
+                                                                 if r.name == doc.name).can_approve)
+        denied('no suggestion: nobody is chosen by name', lambda: face_queue.resolve(doc.name, plain.name))
         check('the refused choice left the capture waiting', item(doc.name).state == 'Needs review')
-        done = face_queue.resolve(doc.name, plain.name, remarks='Synthetic check')
-        entry = frappe.get_doc('Field Attendance Entry', done['entry'])
-        files.append(entry.photo)
-        check('resolved: the entry is recorded in the supervisor\'s name and submitted',
-              done['state'] == 'Resolved' and entry.captured_by == b and entry.state == 'Submitted'
-              and entry.employee == plain.name and not entry.attendance)
-        check('the entry keeps the photograph and the validated place',
-              entry.photo.startswith('/private/files/') and float(entry.latitude) == 17)
-        check('the queue gave up its own copy of the photograph',
-              not item(doc.name).photo and not frappe.db.exists('File', {'attached_to_doctype': 'Field Face Capture',
-                                                                          'attached_to_name': doc.name}))
+        out = face_queue.reject(doc.name, 'No worker suggested')
+        check('the rejection opens an attendance exception naming the capture', out['exception'] and
+              frappe.db.get_value('Field Attendance Exception', out['exception'], ['face_capture', 'kind', 'rejected_by'])
+              == (doc.name, 'Rejection', boss))
+        check('the supervisor is told to mark the worker again', frappe.db.exists(
+            'Notification Log', {'for_user': b, 'document_name': doc.name,
+                                 'subject': 'A face capture was rejected: mark the worker again'}))
         denied('a decided capture cannot be decided again', lambda: face_queue.reject(doc.name, 'again'))
 
-        # 2. The project manager cannot decide their own capture; a rejection needs a reason.
+        # 2. A rejection needs a reason.
         frappe.set_user(a)
         own = item(face_queue.add(payload())['name'])
         files.append(own.photo)
-        denied('an approver cannot decide their own capture', lambda: face_queue.reject(own.name, 'mine'))
         frappe.set_user(boss)
         denied('a rejection needs a reason', lambda: face_queue.reject(own.name, ' '))
         rejected = face_queue.reject(own.name, 'Photograph of a photograph')
@@ -200,6 +198,8 @@ def run():
               waiting.state == 'Needs review' and waiting.decision == 'match' and 'not recorded' in waiting.note
               and not waiting.entry)
         frappe.set_user(boss)
+        denied('another worker than the suggested one is refused',
+               lambda: face_queue.resolve(waiting.name, plain.name, work_mode='Standby'))
         completed = face_queue.resolve(waiting.name, operator.name, work_mode='Standby')
         check('the project manager completes it with the allocation', completed['state'] == 'Resolved'
               and frappe.db.get_value('Field Attendance Entry', completed['entry'], 'work_mode') == 'Standby')

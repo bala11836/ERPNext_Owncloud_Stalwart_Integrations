@@ -42,7 +42,11 @@ def run():
         night=frappe.get_doc(dict(doctype='Shift Type',name=token+' Night',start_time='20:00:00',end_time='08:00:00',enable_auto_attendance=0)).insert(ignore_permissions=True)
         project=frappe.get_doc(dict(doctype='Project',project_name=token,company=company,status='Open')).insert(ignore_permissions=True)
         site=frappe.get_doc(dict(doctype='Field Site',site_name=token,company=company,project=project.name,day_shift=day.name,night_shift=night.name,enabled=1,maximum_accuracy_m=200,
-            members=[{'user':u,'team_role':r,'enabled':1} for u,r in [(a,'Supervisor'),(b,'Supervisor'),(c,'Supervisor'),(boss,'Approver'),(a,'Approver')]])).insert(ignore_permissions=True)
+            members=[{'user':u,'team_role':r,'enabled':1} for u,r in [(a,'Supervisor'),(b,'Supervisor'),(c,'Supervisor'),(boss,'Approver')]])).insert(ignore_permissions=True)
+        # Owner, 1 December 2026: a site's project manager cannot also be its supervisor or engineer.
+        site.append('members',{'user':a,'team_role':'Approver','enabled':1})
+        denied('the same person cannot be the project manager and a supervisor of a site',lambda:site.save(ignore_permissions=True))
+        site.reload()
         w=worker('one');w2=worker('two');w3=worker('three')
         details=service.shift_details(site,day.name)
         from PIL import Image
@@ -145,9 +149,11 @@ def run():
         frappe.set_user(b)
         denied('wrong supervisor cannot transfer',lambda:service.transfer([w2.name],site.name,c,'Ongoing',day.name))
         frappe.set_user('Administrator')
-        # a also has approver membership, so use b->c to prove the pure peer rule.
         service.transfer([w2.name],site.name,b,'Ongoing',day.name)
+        # Owner, 1 December 2026: HR and the admin move workers; the project manager never does.
         frappe.set_user(boss)
+        denied('the project manager cannot move workers',lambda:service.transfer([w2.name],site.name,c,'This shift',night.name))
+        frappe.set_user(hr)
         service.transfer([w2.name],site.name,c,'This shift',night.name)
         frappe.set_user(b)
         denied('locked ongoing assignment cannot be moved by peer',lambda:service.transfer([w2.name],site.name,c,'Ongoing',day.name))
@@ -264,13 +270,12 @@ def run():
         frappe.set_user(staff);guards.block_frappe_hr_checkin(log);check('Frappe HR check-in is open once the admin unticks the box',True)
         # Same-site hierarchy with a distinct final approver.
         frappe.set_user('Administrator')
-        engineer = user('engineer', ['Field Attendance Verifier', 'Field Attendance Approver'])
+        engineer = user('engineer', ['Field Attendance Verifier', 'Field Attendance Approver'])  # both roles, one place
         peer = user('peer-engineer', ['Field Attendance Verifier'])
         site.reload()
         site.approval_required = 1
         site.engineer_verification = 1  # the engineer's check is a site setting, off by default
         site.append('members', dict(user=engineer, team_role='Verifier', enabled=1))
-        site.append('members', dict(user=engineer, team_role='Approver', enabled=1))
         site.append('members', dict(user=peer, team_role='Verifier', enabled=1))
         for member in site.members:
             if member.user == b and member.team_role == 'Supervisor':
@@ -285,7 +290,7 @@ def run():
             values.update(kwargs)
             return values
 
-        frappe.set_user(boss)
+        frappe.set_user(hr)
         service.transfer([automatic.name], site.name, b, 'This shift', day.name)
         frappe.set_user(engineer)
         check('engineer roster uses the effective shift supervisor',

@@ -150,19 +150,12 @@
       "read": 1
     },
     {
-      "role": "Field Attendance Manager",
+      "role": "System Manager",
       "read": 1,
       "write": 1,
       "create": 1,
       "report": 1,
       "export": 1
-    },
-    {
-      "role": "System Manager",
-      "read": 1,
-      "write": 1,
-      "create": 1,
-      "report": 1
     },
     {
       "role": "Field Supervisor",

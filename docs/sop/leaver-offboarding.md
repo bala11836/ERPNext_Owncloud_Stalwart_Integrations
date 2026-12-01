@@ -16,7 +16,8 @@ built, the admin does it by hand from this list on the day HR records the exit.
 
 - **HR:** records the exit in Frappe HR and tells the admin the last working day.
 - **Admin:** closes the accounts and memberships.
-- **Project manager:** reassigns the leaver's team and approvals.
+- **HR or the admin:** moves the leaver's workers to another supervisor (owner, 1 December 2026: a project manager
+  never moves workers). **The admin:** changes the site's members (approvals).
 - **Owner:** decides the open points below.
 
 ## When
@@ -32,7 +33,7 @@ told where that is possible; steps 2 and 3 first.
    invitation; end all their sessions; remove them from every group (approved users, exception group, testers,
    archive readers).
 3. **ERP (admin):** disable the person's ERP user; check that no API key or token is left on it.
-4. **Attendance (project manager, then admin):** if the person was a supervisor, engineer or approver, reassign
+4. **Attendance (HR or the admin):** if the person was a supervisor, engineer or approver, reassign
    their workers and approvals first (the system refuses to remove a supervisor who still has active workers), then
    remove them from every Field Site. Decide their own waiting attendance entries before the account closes.
 5. **Mail (admin):** remove the person from every shared mailbox and send-as right. Mailboxes are shared in the

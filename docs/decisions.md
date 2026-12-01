@@ -6,6 +6,54 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### A project manager approves and never does transactional work: moves, the face queue, their own check-in; the admin is the System Manager
+
+- **Moving workers: HR and the admin only (owner, 1 December 2026).** `api.move` (`service.transfer`) is for HR (HR
+  Manager, HR User) and the admin (System Manager, Administrator): any worker of the site, to another of its
+  supervisors, and the move is reserved (`locked`), as an approver's was. The worker's own supervisor keeps their
+  existing right to move their own team's workers (ongoing, or for one shift as a temporary assignee), never a
+  reserved one. A project manager (site approver) or an engineer is refused (`not_allowed`, "Only HR or the admin can
+  move workers."). `team` answers `can_transfer` the same way and lets HR and the admin read a site's team. There is
+  no move between sites; `enroll` (the admin) is the only other assignment path, and no approver could use it.
+- **The face queue: approve the server's suggestion or reject (owner, 1 December 2026).** A capture keeps the worker
+  the server's own face match found (`suggested_employee` on Field Face Capture; the queue's match, or the server's
+  match in a synced capture's re-check). `face_queue_resolve` approves only that worker (`not_suggested` for any other,
+  `no_suggestion` when there is none: reject it) and records it as the server's match. Why one worker and not the
+  closest workers of an uncertain capture: choosing among look-alikes is choosing by name, which the project manager
+  never does. A rejection opens a P156 attendance exception (kind Rejection; a capture is no entry, so the exception
+  names it in the new field `face_capture`, with the suggested worker as `employee`) and tells the supervisor to mark
+  the worker again under the hand-marking rules. The lists answer `suggested_employee` and `can_approve`; the
+  supervisor's own list never names the suggestion. The web page's queue now offers only "Approve the suggested
+  worker" and "Reject".
+- **A project manager's own check-in away from the site (owner, 1 December 2026).** A site approver checking in at
+  their own site has no fence, since they go out on official work: outside the fence or without a location it is
+  accepted, marked (`outside_fence`, `hr_confirmation_required` on Field Attendance Entry), never approved
+  automatically and never sent to the site's approvers; HR and the admin are told (bell and Inbox, no names) and
+  confirm or reject it with the new calls `hr_confirmations` and `hr_confirm` (through the request log; who and when
+  in `hr_confirmed_by`, `hr_confirmed_at`; a rejection opens an exception, as every rejection does). `review` refuses
+  such an entry. Inside the fence, self-approval stays as before. The location must still be accurate and real, and
+  the check-out keeps the fence (not decided; the automatic check-out closes the day). Everyone else keeps the fence.
+- **The admin is the System Manager; "Field Attendance Manager" is retired (owner, 1 December 2026, "all as
+  recommended").** `access.is_manager` is the user Administrator or a System Manager; the role is no longer created on
+  install or migrate, and its permissions on the custom_hr doctypes are merged into the System Manager's (export
+  added where it had it); texts say "the admin". The role is not deleted in code: a site may still have users holding
+  it, and it gives nothing here any more. **At release, the owner's agent checks which production users hold it and
+  gives them System Manager or HR as the owner decides.**
+- **One person, one place at a site (owner, 1 December 2026, "all as recommended").** The Field Site refuses a site
+  whose enabled members make one person both its project manager and a supervisor or engineer
+  (`pm_also_marks`: "A project manager approves and does not mark attendance: the same person cannot be the project
+  manager and a supervisor or engineer of a site."). Existing data is not changed: the rule applies when a site is
+  next saved, and `service.sites_with_project_managers_who_mark` lists the sites that break it (read only) so the
+  owner's agent can show them before release.
+- **Nobody registers their own face (the MD, 1 December 2026).** `require_registrar` refuses when the worker's Employee
+  is linked to the registering user, HR and the admin included ("You cannot register your own face. HR registers
+  it.", `not_allowed`); HR registers staff faces at the office.
+- **Where:** `access.py` (`is_manager`, `is_hr_or_admin`, `HR_ROLES`), `service.py` (`transfer`, `self_capture`,
+  `hr_confirm`, `hr_confirmations`, `sites_with_project_managers_who_mark`), `domain.py` (`approver_own_location`,
+  `may_hr_confirm`, `project_managers_who_mark`), `face_queue.py`, `face_sync.py`, `attendance_exception.py`,
+  `face_service.py` (`require_registrar`), `guards.py`, `api.py`, `setup.py`, the doctype permissions, the web page's
+  queue; tests in `tests/test_custom_hr_roles_and_moves.py` and the updated suites.
+
 ### Team marking by face at every site; a face is removed only by HR or the admin; only the project manager confirms a registration (P155)
 
 - **No per-site face switch (owner, 1 December 2026: "go with what my colleague wanted"; the MD: team (field)

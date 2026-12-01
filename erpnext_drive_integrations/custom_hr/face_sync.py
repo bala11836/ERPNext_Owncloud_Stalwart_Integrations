@@ -218,6 +218,8 @@ def _capture(item, user, phone, limits, model, touched):
     doc.decision, doc.server_score, doc.result = server.get('decision'), server.get('score'), verdict['result']
     doc.employee = None
     doc.candidates = '[]'
+    # The server's own match, the only worker the project manager may approve (owner, 1 December 2026).
+    doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None
     doc.hr_told = 1 if verdict['hr'] else 0
 
     if verdict['pick']:

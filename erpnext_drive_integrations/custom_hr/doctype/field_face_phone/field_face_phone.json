@@ -226,11 +226,6 @@
       "report": 1
     },
     {
-      "role": "Field Attendance Manager",
-      "read": 1,
-      "report": 1
-    },
-    {
       "role": "System Manager",
       "read": 1,
       "report": 1

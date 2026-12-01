@@ -487,10 +487,10 @@ class Settings(Base):
 
     def test_review_roles_default_and_floor(self):
         r = self.m.rules
-        existing = {'HR Manager', 'System Manager', 'Field Attendance Manager', 'Field Supervisor'}
+        existing = {'HR Manager', 'System Manager', 'Accounts Manager', 'Field Supervisor'}
         self.assertEqual(r.settings({})['review_roles'], ('HR Manager', 'System Manager'))
-        self.assertEqual(r.settings({'review_roles': 'HR Manager, Field Attendance Manager\nHR Manager'},
-                                    existing)['review_roles'], ('HR Manager', 'Field Attendance Manager'))
+        self.assertEqual(r.settings({'review_roles': 'HR Manager, Accounts Manager\nHR Manager'},
+                                    existing)['review_roles'], ('HR Manager', 'Accounts Manager'))
         cases = (('Field Supervisor', 'role_not_allowed'), ('Field Attendance Approver', 'role_not_allowed'),
                  ('Guest', 'role_not_allowed'), ('Nobody Role', 'role_unknown'))
         for roles, code in cases:

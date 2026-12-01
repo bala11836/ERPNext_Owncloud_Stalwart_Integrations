@@ -26,8 +26,8 @@ import frappe
 from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import face_crypto, face_offline, face_service
-from erpnext_drive_integrations.custom_hr.access import (MANAGER, SUPERVISOR, VERIFIER, is_manager,
-                                                         require_user, site_ids)
+from erpnext_drive_integrations.custom_hr.access import (SUPERVISOR, VERIFIER, is_manager, require_user,
+                                                         site_ids)
 
 PHONE = 'Field Face Phone'
 CHANGE = 'Field Face Change'
@@ -46,11 +46,11 @@ refuse = face_service.refuse
 # ---------- who may have the face part ----------
 
 def needs_face_part(user):
-    """HR, the Field Attendance Manager, or an enabled member of an enabled site as supervisor or engineer: the people
+    """HR, the admin, or an enabled member of an enabled site as supervisor or engineer: the people
     who register faces or take field attendance. Not project managers (the MD and the owner, 1 December 2026): they
     decide on the server and need no face files. P141 makes this list the admin setting `face_part_roles`."""
     roles = set(frappe.get_roles(user))
-    if is_manager(user) or MANAGER in roles or face_service.HR_ROLES & roles:
+    if is_manager(user) or face_service.HR_ROLES & roles:
         return True
     if not ({SUPERVISOR, VERIFIER} & roles):
         return False
@@ -319,11 +319,10 @@ def status(device_id):
 
 
 def revoke(name, reason):
-    """Take the face part away from one phone (a lost or stolen phone; HR, the Field Attendance Manager or a System
-    Manager). The phone wipes at its next contact and after the days without contact in any case."""
+    """Take the face part away from one phone (a lost or stolen phone; an HR manager or the admin). The phone wipes at its next contact and after the days without contact in any case."""
     user = require_user()
     if not (is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
-        refuse('Only HR or the Field Attendance Manager can remove a phone’s face part.', 'not_allowed',
+        refuse('Only HR or the admin can remove a phone’s face part.', 'not_allowed',
                frappe.PermissionError)
     reason = str(reason or '').strip()
     if not 3 <= len(reason) <= 300:
@@ -336,12 +335,12 @@ def revoke(name, reason):
 
 
 def lift(name, reason):
-    """Lift a removal (HR or the Field Attendance Manager, with a reason; kept in the record's version history), so
+    """Lift a removal (an HR manager or the admin, with a reason; kept in the record's version history), so
     the person, or a phone with that key, may register again. The phone itself stays removed until it registers
     again with a new challenge."""
     user = require_user()
     if not (is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
-        refuse('Only HR or the Field Attendance Manager can lift a phone’s removal.', 'not_allowed',
+        refuse('Only HR or the admin can lift a phone’s removal.', 'not_allowed',
                frappe.PermissionError)
     reason = str(reason or '').strip()
     if not 10 <= len(reason) <= 300:

@@ -183,7 +183,8 @@ class SecondRegistration(unittest.TestCase):
         self.assertNotIn('CONFIRMER_ROLE', rule)
         confirm = body(FACE, 'confirm_registration')
         self.assertLess(confirm.index('require_enabled()'), confirm.index('may_confirm('))
-        self.assertLess(confirm.index("'worker_has_no_site'"), confirm.index('may_confirm('))
+        self.assertLess(confirm.index('may_confirm('), confirm.index("'worker_has_no_site'"),
+                        'the permission first (the coordinator, 1 December 2026)')
         self.assertIn('templates=doc.pending_templates', confirm)
 
     def test_that_days_attendance_goes_to_the_project_manager_marked(self):

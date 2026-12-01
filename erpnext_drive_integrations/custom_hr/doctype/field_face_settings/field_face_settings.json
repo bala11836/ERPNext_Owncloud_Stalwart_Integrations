@@ -232,16 +232,6 @@
       "role": "HR Manager",
       "permlevel": 1,
       "read": 1
-    },
-    {
-      "role": "Field Attendance Manager",
-      "read": 1,
-      "write": 1
-    },
-    {
-      "role": "Field Attendance Manager",
-      "permlevel": 1,
-      "read": 1
     }
   ],
   "sort_field": "modified",

@@ -48,6 +48,8 @@ CODES = (
     'photo_needed', 'match_not_confirmed',
     # Owner, 1 December 2026: a face registration is confirmed only by the project manager of the worker's site.
     'worker_has_no_site',
+    # Owner, 1 December 2026: the project manager approves the face queue's suggestion or rejects the capture.
+    'no_suggestion', 'not_suggested',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 

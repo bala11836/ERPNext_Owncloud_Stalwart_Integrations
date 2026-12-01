@@ -9,6 +9,7 @@
   "field_order": [
     "kind",
     "entry",
+    "face_capture",
     "site",
     "project",
     "employee",
@@ -63,6 +64,16 @@
       "in_list_view": 1,
       "description": "A rejection only; unique where set.",
       "search_index": 1
+    },
+    {
+      "fieldname": "face_capture",
+      "label": "Face capture",
+      "fieldtype": "Link",
+      "options": "Field Face Capture",
+      "read_only": 1,
+      "unique": 1,
+      "search_index": 1,
+      "description": "A rejected face capture (it has no attendance entry); unique where set."
     },
     {
       "fieldname": "site",

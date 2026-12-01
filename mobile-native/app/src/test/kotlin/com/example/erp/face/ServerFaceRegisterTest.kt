@@ -1,8 +1,10 @@
 package com.example.erp.face
 
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,15 +12,19 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.example.erp.app.FaceRegistrar
 import com.example.erp.core.Agreement
 import com.example.erp.core.EnrolShot
 import com.example.erp.core.Enrolled
 import com.example.erp.core.FacePerson
 import com.example.erp.core.FaceRegistration
+import com.example.erp.core.People
+import com.example.erp.core.Unanswered
 import com.example.erp.core.WorkerFace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,9 +32,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Registering faces through the server (FaceRegister's ServerFaceRegister), against a stand-in server and a stand-in
- * capture: the consent for one named worker, the request ID kept until a final answer, never one's own face, and the
- * server's answers on the screen. Synthetic data only.
+ * Registering, re-registering and removing faces through the server (FaceRegister's ServerFaceRegister), against a
+ * stand-in server and a stand-in capture: the consent for one named worker, one request ID per request and the same
+ * one only for "Send again", never one's own face, and the server's answers on the screen. Synthetic data only.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -40,22 +46,22 @@ class ServerFaceRegisterTest {
 
     private val saved = mutableListOf<Saved>()
     private val answers = ArrayDeque<Enrolled>()
-    private val ids = mutableMapOf<String, String>()
+    private val unanswered = mutableStateMapOf<String, Unanswered>()
     private val five = listOf(1.0 to 2.0, 3.0 to 2.0, 2.0 to 3.0, 1.0 to 4.0, 3.0 to 4.0)
+    private var people = People(listOf(
+        FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true),
+        FacePerson("EMP-2", "Worker Two", WorkerFace.WAITING_FOR_PM, true),
+        FacePerson("EMP-3", "Worker Three", WorkerFace.REGISTERED, true),
+        FacePerson("EMP-SUP", "The Supervisor", WorkerFace.NOT_REGISTERED, true),
+    ))
     private val registrar = FaceRegistrar(
         agreement = { done -> done(Agreement("v1", "The agreement for the test.")) },
-        people = { done ->
-            done(listOf(
-                FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true),
-                FacePerson("EMP-2", "Worker Two", WorkerFace.WAITING_FOR_PM, true),
-                FacePerson("EMP-SUP", "The Supervisor", WorkerFace.NOT_REGISTERED, true),
-            ))
-        },
+        people = { done -> done(people) },
         save = { method, args, done -> saved += Saved(method, args); done(answers.removeFirst()) },
     )
 
     private fun show(hrOrAdmin: Boolean = false) = compose.setContent {
-        ServerFaceRegister(true, {}, "EMP-SUP", registrar, hrOrAdmin, status = null, broken = null, ids = ids,
+        ServerFaceRegister(true, {}, "EMP-SUP", registrar, hrOrAdmin, status = null, broken = null, unanswered = unanswered,
             capture = { _, done -> done(EnrolCapture((1..3).map { EnrolShot("data:image/jpeg;base64,A$it==", five) }, listOf("blink"), true)) })
     }
 
@@ -63,11 +69,13 @@ class ServerFaceRegisterTest {
     private fun ticks() = compose.onAllNodes(isToggleable()).fetchSemanticsNodes()
     private fun tick(i: Int) = compose.onAllNodes(isToggleable())[i].performScrollTo().performClick()
     private fun take(name: String) = compose.onNode(hasText("Take the face of $name") and hasClickAction()).also { it.performScrollTo() }
+    private fun shown(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
+    private fun registerOne() { tap("Register Worker One"); tick(0); tick(1); take("Worker One").performClick() }
 
     @Test
     fun neverOnesOwnFace() {
         show()
-        compose.onNodeWithText("Worker One · not registered").assertExists()
+        shown("Worker One · not registered")
         assertEquals(0, compose.onAllNodesWithText("The Supervisor", substring = true).fetchSemanticsNodes().size)
     }
 
@@ -76,7 +84,7 @@ class ServerFaceRegisterTest {
         answers += Enrolled.Done(waiting = true, kind = "first")
         show()
         tap("Register Worker One")
-        compose.onNodeWithText("The agreement for the test.").assertExists()
+        shown("The agreement for the test.")
         take("Worker One").assertIsNotEnabled()
         tick(0)
         take("Worker One").assertIsNotEnabled()
@@ -92,47 +100,92 @@ class ServerFaceRegisterTest {
         assertEquals(FaceRegistration.ENROL, sent.method)
         assertEquals("EMP-2", sent.args["employee"])
         assertEquals("true", sent.args["straight_on"])
-        compose.onNodeWithText("Sent. Waiting for the project manager.").assertExists()
+        shown("Sent. Waiting for the project manager.")
         // After the registration the consent is gone.
         assertEquals(0, ticks().size)
     }
 
     @Test
-    fun noFinalAnswer_sendAgainIsTheSameRequest_aFinalOneEndsIt() {
+    fun sendAgainIsTheSameRequest_aFinalAnswerEndsIt_aNewRegistrationIsANewRequest() {
         answers += Enrolled.TryAgain("The server is still working on it. Try again in a moment: it is the same request.")
         answers += Enrolled.Done(waiting = false, kind = null)
-        answers += Enrolled.Refused("not_live", "The photo looks like a photo of a photo.")
+        answers += Enrolled.Refused("hr_identity_check_needed", FaceRegistration.AFTER_DELETION)
         show()
-        tap("Register Worker One")
-        tick(0); tick(1)
-        take("Worker One").performClick()
-        compose.onNodeWithText("The server is still working on it.", substring = true).assertExists()
+        registerOne()
+        shown("The server is still working on it.")
         tap("Send again")
-        assertEquals(2, saved.size)
         assertEquals(saved[0].args, saved[1].args)
-        assertEquals(saved[0].args["request_id"], saved[1].args["request_id"])
-        compose.onNodeWithText("Registered.").assertExists()
-        // A new registration of the same worker is a new request.
-        tap("Register Worker One")
-        tick(0); tick(1)
-        take("Worker One").performClick()
+        shown("Registered.")
+        assertTrue("nothing is left to send again", unanswered.isEmpty())
+        registerOne()
         assertNotEquals(saved[0].args["request_id"], saved[2].args["request_id"])
-        compose.onNodeWithText("The photo looks like a photo of a photo.").assertExists()
+        // R8: the server's refusal after a delete, said on the screen.
+        shown("Only HR or the admin can register it again.")
     }
 
     @Test
-    fun onlyHrAndTheAdminRemoveAFace_aSupervisorAsksForReRegistration() {
+    fun aNewCaptureAfterAnUnansweredSend_isANewRequest() {
+        answers += Enrolled.TryAgain("No answer came.")
+        answers += Enrolled.Done(waiting = true, kind = "first")
+        show()
+        registerOne()
+        shown("No answer came.")
+        // Not "Send again": the worker is captured again (the consent stays ticked for this worker until a final
+        // answer), so it is a new request with a new ID.
+        take("Worker One").assertIsEnabled().performClick()
+        assertNotEquals(saved[0].args["request_id"], saved[1].args["request_id"])
+        assertTrue("the older one is given up", unanswered.isEmpty())
+        assertEquals(0, compose.onAllNodes(hasText("Send again") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aReRegistrationIsAskedWithAReason_sendAgainUnderTheSameKey() {
+        answers += Enrolled.TryAgain("No answer came.")
+        answers += Enrolled.Done(waiting = false, kind = null)
+        answers += Enrolled.Done(waiting = false, kind = null)
+        show()
+        tap("Ask for re-registration")
+        compose.onNode(hasSetTextAction()).performTextInput("too short")
+        compose.onNode(hasText("Send the request") and hasClickAction()).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput(": the face changed")
+        tap("Send the request")
+        assertEquals(FaceRegistration.REREGISTRATION, saved[0].method)
+        assertEquals("too short: the face changed", saved[0].args["reason"])
+        assertEquals(setOf(FaceRegistration.key(FaceRegistration.REREGISTRATION, "EMP-3")), unanswered.keys)
+        tap("Send again")
+        assertEquals(saved[0].args["request_id"], saved[1].args["request_id"])
+        assertTrue("no ID is left behind to replay later", unanswered.isEmpty())
+        tap("Ask for re-registration")
+        compose.onNode(hasSetTextAction()).performTextInput("The face changed after an injury.")
+        tap("Send the request")
+        assertNotEquals(saved[0].args["request_id"], saved[2].args["request_id"])
+    }
+
+    @Test
+    fun onlyHrAndTheAdminRemoveAFace() {
         show(hrOrAdmin = false)
         assertEquals(0, compose.onAllNodesWithText("Remove the face").fetchSemanticsNodes().size)
     }
 
     @Test
-    fun hrMayRemoveAWaitingFace_forTheTwoReasonsOnly() {
+    fun aWrongFaceIsConfirmedBeforeItIsRemoved() {
         answers += Enrolled.Done(waiting = false, kind = null)
+        people = People(listOf(FacePerson("EMP-3", "Worker Three", WorkerFace.REGISTERED, true)))
         show(hrOrAdmin = true)
         tap("Remove the face")
         tap("Wrong face found")
+        shown(FaceRegistration.WRONG_FACE_FOREVER)
+        assertEquals("nothing sent before the confirmation", 0, saved.size)
+        tap("Yes, remove it as a wrong face")
         assertEquals(FaceRegistration.WITHDRAW, saved.single().method)
         assertEquals("wrong_face", saved.single().args["reason"])
+    }
+
+    @Test
+    fun faceAttendanceSwitchedOff_isSaid_withoutTryAgain() {
+        people = People(null, off = true)
+        show()
+        shown("Face attendance is switched off. Ask your admin.")
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
     }
 }

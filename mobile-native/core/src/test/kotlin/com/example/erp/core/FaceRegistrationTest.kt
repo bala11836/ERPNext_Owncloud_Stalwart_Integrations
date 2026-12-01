@@ -54,7 +54,8 @@ class FaceRegistrationTest {
         assertEquals(Enrolled.Refused("not_live", "Not live."), FaceRegistration.answered(Reply.Answer(417, "Not live.", mapOf("code" to "not_live"))))
         // An unreadable server text is never shown.
         assertEquals("The server did not accept this.", (FaceRegistration.answered(Reply.Answer(417, "<html>Traceback (most recent call last)</html>")) as Enrolled.Refused).sentence)
-        assertEquals(FaceRegistration.TOO_FEW, FaceRegistration.refusal("angles_missing", "x"))
+        assertEquals("The server asks for more photos than this phone takes. Ask your admin.", FaceRegistration.refusal("angles_missing", "x"))
+        assertEquals("Face attendance is switched off. Ask your admin.", FaceRegistration.refusal("face_off", "x"))
     }
 
     @Test
@@ -123,6 +124,12 @@ class FaceRegistrationTest {
         assertNull(FaceRegistration.reregistrationArgs("W1", "too short", "r1"))
         assertNull(FaceRegistration.reregistrationArgs("W1", "x".repeat(301), "r1"))
     }
+
+    @Test
+    fun r13_faceAttendanceSwitchedOff() = assertEquals(People(null, off = true), People(null, true))
+
+    @Test
+    fun theOneKeyOfASave() = assertEquals("m|W1", FaceRegistration.key("m", "W1"))
 
     @Test
     fun r12_aFaceIsRemovedOnlyForTheTwoReasons() {

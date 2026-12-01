@@ -26,6 +26,7 @@ import com.example.erp.core.Enrolled
 import com.example.erp.core.FaceIdentify
 import com.example.erp.core.FacePerson
 import com.example.erp.core.FaceRegistration
+import com.example.erp.core.People
 import com.example.erp.core.WorkerFace
 import com.example.erp.core.Identified
 import com.example.erp.core.OwnFacts
@@ -59,10 +60,13 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
      * One reading call: the answer's fields, each list or object in them read as plain values (a list answer is
      * under "value"); null when there is no readable answer (no connection, refused, signed out). Never a guess.
      */
-    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? {
+    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
+
+    /** [read], and the refusal's `code` when there is no answer to read. */
+    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }
+        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
+        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
     }
 
     fun own(): OwnFacts {
@@ -94,11 +98,15 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
     /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
     fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
 
-    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me]; null when not readable. */
-    fun facePeople(sites: List<String>?, me: String?): List<FacePerson>? {
+    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
+    fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        for (site in sites ?: faceSites() ?: return null) all += read(FaceRegistration.PEOPLE, mapOf("site" to site))?.let { FaceRegistration.people(it["workers"], me) } ?: return null
-        return all.distinctBy { it.employee }
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return People(null, off = code == "face_off") }
+        for (site in names) {
+            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
+            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return People(null, off = code == "face_off")
+        }
+        return People(all.distinctBy { it.employee })
     }
 
     /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
@@ -156,7 +164,7 @@ internal val ServerTeamDraft = AttendanceDraft()
 internal fun forgetAttendanceDrafts() {
     ServerOwnDraft.clear()
     ServerTeamDraft.clear()
-    ServerFaceIds.clear()
+    ServerFaceUnanswered.clear()
     TestParts.forgetDrafts()
 }
 
@@ -220,7 +228,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
-    val registrar = rememberRegistrar(server, sites, facts?.employee) { list -> serverFaces = list?.associate { it.employee to it.face } }
+    val registrar = rememberRegistrar(server, sites, facts?.employee) { answer -> serverFaces = answer.list?.associate { it.employee to it.face } }
     LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
     Box {
         when (val shown = facts) {
@@ -237,7 +245,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
 
 /** The server's face registration for [sites] (P155); [onPeople] gets every fresh `face_people` answer too. */
 @Composable
-private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me: String?, onPeople: (List<FacePerson>?) -> Unit = {}): FaceRegistrar {
+private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me: String?, onPeople: (People) -> Unit = {}): FaceRegistrar {
     val scope = rememberCoroutineScope()
     return remember(server, sites, me) {
         FaceRegistrar(

@@ -630,15 +630,8 @@ class Session(
     // decided or kept on this phone, the server registers and its project manager confirms.
     private val forServer: Boolean = false,
 ) {
-    /** The live step's moves as the server names them (`face_enrol` `live_step`: blink, turn_left, turn_right). */
-    val liveActions: List<String> get() = plan.mapNotNull {
-        when (it) {
-            Step.BLINK, Step.BLINK_ONCE -> "blink"
-            Step.LEFT, Step.LITTLE_LEFT -> "turn_left"
-            Step.RIGHT, Step.LITTLE_RIGHT -> "turn_right"
-            else -> null
-        }
-    }.distinct().take(3)
+    /** The live step's moves as the server names them (`face_enrol` `live_step`). */
+    val liveActions: List<String> get() = liveActionsOf(plan)
 
     @Volatile var intrinsics: DoubleArray? = null
     @Volatile var done = false
@@ -723,9 +716,9 @@ class Session(
     private val shots = mutableListOf<EnrolShot>()
 
     /** The straight-on frames for `face_enrol` (forServer), each with its five points; empty when cancelled. */
-    val enrolShots: List<EnrolShot> get() = if (cancelled) emptyList() else shots.toList()
+    val enrolShots: List<EnrolShot> get() = if (cancelled) emptyList() else synchronized(shots) { shots.toList() }
 
-    fun cancel() { cancelled = true; done = true; bestPhoto = null }
+    fun cancel() { cancelled = true; done = true; bestPhoto = null; synchronized(shots) { shots.clear() } }
 
     /** Registration keeps up to 5 faces. Attendance keeps the first and the latest, so a face that changed during
      *  the four readings is seen (audit T-C1). */
@@ -745,7 +738,7 @@ class Session(
     }
 
     private fun resetReadings() {
-        shots.clear()
+        synchronized(shots) { shots.clear() }
         // The readings are thrown away, so is their photo: the photo is always of the face that is decided on.
         bestPhoto = null
         firstShot = null
@@ -918,7 +911,7 @@ class Session(
         if (frames % 2 == 0) engine.read(bitmap, f)?.let {
             keepReading(it, bitmap)
             // `face_enrol` (P155): each straight-on frame's photo and its five points, in the photo's pixels.
-            if (register && forServer && !cancelled && shots.size < FaceRegistration.MOST_SHOTS) enrolShot(bitmap, f)?.let { s -> shots += s }
+            if (register && forServer && !cancelled && shots.size < FaceRegistration.MOST_SHOTS) enrolShot(bitmap, f)?.let { s -> synchronized(shots) { shots += s } }
         }
         show("Look straight at the phone  (${reals.size} of $need)", true)
         if (reals.size >= need) {
@@ -1239,6 +1232,16 @@ internal fun photoSize(width: Int, height: Int): Pair<Int, Int> {
     val scale = minOf(1.0, PHOTO_SIDE.toDouble() / maxOf(width, height))
     return if (scale >= 1.0) width to height else (width * scale).roundToInt() to (height * scale).roundToInt()
 }
+
+/** The server's names of the live step's moves (`face.LIVE_ACTIONS`: blink, turn_left, turn_right), at most 3. */
+internal fun liveActionsOf(plan: List<Step>): List<String> = plan.mapNotNull {
+    when (it) {
+        Step.BLINK, Step.BLINK_ONCE -> "blink"
+        Step.LEFT, Step.LITTLE_LEFT -> "turn_left"
+        Step.RIGHT, Step.LITTLE_RIGHT -> "turn_right"
+        else -> null
+    }
+}.distinct().take(3)
 
 /**
  * One straight-on frame for `face_enrol` (P155; API.md "The phone's alignment points"): the photo as sent and MediaPipe's

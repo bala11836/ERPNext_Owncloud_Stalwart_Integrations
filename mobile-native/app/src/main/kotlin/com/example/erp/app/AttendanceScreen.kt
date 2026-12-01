@@ -32,6 +32,8 @@ import com.example.erp.core.Agreement
 import com.example.erp.core.Enrolled
 import com.example.erp.core.FacePerson
 import com.example.erp.core.Identified
+import com.example.erp.core.People
+import com.example.erp.core.Unanswered
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
 import com.example.erp.core.NoPlace
@@ -88,12 +90,12 @@ fun interface FaceIdentifier {
  */
 class FaceRegistrar(
     val agreement: (done: (Agreement?) -> Unit) -> Unit,
-    val people: (done: (List<FacePerson>?) -> Unit) -> Unit,
+    val people: (done: (People) -> Unit) -> Unit,
     val save: (method: String, args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
 )
 
-/** The request IDs of face saves not answered finally yet, per worker (R4): for the session, cleared at sign-out. */
-internal val ServerFaceIds: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+/** The face saves not answered finally yet, each with its exact arguments and ID (R4): for the session, cleared at sign-out. */
+internal val ServerFaceUnanswered: MutableMap<String, Unanswered> = androidx.compose.runtime.mutableStateMapOf()
 
 /**
  * The capture session of My team (`core` `Capture`), held by the screen and counted into by the face check, with the

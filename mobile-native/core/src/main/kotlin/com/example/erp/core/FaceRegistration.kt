@@ -27,7 +27,8 @@ package com.example.erp.core
  * |     |                                                               | not registered yet                                    |
  * | R6  | the person signed in has no employee record                   | nobody is registered from this phone                  |
  * | R7  | the person's own face                                         | never on the list, never registered                   |
- * | R8  | a worker whose face was deleted, by anyone but HR or the admin| never: only HR or the admin register them again       |
+ * | R8  | a worker whose face was deleted, by anyone but HR or the admin| never: the server refuses (`hr_identity_check_needed`)|
+ * |     |                                                               | and the screen says only HR or the admin may          |
  * | R9  | `face_registrations_pending`, `face_registration_decide`      | the PM's calls, read and built here for the Inbox;    |
  * |     |                                                               | `worker_has_no_site` has its sentence                 |
  * | R10 | consent                                                       | two ticks for one named worker: the agreement shown   |
@@ -36,7 +37,9 @@ package com.example.erp.core
  * | R11 | re-registration asked (supervisor, engineer)                  | `face_reregistration_request` with a reason of 10 to  |
  * |     |                                                               | 300 characters and a request ID                       |
  * | R12 | a face removed (HR, the admin)                                | `face_withdraw` with `employment_ended` or            |
- * |     |                                                               | `wrong_face` only                                     |
+ * |     |                                                               | `wrong_face` only; a wrong face is confirmed first    |
+ * | R13 | face attendance switched off (`face_off`)                     | "Face attendance is switched off. Ask your admin."    |
+ * |     |                                                               | and no "Try again"                                    |
  */
 
 /** The agreement shown before a registration: its [version] and its English [text]. */
@@ -59,6 +62,12 @@ sealed interface Enrolled {
     /** Nothing final came back: try again with the same request ID. */
     data class TryAgain(val sentence: String) : Enrolled
 }
+
+/** `face_people` for the person's sites: the workers, or null when not readable; [off]: face attendance is off. */
+data class People(val list: List<FacePerson>?, val off: Boolean = false)
+
+/** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
+data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)
 
 /** One waiting registration for the project manager (`face_registrations_pending`). */
 data class WaitingRegistration(val employee: String, val employeeName: String?, val site: String?, val registeredBy: String?, val version: String?, val mayDecide: Boolean)
@@ -90,6 +99,11 @@ object FaceRegistration {
     const val NO_AGREEMENT = "The face agreement could not be loaded. Try again with signal."
     const val NO_AGREEMENT_TEXT = "The face agreement's text is not on the server yet. Ask your admin."
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
+    const val FACE_OFF = "Face attendance is switched off. Ask your admin."
+    const val WRONG_FACE_FOREVER = "This face can never be registered again under any name."
+
+    /** The one name of a save of [method] for [employee], on every path (first send, "Send again"). */
+    fun key(method: String, employee: String): String = "$method|$employee"
     const val ACCEPTED_TICK = "The worker accepted the agreement shown above."
     const val ID_TICK = "I checked the original ID document."
     val REMOVE_REASONS = listOf("employment_ended" to "Employment ended", "wrong_face" to "Wrong face found")
@@ -146,7 +160,8 @@ object FaceRegistration {
         "hr_identity_check_needed" -> AFTER_DELETION
         "agreement_not_accepted" -> "The worker's acceptance of the agreement is needed first."
         "identity_not_checked" -> "The original ID document must be checked first."
-        "angles_missing" -> TOO_FEW
+        "angles_missing" -> "The server asks for more photos than this phone takes. Ask your admin."
+        "face_off" -> FACE_OFF
         "worker_has_no_site" -> "This worker has no site yet. Ask your admin to assign one."
         "reregistration_not_open" -> "Re-registration is not open for this worker yet."
         "employment_not_ended" -> "This worker's employment has not ended."

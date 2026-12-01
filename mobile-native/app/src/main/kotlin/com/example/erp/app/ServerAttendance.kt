@@ -12,7 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.erp.face.FaceKit
+import com.example.erp.face.FaceRegister
+import com.example.erp.face.Rules
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
@@ -23,6 +29,7 @@ import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
 import com.example.erp.core.TeamFacts
 import com.example.erp.core.Tracer
+import com.example.erp.core.WorkerFace
 import com.example.erp.core.Transport
 import java.time.LocalDateTime
 import java.util.UUID
@@ -68,7 +75,8 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null)
+        if (boot != null) lastSync = System.currentTimeMillis()
+        return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync)
     }
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
@@ -78,6 +86,14 @@ class ServerAttendance(private val reader: Transport, writer: Transport, tracer:
         saver.save(id, action, method, args) to codes.take(id)
 
     companion object {
+        /**
+         * The phone's last sync (T26). ponytail: a sync is `face_sync` with `complete: true` (P155); until the app calls
+         * it (#218), the last full `bootstrap` answer stands for it. In memory only, so a restarted app without signal
+         * counts as never synced and marks nobody at a site with face attendance (the safe side).
+         */
+        @Volatile
+        private var lastSync: Long? = null
+
         private const val API = "erpnext_drive_integrations.custom_hr.api."
         const val BOOTSTRAP = API + "bootstrap"
         const val MY_ATTENDANCE = API + "my_attendance"
@@ -162,7 +178,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -178,8 +194,59 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
-            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft)
+            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces)
         }
         senses.Camera()
+    }
+}
+
+/**
+ * Face marking on this phone (rule 5): only when [allowed] (core `Access` gives the person face work) and the face
+ * files are here; null otherwise. Each worker's face as the phone's face store has it (test mode: registered and
+ * approved on this phone): a usable record is registered; a first registration that waits for the PM is not yet.
+ */
+@Composable
+fun rememberTeamFaces(allowed: Boolean): TeamFaces? {
+    val context = LocalContext.current
+    return remember(allowed) {
+        if (!allowed || !FaceKit.available(context)) null
+        else {
+            FaceKit.start(context)
+            TeamFaces { employee ->
+                val key = Rules.key(employee)
+                when {
+                    Rules.merged(FaceKit.store.people.value).any { Rules.key(it.label) == key && Rules.usable(it) } -> WorkerFace.REGISTERED
+                    FaceKit.store.pending.value.any { Rules.key(it.label) == key } -> WorkerFace.WAITING_FOR_PM
+                    else -> WorkerFace.NOT_REGISTERED
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Faces of the team under More (rule 5): HR and the admin have no team sheet of their own. The people are the workers
+ * the app already has from the team calls (every site's sheet), never the person signed in. [server] null: nobody is
+ * signed in (a test build), so there is no list.
+ */
+@Composable
+fun FacesScreen(server: ServerAttendance?, onLeave: () -> Unit) {
+    var people by remember { mutableStateOf<List<FaceWho>?>(null) }
+    var online by remember { mutableStateOf(false) }
+    LaunchedEffect(server) {
+        val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
+        online = facts?.online == true
+        people = facts?.let { f -> Attendance.facePeople(f.teams.values.filterNotNull().flatMap { it.workers }, f.employee).map { FaceWho(it.employee, it.employeeName) } }.orEmpty()
+    }
+    val shown = people
+    when {
+        shown == null -> Reading("the workers")
+        // TODO(#218 `face_people`): HR's list of every worker it may register, with `may_enrol`, once the call is there.
+        shown.isEmpty() -> AttendancePage {
+            TopBar(onBack = onLeave)
+            Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Notice(StatusKind.INFO, "The worker list comes from the server. It is not on this phone yet: until it is, faces are registered from My team at a site.")
+        }
+        else -> FaceRegister(shown, online, onBack = onLeave)
     }
 }

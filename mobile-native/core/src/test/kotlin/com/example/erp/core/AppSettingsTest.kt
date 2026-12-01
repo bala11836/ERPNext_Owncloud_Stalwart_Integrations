@@ -314,19 +314,27 @@ class AppSettingsTest {
     fun b51TasksCount() = fiveWays(AppSettings.TASKS_COUNT, listOf("overdue") to listOf("overdue"), listOf(emptyList<String>() to emptyList()), listOf(listOf("late")), "overdue")
 
     @Test
-    fun b53FacePickLimit() = whole(AppSettings.FACE_PICK_LIMIT, 3)
+    fun b53PicksBeforeBlock() = whole(AppSettings.PICKS_BEFORE_BLOCK, 3)
 
     @Test
-    fun b54FaceWatchPercent() = whole(AppSettings.FACE_WATCH_PERCENT, 20)
+    fun b55DaysWithoutSyncStop() {
+        whole(AppSettings.DAYS_WITHOUT_SYNC_STOP, 1)
+        assertEquals(2, AppSettings.DAYS_WITHOUT_SYNC_STOP.default)
+        // The app's older face keys are gone: the server's names only (P155).
+        assertEquals(emptyList<String>(), AppSettings.ALL.map { it.key }.filter { it in setOf("face_pick_limit", "face_watch_percent", "face_stop_days", "face_wipe_days") })
+    }
 
     @Test
-    fun b55FaceStopDays() = whole(AppSettings.FACE_STOP_DAYS, 2)
+    fun b23FailedChecksMarkByHand() = whole(AppSettings.FAILED_CHECKS_MARK_BY_HAND, 3)
 
     @Test
-    fun b56FaceWipeDays() {
-        whole(AppSettings.FACE_WIPE_DAYS, 14)
-        // The MD's numbers of 1 December 2026: 5 picks, 10 %, 3 days without a sync, 7 days without contact.
-        assertEquals(listOf(5, 10, 3, 7), listOf(d.facePickLimit, d.faceWatchPercent, d.faceStopDays, d.faceWipeDays))
+    fun b57HandMarksBeforeReregistration() = whole(AppSettings.HAND_MARKS_BEFORE_REREGISTRATION, 4)
+
+    @Test
+    fun b54HandMarkReviewPercent() {
+        whole(AppSettings.HAND_MARK_REVIEW_PERCENT, 12)
+        // Sir's numbers of 1 December 2026 (P155): 5 picks, 2 days without a sync, 5 failed checks, 3 hand marks, 10 %.
+        assertEquals(listOf(5, 2, 5, 3, 10), listOf(d.picksBeforeBlock, d.daysWithoutSyncStop, d.failedChecksMarkByHand, d.handMarksBeforeReregistration, d.handMarkReviewPercent))
     }
 
     /** A new task's due date is the server's rule, not a setting (B52 was removed). */

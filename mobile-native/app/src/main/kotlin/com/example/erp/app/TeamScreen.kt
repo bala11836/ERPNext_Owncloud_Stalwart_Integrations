@@ -17,20 +17,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import com.example.erp.face.FaceKit
 import com.example.erp.face.FaceRegister
 import com.example.erp.core.After
+import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
+import com.example.erp.core.FaceMark
+import com.example.erp.core.FacePicks
 import com.example.erp.core.Format
 import com.example.erp.core.MarkForm
 import com.example.erp.core.Outcome
@@ -41,6 +42,7 @@ import com.example.erp.core.TeamSheet
 import com.example.erp.core.TeamSite
 import com.example.erp.core.TeamWorker
 import com.example.erp.core.WorkerAction
+import com.example.erp.core.WorkerFace
 
 /** Reading one entry and its photo, asked for only when the person opens them. */
 class EntryPages(
@@ -49,6 +51,13 @@ class EntryPages(
     /** `entry_photo`: the picture, or null when it could not be loaded. It is never stored on the phone. */
     val photo: (name: String, done: (ImageBitmap?) -> Unit) -> Unit,
 )
+
+/**
+ * Face marking for the person signed in (P155; production plan, rule 5): given only when their roles allow face work
+ * (core `Access`: supervisors, engineers, HR, the admin; never a project manager) AND the face files are on this
+ * phone; null otherwise, and then nobody is marked here. [face]: a worker's face on this phone.
+ */
+class TeamFaces(val face: (employee: String) -> WorkerFace)
 
 private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS, FACES }
 
@@ -64,8 +73,8 @@ private fun stateLine(state: EntryState) = when (state) {
 }
 
 /**
- * My team: the workers the server lists for the site and the shift it names, each marked by hand (present with a
- * photo where the site wants one, or absent with a reason; the work mode for a worker who needs a machine), the
+ * My team: the workers the server lists for the site and the shift it names, each marked by face (present with the
+ * photo the face check accepted, or absent with a reason; the work mode for a worker who needs a machine), the
  * counts, "Send for approval", my sent records and an entry's page with its photo on request. Workers without a
  * phone are simply workers of the team. Built in: a worker is offered only what the server's `can` fields allow
  * (a worker of another team, an entry another supervisor made and the person's own record are shown and cannot be
@@ -75,9 +84,17 @@ private fun stateLine(state: EntryState) = when (state) {
  * no return for correction (P155). Every save carries its request ID; a mark that got no answer is locked to "Try again" and
  * "Discard". Without a connection nothing is marked or sent. Tablet (wide): the team on the left, the worker or the
  * entry on the right.
+ *
+ * Always by face (P155): "Mark by face" and "Faces of the team" only with [faces] and only at a site where the person
+ * is the supervisor or the engineer; an unregistered worker, or one whose first registration waits for the PM, is never
+ * marked; marking by hand (a pick included) only after the failed face checks of one capture session, and it waits
+ * for the PM; a phone past `days_without_sync_stop` marks nobody (sites with face attendance).
  */
 @Composable
-fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() }) {
+fun TeamScreen(
+    facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() },
+    faces: TeamFaces? = null, settings: AppSettings = SettingsInUse.now,
+) {
     var siteName by rememberSaveable { mutableStateOf<String?>(null) }
     var view by rememberSaveable { mutableStateOf(TeamView.LIST) }
     var openWorker by rememberSaveable { mutableStateOf<String?>(null) }
@@ -95,11 +112,22 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
     // What the person filled in for the open worker. In memory only; the photo too.
     var form by remember { mutableStateOf(MarkForm()) }
     var photo by remember { mutableStateOf<String?>(null) }
+    // How the face check chose the worker in [photo] (by face, or a hand mark with its failed attempt IDs).
+    var faceMark by remember { mutableStateOf<FaceMark?>(null) }
+    // The capture session (P155): one person, ended by a recognition or by moving to the next person.
+    val run = remember { CaptureRun() }
 
     val sites = facts.sites.orEmpty()
     val site = sites.firstOrNull { it.name == siteName } ?: sites.firstOrNull()
     val sheet = site?.let { facts.teams[it.name] }
     val worker = sheet?.workers?.firstOrNull { it.employee == openWorker }
+    // Face work at this site: the person supervises or checks it (never only a PM there), with the face files.
+    val siteFaces = faces?.takeIf { site != null && (site.supervisor || site.verifier) }
+    // P155 at a site with face attendance (`face_on`); elsewhere the team is marked as before (T29).
+    val faceOn = site?.faceOn == true
+    // T26: past the sync limit nobody is marked there, by face or by hand.
+    val stopped = faceOn && !FacePicks.synced(facts.syncedAt, System.currentTimeMillis(), settings.daysWithoutSyncStop)
+    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, faceOn, siteFaces?.face?.invoke(target.employee), stopped) }
 
     fun readPlace() {
         place = null
@@ -118,6 +146,8 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
         openWorker = target.employee
         form = MarkForm()
         photo = null
+        faceMark = null
+        run.session = run.session.next(target.employee)
         refusal = null
         trouble = null
         view = TeamView.MARK
@@ -142,13 +172,15 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
 
     fun saveMark(at: TeamSite, shift: String, team: TeamSheet, target: TeamWorker) {
         val fix = place as? PlaceRead.Fix ?: return
+        if (stopped) return // T26: never past the sync limit, also for a mark opened before
         val key = "mark|${at.name}|$shift|${team.attendanceDate}|${target.employee}"
         val id = draft.id(key)
-        val fields = Attendance.markFields(at.name, shift, target, form, fix, photo, id, draft.id("capture|$key"), facts.clockOffsetS)
+        val fields = Attendance.markFields(at.name, shift, target, form, fix, photo, id, draft.id("capture|$key"), facts.clockOffsetS, faceMark)
         val what = "${target.employeeName}: ${if (form.present == true) "present" else "absent"}, ${at.label}"
+        val byHand = form.present == true && faceMark?.handMark == true
         send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what)) {
-            note = "Saved for ${target.employeeName} as a draft. Not sent yet."
-            val next = Attendance.nextToMark(team, target.employee, facts.employee)
+            note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet."
+            val next = Attendance.nextToMark(team, target.employee, facts.employee)?.takeIf { markAction(it).first == WorkerAction.MARK }
             if (next != null) openMark(next) else list()
         }
     }
@@ -215,13 +247,12 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
         return
     }
 
-    // The face check is on this phone (the face add-on): the team can be marked by face (plan of 1 Dec).
-    val context = LocalContext.current
-    val faceHere = remember { FaceKit.available(context) }
-    val team = sheet?.workers.orEmpty().filter { Attendance.workerAction(it, facts.employee).first == WorkerAction.MARK }.map { FaceWho(it.employee, it.employeeName) }
+    // The workers the face check may find or the supervisor may pick: only those who may be marked present now.
+    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(faceOn, siteFaces?.face?.invoke(target.employee)) }
+    val team = sheet?.workers.orEmpty().filter { markAction(it).first == WorkerAction.MARK && presentBlocked(it) == null }.map { FaceWho(it.employee, it.employeeName) }
     val listPage = @Composable { showNote: Boolean ->
         TeamList(
-            facts, site, sheet, onlyOpen, search, note.takeIf { showNote }, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
+            facts, site, sheet, onlyOpen, search, note.takeIf { showNote }, markAction, FacePicks.stopWords(settings.daysWithoutSyncStop).takeIf { stopped }, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
             onRefresh = { note = null; actions.refresh() },
             onWorker = { target, action ->
                 note = null
@@ -232,17 +263,20 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                 } else openMark(target)
             },
             onSend = { trouble = null; view = TeamView.SEND }, onRecords = { view = TeamView.RECORDS },
-            onFace = if (faceHere && sheet != null && team.isNotEmpty()) ({
+            onFace = if (faceOn && siteFaces != null && !stopped && sheet != null && team.isNotEmpty()) ({
                 note = null
-                // Marking by face (MD, 30 Nov): the phone recognises the worker, or the supervisor picks the name and
-                // the phone checks it. Accepted: that worker opens as present, with the photo.
-                actions.photo.face(false, null, team) { shot ->
+                // Marking by face (MD, 30 Nov; P155): the phone recognises the worker, or, after the failed checks of
+                // this capture session, the supervisor picks the name and the phone checks it (a hand mark, for the PM).
+                // Accepted: that worker opens as present, with the photo. A new person: a new capture session.
+                run.session = com.example.erp.core.Capture()
+                actions.photo.face(false, null, team, run) { shot ->
                     val verdict = shot?.verdict
                     val target = sheet.workers.firstOrNull { it.employee == verdict?.employee }
-                    if (shot != null && verdict != null && verdict.accepted && target != null && Attendance.workerAction(target, facts.employee).first == WorkerAction.MARK) {
+                    if (shot != null && verdict != null && verdict.accepted && target != null && markAction(target).first == WorkerAction.MARK && presentBlocked(target) == null) {
                         openMark(target)
                         form = MarkForm(present = true)
                         photo = shot.photo
+                        faceMark = verdict.mark
                         note = verdict.words
                     } else if (verdict != null && verdict.accepted && target != null) {
                         // Recognised, but not one to mark here now (already marked, or oneself): nothing opens.
@@ -252,7 +286,7 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                     } else if (verdict != null) note = verdict.words
                 }
             }) else null,
-            onFaces = if (faceHere && sheet != null) ({ note = null; view = TeamView.FACES }) else null,
+            onFaces = if (siteFaces != null && sheet != null) ({ note = null; view = TeamView.FACES }) else null,
         )
     }
     val shift = site?.shiftNow
@@ -263,8 +297,8 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
         val detail: (@Composable () -> Unit)? = when {
             view == TeamView.MARK && site != null && sheet != null && shift != null && worker != null -> ({
                 MarkView(
-                    worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team,
-                    onForm = { form = it }, onPhoto = { photo = it }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
+                    worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team, run.takeIf { faceOn }, presentBlocked(worker),
+                    onForm = { form = it }, onPhoto = { shot, mark -> photo = shot; faceMark = mark }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
                     onSave = { saveMark(site, shift, sheet, worker) },
                 )
             })
@@ -300,9 +334,8 @@ fun TeamScreen(facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, 
                 }
             }
             view == TeamView.FACES && sheet != null -> {
-                // Registering faces (plan of 1 Dec; test mode: on this phone). The team's workers and oneself.
-                val everyone = sheet.workers.map { FaceWho(it.employee, it.employeeName) } + listOfNotNull(facts.employee?.let { FaceWho(it, null) })
-                FaceRegister(everyone.distinctBy { it.employee }, facts.online, onBack = ::list)
+                // Registering faces (plan of 1 Dec; test mode: on this phone). The team's workers, never oneself.
+                FaceRegister(Attendance.facePeople(sheet.workers, facts.employee).map { FaceWho(it.employee, it.employeeName) }, facts.online, onBack = ::list)
             }
             view == TeamView.RECORDS -> {
                 BackHandler(onBack = ::list)
@@ -320,7 +353,8 @@ private fun entries(count: Int) = if (count == 1) "1 entry" else "$count entries
 
 @Composable
 private fun TeamList(
-    facts: TeamFacts, site: TeamSite?, sheet: TeamSheet?, onlyOpen: Boolean, search: String, note: String?, onBack: () -> Unit, onSite: (String) -> Unit, onSearch: (String) -> Unit,
+    facts: TeamFacts, site: TeamSite?, sheet: TeamSheet?, onlyOpen: Boolean, search: String, note: String?,
+    markAction: (TeamWorker) -> Pair<WorkerAction?, String?>, stopped: String?, onBack: () -> Unit, onSite: (String) -> Unit, onSearch: (String) -> Unit,
     onOnlyOpen: (Boolean) -> Unit, onRefresh: () -> Unit, onWorker: (TeamWorker, WorkerAction) -> Unit, onSend: () -> Unit, onRecords: () -> Unit,
     onFace: (() -> Unit)? = null,
     onFaces: (() -> Unit)? = null,
@@ -329,6 +363,7 @@ private fun TeamList(
     Text("My team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     if (!facts.online) Notice(StatusKind.NONE, NO_CONNECTION_NOW)
     if (note != null) Notice(if (note.startsWith("Discarded")) StatusKind.WARN else StatusKind.OK, note)
+    if (stopped != null) Notice(StatusKind.BAD, stopped)
     val sites = facts.sites
     when {
         sites == null -> {
@@ -371,7 +406,7 @@ private fun TeamList(
                     )
                     for (row in rows) {
                         val state = EntryState.of(row.state)
-                        val (action, why) = Attendance.workerAction(row, facts.employee)
+                        val (action, why) = markAction(row)
                         val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, why).joinToString(" · ")
                         // Marking and changing need a connection; looking at an entry is tried in any case.
                         val tap = action?.takeIf { facts.online || it == WorkerAction.OPEN }
@@ -394,7 +429,7 @@ private fun TeamList(
 @Composable
 private fun MarkView(
     worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, team: List<FaceWho>, onForm: (MarkForm) -> Unit, onPhoto: (String?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
+    actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun?, noPresent: String?, onForm: (MarkForm) -> Unit, onPhoto: (String?, FaceMark?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
 ) = AttendancePage {
     var noPhoto by remember(worker.employee) { mutableStateOf(false) }
     // What the phone's face check said about the photo (plan of 1 Dec); null: no face check on this phone.
@@ -408,7 +443,9 @@ private fun MarkView(
     if (worker.entry != null) Status(attendanceKind(state.tone), stateLine(state))
 
     Eyebrow("Today")
-    Choice("Present", form.present == true, { onForm(form.copy(present = true)) })
+    // Absent stays as before (MD, 1 Dec); Present only where the face allows it (P155).
+    if (noPresent != null) Status(StatusKind.INFO, noPresent)
+    else Choice("Present", form.present == true, { onForm(form.copy(present = true)) })
     Choice("Absent", form.present == false, { onForm(form.copy(present = false)) })
     if (form.present == true) {
         if (worker.machineRequired) {
@@ -425,18 +462,23 @@ private fun MarkView(
             if (photo != null) StatusKind.OK else StatusKind.INFO,
             when {
                 photo != null -> "Photo taken. It goes with the save."
+                run != null -> "A present worker is marked by face: the photo is the face check."
                 worker.entry != null -> "The entry keeps its photo unless a new one is taken."
                 site.photoForPresent -> "This site wants a photo of a present worker."
                 else -> "A photo is not needed at this site."
             },
         )
-        // The photo is the face check of this worker (plan of 1 Dec): it goes with the save only when the phone accepts it.
+        // With face attendance ([run]) the photo is the face check of this worker (plan of 1 Dec; P155): it goes with the
+        // save only when the phone accepted it, by face or, after the session's failed checks, as a hand mark. A failed
+        // check counts in [run]. Without it: a photo as before (T29).
         OutlineButton(if (photo == null) "Take the worker's photo" else "Take the photo again", {
-            actions.photo.face(false, FaceWho(worker.employee, worker.employeeName), team) { shot ->
+            if (run == null) actions.photo.take(false) { shot -> if (shot == null) noPhoto = true else { onPhoto(shot, null); noPhoto = false } }
+            else actions.photo.face(false, FaceWho(worker.employee, worker.employeeName), team, run) { shot ->
+                val verdict = shot?.verdict
                 when {
                     shot == null -> noPhoto = true
-                    shot.verdict?.accepted == false -> { faceNote = shot.verdict; noPhoto = false }
-                    else -> { onPhoto(shot.photo); faceNote = shot.verdict; noPhoto = false }
+                    verdict == null || !verdict.accepted -> { faceNote = verdict ?: FaceVerdict(false, null, "No face check answered: the photo is not kept.", false); noPhoto = false }
+                    else -> { onPhoto(shot.photo, verdict.mark); faceNote = verdict; noPhoto = false }
                 }
             }
         })

@@ -71,10 +71,20 @@ package com.example.erp.core
  * | B49 | language                         | en                 | en          | " en "          | hi            | 1          |
  * | B50 | tasks_small_step_fingerprint     | no                 | yes         | 1               | 2             | "yes"      |
  * | B51 | tasks_count                      | overdue, today, to_confirm | [overdue] | []        | [late]        | "overdue"  |
- * | B53 | face_pick_limit                  | 5                  | 3           | 1, 20           | 0, 21         | "5"        |
- * | B54 | face_watch_percent               | 10                 | 20          | 1, 100          | 0, 101        | "10"       |
- * | B55 | face_stop_days                   | 3                  | 2           | 1, 14           | 0, 15         | "3"        |
- * | B56 | face_wipe_days                   | 7                  | 14          | 1, 30           | 0, 31         | "7"        |
+ * | B53 | picks_before_block               | 5                  | 3           | 1, 20           | 0, 21         | "5"        |
+ * | B55 | days_without_sync_stop           | 2                  | 1           | 1, 3            | 0, 4          | "2"        |
+ * | B23 | failed_checks_mark_by_hand       | 5                  | 3           | 1, 5            | 0, 6          | "5"        |
+ * | B57 | hand_marks_before_reregistration | 3                  | 4           | 3, 5            | 2, 6          | "3"        |
+ * | B54 | hand_mark_review_percent         | 10                 | 12          | 5, 15           | 4, 16         | "10"       |
+ *
+ * The face rows are the server's own names (P155; sir, #225, 1 December 2026; API.md "What every answer to a phone
+ * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
+ * `parse`. ponytail: the app does not read the face download yet (#218), so the defaults hold until it does.
+ * `days_without_sync_stop` stops ALL team marking at a site with face attendance, by face and by hand (a sync is
+ * `face_sync` with `complete: true`). `failed_checks_mark_by_hand` counts per capture session, with no minutes
+ * window. `hand_mark_review_percent` is counted by the server (a week's marks are not on the phone). The older keys
+ * `face_pick_limit`, `face_watch_percent`, `face_stop_days` and `face_wipe_days` are gone; the face check of one's
+ * own check-in is per site (`check_in_sites[].own_face_required`), not a setting.
  *
  * Not settings, because the server decides them and refuses anything else: a new task always has a due date, today
  * or later (owner, 30 November 2026; #169 `check_due_for_new`), and only managers make a task from a chat message
@@ -226,10 +236,11 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val language: String get() = this[LANGUAGE]
     val tasksSmallStepFingerprint: Boolean get() = this[TASKS_SMALL_STEP_FINGERPRINT]
     val tasksCount: List<String> get() = this[TASKS_COUNT]
-    val facePickLimit: Int get() = this[FACE_PICK_LIMIT]
-    val faceWatchPercent: Int get() = this[FACE_WATCH_PERCENT]
-    val faceStopDays: Int get() = this[FACE_STOP_DAYS]
-    val faceWipeDays: Int get() = this[FACE_WIPE_DAYS]
+    val picksBeforeBlock: Int get() = this[PICKS_BEFORE_BLOCK]
+    val daysWithoutSyncStop: Int get() = this[DAYS_WITHOUT_SYNC_STOP]
+    val failedChecksMarkByHand: Int get() = this[FAILED_CHECKS_MARK_BY_HAND]
+    val handMarksBeforeReregistration: Int get() = this[HAND_MARKS_BEFORE_REREGISTRATION]
+    val handMarkReviewPercent: Int get() = this[HAND_MARK_REVIEW_PERCENT]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -268,11 +279,12 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val TASK_COUNT_PARTS = listOf("overdue", "today", "to_confirm")
         val TASKS_COUNT = Texts("tasks_count", "B51", "Tasks: what the number on the bar counts", TASK_COUNT_PARTS, options = TASK_COUNT_PARTS)
 
-        // Picked names and the face data's time limits (face SOP step 8; path table of 1 Dec 2026, `FacePicks`).
-        val FACE_PICK_LIMIT = Whole("face_pick_limit", "B53", "Faces: picks of one worker's name before picking is blocked", 5, 1, 20, "picks")
-        val FACE_WATCH_PERCENT = Whole("face_watch_percent", "B54", "Faces: a supervisor's picks in 7 days, as a share of the team, that alert HR", 10, 1, 100, "percent")
-        val FACE_STOP_DAYS = Whole("face_stop_days", "B55", "Faces: without a sync, face marking stops after", 3, 1, 14, "days")
-        val FACE_WIPE_DAYS = Whole("face_wipe_days", "B56", "Faces: without server contact, the face data is wiped after", 7, 1, 30, "days")
+        // Team marking by face (P155, sir, #225, 1 Dec 2026): the server's names, from the face download's `limits`.
+        val PICKS_BEFORE_BLOCK = Whole("picks_before_block", "B53", "Faces: picks of one worker's name before picking is blocked", 5, 1, 20, "picks")
+        val DAYS_WITHOUT_SYNC_STOP = Whole("days_without_sync_stop", "B55", "A phone that has not synced for this long marks nobody, by face or by hand", 2, 1, 3, "days")
+        val FAILED_CHECKS_MARK_BY_HAND = Whole("failed_checks_mark_by_hand", "B23", "Marking by hand (or picking a name) only after this many failed face checks in one capture session", 5, 1, 5, "failed checks")
+        val HAND_MARKS_BEFORE_REREGISTRATION = Whole("hand_marks_before_reregistration", "B57", "Hand marks of one worker in a rolling 7 days that open re-registration", 3, 3, 5, "hand marks")
+        val HAND_MARK_REVIEW_PERCENT = Whole("hand_mark_review_percent", "B54", "A supervisor whose hand marks pass this share of a week's marks goes on review (counted by the server)", 10, 5, 15, "percent")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
@@ -280,7 +292,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             MAIL_SAVE_ATTACHMENTS, MAIL_COMPANY_DOMAINS,
             MODULES, LOCK_AWAY_MINUTES, LOCK_MISSES, OFFLINE_LOCK_HOURS, REMIND_HOURS, LANGUAGE,
             TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT,
-            FACE_PICK_LIMIT, FACE_WATCH_PERCENT, FACE_STOP_DAYS, FACE_WIPE_DAYS,
+            PICKS_BEFORE_BLOCK, DAYS_WITHOUT_SYNC_STOP, FAILED_CHECKS_MARK_BY_HAND, HAND_MARKS_BEFORE_REREGISTRATION, HAND_MARK_REVIEW_PERCENT,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

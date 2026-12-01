@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
+import com.example.erp.core.FaceMark
 import com.example.erp.core.NoPlace
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.PlaceRead
@@ -23,6 +24,7 @@ import com.example.erp.core.Saver
 import com.example.erp.core.TeamFacts
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.WorkerFace
 import java.time.LocalDate
 import java.time.LocalDateTime
 import org.json.JSONObject
@@ -52,7 +54,9 @@ fun TeamPreviewScreen(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeav
             // A plain square: there is no picture behind the stand-in.
             photo = { _, done -> done(if (online) ImageBitmap(64, 64) else null) },
         )
-        TeamScreen(server.teamFacts(online), actions, pages, onLeave, draft)
+        // On a phone the real face store decides (and nobody is marked without the face files); in the screen tests
+        // every worker of the stand-in is registered.
+        TeamScreen(server.teamFacts(online), actions, pages, onLeave, draft, if (camera) rememberTeamFaces(true) else TeamFaces { WorkerFace.REGISTERED })
     }
 
 /** Test builds only: one pretend server and its drafts for the whole test build, so leaving a screen keeps them. */
@@ -90,7 +94,13 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
             done(answer, codes.take(id))
         },
         place = { done -> done(server.place()) },
-        photo = senses?.photo ?: PhotoTaker { _, done -> done(PRETEND_PHOTO) },
+        photo = senses?.photo ?: object : PhotoTaker {
+            override fun take(selfie: Boolean, done: (photo: String?) -> Unit) = done(PRETEND_PHOTO)
+
+            // The stand-in's face check recognises the worker it was asked for (or the first one); oneself gets a photo.
+            override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun?, done: (FaceShot?) -> Unit) =
+                done(FaceShot(PRETEND_PHOTO, if (selfie) null else FaceVerdict(true, (who ?: candidates.firstOrNull())?.employee, "Recognised. Accepted.", false, FaceMark(FaceMark.MATCHED))))
+        },
         refresh = { version++ },
         phoneSettings = null,
     )
@@ -230,7 +240,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
 
     fun teamFacts(online: Boolean): TeamFacts {
         val boot = bootstrap()
-        return TeamFacts(boot["employee"] as? String, Attendance.teamSites(boot), mapOf(SITE_A to Attendance.teamSheet(team())), Attendance.records(myRecords()), Attendance.clockOffset(boot, now()) ?: 0, online)
+        return TeamFacts(boot["employee"] as? String, Attendance.teamSites(boot), mapOf(SITE_A to Attendance.teamSheet(team())), Attendance.records(myRecords()), Attendance.clockOffset(boot, now()) ?: 0, online, syncedAt = System.currentTimeMillis())
     }
 
     // ---- Saving.

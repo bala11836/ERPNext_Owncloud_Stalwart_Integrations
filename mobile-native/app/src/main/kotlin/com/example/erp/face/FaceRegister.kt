@@ -177,8 +177,6 @@ fun FaceRegister(people: List<FaceWho>, online: Boolean, onBack: () -> Unit) {
                 else -> "registered since ${clock(record.made)}" + failedNote(p.employee, failures, now)
             }
             Text("$shown · $what", fontSize = 17.sp, color = if (record != null && (record.aura.isEmpty() || Rules.mixed(record))) RED else Color.Black)
-            // The server sends no name for oneself: without "Say it as" the voice would read the employee ID.
-            if (p.name == null && voice.sayAs[p.employee].isNullOrBlank()) Text("Set \"Say it as\" so the voice says your name.", fontSize = 14.sp, color = Color.DarkGray)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (record == null) Button(onClick = { start(p.employee) }, enabled = ready && !waiting) { Text("Register", fontSize = 16.sp) }
                 else {

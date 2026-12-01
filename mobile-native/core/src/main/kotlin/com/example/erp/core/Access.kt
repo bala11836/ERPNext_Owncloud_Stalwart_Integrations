@@ -19,7 +19,11 @@ package com.example.erp.core
  * | R7  | management, no site role and no check-in site      | the five places and the phone's own screens only (Cockpit shows what roles allow) |
  * | R8  | no employee record                                 | no My attendance and no My HR                                                  |
  * | R9  | a mailbox (`has_mailbox`)                          | + Mail; without one, no Mail (the mail server would refuse the sign-in)        |
- * | R10 | a supervisor without the face files                | My team (marking by hand), never Faces of the team                             |
+ * | R10 | a supervisor without the face files                | My team, but nobody can be marked (always by face, P155); never Faces          |
+ *
+ * Faces of the team (FACES) has its own entry under More for everyone who may register faces (HR and the admin have no
+ * team sheet of their own); inside My team, "Mark by face" and "Faces of the team" show only at a site where the
+ * person is the supervisor or the engineer, and only with the face files (`TeamScreen`).
  * | R11 | a damaged or missing answer                        | only the phone's own screens: nothing is guessed                               |
  */
 data class Facts(

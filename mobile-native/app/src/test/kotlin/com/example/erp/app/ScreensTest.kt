@@ -1305,6 +1305,29 @@ class ScreensTest {
         assertEquals(1, compose.onAllNodesWithText(Tool.ALERTS.title).fetchSemanticsNodes().size)
     }
 
+    /** Rule 5 (P155): HR, who has no team, reaches Faces of the team under More; a project manager never sees it. */
+    @Test
+    fun hrHasFacesOfTheTeamUnderMoreAndAProjectManagerNever() {
+        fun screens(vararg answer: Pair<String, Any?>) = com.example.erp.core.Access.screens(com.example.erp.core.Access.facts(mapOf("user" to "a@example.com", *answer)), faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
+        val hr = screens("employee" to "E3", "roles" to listOf("HR User"))
+        val pm = screens("employee" to "E4", "sites" to listOf(mapOf("name" to "S1", "approver" to true)))
+        var who by mutableStateOf(hr)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = who), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(Tool.TEAM.title).fetchSemanticsNodes().size)
+        tap(Tool.FACES.title)
+        // Nobody signed in to a server here: the list is the server's, and the screen says so.
+        shown("The worker list comes from the server.")
+        compose.onNodeWithContentDescription("Back").performClick()
+        who = pm
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithText(Tool.FACES.title).fetchSemanticsNodes().size)
+    }
+
     /** A real build offers attendance only while someone is signed in, and then the server's screens, never the stand-in's. */
     @Test
     fun aRealBuildShowsAttendanceOnlyWhenSignedIn() {

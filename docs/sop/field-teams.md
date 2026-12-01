@@ -80,6 +80,20 @@ always sees attendance that did not come from the worker's own team.
 12. When the same worker is flagged day after day with the same supervisor, ask the HR Exec to change the team.
     The flags stop once the team is matched again.
 
+**Rules that go with teams (owner, 1 December 2026).**
+
+13. **An engineer may lead a team**, like a supervisor: the HR Exec asks for it with the engineer as the team's
+    lead. That team's marks go straight to the project manager, since nobody checks their own marks.
+14. **Nobody adds themselves to a site's member list**: another admin must add them. **Every change of a site's
+    project manager alerts the HR Head** (bell, Inbox, admin alert inbox).
+15. **Face files on a phone** go only to supervisors, engineers, HR Execs (for their sites), the HR Head and the
+    admin.
+16. **A face registered again after a face-model upgrade** is used at once only when the server confirms it is the
+    same person as the confirmed old face; otherwise it waits for the project manager.
+17. **Chat rooms follow the teams by themselves:** each site has a site room, a room per supervisor's or engineer's
+    team (with the team's workers who have a login) and **one room per department**; an approved team change, or a
+    worker leaving, updates them. Nobody makes or edits these rooms by hand.
+
 ## Checks
 
 - Every worker has an approved team in their own department.

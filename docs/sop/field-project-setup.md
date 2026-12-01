@@ -90,6 +90,11 @@ departments change.
 
 **4. The site's settings (admin), each with its default.**
 
+**Face attendance is always on** (owner, 1 December 2026, after the legal opinion): there is no server-wide face
+switch and no per-site one for team attendance. A company-wide fault is put right by a code fix and a new release,
+never by switching face off. There is no attendance system before this one, so **the day the workers are registered
+is day one**. The only face setting a site has is **"Face check at own check-in"** (step 9).
+
 7. **Attendance needs approval:** on (default) for projects. Off only for an office where an online check-in
    inside the fence should count at once.
 8. **Engineer checks attendance before the project manager:** off (default). On for larger projects where an

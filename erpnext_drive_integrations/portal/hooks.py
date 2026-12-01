@@ -43,3 +43,5 @@ website_route_rules = (globals().get('website_route_rules') or []) + [{'from_rou
 app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/module-header-20261115.js?v=6']
 
 website_route_rules += [{'from_route':'/signed-out','to_route':'signed_out'}]
+# P134: the phone app's ERP sign-in return address, when it opens in a browser (www/signed_in); outside /app.
+website_route_rules += [{'from_route':'/signed-in','to_route':'signed_in'}]

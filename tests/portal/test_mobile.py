@@ -211,6 +211,17 @@ class MobileBindingTests(unittest.TestCase):
     def test_pkce_s256_required(self):
         self.assertRefused(self.authorize, HOV, 'code-1', 'plain')
 
+    def test_a_code_without_any_challenge_is_refused(self):
+        # Frappe 16.60.2 saves no challenge when none is sent, and then redeems the code without a verifier; our hook
+        # is what requires PKCE for our app clients.
+        frappe.session = Bag(user='user-a', sid='sid-a')
+        for challenge, method in ((None, None), ('', 'S256'), ('challenge', None), ('challenge', '')):
+            self.assertRefused(mobile.code_created, Bag(client=HOV, user='user-a', authorization_code='c',
+                                                        code_challenge=challenge, code_challenge_method=method))
+        # The same session with S256 is accepted, so the refusals above are the PKCE rule's, not the session's.
+        mobile.code_created(Bag(client=HOV, user='user-a', authorization_code='c', code_challenge='challenge',
+                                code_challenge_method='S256'))
+
     def test_fresh_passkey_session_required(self):
         frappe.session = Bag(user='user-a', sid='no-such-session')
         self.assertRefused(mobile.code_created, Bag(client=HOV, user='user-a', authorization_code='c',

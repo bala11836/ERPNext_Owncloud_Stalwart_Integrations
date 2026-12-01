@@ -6,6 +6,24 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### The phone app's ERP sign-in returns to `/signed-in`, outside `/app` (P134)
+
+- **Decision (1 December 2026, found by the mail work):** the native app's return link moves from `/app/signed-in` to
+  **`/signed-in`**. Frappe 16 redirects `/app/*` to `/desk/*` and keeps the query, so when the link opened in a
+  browser (the app not installed, or Android did not verify the link) the sign-in code was carried into the Desk and
+  through the sign-in gate. `/signed-in` is a plain page (`www/signed_in`) that removes the code from the address bar
+  without reading it and says "Open the app"; the sign-in gate lets exactly that path through
+  (`deployment/config/proxy/identity-apps.yaml`), as `/mail-signed-in` for the mail sign-in (P148). A return path
+  under `/app`, `/desk` or `/api` is now refused in the profile. No transition period: the app is on the test site
+  only, and the build's `erpAppLinkPath` changes in the same round.
+- **PKCE, checked at the same time:** Frappe 16.60.2's own server does not require PKCE (it saves a challenge only
+  when one is sent and accepts `plain`), so a public client's code could be redeemed without a verifier. Our app
+  clients were already held to S256 by `portal/mobile.py` (`code_created`); the register entry FRAPPE-32 said Frappe
+  did it and is corrected, and a test for a code without any challenge is added.
+- **Where:** `portal/native_app.py`, `portal/hooks.py`, `www/signed_in.*`, `identity-apps.yaml`,
+  `deployment/test-runtime.example.json`, the portal README, `docs/sop/native-app-link.md`, FRAPPE-32.
+  AI-assisted by Claude Code.
+
 ### The phone app's settings from the server, its start answer, and a download page open before sign-in (P141, P142, P143)
 
 - **One list of settings from the server (P141; owner, 1 December 2026: the developer's shape, "our

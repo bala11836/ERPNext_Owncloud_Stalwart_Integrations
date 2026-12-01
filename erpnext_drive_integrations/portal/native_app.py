@@ -12,7 +12,11 @@ Everything comes from the private deployment profile, as the site config key `cl
     package       the Android app ID, for example `com.example.app` (`erpAppId`).
     fingerprints  the SHA-256 fingerprint(s) of the app's signing certificate(s), 32 pairs of hex digits joined
                   by colons. Without one, `/.well-known/assetlinks.json` answers 404.
-    link_path     the return link's path (`erpAppLinkPath`), default `/app/signed-in`.
+    link_path     the return link's path (`erpAppLinkPath`), default `/signed-in`. Never under `/app/` or `/desk/`:
+                  Frappe 16 redirects /app/* to /desk/* with the query, so a return link opened in a browser (the
+                  app not installed, or the link not verified) would carry the sign-in code into the Desk and through
+                  the sign-in gate. `/signed-in` is a static page (www/signed_in) that drops the code from the
+                  address bar and says "Open the app"; the gate lets exactly that path through.
     app_name      the client's name in the Desk, default `Unformat app`.
     under_test    true on production while the app is under test (P38): the client stays blocked there; a marked
                   test copy opens it.
@@ -33,7 +37,7 @@ from urllib.parse import urlsplit
 import frappe
 
 CONFIG_KEY = 'cloud_native_app'
-DEFAULT_LINK_PATH = '/app/signed-in'
+DEFAULT_LINK_PATH = '/signed-in'
 DEFAULT_APP_NAME = 'Unformat app'
 SCOPES = 'all openid'
 ASSETLINKS_PATH = '/.well-known/assetlinks.json'
@@ -47,6 +51,7 @@ CLIENT_ID = re.compile(r'[a-z0-9]{8,40}')
 PACKAGE = re.compile(r'[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+')
 FINGERPRINT = re.compile(r'[0-9A-F]{2}(:[0-9A-F]{2}){31}')
 LINK_PATH = re.compile(r'(/[A-Za-z0-9._-]+)+')
+NOT_UNDER = ('/app/', '/desk/', '/api/')  # Frappe's own routes: a code must never land there
 APP_NAME = re.compile(r'[A-Za-z0-9 ._-]{1,60}')
 
 
@@ -80,7 +85,10 @@ def read(value):
         raise ConfigError('fingerprints need the package they belong to')
     link_path = str(value.get('link_path') or DEFAULT_LINK_PATH)
     if not LINK_PATH.fullmatch(link_path) or '..' in link_path:
-        raise ConfigError('link_path must be a plain path such as /app/signed-in')
+        raise ConfigError('link_path must be a plain path such as /signed-in')
+    if any((link_path + '/').startswith(prefix) for prefix in NOT_UNDER) or link_path in ('/app', '/desk'):
+        raise ConfigError('link_path must not be under /app, /desk or /api: Frappe redirects /app to /desk with the '
+                          'sign-in code; use /signed-in')
     app_name = str(value.get('app_name') or DEFAULT_APP_NAME)
     if not APP_NAME.fullmatch(app_name):
         raise ConfigError('app_name: 1 to 60 letters, digits, spaces, dots, dashes or underscores')

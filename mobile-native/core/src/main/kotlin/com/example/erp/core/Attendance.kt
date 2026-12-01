@@ -191,6 +191,8 @@ data class TeamWorker(
     val otherTeam: Boolean = false,
     /** P159: a team request for the worker waits for approval. */
     val teamRequestPending: Boolean = false,
+    /** The worker's own supervisor (`supervisor`, a user ID). */
+    val supervisor: String? = null,
 )
 
 /** The answer of `team` for one site and shift. */
@@ -327,6 +329,8 @@ data class TeamFacts(
     val syncedAt: Long? = null,
     /** T30: false for a project manager at any site (`sites[].approver`), who marks nobody (G1). */
     val marks: Boolean = true,
+    /** `bootstrap` `user`: the person's sign-in ID, to compare with a team row's `supervisor`. */
+    val user: String? = null,
 )
 
 /**
@@ -487,7 +491,7 @@ object Attendance {
             TeamWorker(
                 it.text("employee") ?: return null, it.text("employee_name") ?: return null, it.text("designation"), it.yes("machine_required"),
                 it.text("entry"), it.text("state") ?: return null, it.whole("revision"), it.yes("can_capture"), it.yes("can_edit"),
-                it.text("department"), it.yes("other_team"), it.yes("team_request_pending"),
+                it.text("department"), it.yes("other_team"), it.yes("team_request_pending"), it.text("supervisor"),
             )
         } ?: return null
         return TeamSheet(workers, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
@@ -851,6 +855,14 @@ object Attendance {
         if (field("chosen_by") !in setOf(FaceMark.PICKED, FaceMark.BY_HAND) || "\"name\":" in json) return null
         return field("employee")
     }
+
+    /**
+     * M1 (review of 21ead11): a re-registration is asked only by the worker's own supervisor, as the team row names
+     * them (`supervisor`), never for another team's worker. ponytail: the server also lets the worker's engineer ask;
+     * sir is asked for a per-row flag, then this follows it.
+     */
+    fun mayAskReregistration(worker: TeamWorker, user: String?): Boolean =
+        !worker.otherTeam && user != null && worker.supervisor?.trim()?.equals(user.trim(), ignoreCase = true) == true
 
     /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
     const val OTHER_TEAM = "Marked from another team: waits for the PM."

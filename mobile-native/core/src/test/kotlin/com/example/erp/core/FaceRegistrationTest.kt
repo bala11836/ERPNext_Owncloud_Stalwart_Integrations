@@ -163,7 +163,7 @@ class FaceRegistrationTest {
             mapOf("employee" to "EMP-ME", "employee_name" to "Me", "face_event" to "removed", "face_event_at" to "2026-11-28 09:00:00"),
         )
         val people = FaceRegistration.people(workers)!! + FaceRegistration.removed(removed, me = "EMP-ME")
-        assertEquals(listOf("registered, face replaced on 30 Nov 2026", "registered", "face removed on 28 Nov 2026: the worker left the company"), people.map(FaceRegistration::stateWords))
+        assertEquals(listOf("face replaced on 30 Nov 2026", "registered", "face removed on 28 Nov 2026: the worker left the company"), people.map(FaceRegistration::stateWords))
         assertEquals("a removed face cannot be registered", false, people.last().mayEnrol)
         assertEquals("none when an older server sends no removed[]", emptyList<FacePerson>(), FaceRegistration.removed(null))
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", null))

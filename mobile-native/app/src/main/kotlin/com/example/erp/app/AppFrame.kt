@@ -184,6 +184,9 @@ class FrameState(
  */
 internal fun teamFacesAllowed(state: FrameState): Boolean = state.screens == null || state.markByFace
 
+/** What the activity hands the frame as [FrameState.markByFace]: face work by the signed-in person's facts; nobody: no. */
+internal fun markByFace(door: com.example.erp.core.Door?): Boolean = (door as? com.example.erp.core.Door.In)?.facts?.let(com.example.erp.core.Access::faceWork) == true
+
 /** How long the line of an alert stays at the top of the open app. */
 private const val LINE_MS = 15_000L
 

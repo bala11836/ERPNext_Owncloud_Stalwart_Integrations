@@ -26,6 +26,7 @@ import com.example.erp.core.Enrolled
 import com.example.erp.core.FaceIdentify
 import com.example.erp.core.FacePerson
 import com.example.erp.core.FaceRegistration
+import com.example.erp.core.Unanswered
 import com.example.erp.core.People
 import com.example.erp.core.WorkerFace
 import com.example.erp.core.Identified
@@ -97,6 +98,7 @@ class ServerAttendance(
             boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
             // T30 (G1): a project manager at any site marks nobody.
             marks = sites.orEmpty().none { it.approver },
+            user = boot?.get("user") as? String,
         )
     }
 
@@ -120,6 +122,23 @@ class ServerAttendance(
             all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off"))
         }
         return People(all.distinctBy { it.employee })
+    }
+
+    /**
+     * A re-registration request from My team (the worker's own supervisor): kept with its exact arguments in [unanswered]
+     * (the store of every unanswered face save, which outlives the screen and is wiped at sign-out) until a final
+     * answer, so asking again with the same reason is the same request; a final answer, or another reason, is a new
+     * one. Blocks: off the main thread. Answers the sentence to show.
+     */
+    fun askReregistration(employee: String, reason: String, unanswered: MutableMap<String, Unanswered> = ServerFaceUnanswered): String {
+        val key = FaceRegistration.key(FaceRegistration.REREGISTRATION, employee)
+        val args = unanswered[key]?.args?.takeIf { it["reason"] == reason.trim() }
+            ?: FaceRegistration.reregistrationArgs(employee, reason, UUID.randomUUID().toString()) ?: return "Say why in 10 to 300 characters."
+        return when (val answer = saveFace(FaceRegistration.REREGISTRATION, args)) {
+            is Enrolled.Done -> { unanswered.remove(key); FaceRegistration.REREGISTRATION_ASKED }
+            is Enrolled.Refused -> { unanswered.remove(key); answer.sentence }
+            is Enrolled.TryAgain -> { unanswered[key] = Unanswered(FaceRegistration.REREGISTRATION, employee, args); answer.sentence }
+        }
     }
 
     /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
@@ -247,19 +266,9 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         serverFaces = answer.list?.filter { it.event != FaceRegistration.REMOVED }?.associate { it.employee to it.face }
         serverPeople = answer.list.orEmpty()
     }
-    // One request ID per worker and reason until a final answer, so "Send the request" again is the same request.
-    val asked = remember { mutableMapOf<String, String>() }
     val reregister = { employee: String, reason: String, done: (String) -> Unit ->
-        val key = "$employee|${reason.trim()}"
-        val args = FaceRegistration.reregistrationArgs(employee, reason, asked.getOrPut(key) { UUID.randomUUID().toString() })
-        if (args == null) done("Say why in 10 to 300 characters.")
-        else registrar.save(FaceRegistration.REREGISTRATION, args) { answer ->
-            done(when (answer) {
-                is Enrolled.Done -> { asked.remove(key); FaceRegistration.REREGISTRATION_ASKED }
-                is Enrolled.Refused -> { asked.remove(key); answer.sentence }
-                is Enrolled.TryAgain -> answer.sentence
-            })
-        }
+        scope.launch { done(withContext(Dispatchers.IO) { server.askReregistration(employee, reason) }) }
+        Unit
     }
     LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
     Box {

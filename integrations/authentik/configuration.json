@@ -196,8 +196,7 @@
         "client_type": "public",
         "grant_types": [
           "authorization_code",
-          "refresh_token",
-          "password"
+          "refresh_token"
         ],
         "client_id": "office-web",
         "client_secret": {
@@ -285,8 +284,7 @@
         "client_type": "confidential",
         "grant_types": [
           "authorization_code",
-          "refresh_token",
-          "password"
+          "refresh_token"
         ],
         "client_id": "office-paperless",
         "client_secret": {
@@ -302,11 +300,6 @@
         },
         "encryption_key": null,
         "redirect_uris": [
-          {
-            "matching_mode": "strict",
-            "url": "https://dms.example.com/accounts/oidc/authentik/login/callback/",
-            "redirect_uri_type": "authorization"
-          },
           {
             "matching_mode": "strict",
             "url": "https://dms.example.com/accounts/oidc/authentik/login/callback/",
@@ -476,11 +469,7 @@
         "client_type": "confidential",
         "grant_types": [
           "authorization_code",
-          "refresh_token",
-          "password",
-          "authorization_code",
-          "refresh_token",
-          "password"
+          "refresh_token"
         ],
         "client_id": "xdXOt13JKxym1B1QcEncf2XDkLAexMBFwiT9j6EfhhHFJhs2KM9jbjTmf8JBXE69",
         "client_secret": {
@@ -566,11 +555,7 @@
         "client_type": "confidential",
         "grant_types": [
           "authorization_code",
-          "refresh_token",
-          "password",
-          "authorization_code",
-          "refresh_token",
-          "password"
+          "refresh_token"
         ],
         "client_id": "mxd5OQDk6es5LzOzRvidJNfXLUZS2oN3oUFeXPP8LpPrhx3UroJFduGEYIBOxkY1",
         "client_secret": {

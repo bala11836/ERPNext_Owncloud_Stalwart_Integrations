@@ -303,11 +303,11 @@ def capture(data,actor=None,evidence=None):
         if doc.captured_by!=user:frappe.throw('Another supervisor has already recorded this worker for the shift.')
         if (doc.employee,doc.site,doc.shift)!=(employee,site.name,details['name']):frappe.throw('The capture does not match the original worker, site and shift.')
         if doc.last_capture_id==capture_id:
-            if doc.last_capture_digest!=digest:frappe.throw('A retry cannot change the capture. Refresh and try again.')
-            return {'name':doc.name,'state':doc.state,'revision':doc.revision}
+            if doc.last_capture_digest!=digest:stop('A retry cannot change the capture. Refresh and try again.','request_id_mismatch')
+            return {'name':doc.name,'state':doc.state,'revision':doc.revision,'repeated':True}
         effective['machine_required']=bool(doc.machine_required)
         if doc.state in ('Pending Verification','Submitted','Verified','Approved','Rejected'):
-            if doc.request_id==request_id:return {'name':doc.name,'state':doc.state}
+            if doc.request_id==request_id:return {'name':doc.name,'state':doc.state,'revision':doc.revision,'repeated':True}
             if doc.state=='Rejected':stop('Attendance for this worker and shift was rejected. A rejection is final.','rejected_final')
             frappe.throw('Attendance has already been submitted for this worker and shift.')
         if doc.captured_by != doc.responsible_supervisor and (
@@ -320,7 +320,7 @@ def capture(data,actor=None,evidence=None):
     else:
         if not (can_capture_own_team or can_capture_subteam or removed):
             frappe.throw('This worker is no longer assigned to you. Refresh your team.', frappe.PermissionError)
-        if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):frappe.throw('This request identifier is already used.')
+        if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):stop('This request identifier is already used.','request_id_used')
         doc=frappe.get_doc(dict(doctype='Field Attendance Entry',attendance_key=key(employee,day,details['name']),request_id=request_id,
             employee=employee,employee_name=worker.employee_name,site=site.name,project=site.project,company=worker.company,attendance_date=day,
             shift=details['name'],captured_by=user,responsible_supervisor=supervisor,captured_at=now_datetime(),revision=1,state='Draft',
@@ -618,7 +618,9 @@ def self_capture(data):
     details=shift_details(site,data.get('shift') or shift_now(site,at),at);day=details['attendance_date']
     existing=frappe.db.get_value('Field Attendance Entry',{'attendance_key':key(employee,day,details['name'])},['name','state','request_id'],as_dict=True)
     if existing:
-        if existing.request_id==request_id:return {'name':existing.name,'state':existing.state}
+        # A resend whose first answer is no longer kept (older than request_keep_days, or sent before P157): the
+        # same fields as the first answer, read from the entry, with `repeated` (P157, S-I3).
+        if existing.request_id==request_id:return self_answer(frappe.get_doc('Field Attendance Entry',existing.name),repeated=True)
         stop('You have already checked in for this shift.','already_checked_in')
     if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):stop('This request identifier is already used.','request_id_used')
     if domain.flag(data.get('mock_location')):made_up_location(site,worker,user)
@@ -659,9 +661,16 @@ def self_capture(data):
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):
         notify_approvers(doc,user,'Self check-in without a location: please review' if missing else 'Self check-in ready for review')
-    return {'name':doc.name,'state':doc.state,'check_in_time':str(doc.check_in_time),'captured_offline':doc.captured_offline,
-            'shift':doc.shift,'attendance_date':str(doc.attendance_date),'location_missing':bool(missing),
-            'outside_fence':bool(outside),'hr_confirmation_required':hr_needed}
+    return self_answer(doc)
+
+
+def self_answer(doc,repeated=False):
+    """The answer to an own check-in (the same on a resend, P157)."""
+    out={'name':doc.name,'state':doc.state,'check_in_time':str(doc.check_in_time),'captured_offline':doc.captured_offline,
+         'shift':doc.shift,'attendance_date':str(doc.attendance_date),'location_missing':bool(doc.location_missing),
+         'outside_fence':bool(doc.get('outside_fence')),'hr_confirmation_required':bool(doc.get('hr_confirmation_required'))}
+    if repeated:out['repeated']=True
+    return out
 
 
 HR_CONFIRMER_ROLES=('HR Manager','HR User','System Manager')

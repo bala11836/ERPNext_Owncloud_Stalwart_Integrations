@@ -631,17 +631,20 @@ class RequestIds(AppAdditions):
         from unittest import mock
         self.seen = {}
 
-        def once(method, request_id, action, reference=None):
-            # the contract of custom_hr.request_log.once: first answer kept; same ID, other call: refused
+        def once(method, request_id, action, reference=None, content=None):
+            # the contract of custom_hr.request_log.once: first answer kept; same ID, other call or (P157) other
+            # content: refused
             if request_id in self.seen:
-                first_method, first = self.seen[request_id]
+                first_method, first_content, first = self.seen[request_id]
                 if first_method != method:
                     raise RuntimeError('This request identifier is already used.')
+                if first_content != content:
+                    raise RuntimeError('This request identifier was already used for a different request.')
                 return dict(first, repeated=True)
             result = action()
-            self.seen[request_id] = (method, result)
+            self.seen[request_id] = (method, content, result)
             return result
-        fake_log = mock.Mock(once=once)
+        fake_log = mock.Mock(once=once, given=lambda request_id=None: request_id or None)
         self.patches = [mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.request_log': fake_log}),
                         mock.patch('erpnext_drive_integrations.custom_hr.request_log', fake_log, create=True)]
         for p in self.patches:

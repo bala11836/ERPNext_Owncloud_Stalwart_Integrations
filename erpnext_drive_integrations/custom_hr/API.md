@@ -74,6 +74,7 @@ location answers `mock_location` too (P136):
 | `not_yours`, `not_returned`, `reason_needed` | a correction |
 | `no_employee`, `supervisor_records`, `not_your_site`, `company_mismatch` | who may check in where |
 | `request_id_needed`, `request_id_used`, `remarks_too_long` | the request itself; `request_id_used` also for a request ID used by someone else or for another call (P157) |
+| `request_id_mismatch` | the same request ID (or `capture_id`) sent again with other content (P157) |
 | `in_progress` | 409: the first call with this request ID has not finished; send the same call again in a moment (P157) |
 | `return_off`, `decision_unknown` | `review`: `Return` is no longer possible (P156); a decision that is not `Approve` or `Reject` |
 | `not_allowed` | the person may not do this: for example `move` by anyone but HR, the admin or the worker's own supervisor, `review` of a check-in that HR confirms, `hr_confirm` by anyone but HR or the admin (owner, 1 December 2026) |
@@ -114,6 +115,35 @@ tasks keep their own form: a refusal by their rules is an ordinary answer (HTTP 
   out. Wait a moment and send it again."): nothing was done by it, and the app sends the same call, with the same
   ID, again, which then gets the first answer.
 - Without `request_id` these calls behave as before, and their answers are unchanged.
+
+**Every write, once (P157; owner, 1 December 2026; the developer's S-I1 to S-I9).** Since P157 every write the
+phone app makes is carried out once per ID, the same way:
+
+| Call | The ID it is kept under |
+|:--|:--|
+| `save_capture`, `face_capture` | `capture_id` in `payload` (the attempt; `request_id` names the entry and stays across a Draft's corrections) |
+| `self_check_in`, `self_correct`, `self_check_out` | `request_id` in `payload` |
+| `submit`, `verify`, `review`, `review_many`, `hr_confirm`, `attendance_exception_review` | `request_id` |
+| `face_enrol`, `face_registration_decide`, `face_queue_resolve`, `face_queue_reject` | `request_id` |
+| `face_api.face_sync`, `face_reregistration_request`, `face_phone_register`, `face_phone_revoke`, `face_phone_lift`, `face_unblock` | `request_id` |
+| `team_tasks.api.add`, `team_tasks.api.act`, `team_tasks.inbox.read` | `request_id` |
+| `mobile_push.api.register_device`, `unregister_device` | `request_id` |
+| `drive_store.api.upload_photo` | `client_id` in `payload` |
+
+- **The header:** a call sent without the argument takes its ID from the `X-Request-ID` header, when that is an ID
+  (16 to 80 of `A-Z a-z 0-9 _ -`; anything else in the header is ignored, never refused). The argument wins. One ID
+  belongs to one write: the same ID sent to another call is refused (`request_id_used`).
+- **The content:** a SHA-256 of what the call was sent is kept beside its first answer (only the hash). A repeat
+  with the same content answers the **full first answer** with `repeated: true` (also `self_check_in` and
+  `save_capture`); the same ID with **other content** is refused: "This request identifier was already used for a
+  different request. Make a new one for this request.", code `request_id_mismatch` (417 in Frappe's terms, a
+  validation refusal). The order of keys does not matter.
+- **How long:** IDs and their first answers are kept `request_keep_days` (admin setting in Field Face Settings,
+  default 90, range 90 to 365). After that a repeat is carried out again, and the record's own state decides (an
+  own check-in or a capture answers its entry, with `repeated: true`; a decision answers `not_ready` or `changed`).
+- **Still running:** as above, `in_progress` (409).
+- **Refused:** a refused call keeps nothing, so its ID can be sent again after the correction.
+- **Not yet:** team moves (`move`, `enroll`) and `face_withdraw` are being rebuilt (P159) and get the ID then.
 
 **A decision is made on the revision the person saw.** `approvals`, `verifications`, `team` and `entry` give each
 entry's `revision`. `verify` and `review` take it back as `revision`; `review_many` takes each entry as
@@ -800,14 +830,21 @@ Both answer the capture as `face_capture` does (with `suggested_employee`), with
 
 ### `request_status` (GET)
 
-Takes `request_id`. For the signed-in person's own IDs only. Answers `request_id` and `found[]`:
+Takes `request_id` (for `save_capture`, `face_capture` and `upload_photo`, the `capture_id` or `client_id` they are
+kept under; an own check-in's or a capture's entry is also found by its `request_id`). For the signed-in person's own
+IDs only. Every write in "Every write, once" is covered. Answers `request_id`, `received` (true when the server has
+the ID), `state` (`done` or `not_received`), `keep_days` (how long the server keeps IDs) and `found[]`:
 
 - `what: "call"`: a call carried out with this ID: `method`, `at`, `entry`, `answer` (what the call answered), and
   `state_now` (the entry's state now);
 - `what: "record"`: the entry this ID made (`self_check_in`, `save_capture`): `entry`, `at`, `state_now`,
   `revision`, and `notices` (how many notices were written about it; a number, not their text or receivers).
 
-An ID that belongs to someone else and an ID that never arrived both answer an empty `found`.
+An ID that belongs to someone else, an ID that never arrived and an ID whose call was refused (a refusal keeps
+nothing) all answer `received: false`, `state: "not_received"` and an empty `found`: **send the same call again with
+the same ID.** It is then carried out once, refused again, or (if the first call was still running when you asked)
+answered the first answer or `in_progress`. An ID older than `keep_days` is forgotten and answers the same.
+Without an ID, or with one that is not an ID, the call is refused (`request_id_needed`, `request_id_invalid`).
 
 ## On-phone (offline) face attendance (P135)
 
@@ -1094,7 +1131,8 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `worker_has_no_site` | a waiting face registration of a worker without a site: only the project manager of the worker's site confirms; assign the worker to a site first (owner, 1 December 2026) |
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |
-| `request_id_used` | the request ID was used by someone else or for another call (`face_enrol`, `face_registration_decide`, `face_sync`, `face_reregistration_request`) |
+| `request_id_used` | the request ID was used by someone else or for another call (`face_enrol`, `face_registration_decide`, `face_sync`, `face_reregistration_request`, and every write since P157) |
+| `request_id_mismatch` | the same request ID with other content (P157) |
 | `in_progress` | 409: the first call with this request ID has not finished; send it again in a moment |
 | `refused` | any other rule |
 

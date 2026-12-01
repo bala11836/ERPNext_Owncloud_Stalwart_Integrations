@@ -191,29 +191,50 @@ def verifications(site):
 # Request IDs (P103): every save answers with the ID the app sent. The calls that make an entry keep it on the entry;
 # the calls that only change one are carried out once per ID (request_log.once). `revision` is the revision the
 # person saw: a record that changed since is not decided.
+# P157 (owner, 1 December 2026): every write is carried out once per ID, with a fingerprint of what was sent, so a
+# resend answers the first answer (`repeated: true`) and the same ID with other content is refused
+# (`request_id_mismatch`). The ID is the argument or, without it, the `X-Request-ID` header.
 def with_id(result, payload):
     return dict(result, request_id=payload.get('request_id'))
 
 
+def with_payload_id(payload):
+    """The request ID of a call that takes a `payload`: inside it, or else the `X-Request-ID` header (P157)."""
+    payload = data(payload) or {}
+    if not payload.get('request_id'):
+        header = request_log.given(None)
+        if header:
+            payload['request_id'] = header
+    return payload
+
+
 @frappe.whitelist(methods=['POST'])
 def verify(name, decision, remarks='', revision=None, request_id=None):
-    return request_log.once('verify', request_id, lambda: service.verify_entry(name, decision, remarks, revision), name)
+    return request_log.once('verify', request_id, lambda: service.verify_entry(name, decision, remarks, revision), name,
+                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
 
 
 @frappe.whitelist(methods=['POST'])
 def save_capture(payload):
-    payload = data(payload)
-    return with_id(service.capture(payload), payload)
+    """Kept once per `capture_id` (the attempt, which a resend sends again with the same payload; the `request_id`
+    names the entry and stays the same across a Draft's corrections). A resend answers the first answer with
+    `repeated: true`; the same `capture_id` with another payload is refused (`request_id_mismatch`)."""
+    payload = with_payload_id(payload)
+    capture_id = payload.get('capture_id')
+    out = request_log.once('save_capture', capture_id if isinstance(capture_id, str) else None,
+                           lambda: service.capture(payload), content=payload)
+    return dict(out, request_id=payload.get('request_id'), **({'capture_id': capture_id} if capture_id else {}))
 
 
 @frappe.whitelist(methods=['POST'])
 def submit(name, request_id=None):
-    return request_log.once('submit', request_id, lambda: service.submit_entry(name), name)
+    return request_log.once('submit', request_id, lambda: service.submit_entry(name), name, content=dict(name=name))
 
 
 @frappe.whitelist(methods=['POST'])
 def review(name, decision, remarks='', revision=None, request_id=None):
-    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name)
+    return request_log.once('review', request_id, lambda: service.review_entry(name, decision, remarks, revision), name,
+                            content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -225,12 +246,13 @@ def hr_confirmations():
 @frappe.whitelist(methods=['POST'])
 def hr_confirm(name, decision, remarks='', revision=None, request_id=None):
     return request_log.once('hr_confirm', request_id, lambda: service.hr_confirm(name, decision, remarks, revision),
-                            name)
+                            name, content=dict(name=name, decision=decision, remarks=remarks, revision=revision))
 
 
 @frappe.whitelist(methods=['POST'])
 def review_many(names, decision, remarks='', request_id=None):
-    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks))
+    return request_log.once('review_many', request_id, lambda: service.review_many(data(names), decision, remarks),
+                            content=dict(names=data(names), decision=decision, remarks=remarks))
 
 
 # Attendance exceptions (P156; owner, 1 December 2026): a rejection opens one; HR and the admin review it. Each call
@@ -250,28 +272,35 @@ def attendance_exception_review(name, cause=None, action_taken=None, state=None,
                                 attendance_record=None, correction_reason=None):
     return request_log.once('attendance_exception_review', request_id,
                             lambda: attendance_exception.review(name, cause, action_taken, state, revision,
-                                                                attendance_record, correction_reason))
+                                                                attendance_record, correction_reason),
+                            content=dict(name=name, cause=cause, action_taken=action_taken, state=state,
+                                         revision=revision, attendance_record=attendance_record,
+                                         correction_reason=correction_reason))
 
 
 @frappe.whitelist(methods=['POST'])
 def self_check_in(payload):
-    payload = data(payload)
-    return with_id(service.self_capture(payload), payload)
+    """Kept once per `request_id` (P157): a resend answers the full first answer with `repeated: true`."""
+    payload = with_payload_id(payload)
+    request_id = payload.get('request_id')
+    if not isinstance(request_id, str) or not request_log.ID.fullmatch(request_id):
+        return with_id(service.self_capture(payload), payload)  # refused there with its code (request_id_needed)
+    return request_log.once('self_check_in', request_id, lambda: service.self_capture(payload), content=payload)
 
 
 @frappe.whitelist(methods=['POST'])
 def self_correct(payload):
     """Put a returned own check-in right and send it again (P122)."""
-    payload = data(payload)
+    payload = with_payload_id(payload)
     return request_log.once('self_correct', payload.get('request_id'), lambda: service.self_correct(payload),
-                            payload.get('name'))
+                            payload.get('name'), content=payload)
 
 
 @frappe.whitelist(methods=['POST'])
 def self_check_out(payload):
-    payload = data(payload)
+    payload = with_payload_id(payload)
     return request_log.once('self_check_out', payload.get('request_id'), lambda: service.self_checkout(payload),
-                            payload.get('name'))
+                            payload.get('name'), content=payload)
 
 
 @frappe.whitelist(methods=['GET'])
@@ -374,7 +403,9 @@ def face_enrol(employee,photos,consent,live_step=None,override_reason=None,point
     from erpnext_drive_integrations.custom_hr import face_service
     return request_log.once('face_enrol', request_id,
                             lambda: face_service.enrol(employee,data(photos),data(consent),live_step,override_reason,
-                                                       data(points),straight_on in (True,1,'1','true')))
+                                                       data(points),straight_on in (True,1,'1','true')),
+                            content=dict(employee=employee,photos=data(photos),consent=data(consent),live_step=live_step,
+                                         override_reason=override_reason,points=data(points),straight_on=straight_on))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -414,7 +445,8 @@ def face_registration_decide(employee,decision,reason=None,version=None,request_
     # gets the first answer) (P135, owner 1 December 2026).
     from erpnext_drive_integrations.custom_hr import face_service
     return request_log.once('face_registration_decide', request_id,
-                            lambda: face_service.confirm_registration(employee,decision,reason,version))
+                            lambda: face_service.confirm_registration(employee,decision,reason,version),
+                            content=dict(employee=employee,decision=decision,reason=reason,version=version))
 
 
 @frappe.whitelist(methods=['POST'])
@@ -427,8 +459,14 @@ def face_withdraw(employee,reason,remarks=None):
 @frappe.whitelist(methods=['POST'])
 @face_settings.limited('capture_per_hour')
 def face_capture(payload):
+    # Kept once per `capture_id`, as save_capture (P157).
     from erpnext_drive_integrations.custom_hr import face_queue
-    return face_queue.add(data(payload))
+    payload = data(payload) or {}
+    capture_id = payload.get('capture_id')
+    out = request_log.once('face_capture', capture_id if isinstance(capture_id, str) else None,
+                           lambda: face_queue.add(payload), content=payload)
+    out.pop('request_id', None)  # kept under the capture_id; the answer names the capture as before
+    return out
 
 
 @frappe.whitelist()
@@ -444,12 +482,16 @@ def face_queue_mine(site):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_queue_resolve(name,employee=None,work_mode='Not applicable',asset=None,remarks=''):
+def face_queue_resolve(name,employee=None,work_mode='Not applicable',asset=None,remarks='',request_id=None):
+    # Optional `request_id` (P157): a resend answers the first answer, not "already decided".
     from erpnext_drive_integrations.custom_hr import face_queue
-    return face_queue.resolve(name,employee,work_mode,asset,remarks)
+    return request_log.once('face_queue_resolve', request_id,
+                            lambda: face_queue.resolve(name,employee,work_mode,asset,remarks),
+                            content=dict(name=name,employee=employee,work_mode=work_mode,asset=asset,remarks=remarks))
 
 
 @frappe.whitelist(methods=['POST'])
-def face_queue_reject(name,reason):
+def face_queue_reject(name,reason,request_id=None):
     from erpnext_drive_integrations.custom_hr import face_queue
-    return face_queue.reject(name,reason)
+    return request_log.once('face_queue_reject', request_id, lambda: face_queue.reject(name,reason),
+                            content=dict(name=name,reason=reason))

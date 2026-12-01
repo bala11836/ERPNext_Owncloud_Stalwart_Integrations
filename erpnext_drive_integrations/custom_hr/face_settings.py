@@ -71,6 +71,10 @@ SETTINGS = (
     Setting('identify_per_hour', 120, 10, 600, 'Face checks an hour per person', 'face_identify'),
     Setting('capture_per_hour', 120, 10, 600, 'Offline captures an hour per person', 'face_capture and face_sync'),
     Setting('enrol_per_hour', 40, 5, 200, 'Registrations an hour per person', 'face_enrol'),
+    # P157 (owner, 1 December 2026; the developer's S-I2): how long a request ID and its first answer are kept. Never
+    # under 90 days, so a phone that was offline for a long time still gets the first answer to a resend.
+    Setting('request_keep_days', 90, 90, 365, 'Days a request ID is kept', 'a save sent again with the same ID within '
+            'these days answers the first answer and does nothing twice'),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 OLD_DEFAULTS = {'match_line': 0.40}  # the site config defaults before P135 that give way to the new default

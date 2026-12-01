@@ -156,19 +156,21 @@ class _Refused(Exception):
 def _once(method, request_id, values, run):
     """The app's request ID (P103, as for attendance): the same ID sent again answers the first answer and changes
     nothing, so a retry after a lost answer never makes a second task; the same ID with other content is refused.
-    A refused call keeps nothing, so the ID can be sent again once the person corrected what was wrong."""
+    A refused call keeps nothing, so the ID can be sent again once the person corrected what was wrong.
+
+    P157: the content's fingerprint is kept beside the ID (request_log), and the same ID with other content is
+    refused with `request_id_mismatch`; without the argument the `X-Request-ID` header is the ID. Rows kept before
+    carry the shortened fingerprint in the call's name and are still compared."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    request_id = request_log.given(request_id)
     if not request_id:
         try:
             return run()
         except _Refused as refused:
             return _refused(refused.error)
-    import hashlib
-    import json
-    from erpnext_drive_integrations.custom_hr import request_log
-    content = hashlib.sha256(json.dumps(values, sort_keys=True, default=str).encode()).hexdigest()[:20]
     frappe.db.savepoint('team_task_request')
     try:
-        return request_log.once(method + ':' + content, request_id, run)
+        return request_log.once(method, request_id, run, content=values)
     except _Refused as refused:
         frappe.db.rollback(save_point='team_task_request')
         return _refused(refused.error)

@@ -9,7 +9,13 @@ the second answer is the first one.
 `status` is "what happened to my request ID": for the signed-in person's own IDs only.
 
 A call without an ID works as before, so an older app is not turned away.
+
+P157 (owner, 1 December 2026, "all as recommended"; the developer's S-I1 to S-I9): every write the phone app makes
+takes the ID, as the argument `request_id` or, when that is not sent, the `X-Request-ID` header; a fingerprint of
+what was sent is kept beside the first answer, and the same ID with other content is refused
+(`request_id_mismatch`); `status` answers for every write, and says plainly when an ID never arrived.
 """
+import hashlib
 import json
 import re
 
@@ -18,8 +24,10 @@ import frappe
 LOG = 'App Request'
 ENTRY = 'Field Attendance Entry'
 ID = re.compile(r'[A-Za-z0-9_-]{16,80}')
-KEEP_DAYS = 90
+KEEP_DAYS = 90  # the default; the admin setting `request_keep_days` (Field Face Settings, 90 to 365) decides
 USED = 'This request identifier is already used.'
+MISMATCH = 'This request identifier was already used for a different request. Make a new one for this request.'
+HEADER = 'X-Request-ID'
 IN_PROGRESS = 'This request is still being carried out. Wait a moment and send it again.'
 
 
@@ -30,6 +38,34 @@ def clean(request_id):
     if not isinstance(request_id, str) or not ID.fullmatch(request_id):
         refuse('The request identifier is not valid.', 'request_id_invalid')
     return request_id
+
+
+def given(request_id=None):
+    """The ID of this call: the argument when sent, else the `X-Request-ID` header (P157, S-I1). A header that is not
+    an ID (some other tool's tracing value) is ignored rather than refused, so it never turns a call away."""
+    if request_id not in (None, ''):
+        return request_id
+    try:
+        header = frappe.get_request_header(HEADER)
+    except Exception:  # no request (a job, a test without one)
+        header = None
+    return header if isinstance(header, str) and ID.fullmatch(header) else None
+
+
+def fingerprint(content):
+    """A fingerprint of what the call was sent (P157, S-I2): only the hash is kept, never the content itself."""
+    if content is None:
+        return None
+    return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def keep_days():
+    """How long an ID is kept: the admin setting, never below 90 days (a phone may stay offline that long)."""
+    try:
+        from erpnext_drive_integrations.custom_hr import face_settings
+        return max(KEEP_DAYS, int(face_settings.value('request_keep_days')))
+    except Exception:
+        return KEEP_DAYS
 
 
 def answer(result, request_id, repeated=False):
@@ -66,7 +102,19 @@ def _busy():
                                      getattr(frappe, 'QueryDeadlockError', None)) if error)
 
 
-def _earlier(method, request_id, user, current=False):
+def _same_content(row, method, digest):
+    """False when the row was made by this call with other content. Rows kept before P157 have no fingerprint and
+    are not compared; Tasks kept theirs, shortened, in the call's name (`team_tasks.add:<20 characters>`)."""
+    if not digest:
+        return True
+    if row.get('content_digest'):
+        return row.content_digest == digest
+    if row.method != method and ':' in row.method:
+        return row.method.split(':', 1)[1] == digest[:20]
+    return True
+
+
+def _earlier(method, request_id, user, current=False, digest=None):
     """The answer the first call with this ID got, or None when there was none. An ID belongs to the person and
     the call that used it first: nobody learns from an ID what someone else did.
 
@@ -89,43 +137,51 @@ def _earlier(method, request_id, user, current=False):
     answer. Either way a resend is never carried out twice and never refused as "already used"."""
     try:
         if current:
-            rows = frappe.db.sql(f'SELECT `user`, `method`, `outcome` FROM `tab{LOG}` WHERE `request_id` = %s '
-                                 'LOCK IN SHARE MODE', (request_id,), as_dict=True)
+            rows = frappe.db.sql(f'SELECT `user`, `method`, `outcome`, `content_digest` FROM `tab{LOG}` '
+                                 'WHERE `request_id` = %s LOCK IN SHARE MODE', (request_id,), as_dict=True)
             row = rows[0] if rows else None
         else:
-            row = frappe.db.get_value(LOG, {'request_id': request_id}, ['user', 'method', 'outcome'], as_dict=True)
+            row = frappe.db.get_value(LOG, {'request_id': request_id},
+                                      ['user', 'method', 'outcome', 'content_digest'], as_dict=True)
     except _busy():
         in_progress()
     if not row:
         return None
-    if row.user != user or row.method != method:
+    if row.user != user or row.method.split(':', 1)[0] != method:
         refuse(USED, 'request_id_used')
+    if not _same_content(row, method, digest):
+        refuse(MISMATCH, 'request_id_mismatch')
     if not row.outcome:
         # Written down, but its answer is not (yet) there: the first call is still running. A locking read waits for
         # it; when even that finds no answer, the app is told to wait.
-        return in_progress() if current else _earlier(method, request_id, user, current=True)
+        return in_progress() if current else _earlier(method, request_id, user, current=True, digest=digest)
     return answer(json.loads(row.outcome), request_id, repeated=True)
 
 
-def once(method, request_id, action, reference=None):
+def once(method, request_id, action, reference=None, content=None):
     """Carry `action` out once for this request ID and answer the same on every repeat.
 
     The ID is written down first, inside the same transaction as the action: a second call that arrives while the
     first still runs waits for it at the unique index (InnoDB holds the insert until the first call's transaction
     ends) and then gets the first answer, read with a lock, since its own snapshot is older than the first call's
     row (P157). When the wait runs out it is answered `in_progress`. If the action is refused, nothing is kept,
-    so the same ID can be sent again after the person corrected what was wrong."""
-    request_id = clean(request_id)
+    so the same ID can be sent again after the person corrected what was wrong.
+
+    `content` is what the call was sent (P157): its fingerprint is kept, and a repeat with other content is refused
+    (`request_id_mismatch`) instead of answering the first answer for something else. Without an argument the ID
+    comes from the `X-Request-ID` header (`given`)."""
+    request_id = clean(given(request_id))
     if not request_id:
         return action()
     user = frappe.session.user
-    earlier = _earlier(method, request_id, user)
+    digest = fingerprint(content)
+    earlier = _earlier(method, request_id, user, digest=digest)
     if earlier:
         return earlier
     from erpnext_drive_integrations.custom_hr import handshake
     # P158: the app version that sent it (X-App-Version), so a fault can be traced to the app that made it.
     row = frappe.get_doc(dict(doctype=LOG, request_id=request_id, user=user, method=method,
-                              app_version=handshake.app_version()))
+                              app_version=handshake.app_version(), content_digest=digest))
     row.flags.field_service = True
     try:
         row.insert(ignore_permissions=True)
@@ -133,7 +189,7 @@ def once(method, request_id, action, reference=None):
         # The first call's transaction has ended (InnoDB waited for it): its row is there, but only a locking read
         # sees it.
         frappe.clear_messages()
-        return _earlier(method, request_id, user, current=True) or in_progress()
+        return _earlier(method, request_id, user, current=True, digest=digest) or in_progress()
     except _busy():
         in_progress()
     result = action()
@@ -145,30 +201,46 @@ def once(method, request_id, action, reference=None):
 
 
 def status(request_id):
-    """What happened to one of the signed-in person's own request IDs: the calls made with it and their answers, and
-    the attendance entry it made, with its state now and how many notices were written about it. An ID of someone
-    else, or one that never arrived, answers an empty list: the two cannot be told apart."""
+    """What happened to one of the signed-in person's own request IDs (P103, P157): the call made with it and its
+    answer, and the attendance entry it made, with its state now and how many notices were written about it.
+
+    Every write the app makes is covered: each keeps its ID here. `save_capture`, `face_capture` and `upload_photo`
+    keep theirs under the attempt's own ID (`capture_id`, `client_id`), which is what a resend sends again.
+
+    `received` says whether the server has the ID. An ID never received, one refused (a refusal keeps nothing, so the
+    same ID can be sent again) and one of someone else all answer `received: false` with `state: "not_received"`:
+    the app sends the call again with the same ID, and gets the first answer, the refusal, or the work done once.
+    A call still running answers the same, since its row is not yet visible to another request; a resend then waits
+    for it (`in_progress` at worst)."""
     user = frappe.session.user
     request_id = clean(request_id)
     if not request_id:
-        frappe.throw('Give the request identifier.')
+        refuse('Give the request identifier.', 'request_id_needed')
     found = []
     row = frappe.db.get_value(LOG, {'request_id': request_id, 'user': user},
                               ['method', 'creation', 'reference_name', 'outcome'], as_dict=True)
     if row:
-        found.append({'what': 'call', 'method': row.method, 'at': str(row.creation), 'entry': row.reference_name,
+        found.append({'what': 'call', 'method': row.method.split(':', 1)[0], 'at': str(row.creation),
+                      'entry': row.reference_name,
                       'answer': json.loads(row.outcome) if row.outcome else None,
                       'state_now': row.reference_name and frappe.db.get_value(ENTRY, row.reference_name, 'state')})
-    entry = frappe.db.get_value(ENTRY, {'request_id': request_id, 'captured_by': user},
-                                ['name', 'state', 'revision', 'creation'], as_dict=True)
+    entry = None
+    for field in ('request_id', 'last_capture_id'):
+        entry = frappe.db.get_value(ENTRY, {field: request_id, 'captured_by': user},
+                                    ['name', 'state', 'revision', 'creation'], as_dict=True)
+        if entry:
+            break
     if entry:
         found.append({'what': 'record', 'entry': entry.name, 'at': str(entry.creation), 'state_now': entry.state,
                       'revision': entry.revision,
                       'notices': frappe.db.count('Notification Log', {'document_type': ENTRY,
                                                                       'document_name': entry.name})})
-    return {'request_id': request_id, 'found': found}
+    received = bool(found)
+    return {'request_id': request_id, 'received': received, 'state': 'done' if received else 'not_received',
+            'keep_days': keep_days(), 'found': found}
 
 
 def purge():
-    """Daily: an ID is kept 90 days. After that a repeat would be carried out again, and its record's state decides."""
-    frappe.db.delete(LOG, {'creation': ['<', frappe.utils.add_days(frappe.utils.now_datetime(), -KEEP_DAYS)]})
+    """Daily: an ID is kept `request_keep_days` (default 90, never less). After that a repeat would be carried out
+    again, and its record's state decides."""
+    frappe.db.delete(LOG, {'creation': ['<', frappe.utils.add_days(frappe.utils.now_datetime(), -keep_days())]})

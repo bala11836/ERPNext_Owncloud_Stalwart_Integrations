@@ -75,7 +75,7 @@ class Site:
         raise (exc or Refused)(message)
 
     def sql(self, query, values=(), as_dict=False):
-        assert query.startswith(f'SELECT `user`, `method`, `outcome` FROM `tab{request_log.LOG}` '
+        assert query.startswith(f'SELECT `user`, `method`, `outcome`, `content_digest` FROM `tab{request_log.LOG}` '
                                 'WHERE `request_id` = %s'), query
         assert query.endswith('LOCK IN SHARE MODE') and as_dict, 'a shared locking read'
         self.locked += 1
@@ -273,12 +273,22 @@ class Status(unittest.TestCase):
                                     creation='2026-11-28 09:00:00')
         site.notices['FAE-1'] = 2
         request_log.once('submit', RID, lambda: {'name': 'FAE-1', 'state': 'Submitted'}, 'FAE-1')
-        self.assertEqual(request_log.status(RID), {'request_id': RID, 'found': [
+        known = {'received': True, 'state': 'done', 'keep_days': 90}
+        self.assertEqual(request_log.status(RID), dict(known, request_id=RID, found=[
             {'what': 'call', 'method': 'submit', 'at': '2026-11-28 10:00:00', 'entry': 'FAE-1',
-             'answer': {'name': 'FAE-1', 'state': 'Submitted'}, 'state_now': 'Returned'}]})
-        self.assertEqual(request_log.status(OTHER), {'request_id': OTHER, 'found': [
+             'answer': {'name': 'FAE-1', 'state': 'Submitted'}, 'state_now': 'Returned'}]))
+        self.assertEqual(request_log.status(OTHER), dict(known, request_id=OTHER, found=[
             {'what': 'record', 'entry': 'FAE-1', 'at': '2026-11-28 09:00:00', 'state_now': 'Returned', 'revision': 3,
-             'notices': 2}]})
+             'notices': 2}]))
+
+    def test_a_capture_is_found_by_its_attempt_id_too(self):
+        # P157: save_capture keeps its call under the attempt's capture_id; the entry is found by either ID.
+        site = Site(user='sup@x')
+        site.entries['FAE-1'] = Row(name='FAE-1', request_id=OTHER, last_capture_id=RID, captured_by='sup@x',
+                                    state='Draft', revision=2, creation='2026-11-28 09:00:00')
+        found = request_log.status(RID)['found']
+        self.assertEqual([f['what'] for f in found], ['record'])
+        self.assertEqual(found[0]['entry'], 'FAE-1')
 
     def test_someone_else_s_id_and_an_unknown_id_look_the_same(self):
         site = Site(user='sup@x')
@@ -286,7 +296,10 @@ class Status(unittest.TestCase):
         request_log.once('submit', RID, lambda: {'name': 'FAE-1', 'state': 'Submitted'}, 'FAE-1')
         frappe.session.user = 'curious@x'
         for request_id in (RID, OTHER, 'u' * 20):
-            self.assertEqual(request_log.status(request_id), {'request_id': request_id, 'found': []})
+            # P157 (point 6.2): a defined answer for an ID the server does not have; the app sends the call again
+            # with the same ID.
+            self.assertEqual(request_log.status(request_id), {'request_id': request_id, 'received': False,
+                                                              'state': 'not_received', 'keep_days': 90, 'found': []})
         for bad in (None, '', 'short'):
             with self.assertRaises(Refused):
                 request_log.status(bad)
@@ -303,8 +316,9 @@ class Surface(unittest.TestCase):
         for name in ('verify', 'submit', 'review', 'review_many', 'self_check_out'):
             self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['POST'\]\)\s*def " + name + r'\(', name)
             self.assertIn(f"request_log.once('{name}', ", self.body(self.API, name), name)
-        for name in ('save_capture', 'self_check_in'):
-            self.assertIn('with_id(', self.body(self.API, name), 'the calls that make an entry answer with its ID too')
+        for name, key in (('save_capture', "request_log.once('save_capture', capture_id"),
+                          ('self_check_in', "request_log.once('self_check_in', request_id")):
+            self.assertIn(key, self.body(self.API, name), 'the calls that make an entry are kept once too (P157)')
         self.assertRegex(self.API, r"@frappe\.whitelist\(methods=\['GET'\]\)\s*def request_status\(request_id\)")
         self.assertNotIn('user', self.body(self.API, 'request_status').replace('require_user()', ''),
                          'nobody asks about someone else')
@@ -355,3 +369,99 @@ class Surface(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EveryWrite(unittest.TestCase):
+    """P157 (owner, 1 December 2026; the developer's S-I1 to S-I9): a fingerprint of what was sent, the header as the
+    ID, the keep time as a setting, and every write the app makes through the log."""
+
+    def test_the_same_id_with_other_content_is_refused_with_its_own_code(self):
+        site = Site()
+        first = request_log.once('review', RID, lambda: {'name': 'FAE-1', 'state': 'Approved'},
+                                 content={'name': 'FAE-1', 'decision': 'Approve'})
+        self.assertEqual(first['state'], 'Approved')
+        self.assertEqual(list(site.log.values())[0].content_digest,
+                         request_log.fingerprint({'name': 'FAE-1', 'decision': 'Approve'}), 'only the hash is kept')
+        self.assertEqual(request_log.once('review', RID, lambda: self.fail('twice'),
+                                          content={'decision': 'Approve', 'name': 'FAE-1'})['repeated'], True,
+                         'the same content in another order is the same request')
+        with self.assertRaises(Refused) as refused:
+            request_log.once('review', RID, lambda: self.fail('carried out for other content'),
+                             content={'name': 'FAE-1', 'decision': 'Reject'})
+        self.assertEqual(str(refused.exception), request_log.MISMATCH)
+        self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
+
+    def test_rows_kept_before_have_no_fingerprint_and_tasks_rows_keep_theirs_in_the_name(self):
+        site = Site()
+        site.log['R0'] = Row(request_id=RID, user='pm@x', method='review', name='R0', outcome=json.dumps({'ok': 1}))
+        self.assertTrue(request_log.once('review', RID, lambda: self.fail('twice'), content={'any': 1})['repeated'])
+        values = {'title': 'Fix the gate'}
+        short = request_log.fingerprint(values)[:20]
+        site.log['R1'] = Row(request_id=OTHER, user='pm@x', method='team_tasks.add:' + short, name='R1',
+                             outcome=json.dumps({'ok': True, 'name': 'T-1'}))
+        self.assertEqual(request_log.once('team_tasks.add', OTHER, lambda: self.fail('twice'), content=values)['name'],
+                         'T-1')
+        with self.assertRaises(Refused):
+            request_log.once('team_tasks.add', OTHER, lambda: self.fail('other content'), content={'title': 'Other'})
+        self.assertEqual(frappe.local.response.get('code'), 'request_id_mismatch')
+
+    def test_without_the_argument_the_header_is_the_id(self):
+        site = Site()
+        frappe.get_request_header = lambda key, default=None: RID if key == 'X-Request-ID' else default
+        self.addCleanup(delattr, frappe, 'get_request_header')
+        request_log.once('submit', None, lambda: {'name': 'FAE-1'})
+        self.assertEqual(list(site.log.values())[0].request_id, RID)
+        self.assertEqual(request_log.once('submit', None, lambda: self.fail('twice'))['repeated'], True)
+        self.assertEqual(request_log.once('submit', OTHER, lambda: {'name': 'FAE-2'})['request_id'], OTHER,
+                         'the argument wins over the header')
+        frappe.get_request_header = lambda key, default=None: 'not an id' if key == 'X-Request-ID' else default
+        self.assertEqual(request_log.once('submit', None, lambda: {'name': 'FAE-3'}), {'name': 'FAE-3'},
+                         'a header that is not an ID is ignored, never refused')
+
+    def test_the_keep_time_is_a_setting_never_under_ninety_days(self):
+        from erpnext_drive_integrations.custom_hr import face_settings
+        setting = face_settings.BY_KEY['request_keep_days']
+        self.assertEqual((setting.default, setting.low, setting.high), (90, 90, 365))
+        self.assertEqual(request_log.keep_days(), 90)
+        with self.assertRaises(face_settings.SettingError):
+            face_settings.resolve({'request_keep_days': 30})
+        definition = json.loads((HR / 'doctype/field_face_settings/field_face_settings.json').read_text(encoding='utf-8'))
+        self.assertIn('request_keep_days', definition['field_order'])
+        self.assertIn('keep_days()', (HR / 'request_log.py').read_text(encoding='utf-8').split('def purge(')[1])
+
+    def test_every_write_the_app_makes_goes_through_the_log(self):
+        root = ROOT / 'erpnext_drive_integrations'
+        calls = {
+            'custom_hr/api.py': ('verify', 'save_capture', 'submit', 'review', 'hr_confirm', 'review_many',
+                                 'attendance_exception_review', 'self_check_in', 'self_correct', 'self_check_out',
+                                 'face_enrol', 'face_registration_decide', 'face_capture', 'face_queue_resolve',
+                                 'face_queue_reject'),
+            'custom_hr/face_api.py': ('face_phone_register', 'face_phone_revoke', 'face_phone_lift', 'face_unblock'),
+            'custom_hr/face_sync.py': ('sync', 'request_reregistration'),
+            'team_tasks/inbox.py': ('read',),
+            'mobile_push/api.py': ('register_device', 'unregister_device'),
+            'drive_store/api.py': ('upload_photo',),
+        }
+        for path, names in calls.items():
+            source = (root / path).read_text(encoding='utf-8')
+            for name in names:
+                body = source.split(f'def {name}(')[1].split('\ndef ')[0]
+                self.assertIn('request_log.once(', body, f'{path} {name}')
+                self.assertIn('content=', body, f'{path} {name}: with the fingerprint of what was sent')
+        tasks = (root / 'team_tasks/api.py').read_text(encoding='utf-8').split('def _once(')[1].split('\ndef ')[0]
+        self.assertIn('request_log.given(request_id)', tasks, 'Tasks take the header too')
+        self.assertIn('content=values', tasks)
+
+    def test_the_app_request_keeps_a_fingerprint_field(self):
+        definition = json.loads((HR / 'doctype/app_request/app_request.json').read_text(encoding='utf-8'))
+        field = next(f for f in definition['fields'] if f['fieldname'] == 'content_digest')
+        self.assertEqual((field['fieldtype'], field['read_only'], field['length']), ('Data', 1, 64))
+        self.assertIn('content_digest', definition['field_order'])
+
+    def test_the_calls_that_make_an_entry_answer_a_resend_in_full(self):
+        service = (HR / 'service.py').read_text(encoding='utf-8')
+        own = service.split('def self_capture(')[1].split('\ndef ')[0]
+        self.assertIn("self_answer(frappe.get_doc('Field Attendance Entry',existing.name),repeated=True)", own)
+        self.assertIn("'request_id_mismatch'", service.split('def capture(')[1].split('\ndef ')[0])
+        self.assertNotIn("frappe.throw('This request identifier is already used.')", service,
+                         '"already used" always carries its code (S-I6)')

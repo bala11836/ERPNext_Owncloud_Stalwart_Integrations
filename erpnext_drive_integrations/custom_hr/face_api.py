@@ -5,7 +5,7 @@ handshake (contract.py). Writes are POST only; every refusal carries a `code` (f
 """
 import frappe
 
-from erpnext_drive_integrations.custom_hr import face_settings
+from erpnext_drive_integrations.custom_hr import face_settings, request_log
 
 
 def data(value):
@@ -19,9 +19,11 @@ def face_phone_challenge(device_id):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_phone_register(device_id, chain):
+def face_phone_register(device_id, chain, request_id=None):
+    # Optional `request_id` (P157): a resend after a lost answer answers the first answer.
     from erpnext_drive_integrations.custom_hr import face_phone
-    return face_phone.register(device_id, data(chain))
+    return request_log.once('face_phone_register', request_id, lambda: face_phone.register(device_id, data(chain)),
+                            content=dict(device_id=device_id, chain=data(chain)))
 
 
 @frappe.whitelist(methods=['GET'])
@@ -31,21 +33,24 @@ def face_phone_status(device_id):
 
 
 @frappe.whitelist(methods=['POST'])
-def face_phone_revoke(name, reason):
+def face_phone_revoke(name, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_phone
-    return face_phone.revoke(name, reason)
+    return request_log.once('face_phone_revoke', request_id, lambda: face_phone.revoke(name, reason),
+                            content=dict(name=name, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])
-def face_phone_lift(name, reason):
+def face_phone_lift(name, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_phone
-    return face_phone.lift(name, reason)
+    return request_log.once('face_phone_lift', request_id, lambda: face_phone.lift(name, reason),
+                            content=dict(name=name, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])
-def face_unblock(name, reason):
+def face_unblock(name, reason, request_id=None):
     from erpnext_drive_integrations.custom_hr import face_service
-    return face_service.unblock_face(name, reason)
+    return request_log.once('face_unblock', request_id, lambda: face_service.unblock_face(name, reason),
+                            content=dict(name=name, reason=reason))
 
 
 @frappe.whitelist(methods=['POST'])

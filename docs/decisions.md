@@ -311,7 +311,35 @@ discussion that led to a decision is not repeated here.
 - **`face_enrol` takes an optional `request_id`** (`request_log.once('face_enrol', …)`, as
   `face_registration_decide`): a resend after a lost answer makes no second registration and does not replace the
   consent just recorded. The contract fingerprint is renewed (additive).
-- **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention.
+- **Not yet (the rest of P157):** request IDs for the other writes that still lack one, and their retention. Done
+  below.
+
+### Every write the phone app makes happens once (P157, the rest)
+
+- **Decision (owner, 1 December 2026, "all as recommended"; the developer's S-I1 to S-I9 and points 6.1 and 6.2 on
+  the working thread):** every write the app makes takes the action's number, and a resend, also days later, gets
+  the full first answer and changes nothing.
+- **One log for every write (`request_log.once`):** attendance, faces, Tasks, the Inbox's `read`, the push address
+  and the photo store. `save_capture` and `face_capture` are kept under their `capture_id` and `upload_photo` under
+  its `client_id`, because that is the ID a resend repeats (a Draft's corrections keep the entry's `request_id` and
+  send a new `capture_id`). The ID is the argument or, without it, the `X-Request-ID` header (only when that is an
+  ID; another tool's tracing value is ignored, so the header never turns a call away).
+- **A fingerprint of what was sent** (SHA-256, sorted keys; only the hash, in App Request's new `content_digest`) is
+  kept beside the first answer. The same ID with other content is refused with `request_id_mismatch` rather than
+  answered with the first answer of something else. Before, only Tasks and `save_capture` compared content; Tasks
+  kept theirs shortened in the call's name, and those rows are still compared.
+- **The full first answer** comes back with `repeated: true`, also for `self_check_in` and `save_capture`, which
+  before answered a resend with `name` and `state` only. When the first answer is no longer kept, the entry itself
+  gives the same fields.
+- **How long:** `request_keep_days`, an admin setting (Field Face Settings), default 90, range 90 to 365: at least as
+  long as a phone may stay offline, so a resend after a long gap is still answered, not carried out again. The daily
+  purge reads it.
+- **`request_status` for the app's outbox:** answers `received`, `state` (`done` or `not_received`) and `keep_days`
+  for every write. An ID never received, refused (a refusal keeps nothing), forgotten or someone else's answers
+  `not_received` with nothing more, so nobody learns what another person did; the app sends the same call again with
+  the same ID.
+- **Not included:** team moves (`move`, `enroll`) and `face_withdraw`, which P159 rebuilds; they get the ID there.
+  The leave, delegation, crash-report and workflow-approval writes come with their own items (P145, P110, P150, P118).
 
 ### Exceptions for supervisor reviews, a first face registration approved, HR's attendance after a rejection, no send-back in the engineer's check (P156)
 

@@ -175,13 +175,22 @@ class Upload(unittest.TestCase):
         self.user = mock.patch.object(api, 'require_user', return_value='a@example.com')
         self.user.start()
         self.addCleanup(self.user.stop)
+        # The request log runs for real in test_request_ids; here it only carries the call out (P157).
+        from erpnext_drive_integrations.custom_hr import request_log
+        self.once = mock.patch.object(request_log, 'once',
+                                      side_effect=lambda method, rid, action, reference=None, content=None: action())
+        self.logged = self.once.start()
+        self.addCleanup(self.once.stop)
 
     def test_a_retry_returns_the_same_photo_and_writes_nothing(self):
         frappe.db.get_value = mock.Mock(return_value=types.SimpleNamespace(name='DP-1', taken_by='a@example.com', site='S1', path='p.jpg'))
         with mock.patch.object(drive, 'put_file') as put:
             result = api.upload_photo({'client_id': CLIENT, 'site': 'S1', 'photo': 'x'})
-        self.assertEqual(result, {'name': 'DP-1', 'path': 'p.jpg'})
+        self.assertEqual(result, {'name': 'DP-1', 'path': 'p.jpg', 'repeated': True})
         put.assert_not_called()
+        method, rid = self.logged.call_args[0][:2]
+        self.assertEqual((method, rid), ('upload_photo', CLIENT), 'kept once per client_id (P157)')
+        self.assertEqual(self.logged.call_args[1]['content']['client_id'], CLIENT)
 
     def test_someone_elses_photo_id_is_refused(self):
         frappe.db.get_value = mock.Mock(return_value=types.SimpleNamespace(name='DP-1', taken_by='b@example.com', site='S1', path='p.jpg'))

@@ -2974,3 +2974,22 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Traefik 3.8.0 for Coolify's proxy: 3.7 reached end of life (P163, 2 December 2026)
+
+- **Found:** Traefik's 3.7 line reached end of life on 23 November 2026 (endoflife.date), and gets no more security
+  fixes. We run 3.7.20 (P90 pin) on the test VM and in production. 3.7.20 has the fixes for GHSA-3rh5-223h-cpwr
+  (high), GHSA-42x2-976f-ph52 and GHSA-9657-c2gv-wjpj (both medium): patched in 3.7.20 and 3.8.0, published
+  24 November. No advisory is open for 3.8.0 (GitHub advisories for traefik/traefik, checked 2 December 2026).
+- **Decision:** pin `traefik:v3.8.0@sha256:00c97349…2d17` (the release of 23 November 2026, the newest; index
+  digest read from Docker Hub).
+- **Migration notes read** (docs/content/migrate/v3.md at v3.8.0): the changes are for the Kubernetes providers
+  (Gateway API, CRDs, Ingress-NGINX TLS options), the new `**.` wildcard, BasicAuth passwords over 1024 bytes refused,
+  and dot-segments with path parameters resolved. We use the Docker and file providers only, no BasicAuth and no
+  `**.` rule, so nothing in our configuration changes.
+- **Register re-check:**
+  - PROXY-6 relies on `getUncheckedDomains`, which is byte-identical in 3.7.20 and 3.8.0 (pkg/provider/acme).
+  - PROXY-1 to -5 and -7 are checked on the test site after the restart: every app opens in the Desk, the sign-in gate
+    and its bypass routes, HTTP/3 off for the relayed host, the forwarded headers, the alert route.
+- **Where:** `deployment/coolify-proxy.json`, `docs/upstream-customizations.md` (PROXY-6). Applied with
+  `tools/coolify_proxy_image.py --restart` on each host. AI-assisted by Claude Code.

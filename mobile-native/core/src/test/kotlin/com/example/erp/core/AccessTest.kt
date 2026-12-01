@@ -121,6 +121,9 @@ class AccessTest {
         assertEquals(true, Access.mayRemoveFace(facts))
         assertEquals(base + FACES, seen(server, faceFiles = true))
         assertEquals("hr false is no HR", false, Access.facts(server + ("hr" to false))!!.hr)
+        // `hr` decides alone when it is there; `roles` only when it is not.
+        assertEquals(false, Access.facts(server + mapOf("hr" to false, "roles" to listOf("HR Manager")))!!.hr)
+        assertEquals(true, Access.facts(server - "hr" + ("roles" to listOf("HR Manager")))!!.hr)
     }
 
     @Test

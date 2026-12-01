@@ -67,6 +67,9 @@ class AccountTest {
         @Volatile var contract: String? = SignIn.KNOWN_CONTRACTS.first()
         @Volatile var settings: String? = null
         @Volatile var bootstrapStatus = 200
+
+        /** Set: the whole `bootstrap` answer (its "message"), shaped as the test needs. */
+        @Volatile var boot: String? = null
         @Volatile var codeStatus = 200
         @Volatile var renewStatus = 200
         @Volatile var challenge: String? = null
@@ -130,7 +133,7 @@ class AccountTest {
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
-                SignIn.BOOTSTRAP -> if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
+                SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
                     "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}}}"""
                 SignIn.REVOKE -> {
@@ -735,6 +738,60 @@ class AccountTest {
     }
 
     private fun registrations(server: Pretend) = server.asked.count { it == SignIn.REGISTER_PHONE }
+
+    /** `bootstrap` as api.py answers it at c27242c1 (`hr` a yes/no field, no `roles`), with the given [sites]. */
+    private fun serverBoot(user: String, hr: Boolean, sites: String, checkIn: String = "[]") = """{"user": "$user", "full_name": "Person A", "manager": false, "hr": $hr,
+        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "employee": "EMP-1", "version": "0.2.0+c27242c1aaaa",
+        "contract": "296332beea50", "minimum_app_version": "0.0.0"}"""
+
+    private val supervisorSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": true, "approver": false, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": []}]"""
+    private val pmSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": false, "approver": true, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": []}]"""
+    private val ownSite = """[{"name": "SITE-1", "label": "Site A", "latitude": 17.0, "longitude": 78.0, "radius_m": 100, "maximum_accuracy_m": 50, "shift_now": null,
+        "self_photo_required": true, "own_face_required": false, "shifts": []}]"""
+
+    /** Signs in against [boot] with a worker's face file on the phone; true when the face folder is still there. */
+    private fun faceFolderAfter(boot: String, readable: Boolean = true): Pair<Account, Boolean> = Pretend().use { server ->
+        server.boot = boot
+        val folder = com.example.erp.face.Store.folder(app)
+        folder.mkdirs()
+        java.io.File(folder, "people.json").writeText("x")
+        val account = signedInAndOpen(server)
+        until("the start answer is asked") { SignIn.BOOTSTRAP in server.asked }
+        // An answer that says who: until it is used. One that does not stays waiting (Busy): given time to do anything.
+        if (readable) until("the start answer is used") { account.door is Door.In } else Thread.sleep(500)
+        account to folder.exists()
+    }
+
+    @Test
+    fun r5_r15_theRealStartPath_hrAndMyAttendance_asTheServerSendsThem() {
+        val (account, kept) = faceFolderAfter(serverBoot("hr@example.com", hr = true, sites = "[]", checkIn = ownSite))
+        val facts = (account.door as Door.In).facts!!
+        assertTrue(facts.hr)
+        val screens = com.example.erp.core.Access.screens(facts, faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
+        assertTrue(com.example.erp.core.Screen.FACES in screens)
+        assertTrue(com.example.erp.core.Screen.MY_ATTENDANCE in screens)
+        assertTrue("HR keeps the workers' faces", kept)
+    }
+
+    @Test
+    fun r15_theRealStartPath_aPmAnywhere_hasTheFacesWiped() {
+        val (account, kept) = faceFolderAfter(serverBoot("pm@example.com", hr = false, sites = pmSite))
+        assertEquals(Door.In::class, account.door::class)
+        assertFalse("a PM keeps no workers' faces", kept)
+    }
+
+    @Test
+    fun r15_theRealStartPath_aSupervisor_keepsTheFaces() {
+        assertTrue("a supervisor keeps them", faceFolderAfter(serverBoot("sup@example.com", hr = false, sites = supervisorSite)).second)
+    }
+
+    @Test
+    fun r15_theRealStartPath_anUnreadableAnswer_keepsTheFaces() {
+        // Nobody known: nothing is wiped on a guess.
+        val (account, kept) = faceFolderAfter("""{"full_name": "Nobody", "sites": []}""", readable = false)
+        assertFalse(account.door is Door.In)
+        assertTrue("an unreadable answer wipes nothing", kept)
+    }
 
     private fun until(what: String, check: () -> Boolean) {
         val end = System.currentTimeMillis() + 5_000

@@ -531,11 +531,11 @@ class AttendanceTest {
         ))!!
         assertEquals(true, page.capturedByRemoved)
         // Never the user ID (a mail address): the site's name for the supervisor, else "a former supervisor".
-        assertTrue("Marked by a former supervisor, who has since left this site." in Approvals.cautions(page))
+        assertTrue("Marked by someone who no longer marks here." in Approvals.cautions(page))
         val sites = Attendance.teamSites(mapOf("sites" to listOf(mapOf("name" to "SITE-A", "shifts" to emptyList<Any>(), "assets" to emptyList<Any>(),
             "supervisors" to listOf(mapOf("user" to "supervisor.a@example.com", "label" to "Supervisor A"))))))!!
         assertEquals(mapOf("supervisor.a@example.com" to "Supervisor A"), sites.single().supervisors)
-        assertTrue("Marked by Supervisor A, who has since left this site." in Approvals.cautions(page, sites))
+        assertTrue("Marked by Supervisor A, who no longer marks at this site." in Approvals.cautions(page, sites))
         assertTrue(Approvals.cautions(page, sites).none { "@" in it })
         assertTrue("Checked in outside the site." in Approvals.cautions(page))
         assertTrue("Checked out outside the site." in Approvals.cautions(page))

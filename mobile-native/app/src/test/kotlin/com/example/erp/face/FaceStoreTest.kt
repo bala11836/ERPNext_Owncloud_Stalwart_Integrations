@@ -44,9 +44,13 @@ class FaceStoreTest {
         folder.mkdirs(); trial.mkdirs()
         File(folder, "people.json").writeText("x")
         File(trial, "people.json").writeText("y")
+        val safe = com.example.erp.app.Safe(app)
+        assertTrue(safe.put(FaceKit.SAY_AS, """{"Worker A": "Wur ker A"}"""))
         FaceKit.withdraw(app)
         assertFalse(folder.exists())
         assertTrue(File(trial, "people.json").exists())
+        // The workers' "say it as" spellings go too.
+        assertNull(safe.get(FaceKit.SAY_AS))
         Store.wipe(app)
     }
 

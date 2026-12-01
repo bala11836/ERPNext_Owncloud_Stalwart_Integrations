@@ -439,8 +439,8 @@ private fun TeamList(
                     }
                     when {
                         counts.toSend == 0 -> Text("Nothing to send: none of your drafts is waiting.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                        // Nothing is offered that cannot be sent now.
-                        !facts.online -> Unit
+                        // Nothing is offered that cannot be sent now; a PM anywhere sends nothing (T30).
+                        !facts.online || !facts.marks -> Unit
                         else -> MainButton("Send ${counts.toSend} for approval", onSend, forward = true)
                     }
                     OutlineButton("Refresh", onRefresh)

@@ -16,10 +16,12 @@ package com.example.erp.core
  * | R4  | project manager (`sites[].approver`)               | no My team and no Faces: a PM marks nobody and registers no face (#218 c27242c1, G1); approvals in Inbox |
  * | R5  | HR (`bootstrap` `hr`; an older answer's `roles`)    | + Faces of the team with the face files (registers new workers at the office)  |
  * | R6  | admin (`manager`)                                  | + My team, + Faces with the files, + Data trace; an admin who is also a PM     |
- * |     |                                                    | keeps My team (HR and the admin move workers) but marks nobody (`TeamFacts.marks`) |
+ * |     |                                                    | keeps My team, read only: marks nobody (`TeamFacts.marks`). Kept for moving    |
+ * |     |                                                    | workers, which the app has no action for yet (cleanup 2.57 f)                  |
  * | R7  | management, no site role and no check-in site      | the five places and the phone's own screens only (Cockpit shows what roles allow) |
  * | R8  | no employee record                                 | no My attendance and no My HR                                                  |
- * | R9  | a mailbox (`has_mailbox`)                          | + Mail; without one, no Mail (the mail server would refuse the sign-in)        |
+ * | R9  | a mailbox (`has_mailbox`)                          | + Mail; without one, no Mail (the mail server would refuse the sign-in). The   |
+ * |     |                                                    | server's `bootstrap` does not send `has_mailbox` yet (our ask 3.3): no Mail    |
  * | R10 | a supervisor without the face files                | My team, but nobody can be marked (always by face, P155); never Faces          |
  * | R12 | a project manager at ANY site, also a supervisor   | no face work and no marking anywhere: no Faces, no My team, at no site (MD, Q1;|
  * |     | or engineer elsewhere (the server sends `supervisor`| #218 c27242c1: `bootstrap` says `supervisor` and `verifier` false everywhere) |
@@ -64,8 +66,9 @@ object Access {
             employee = (answer["employee"] as? String)?.isNotBlank() == true,
             checkIn = (answer["check_in_sites"] as? List<*>).orEmpty().isNotEmpty(),
             supervises = any("supervisor"), verifies = any("verifier"), approves = any("approver"),
-            // `bootstrap` sends `hr` (true for HR Manager, HR User; P158); `roles` only in an older answer.
-            hr = answer["hr"] == true || roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
+            // `bootstrap` sends `hr` (true for HR Manager, HR User; P158), and then it decides alone; `roles` only in an
+            // older answer without `hr`.
+            hr = if ("hr" in answer) answer["hr"] == true else roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
             mailbox = answer["has_mailbox"] == true,
         )
     }

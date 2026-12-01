@@ -139,12 +139,17 @@ object FaceKit {
     fun withdraw(context: Context) {
         Store.wipe(context.applicationContext, trialToo = false)
         names = emptyMap()
-        if (started) store.forgetInMemory()
+        // The workers' "say it as" spellings are theirs too: in memory and in the safe.
+        Safe(context.applicationContext).remove(SAY_AS)
+        if (started) {
+            store.forgetInMemory()
+            voice.sayAs = emptyMap()
+        }
     }
 
     /** What a face screen says on a phone without the face models. */
     const val NOT_HERE = "Face work is not on this phone: this build has no face models (the face add-on)."
     private const val VOICE = "face.voice"
-    private const val SAY_AS = "face.say_as"
+    internal const val SAY_AS = "face.say_as"
     private const val AURA_FILE = "auraface_glintr100.onnx"
 }

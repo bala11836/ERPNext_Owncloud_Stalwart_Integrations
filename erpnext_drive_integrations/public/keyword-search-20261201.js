@@ -10,8 +10,11 @@
    saved, submitted or changed, and nothing typed is ever run. Short codes (PO and the like) are not part of this
    step. tests/test_keyword_search.py; register FRAPPE-5. */
 (()=>{'use strict';if(window.__ufKeywordSearch)return;window.__ufKeywordSearch=true;
-// The applications that get the field (owner, 1 December 2026: ERPNext and Frappe HR first).
-const APPS=['erpnext','hrms'];
+// The applications that get the field (owner, 1 December 2026: ERPNext and Frappe HR first), and what each one's
+// search covers: India Compliance (GST) is filed as an app of its own, and its screens belong with ERPNext's
+// (owner, 1 December 2026: "yes").
+const APPS=['erpnext','hrms','india_compliance'];
+const SCOPE={erpnext:['erpnext','india_compliance'],india_compliance:['erpnext','india_compliance'],hrms:['hrms']};
 const LIMIT=30,PHONE=768;
 const METHOD='/api/method/erpnext_drive_integrations.portal.keyword_search.doctype_modules';
 const KIND_BONUS={Module:4,List:3,Tree:3,Settings:2,Report:1,Page:1,New:0};
@@ -63,10 +66,11 @@ function build(app){
   reportable=new Set(user.can_get_report||[]),single=new Set(b.single_types||[]),tree=new Set(b.tree_view_doctypes||[]),
   reports=b.allowed_reports||{},pages=b.page_info||{};
  // The application's modules: its sidebars (and the modules behind them), and every module Frappe files under it.
- const sidebars=Object.entries(b.module_sidebars||{}).filter(([,s])=>s&&hostOf(s.app)===app);
+ const scope=new Set(SCOPE[app]||[app]);
+ const sidebars=Object.entries(b.module_sidebars||{}).filter(([,s])=>s&&scope.has(hostOf(s.app)));
  const modules=new Set(),moduleLabel={};
  for(const[shell,s]of sidebars)for(const m of[shell,s.module])if(m){modules.add(key(m));moduleLabel[key(m)]=s.label||shell;}
- for(const[m,a]of Object.entries(b.module_app||{}))if(hostOf(a)===app)modules.add(key(m));
+ for(const[m,a]of Object.entries(b.module_app||{}))if(scope.has(hostOf(a)))modules.add(key(m));
  const inApp=m=>modules.has(key(m)),labelOf=m=>m?(moduleLabel[key(m)]?T(moduleLabel[key(m)]):T(m)):'';
  const list=[],seen=new Map();
  const add=(id,d,alias)=>{const old=seen.get(id);if(old){if(alias)old.alias.push(alias);return;}d.id=id;d.alias=alias?[alias]:[];seen.set(id,d);list.push(d);};
@@ -121,7 +125,7 @@ const box=document.createElement('ul');box.id='uf-ks-list';box.className='uf-ks-
 let results=[],active=-1,dressed=false;
 function dress(){if(dressed||!window.frappe?.utils?.icon)return;dressed=true;
  const words=T('Search forms and reports');toggle.innerHTML=icon('search');toggle.title=words;toggle.setAttribute('aria-label',words);
- field.insertAdjacentHTML('afterbegin',icon('search'));input.placeholder=words;input.setAttribute('aria-label',words);}
+ field.insertAdjacentHTML('afterbegin',icon('search'));input.placeholder=words+'  (/)';input.title=T('Press / to search');input.setAttribute('aria-label',words);}
 function phone(){return window.innerWidth<PHONE;}
 function place(){
  if(box.hidden)return;const r=(phone()?field:input.closest('.uf-ks-field')).getBoundingClientRect(),vw=document.documentElement.clientWidth;
@@ -165,6 +169,13 @@ input.addEventListener('keydown',e=>{
 });
 input.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==input){hide();if(!input.value.trim())collapse();}},120));
 toggle.addEventListener('click',()=>{wrap.classList.add('uf-ks-open');input.focus();});
+/* "/" goes to the field (owner, 1 December 2026: a key for it, "yes"), as in many web apps; only when the person is
+   not typing somewhere else, and Frappe's own Ctrl+K and Ctrl+G stay as they are. */
+document.addEventListener('keydown',e=>{
+ if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||wrap.hidden||!wrap.isConnected)return;
+ const t=e.target;if(t&&(t.isContentEditable||/^(input|textarea|select)$/i.test(t.tagName||'')))return;
+ e.preventDefault();wrap.classList.add('uf-ks-open');input.focus();
+});
 addEventListener('resize',place);addEventListener('scroll',place,true);
 
 // ---- keep the field in the page on screen, for the two applications only ----

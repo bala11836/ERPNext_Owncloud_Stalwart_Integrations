@@ -29,7 +29,9 @@ class WhereItRuns(unittest.TestCase):
         self.assertLess(HOOKS.index('module-header-20261115.js'), HOOKS.index('keyword-search-20261201.js'))
 
     def test_only_erpnext_and_frappe_hr_get_the_field(self):
-        self.assertIn("const APPS=['erpnext','hrms'];", JS)
+        self.assertIn("const APPS=['erpnext','hrms','india_compliance'];", JS)
+        # owner, 1 December 2026: the GST screens of India Compliance belong to ERPNext's search
+        self.assertIn("const SCOPE={erpnext:['erpnext','india_compliance'],india_compliance:['erpnext','india_compliance'],hrms:['hrms']};", JS)
         self.assertIn("const head=pageHead(),app=currentApp(),on=!!head&&APPS.includes(app);", JS)
         # the application on screen is the one whose sidebar Frappe shows
         self.assertIn("frappe.app?.sidebar?.get_sidebar_app?.()?.app_name", JS)
@@ -67,8 +69,8 @@ class WhatItOffers(unittest.TestCase):
         self.assertIn("if(!p||p.system_page)return;", JS)
 
     def test_only_the_modules_of_the_application_on_screen(self):
-        self.assertIn("const sidebars=Object.entries(b.module_sidebars||{}).filter(([,s])=>s&&hostOf(s.app)===app);", JS)
-        self.assertIn("for(const[m,a]of Object.entries(b.module_app||{}))if(hostOf(a)===app)modules.add(key(m));", JS)
+        self.assertIn("const sidebars=Object.entries(b.module_sidebars||{}).filter(([,s])=>s&&scope.has(hostOf(s.app)));", JS)
+        self.assertIn("for(const[m,a]of Object.entries(b.module_app||{}))if(scope.has(hostOf(a)))modules.add(key(m));", JS)
         self.assertIn("if(typeof m==='string'&&inApp(m))addDoctype(dt,m);", JS)
         self.assertIn("if(r&&inApp(r.module))addReport(name,r);", JS)
         self.assertIn("if(p&&inApp(p.module))addPage(name,p);", JS)
@@ -183,6 +185,14 @@ class TheServerQuestion(unittest.TestCase):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertIn('frappe.get_user().get_can_read()', text)
 
+
+
+class Shortcut(unittest.TestCase):
+    def test_slash_goes_to_the_field_unless_the_person_is_typing(self):
+        # owner, 1 December 2026: a key for the field, "yes"
+        self.assertIn("if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||wrap.hidden||!wrap.isConnected)return;", JS)
+        self.assertIn("if(t&&(t.isContentEditable||/^(input|textarea|select)$/i.test(t.tagName||'')))return;", JS)
+        self.assertIn("input.title=T('Press / to search')", JS)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

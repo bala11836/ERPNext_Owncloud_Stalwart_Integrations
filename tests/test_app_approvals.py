@@ -806,6 +806,35 @@ class EntryPoints(unittest.TestCase):
         self.rest('POST', '/api/v2/method/run_doc_method',
                   json_body={'method': 'get_items', 'document': {'doctype': 'Purchase Order', 'name': 'PO-1'}})
 
+    def test_v2_fixed_run_doc_method_refuses_methods_that_would_submit_a_gated_type(self):
+        WORKFLOWS['Material Request'] = WORKFLOWS['Stock Entry'] = WORKFLOWS['Expense Claim']
+        MODULES['Material Request'] = MODULES['Stock Entry'] = 'Buying'
+        route = '/api/v2/method/run_doc_method'
+        try:
+            for body in ({'method': 'make_material_request',
+                          'document': {'doctype': 'Production Plan', 'name': 'PP-1', 'submit_material_request': 1}},
+                         {'method': 'make_stock_entry_for_semi_fg_item',
+                          'document': json.dumps({'doctype': 'Job Card', 'name': 'JC-1'}),
+                          'kwargs': {'auto_submit': 1}}):
+                fake.local.response = {}
+                with self.assertRaises(fake.PermissionError) as caught:
+                    self.rest('POST', route, json_body=body)
+                self.assertEqual(code(), 'not_through_workflow')
+                self.assertIn('Use the button in the Desk', str(caught.exception))
+            # The switch off, or a type without such a workflow: left to Frappe.
+            self.rest('POST', route, json_body={'method': 'make_material_request', 'document': {
+                'doctype': 'Production Plan', 'name': 'PP-1', 'submit_material_request': 0}})
+            self.rest('POST', route, json_body={'method': 'make_stock_entry_for_semi_fg_item', 'document': {
+                'doctype': 'Job Card', 'name': 'JC-1'}, 'kwargs': {'auto_submit': 0}})
+        finally:
+            for name in ('Material Request', 'Stock Entry'):
+                WORKFLOWS.pop(name)
+                MODULES.pop(name)
+        self.rest('POST', route, json_body={'method': 'make_material_request', 'document': {
+            'doctype': 'Production Plan', 'name': 'PP-1', 'submit_material_request': 1}})
+        self.rest('POST', route, json_body={'method': 'make_material_request', 'document': {
+            'doctype': 'Production Plan', 'name': 'PP-1', 'submit_material_request': 1}}, user='Administrator')
+
     def test_v1_reads_its_body_as_frappe_does(self):
         v1 = types.ModuleType('frappe.api.v1')
         v1.get_request_form_data = lambda: {'docstatus': 1}       # a non-JSON body Frappe still reads

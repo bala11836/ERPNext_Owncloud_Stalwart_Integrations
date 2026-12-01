@@ -75,7 +75,9 @@ discussion that led to a decision is not repeated here.
     switch off when Material Request or Stock Entry has such a workflow, so what they make stays a draft; and a
     Subcontracting Order asked to be submitted is saved as a draft instead (ERPNext catches errors around its own
     submit, so holding it would leave a "Submit Action Failed" comment). The wrappers take positional arguments, as
-    Frappe's mapper sends them, and keep ERPNext's own HTTP methods. Cancel All past Frappe's listing cap (which it
+    Frappe's mapper sends them, and keep ERPNext's own HTTP methods. Through v2's fixed `run_doc_method` route, which no
+    override reaches, the Production Plan and Job Card methods are refused when they would submit what they make,
+    pointing to the Desk button. Cancel All past Frappe's listing cap (which it
     hands to a discovery job) is refused like one without a list. The refusal is `not_through_workflow`, for everyone. The first attempt, a check of the
     document status on every save, was dropped: it broke the submits and cancels ERPNext makes inside a request and
     a plain Cancel on a workflow without a cancel step.

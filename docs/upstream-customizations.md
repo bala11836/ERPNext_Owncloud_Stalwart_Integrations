@@ -764,8 +764,10 @@ Made against: v16.60.2 (`2df0425`).
   `make_material_request`, which reads `submit_material_request` from the document sent and keeps it after
   `load_from_db`; Job Card `make_stock_entry_for_semi_fg_item(auto_submit)`) run with that switch off for a gated
   Material Request or Stock Entry; a Production Plan called by name is sent whole (`as_dict`, with its `modified`, so
-  Frappe's `check_if_latest` still holds). Not covered: the same methods through v2's fixed `/api/v2/method/run_doc_method`
-  route, where only submit and cancel are checked. A
+  Frappe's `check_if_latest` still holds). Through v2's fixed `/api/v2/method/run_doc_method` route, which calls
+  Frappe's own `run_doc_method` (no override reaches it, and a body rewritten in an auth hook may not be what it
+  reads), these two methods are refused (`not_through_workflow`, pointing to the Desk button) when the switch is on
+  (`document.submit_material_request`, `kwargs.auto_submit`) and the type they make is gated. A
   `before_submit` hook (`entry_points.hold_submit`), during the call only, raises before anything of the submission
   is written for the outermost document of a type with an active workflow and a submitted state; it relies on
   `frappe.flags.currently_saving` (Frappe adds a document in `set_user_and_timestamp`, before `before_submit`, and

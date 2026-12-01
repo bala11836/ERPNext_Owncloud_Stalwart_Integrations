@@ -186,6 +186,19 @@ SUBMIT_SWITCHES = {
     ('Job Card', 'make_stock_entry_for_semi_fg_item'): ('Stock Entry', 'argument', 'auto_submit'),
 }
 SWITCHED_OFF = 'What it makes was saved as a draft and waits for its approval.'
+USE_THE_DESK = ('What this makes needs its approval, so it is not submitted from here. Use the button in the Desk: '
+                'there it is saved as a draft for its approval.')
+
+
+def switch_on(method, doctype, document, kwargs):
+    """Whether a document method would submit what it makes of a gated type (`SUBMIT_SWITCHES`), for a call given as
+    v2 sends it: the document whole and the method's keyword arguments."""
+    switch = SUBMIT_SWITCHES.get((doctype, method))
+    if not switch or not gated(switch[0]):
+        return False
+    made, how, field = switch
+    values = _parse(kwargs) if how == 'argument' else _parse(document)
+    return bool(isinstance(values, dict) and values.get(field))
 
 
 def _switch_off(method, docs, dt, dn, args):
@@ -585,6 +598,20 @@ def rest_intents(method, path):
     return []
 
 
+def _v2_switched_method(method, path):
+    """v2's fixed `/api/v2/method/run_doc_method` calling a document method that would submit what it makes of a
+    gated type (`SUBMIT_SWITCHES` with the switch on)."""
+    path = str(path or '').split('?', 1)[0].rstrip('/')
+    if str(method or '').upper() != 'POST' or path != '/api/v2/method/run_doc_method':
+        return False
+    body = _json_body()
+    if not isinstance(body, dict):
+        return False
+    document = _parse(body.get('document'))
+    doctype = document.get('doctype') if isinstance(document, dict) else None
+    return switch_on(body.get('method'), doctype, document, body.get('kwargs'))
+
+
 def check_rest():
     """An `auth_hooks` entry, so it runs after Frappe has signed the caller in by token, API key or cookie: the REST
     routes and v2's fixed `run_doc_method` and MCP routes that insert, save, submit or cancel a document. A caller who
@@ -593,10 +620,15 @@ def check_rest():
     if request is None:
         return
     intents = rest_intents(request.method, request.path)
-    if not intents:
+    switched = _v2_switched_method(request.method, request.path)
+    if not intents and not switched:
         return
     if frappe.session.user in (None, '', 'Guest'):
         approvals._refuse(_('Please sign in again.'), 'not_allowed', frappe.PermissionError)
+    if switched and not approvals._system_work():
+        # v2's fixed route calls Frappe's own run_doc_method, which no override reaches, and a body rewritten here
+        # may not be what it reads: refused, with the way that works.
+        approvals._refuse(_(USE_THE_DESK), 'not_through_workflow', frappe.PermissionError)
     for doctype, name, new in intents:
         if name:
             check_named(doctype, name, new)

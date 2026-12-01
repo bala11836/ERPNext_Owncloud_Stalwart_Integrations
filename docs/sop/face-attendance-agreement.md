@@ -28,14 +28,14 @@ employment contract and a condition of working at these sites. It ends when your
   "face template") that describes your face. No person, not even an administrator, can see your face from it.
 - The template is kept locked (encrypted) on <Company>'s own server.
 - Most sites have no signal, so a locked copy is also kept on the phones of the people who take field attendance
-  or register faces at your sites (supervisors, engineers and HR). It can only be opened by the app on that phone, with that
+  or register faces at your sites (supervisors, engineers, HR and the admin). It can only be opened by the app on that phone, with that
   person's fingerprint. Those phones must pass a hardware check; a phone that fails it gets no face data. The copy
   is wiped when the person signs out, loses that role, or the phone is not in contact with the server for some days.
 - When your supervisor takes your attendance photo, the phone compares it with the registered faces and shows your
   name. When the phone is back online, the server checks every photo again.
 - The attendance photo itself is kept with your attendance record, as it is today.
 - Your face template may be kept up to date from your own attendance photos that the server is sure are you (for
-  example as your beard or hair changes). The template made when you registered is never replaced.
+  example as your beard or hair changes). The template made when you registered is never replaced by these photos.
 
 **Why.** To record attendance quickly and correctly at sites, also without signal, and to stop attendance being
 marked for someone who is not there.

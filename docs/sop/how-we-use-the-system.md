@@ -99,7 +99,7 @@ An **engineer may lead a team** too, like a supervisor; that team's marks go str
 
 | Situation | What you do | What the system does |
 |---|---|---|
-| Marking the team | Photograph each worker, one at a time. No need to choose the worker first. | Recognises the worker among your team for that shift and records the attendance in your name. |
+| Marking the team | Photograph each worker, one at a time. No need to choose the worker first. | Recognises the worker among your site's workers and records the attendance in your name. |
 | A worker of another team of your own department | Photograph them as usual. | Records a normal face mark, flagged for the project manager. A worker of another department is refused. |
 | A worker should be in another team | Tell the HR Exec. You never move a worker, not even for one shift. | The HR Exec asks; the approver on the admin's approval screen decides. |
 | The phone asks the worker to turn the head or blink | Let them; it takes seconds. | Checks on the phone that it is a live person, not a picture or a screen. |
@@ -193,8 +193,7 @@ The **HR Head** works across every project; an **HR Exec** works for one project
 - **Tablets (Android and iPad):** everyone has two devices, one phone and one computer. A tablet is added only on
   request, approved by the admin, with its own key that signs in that tablet and nothing else (not a computer by
   QR, not the phone). (decided, not built)
-- **Before real sign-ins and before production:** the security review of the QR route, and the legal opinion on
-  face attendance.
+- **Before real sign-ins and before production:** the security review of the QR route.
 
 ## Keeping this page true
 

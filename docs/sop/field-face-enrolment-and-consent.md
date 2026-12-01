@@ -28,7 +28,7 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
 - **Nobody registers their own face**, HR and the admin included (the MD, 1 December 2026). An HR Exec's own face is
   registered by the HR Head or the admin.
 - **Confirms a registration:** only the **project manager of the worker's site**, for every kind of registration:
-  the first, a second, a look-alike, a re-registration and one after a face was removed (owner, 1 December 2026).
+  the first, a second, a look-alike and a re-registration (owner, 1 December 2026).
   Never the person who registered it, nor the one who asked for the re-registration, nor the worker. Nobody else
   confirms in the project manager's place. A worker without a site cannot be confirmed: ask for the worker's first
   team first. A new worker whose first team waits is registered at that team's site.
@@ -38,7 +38,7 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
   checks of a capture session (step 8). **A worker is marked only once their team is approved and their face
   confirmed** (owner, 1 December 2026). A phone that has not synced for the days the admin set (default 2 days, from
   1 to 3; owner, P155) marks nobody, by face or by hand.
-- **Engineer:** where the site uses the engineer's check (off by default), confirms the supervisor's entries, or
+- **Engineer:** where the site uses the engineer's check (off by default), verifies the supervisor's entries, or
   flags one with a remark. The engineer never sends an entry back; the project manager approves or rejects (owner,
   P156).
 - **Project manager:** approves every attendance entry, every hand mark and every registration, decides the face

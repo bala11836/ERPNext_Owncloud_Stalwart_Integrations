@@ -90,8 +90,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
   "Chat: spaces and department rooms"). Rooms follow the sites, and the ERP stores nothing about them.
   The earlier rooms are still made in the code next to the spaces (decision "Chat rooms follow the sites", 27
   November 2026): **a site room** `#site-<site>` (every enabled member) and **a team room**
-  `#team-<site>-<supervisor's chat name>` (the supervisor, their engineer and the site's approvers). No decision
-  retires them. P159 (1 December 2026) makes teams per department, so the team room's rule will need a decision.
+  `#team-<site>-<supervisor's chat name>` (the supervisor, their engineer and the site's approvers).
+  **Decided on 1 December 2026 (owner, P159):** each site keeps its site room and one room per team (a
+  supervisor's, or an engineer's who leads a team), and gets **one room per department**; all follow the approved
+  teams. ~~The team room's rule will need a decision~~ (open until 1 December 2026).
 - **No personal Notices room; notices are in the Inbox** (owner, 29 November 2026; decision "No personal Notices
   room in chat", P73, P108, P121). ~~A read-only Notices room per person~~ (27 November 2026). Rooms made earlier
   were left as they are.
@@ -130,7 +132,9 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
 
 ## 6. SOPs and related guides
 
-- SOPs: [invite-a-user.md](../sop/invite-a-user.md) (chat name at onboarding),
-  [leaver-offboarding.md](../sop/leaver-offboarding.md).
+- SOPs: [chat-spaces-and-rooms.md](../sop/chat-spaces-and-rooms.md) (the list of spaces and rooms; what the bot
+  keeps), [phone-alert-key.md](../sop/phone-alert-key.md) (the alert gateway's key), the chat names SOP
+  (`chat-names.md`, with P146), [invite-a-user.md](../sop/invite-a-user.md) (chat name at onboarding),
+  [leaver-offboarding.md](../sop/leaver-offboarding.md) (deactivate the sign-in account, never delete it).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md).
 - Work items: P18, P73, P108, P129, P139, P146, P147.

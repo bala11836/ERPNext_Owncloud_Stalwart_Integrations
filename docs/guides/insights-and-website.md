@@ -73,5 +73,7 @@ page** (the public address).
 
 ## 6. SOPs and related guides
 
+- SOPs: [website-front-page.md](../sop/website-front-page.md), [replace-branding.md](../sop/replace-branding.md),
+  [upgrade-checklist.md](../sop/upgrade-checklist.md) (Insights' patched files at an upgrade).
 - Branding: `branding/README.md`.
 - Work items: P63, P85, P91.

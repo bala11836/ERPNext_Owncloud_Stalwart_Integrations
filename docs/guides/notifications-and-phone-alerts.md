@@ -122,7 +122,8 @@ document type and the ID, keyed with the site's own encryption key.
 
 ## 6. SOPs and related guides
 
-- SOPs: [how-we-use-the-system.md](../sop/how-we-use-the-system.md), [attendance-approval.md](../sop/attendance-approval.md).
+- SOPs: [phone-alert-key.md](../sop/phone-alert-key.md) (placing and rotating the Firebase key),
+  [how-we-use-the-system.md](../sop/how-we-use-the-system.md), [attendance-approval.md](../sop/attendance-approval.md).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [mail.md](mail.md), [chat.md](chat.md) (chat
   alerts go through the chat stack's own gateway).
 - Work items: P50, P103, P108, P123.

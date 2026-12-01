@@ -53,9 +53,8 @@ import java.util.Locale
  * |     |                                                               | opens hand marking                      |                    |
  * | K15 | `hand_marks_before_reregistration` (default 3) hand marks of  | the face must be registered again       |                    |
  * |     | one worker in a rolling 7 days                                | (`reregistrationDue`)                   |                    |
- * | K17 | the person is a project manager at any site (not HR, not the  | never marked present here: "A project   | nothing            |
- * |     | admin), also where they supervise                             | manager does not mark by face. Ask HR or|                    |
- * |     |                                                               | another supervisor."                    |                    |
+ * | K17 | the person is a project manager at any site, whatever else    | not offered My team at all (`Access`    | nothing            |
+ * |     | they are (#218 c27242c1, G1)                                  | R12); the server refuses `not_allowed`  |                    |
  * | K16 | the worker's first registration waits for the PM's approval   | never marked present: "Not approved yet:| nothing            |
  * |     |                                                               | waiting for the project manager."       |                    |
  *
@@ -158,9 +157,6 @@ object FacePicks {
 
     const val NOT_REGISTERED_WORDS = "Not registered: cannot be marked present until the face is registered."
     const val WAITING_FOR_PM_WORDS = "Not approved yet: waiting for the project manager."
-
-    /** K17: a project manager at any site does no face work at any site (MD, Q1, 1 Dec; core `Access` R12). */
-    const val PROJECT_MANAGER_WORDS = "A project manager does not mark by face. Ask HR or another supervisor."
 
     /** K16: a worker's face as the server's `face_people` gives it (`face_state`): `waiting` is not registered yet. */
     fun workerFace(faceState: String?): WorkerFace = when (faceState?.trim()) {

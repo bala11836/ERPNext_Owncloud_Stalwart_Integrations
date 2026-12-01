@@ -173,6 +173,8 @@ class SignInTest {
     @Test
     fun s21AnUnknownContractLetsThePersonInAndSaysTheServerIsNewer() {
         assertFalse((SignIn.start(answer, "0.1.0", null) as Start.Go).newerServer)
+        // #218 c27242c1 (no face switch, G1, G4, Q5), 1 Dec 2026.
+        assertFalse((SignIn.start(answer + ("contract" to "296332beea50"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

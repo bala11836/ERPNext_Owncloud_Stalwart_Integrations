@@ -163,7 +163,8 @@ class ApprovalsTest {
         assertEquals(emptyList<Verdict>(), Approvals.choices(item("verify"), page))
         assertEquals(emptyList<Verdict>(), Approvals.choices(item("approval"), page.copy(canReview = false, canVerify = true)))
         assertEquals("You cannot decide this one here. Open it on the web if you think you should.", Approvals.notHere(item(), page.copy(canReview = false)))
-        assertEquals(listOf("APPROVE", "REJECT", "VERIFY", "FLAG"), Verdict.entries.map { it.name })
+        // No Return anywhere; HR's two (H2) go to `hr_confirm`.
+        assertEquals(listOf("APPROVE", "REJECT", "VERIFY", "FLAG", "HR_APPROVE", "HR_REJECT"), Verdict.entries.map { it.name })
     }
 
     @Test
@@ -290,5 +291,51 @@ class ApprovalsTest {
         assertFalse(used.keepId)
         // Any other rule: the server's own readable sentence, and the ID is spent.
         assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
+    }
+
+    private fun hrRow(name: String, checkoutOnly: Boolean, canConfirm: Boolean = true) = mapOf(
+        "name" to name, "employee" to "E1", "employee_name" to "PM A", "site" to "SITE-A", "state" to if (checkoutOnly) "Approved" else "Submitted",
+        "check_in_time" to "2026-12-01 08:00:00", "check_out_time" to if (checkoutOnly) "2026-12-01 18:00:00" else null,
+        "checkout_only" to checkoutOnly, "can_confirm" to canConfirm, "revision" to 4,
+    )
+
+    @Test
+    fun h1_h2_hrConfirmations_aCheckOutOnlyRowIsACheckOutConfirmation() {
+        val rows = Approvals.hrRows(listOf(hrRow("FAE-8", checkoutOnly = true), hrRow("FAE-7", checkoutOnly = false, canConfirm = false)))!!
+        assertEquals(listOf("FAE-7", "FAE-8"), rows.map { it.name })
+        assertEquals(listOf("Check-in to confirm", "Check-out to confirm"), rows.map(Approvals::heading))
+        assertTrue(rows.all { Approvals.opensHere(it) && it.reason == Approvals.HR_REASON })
+        assertEquals(LocalDateTime.of(2026, 12, 1, 18, 0), rows[1].since)
+        // H2: Approve and Reject only with the server's `can_confirm`, through `hr_confirm`.
+        assertEquals(listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT), Approvals.choices(rows[1], page))
+        assertEquals(emptyList<Verdict>(), Approvals.choices(rows[0], page))
+        assertEquals(Approvals.HR_CONFIRM, Verdict.HR_REJECT.method)
+        assertEquals(mapOf("name" to "FAE-1", "decision" to "Approve", "request_id" to "r1", "revision" to "3"), Approvals.args(Verdict.HR_APPROVE, page, "", "r1"))
+        assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.HR_APPROVE, page, checkoutOnly = true))
+        // L3: HR's question names where the PM was.
+        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site",
+            Approvals.question(Verdict.HR_REJECT, page.copy(outsideFence = true)))
+        assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site. Checked out outside the site",
+            Approvals.question(Verdict.HR_APPROVE, page.copy(outsideFence = true, checkoutOutsideFence = true), checkoutOnly = true))
+        assertEquals("no place in a PM's approval", "Approve attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.APPROVE, page.copy(outsideFence = true)))
+        // A check-in row (not `checkout_only`) the person may confirm.
+        val checkIn = Approvals.hrRows(listOf(hrRow("FAE-6", checkoutOnly = false)))!!.single()
+        assertEquals("Check-in to confirm", Approvals.heading(checkIn))
+        assertEquals(LocalDateTime.of(2026, 12, 1, 8, 0), checkIn.since)
+        assertEquals(listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT), Approvals.choices(checkIn, page))
+        // A damaged row: the list is unreadable, never shorter.
+        assertNull(Approvals.hrRows(listOf(hrRow("FAE-8", true), hrRow("FAE-9", true) - "name")))
+    }
+
+    @Test
+    fun h3_h4_hrConfirm_answers() {
+        fun done(vararg f: Pair<String, String?>) = SaveResult(Outcome.SAVED, "Saved.", Trace("t", "a", 0L, emptyList()), mapOf(*f))
+        assertEquals("Check-out confirmed.", Approvals.said(Verdict.HR_APPROVE, done("state" to "Approved", "checkout_confirmed" to "true"), null).sentence)
+        assertEquals("Check-out not accepted. The day stays approved; HR puts it right in the exception opened for it.",
+            Approvals.said(Verdict.HR_REJECT, done("state" to "Approved", "checkout_confirmed" to "false", "exception" to "FAX-1"), null).sentence)
+        assertEquals("Confirmed. The day is counted.", Approvals.said(Verdict.HR_APPROVE, done("state" to "Approved"), null).sentence)
+        assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
+        for (code in listOf("not_for_hr", "already_decided"))
+            assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
     }
 }

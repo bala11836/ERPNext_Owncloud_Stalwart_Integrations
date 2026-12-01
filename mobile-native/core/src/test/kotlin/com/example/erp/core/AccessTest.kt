@@ -44,10 +44,11 @@ class AccessTest {
         assertEquals(base + MY_HR + MY_TEAM + FACES, seen(answer("employee" to "E1", "sites" to listOf(site("verifier"))), faceFiles = true))
 
     @Test
-    fun r4_aProjectManagerSeesTheTeamButNeverRegistersFaces() {
+    fun r4_aProjectManagerNeitherMarksNorRegistersFaces() {
+        // #218 c27242c1 (G1): a PM marks nobody and registers no face; they approve in Inbox.
         val a = answer("employee" to "E1", "sites" to listOf(site("approver")))
-        assertEquals(base + MY_HR + MY_TEAM, seen(a))
-        assertEquals("even if face files were on the phone", base + MY_HR + MY_TEAM, seen(a, faceFiles = true))
+        assertEquals(base + MY_HR, seen(a))
+        assertEquals("even if face files were on the phone", base + MY_HR, seen(a, faceFiles = true))
     }
 
     @Test
@@ -85,9 +86,13 @@ class AccessTest {
 
     @Test
     fun r12_aProjectManagerAnywhereHasNoFaceWorkAnywhere() {
-        // Ravi supervises site A and is the project manager of site B (MD, Q1, 1 Dec): no face work at A either.
+        // Ravi supervises site A and is the project manager of site B (MD, Q1, 1 Dec): no face work and no marking at A
+        // either. The server now sends `supervisor` false for him everywhere; an older answer that still says true at A
+        // changes nothing.
         val ravi = answer("employee" to "E1", "sites" to listOf(site("supervisor"), mapOf("name" to "S2", "label" to "Site B", "approver" to true)))
-        assertEquals(base + MY_HR + MY_TEAM, seen(ravi, faceFiles = true))
+        assertEquals(base + MY_HR, seen(ravi, faceFiles = true))
+        val asSent = answer("employee" to "E1", "sites" to listOf(mapOf("name" to "S1", "supervisor" to false, "verifier" to false), mapOf("name" to "S2", "approver" to true)))
+        assertEquals(base + MY_HR, seen(asSent, faceFiles = true))
         assertEquals(false, Access.faceWork(Access.facts(ravi)!!))
         // An engineer elsewhere, the same.
         val engineer = answer("employee" to "E1", "sites" to listOf(site("verifier"), mapOf("name" to "S2", "label" to "Site B", "approver" to true)))
@@ -95,12 +100,40 @@ class AccessTest {
     }
 
     @Test
-    fun r13_hrOrTheAdminKeepFaceWorkAlsoAsAnApprover() {
+    fun r13_hrOrTheAdminWhoIsAlsoAProjectManager_hasNoFaceWorkEither() {
+        // #218 c27242c1 (G1): "whatever other roles they hold, HR and admin included".
         val hr = answer("employee" to "E1", "roles" to listOf("HR Manager"), "sites" to listOf(site("approver")))
-        assertEquals(true, FACES in seen(hr, faceFiles = true))
-        // The admin's sites say approver at every site (the server's site_ids): still face work.
-        val admin = answer("employee" to "E1", "manager" to true, "sites" to listOf(site("supervisor", "approver")))
-        assertEquals(true, FACES in seen(admin, faceFiles = true))
+        assertEquals(base + MY_HR, seen(hr, faceFiles = true))
+        // The admin keeps My team (HR and the admin move workers), but marks nobody there (TeamFacts.marks).
+        val admin = answer("employee" to "E1", "manager" to true, "sites" to listOf(site("approver")))
+        assertEquals(base + MY_HR + MY_TEAM + TRACE, seen(admin, faceFiles = true))
+        // Since P158 the admin's sites say what the admin really is: an admin who is nobody's PM keeps face work.
+        assertEquals(true, FACES in seen(answer("employee" to "E1", "manager" to true, "sites" to listOf(mapOf("name" to "S1", "managed" to true))), faceFiles = true))
+    }
+
+    @Test
+    fun r5_hrAsTheServerSendsIt_theYesNoFieldHr() {
+        // `bootstrap` at c27242c1 (API.md "bootstrap"): `hr` true, no `roles`, no employee record, no sites.
+        val server = mapOf("user" to "hr@example.com", "full_name" to "HR A", "employee" to null, "manager" to false, "hr" to true,
+            "sites" to emptyList<Any>(), "check_in_sites" to emptyList<Any>(), "contract" to "296332beea50")
+        val facts = Access.facts(server)!!
+        assertEquals(true, facts.hr)
+        assertEquals(true, Access.mayRemoveFace(facts))
+        assertEquals(base + FACES, seen(server, faceFiles = true))
+        assertEquals("hr false is no HR", false, Access.facts(server + ("hr" to false))!!.hr)
+        // `hr` decides alone when it is there; `roles` only when it is not.
+        assertEquals(false, Access.facts(server + mapOf("hr" to false, "roles" to listOf("HR Manager")))!!.hr)
+        assertEquals(true, Access.facts(server - "hr" + ("roles" to listOf("HR Manager")))!!.hr)
+    }
+
+    @Test
+    fun r15_faceWorkWithdrawn_wipesTheFacesOnThePhone() {
+        assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "sites" to listOf(site("approver"))))))
+        assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "hr" to true, "sites" to listOf(site("approver"))))))
+        assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1"))))
+        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "sites" to listOf(site("supervisor"))))))
+        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true))))
+        assertEquals("nobody known: nothing is wiped on a guess", false, Access.faceWithdrawn(null))
     }
 
     @Test

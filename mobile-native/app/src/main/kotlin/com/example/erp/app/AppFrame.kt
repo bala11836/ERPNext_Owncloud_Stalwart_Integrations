@@ -163,8 +163,8 @@ class FrameState(
     val inbox: ServerInbox? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
-    /** A project manager at any site, not HR nor the admin (core `Access` R12): no face work anywhere. */
-    val projectManager: Boolean = false,
+    /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
+    val hrConfirms: Boolean = false,
 )
 
 /** How long the line of an alert stays at the top of the open app. */
@@ -311,7 +311,7 @@ fun AppFrame(
                 Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem)
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings)
@@ -388,7 +388,7 @@ private fun MoreScreen(
         val server = state.attendance
         // Face marking only for whom the roles allow it, with the face files (rule 5; a test build without sign-in: all).
         val faces = rememberTeamFaces(state.screens == null || Screen.FACES in state.screens)
-        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces, state.projectManager) else TestParts.Team(sign, onLeave = { onTool(null) })
+        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces) else TestParts.Team(sign, onLeave = { onTool(null) })
         return
     }
     if (tool == Tool.FACES) {

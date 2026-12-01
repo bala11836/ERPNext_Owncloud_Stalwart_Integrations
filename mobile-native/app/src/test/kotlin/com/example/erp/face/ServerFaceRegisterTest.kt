@@ -182,10 +182,20 @@ class ServerFaceRegisterTest {
     }
 
     @Test
-    fun faceAttendanceSwitchedOff_isSaid_withoutTryAgain() {
+    fun anOlderServersRetiredFaceOff_isSaidWithoutTryAgain() {
+        // #218 c27242c1: no face switch; an older server's `face_off` reads plainly, and "Try again" would change nothing.
         people = People(null, off = true)
         show()
-        shown("Face attendance is switched off. Ask your admin.")
+        shown(FaceRegistration.FACE_OFF)
+        assertEquals(0, compose.onAllNodesWithText("could not be loaded", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aListThatCannotBeRead_offersTryAgain() {
+        people = People(null)
+        show()
+        shown("The workers could not be loaded.")
+        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
     }
 }

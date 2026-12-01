@@ -64,7 +64,7 @@ class MainActivity : FragmentActivity() {
     private val account by lazy { Account.of(this) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(account.reader, account.transport, account.tracer) }
+    private val serverAttendance by lazy { ServerAttendance(account.reader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
@@ -371,7 +371,7 @@ class MainActivity : FragmentActivity() {
                         attendance = if (now is Door.In) serverAttendance else null,
                         inbox = if (now is Door.In) serverInbox else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let(Access::mayRemoveFace) == true,
-                        projectManager = (now as? Door.In)?.facts?.let { it.approves && !it.hr && !it.manager } == true,
+                        hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
                     sign = ::sign,

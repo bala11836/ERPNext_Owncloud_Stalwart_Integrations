@@ -314,7 +314,7 @@ class HttpTransportTest {
             "total": 1, "truncated": false, "attendance_date": "2026-11-30", "missing": 1}}"""
         val asked = mutableListOf<String>()
         val phoneNow = java.time.LocalDateTime.of(2026, 11, 30, 9, 0, 0)
-        val server = ServerAttendance(served(mapOf("bootstrap" to boot, "my_attendance" to days, "team" to team, "my_records" to """{"message": []}"""), asked), com.example.erp.core.Transport { _, _, _ -> Reply.NoConnection("no saving here") }, Tracer()) { phoneNow }
+        val server = ServerAttendance(served(mapOf("bootstrap" to boot, "my_attendance" to days, "team" to team, "my_records" to """{"message": []}"""), asked), com.example.erp.core.Transport { _, _, _ -> Reply.NoConnection("no saving here") }, Tracer(), now = { phoneNow })
 
         val own = server.own()
         assertTrue(own.online)

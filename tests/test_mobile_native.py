@@ -619,7 +619,8 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
         decide = screen.split('fun decide(verdict: Verdict) {')[1].split('\n    }\n')[0]
         # Nothing is sent before the fingerprint matched; the question says what is signed.
-        ask = 'sign(Approvals.question(verdict, entry, sites, words))'
+        # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
+        ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
         self.assertLess(decide.index('if (busy || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.

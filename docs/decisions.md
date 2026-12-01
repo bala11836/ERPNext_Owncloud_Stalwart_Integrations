@@ -2992,3 +2992,16 @@ check themselves in keep their existing workflows.
   and permissions stay Frappe's; Frappe's phone tab bar stays hidden inside the Desk (owner, 29 November).
 - **Where:** `erpnext_drive_integrations/public/narrow-layout-20261201.js`, `portal/hooks.py`,
   `tests/test_narrow_layout.py`, register entry FRAPPE-5 (phone layout). AI-assisted by Claude Code.
+
+### One plain loading screen while an app signs in inside the Desk (P154)
+
+- **Decision (owner, 1 December 2026):** while Drive, Mail, Documents, chat or a business app signs in inside the
+  Desk, the Desk shows one plain cover with a turning ring over the app's pane, the same for every app, with no
+  logo and no text; each app's own sign-in screen (Drive's "Logging you in" card, Mail's logo, the DMS's logo and SSO
+  button) stays behind it. The cover lifts when the app tells the Desk it is signed in and ready; a page that waits
+  for the person (or never says so) is shown after 20 seconds.
+- **Why:** owner: "make it look clean without any logos if you had to show that 'signing in' card. its even better
+  if you can make it disappear totally / or you can show some kind of animation like a circular ring that shows how
+  much is loaded". The ring turns rather than counting up: the Desk cannot see how far another app has loaded.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (the cover, its CSS for light and dark mode, the
+  "ready" message the apps already send since P53), `tests/test_loading_cover.py`. AI-assisted by Claude Code.

@@ -1067,6 +1067,12 @@ class AccountTest {
         assertEquals(listOf("HR User"), map["roles"])
         assertEquals(listOf(mapOf("label" to "Site A")), map["sites"])
         assertEquals(mapOf("modules" to listOf("chat"), "leave_apply" to null), map["settings"])
+        // `bootstrap`'s own shape (API.md at c27242c1): `hr` and `has_mailbox` are yes/no, `check_in_sites` a list.
+        val server = Account.startMap(Account.startText(mapOf("user" to "hr@example.com", "hr" to "true", "has_mailbox" to "false", "check_in_sites" to """[{"name":"S1"}]""")))
+        assertEquals(true, server["hr"])
+        assertEquals(false, server["has_mailbox"])
+        assertEquals(listOf(mapOf("name" to "S1")), server["check_in_sites"])
+        assertEquals(true, com.example.erp.core.Access.facts(server)?.hr)
         // What cannot be read is handed on as it is (the rules then say so); a text that is no answer is nothing.
         assertEquals("oops", Account.startMap(Account.startText(mapOf("settings" to "oops")))["settings"])
         assertEquals(nothing, Account.startMap("not json"))

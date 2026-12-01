@@ -38,6 +38,32 @@ class FaceStoreTest {
     @After
     fun lock() = com.example.erp.app.Session.lock()
 
+    @Test
+    fun r15_withdrawnFaceWork_wipesTheWorkersFaces_notTheTrialPage() {
+        val trial = Store.folder(app, Store.TRIAL)
+        folder.mkdirs(); trial.mkdirs()
+        File(folder, "people.json").writeText("x")
+        File(trial, "people.json").writeText("y")
+        FaceKit.withdraw(app)
+        assertFalse(folder.exists())
+        assertTrue(File(trial, "people.json").exists())
+        Store.wipe(app)
+    }
+
+    @Test
+    fun r15_theServerWithdrawsTheFacePart_theFacesGo() {
+        var wiped = 0
+        val refuse = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.Answer(403, "Not on this phone.", mapOf("code" to "face_part_not_granted")) }
+        val ok = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.Answer(200, fields = mapOf("decision" to "none")) }
+        val server = com.example.erp.app.ServerAttendance(refuse, refuse, com.example.erp.core.Tracer(), withdrawFace = { wiped++ })
+        server.identify("S1", "data:x", "att-1", null, emptyList())
+        server.saveFace(com.example.erp.core.FaceRegistration.ENROL, mapOf("employee" to "W1", "request_id" to "r1"))
+        server.facePeople(listOf("S1"), "ME")
+        assertEquals(3, wiped)
+        com.example.erp.app.ServerAttendance(ok, ok, com.example.erp.core.Tracer(), withdrawFace = { wiped++ }).identify("S1", "data:x", "att-2", null, emptyList())
+        assertEquals("no wipe on any other answer", 3, wiped)
+    }
+
     /** The background read of the attempts, waited for. */
     private fun attemptsOf(store: Store, n: Int): List<JSONObject> {
         val until = System.currentTimeMillis() + 5_000

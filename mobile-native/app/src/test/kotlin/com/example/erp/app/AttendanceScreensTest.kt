@@ -945,6 +945,16 @@ class AttendanceScreensTest {
     }
 
     @Test
+    fun t30_theAdminWhoIsAlsoAPm_seesTheTeamAndMarksNobody() {
+        // G1 (#218 c27242c1): My team stays for the admin (moving workers), with no marking and no face work.
+        showTeam(Script(), team(one, site = faceSite).copy(marks = false), faces = faces())
+        shown(com.example.erp.core.Attendance.PM_WORDS)
+        absent("Mark by face")
+        absent("Faces of the team")
+        cannotBeTapped("Worker One")
+    }
+
+    @Test
     fun p155_aProjectManager_neverSeesFacesNorMarkByFace() {
         val pmSite = faceSite.copy(supervisor = false, approver = true)
         showTeam(Script(), team(one, site = pmSite), faces = faces())

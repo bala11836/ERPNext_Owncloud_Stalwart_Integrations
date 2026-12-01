@@ -104,10 +104,33 @@ class AccessTest {
         // #218 c27242c1 (G1): "whatever other roles they hold, HR and admin included".
         val hr = answer("employee" to "E1", "roles" to listOf("HR Manager"), "sites" to listOf(site("approver")))
         assertEquals(base + MY_HR, seen(hr, faceFiles = true))
+        // The admin keeps My team (HR and the admin move workers), but marks nobody there (TeamFacts.marks).
         val admin = answer("employee" to "E1", "manager" to true, "sites" to listOf(site("approver")))
-        assertEquals(base + MY_HR + TRACE, seen(admin, faceFiles = true))
+        assertEquals(base + MY_HR + MY_TEAM + TRACE, seen(admin, faceFiles = true))
         // Since P158 the admin's sites say what the admin really is: an admin who is nobody's PM keeps face work.
         assertEquals(true, FACES in seen(answer("employee" to "E1", "manager" to true, "sites" to listOf(mapOf("name" to "S1", "managed" to true))), faceFiles = true))
+    }
+
+    @Test
+    fun r5_hrAsTheServerSendsIt_theYesNoFieldHr() {
+        // `bootstrap` at c27242c1 (API.md "bootstrap"): `hr` true, no `roles`, no employee record, no sites.
+        val server = mapOf("user" to "hr@example.com", "full_name" to "HR A", "employee" to null, "manager" to false, "hr" to true,
+            "sites" to emptyList<Any>(), "check_in_sites" to emptyList<Any>(), "contract" to "296332beea50")
+        val facts = Access.facts(server)!!
+        assertEquals(true, facts.hr)
+        assertEquals(true, Access.mayRemoveFace(facts))
+        assertEquals(base + FACES, seen(server, faceFiles = true))
+        assertEquals("hr false is no HR", false, Access.facts(server + ("hr" to false))!!.hr)
+    }
+
+    @Test
+    fun r15_faceWorkWithdrawn_wipesTheFacesOnThePhone() {
+        assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "sites" to listOf(site("approver"))))))
+        assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "hr" to true, "sites" to listOf(site("approver"))))))
+        assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1"))))
+        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "sites" to listOf(site("supervisor"))))))
+        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true))))
+        assertEquals("nobody known: nothing is wiped on a guess", false, Access.faceWithdrawn(null))
     }
 
     @Test

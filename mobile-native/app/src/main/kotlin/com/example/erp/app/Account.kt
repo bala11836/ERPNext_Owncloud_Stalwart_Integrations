@@ -391,7 +391,10 @@ class Account(
                     putInt(OFFLINE, start.lock.offlineHours)
                 }
                 SettingsInUse.now = start.settings.settings
-                show(Door.In(start.person, start.newerServer, start.settings.problems, Access.facts(answer)))
+                val facts = Access.facts(answer)
+                // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
+                if (Access.faceWithdrawn(facts)) com.example.erp.face.FaceKit.withdraw(app)
+                show(Door.In(start.person, start.newerServer, start.settings.problems, facts))
             }
         }
         settle()
@@ -556,8 +559,9 @@ class Account(
                     when {
                         value == null -> null
                         name == "settings" -> settingsMap(JSONObject(value))
-                        name == "roles" || name == "sites" -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
-                        name == "manager" -> value == "true" || value == "1"
+                        name == "roles" || name == "sites" || name == "check_in_sites" -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
+                        // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158) and `has_mailbox`.
+                        name == "manager" || name == "hr" || name == "has_mailbox" -> value == "true" || value == "1"
                         else -> value
                     }
                 } catch (e: JSONException) {

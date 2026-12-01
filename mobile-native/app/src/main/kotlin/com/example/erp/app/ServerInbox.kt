@@ -121,6 +121,8 @@ fun ServerInboxScreen(
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
+    // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
+    var hrFailed by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
@@ -132,10 +134,10 @@ fun ServerInboxScreen(
     LaunchedEffect(version) {
         val after = tap
         startedFor = after
-        // H1: one list; if either part cannot be read, nothing is shown as if it were all (W1).
-        list = withContext(Dispatchers.IO) {
-            server.waiting()?.let { items -> if (hrConfirms) server.hrConfirmations()?.let { items + it } else items }
-        }
+        // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
+        val (items, hr) = withContext(Dispatchers.IO) { server.waiting().let { it to if (it != null && hrConfirms) server.hrConfirmations() else emptyList() } }
+        hrFailed = items != null && hr == null
+        list = items?.let { it + hr.orEmpty() }
         loaded = true
         readFor = after
     }
@@ -172,8 +174,12 @@ fun ServerInboxScreen(
                 Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read.")
                 MainButton("Try again", { loaded = false; version++ })
             }
-            items.isEmpty() -> Notice(StatusKind.OK, "Nothing is waiting for you.")
+            items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
             else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; open = row })
+        }
+        if (loaded && hrFailed) {
+            Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
+            MainButton("Try again", { loaded = false; version++ })
         }
         if (loaded && items != null) OutlineButton("Read it again", { version++ })
     }
@@ -240,7 +246,8 @@ private fun ItemView(
                     val answer = Approvals.said(verdict, result, code)
                     if (!answer.keepId) InboxIds.forget(key)
                     said = verdict to answer
-                    if (answer.done) onDecided()
+                    // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
+                    if (answer.done || answer.reread) onDecided()
                 } finally {
                     onSending(false) // also when the screen went meanwhile: a waiting alert is never held for ever
                 }
@@ -280,7 +287,7 @@ private fun ItemView(
                 val state = EntryState.of(entry.state)
                 Status(attendanceKind(state.tone), state.word)
                 Panel { for (line in Approvals.lines(entry)) Text(line, style = MaterialTheme.typography.bodyLarge) }
-                for (caution in Approvals.cautions(entry)) Status(StatusKind.WARN, caution)
+                for (caution in Approvals.cautions(entry, sites)) Status(StatusKind.WARN, caution)
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
                 when {

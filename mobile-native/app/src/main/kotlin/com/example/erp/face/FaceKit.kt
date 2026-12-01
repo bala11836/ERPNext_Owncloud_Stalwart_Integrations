@@ -131,6 +131,17 @@ object FaceKit {
         }
     }
 
+    /**
+     * The workers' face records of this phone go (R15: the face part withdrawn, `face_part_not_granted`, or the person
+     * became a project manager). The trial page's own store (test builds) stays. Works while locked.
+     */
+    @Synchronized
+    fun withdraw(context: Context) {
+        Store.wipe(context.applicationContext, trialToo = false)
+        names = emptyMap()
+        if (started) store.forgetInMemory()
+    }
+
     /** What a face screen says on a phone without the face models. */
     const val NOT_HERE = "Face work is not on this phone: this build has no face models (the face add-on)."
     private const val VOICE = "face.voice"

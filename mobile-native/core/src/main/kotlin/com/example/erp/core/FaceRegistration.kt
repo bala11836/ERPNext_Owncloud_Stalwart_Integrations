@@ -38,8 +38,8 @@ package com.example.erp.core
  * |     |                                                               | 300 characters and a request ID                       |
  * | R12 | a face removed (HR, the admin)                                | `face_withdraw` with `employment_ended` or            |
  * |     |                                                               | `wrong_face` only; a wrong face is confirmed first    |
- * | R13 | `face_off`: retired (#218 c27242c1, no face switch any more)  | still understood: a plain sentence, never a "face off"|
- * |     |                                                               | state; the list reads as not loaded, with "Try again" |
+ * | R13 | `face_off`: retired (#218 c27242c1, no face switch any more), | still understood: its plain sentence in place of the  |
+ * |     | from an older server                                          | list, and no "Try again" (it would change nothing)    |
  * | R14 | a project manager anywhere (G1): 403 `not_allowed`            | the server's own sentence ("A project manager approves|
  * |     |                                                               | and does not mark attendance or register faces, ...") |
  * | R15 | `face_part_not_granted`, `engine_off`                         | their plain sentences (`Attendance`)                  |
@@ -66,8 +66,8 @@ sealed interface Enrolled {
     data class TryAgain(val sentence: String) : Enrolled
 }
 
-/** `face_people` for the person's sites: the workers, or null when not readable. */
-data class People(val list: List<FacePerson>?)
+/** `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`. */
+data class People(val list: List<FacePerson>?, val off: Boolean = false)
 
 /** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
 data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)

@@ -14,8 +14,9 @@ package com.example.erp.core
  * | R2  | site supervisor (`sites[].supervisor`)             | + My team; + Faces of the team when the face files are on the phone            |
  * | R3  | engineer (`sites[].verifier`)                      | + My team; + Faces of the team with the face files                             |
  * | R4  | project manager (`sites[].approver`)               | no My team and no Faces: a PM marks nobody and registers no face (#218 c27242c1, G1); approvals in Inbox |
- * | R5  | HR (`roles` has HR User or HR Manager)             | + Faces of the team with the face files (registers new workers at the office)  |
- * | R6  | admin (`manager`)                                  | + My team, + Faces with the files, + Data trace                                |
+ * | R5  | HR (`bootstrap` `hr`; an older answer's `roles`)    | + Faces of the team with the face files (registers new workers at the office)  |
+ * | R6  | admin (`manager`)                                  | + My team, + Faces with the files, + Data trace; an admin who is also a PM     |
+ * |     |                                                    | keeps My team (HR and the admin move workers) but marks nobody (`TeamFacts.marks`) |
  * | R7  | management, no site role and no check-in site      | the five places and the phone's own screens only (Cockpit shows what roles allow) |
  * | R8  | no employee record                                 | no My attendance and no My HR                                                  |
  * | R9  | a mailbox (`has_mailbox`)                          | + Mail; without one, no Mail (the mail server would refuse the sign-in)        |
@@ -26,6 +27,7 @@ package com.example.erp.core
  * | R13 | HR or the admin who is also a site's approver      | as R12: a PM anywhere is one everywhere, whatever else they are (G1; the server|
  * |     |                                                    | refuses `face_enrol` with `not_allowed`, "HR and admin included")              |
  * | R14 | removing a face                                    | HR and the admin only, for the two reasons (sir, #225, 1 Dec)                  |
+ * | R15 | face work withdrawn (no face work by these facts)  | the workers' face records on the phone are wiped ([faceWithdrawn])             |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (HR and the admin have no
  * team sheet of their own); inside My team, "Mark by face" and "Faces of the team" show only at a site where the
@@ -62,7 +64,8 @@ object Access {
             employee = (answer["employee"] as? String)?.isNotBlank() == true,
             checkIn = (answer["check_in_sites"] as? List<*>).orEmpty().isNotEmpty(),
             supervises = any("supervisor"), verifies = any("verifier"), approves = any("approver"),
-            hr = roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
+            // `bootstrap` sends `hr` (true for HR Manager, HR User; P158); `roles` only in an older answer.
+            hr = answer["hr"] == true || roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
             mailbox = answer["has_mailbox"] == true,
         )
     }
@@ -75,6 +78,9 @@ object Access {
     fun faceWork(facts: Facts): Boolean =
         !facts.approves && (facts.hr || facts.manager || facts.supervises || facts.verifies)
 
+    /** R15: the person is known and has no face work: any face records of workers on this phone go. */
+    fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)
+
     /** R14: removing a face (`face_withdraw`): HR and the admin only. */
     fun mayRemoveFace(facts: Facts): Boolean = facts.hr || facts.manager
 
@@ -84,8 +90,9 @@ object Access {
         val out = (PHONE_ONLY + setOf(Screen.COCKPIT, Screen.TASKS, Screen.INBOX, Screen.CHAT)).toMutableSet()
         if (facts.employee && facts.checkIn) out += Screen.MY_ATTENDANCE
         if (facts.employee) out += Screen.MY_HR
-        // R4, R12, R13: a project manager anywhere marks nobody, so My team is not offered (they approve in Inbox).
-        val team = !facts.approves && (facts.supervises || facts.verifies || facts.manager)
+        // R4, R12: a project manager anywhere marks nobody, so My team is not offered (they approve in Inbox). R6: the
+        // admin keeps it (moving workers), and marks nobody there when also a PM.
+        val team = facts.manager || (!facts.approves && (facts.supervises || facts.verifies))
         if (team) out += Screen.MY_TEAM
         if (faceFiles && faceWork(facts)) out += Screen.FACES
         if (facts.mailbox) out += Screen.MAIL

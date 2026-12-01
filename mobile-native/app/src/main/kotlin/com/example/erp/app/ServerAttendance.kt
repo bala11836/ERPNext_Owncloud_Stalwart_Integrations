@@ -52,7 +52,13 @@ import org.json.JSONObject
  * `Attendance` as the stand-in's, and the saves through the one [Saver] with its trace. Every function here blocks:
  * call it off the main thread.
  */
-class ServerAttendance(private val reader: Transport, private val writer: Transport, tracer: Tracer, private val now: () -> LocalDateTime = LocalDateTime::now) {
+class ServerAttendance(
+    private val reader: Transport, private val writer: Transport, tracer: Tracer,
+    /** R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. */
+    private val withdrawFace: () -> Unit = {},
+    // Last, as before, so a trailing lambda is still the clock.
+    private val now: () -> LocalDateTime = LocalDateTime::now,
+) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -60,11 +66,16 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
      * One reading call: the answer's fields, each list or object in them read as plain values (a list answer is
      * under "value"); null when there is no readable answer (no connection, refused, signed out). Never a guess.
      */
-    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? {
+    fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
+
+    /** [read], and the refusal's `code` when there is no answer to read. */
+    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }
+        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
+        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
     }
+
+    private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
     fun own(): OwnFacts {
         val boot = read(BOOTSTRAP)
@@ -82,12 +93,17 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
         if (boot != null) lastSync = android.os.SystemClock.elapsedRealtime()
-        return TeamFacts(boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync)
+        return TeamFacts(
+            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
+            // T30 (G1): a project manager at any site marks nobody.
+            marks = sites.orEmpty().none { it.approver },
+        )
     }
 
     /** `face_identify` (P155): one capture of the team, with its attempt ID; a pick with [employee] and the session. */
     fun identify(site: String, photo: String, attemptId: String, employee: String?, sessionAttempts: List<String>): Identified =
         FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
+            .let { withdrawn((it as? Identified.Refused)?.code, it) }
 
     /** `face_agreement` (P155): its version and English text, or null. */
     fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
@@ -95,18 +111,20 @@ class ServerAttendance(private val reader: Transport, private val writer: Transp
     /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
     fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
 
-    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5). Any refusal: null. */
+    /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: faceSites() ?: return People(null)
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
         for (site in names) {
-            all += read(FaceRegistration.PEOPLE, mapOf("site" to site))?.let { FaceRegistration.people(it["workers"], me) } ?: return People(null)
+            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
+            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return withdrawn(code, People(null, off = code == "face_off"))
         }
         return People(all.distinctBy { it.employee })
     }
 
     /** A saving face call: its request ID (when it has one) names it, so a resend is the same request. */
-    fun saveFace(method: String, args: Map<String, String?>): Enrolled = FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString()))
+    fun saveFace(method: String, args: Map<String, String?>): Enrolled =
+        FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString())).let { withdrawn((it as? Enrolled.Refused)?.code, it) }
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 

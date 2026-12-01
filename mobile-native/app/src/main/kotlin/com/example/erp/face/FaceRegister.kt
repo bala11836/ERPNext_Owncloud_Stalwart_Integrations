@@ -287,6 +287,7 @@ internal fun ServerFaceRegister(
     var agreementFailed by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf<List<FacePerson>?>(null) }
     var peopleFailed by remember { mutableStateOf(false) }
+    var faceOff by remember { mutableStateOf(false) }
     var consentFor by remember { mutableStateOf<String?>(null) }
     var accepted by remember { mutableStateOf(false) }
     var idChecked by remember { mutableStateOf(false) }
@@ -301,7 +302,8 @@ internal fun ServerFaceRegister(
         peopleFailed = false
         registrar.people { answer ->
             people = answer.list?.filter { p -> FaceRegistration.blocked(me, p.employee, false, true) != FaceRegistration.OWN_FACE }
-            peopleFailed = answer.list == null
+            faceOff = answer.off
+            peopleFailed = answer.list == null && !answer.off
         }
     }
     LaunchedEffect(registrar) { loadAgreement(); loadPeople() }
@@ -356,6 +358,8 @@ internal fun ServerFaceRegister(
         }
         val list = people
         when {
+            // R13: an older server's retired `face_off`: its sentence, and no "Try again" (it would change nothing).
+            faceOff -> Text(FaceRegistration.FACE_OFF, fontSize = 16.sp, color = RED)
             peopleFailed -> {
                 Text("The workers could not be loaded. " + FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
                 OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
@@ -363,7 +367,7 @@ internal fun ServerFaceRegister(
             list == null -> Text("Reading the workers from the server.", fontSize = 16.sp, color = Color.Black)
             list.isEmpty() -> Text("Nobody is on the list to register.", fontSize = 16.sp, color = Color.Black)
         }
-        for (p in list.orEmpty()) {
+        for (p in list.orEmpty().takeIf { !faceOff }.orEmpty()) {
             val shown = p.name ?: p.employee
             val what = when (p.face) {
                 WorkerFace.REGISTERED -> "registered"

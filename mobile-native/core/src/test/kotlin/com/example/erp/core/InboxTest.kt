@@ -312,6 +312,17 @@ class ApprovalsTest {
         assertEquals(Approvals.HR_CONFIRM, Verdict.HR_REJECT.method)
         assertEquals(mapOf("name" to "FAE-1", "decision" to "Approve", "request_id" to "r1", "revision" to "3"), Approvals.args(Verdict.HR_APPROVE, page, "", "r1"))
         assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.HR_APPROVE, page, checkoutOnly = true))
+        // L3: HR's question names where the PM was.
+        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site",
+            Approvals.question(Verdict.HR_REJECT, page.copy(outsideFence = true)))
+        assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site. Checked out outside the site",
+            Approvals.question(Verdict.HR_APPROVE, page.copy(outsideFence = true, checkoutOutsideFence = true), checkoutOnly = true))
+        assertEquals("no place in a PM's approval", "Approve attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.APPROVE, page.copy(outsideFence = true)))
+        // A check-in row (not `checkout_only`) the person may confirm.
+        val checkIn = Approvals.hrRows(listOf(hrRow("FAE-6", checkoutOnly = false)))!!.single()
+        assertEquals("Check-in to confirm", Approvals.heading(checkIn))
+        assertEquals(LocalDateTime.of(2026, 12, 1, 8, 0), checkIn.since)
+        assertEquals(listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT), Approvals.choices(checkIn, page))
         // A damaged row: the list is unreadable, never shorter.
         assertNull(Approvals.hrRows(listOf(hrRow("FAE-8", true), hrRow("FAE-9", true) - "name")))
     }
@@ -325,6 +336,6 @@ class ApprovalsTest {
         assertEquals("Confirmed. The day is counted.", Approvals.said(Verdict.HR_APPROVE, done("state" to "Approved"), null).sentence)
         assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
         for (code in listOf("not_for_hr", "already_decided"))
-            assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, lookAgain = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
+            assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
     }
 }

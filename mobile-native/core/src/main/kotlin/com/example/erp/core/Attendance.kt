@@ -93,8 +93,9 @@ import java.util.Locale
  * | T23 | finding a worker                         | by part of the name or the Employee ID, on the list already loaded    |
  * | T24 | a worker not registered, or              | never marked present, by face or by hand: the row says why; Absent    |
  * |     | whose first registration waits for the PM| stays as before (MD, 1 Dec) (`presentBlocked`; `face_not_registered`) |
- * | T30 | a project manager at any site (G1)       | no My team (`Access`); a refusal `not_allowed` shows the server's own |
- * |     |                                          | sentence; `face_part_not_granted` says the phone has no face work     |
+ * | T30 | a project manager at any site (G1)       | no My team (`Access`); the admin who is a PM: My team, nobody marked  |
+ * |     |                                          | (`TeamFacts.marks`); `not_allowed`: the server's own sentence;        |
+ * |     |                                          | `face_part_not_granted`: no face work, and the phone's faces go       |
  * | T31 | a hand mark saved (also by "Try again")  | counted once for K15 (`handMarkedEmployee`); a correction (`name`)    |
  * |     |                                          | is never counted again                                                |
  * | T25 | no face check on this phone              | nobody is marked present: "Face marking needs the face part on this   |
@@ -141,6 +142,8 @@ data class TeamSite(
     val shifts: List<SiteShift>,
     val shiftNow: String?,
     val assets: List<SiteAsset>,
+    /** `supervisors[]`: each supervisor's user and the name to show for them. */
+    val supervisors: Map<String, String> = emptyMap(),
     /** `sites[]` has no fence today; kept for when it has. */
     val fence: Fence? = null,
     /**
@@ -219,6 +222,8 @@ data class EntryPage(
     val capturedBy: String? = null,
     /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
     val capturedByRemoved: Boolean = false,
+    /** A PM's own check-in was outside the site's fence (`outside_fence`). */
+    val outsideFence: Boolean = false,
     /** Q5: the own check-out was outside the site's fence (`checkout_outside_fence`). */
     val checkoutOutsideFence: Boolean = false,
 )
@@ -306,6 +311,8 @@ data class TeamFacts(
      * answer stands for it.
      */
     val syncedAt: Long? = null,
+    /** T30: false for a project manager at any site (`sites[].approver`), who marks nobody (G1). */
+    val marks: Boolean = true,
 )
 
 /**
@@ -365,6 +372,9 @@ object Attendance {
 
     /** T32: `engine_off`. A capture the server already holds waits for the project manager (API.md). */
     const val ENGINE_OFF = "The server's face check is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
+
+    /** T30: the server's own words for a project manager (G1). */
+    const val PM_WORDS = "A project manager approves and does not mark attendance or register faces, at any site."
 
     /** T30: `face_part_not_granted`. */
     const val NO_FACE_PART = "This phone no longer does face work: your role does not use it. Nothing was counted."
@@ -437,6 +447,7 @@ object Attendance {
         val assets = rows(it["assets"])?.map { asset -> (asset.text("name") ?: return null).let { id -> SiteAsset(id, asset.text("label") ?: id) } } ?: return null
         TeamSite(
             name, it.text("label") ?: name, it.yes("supervisor"), it.yes("approver"), it.yes("verifier"), shifts(it["shifts"]) ?: return null, it.text("shift_now"), assets,
+            supervisors = rows(it["supervisors"])?.mapNotNull { s -> s.text("user")?.let { u -> u to (s.text("label") ?: u) } }?.toMap().orEmpty(),
             fence = if (it["latitude"] != null) fence(it) else null,
             photoForPresent = if (it["team_photo_required"] == null) true else it.yes("team_photo_required"),
         )
@@ -489,7 +500,7 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
+            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }
 
@@ -778,9 +789,10 @@ object Attendance {
      * opens at most the entry (T26); a worker who may not be marked present ([presentBlocked]) can still be opened for
      * Absent, and the row says why (T24, T25).
      */
-    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean): Pair<WorkerAction?, String?> {
+    fun markAction(worker: TeamWorker, me: String?, face: WorkerFace?, stopped: Boolean, marks: Boolean = true): Pair<WorkerAction?, String?> {
         val (action, why) = workerAction(worker, me)
         if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
+        if (!marks) return (if (worker.entry != null) WorkerAction.OPEN else null) to PM_WORDS
         if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
         return action to (presentBlocked(face) ?: why)
     }

@@ -496,6 +496,10 @@ class AttendanceTest {
         // G1 (#218 c27242c1): 403 `not_allowed` with the server's sentence; My team is not offered (AccessTest R12).
         val pm = "A project manager approves and does not mark attendance or register faces, at any site."
         assertEquals(pm, Attendance.refusal("not_allowed", pm).sentence)
+        // The admin who is also a PM sees My team, and marks nobody there.
+        assertEquals(null to Attendance.PM_WORDS, Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = false, marks = false))
+        assertEquals(WorkerAction.OPEN to Attendance.PM_WORDS, Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = false, marks = false))
+        assertEquals(WorkerAction.MARK to null, Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = false))
         assertEquals(Attendance.NO_FACE_PART, Attendance.refusal("face_part_not_granted", "x").sentence)
     }
 
@@ -523,10 +527,17 @@ class AttendanceTest {
     fun g4_l3_anEntryMarkedBySomeoneWhoLeft_saysWho() {
         val page = Attendance.entryPage(mapOf(
             "name" to "FAE-1", "employee_name" to "Worker A", "site" to "SITE-A", "attendance_date" to "2026-12-01", "state" to "Approved",
-            "captured_by" to "supervisor.a@example.com", "captured_by_removed" to "1", "checkout_outside_fence" to "true",
+            "captured_by" to "supervisor.a@example.com", "captured_by_removed" to "1", "checkout_outside_fence" to "true", "outside_fence" to 1,
         ))!!
         assertEquals(true, page.capturedByRemoved)
-        assertTrue("Marked by supervisor.a@example.com, who has since left this site." in Approvals.cautions(page))
+        // Never the user ID (a mail address): the site's name for the supervisor, else "a former supervisor".
+        assertTrue("Marked by a former supervisor, who has since left this site." in Approvals.cautions(page))
+        val sites = Attendance.teamSites(mapOf("sites" to listOf(mapOf("name" to "SITE-A", "shifts" to emptyList<Any>(), "assets" to emptyList<Any>(),
+            "supervisors" to listOf(mapOf("user" to "supervisor.a@example.com", "label" to "Supervisor A"))))))!!
+        assertEquals(mapOf("supervisor.a@example.com" to "Supervisor A"), sites.single().supervisors)
+        assertTrue("Marked by Supervisor A, who has since left this site." in Approvals.cautions(page, sites))
+        assertTrue(Approvals.cautions(page, sites).none { "@" in it })
+        assertTrue("Checked in outside the site." in Approvals.cautions(page))
         assertTrue("Checked out outside the site." in Approvals.cautions(page))
         val plain = Attendance.entryPage(mapOf("name" to "FAE-2", "employee_name" to "Worker B", "site" to "SITE-A", "attendance_date" to "2026-12-01", "state" to "Approved", "captured_by" to "s@example.com"))!!
         assertTrue(Approvals.cautions(plain).isEmpty())

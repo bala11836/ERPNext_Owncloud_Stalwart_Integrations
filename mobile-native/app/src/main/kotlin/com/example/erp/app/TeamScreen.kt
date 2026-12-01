@@ -132,7 +132,7 @@ fun TeamScreen(
     val sheet = site?.let { facts.teams[it.name] }
     val worker = sheet?.workers?.firstOrNull { it.employee == openWorker }
     // Face work at this site: the person supervises or checks it (never only a PM there), with the face files.
-    val siteFaces = faces?.takeIf { site != null && (site.supervisor || site.verifier) }
+    val siteFaces = faces?.takeIf { facts.marks && site != null && (site.supervisor || site.verifier) }
     // Every site is face-only for the team (P155; MD, 1 Dec: no switch turns it off, T29).
     // T26: past the sync limit nobody is marked, by face or by hand; on the phone's time since start (T3).
     val stopped = !FacePicks.synced(facts.syncedAt, android.os.SystemClock.elapsedRealtime(), settings.daysWithoutSyncStop)
@@ -140,7 +140,7 @@ fun TeamScreen(
     val notConnected = actions.identify == null
     run.site = site?.name
     run.server = actions.identify
-    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped) }
+    val markAction = { target: TeamWorker -> Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped, facts.marks) }
     // Why this worker cannot be marked present here (P155), or null: the face part first, then the server path.
     val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee)) ?: FaceIdentify.NOT_CONNECTED.takeIf { notConnected } }
 

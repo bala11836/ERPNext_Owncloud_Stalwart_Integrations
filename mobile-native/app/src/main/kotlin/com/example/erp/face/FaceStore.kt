@@ -384,8 +384,8 @@ class Store(context: Context, name: String = APP) {
          *  1 Dec): the whole face folder, damaged copies too, and the voice's made-up sounds of people's names
          *  (`files/voice/`, see [Kokoro]; its version mark stays, so the voice goes on and makes them again).
          *  Works while the app is locked: deleting needs no key. */
-        fun wipe(context: Context) = synchronized(FILES) {
-            for (face in listOf(folder(context, APP), folder(context, TRIAL)))
+        fun wipe(context: Context, trialToo: Boolean = true) = synchronized(FILES) {
+            for (face in listOfNotNull(folder(context, APP), folder(context, TRIAL).takeIf { trialToo }))
                 if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "a face folder could not be deleted whole")
             File(context.filesDir, "voice").listFiles()?.forEach { if (it.name != "version") it.deleteRecursively() }
         }

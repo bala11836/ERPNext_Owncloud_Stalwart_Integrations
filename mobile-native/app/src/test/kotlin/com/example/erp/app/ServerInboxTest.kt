@@ -86,6 +86,10 @@ class ServerInboxTest {
     @Volatile
     private var revision: Int? = 3
 
+    /** Set: the answer to `hr_confirmations` (null: the two rows). */
+    @Volatile
+    private var hrReply: Reply? = null
+
     private fun row(mark: String, reason: String, doctype: String, name: String, about: String) =
         """{"mark": "$mark", "reason": "$reason", "about": "$about", "doctype": "$doctype", "docname": "$name", "waiting_since": "2026-12-01 08:00:00", "deadline": null}"""
 
@@ -118,12 +122,15 @@ class ServerInboxTest {
                 "FAE-4" -> entry("FAE-4", "Worker Four", review = true, verifies = false, revision = 1)
                 "FAE-8" -> Reply.Answer(200, fields = entry("FAE-8", "PM Eight", review = false, verifies = false, revision = 6).fields +
                     mapOf("state" to "Approved", "checkout_outside_fence" to "1", "check_out_time" to "2026-12-01 18:00:00"))
+                "FAE-9" -> Reply.Answer(200, fields = entry("FAE-9", "PM Nine", review = false, verifies = false, revision = 2).fields + mapOf("outside_fence" to "1"))
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
-            Approvals.HR_CONFIRMATIONS -> Reply.Answer(200, fields = mapOf("value" to
+            Approvals.HR_CONFIRMATIONS -> hrReply ?: Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "FAE-8", "employee": "E8", "employee_name": "PM Eight", "site": "SITE-A", "state": "Approved", "check_in_time": "2026-12-01 08:00:00",
-                "check_out_time": "2026-12-01 18:00:00", "checkout_outside_fence": 1, "checkout_only": true, "can_confirm": true, "revision": 6}]"""))
+                "check_out_time": "2026-12-01 18:00:00", "checkout_outside_fence": 1, "checkout_only": true, "can_confirm": true, "revision": 6},
+                {"name": "FAE-9", "employee": "E9", "employee_name": "PM Nine", "site": "SITE-A", "state": "Submitted", "check_in_time": "2026-12-01 07:00:00",
+                "outside_fence": 1, "checkout_only": false, "can_confirm": true, "revision": 2}]"""))
             else -> Reply.Answer(404)
         }
     }
@@ -442,7 +449,62 @@ class ServerInboxTest {
         waitFor("Check-out confirmed.")
         assertEquals(Approvals.HR_CONFIRM, sent.single().method)
         assertEquals(listOf("FAE-8", "Approve", "6"), listOf(sent[0].args["name"], sent[0].args["decision"], sent[0].args["revision"]))
-        assertEquals(listOf("Approve check-out: PM Eight, Site A, 1 Dec 2026, Day shift"), signed)
+        assertTrue((sent[0].args["request_id"]?.length ?: 0) in 16..80)
+        assertEquals(listOf("Approve check-out: PM Eight, Site A, 1 Dec 2026, Day shift. Checked out outside the site"), signed)
+    }
+
+    @Test
+    fun h1_h3_hrRejectsAPmsCheckInOutsideTheSite() {
+        answers += Reply.Answer(200, fields = mapOf("name" to "FAE-9", "state" to "Rejected", "revision" to "3", "exception" to "FAX-1"))
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-in to confirm")
+        tap("Check-in to confirm")
+        waitFor("PM Nine")
+        shown("Checked in outside the site.")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor("Rejected. The day is not counted")
+        assertEquals(listOf(Approvals.HR_CONFIRM, "FAE-9", "Reject", "2"), listOf(sent[0].method, sent[0].args["name"], sent[0].args["decision"], sent[0].args["revision"]))
+        assertTrue((sent[0].args["request_id"]?.length ?: 0) in 16..80)
+        assertEquals(listOf("Reject attendance: PM Nine, Site A, 1 Dec 2026, Day shift. Checked in outside the site"), signed)
+    }
+
+    @Test
+    fun h4_noLongerWaitingForHr_readsTheListAgainAndOffersOnlyBack() {
+        answers += Reply.Answer(417, "Already decided.", mapOf("code" to "already_decided"))
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-in to confirm")
+        tap("Check-in to confirm")
+        waitFor("PM Nine")
+        look()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("This no longer waits for your confirmation")
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 2 }
+        absent("with your fingerprint")
+        absent("Look at it again")
+        tap("Back to the list")
+        shown("Waiting for me")
+    }
+
+    @Test
+    fun h5_hrsPartFailing_keepsTheWaitingRowsAndSaysSo() {
+        hrReply = Reply.Answer(500, "Server error")
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-ins waiting for HR could not be read.")
+        shown("Attendance to verify")
+        absent("No connection, or the server did not answer")
+        hrReply = null
+        tap("Try again")
+        waitFor("Check-out to confirm")
+        absent("could not be read")
     }
 
     @Test

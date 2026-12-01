@@ -210,8 +210,10 @@ object Inbox {
  * | H1  | HR or the admin: `hr_confirmations`                        | one row each, beside `waiting`: "Check-in to confirm", or "Check-out to confirm" for `checkout_only` |
  * | H2  | a row and the server's `can_confirm`                       | Approve, Reject (`hr_confirm`); without it no button                |
  * | H3  | `hr_confirm`'s answer                                      | `checkout_confirmed` true: "Check-out confirmed."; false: kept approved, an exception opened |
- * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; look at the list again                         |
- * | L3  | `captured_by_removed` (G4), `checkout_outside_fence` (Q5)  | "Marked by <captured_by>, who has since left this site."; "Checked out outside the site." |
+ * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
+ * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
+ * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <the name in `sites[].supervisors[]`, else a former supervisor>, who has since left this site." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
+ * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
  */
 data class WaitingItem(
@@ -246,7 +248,7 @@ enum class Verdict(val word: String, val server: String, val method: String) {
 }
 
 /** What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false)
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -346,7 +348,7 @@ object Approvals {
     )
 
     /** L2: what is out of the ordinary about it, in words: each shown with a warning mark. */
-    fun cautions(page: EntryPage): List<String> = listOfNotNull(
+    fun cautions(page: EntryPage, sites: List<TeamSite> = emptyList()): List<String> = listOfNotNull(
         page.flagged.takeIf { it }?.let { "Flagged by the engineer: " + (page.flagRemarks ?: "no remark.") },
         "No location was recorded.".takeIf { page.locationMissing },
         when (page.chosenBy) {
@@ -355,8 +357,18 @@ object Approvals {
             else -> null
         },
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
-        // L3 (G4): the server's own field names; `captured_by` is its user ID.
-        "Marked by ${page.capturedBy ?: "someone"}, who has since left this site.".takeIf { page.capturedByRemoved },
+        // L3 (G4): `captured_by` is a user ID (a mail address): only the name the site gives for it is shown.
+        "Marked by ${madeBy(page, sites)}, who has since left this site.".takeIf { page.capturedByRemoved },
+    ) + place(page)
+
+    /** L3: the maker's name from the site's `supervisors[]`; never the user ID itself. */
+    private fun madeBy(page: EntryPage, sites: List<TeamSite>): String = page.capturedBy
+        ?.let { user -> sites.firstOrNull { it.name == page.site }?.supervisors?.get(user)?.takeIf { it != user } }
+        ?.let(Inbox::short) ?: "a former supervisor"
+
+    /** L3: a check-in or check-out outside the site (a PM's own day, which HR confirms). */
+    private fun place(page: EntryPage): List<String> = listOfNotNull(
+        "Checked in outside the site.".takeIf { page.outsideFence },
         "Checked out outside the site.".takeIf { page.checkoutOutsideFence },
     )
 
@@ -377,7 +389,9 @@ object Approvals {
         val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
         return "${verdict.word} ${if (checkoutOnly) "check-out" else "attendance"}: " + listOfNotNull(
             Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
-        ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "")
+        ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "") +
+            // L3: what HR confirms is where the PM was.
+            (if (verdict == Verdict.HR_APPROVE || verdict == Verdict.HR_REJECT) place(page).joinToString("") { ". " + it.removeSuffix(".") } else "")
     }
 
     /**
@@ -426,7 +440,7 @@ object Approvals {
             },
             done = true,
         )
-        code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, lookAgain = true)
+        code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
         code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
         result.outcome == Outcome.NOT_ALLOWED || code == "not_allowed" -> Said("You may not decide this one. Nothing was decided.", false)

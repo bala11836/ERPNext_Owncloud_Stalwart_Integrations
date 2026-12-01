@@ -182,12 +182,20 @@ class ServerFaceRegisterTest {
     }
 
     @Test
-    fun noFaceOffState_aListThatCannotBeReadOffersTryAgain() {
-        // #218 c27242c1: there is no face switch; a refused list (also an older server's `face_off`) is "not loaded".
+    fun anOlderServersRetiredFaceOff_isSaidWithoutTryAgain() {
+        // #218 c27242c1: no face switch; an older server's `face_off` reads plainly, and "Try again" would change nothing.
+        people = People(null, off = true)
+        show()
+        shown(FaceRegistration.FACE_OFF)
+        assertEquals(0, compose.onAllNodesWithText("could not be loaded", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aListThatCannotBeRead_offersTryAgain() {
         people = People(null)
         show()
         shown("The workers could not be loaded.")
-        assertEquals(0, compose.onAllNodesWithText("switched off", substring = true).fetchSemanticsNodes().size)
         assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
     }
 }

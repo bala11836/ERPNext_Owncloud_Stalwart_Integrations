@@ -10,8 +10,11 @@ sealed interface Reply {
     /** The server (or the gateway in front of it) answered. [message] is the server's own sentence, when it sent one. */
     data class Answer(val status: Int, val message: String? = null, val fields: Map<String, String?> = emptyMap(), val tookMs: Long = 0) : Reply
 
-    /** Nothing answered: no signal, a timeout, an address that does not resolve. */
-    data class NoConnection(val reason: String, val tookMs: Long = 0) : Reply
+    /**
+     * Nothing answered: no signal, a timeout, an address that does not resolve. [sent]: the request had left the
+     * phone whole before the answer was lost (a read timeout, a dropped connection), so it may have been done.
+     */
+    data class NoConnection(val reason: String, val tookMs: Long = 0, val sent: Boolean = false) : Reply
 }
 
 fun interface Transport {
@@ -50,7 +53,8 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
         }
         if (reply is Reply.NoConnection) {
             tracer.mark(id, Point.NETWORK, false, "no answer", reply.tookMs, detail = reply.reason)
-            return done(started, Outcome.NO_CONNECTION, "No connection. Nothing was sent. Try again when you have signal.")
+            // "Nothing was sent" only when nothing left the phone; otherwise it may have been done (review, 1 Dec).
+            return done(started, Outcome.NO_CONNECTION, if (reply.sent) NO_ANSWER else "No connection. Nothing was sent. Try again when you have signal.")
         }
         reply as Reply.Answer
         tracer.mark(id, Point.NETWORK, true, tookMs = reply.tookMs)
@@ -79,7 +83,8 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
             }
             else -> {
                 tracer.mark(id, Point.SERVER, false, "the server failed (${reply.status})", detail = reply.message)
-                return done(started, Outcome.SERVER_FAILED, "The server has a problem right now. Nothing was saved. Try again in a few minutes.")
+                // A failure on the server may come after the work was done: the app cannot tell, and says so.
+                return done(started, Outcome.SERVER_FAILED, NO_ANSWER)
             }
         }
 
@@ -108,6 +113,9 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
     private fun done(started: Trace, outcome: Outcome, sentence: String, fields: Map<String, String?> = emptyMap()) =
         SaveResult(outcome, sentence, tracer.find(started.id) ?: started, fields)
 }
+
+/** What a person reads when the request may have been done: an answer was lost, or the server failed. */
+const val NO_ANSWER = "No answer came back, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
 
 private val TAG = Regex("<[^>]*>")
 private val SPACE = Regex("\\s+")

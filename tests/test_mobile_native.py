@@ -617,8 +617,15 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
         decide = screen.split('fun decide(verdict: Verdict) {')[1].split('\n    }\n')[0]
         # Nothing is sent before the fingerprint matched; the question says what is signed.
-        self.assertLess(decide.index('if (busy) return'), decide.index('sign(Approvals.question(verdict, entry))'))
-        self.assertLess(decide.index('sign(Approvals.question(verdict, entry))'), decide.index('if (!signed) {'))
+        ask = 'sign(Approvals.question(verdict, entry, sites, words))'
+        self.assertLess(decide.index('if (busy || !Approvals.decidable(entry)) return'), decide.index(ask))
+        self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
+        # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
+        self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
+        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        self.assertIn('BackHandler(onBack = back)', screen)
+        # An alert's tap is resolved only against a list read after it.
+        self.assertIn('if (readFor !== asked) return@LaunchedEffect', screen)
         self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, verdict, args)'))
         self.assertEqual(screen.count('server.decide('), 1)
         self.assertEqual(screen.count('sign('), 1)
@@ -682,7 +689,8 @@ class MobileNativeTests(unittest.TestCase):
         ring = (KOTLIN / 'RingActivity.kt').read_text(encoding='utf-8')
         # Nothing is done on the lock screen: the page knows no lock, no safe, no signing and no decision.
         self.assertNotRegex(ring, r'actions\.|Decision|PhoneLock|Safe|Session|\.confirm\(|sign\(')
-        self.assertIn('startActivity(AlertCenter.openApp(this, slot, item, start, about))', ring)
+        self.assertIn('startActivity(openIntent(start))', ring)
+        self.assertIn('internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)', ring)
         self.assertIn('AlertCenter.receive(this, message.data)', center)
         self.assertIn('PendingIntent.FLAG_IMMUTABLE', center)
         self.assertIn('Intent(context, MainActivity::class.java)', center)
@@ -871,7 +879,10 @@ class MobileNativeTests(unittest.TestCase):
         for point in ('Point.SCREEN', 'Point.NETWORK', 'Point.GATEWAY', 'Point.SERVER', 'Point.READ_BACK'):
             self.assertIn(point, saver)
         # A raw server error text is never the sentence a person reads.
-        self.assertIn('"The server has a problem right now.', saver)
+        self.assertIn('return done(started, Outcome.SERVER_FAILED, NO_ANSWER)', saver)
+        # "Nothing was sent" only when nothing left the phone (review, 1 Dec).
+        self.assertIn('if (reply.sent) NO_ANSWER else "No connection. Nothing was sent.', saver)
+        self.assertIn('connection.setFixedLengthStreamingMode(bytes.size)', (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8'))
 
     def test_the_app_reaches_one_server_encrypted_and_follows_no_redirect(self):
         net = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')

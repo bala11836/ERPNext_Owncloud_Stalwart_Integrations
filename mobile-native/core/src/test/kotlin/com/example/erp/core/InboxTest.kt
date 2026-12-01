@@ -179,9 +179,38 @@ class ApprovalsTest {
     }
 
     @Test
-    fun f1_theFingerprintSaysTheDecisionTheWorkerAndTheDay() {
-        assertEquals("Approve attendance: Worker One, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.APPROVE, page))
-        assertEquals("Flag attendance: Worker One, 1 Dec 2026", Approvals.question(Verdict.FLAG, page.copy(shift = null)))
+    fun f1_theFingerprintSaysTheDecisionTheWorkerTheSiteTheDayAndAFlagsRemark() {
+        val sites = listOf(TeamSite("SITE-A", "Site A", supervisor = false, approver = true, verifier = false, shifts = listOf(SiteShift("SHIFT-DAY", "Day", "08:00", "20:00", null)), shiftNow = null, assets = emptyList()))
+        assertEquals("Approve attendance: Worker One, Site A, 1 Dec 2026, Day shift", Approvals.question(Verdict.APPROVE, page, sites))
+        // A site or shift the person's sites do not name is said by its ID, never left out.
+        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.REJECT, page))
+        assertEquals("Flag attendance: Worker One, Site A, 1 Dec 2026. Remark: Not on site", Approvals.question(Verdict.FLAG, page.copy(shift = null), sites, "  Not on\nsite "))
+        // A long remark is shortened in the question; the whole remark is what is sent.
+        val long = "x".repeat(70)
+        assertEquals("Flag attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Remark: " + "x".repeat(60) + "...", Approvals.question(Verdict.FLAG, page, remark = long))
+        assertEquals(long, Approvals.args(Verdict.FLAG, page, long, "r")["remarks"])
+        // A remark says nothing on the other decisions.
+        assertEquals("Verify attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.VERIFY, page, remark = "ignored"))
+    }
+
+    @Test
+    fun b4_anEntryWithoutItsVersionCannotBeDecided() {
+        assertTrue(Approvals.decidable(page))
+        assertFalse(Approvals.decidable(page.copy(revision = null)))
+        assertEquals("This entry came without its version, so it cannot be decided now. Read it again.", Approvals.NO_VERSION)
+    }
+
+    @Test
+    fun o1_theWebOpensTheItemItselfOnTheAppsOwnServerOnly() {
+        // Addresses are put together, so the source names no host (repository rule).
+        fun at(scheme: String, rest: String) = "$scheme://$rest"
+        val payment = item(doctype = "Payment Entry", about = About.PAYMENT).copy(name = "ACC-PAY-2026-00012")
+        assertEquals(at("https", "erp.example.com/app/payment-entry/ACC-PAY-2026-00012"), Approvals.webAddress(at("https", "erp.example.com"), payment))
+        assertEquals(at("https", "erp.example.com:8443/app/field-attendance-entry/FAE-1"), Approvals.webAddress(at("https", "erp.example.com:8443"), item()))
+        // Never plain http, never a path or another place in the server address, never a name it would have to encode.
+        for (server in listOf(at("http", "erp.example.com"), at("https", "erp.example.com/x"), at("https", "a@erp.example.com"), "")) assertNull(server, Approvals.webAddress(server, payment))
+        for (name in listOf("../desk", "A B", "x/y", "a?b", "")) assertNull(name, Approvals.webAddress(at("https", "erp.example.com"), payment.copy(name = name)))
+        assertNull(Approvals.webAddress(at("https", "erp.example.com"), payment.copy(doctype = "Payment/Entry")))
     }
 
     @Test
@@ -243,6 +272,8 @@ class ApprovalsTest {
         assertEquals("You may not decide this one. Nothing was decided.", Approvals.said(Verdict.APPROVE, result(Outcome.NOT_ALLOWED), null).sentence)
         assertEquals("You may not decide this one. Nothing was decided.", Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "not_allowed").sentence)
         assertEquals("Write what is wrong. A flag needs a remark.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "reason_needed").sentence)
+        // A server from before #218 asks a reason for a rejection: the app has no field for it (P155), the web has.
+        assertEquals(Said("The server asks for a reason. Decide this one on the web for now.", done = false, web = true), Approvals.said(Verdict.REJECT, result(Outcome.REFUSED), "reason_needed"))
         assertEquals("The remark is too long: at most 2,000 characters.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "remarks_too_long").sentence)
         for (code in listOf("return_off", "decision_unknown")) assertEquals("The server does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
         val used = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "request_id_used")

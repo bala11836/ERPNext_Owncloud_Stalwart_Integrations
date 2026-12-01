@@ -68,6 +68,8 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
+        // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
+        var sent = false
         try {
             connection.requestMethod = if (body == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
@@ -79,15 +81,20 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
             connection.setRequestProperty("X-Request-ID", trackingId)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
+                val bytes = body.toByteArray()
                 connection.doOutput = true
-                connection.outputStream.use { it.write(body.toByteArray()) }
+                // Streamed with its length, so the body really leaves while it is written, not at the answer.
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+                sent = true
             }
             val status = connection.responseCode
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
             return answer(status, text, took(), wrapped)
         } catch (e: IOException) {
-            // No signal, a timeout, an unknown host, a certificate that is not the server's.
-            return Reply.NoConnection(e.javaClass.simpleName, took())
+            // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
+            // went out whole, an answer that never came.
+            return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } finally {
             connection.disconnect()
         }

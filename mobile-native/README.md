@@ -40,7 +40,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - `Saver`: the one place every save passes through. It sends, sorts the answer to the point where it failed
     (no connection, signed out, not allowed, refused by a server rule, server failure), reads the record back and
     compares it, writes every step into the trace, and returns a plain sentence for the person. The network itself
-    is an interface until Phase 1, so every path is tested without a server.
+    is an interface until Phase 1, so every path is tested without a server. "No connection. Nothing was sent." is
+    said only when nothing left the phone; when the request went out whole and its answer was lost (the connection
+    notes it, streaming the body with its length), and for a server failure, it says "No answer came back, so the
+    app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
@@ -209,15 +212,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the worker, the day, what was recorded and what is unusual (the engineer's flag and remark, no location, marked
   by hand or by a picked name, a photo that does not match), with the server's buttons only: `can_review` gives
   Approve and Reject (`review`; a rejection needs no reason, P155), `can_verify` gives Verify and Flag (`verify`; a
-  flag needs a remark of at most 2,000 characters; there is no Return). Approve and Verify are offered after "I
-  have looked at everything above". Each decision is signed with the fingerprint, whose question says what is
-  signed ("Approve attendance: Worker, 1 Dec 2026, shift"), and goes through the Saver with the revision seen and
-  one request ID; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
+  flag needs a remark of at most 2,000 characters; there is no Return). Every decision (a rejection is final) is offered only after
+  "I have looked at everything above", and only for an entry that came with its `revision` (else only "Read it
+  again"). Each decision is signed with the fingerprint, whose question says what is signed ("Approve attendance:
+  Worker, Site A, 1 Dec 2026, Day shift"; a flag also its remark, shortened), and goes through the Saver with the
+  revision seen and one request ID; Back waits while it is asked or sent, and a fingerprint answer that comes after
+  the view went sends nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
   so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Every other kind** (payments, purchases, leave, petty cash, store, tasks, HR's
-  attendance exceptions) shows what is known, its reference and "Open it on the web": the server has no call to
-  open or decide them yet, so no amount is read or shown. Nothing of the Inbox is stored on the phone. A tapped
-  alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint;
+  attendance exceptions) shows what is known, its reference and "Open it on the web", which opens the item's own page
+  (`https://<the server>/app/<doctype>/<name>`, the app's own server only; a name it cannot write safely opens the
+  home page): the server has no call to open or decide them yet, so no amount is read or shown. A server that still
+  asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
+  alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
+  looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
   a mark no longer listed says so. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the number on the bar, the entry's photo.
 
@@ -373,7 +381,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (378), Android lint with warnings as errors, the app's screen, connection and sign-in tests (314) and a
+runs the rules module's unit tests (380), Android lint with warnings as errors, the app's screen, connection and sign-in tests (320) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

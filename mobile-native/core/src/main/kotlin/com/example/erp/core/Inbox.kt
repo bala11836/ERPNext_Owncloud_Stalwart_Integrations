@@ -192,9 +192,11 @@ object Inbox {
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
  * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
  * | B3  | neither                                                    | no button: "You cannot decide this one here"                        |
+ * | B4  | the entry came without a readable `revision`               | no button, only "Read it again": a decision names the version seen  |
+ * | B5  | any decision                                               | offered only after "I have looked at everything above" (a rejection is final) |
  * | L1  | the entry's lines                                          | marked, machine, in, out, recorded, remarks; nothing else           |
  * | L2  | what is out of the ordinary                                | the engineer's flag and remark, no location, by hand or picked, the photo check, each with a warning |
- * | F1  | the fingerprint question                                   | the decision, the worker, the day; short, no hidden characters      |
+ * | F1  | the fingerprint question                                   | the decision, the worker, the site's name, the day, the shift; a flag's remark, shortened; no hidden characters |
  * | F2  | the fields sent                                            | name, decision, revision, request_id; a remark only with Flag       |
  * | F3  | Flag without a remark, or longer than 2,000 characters     | not sent; the rule says why                                         |
  * | A1  | accepted                                                   | the decision's own sentence; the ID is spent                        |
@@ -202,9 +204,10 @@ object Inbox {
  * | A3  | 409 `in_progress`                                          | send again with the same ID                                         |
  * | A4  | `changed` (the entry changed since it was opened)          | look at it again; the ID is spent                                   |
  * | A5  | 403 / `not_allowed`                                        | not allowed; nothing decided                                        |
- * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence                                          |
+ * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject: decide it on the web for now |
  * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
+ * | O1  | "Open it on the web"                                       | the item's own page, `https://<the server>/app/<doctype>/<name>`; a name it cannot write safely: the server's home page |
  */
 data class WaitingItem(
     /** The mark the alert carried: how a tap finds its thing. */
@@ -227,7 +230,7 @@ enum class Verdict(val word: String, val server: String, val method: String) {
 }
 
 /** What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false)
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -238,6 +241,13 @@ object Approvals {
     const val EXCEPTION = "Field Attendance Exception"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify")
+    private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
+    private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
+    private val DOCNAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,139}")
+    private const val REMARK_SHOWN = 60
+
+    /** B4: what the detail says when the entry came without the version a decision must name. */
+    const val NO_VERSION = "This entry came without its version, so it cannot be decided now. Read it again."
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
@@ -309,9 +319,34 @@ object Approvals {
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
     )
 
-    /** F1: exactly what the fingerprint signs. */
-    fun question(verdict: Verdict, page: EntryPage): String =
-        "${verdict.word} attendance: " + Inbox.short(page.employeeName) + ", " + Format.date(page.attendanceDate) + page.shift?.let { ", " + Inbox.short(it) }.orEmpty()
+    /** The site's name as `bootstrap` gives it; the site's ID when the person's sites do not name it. */
+    fun siteLabel(page: EntryPage, sites: List<TeamSite>): String = sites.firstOrNull { it.name == page.site }?.label ?: page.site
+
+    /** The shift's name ("Day shift"); its ID when the site does not name it. */
+    fun shiftLabel(page: EntryPage, sites: List<TeamSite>): String? {
+        val shift = page.shift ?: return null
+        return sites.firstOrNull { it.name == page.site }?.shifts?.firstOrNull { it.name == shift }?.label?.let { "$it shift" } ?: shift
+    }
+
+    /** B4: a decision names the version the person saw; without one nothing is offered. */
+    fun decidable(page: EntryPage): Boolean = page.revision != null
+
+    /** F1: exactly what the fingerprint signs: who, where, which day and shift, and for a flag what it says. */
+    fun question(verdict: Verdict, page: EntryPage, sites: List<TeamSite> = emptyList(), remark: String = ""): String {
+        val said = Inbox.short(remark).let { if (it.length > REMARK_SHOWN) it.take(REMARK_SHOWN).trimEnd() + "..." else it }
+        return "${verdict.word} attendance: " + listOfNotNull(
+            Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
+        ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "")
+    }
+
+    /**
+     * O1: the item's own page on the server, or null when the server or the item cannot be written safely (then the
+     * server's home page opens). Only https, only the app's own server; nothing is encoded or converted.
+     */
+    fun webAddress(server: String, item: WaitingItem): String? {
+        if (!SERVER.matches(server) || !DOCTYPE.matches(item.doctype) || !DOCNAME.matches(item.name)) return null
+        return server + "/app/" + item.doctype.lowercase().replace(' ', '-') + "/" + item.name
+    }
 
     /** F3: why a remark cannot go; null when it can. Only a flag needs one. */
     fun remarkProblem(verdict: Verdict, remark: String): String? = when {
@@ -345,6 +380,8 @@ object Approvals {
         code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
         result.outcome == Outcome.NOT_ALLOWED || code == "not_allowed" -> Said("You may not decide this one. Nothing was decided.", false)
+        // Before #218 the server asked a reason for every rejection; the app asks none (P155): the web has the field.
+        code == "reason_needed" && verdict == Verdict.REJECT -> Said("The server asks for a reason. Decide this one on the web for now.", false, web = true)
         code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
         code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
         code == "return_off" || code == "decision_unknown" -> Said("The server does not take this decision. Nothing was decided. Update the app.", false)

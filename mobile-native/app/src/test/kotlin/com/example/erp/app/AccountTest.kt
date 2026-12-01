@@ -606,6 +606,8 @@ class AccountTest {
         val task = StandInTaskDraft.requestId
         val own = ServerOwnDraft.id("check-in")
         val team = ServerTeamDraft.id("EMP-W1")
+        // An Inbox decision whose answer was lost: its request ID waits for the retry.
+        val decision = InboxIds.of("FAE-1 approve")
         assertTrue(tracer.all().isNotEmpty())
         server.requests.clear()
 
@@ -626,6 +628,7 @@ class AccountTest {
         assertNotEquals("the unsent new task", task, StandInTaskDraft.requestId)
         assertNotEquals("the unsent own attendance", own, ServerOwnDraft.id("check-in"))
         assertNotEquals("the unsent team attendance", team, ServerTeamDraft.id("EMP-W1"))
+        assertNotEquals("the next Inbox decision is a new request", decision, InboxIds.of("FAE-1 approve"))
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
         assertEquals("the phone's own Outdoor switch stays", mapOf("outdoor-forced" to true), plain("display"))

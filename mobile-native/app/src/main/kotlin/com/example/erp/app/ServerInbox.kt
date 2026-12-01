@@ -13,12 +13,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,7 @@ import com.example.erp.core.Reply
 import com.example.erp.core.Said
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
+import com.example.erp.core.TeamSite
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Verdict
@@ -60,6 +63,12 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
+
+    /**
+     * The person's sites with their names and shifts (`bootstrap` `sites[]`), for the words of the detail and the
+     * fingerprint question. Unreadable: none, and the site's and the shift's IDs are said instead.
+     */
+    fun sites(): List<TeamSite> = read(ServerAttendance.BOOTSTRAP)?.let { boot -> Attendance.teamSites(mapOf("sites" to ServerAttendance.nested(boot["sites"]))) }.orEmpty()
 
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
@@ -94,26 +103,44 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 
 /**
  * Inbox in a real build: the list from the server, one item's detail, and its decision signed with the fingerprint.
- * An alert's [jump] (the mark it carried) opens that item's detail once the list is read.
+ * An alert's [jump] (the mark it carried) opens that item's detail after a reading of the list that began after the
+ * tap: an approval that rang just now is not in an older list (second review, 1 Dec).
+ *
+ * @param onOpenItem opens the item's own page on the server's web, or its home page when the item has no safe address.
  */
 @Composable
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
-    onOpenWeb: (() -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
+    onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    // The tap the reading in progress began after, and the one the list on screen was read after.
+    val tap by rememberUpdatedState(jump)
+    var startedFor by remember { mutableStateOf<InboxJump?>(null) }
+    var readFor by remember { mutableStateOf<InboxJump?>(null) }
     LaunchedEffect(version) {
+        val after = tap
+        startedFor = after
         list = withContext(Dispatchers.IO) { server.waiting() }
         loaded = true
+        readFor = after
     }
-    // An alert's shortcut: once the list is read, the row with its mark opens; a mark no longer listed is said.
-    LaunchedEffect(jump, loaded, list) {
+    // A new tap: the list is read again, unless the reading under way already began after it.
+    LaunchedEffect(jump) {
+        if (jump != null && startedFor !== jump) {
+            loaded = false
+            version++
+        }
+    }
+    // Once a reading that began after the tap is in: the row with its mark opens; a mark no longer listed is said.
+    LaunchedEffect(jump, readFor, list) {
         val asked = jump ?: return@LaunchedEffect
-        val items = list ?: return@LaunchedEffect // not read yet, or no connection: it opens after "Try again"
+        if (readFor !== asked) return@LaunchedEffect
+        val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
         open = found
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
@@ -121,8 +148,7 @@ fun ServerInboxScreen(
     }
     val item = open
     if (item != null) {
-        BackHandler { open = null }
-        ItemView(server, item, sign, onOpenWeb, now(), onBack = { open = null }, onDecided = { version++ })
+        ItemView(server, item, sign, onOpenItem, now(), onBack = { open = null }, onDecided = { version++ })
         return
     }
     InboxPage {
@@ -145,23 +171,31 @@ fun ServerInboxScreen(
 
 @Composable
 private fun ItemView(
-    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenWeb: (() -> Unit)?, now: LocalDateTime,
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
     onBack: () -> Unit, onDecided: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
+    var sites by remember(item.mark) { mutableStateOf(emptyList<TeamSite>()) }
     var pageLoaded by remember(item.mark) { mutableStateOf(false) }
-    // A fingerprint question is open or the answer is on its way: a second tap sends nothing.
+    // A fingerprint question is open or the answer is on its way: a second tap sends nothing, and Back waits.
     var busy by remember(item.mark) { mutableStateOf(false) }
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
     var flagging by remember(item.mark) { mutableStateOf(false) }
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
+    // Whether this view is still on screen: a fingerprint answer that comes after it went sends nothing.
+    val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(item.mark) { onDispose { shown.set(false) } }
+    val back = { if (!busy) onBack() }
+    BackHandler(onBack = back)
     if (Approvals.opensHere(item)) LaunchedEffect(item.mark, pageVersion) {
         pageLoaded = false
-        page = withContext(Dispatchers.IO) { server.entry(item.name) }
+        val (read, named) = withContext(Dispatchers.IO) { server.entry(item.name) to server.sites() }
+        page = read
+        sites = named
         pageLoaded = true
     }
     // "I have looked" belongs to one version of one entry.
@@ -169,19 +203,22 @@ private fun ItemView(
 
     fun decide(verdict: Verdict) {
         val entry = page ?: return
-        if (busy) return
+        if (busy || !Approvals.decidable(entry)) return
         Approvals.remarkProblem(verdict, remark)?.let { trouble = it; return }
         trouble = null
         busy = true
-        sign(Approvals.question(verdict, entry)) { signed, why ->
+        val words = remark
+        sign(Approvals.question(verdict, entry, sites, words)) { signed, why ->
+            // The view went while the question was open: nothing is sent.
+            if (!shown.get()) return@sign
             if (!signed) {
                 busy = false
                 trouble = why
                 return@sign
             }
-            val key = Approvals.idKey(verdict, entry, remark)
+            val key = Approvals.idKey(verdict, entry, words)
             val id = InboxIds.of(key)
-            val args = Approvals.args(verdict, entry, remark, id)
+            val args = Approvals.args(verdict, entry, words, id)
             scope.launch {
                 val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
                 val answer = Approvals.said(verdict, result, code)
@@ -193,8 +230,9 @@ private fun ItemView(
         }
     }
 
+    val web: (@Composable () -> Unit)? = onOpenItem?.let { open -> { OutlineButton("Open it on the web", { open(item) }) } }
     InboxPage {
-        TopBar(onBack = onBack)
+        TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         Text(Approvals.rowLine(item, now), style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         val answer = said
@@ -205,12 +243,13 @@ private fun ItemView(
                 if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
                 if (words.keepId) MainButton("Try again", { said = null; decide(verdict) })
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; pageVersion++ })
-                OutlineButton("Back to the list", onBack)
+                if (words.web) web?.invoke()
+                OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
                 Panel { Text("Reference: ${item.name}", style = MaterialTheme.typography.bodyLarge) }
                 Notice(StatusKind.INFO, Approvals.notHere(item, null)!!)
-                onOpenWeb?.let { OutlineButton("Open it on the web", it) }
+                web?.invoke()
             }
             !pageLoaded -> Status(StatusKind.WAIT, "Reading the entry.")
             entry == null -> {
@@ -219,7 +258,7 @@ private fun ItemView(
             }
             else -> {
                 Text(entry.employeeName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
-                Text("${Format.date(entry.attendanceDate)}, ${entry.site}" + entry.shift?.let { ", $it" }.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
                 Status(attendanceKind(state.tone), state.word)
                 Panel { for (line in Approvals.lines(entry)) Text(line, style = MaterialTheme.typography.bodyLarge) }
@@ -229,7 +268,12 @@ private fun ItemView(
                 when {
                     why != null -> {
                         Notice(StatusKind.INFO, why)
-                        onOpenWeb?.let { OutlineButton("Open it on the web", it) }
+                        web?.invoke()
+                    }
+                    // Without the version seen, a decision could land on a newer one: only reading again is offered.
+                    !Approvals.decidable(entry) -> {
+                        Notice(StatusKind.WARN, Approvals.NO_VERSION)
+                        MainButton("Read it again", { pageVersion++ })
                     }
                     flagging -> {
                         Text("What is wrong? The project manager reads this.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -240,10 +284,11 @@ private fun ItemView(
                     }
                     else -> {
                         trouble?.let { Notice(StatusKind.WARN, it) }
-                        // The first decision of each pair moves the entry on: offered only after the person says they looked.
-                        SwitchRow("I have looked at everything above", "Needed before you can ${choices.first().word.lowercase()}.", seen, { seen = it })
-                        for (verdict in choices) when (verdict) {
-                            Verdict.APPROVE, Verdict.VERIFY -> if (seen) MainButton("${verdict.word} with your fingerprint", { decide(verdict) })
+                        // Every decision is offered only after the person says they looked: each moves the entry on,
+                        // and a rejection is final.
+                        SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, { seen = it })
+                        if (seen) for (verdict in choices) when (verdict) {
+                            Verdict.APPROVE, Verdict.VERIFY -> MainButton("${verdict.word} with your fingerprint", { decide(verdict) })
                             Verdict.REJECT -> OutlineButton("Reject with your fingerprint", { decide(verdict) }, danger = true)
                             Verdict.FLAG -> OutlineButton("Flag", { trouble = null; flagging = true }, danger = true)
                         }

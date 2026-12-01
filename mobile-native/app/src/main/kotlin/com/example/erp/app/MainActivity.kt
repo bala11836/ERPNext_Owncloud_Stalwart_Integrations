@@ -137,9 +137,12 @@ class MainActivity : FragmentActivity() {
         work(tellServer)
     }
 
-    /** The server's own pages, in the phone's browser: for what this app cannot open yet. */
-    private fun openWeb() {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, account.config.server.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    /**
+     * The server's own pages, in the phone's browser: for what this app cannot open yet. [address]: one page of the
+     * server ([com.example.erp.core.Approvals.webAddress]: https and the app's own server only); without one, its home page.
+     */
+    private fun openWeb(address: String? = null) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
     }
 
     /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */
@@ -402,7 +405,8 @@ class MainActivity : FragmentActivity() {
                     onSafeNote = { safe.put(TEST_NOTE, LocalDateTime.now().toString()); readSafeNote() },
                     onSettings = { SettingsInUse.now = it },
                     onSignOut = if (now is Door.In) ::signOut else null,
-                    onOpenWeb = if (account.config.ready) ::openWeb else null,
+                    onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
+                    onOpenItem = if (account.config.ready) ({ item -> openWeb(com.example.erp.core.Approvals.webAddress(account.config.server, item)) }) else null,
                 )
             }
         }

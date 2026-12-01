@@ -141,11 +141,14 @@ class RingActivity : ComponentActivity() {
         finish()
     }
 
+    /** Where a tap on this page leads: the app, at this alert's one thing and its sort, with the app's own word. */
+    internal fun openIntent(start: InboxJump.Start): Intent = AlertCenter.openApp(this, slot, item, start, about)
+
     private fun open(start: InboxJump.Start) {
         AlertCenter.stopRing(this, slot)
         val keyguard = getSystemService(KeyguardManager::class.java)
         val go = {
-            startActivity(AlertCenter.openApp(this, slot, item, start, about))
+            startActivity(openIntent(start))
             finish()
         }
         if (keyguard.isKeyguardLocked) {

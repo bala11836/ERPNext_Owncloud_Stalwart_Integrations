@@ -1782,6 +1782,8 @@ against the upstream release tag. The security fix comes before the mail archive
 Release notes: [authentik 2026.8.7](https://docs.goauthentik.io/releases/2026.8#fixed-in-202687);
 [advisories](https://github.com/goauthentik/authentik/security/advisories).
 
+*Where:* docs/sop/upgrade-checklist.md, docs/sop/sign-in-check-after-deploy.md, docs/guides/operations-upstream-watch-and-copies.md
+
 ### Mobile alerts go directly to Google FCM, data only (owner)
 
 - **Decision:** alerts to the closed app are sent by ERPNext **directly to Google's Firebase Cloud Messaging**
@@ -1992,6 +1994,8 @@ TLS certificate material stays in its existing private mount.
 
 Official notes are in the [PostgreSQL 16.16 release](https://www.postgresql.org/docs/release/16.16/)
 and [NGINX advisories](https://nginx.org/en/security_advisories.html).
+
+*Where:* docs/sop/upgrade-checklist.md, docs/guides/operations-build-and-deploy.md
 
 ### Invitation controls are part of the Authentik build (P49)
 

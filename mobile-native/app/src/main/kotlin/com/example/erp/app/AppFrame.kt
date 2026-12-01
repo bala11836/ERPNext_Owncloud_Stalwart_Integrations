@@ -26,7 +26,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
@@ -83,7 +86,10 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** Marking the team that has no phones, and sending it for approval: the server's, or the stand-in (test builds). */
     TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
 
-    /** Registering the team's faces, for everyone who may (rule 5): HR and the admin have no team sheet of their own. */
+    /**
+     * Registering the team's faces through the server (rule 5). Listed under More for HR and the admin only, who have
+     * no team sheet of their own (walk F1); a supervisor or an engineer opens the same screen from My team.
+     */
     FACES("Faces of the team", "Register the faces of the workers, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
 
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
@@ -107,6 +113,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** The face trial's own home screen inside this app, to compare the two side by side (MD, 1 Dec 2026). Test builds only. */
     FACE_TEST("Face trial", "The face trial's screen in this app: register, check, results. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
+
+    /** Registering faces kept on this phone only (test mode), for the stand-in's workers (walk F1). Test builds only. */
+    FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the server. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
@@ -165,7 +174,15 @@ class FrameState(
     val faceEverywhere: Boolean = false,
     /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
     val hrConfirms: Boolean = false,
+    /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
+    val markByFace: Boolean = false,
 )
+
+/**
+ * Whether My team marks by face on this phone (rule 5): face work by the server's facts, not the Faces screen, which
+ * since P159 is only for who registers (second review). A test build without sign-in: yes.
+ */
+internal fun teamFacesAllowed(state: FrameState): Boolean = state.screens == null || state.markByFace
 
 /** How long the line of an alert stays at the top of the open app. */
 private const val LINE_MS = 15_000L
@@ -218,12 +235,19 @@ fun AppFrame(
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
+    // My team opened on its sent records (a Cockpit card), and where Faces of the team leads back to (My team or More).
+    var teamRecords by rememberSaveable { mutableStateOf(false) }
+    var facesFrom by rememberSaveable { mutableStateOf<Tool?>(null) }
     val place = chosen.takeIf { it in places } ?: places.first()
     val tool = chosenTool?.takeIf { it in tools }
     fun go(to: Place) { chosen = to }
-    fun open(to: Tool?) { chosenTool = to }
+    fun open(to: Tool?, records: Boolean = false, from: Tool? = null) { chosenTool = to; teamRecords = records; facesFrom = from }
     // Where a Cockpit card may lead: only to a place that is shown (B43).
-    val leads = setOfNotNull(Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools })
+    val leads = setOfNotNull(
+        Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
+        Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
+        Lead.FACES.takeIf { Tool.FACES in tools },
+    )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
     // A tap on an alert asks for a place. Only a place this build shows is opened; the wish is then forgotten.
@@ -293,19 +317,22 @@ fun AppFrame(
             }
         },
     ) {
-        Column(Modifier.statusBarsPadding()) {
-            // Something that waits for the person arrived while they are in the app: one line, no page over their work.
-            if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
-            missing?.let { words ->
-                val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
-                LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = null; open() } })
-            }
+        // The line's height, so the screen under it ends above it and it never covers a bottom button (second review).
+        var lineHeight by remember { mutableStateOf(0.dp) }
+        val density = LocalDensity.current
+        val lineShown = line != null || missing != null
+        Box(Modifier.statusBarsPadding()) {
+          Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             when (place) {
                 Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {
                     when (it) {
                         Lead.INBOX -> go(Place.INBOX)
                         Lead.CHAT -> go(Place.CHAT)
                         Lead.MAIL -> { go(Place.MORE); open(Tool.MAIL) }
+                        Lead.MY_ATTENDANCE -> { go(Place.MORE); open(Tool.ATTENDANCE) }
+                        Lead.MY_TEAM -> { go(Place.MORE); open(Tool.TEAM) }
+                        Lead.TEAM_RECORDS -> { go(Place.MORE); open(Tool.TEAM, records = true) }
+                        Lead.FACES -> { go(Place.MORE); open(Tool.FACES) }
                     }
                 })
                 Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
@@ -320,7 +347,18 @@ fun AppFrame(
                     testState, unreadMail = mailCount(counts),
                     mail = { leave -> TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
+                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) },
                 )
+            }
+          }
+            // Something that waits for the person arrived while they are in the app: one line over the bottom of the
+            // screen, so nothing under a finger at the top moves (walk F8), and no page over their work.
+            Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { lineHeight = with(density) { it.height.toDp() } }) {
+                if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+                missing?.let { words ->
+                    val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
+                    LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = null; open() } })
+                }
             }
         }
     }
@@ -345,13 +383,17 @@ private fun MoreScreen(
     settings: AppSettings,
     onSettings: (AppSettings) -> Unit,
     onSignOut: (() -> Unit)?,
+    teamRecords: Boolean = false,
+    facesFrom: Tool? = null,
+    openFaces: () -> Unit = {},
 ) {
     if (tool == null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                 for (group in Group.entries) {
-                    val items = shown.filter { it.group == group }
+                    // Faces of the team is listed for HR and the admin only; others reach it from My team (walk F1).
+                    val items = shown.filter { it.group == group && (it != Tool.FACES || state.faceEverywhere) }
                     if (items.isEmpty()) continue
                     Eyebrow(group.title)
                     for (item in items) {
@@ -364,7 +406,7 @@ private fun MoreScreen(
         }
         return
     }
-    BackHandler { onTool(null) }
+    BackHandler { onTool(if (tool == Tool.FACES) facesFrom else null) }
     // Mail and HR bring their own way back on each of their views; the others get the one bar.
     if (tool == Tool.MAIL) {
         mail { onTool(null) }
@@ -387,12 +429,16 @@ private fun MoreScreen(
     if (tool == Tool.TEAM) {
         val server = state.attendance
         // Face marking only for whom the roles allow it, with the face files (rule 5; a test build without sign-in: all).
-        val faces = rememberTeamFaces(state.screens == null || Screen.FACES in state.screens)
-        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces) else TestParts.Team(sign, onLeave = { onTool(null) })
+        val faces = rememberTeamFaces(teamFacesAllowed(state))
+        if (server != null) ServerTeamScreen(server, sign, onLeave = { onTool(null) }, faces, openFaces, teamRecords) else TestParts.Team(sign, onLeave = { onTool(null) }, openFaces, teamRecords)
         return
     }
     if (tool == Tool.FACES) {
-        FacesScreen(state.attendance, state.faceEverywhere, onLeave = { onTool(null) })
+        FacesScreen(state.attendance, state.faceEverywhere, onLeave = { onTool(facesFrom) })
+        return
+    }
+    if (tool == Tool.FACE_PHONE) {
+        TestParts.FacePhone(onBack = { onTool(null) })
         return
     }
     Column(Modifier.fillMaxSize()) {
@@ -400,7 +446,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST -> Unit // drawn above
+                Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut)
                 Tool.LICENCES -> LicencesScreen()

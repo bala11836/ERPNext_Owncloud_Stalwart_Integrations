@@ -32,7 +32,7 @@ const val STAND_IN_TASK = "Stand-in: nothing is sent. A task would be made from 
 private val StandInChatDrafts = ChatTaskDrafts()
 
 /** The people the stand-in server says a task may be given to (user to name). */
-internal val standInTaskPeople = linkedMapOf("engineer@example.com" to "Engineer", "supervisor@example.com" to "Site supervisor", "stores@example.com" to "Store keeper")
+internal val standInTaskPeople = linkedMapOf("engineer@example.com" to "Engineer, A. Example", "supervisor@example.com" to "Site supervisor, K. Example", "stores@example.com" to "Store keeper, M. Example")
 
 /** The colleagues the stand-in server offers for a one-to-one chat (user to name). */
 internal val standInColleagues = linkedMapOf("engineer@example.com" to "Engineer", "pm@example.com" to "Project manager")

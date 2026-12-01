@@ -47,20 +47,32 @@ fun AttendancePreviewScreen(
 
 /** Test builds only: the team's attendance against the same stand-in (see [AttendancePreviewScreen]). */
 @Composable
-fun TeamPreviewScreen(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, server: PretendAttendance = StandInServer, draft: AttendanceDraft = StandInTeamDraft, camera: Boolean = false) =
+fun TeamPreviewScreen(
+    sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, server: PretendAttendance = StandInServer, draft: AttendanceDraft = StandInTeamDraft, camera: Boolean = false,
+    openFaces: (() -> Unit)? = null, records: Boolean = false,
+) =
     StandIn(sign, server, camera) { actions, online ->
         val pages = EntryPages(
-            entry = { name, done -> done(if (online) server.entry(name)?.let(Attendance::entryPage) else null) },
+            // The stand-in keeps no picture, so its entries say "No photo was kept" (walk F12).
+            entry = { name, done -> done(if (online) server.entry(name)?.let(Attendance::entryPage)?.copy(hasPhoto = false) else null) },
             // A plain square: there is no picture behind the stand-in.
             photo = { _, done -> done(if (online) ImageBitmap(64, 64) else null) },
         )
         // On a phone the real face store decides (and nobody is marked without the face files); in the screen tests
         // every worker of the stand-in is registered.
-        TeamScreen(server.teamFacts(online), actions, pages, onLeave, draft, if (camera) rememberTeamFaces(true) else TeamFaces(face = { WorkerFace.REGISTERED }))
+        TeamScreen(server.teamFacts(online), actions, pages, onLeave, draft, if (camera) rememberTeamFaces(true) else TeamFaces(face = { WorkerFace.REGISTERED }), openFaces = openFaces, records = records)
     }
 
+/** Test builds only: registering faces on this phone (test mode) for the stand-in's workers, never oneself. */
+@Composable
+internal fun StandInFaceTest(onBack: () -> Unit) {
+    val facts = StandInServer.teamFacts(true)
+    val people = Attendance.facePeople(facts, everywhere = true).map { FaceWho(it.employee, it.employeeName) }
+    com.example.erp.face.FaceRegister(people, online = true, onBack = onBack, me = facts.employee, title = Tool.FACE_PHONE.title)
+}
+
 /** Test builds only: one pretend server and its drafts for the whole test build, so leaving a screen keeps them. */
-private val StandInServer = PretendAttendance()
+internal val StandInServer = PretendAttendance()
 private val StandInOwnDraft = AttendanceDraft()
 private val StandInTeamDraft = AttendanceDraft()
 

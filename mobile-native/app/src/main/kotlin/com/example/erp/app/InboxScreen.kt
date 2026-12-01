@@ -72,7 +72,7 @@ data class InboxJump(val id: String, val start: Start = Start.ITEM, val about: c
 
 private enum class InboxView(val word: String, val title: String) { WAITING("Waiting", "Waiting for me"), DECIDED("Done", "Decided by me"), SENT("Sent", "Sent by me") }
 
-private enum class Screen { LIST, ITEM, REJECT, DELEGATE, RESULT, PAST }
+private enum class Screen { LIST, ITEM, REJECT, DELEGATE, RESULT, PAST, SENT }
 
 private fun kind(tone: Tone) = when (tone) {
     Tone.GOOD -> StatusKind.OK
@@ -112,6 +112,7 @@ fun InboxScreen(
     // For a sheet of workers that includes every worker's version: a corrected worker must be looked at again.
     var seen by rememberSaveable(openId, item?.modified, item?.entries?.joinToString("|") { it.modified }) { mutableStateOf(false) }
     val past = decided.firstOrNull { it.item.id == openId }
+    val mine = sent.firstOrNull { it.id == openId }
     var note by remember { mutableStateOf<String?>(null) }
     val toList = { step = Screen.LIST; openId = null; result = null }
     val open = { id: String -> openId = id; step = Screen.ITEM; note = null }
@@ -222,7 +223,7 @@ fun InboxScreen(
                 item, now, online, seen, trouble, onSeen = { seen = it }, onBack = toList, onApprove = { decide(item, Decision.APPROVED, null) },
                 onReject = { trouble = null; step = Screen.REJECT },
                 onReview = { approve, reject -> review(item, approve, reject) },
-                onRemind = { actions.remind(); toList(); note = Alerts.remindNote(remindHours) },
+                onRemind = { actions.remind(); toList(); note = AlertCenter.remindNote(remindHours) },
                 remindHours = remindHours,
                 onDelegate = if (Delegations.canDelegate(item)) ({ trouble = null; step = Screen.DELEGATE }) else null,
             )
@@ -230,6 +231,10 @@ fun InboxScreen(
         step == Screen.PAST && past != null -> {
             BackHandler(onBack = toList)
             PastView(past, now, onBack = toList)
+        }
+        step == Screen.SENT && mine != null -> {
+            BackHandler(onBack = toList)
+            SentView(mine, now, onBack = toList)
         }
         else -> Page {
             Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -251,28 +256,45 @@ fun InboxScreen(
                     if (decided.isEmpty()) Text("You have not decided anything yet.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                     for (row in decided) {
                         val since = row.since?.let { " $it" }.orEmpty()
+                        // Its last state, not my first decision: a rejected one presented again and approved reads "Approved" (walk F3).
+                        val state = row.latest ?: row.decision
                         RowCard(
                             R.drawable.ic_inbox, row.item.title, "${row.decision.done} by you, ${Format.dateTime(row.at, now)}.$since",
-                            pill = (if (row.decision == Decision.APPROVED) StatusKind.OK else StatusKind.WARN) to row.decision.done,
+                            pill = (if (state == Decision.APPROVED) StatusKind.OK else StatusKind.WARN) to state.done,
                             onClick = { openId = row.item.id; step = Screen.PAST },
                         )
                     }
                 }
                 InboxView.SENT -> {
                     if (sent.isEmpty()) Text("You have not sent anything for a decision.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-                    // What was rejected is mine to correct, so it comes first.
+                    // What was rejected comes first: I may need to make a new request.
                     for (row in sent.sortedBy { it.state != SentState.REJECTED }) {
-                        val (pillKind, word) = when (row.state) {
-                            SentState.WAITING -> StatusKind.WAIT to "Waiting"
-                            SentState.APPROVED -> StatusKind.OK to "Approved"
-                            SentState.REJECTED -> StatusKind.BAD to "Rejected"
-                        }
-                        RowCard(R.drawable.ic_forward, row.title, Inbox.sentLine(row, now), pill = pillKind to word)
+                        RowCard(R.drawable.ic_forward, row.title, Inbox.sentLine(row, now), pill = sentPill(row.state), onClick = { openId = row.id; step = Screen.SENT })
                     }
                 }
             }
         }
     }
+}
+
+/** What the person does after a rejection of what they sent (walk F3): plain, no dead end. */
+private const val REJECTED_NEXT = "Rejected. Make a new request if it is still needed."
+
+private fun sentPill(state: SentState) = when (state) {
+    SentState.WAITING -> StatusKind.WAIT to "Waiting"
+    SentState.APPROVED -> StatusKind.OK to "Approved"
+    SentState.REJECTED -> StatusKind.BAD to "Rejected"
+}
+
+/** One thing I sent (walk F12): where it is now, and after a rejection what to do. Nothing is decided here. */
+@Composable
+private fun SentView(sent: Sent, now: LocalDateTime, onBack: () -> Unit) = Page {
+    TopBar(onBack = onBack)
+    Text(sent.title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+    val (kind, word) = sentPill(sent.state)
+    Status(kind, word)
+    Text(Inbox.sentLine(sent, now), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+    if (sent.state == SentState.REJECTED) Text(REJECTED_NEXT, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
 }
 
 /** Every Inbox screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
@@ -377,7 +399,7 @@ private fun ItemView(
     when {
         rejection != null -> {
             Notice(StatusKind.BAD, Inbox.rejectionLine(rejection, now))
-            Text("Correct it where you made it. Where its kind allows, it can be presented again.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+            Text(REJECTED_NEXT, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         }
         item.sentByMe -> Notice(StatusKind.INFO, "You sent this. Someone else must decide it.")
         Inbox.amountUnreadable(item) -> Notice(StatusKind.BAD, "The amount is missing or cannot be read on this phone, so nothing can be decided here. Open it on the web.")

@@ -117,7 +117,7 @@ class ServerAttendance(
         val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
         for (site in names) {
             val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { FaceRegistration.people(it["workers"], me) } ?: return withdrawn(code, People(null, off = code == "face_off"))
+            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off"))
         }
         return People(all.distinctBy { it.employee })
     }
@@ -152,7 +152,7 @@ class ServerAttendance(
          * The fields that are lists in these answers; every other field stays text, so a remark that happens to
          * start with "[" is never read as a list (review, 30 Nov).
          */
-        private val LISTS = setOf("check_in_sites", "sites", "workers", "value")
+        private val LISTS = setOf("check_in_sites", "sites", "workers", "value", "removed")
 
         /** A field as the connection read it: a JSON list or object as plain values, anything else as it is. */
         internal fun nested(value: String?): Any? {
@@ -227,7 +227,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 
 /** My team's attendance, from the server. */
 @Composable
-fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?) {
+fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, openFaces: (() -> Unit)? = null, records: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
@@ -241,8 +241,26 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         photo = { _, done -> done(null) },
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
+    var serverPeople by remember { mutableStateOf<List<FacePerson>>(emptyList()) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
-    val registrar = rememberRegistrar(server, sites, facts?.employee) { answer -> serverFaces = answer.list?.associate { it.employee to it.face } }
+    val registrar = rememberRegistrar(server, sites, facts?.employee) { answer ->
+        serverFaces = answer.list?.filter { it.event != FaceRegistration.REMOVED }?.associate { it.employee to it.face }
+        serverPeople = answer.list.orEmpty()
+    }
+    // One request ID per worker and reason until a final answer, so "Send the request" again is the same request.
+    val asked = remember { mutableMapOf<String, String>() }
+    val reregister = { employee: String, reason: String, done: (String) -> Unit ->
+        val key = "$employee|${reason.trim()}"
+        val args = FaceRegistration.reregistrationArgs(employee, reason, asked.getOrPut(key) { UUID.randomUUID().toString() })
+        if (args == null) done("Say why in 10 to 300 characters.")
+        else registrar.save(FaceRegistration.REREGISTRATION, args) { answer ->
+            done(when (answer) {
+                is Enrolled.Done -> { asked.remove(key); FaceRegistration.REREGISTRATION_ASKED }
+                is Enrolled.Refused -> { asked.remove(key); answer.sentence }
+                is Enrolled.TryAgain -> answer.sentence
+            })
+        }
+    }
     LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
     Box {
         when (val shown = facts) {
@@ -250,8 +268,8 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
             else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                 val known = serverFaces
-                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, registrar = registrar)
-            })
+                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
+            }, openFaces = openFaces, records = records)
         }
         senses.Camera()
     }
@@ -302,8 +320,9 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         val facts = server?.let { withContext(Dispatchers.IO) { it.team() } }
         online = facts?.online == true
         me = facts?.employee
-        // HR and the admin: every site of `face_sites`, so HR registers staff at the office (R5); others their own.
-        sites = if (everywhere) null else facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
+        // P159: the sites where the person registers faces (`may_register`: every enabled site for the HR Head and
+        // the admin, their project's for an HR Exec), so HR registers staff at the office too (R5).
+        sites = facts?.sites.orEmpty().filter { it.mayRegister }.map { it.name }
         loaded = true
     }
     val registrar = server?.let { rememberRegistrar(it, sites, me) }
@@ -315,7 +334,7 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
             Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
         }
         !loaded -> Reading("the workers")
-        // The workers come from `face_people` (R5); only HR and the admin remove a face (sir, #225, 1 Dec).
-        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, mayDelete = everywhere, registrar = registrar, hrOrAdmin = everywhere)
+        // The workers come from `face_people` (R5); nobody removes a face (P159).
+        else -> FaceRegister(emptyList(), online, onBack = onLeave, me = me, registrar = registrar, hrOrAdmin = everywhere)
     }
 }

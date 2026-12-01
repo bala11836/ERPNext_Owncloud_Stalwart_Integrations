@@ -46,11 +46,14 @@ class FaceStoreTest {
         File(trial, "people.json").writeText("y")
         val safe = com.example.erp.app.Safe(app)
         assertTrue(safe.put(FaceKit.SAY_AS, """{"Worker A": "Wur ker A"}"""))
+        assertTrue(safe.put("other.entry", "stays"))
         FaceKit.withdraw(app)
         assertFalse(folder.exists())
         assertTrue(File(trial, "people.json").exists())
-        // The workers' "say it as" spellings go too.
+        // The workers' "say it as" spellings go too; nothing else of the safe does.
         assertNull(safe.get(FaceKit.SAY_AS))
+        assertEquals("stays", safe.get("other.entry"))
+        safe.remove("other.entry")
         Store.wipe(app)
     }
 

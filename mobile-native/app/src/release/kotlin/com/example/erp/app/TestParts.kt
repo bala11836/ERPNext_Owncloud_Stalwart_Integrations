@@ -45,7 +45,10 @@ object TestParts {
     fun Attendance(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) = Unit
 
     @Composable
-    fun Team(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) = Unit
+    fun Team(sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, openFaces: () -> Unit, records: Boolean) = Unit
+
+    @Composable
+    fun FacePhone(onBack: () -> Unit) = Unit
 
     @Composable
     fun Welcome() = Unit

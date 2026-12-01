@@ -106,7 +106,11 @@ object FaceKit {
         safe.put(VOICE, kind.name)
     }
 
-    /** "Say it as" for one name; the person's sentences are made again in the new way. */
+    /**
+     * "Say it as" for one name; the person's sentences are made again in the new way. Synchronized with [forget] and
+     * [withdraw], so a spelling is never written back after a wipe.
+     */
+    @Synchronized
     fun keepSayAs(label: String, spelling: String, prepare: Boolean = true) {
         if (label.isEmpty()) return
         val map = voice.sayAs.toMutableMap()

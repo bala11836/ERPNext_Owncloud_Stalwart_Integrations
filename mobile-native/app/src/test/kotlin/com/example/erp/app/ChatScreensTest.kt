@@ -165,7 +165,7 @@ class ChatScreensTest {
                     shown("This creates a task in Tasks with this message as its source.")
                     checkLayout("$name / make a task")
                     assertEquals(1, backs())
-                    tap("Store keeper")
+                    tap("Store keeper, M. Example")
                     tap("Make the task with your fingerprint")
                     shown(STAND_IN_TASK)
                     checkLayout("$name / task made")
@@ -222,7 +222,8 @@ class ChatScreensTest {
         tap("Project 1")
         tap("Site A")
         tap("The concrete arrives at 11:00", substring = true)
-        assertEquals("nothing to send yet, so no Send button", 0, nodes("Send"))
+        // Walk F2: Send is always there, switched off while there is nothing to send.
+        compose.onNode(hasText("Send") and hasClickAction()).assertIsNotEnabled()
         reach(compose.onNode(hasSetTextAction())).performTextInput("On my way")
         tap("Send")
         shown("On my way")
@@ -247,7 +248,7 @@ class ChatScreensTest {
         absent("Quiet for 72 hours")
         // A new conversation: no button until something is typed; then it opens, and is in the list.
         tap("Start a new conversation")
-        assertEquals(0, nodes("Start the conversation"))
+        compose.onNode(hasText("Start the conversation") and hasClickAction()).assertIsNotEnabled()
         reach(compose.onNode(hasSetTextAction())).performTextInput("Crane needed on Tuesday")
         tap("Start the conversation")
         heading("Crane needed on Tuesday")
@@ -260,10 +261,10 @@ class ChatScreensTest {
         show()
         tap("Head office")
         tap("Notices-Announcements")
-        shown("You can read the announcements. The server has not let you post in this room.")
+        shown("Only the company posts in this room.")
         assertEquals(0, nodes("Start a new conversation"))
         tap("The office is closed on Friday", substring = true)
-        shown("You can read this conversation.")
+        shown("Only the company posts in this room.")
         assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         // A department room the person may write in has the writing line.
         back()
@@ -441,12 +442,12 @@ class ChatScreensTest {
         shown(Format.date(now.toLocalDate()))
         tap("1 day later")
         shown(Format.date(now.toLocalDate().plusDays(1)))
-        tap("Engineer")
+        tap("Engineer, A. Example")
         // No fingerprint: nothing is made, and the page stays.
         fingerprintMatches = false
         tap("Make the task with your fingerprint")
         shown("Not recognised. Nothing was signed.")
-        assertEquals(listOf("Add a task for Engineer: Pour on Friday?"), signed)
+        assertEquals(listOf("Add a task for Engineer, A. Example: Pour on Friday?"), signed)
         assertEquals(emptyList<String>(), calls)
         // Signed, but the answer was lost: the page is locked as sent, and says only what may have happened.
         fingerprintMatches = true
@@ -470,12 +471,12 @@ class ChatScreensTest {
         val calls = mutableListOf<String>()
         showScreen(mutableListOf(), mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made.")), calls)
         tapFirst("Make a task")
-        tap("Site supervisor")
+        tap("Site supervisor, K. Example")
         tap("1 day later")
         tap("Make the task with your fingerprint")
         shown("may already have been made")
         // Locked: who and when are shown, not chosen.
-        assertEquals(0, nodes("Engineer"))
+        assertEquals(0, nodes("Engineer, A. Example"))
         assertEquals(0, nodes("1 day later"))
         assertEquals(0, nodes("Make the task with your fingerprint"))
         shown("Site supervisor")
@@ -498,7 +499,7 @@ class ChatScreensTest {
         val calls = mutableListOf<String>()
         showScreen(mutableListOf(), mutableListOf(TaskResult.NoConnection, TaskResult.Saved(null, "Made.")), calls)
         tapFirst("Make a task")
-        tap("Engineer")
+        tap("Engineer, A. Example")
         tap("Make the task with your fingerprint")
         shown("The first try may already have made it: look in Tasks before you make it again.")
         tap("Discard")
@@ -506,7 +507,7 @@ class ChatScreensTest {
         tapFirst("Make a task")
         tap("Make the task with your fingerprint")
         shown("Choose who does it.")
-        tap("Engineer")
+        tap("Engineer, A. Example")
         tap("Make the task with your fingerprint")
         assertEquals(2, calls.size)
         // "task <room> <message> <request ID> <who> <date>": a new request ID.
@@ -540,7 +541,7 @@ class ChatScreensTest {
         holdFingerprint = { answer = it }
         showScreen(mutableListOf(), mutableListOf(TaskResult.Saved(null, "Made.")), calls)
         tapFirst("Make a task")
-        tap("Engineer")
+        tap("Engineer, A. Example")
         twice("Make the task with your fingerprint")
         // The same words, switched off, while the question is open.
         compose.onNode(hasText("Make the task with your fingerprint") and hasClickAction()).assertIsNotEnabled()
@@ -573,7 +574,7 @@ class ChatScreensTest {
         // The new chat's room, ready for a first message.
         heading("Project manager")
         shown("Start a new conversation")
-        back()
+        // Opened from the list, so Back returns to the list (walk F14).
         back()
         shown("One-to-one")
     }
@@ -586,6 +587,10 @@ class ChatScreensTest {
         assertEquals(listOf("Notices-Announcements", "Project 1", "Head office"), titles().filter { it in setOf("Notices-Announcements", "Project 1", "Head office") })
         tap("Notices-Announcements")
         heading("Notices-Announcements")
+        // Walk F14: Back from a pinned room returns to the list it was opened from, not into its space.
+        back()
+        shown("PINNED")
+        heading("Chat")
     }
 
     @Test

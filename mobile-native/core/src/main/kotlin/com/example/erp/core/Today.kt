@@ -51,9 +51,7 @@ data class TodayFacts(
     val toVerify: Waiting? = null,
     val toApprove: Waiting? = null,
     val sites: SitesDay? = null,
-    val faceQueue: Int = 0,
     val facesMissing: Int = 0,
-    val accessRequests: Int = 0,
     val myRequest: MyRequest? = null,
     val chatUnread: Int = 0,
     /** Null: this person has no mailbox. */
@@ -72,10 +70,13 @@ data class TodayFacts(
     val offlineHoursLeft: Int? = null,
 )
 
-enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERIFY, TO_APPROVE, FACE_QUEUE, ACCESS_REQUESTS, MY_SITES, FACES_MISSING, MY_REQUESTS, CHAT, MAIL }
+enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERIFY, TO_APPROVE, MY_SITES, FACES_MISSING, MY_REQUESTS, CHAT, MAIL }
 
-/** Where a card leads. Null on a card: its screen is not built yet, so the card is not a button. */
-enum class Lead { INBOX, CHAT, MAIL }
+/**
+ * Where a card leads (walk F5: every card opens its place). Null on a card: its screen is not built yet, so the card
+ * is not a button. [TEAM_RECORDS]: My team at "My sent records".
+ */
+enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES }
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 
@@ -88,9 +89,9 @@ object Today {
 
     private fun due(deadline: LocalDateTime?, now: LocalDateTime): String = when {
         deadline == null -> ""
-        now.isAfter(deadline) -> " Was due ${Format.dateTime(deadline, now)}."
+        now.isAfter(deadline) -> " Was due ${Format.inSentence(deadline, now)}."
         deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${deadline.format(CLOCK)}."
-        else -> " Due ${Format.dateTime(deadline, now)}."
+        else -> " Due ${Format.inSentence(deadline, now)}."
     }
 
     /**
@@ -104,9 +105,9 @@ object Today {
             val time = own.at?.format(CLOCK)
             val outside = if (own.outsideSite && own.state != AttendanceState.OUT) " You are outside the site." else ""
             cards += when (own.state) {
-                AttendanceState.NOT_IN -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Not checked in yet.$outside", Tone.CARE, "Not checked in")
-                AttendanceState.IN -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Checked in${time?.let { " at $it" }.orEmpty()}.$outside", Tone.GOOD, "Checked in")
-                AttendanceState.OUT -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Checked out${time?.let { " at $it" }.orEmpty()}.", Tone.PLAIN, "Done")
+                AttendanceState.NOT_IN -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Not checked in yet.$outside", Tone.CARE, "Not checked in", Lead.MY_ATTENDANCE)
+                AttendanceState.IN -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Checked in${time?.let { " at $it" }.orEmpty()}.$outside", Tone.GOOD, "Checked in", Lead.MY_ATTENDANCE)
+                AttendanceState.OUT -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Checked out${time?.let { " at $it" }.orEmpty()}.", Tone.PLAIN, "Done", Lead.MY_ATTENDANCE)
             }
         }
         // A team without people, or more marked than there are people, is not a day the app can describe: no card.
@@ -116,10 +117,10 @@ object Today {
                 TeamState.WITH_ENGINEER -> Triple("Sent, with the engineer.", Tone.WAITING, "Sent")
                 TeamState.APPROVED -> Triple("Approved.", Tone.GOOD, "Approved")
             }
-            cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word)
+            cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word, Lead.MY_TEAM)
         }
         if (facts.returned > 0) {
-            cards += Card(CardKind.RETURNED, "Rejected", many(facts.returned, "entry was", "entries were") + " rejected.", Tone.WRONG, "${facts.returned}")
+            cards += Card(CardKind.RETURNED, "Rejected", many(facts.returned, "entry was", "entries were") + " rejected.", Tone.WRONG, "${facts.returned}", Lead.TEAM_RECORDS)
         }
         if (facts.waitingToSend > 0) {
             cards += Card(CardKind.WAITING_TO_SEND, "Waiting to send", many(facts.waitingToSend, "thing is", "things are") + " saved on this phone and not sent yet.", Tone.WAITING, "${facts.waitingToSend}")
@@ -131,10 +132,7 @@ object Today {
             val oldest = it.oldestSince?.let { since -> ", the oldest for ${Format.waiting(since, now)}" }.orEmpty()
             cards += Card(CardKind.TO_APPROVE, "To approve", "${it.count} waiting$oldest." + due(it.deadline, now), Tone.CARE, "${it.count}", Lead.INBOX, it.deadline)
         }
-        if (facts.faceQueue > 0) cards += Card(CardKind.FACE_QUEUE, "Face queue", many(facts.faceQueue, "photo", "photos") + " to settle.", Tone.CARE, "${facts.faceQueue}", Lead.INBOX)
-        if (facts.accessRequests > 0) {
-            cards += Card(CardKind.ACCESS_REQUESTS, "Access requests", many(facts.accessRequests, "person waits", "people wait") + " for you.", Tone.CARE, "${facts.accessRequests}", Lead.INBOX)
-        }
+        // Face queue and access requests get no card until their own lists exist: Inbox holds neither (walk F5).
         facts.sites?.takeIf { it.total > 0 && !facts.holiday }?.let { sites ->
             val parts = listOfNotNull(
                 "${sites.approved} approved".takeIf { sites.approved > 0 },
@@ -146,7 +144,7 @@ object Today {
             cards += Card(CardKind.MY_SITES, "My sites today", many(sites.total, "site", "sites") + ": " + parts.joinToString(", ") + ".", if (done) Tone.GOOD else Tone.PLAIN, if (done) "All approved" else "In progress")
         }
         if (facts.facesMissing > 0) {
-            cards += Card(CardKind.FACES_MISSING, "Faces missing", many(facts.facesMissing, "worker has", "workers have") + " no face enrolled.", Tone.PLAIN, "${facts.facesMissing}")
+            cards += Card(CardKind.FACES_MISSING, "Faces missing", many(facts.facesMissing, "worker has", "workers have") + " no face enrolled.", Tone.PLAIN, "${facts.facesMissing}", Lead.FACES)
         }
         facts.myRequest?.let { cards += Card(CardKind.MY_REQUESTS, "My requests", "${it.kind.label}: ${it.state.sentence}", it.state.tone, it.state.word) }
         if (facts.chatUnread > 0) cards += Card(CardKind.CHAT, "Chat", "${facts.chatUnread} unread.", Tone.PLAIN, "${facts.chatUnread}", Lead.CHAT)
@@ -161,18 +159,21 @@ object Today {
     fun status(facts: TodayFacts, now: LocalDateTime): Pair<Tone, String> = when {
         !facts.online -> {
             val waiting = if (facts.waitingToSend > 0) ": " + many(facts.waitingToSend, "thing waits", "things wait") + " to be sent" else ""
-            val age = facts.asOf?.let { ". The numbers are as of ${Format.dateTime(it, now)}" }.orEmpty()
+            val age = facts.asOf?.let { ". The numbers are as of ${Format.inSentence(it, now)}" }.orEmpty()
             Tone.PLAIN to "No connection$waiting$age."
         }
         kotlin.math.abs(facts.clockOffMinutes) >= 5 ->
             Tone.CARE to "Your phone's clock is ${kotlin.math.abs(facts.clockOffMinutes)} minutes ${if (facts.clockOffMinutes > 0) "ahead" else "behind"}. Attendance uses the server's time."
+        // Never "Up to date" above "Could not check" (walk F14).
+        facts.failed.isNotEmpty() -> Tone.CARE to "Some numbers could not be checked."
         else -> Tone.GOOD to "Up to date."
     }
 
     /** Things that cost access if ignored. */
     fun warnings(facts: TodayFacts): List<String> = listOfNotNull(
-        "Your key was not used for ${facts.keyUnusedDays} days. Open the app again within ${many(7 - facts.keyUnusedDays, "day", "days")}, or the key is removed.".takeIf { facts.keyUnusedDays in 5..6 },
-        "Your key was not used for ${facts.keyUnusedDays} days and can be removed at any moment. Use the app with a connection today.".takeIf { facts.keyUnusedDays >= 7 },
+        // Plain words (walk F14): the person knows the app, not its key.
+        "You have not opened the app for ${facts.keyUnusedDays} days. Open it again within ${many(7 - facts.keyUnusedDays, "day", "days")}, or you will have to set it up again.".takeIf { facts.keyUnusedDays in 5..6 },
+        "You have not opened the app for ${facts.keyUnusedDays} days. Open it with a connection today, or you will have to set it up again.".takeIf { facts.keyUnusedDays >= 7 },
         facts.offlineHoursLeft?.takeIf { !facts.online && it > 0 }?.let { "Without a connection the app opens for ${many(it, "more hour", "more hours")}." },
         "Without a connection the app will not open again. Connect before you close it.".takeIf { !facts.online && facts.offlineHoursLeft != null && facts.offlineHoursLeft <= 0 },
     )

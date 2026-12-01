@@ -11,11 +11,12 @@ package com.example.erp.core
  * | Row | Who (the server's facts)                          | Sees, besides Cockpit, Tasks, Inbox, Chat, More, Alerts, Display, This phone |
  * |:----|:--------------------------------------------------|:-------------------------------------------------------------------------------|
  * | R1  | staff: a check-in site, an employee record         | My attendance, My HR                                                           |
- * | R2  | site supervisor (`sites[].supervisor`)             | + My team; + Faces of the team when the face files are on the phone            |
- * | R3  | engineer (`sites[].verifier`)                      | + My team; + Faces of the team with the face files                             |
+ * | R2  | site supervisor (`sites[].supervisor`)             | + My team; no Faces (P159: supervisors mark, they no longer register faces)    |
+ * | R3  | engineer (`sites[].verifier`)                      | + My team; no Faces either (P159)                                              |
  * | R4  | project manager (`sites[].approver`)               | no My team and no Faces: a PM marks nobody and registers no face (#218 c27242c1, G1); approvals in Inbox |
- * | R5  | HR (`bootstrap` `hr`; an older answer's `roles`)    | + Faces of the team with the face files (registers new workers at the office)  |
- * | R6  | admin (`manager`)                                  | + My team, + Faces with the files, + Data trace; an admin who is also a PM     |
+ * | R5  | who registers faces: `sites[].may_register` at any | + Faces of the team with the face files (P159: the site's HR Exec, the HR Head |
+ * |     | site (P159)                                        | or the admin; never a PM, never a supervisor or engineer as such)              |
+ * | R6  | admin (`manager`)                                  | + My team, + Faces where `may_register`, + Data trace; an admin also a PM      |
  * |     |                                                    | keeps My team, read only: marks nobody (`TeamFacts.marks`). Kept for moving    |
  * |     |                                                    | workers, which the app has no action for yet (cleanup 2.57 f)                  |
  * | R7  | management, no site role and no check-in site      | the five places and the phone's own screens only (Cockpit shows what roles allow) |
@@ -28,12 +29,13 @@ package com.example.erp.core
  * |     | and `verifier` false for them everywhere)          |                                                                                |
  * | R13 | HR or the admin who is also a site's approver      | as R12: a PM anywhere is one everywhere, whatever else they are (G1; the server|
  * |     |                                                    | refuses `face_enrol` with `not_allowed`, "HR and admin included")              |
- * | R14 | removing a face                                    | HR and the admin only, for the two reasons (sir, #225, 1 Dec)                  |
+ * | R14 | removing a face                                    | nobody (P159: `face_withdraw` is refused `no_manual_removal`; a face goes only |
+ * |     |                                                    | when the employee leaves, and `face_people` lists it in `removed[]`)           |
  * | R15 | face work withdrawn (no face work by these facts)  | the workers' face records on the phone are wiped ([faceWithdrawn])             |
  *
- * Faces of the team (FACES) has its own entry under More for everyone who may register faces (HR and the admin have no
- * team sheet of their own); inside My team, "Mark by face" and "Faces of the team" show only at a site where the
- * person is the supervisor or the engineer, and only with the face files (`TeamScreen`).
+ * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
+ * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
+ * of the team" only where they may also register there, both only with the face files (`TeamScreen`).
  * | R11 | a damaged or missing answer                        | only the phone's own screens: nothing is guessed                               |
  */
 data class Facts(
@@ -45,6 +47,10 @@ data class Facts(
     val hr: Boolean = false,
     val manager: Boolean = false,
     val mailbox: Boolean = false,
+    /** `sites[].may_register` at any site (P159): the site's HR Exec, the HR Head or the admin. */
+    val registers: Boolean = false,
+    /** `bootstrap` `hr_head` (P159): the HR Head, who by default confirms a project manager's day away from the site. */
+    val hrHead: Boolean = false,
 )
 
 /** The places on the bar and the screens under More that a person may be shown. */
@@ -70,22 +76,23 @@ object Access {
             // older answer without `hr`.
             hr = if ("hr" in answer) answer["hr"] == true else roles.any { it in HR_ROLES }, manager = answer["manager"] == true,
             mailbox = answer["has_mailbox"] == true,
+            registers = any("may_register"), hrHead = answer["hr_head"] == true,
         )
     }
 
     /**
-     * Who does face work (registers faces, marks the team by face): supervisors, engineers, HR and the admin; never a
+     * Who does face work (marks the team by face, registers faces): supervisors, engineers, the HR Exec, the HR Head and
+ * the admin (6fb435cb); never a
      * project manager. A project manager at any site is one everywhere (MD, Q1; #218 c27242c1, G1): no face work at any
      * site, also where they supervise (R12), and also when they are HR or the admin (R13).
      */
     fun faceWork(facts: Facts): Boolean =
-        !facts.approves && (facts.hr || facts.manager || facts.supervises || facts.verifies)
+        // 6fb435cb (owner's decision 11): face files only for supervisors, engineers, HR Execs (who register at their
+        // project's sites), the HR Head and the admin; not for every HR user.
+        !facts.approves && (facts.hrHead || facts.manager || facts.supervises || facts.verifies || facts.registers)
 
     /** R15: the person is known and has no face work: any face records of workers on this phone go. */
     fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)
-
-    /** R14: removing a face (`face_withdraw`): HR and the admin only. */
-    fun mayRemoveFace(facts: Facts): Boolean = facts.hr || facts.manager
 
     /** What the person sees. [faceFiles]: the face files are on this phone and checked. [modules]: switched on (B43). */
     fun screens(facts: Facts?, faceFiles: Boolean, modules: Set<String>): Set<Screen> {
@@ -97,7 +104,8 @@ object Access {
         // admin keeps it (moving workers), and marks nobody there when also a PM.
         val team = facts.manager || (!facts.approves && (facts.supervises || facts.verifies))
         if (team) out += Screen.MY_TEAM
-        if (faceFiles && faceWork(facts)) out += Screen.FACES
+        // R5 (P159): only who may register at some site; R4, R12: never a project manager.
+        if (faceFiles && facts.registers && !facts.approves) out += Screen.FACES
         if (facts.mailbox) out += Screen.MAIL
         if (facts.manager) out += Screen.TRACE
         // A module the admin switched off is not shown (B43); the phone's own screens stay.

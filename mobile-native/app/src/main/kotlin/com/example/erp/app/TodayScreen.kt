@@ -33,11 +33,10 @@ private fun kind(tone: Tone) = when (tone) {
 
 private fun icon(kind: CardKind) = when (kind) {
     CardKind.MY_ATTENDANCE -> R.drawable.ic_fingerprint
-    CardKind.MY_TEAM, CardKind.FACES_MISSING, CardKind.FACE_QUEUE -> R.drawable.ic_person
-    CardKind.RETURNED -> R.drawable.ic_back
+    // A rejection is not "back": the person icon of the team's entries (walk F14).
+    CardKind.MY_TEAM, CardKind.FACES_MISSING, CardKind.RETURNED -> R.drawable.ic_person
     CardKind.WAITING_TO_SEND -> R.drawable.ic_offline
     CardKind.TO_VERIFY, CardKind.TO_APPROVE -> R.drawable.ic_inbox
-    CardKind.ACCESS_REQUESTS -> R.drawable.ic_key
     CardKind.MY_SITES, CardKind.MY_REQUESTS -> R.drawable.ic_today
     CardKind.CHAT -> R.drawable.ic_chat
     CardKind.MAIL -> R.drawable.ic_mail

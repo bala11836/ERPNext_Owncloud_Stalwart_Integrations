@@ -81,9 +81,12 @@ class FaceRegistrationTest {
     }
 
     @Test
-    fun r6_withoutAnEmployeeRecordNobodyIsRegistered() {
-        assertEquals(FaceRegistration.NO_RECORD, FaceRegistration.blocked(null, "W1", deletedBefore = false, hrOrAdmin = true))
-        assertEquals(FaceRegistration.NO_RECORD, FaceRegistration.blocked(" ", "W1", deletedBefore = false, hrOrAdmin = true))
+    fun r6_withoutAnEmployeeRecord_theServerDecides() {
+        // Second review, 5: the HR Head or the admin without an Employee record registers; the server refuses one's own face.
+        assertEquals(null, FaceRegistration.blocked(null, "W1", deletedBefore = false, hrOrAdmin = true))
+        assertEquals(null, FaceRegistration.blocked(" ", "W1", deletedBefore = false, hrOrAdmin = true))
+        // 6fb435cb (decision 8): a face registered again after a model change waits for the PM, and says why.
+        assertEquals("Sent. The face model changed, so the project manager confirms this face first.", FaceRegistration.sentence(Enrolled.Done(true, "model_change")))
         assertNull(FaceRegistration.blocked("SUP", "W1", deletedBefore = false, hrOrAdmin = false))
     }
 
@@ -149,10 +152,20 @@ class FaceRegistrationTest {
     fun theOneKeyOfASave() = assertEquals("m|W1", FaceRegistration.key("m", "W1"))
 
     @Test
-    fun r12_aFaceIsRemovedOnlyForTheTwoReasons() {
-        assertEquals(mapOf("employee" to "W1", "reason" to "employment_ended"), FaceRegistration.withdrawArgs("W1", "employment_ended"))
-        assertEquals(mapOf("employee" to "W1", "reason" to "wrong_face", "remarks" to "Seen at the gate"), FaceRegistration.withdrawArgs("W1", "wrong_face", " Seen at the gate "))
-        assertNull(FaceRegistration.withdrawArgs("W1", "consent_withdrawn"))
-        assertNull(FaceRegistration.withdrawArgs("W1", "Employment ended"))
+    fun r12_nobodyRemovesAFace_aReplacedOrRemovedFaceIsSaidWithItsDateOnly() {
+        // P159: `face_people` as the server sends it at 39177a27.
+        val workers = listOf(
+            mapOf("employee" to "W1", "employee_name" to "Worker One", "face_state" to "registered", "may_enrol" to true, "face_event" to "replaced", "face_event_at" to "2026-11-30 16:05:00"),
+            mapOf("employee" to "W2", "employee_name" to "Worker Two", "face_state" to "registered", "may_enrol" to true, "face_event" to null, "face_event_at" to null),
+        )
+        val removed = listOf(
+            mapOf("employee" to "W9", "employee_name" to "Worker Nine", "site" to "S1", "face_state" to "none", "face_event" to "removed", "code" to "employment_ended", "face_event_at" to "2026-11-28 09:00:00"),
+            mapOf("employee" to "EMP-ME", "employee_name" to "Me", "face_event" to "removed", "face_event_at" to "2026-11-28 09:00:00"),
+        )
+        val people = FaceRegistration.people(workers)!! + FaceRegistration.removed(removed, me = "EMP-ME")
+        assertEquals(listOf("registered, face replaced on 30 Nov 2026", "registered", "face removed on 28 Nov 2026: the worker left the company"), people.map(FaceRegistration::stateWords))
+        assertEquals("a removed face cannot be registered", false, people.last().mayEnrol)
+        assertEquals("none when an older server sends no removed[]", emptyList<FacePerson>(), FaceRegistration.removed(null))
+        assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", null))
     }
 }

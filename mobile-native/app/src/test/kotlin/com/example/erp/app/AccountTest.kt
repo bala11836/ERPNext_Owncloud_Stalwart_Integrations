@@ -739,12 +739,16 @@ class AccountTest {
 
     private fun registrations(server: Pretend) = server.asked.count { it == SignIn.REGISTER_PHONE }
 
-    /** `bootstrap` as api.py answers it at c27242c1 (`hr` a yes/no field, no `roles`), with the given [sites]. */
-    private fun serverBoot(user: String, hr: Boolean, sites: String, checkIn: String = "[]") = """{"user": "$user", "full_name": "Person A", "manager": false, "hr": $hr,
-        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "employee": "EMP-1", "version": "0.2.0+c27242c1aaaa",
-        "contract": "296332beea50", "minimum_app_version": "0.0.0"}"""
+    /** `bootstrap` as api.py answers it at 39177a27 (P159: `hr` and `hr_head` yes/no fields, no `roles`), with the given [sites]. */
+    private fun serverBoot(user: String, hr: Boolean, sites: String, checkIn: String = "[]") = """{"user": "$user", "full_name": "Person A", "manager": false, "hr": $hr, "hr_head": $hr,
+        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "employee": "EMP-1", "version": "0.2.0+39177a27aaaa",
+        "contract": "f146733e58b8", "minimum_app_version": "0.0.0"}"""
 
-    private val supervisorSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": true, "approver": false, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": []}]"""
+    private val supervisorSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": true, "approver": false, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": [],
+        "hr_exec": false, "may_register": false, "may_request_team": false, "may_approve_team": false, "departments": ["Civil"]}]"""
+    /** P159: the HR Head's sites: every enabled site, with no team role and `may_register`. */
+    private val hrHeadSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": false, "approver": false, "verifier": false, "managed": false, "face_on": true, "shifts": [], "supervisors": [], "assets": [],
+        "hr_exec": false, "may_register": true, "may_request_team": true, "may_approve_team": true, "departments": []}]"""
     private val pmSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": false, "approver": true, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": []}]"""
     private val ownSite = """[{"name": "SITE-1", "label": "Site A", "latitude": 17.0, "longitude": 78.0, "radius_m": 100, "maximum_accuracy_m": 50, "shift_now": null,
         "self_photo_required": true, "own_face_required": false, "shifts": []}]"""
@@ -757,16 +761,19 @@ class AccountTest {
         java.io.File(folder, "people.json").writeText("x")
         val account = signedInAndOpen(server)
         until("the start answer is asked") { SignIn.BOOTSTRAP in server.asked }
-        // An answer that says who: until it is used. One that does not stays waiting (Busy): given time to do anything.
-        if (readable) until("the start answer is used") { account.door is Door.In } else Thread.sleep(500)
+        // An answer that says who: until it is used. One that does not was used at once (sign-in and opening run the
+        // start answer on this thread): the door waits (Busy) for a start answer that names the person.
+        if (readable) until("the start answer is used") { account.door is Door.In } else assertTrue("nobody known: the door waits", account.door is Door.Busy)
         account to folder.exists()
     }
 
     @Test
     fun r5_r15_theRealStartPath_hrAndMyAttendance_asTheServerSendsThem() {
-        val (account, kept) = faceFolderAfter(serverBoot("hr@example.com", hr = true, sites = "[]", checkIn = ownSite))
+        val (account, kept) = faceFolderAfter(serverBoot("hr@example.com", hr = true, sites = hrHeadSite, checkIn = ownSite))
         val facts = (account.door as Door.In).facts!!
         assertTrue(facts.hr)
+        assertTrue("P159: the HR Head", facts.hrHead)
+        assertTrue("P159: registers where the server says so", facts.registers)
         val screens = com.example.erp.core.Access.screens(facts, faceFiles = true, modules = AppSettings.DEFAULTS.modules.toSet())
         assertTrue(com.example.erp.core.Screen.FACES in screens)
         assertTrue(com.example.erp.core.Screen.MY_ATTENDANCE in screens)

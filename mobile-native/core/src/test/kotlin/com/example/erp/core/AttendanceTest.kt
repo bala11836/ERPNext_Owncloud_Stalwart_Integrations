@@ -5,6 +5,7 @@ import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -136,7 +137,8 @@ class AttendanceTest {
         assertEquals(After.REFRESH, leads["closed_automatically"])
         assertEquals(After.REFRESH, leads["rejected_final"])
         assertEquals(After.BACK, leads["supervisor_records"])
-        assertEquals(29, Attendance.CODES.toSet().size)
+        // 29, and since P159 the four of teams by department and the nine of team requests, and three of 6fb435cb.
+        assertEquals(45, Attendance.CODES.toSet().size)
     }
 
     @Test
@@ -558,5 +560,38 @@ class AttendanceTest {
     fun theFacesListNeverHoldsTheSignedInPerson() {
         val list = Attendance.facePeople(listOf(worker("W1"), worker("ME"), worker("W1"), worker("W2")), "ME")
         assertEquals(listOf("W1", "W2"), list.map { it.employee })
+    }
+
+    /** P159 (#218 39177a27): teams by department, as the server sends them; the new refusal codes in plain words. */
+    @Test
+    fun p159_teamsByDepartment_anotherTeamsWorkerIsMarkedAndFlagged_theNewCodesArePlain() {
+        val sheet = Attendance.teamSheet(mapOf(
+            "workers" to listOf(
+                mapOf("employee" to "W1", "employee_name" to "Worker One", "state" to "Not recorded", "can_capture" to true, "department" to "Civil", "other_team" to true, "team_request_pending" to false),
+                mapOf("employee" to "W2", "employee_name" to "Worker Two", "state" to "Not recorded", "can_capture" to true, "department" to "Civil", "other_team" to false, "team_request_pending" to true),
+            ),
+            "total" to 2, "missing" to 2,
+        ))!!
+        assertEquals(listOf("Civil", "Civil"), sheet.workers.map { it.department })
+        assertEquals(listOf(true, false), sheet.workers.map { it.otherTeam })
+        assertEquals(listOf(false, true), sheet.workers.map { it.teamRequestPending })
+        assertEquals(WorkerAction.MARK to Attendance.OTHER_TEAM_ROW, Attendance.workerAction(sheet.workers[0], "ME"))
+        assertEquals(WorkerAction.MARK to null, Attendance.workerAction(sheet.workers[1], "ME"))
+        val sites = Attendance.teamSites(mapOf("sites" to listOf(mapOf(
+            "name" to "S1", "label" to "Site A", "supervisor" to true, "hr_exec" to true, "may_register" to true, "departments" to listOf("Civil"), "shifts" to emptyList<Any>(), "assets" to emptyList<Any>(),
+        ))))!!
+        assertEquals(true, sites.single().mayRegister)
+        assertEquals(listOf("Civil"), sites.single().departments)
+        for (code in listOf("no_team", "other_department", "not_your_team", "already_marked", "no_department", "same_team", "supervisor_needed", "request_pending", "other_site", "site_disabled", "already_assigned", "own_request", "approver_unknown")) {
+            assertTrue(code, code in Attendance.CODES)
+            assertNotEquals(code, "server words", Attendance.refusal(code, "server words").sentence)
+        }
+        assertEquals("Another supervisor already marked this worker for this shift.", Attendance.refusal("already_marked", "x").sentence)
+        // The entry says so too (L4), for the project manager's Inbox and the marker's records.
+        val page = Attendance.entryPage(mapOf("name" to "FAE-1", "employee_name" to "Worker One", "site" to "S1", "attendance_date" to "2026-12-01", "state" to "Submitted",
+            "other_team_mark" to 1, "responsible_supervisor" to "sup@example.com"))!!
+        assertEquals(true, page.otherTeamMark)
+        assertEquals("sup@example.com", page.responsibleSupervisor)
+        assertTrue(Attendance.OTHER_TEAM in Approvals.cautions(page))
     }
 }

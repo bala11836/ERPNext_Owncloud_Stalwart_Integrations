@@ -508,7 +508,8 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'MailScreen.kt').read_text(encoding='utf-8')
         # A link is opened only from the question that shows its real host, and nowhere else.
         self.assertEqual(screen.count('onOpenLink(link)'), 1)
-        asked = screen.split('if (asked == link && host != null) {')[1].split('\n            }')[0]
+        # Asked in a dialog, so the question is on screen wherever the link was (walk F13).
+        asked = screen.split('if (asked == link && host != null) AlertDialog(')[1].split('\n            )')[0]
         self.assertIn('It leads to $host.', asked)
         self.assertIn('onOpenLink(link)', asked)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(')
@@ -519,9 +520,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('saveAttachments: Boolean = AppSettings.DEFAULTS.mailSaveAttachments,', screen)
         self.assertIn('val save: ((file: String) -> Unit)? = null,', screen)
         self.assertEqual(len(re.findall(r'[Ss]ave to (?:the )?phone"\s*,', screen)), 1)
-        saving = [line.strip() for line in screen.split('val save = actions.save.takeIf { saveAttachments }')[1].split('\n')[1:3]]
-        self.assertEqual(saving, ['if (save == null) Notice(StatusKind.INFO, "Attachments open here, inside the app. Saving to the phone is switched off.")',
-                                  'else OutlineButton("Save to the phone", { save(file) })'])
+        self.assertIn('val save = actions.save.takeIf { saveAttachments }', screen)
+        # With saving off the attachment's row says it cannot be opened yet and is no button (walk F12).
+        self.assertIn('onFile = if (save != null) ({ file = it; view = View.FILE }) else null', screen)
+        self.assertIn('if (save != null) OutlineButton("Save to the phone", { save(file) })', screen)
         self.assertEqual(screen.count('actions.save'), 1)
         # The only one who gives that action is the test-only stand-in, and it saves nothing.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in [*KOTLIN.glob('*.kt'), *TEST_ONLY.glob('*.kt')]}
@@ -567,7 +569,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('onClick = if (lead != null) ({ onOpen(lead) }) else null', screen)
         # And its place must be one this build shows: a card for a module that is off is no button.
         self.assertIn('val lead = card.lead?.takeIf { it in open }', screen)
-        self.assertIn('val leads = setOfNotNull(Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools })', frame)
+        leads = frame.split('val leads = setOfNotNull(')[1].split('\n    )')[0]
+        self.assertIn('Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools }', leads)
+        # Every card opens its place (walk F5), and only a place this person is shown.
+        self.assertIn('Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools }', leads)
+        self.assertIn('Lead.FACES.takeIf { Tool.FACES in tools }', leads)
         self.assertIn('Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
 
@@ -660,7 +666,8 @@ class MobileNativeTests(unittest.TestCase):
         # No second line of text, no ready-made notification from the signal, nothing but the short fields.
         self.assertNotRegex(center, r'setContentText|setStyle|setSubText|message\.notification')
         # No choice on a ringing alert decides: each opens the app (and its lock) or only stops the ringing for now.
-        remind = 'Alerts.remindShort(SettingsInUse.now.remindHours)'
+        # A test build's reminder waits minutes, and its button says so (walk F8): AlertCenter's own remindShort().
+        remind = 'remindShort()'
         self.assertEqual(re.findall(r'\.addAction\(0, ("[\w ]+"|[\w.]+\([\w.]*\)), (\w+)\(', center),
                          [('"Stop"', 'tap'), ('"Open"', 'open'), ('"Approve"', 'open'), ('"Reject"', 'open'), (remind, 'tap'), ('"Open"', 'open'), (remind, 'tap')])
         self.assertEqual(center.count('.addAction('), 7)
@@ -670,6 +677,7 @@ class MobileNativeTests(unittest.TestCase):
         # The reminder's hours are a setting (2 by default, never outside 1 to 24; minutes in test builds). It has no
         # chooser, and asks for nothing exact.
         self.assertIn('fun remindMs(hours: Int = SettingsInUse.now.remindHours): Long = if (BuildConfig.DEBUG) hours * 60_000L else hours * 60 * 60_000L', center)
+        self.assertIn('fun remindShort(hours: Int = SettingsInUse.now.remindHours): String = if (BuildConfig.DEBUG) "Remind in ${minutes(hours)} (test)" else Alerts.remindShort(hours)', center)
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         self.assertIn('Whole("remind_hours", "B47", "\\"Remind me later\\" for approvals", 2, 1, 24, "hours")', settings)
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)

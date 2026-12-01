@@ -62,8 +62,17 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     /** What waits for the person; null when it could not be read (no connection, refused, damaged). */
     fun waiting(): List<WaitingItem>? = read(Approvals.WAITING)?.let { Approvals.waiting(mapOf("items" to ServerAttendance.nested(it["items"]))) }
 
-    /** H1: the PMs' own days waiting for HR's or the admin's confirmation; null when they could not be read. */
-    fun hrConfirmations(): List<WaitingItem>? = read(Approvals.HR_CONFIRMATIONS)?.let { Approvals.hrRows(ServerAttendance.nested(it["value"])) }
+    /**
+     * H1: the PMs' own days waiting for the confirmation of whom the approval screen names (P159: the HR Head by default);
+     * null when they could not be read. A project manager it does not name gets an empty list; an HR user who is not
+     * the HR Head is refused (403 `not_allowed`): none wait for them either. The person's own day (`can_confirm` false)
+     * is never "waiting for me" (walk F6; second review).
+     */
+    fun hrConfirmations(): List<WaitingItem>? {
+        val reply = reader.call(Approvals.HR_CONFIRMATIONS, emptyMap(), UUID.randomUUID().toString())
+        if (reply is Reply.Answer && reply.status == 403 && reply.fields["code"] == "not_allowed") return emptyList()
+        return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.hrRows(ServerAttendance.nested(it["value"])) }?.filter { it.hr?.canConfirm == true }
+    }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 

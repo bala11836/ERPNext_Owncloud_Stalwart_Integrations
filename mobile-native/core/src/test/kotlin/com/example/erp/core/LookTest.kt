@@ -32,6 +32,8 @@ class PaletteTest {
                 assertTrue("${look.name}: text on a status tint", Contrast.ratio(look.text, tint) >= strong)
             }
             assertTrue("${look.name}: button text", Contrast.ratio(look.onAccent, look.accent) >= 7.0)
+            // The bar's selected label (the theme's secondary is the accent) on the bar (walk F15).
+            assertTrue("${look.name}: the selected bar label", Contrast.ratio(look.accent, look.surface) >= strong)
             assertTrue("${look.name}: lines on the page", Contrast.ratio(look.line, look.ground) >= 3.0)
             assertTrue("${look.name}: lines on a card", Contrast.ratio(look.line, look.surface) >= 3.0)
         }

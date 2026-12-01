@@ -68,7 +68,8 @@ fun InboxPreviewScreen(
                 id == CHANGES && !changedOnce -> {
                     changedOnce = true
                     waiting = waiting.map {
-                        if (it.id == id) it.copy(amount = "1275000.50", lines = it.lines + Line("Changed after you opened it", "The quantity went from 25 t to 25.5 t.", "Changed by the sender")) else it
+                        // The body shows the new values, and says what changed (walk F7).
+                        if (it.id == id) it.copy(amount = "1275000.50", lines = it.lines.map { line -> if (line.title == "What") Line("What", "Steel bars, 25.5 t, for Site B.", "Changed after you opened it: it was 25 t.") else line }) else it
                     }
                     DecisionResult.Changed
                 }
@@ -210,7 +211,7 @@ private fun sampleDecided(now: LocalDateTime): List<Decided> = listOf(
     Decided(Item("old-1", ItemKind.ATTENDANCE_APPROVE, "Attendance, Site A, 24 workers", "Engineer, A. Example", now.minusDays(1)), Decision.APPROVED, now.minusDays(1).plusHours(1), since = "Now with HR for the month's pay."),
     Decided(
         Item("old-2", ItemKind.PURCHASE, "Purchase request: sand", "Store keeper, M. Example", now.minusDays(3), amount = "96000"),
-        Decision.REJECTED, now.minusDays(3).plusHours(2), reason = "A document is missing", since = "Corrected and presented again; approved by you 2 days ago.",
+        Decision.REJECTED, now.minusDays(3).plusHours(2), reason = "A document is missing", since = "Presented again and approved by you 2 days ago.", latest = Decision.APPROVED,
     ),
 )
 

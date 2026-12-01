@@ -70,10 +70,12 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FaceRegister(
-    list: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null, mayDelete: Boolean = false,
+    list: List<FaceWho>, online: Boolean, onBack: () -> Unit, me: String? = null,
     /** The server's registration (P155); null: not wired here, so a test build registers on this phone (test mode). */
     registrar: FaceRegistrar? = null,
-    hrOrAdmin: Boolean = mayDelete,
+    hrOrAdmin: Boolean = false,
+    /** The page's heading: the test page under More says it is on this phone only (walk F1). */
+    title: String = "Faces of the team",
 ) {
     // Nobody registers their own face, HR and the admin included (sir, #225, 13:36): never on the list.
     val people = remember(list, me) { list.filter { me == null || Rules.key(it.employee) != Rules.key(me) } }
@@ -82,7 +84,7 @@ fun FaceRegister(
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BackHandler { onBack() }
             TopBar(onBack = onBack)
-            Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             Text(FaceKit.NOT_HERE, fontSize = 16.sp, color = RED)
         }
         return
@@ -97,7 +99,7 @@ fun FaceRegister(
         Column(Modifier.fillMaxSize().background(Color.White).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             BackHandler { onBack() }
             TopBar(onBack = onBack)
-            Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
             Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
         }
         return
@@ -118,7 +120,6 @@ fun FaceRegister(
     val ready = FaceKit.ready(state) && broken == null
     var session by remember { mutableStateOf<Session?>(null) }
     var front by remember { mutableStateOf(false) } // a supervisor registers a worker with the rear camera
-    var askDelete by remember { mutableStateOf<String?>(null) }
     var sayAsFor by remember { mutableStateOf<String?>(null) }
     var sayAs by remember { mutableStateOf("") }
     var offline by remember { mutableStateOf(false) }
@@ -158,7 +159,7 @@ fun FaceRegister(
     Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         BackHandler { onBack() }
         TopBar(onBack = onBack)
-        Text("Faces of the team", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+        Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
         Text("TEST: faces are registered on this phone only, locked with its key, and wiped before production. Registration through the server needs signal.", fontSize = 15.sp, color = Color.DarkGray)
         Text(state, fontSize = 16.sp, color = if (state.startsWith("Self-check passed")) GREEN else RED)
         broken?.let {
@@ -235,8 +236,7 @@ fun FaceRegister(
                         OutlinedButton(onClick = { start(p.employee) }, enabled = open && ready) { Text("Re-register", fontSize = 15.sp) }
                         Text(hint, fontSize = 14.sp, color = if (open) GREEN else Color.DarkGray)
                     }
-                    // Removing a face: only HR and the admin, for "Employment ended" or "Wrong face found" (sir, #225, 1 Dec).
-                    if (mayDelete) TextButton(onClick = { askDelete = p.employee }) { Text("Delete", fontSize = 16.sp) }
+                    // Nobody removes a face by hand (P159): it goes when the worker leaves.
                 }
                 TextButton(onClick = { sayAsFor = p.employee; sayAs = voice.sayAs[p.employee] ?: "" }) { Text("Say it as", fontSize = 16.sp) }
             }
@@ -245,13 +245,6 @@ fun FaceRegister(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { FaceKit.keepSayAs(p.employee, sayAs); voice.say("Recognised: ${p.employee}") }) { Text("Hear the name", fontSize = 15.sp) }
                     TextButton(onClick = { FaceKit.keepSayAs(p.employee, sayAs); sayAsFor = null }) { Text("Keep", fontSize = 15.sp) }
-                }
-            }
-            if (mayDelete && askDelete == p.employee) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Delete $shown's face? Why? (To change a face, use re-registration after failed checks.)", fontSize = 16.sp, color = Color.Black)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (why in DELETE_REASONS) Button(onClick = { store.remove(p.employee, why); FaceKit.keepSayAs(p.employee, "", prepare = false); askDelete = null }, enabled = broken == null) { Text(why, fontSize = 15.sp) }
-                    OutlinedButton(onClick = { askDelete = null }) { Text("Do not delete", fontSize = 15.sp) }
                 }
             }
             HorizontalDivider()
@@ -266,7 +259,7 @@ private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).
 class EnrolCapture(val shots: List<EnrolShot>, val liveActions: List<String>, val passed: Boolean)
 
 /**
- * Registering, re-registering and removing faces through the server (P155; core `FaceRegistration` R1-R12). The
+ * Registering and re-registering faces through the server (P155, P159: nobody removes a face; core `FaceRegistration` R1-R12). The
  * workers and their states come from `face_people`; nobody is listed who is the person signed in. A registration is
  * for one named worker at a time: the agreement shown (English) and the two ticks belong to that worker and are cleared
  * after each registration and when another worker is started. Every save that got no final answer is kept in [unanswered] (for the
@@ -293,8 +286,6 @@ internal fun ServerFaceRegister(
     var idChecked by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<String?>(null) } // a re-registration being asked for
     var reason by remember { mutableStateOf("") }
-    var removing by remember { mutableStateOf<String?>(null) }
-    var wrongFace by remember { mutableStateOf<String?>(null) } // "Wrong face found" waiting for its confirmation
     var busy by remember { mutableStateOf(false) }
     val said = remember { mutableStateMapOf<String, String>() }
     fun loadAgreement() { agreementFailed = false; registrar.agreement { agreement = it; agreementFailed = it == null } }
@@ -351,7 +342,6 @@ internal fun ServerFaceRegister(
         if (broken != null) Text(if (com.example.erp.app.BuildConfig.DEBUG) "⚠ $broken" else "Sign out and sign in again; this deletes the face data on this phone.", fontSize = 16.sp, color = RED)
         else if (status != null) Text(status, fontSize = 16.sp, color = RED)
         if (!online) Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
-        if (me.isNullOrBlank()) Text(FaceRegistration.NO_RECORD, fontSize = 16.sp, color = RED)
         if (agreementFailed) {
             Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
             OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
@@ -369,11 +359,8 @@ internal fun ServerFaceRegister(
         }
         for (p in list.orEmpty().takeIf { !faceOff }.orEmpty()) {
             val shown = p.name ?: p.employee
-            val what = when (p.face) {
-                WorkerFace.REGISTERED -> "registered"
-                WorkerFace.WAITING_FOR_PM -> FacePicks.WAITING_FOR_PM_WORDS
-                WorkerFace.NOT_REGISTERED -> "not registered"
-            }
+            // P159: what happened to the face too (replaced, or removed because the worker left), date only.
+            val what = FaceRegistration.stateWords(p)
             HorizontalDivider()
             Text("$shown · $what", fontSize = 17.sp, color = Color.Black)
             val blocked = FaceRegistration.blocked(me, p.employee, deletedBefore = false, hrOrAdmin = hrOrAdmin)
@@ -384,12 +371,10 @@ internal fun ServerFaceRegister(
                 // A re-registration is asked by the worker's supervisor or engineer, with a reason (R11).
                 if (p.face == WorkerFace.REGISTERED && p.mayEnrol && !hrOrAdmin && blocked == null)
                     OutlinedButton(onClick = { asking = p.employee; reason = "" }, modifier = Modifier.height(56.dp)) { Text("Ask for re-registration", fontSize = 16.sp) }
-                // Removing a face: HR and the admin only, for the two reasons (R12; sir, #225, 1 Dec).
-                if (hrOrAdmin && p.face != WorkerFace.NOT_REGISTERED)
-                    OutlinedButton(onClick = { removing = p.employee; wrongFace = null }, modifier = Modifier.height(56.dp)) { Text("Remove the face", fontSize = 16.sp) }
+                // R12 (P159): nobody removes a face by hand; it goes when the worker leaves.
                 // "Send again": exactly what got no final answer, under its own ID.
                 for (left in unanswered.values.filter { it.employee == p.employee }) Button(onClick = {
-                    send(left.method, p.employee, left.args) { if (left.method == FaceRegistration.ENROL) clearConsent() else { asking = null; removing = null } }
+                    send(left.method, p.employee, left.args) { if (left.method == FaceRegistration.ENROL) clearConsent() else asking = null }
                 }, enabled = online && !busy, modifier = Modifier.height(56.dp)) { Text("Send again", fontSize = 16.sp) }
             }
             (said[p.employee] ?: blocked)?.let { Text(it, fontSize = 15.sp, color = Color.DarkGray) }
@@ -422,20 +407,6 @@ internal fun ServerFaceRegister(
                     fresh(FaceRegistration.REREGISTRATION, p.employee, args) { asking = null }
                 }, enabled = canSave && reason.trim().length in 10..300, modifier = Modifier.height(56.dp)) { Text("Send the request", fontSize = 16.sp) }
                 OutlinedButton(onClick = { asking = null }, modifier = Modifier.height(56.dp)) { Text("Do not ask", fontSize = 16.sp) }
-            }
-            if (removing == p.employee) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Remove $shown's face? Only for one of these reasons.", fontSize = 16.sp, color = Color.Black)
-                fun remove(code: String) = FaceRegistration.withdrawArgs(p.employee, code)?.let { fresh(FaceRegistration.WITHDRAW, p.employee, it) { removing = null; wrongFace = null } }
-                if (wrongFace == p.employee) {
-                    // A wrong face is blocked under every name for good: said once more before it is sent.
-                    Text(FaceRegistration.WRONG_FACE_FOREVER, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = RED)
-                    Button(onClick = { remove("wrong_face") }, enabled = canSave, modifier = Modifier.height(56.dp)) { Text("Yes, remove it as a wrong face", fontSize = 15.sp) }
-                    OutlinedButton(onClick = { wrongFace = null }, modifier = Modifier.height(56.dp)) { Text("No", fontSize = 15.sp) }
-                } else FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((code, label) in FaceRegistration.REMOVE_REASONS) Button(onClick = { if (code == "wrong_face") wrongFace = p.employee else remove(code) },
-                        enabled = canSave, modifier = Modifier.height(56.dp)) { Text(label, fontSize = 15.sp) }
-                    OutlinedButton(onClick = { removing = null }, modifier = Modifier.height(56.dp)) { Text("Do not remove", fontSize = 15.sp) }
-                }
             }
         }
     }

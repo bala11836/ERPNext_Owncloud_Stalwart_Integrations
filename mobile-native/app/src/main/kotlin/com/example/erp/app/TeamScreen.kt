@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import com.example.erp.face.FaceRegister
 import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
@@ -33,6 +32,8 @@ import com.example.erp.core.Capture
 import com.example.erp.core.EntryState
 import com.example.erp.core.FaceIdentify
 import com.example.erp.core.FaceMark
+import com.example.erp.core.FacePerson
+import com.example.erp.core.FaceRegistration
 import com.example.erp.core.FacePicks
 import com.example.erp.core.Format
 import com.example.erp.core.MarkForm
@@ -65,11 +66,22 @@ class TeamFaces(
     val handMarks: (employee: String) -> List<Long> = { emptyList() },
     /** A hand mark was saved for this worker. */
     val handMarked: (employee: String) -> Unit = {},
-    /** Registering faces through the server (P155); null: not wired here. */
-    val registrar: FaceRegistrar? = null,
+    /** The workers' faces as `face_people` says, read-only, with `removed[]` (P159); empty until read. */
+    val people: List<FacePerson> = emptyList(),
+    /**
+     * Asks `face_reregistration_request` for one worker with a reason (the worker's own supervisor or engineer, API.md);
+     * [done] gets the sentence to show. Null: not wired here.
+     */
+    val reregister: ((employee: String, reason: String, done: (String) -> Unit) -> Unit)? = null,
 )
 
-private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS, FACES }
+private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS }
+
+/**
+ * A rejected entry in one line (walk F4). No reason and no name: a rejection shows no reason (P155), and the server's
+ * `entry` names nobody who rejected.
+ */
+private const val REJECTED_LINE = "Rejected. The day is not counted. HR and the admin will review it."
 
 private fun stateLine(state: EntryState) = when (state) {
     EntryState.NOT_RECORDED -> "Not marked yet."
@@ -78,7 +90,7 @@ private fun stateLine(state: EntryState) = when (state) {
     EntryState.SUBMITTED, EntryState.VERIFIED -> "With the approver."
     EntryState.APPROVED -> "Approved."
     // No return for correction (P155): an older returned entry reads as rejected.
-    EntryState.RETURNED, EntryState.REJECTED -> "Rejected. HR and the admin will review it."
+    EntryState.RETURNED, EntryState.REJECTED -> REJECTED_LINE
     EntryState.UNKNOWN -> "The server gave a state this app does not know. Nothing can be done with it here."
 }
 
@@ -95,7 +107,8 @@ private fun stateLine(state: EntryState) = when (state) {
  * "Discard". Without a connection nothing is marked or sent. Tablet (wide): the team on the left, the worker or the
  * entry on the right.
  *
- * Always by face (P155): "Mark by face" and "Faces of the team" only with [faces] and only at a site where the person
+ * Always by face (P155): "Mark by face" and "Faces of the team" (which opens [openFaces], the server's Faces screen,
+ * the same as under More; walk F1) only with [faces] and only at a site where the person
  * is the supervisor or the engineer; an unregistered worker, or one whose first registration waits for the PM, is never
  * marked; marking by hand (a pick included) only after the failed face checks of one capture session, and it waits
  * for the PM; a phone past `days_without_sync_stop` marks nobody. Every site is face-only for the team (MD, 1 Dec).
@@ -104,9 +117,13 @@ private fun stateLine(state: EntryState) = when (state) {
 fun TeamScreen(
     facts: TeamFacts, actions: AttendanceActions, pages: EntryPages, onLeave: () -> Unit, draft: AttendanceDraft = remember { AttendanceDraft() },
     faces: TeamFaces? = null, settings: AppSettings = SettingsInUse.now,
+    /** Opens Faces of the team; null: not offered here. */
+    openFaces: (() -> Unit)? = null,
+    /** Start on "My sent records" (a Cockpit card, walk F5). */
+    records: Boolean = false,
 ) {
     var siteName by rememberSaveable { mutableStateOf<String?>(null) }
-    var view by rememberSaveable { mutableStateOf(TeamView.LIST) }
+    var view by rememberSaveable { mutableStateOf(if (records) TeamView.RECORDS else TeamView.LIST) }
     var openWorker by rememberSaveable { mutableStateOf<String?>(null) }
     var openEntry by rememberSaveable { mutableStateOf<String?>(null) }
     var entryFromRecords by rememberSaveable { mutableStateOf(false) }
@@ -306,8 +323,10 @@ fun TeamScreen(
                     } else if (verdict != null) note = verdict.words
                 }
             }) else null,
-            onFaces = if (siteFaces != null && sheet != null) ({ note = null; view = TeamView.FACES }) else null,
+            // P159: only where the person also registers faces (the site's HR Exec); supervisors and engineers mark.
+            onFaces = if (siteFaces != null && sheet != null && openFaces != null && site.mayRegister) ({ note = null; openFaces() }) else null,
             notConnected = notConnected && siteFaces != null && !stopped,
+            facePeople = siteFaces?.people.orEmpty(),
         )
     }
     val shift = site?.shiftNow
@@ -319,6 +338,7 @@ fun TeamScreen(
             view == TeamView.MARK && site != null && sheet != null && shift != null && worker != null -> ({
                 MarkView(
                     worker, site, form, photo, place, facts.online, note, wide, trouble, refusal, sending, actions, team, run, presentBlocked(worker),
+                    reregister = siteFaces?.reregister?.takeIf { siteFaces.face(worker.employee) == WorkerFace.REGISTERED },
                     // A late answer for a worker no longer open (a tablet, Back) is dropped.
                     onForm = { form = it }, onPhoto = { who, shot, mark -> if (who == openWorker) { photo = shot; faceMark = mark } }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
                     onSave = { saveMark(site, shift, sheet, worker) },
@@ -356,10 +376,6 @@ fun TeamScreen(
                     OutlineButton("Back to the team", ::list)
                 }
             }
-            view == TeamView.FACES && sheet != null && siteFaces != null -> {
-                // Registering faces (plan of 1 Dec; test mode: on this phone). The team's workers, never oneself.
-                FaceRegister(Attendance.facePeople(sheet.workers, facts.employee).map { FaceWho(it.employee, it.employeeName) }, facts.online, onBack = ::list, me = facts.employee, registrar = siteFaces.registrar)
-            }
             view == TeamView.RECORDS -> {
                 BackHandler(onBack = ::list)
                 RecordsView(facts.records, sites, onBack = ::list, onOpen = { openEntry = it; entryFromRecords = true; view = TeamView.ENTRY })
@@ -372,6 +388,9 @@ fun TeamScreen(
     }
 }
 
+/** Why a project manager sees drafts and no "Send" (T30). */
+internal const val PM_SENDS_NOTHING = "A project manager approves in Inbox and sends nothing from here."
+
 private fun entries(count: Int) = if (count == 1) "1 entry" else "$count entries"
 
 @Composable
@@ -382,6 +401,7 @@ private fun TeamList(
     onFace: (() -> Unit)? = null,
     onFaces: (() -> Unit)? = null,
     notConnected: Boolean = false,
+    facePeople: List<FacePerson> = emptyList(),
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -432,15 +452,20 @@ private fun TeamList(
                     for (row in rows) {
                         val state = EntryState.of(row.state)
                         val (action, why) = markAction(row)
-                        val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, why).joinToString(" · ")
+                        // The face as the server says it (P159), read-only; a face that is not usable says so in [why] already.
+                        val face = facePeople.firstOrNull { it.employee == row.employee }?.takeIf { it.face == WorkerFace.REGISTERED }?.let { "face " + FaceRegistration.stateWords(it) }
+                        val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, "a team change waits for approval".takeIf { row.teamRequestPending }, face, why).joinToString(" · ")
                         // Marking and changing need a connection; looking at an entry is tried in any case.
                         val tap = action?.takeIf { facts.online || it == WorkerAction.OPEN }
                         RowCard(R.drawable.ic_person, row.employeeName, line, pill = attendanceKind(state.tone) to state.word, onClick = tap?.let { { onWorker(row, it) } })
                     }
+                    // Workers who left the company, their face removed (P159, `removed[]`).
+                    for (gone in facePeople.filter { it.event == FaceRegistration.REMOVED }) Text("${gone.name ?: gone.employee} · ${FaceRegistration.stateWords(gone)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                     when {
                         counts.toSend == 0 -> Text("Nothing to send: none of your drafts is waiting.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                        // Nothing is offered that cannot be sent now; a PM anywhere sends nothing (T30).
-                        !facts.online || !facts.marks -> Unit
+                        // Nothing is offered that cannot be sent now; a PM anywhere sends nothing (T30), and is told so.
+                        !facts.marks -> Notice(StatusKind.INFO, PM_SENDS_NOTHING)
+                        !facts.online -> Unit
                         else -> MainButton("Send ${counts.toSend} for approval", onSend, forward = true)
                     }
                     OutlineButton("Refresh", onRefresh)
@@ -454,7 +479,8 @@ private fun TeamList(
 @Composable
 private fun MarkView(
     worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun, noPresent: String?, onForm: (MarkForm) -> Unit, onPhoto: (worker: String, photo: String?, mark: FaceMark?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
+    actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun, noPresent: String?,
+    reregister: ((employee: String, reason: String, done: (String) -> Unit) -> Unit)?, onForm: (MarkForm) -> Unit, onPhoto: (worker: String, photo: String?, mark: FaceMark?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
 ) = AttendancePage {
     var noPhoto by remember(worker.employee) { mutableStateOf(false) }
     // What the phone's face check said about the photo (plan of 1 Dec); null: no face check on this phone.
@@ -508,6 +534,7 @@ private fun MarkView(
         faceNote?.let { if (!it.accepted) RefusalNotice(it.words) else Notice(if (it.toPm) StatusKind.WARN else StatusKind.OK, it.words) }
     }
     if (form.present != null) ReasonField(form.remarks, { onForm(form.copy(remarks = it.take(Attendance.MAX_REMARKS))) }, if (form.present == false) "Reason for the absence (needed)" else "Remarks (optional)")
+    if (reregister != null) Reregistration(worker, online, reregister)
     PlacePart(site.fence, site.label, place, actions, onRead)
     if (place is PlaceRead.Fix && !place.mock && site.fence == null) Text("The server checks the place against the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
@@ -526,6 +553,30 @@ private fun MarkView(
         else -> MainButton("Save as a draft", onSave)
     }
     OutlineButton("Do not save", onBack)
+}
+
+/**
+ * Asking for a worker's face to be registered again (`face_reregistration_request`; the worker's own supervisor or
+ * engineer, API.md): a reason of 10 to 300 characters, then the server's answer. The server decides whether it is open.
+ */
+@Composable
+private fun Reregistration(worker: TeamWorker, online: Boolean, reregister: (employee: String, reason: String, done: (String) -> Unit) -> Unit) {
+    var asking by remember(worker.employee) { mutableStateOf(false) }
+    var reason by remember(worker.employee) { mutableStateOf("") }
+    var said by remember(worker.employee) { mutableStateOf<String?>(null) }
+    var busy by remember(worker.employee) { mutableStateOf(false) }
+    Eyebrow("Face")
+    said?.let { Notice(StatusKind.INFO, it) }
+    if (!asking) OutlineButton("Ask for re-registration", { asking = true; said = null })
+    else {
+        ReasonField(reason, { reason = it.take(300) }, "Why the face must be registered again (10 to 300 characters)")
+        when {
+            busy -> Status(StatusKind.WAIT, SENDING)
+            !online -> Notice(StatusKind.NONE, NO_CONNECTION_NOW)
+            else -> MainButton("Send the request", { busy = true; reregister(worker.employee, reason) { busy = false; said = it } }, enabled = reason.trim().length in 10..300)
+        }
+        OutlineButton("Do not ask", { asking = false })
+    }
 }
 
 @Composable
@@ -594,6 +645,7 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
             val state = EntryState.of(entry.state)
             Text(entry.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text("${Format.date(entry.attendanceDate)}, ${sites.firstOrNull { it.name == entry.site }?.label ?: entry.site}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            val rejected = state == EntryState.REJECTED || state == EntryState.RETURNED
             Status(attendanceKind(state.tone), stateLine(state))
             Panel {
                 for (line in listOfNotNull(
@@ -603,19 +655,19 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
                     entry.checkInTime?.let { "In: ${Attendance.clock(it)}" },
                     entry.checkOutTime?.let { "Out: ${Attendance.clock(it)}" },
                     "No location was recorded.".takeIf { entry.locationMissing },
+                    Attendance.OTHER_TEAM.takeIf { entry.otherTeamMark },
                     entry.remarks?.let { "Remarks: $it" },
                 )) Text(line, style = MaterialTheme.typography.bodyLarge)
             }
-            when {
-                state == EntryState.REJECTED || state == EntryState.RETURNED -> Text("A rejection is final. The day is not counted for this worker, and nothing can be changed here.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                editable != null -> OutlineButton("Change this entry", { onChange(editable) })
-                else -> Unit
-            }
+            if (!rejected && editable != null) OutlineButton("Change this entry", { onChange(editable) })
             Eyebrow("Photo")
             val shown = picture
             when {
-                !entry.hasPhoto -> Text("This entry has no photo.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-                shown != null -> Image(shown, contentDescription = "The photo of this entry", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                !entry.hasPhoto -> Text("No photo was kept.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+                shown != null -> {
+                    Image(shown, contentDescription = "The photo of this entry", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+                    OutlineButton("Hide the photo", { picture = null; pictureAsked = false })
+                }
                 else -> {
                     if (pictureFailed) Status(StatusKind.BAD, "The photo could not be loaded.")
                     if (pictureAsked && !pictureFailed) Status(StatusKind.WAIT, "Loading the photo.")

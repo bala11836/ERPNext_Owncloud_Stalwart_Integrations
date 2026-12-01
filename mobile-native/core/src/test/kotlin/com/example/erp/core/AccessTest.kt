@@ -33,15 +33,18 @@ class AccessTest {
         assertEquals(base + MY_ATTENDANCE + MY_HR, seen(answer("employee" to "E1", "check_in_sites" to listOf(site()))))
 
     @Test
-    fun r2_aSupervisorMarksTheTeamAndRegistersFacesOnlyWithTheFaceFiles() {
+    fun r2_aSupervisorMarksTheTeamAndNoLongerRegistersFaces() {
+        // P159: supervisors and engineers mark; the site's HR Exec, the HR Head or the admin registers.
         val a = answer("employee" to "E1", "sites" to listOf(site("supervisor")))
         assertEquals(base + MY_HR + MY_TEAM, seen(a))
-        assertEquals(base + MY_HR + MY_TEAM + FACES, seen(a, faceFiles = true))
+        assertEquals(base + MY_HR + MY_TEAM, seen(a, faceFiles = true))
+        // A supervisor who is also the site's HR Exec registers there.
+        assertEquals(base + MY_HR + MY_TEAM + FACES, seen(answer("employee" to "E1", "sites" to listOf(site("supervisor", "hr_exec", "may_register"))), faceFiles = true))
     }
 
     @Test
     fun r3_anEngineerToo() =
-        assertEquals(base + MY_HR + MY_TEAM + FACES, seen(answer("employee" to "E1", "sites" to listOf(site("verifier"))), faceFiles = true))
+        assertEquals(base + MY_HR + MY_TEAM, seen(answer("employee" to "E1", "sites" to listOf(site("verifier"))), faceFiles = true))
 
     @Test
     fun r4_aProjectManagerNeitherMarksNorRegistersFaces() {
@@ -52,16 +55,17 @@ class AccessTest {
     }
 
     @Test
-    fun r5_hrRegistersFacesAtTheOfficeWithTheFiles() {
-        val a = answer("employee" to "E1", "roles" to listOf("Employee", "HR User"))
+    fun r5_whoMayRegisterRegistersFacesWithTheFiles() {
+        // P159: `sites[].may_register` decides, not the HR role: an HR Exec at their project's sites.
+        val a = answer("employee" to "E1", "roles" to listOf("Employee", "HR User"), "sites" to listOf(site("hr_exec", "may_register")))
         assertEquals(base + MY_HR, seen(a))
         assertEquals(base + MY_HR + FACES, seen(a, faceFiles = true))
-        assertEquals(base + MY_HR + FACES, seen(answer("employee" to "E1", "roles" to listOf("HR Manager")), faceFiles = true))
+        assertEquals("HR without a site to register at", base + MY_HR, seen(answer("employee" to "E1", "roles" to listOf("HR Manager")), faceFiles = true))
     }
 
     @Test
     fun r6_anAdminSeesTheTeamFacesAndTheDataTrace() =
-        assertEquals(base + MY_HR + MY_TEAM + FACES + TRACE, seen(answer("employee" to "E1", "manager" to true), faceFiles = true))
+        assertEquals(base + MY_HR + MY_TEAM + FACES + TRACE, seen(answer("employee" to "E1", "manager" to true, "sites" to listOf(site("managed", "may_register"))), faceFiles = true))
 
     @Test
     fun r7_managementWithoutASiteRoleSeesTheFivePlacesOnly() =
@@ -108,17 +112,21 @@ class AccessTest {
         val admin = answer("employee" to "E1", "manager" to true, "sites" to listOf(site("approver")))
         assertEquals(base + MY_HR + MY_TEAM + TRACE, seen(admin, faceFiles = true))
         // Since P158 the admin's sites say what the admin really is: an admin who is nobody's PM keeps face work.
-        assertEquals(true, FACES in seen(answer("employee" to "E1", "manager" to true, "sites" to listOf(mapOf("name" to "S1", "managed" to true))), faceFiles = true))
+        assertEquals(true, FACES in seen(answer("employee" to "E1", "manager" to true, "sites" to listOf(mapOf("name" to "S1", "managed" to true, "may_register" to true))), faceFiles = true))
     }
 
     @Test
     fun r5_hrAsTheServerSendsIt_theYesNoFieldHr() {
-        // `bootstrap` at c27242c1 (API.md "bootstrap"): `hr` true, no `roles`, no employee record, no sites.
-        val server = mapOf("user" to "hr@example.com", "full_name" to "HR A", "employee" to null, "manager" to false, "hr" to true,
-            "sites" to emptyList<Any>(), "check_in_sites" to emptyList<Any>(), "contract" to "296332beea50")
+        // `bootstrap` at 39177a27 (P159, API.md "bootstrap"): the HR Head, no `roles`, no employee record, every enabled
+        // site with `may_register`, no team role there.
+        val site = mapOf("name" to "S1", "label" to "Site A", "supervisor" to false, "approver" to false, "verifier" to false, "managed" to false,
+            "hr_exec" to false, "may_register" to true, "may_request_team" to true, "may_approve_team" to true, "departments" to emptyList<Any>())
+        val server = mapOf("user" to "hr@example.com", "full_name" to "HR A", "employee" to null, "manager" to false, "hr" to true, "hr_head" to true,
+            "sites" to listOf(site), "check_in_sites" to emptyList<Any>(), "contract" to "f146733e58b8")
         val facts = Access.facts(server)!!
         assertEquals(true, facts.hr)
-        assertEquals(true, Access.mayRemoveFace(facts))
+        assertEquals(true, facts.hrHead)
+        assertEquals(true, facts.registers)
         assertEquals(base + FACES, seen(server, faceFiles = true))
         assertEquals("hr false is no HR", false, Access.facts(server + ("hr" to false))!!.hr)
         // `hr` decides alone when it is there; `roles` only when it is not.
@@ -132,18 +140,17 @@ class AccessTest {
         assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "hr" to true, "sites" to listOf(site("approver"))))))
         assertEquals(true, Access.faceWithdrawn(Access.facts(answer("employee" to "E1"))))
         assertEquals(false, Access.faceWithdrawn(Access.facts(answer("employee" to "E1", "sites" to listOf(site("supervisor"))))))
-        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true))))
+        // 6fb435cb: face files only for supervisors, engineers, HR Execs, the HR Head and the admin.
+        assertEquals("an HR user who registers nowhere", true, Access.faceWithdrawn(Access.facts(answer("hr" to true))))
+        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true, "hr_head" to true))))
+        assertEquals(false, Access.faceWithdrawn(Access.facts(answer("hr" to true, "sites" to listOf(site("hr_exec", "may_register"))))))
         assertEquals("nobody known: nothing is wiped on a guess", false, Access.faceWithdrawn(null))
     }
 
     @Test
-    fun r14_onlyHrAndTheAdminRemoveAFace() {
-        fun may(vararg a: Pair<String, Any?>) = Access.mayRemoveFace(Access.facts(answer("employee" to "E1", *a))!!)
-        assertEquals(true, may("roles" to listOf("HR User")))
-        assertEquals(true, may("manager" to true))
-        assertEquals(false, may("sites" to listOf(site("supervisor"))))
-        assertEquals(false, may("sites" to listOf(site("verifier"))))
-        assertEquals(false, may("sites" to listOf(site("approver"))))
+    fun r14_nobodyRemovesAFace() {
+        // P159: `face_withdraw` is refused `no_manual_removal` for everyone; the app has no way to ask it.
+        assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", "x"))
     }
 
     @Test

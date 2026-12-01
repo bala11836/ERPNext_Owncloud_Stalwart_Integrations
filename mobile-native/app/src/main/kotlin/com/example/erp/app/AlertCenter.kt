@@ -104,6 +104,13 @@ object AlertCenter {
      * so the repeat can be tried.
      */
     fun remindMs(hours: Int = SettingsInUse.now.remindHours): Long = if (BuildConfig.DEBUG) hours * 60_000L else hours * 60 * 60_000L
+
+    /** A test build waits minutes, not hours ([remindMs]): its buttons and notes say so (walk F8). */
+    fun remindShort(hours: Int = SettingsInUse.now.remindHours): String = if (BuildConfig.DEBUG) "Remind in ${minutes(hours)} (test)" else Alerts.remindShort(hours)
+
+    fun remindNote(hours: Int): String = Alerts.remindNote(hours) + if (BuildConfig.DEBUG) " Test build: it comes back after ${minutes(hours)}." else ""
+
+    private fun minutes(hours: Int) = if (hours == 1) "1 minute" else "$hours minutes"
     private const val REMIND_AT = "remind-at"
     private const val REMIND_ASKED = "remind-asked"
     private const val TOKEN = "token"
@@ -319,8 +326,8 @@ object AlertCenter {
             // The phone shows three choices on a banner at most; "Delegate" is on the full page and in the thing itself.
             // Only the test build's stand-in has these shortcuts. The real Inbox opens the thing at its detail view,
             // where its own buttons (Approve and Reject, or Verify and Flag) are: here "Approve" would promise too much.
-            alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
-            else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, Alerts.remindShort(SettingsInUse.now.remindHours), tap(ACTION_REMIND))
+            alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, remindShort(), tap(ACTION_REMIND))
+            else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, remindShort(), tap(ACTION_REMIND))
         }
     }
 

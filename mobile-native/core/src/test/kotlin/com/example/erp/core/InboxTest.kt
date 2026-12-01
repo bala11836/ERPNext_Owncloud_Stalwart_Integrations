@@ -23,17 +23,20 @@ class InboxTest {
             item("missed", ItemKind.ATTENDANCE_VERIFY).copy(deadline = now.minusHours(1)),
             item("next-week", ItemKind.PURCHASE).copy(deadline = now.plusDays(6)),
             item("back", ItemKind.PURCHASE).copy(rejection = Rejection("Management, R. Example", now.minusHours(2))),
+            item("mine", ItemKind.PAYMENT).copy(sentByMe = true),
         )
         val sections = Inbox.sections(items, now)
+        // Walk F6: what I sent and what was rejected back to me are under "Sent by me", never "Waiting for me".
         assertEquals(
-            listOf("Rejected (1)", "Due today (2)", "Purchases (1)", "Payments (1)", "Leave (2)"),
+            listOf("Due today (2)", "Purchases (1)", "Payments (1)", "Leave (2)"),
             sections.map { it.heading },
         )
-        assertEquals(listOf("back"), sections[0].items.map { it.id })
-        assertEquals(listOf("missed", "due"), sections[1].items.map { it.id }) // the missed one first
+        assertEquals(listOf("missed", "due"), sections[0].items.map { it.id }) // the missed one first
         // A deadline on a later day waits its turn among its kind.
-        assertEquals(listOf("next-week"), sections[2].items.map { it.id })
-        assertEquals(listOf("leave-old", "leave-new"), sections[4].items.map { it.id })
+        assertEquals(listOf("next-week"), sections[1].items.map { it.id })
+        assertEquals(listOf("leave-old", "leave-new"), sections[3].items.map { it.id })
+        // The number on the bar is the list shown.
+        assertEquals(sections.sumOf { it.items.size }, Inbox.count(items))
         assertEquals(emptyList<Section>(), Inbox.sections(emptyList(), now))
     }
 

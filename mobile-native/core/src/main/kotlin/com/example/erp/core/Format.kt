@@ -18,6 +18,9 @@ object Format {
     /** 26 Nov 2026 */
     fun date(day: LocalDate): String = DAY.format(day)
 
+    /** [dateTime] inside a sentence: "as of today, 20:30" (walk F9). */
+    fun inSentence(moment: LocalDateTime, now: LocalDateTime): String = dateTime(moment, now).replaceFirstChar { it.lowercaseChar() }
+
     /** "Today, 08:57", "Yesterday, 17:02", "26 Nov, 08:57", and with the year when it is not this year. */
     fun dateTime(moment: LocalDateTime, now: LocalDateTime): String {
         val day = moment.toLocalDate()

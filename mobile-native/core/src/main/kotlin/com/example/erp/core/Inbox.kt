@@ -63,7 +63,8 @@ data class Item(
 )
 
 /** Something I decided, for "Decided by me". [since] says what became of it afterwards. */
-data class Decided(val item: Item, val decision: Decision, val at: LocalDateTime, val reason: String? = null, val since: String? = null)
+/** [latest]: what became of it after my decision (presented again and decided), shown instead of my own decision. */
+data class Decided(val item: Item, val decision: Decision, val at: LocalDateTime, val reason: String? = null, val since: String? = null, val latest: Decision? = null)
 
 enum class SentState { WAITING, APPROVED, REJECTED }
 
@@ -105,24 +106,28 @@ object Inbox {
     private fun dueNow(item: Item, now: LocalDateTime) = item.deadline != null && !item.deadline.toLocalDate().isAfter(now.toLocalDate())
 
     /**
-     * "Waiting for me", in order: what was rejected back to me (I am holding someone up), what is due today or
-     * already missed, then each kind with its oldest first, then what I delegated (someone else has it, I still
+     * "Waiting for me" ([forMe]), in order: what is due today or already missed, then each kind with its oldest first, then what I delegated (someone else has it, I still
      * can decide it).
      */
     fun sections(items: List<Item>, now: LocalDateTime): List<Section> {
-        val rejected = items.filter { it.rejection != null }.sortedBy { it.waitingSince }
-        val rest = items.filter { it.rejection == null }
+        val rest = forMe(items)
         val passed = rest.filter { it.delegatedTo != null }.sortedBy { it.waitingSince }
         val open = rest.filter { it.delegatedTo == null }
         val due = open.filter { dueNow(it, now) }.sortedBy { it.deadline }
         val byKind = ItemKind.entries.map { kind -> Section(kind.heading, open.filter { it.kind == kind && !dueNow(it, now) }.sortedBy { it.waitingSince }) }
-        return (listOf(Section("Rejected", rejected), Section("Due today", due)) + byKind + Section("Delegated by you", passed))
+        return (listOf(Section("Due today", due)) + byKind + Section("Delegated by you", passed))
             .filter { it.items.isNotEmpty() }
             .map { it.copy(heading = "${it.heading} (${it.items.size})") }
     }
 
-    /** The number on Inbox: what I must decide myself, and what was rejected. */
-    fun count(items: List<Item>): Int = items.count { it.rejection != null || (canDecide(it) && it.delegatedTo == null) }
+    /**
+     * "Waiting for me" holds only what others sent me (walk F6): what I sent, and what was rejected back to me, are
+     * under "Sent by me".
+     */
+    fun forMe(items: List<Item>): List<Item> = items.filter { !it.sentByMe && it.rejection == null }
+
+    /** The number on Inbox: exactly the items "Waiting for me" lists (walk F6). */
+    fun count(items: List<Item>): Int = forMe(items).size
 
     /** I never decide what I sent myself, and what was rejected is mine to read, not to decide. */
     fun canDecide(item: Item): Boolean = !item.sentByMe && item.rejection == null && !amountUnreadable(item) && !workersMissing(item)
@@ -212,6 +217,7 @@ object Inbox {
  * | H3  | `hr_confirm`'s answer                                      | `checkout_confirmed` true: "Check-out confirmed."; false: kept approved, an exception opened |
  * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
  * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
+ * | L4  | `other_team_mark` (P159)                                   | "Marked from another team: waits for the PM."                       |
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
@@ -359,6 +365,8 @@ object Approvals {
         "The photo does not match the registered face.".takeIf { page.photoCheck == "Does not match" },
         // L3 (G4): `captured_by` is a user ID (a mail address): only the name the site gives for it is shown.
         madeBy(page, sites).takeIf { page.capturedByRemoved },
+        // L4 (P159): another team's worker of the marker's department.
+        Attendance.OTHER_TEAM.takeIf { page.otherTeamMark },
     ) + place(page)
 
     /**

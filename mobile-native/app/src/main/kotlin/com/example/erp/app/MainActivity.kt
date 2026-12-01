@@ -370,8 +370,11 @@ class MainActivity : FragmentActivity() {
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
                         inbox = if (now is Door.In) serverInbox else null,
-                        faceEverywhere = (now as? Door.In)?.facts?.let(Access::mayRemoveFace) == true,
-                        hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
+                        faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
+                        // P159: whom the approval screen names confirms (the HR Head by default, or the PM); the server
+                        // refuses anyone else, and that list is then empty (ServerInbox.hrConfirmations).
+                        hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.hrHead || it.approves } == true,
+                        markByFace = (now as? Door.In)?.facts?.let(Access::faceWork) == true,
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
                     sign = ::sign,

@@ -560,8 +560,8 @@ class Account(
                         value == null -> null
                         name == "settings" -> settingsMap(JSONObject(value))
                         name == "roles" || name == "sites" || name == "check_in_sites" -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
-                        // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158) and `has_mailbox`.
-                        name == "manager" || name == "hr" || name == "has_mailbox" -> value == "true" || value == "1"
+                        // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158), `hr_head` (P159) and `has_mailbox`.
+                        name == "manager" || name == "hr" || name == "hr_head" || name == "has_mailbox" -> value == "true" || value == "1"
                         else -> value
                     }
                 } catch (e: JSONException) {

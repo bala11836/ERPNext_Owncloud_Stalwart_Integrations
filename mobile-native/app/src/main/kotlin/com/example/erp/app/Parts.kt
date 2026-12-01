@@ -56,7 +56,7 @@ enum class StatusKind(val mark: String, val word: String) {
     OK("✓", "OK"),
     WARN("!", "Check"),
     BAD("✕", "Failed"),
-    NONE("–", "Not reached"),
+    NONE("○", "Not reached"), // an empty circle: a dash reads as a minus (walk F11)
     INFO("i", "Note"),
     WAIT("…", "Waiting"),
 }

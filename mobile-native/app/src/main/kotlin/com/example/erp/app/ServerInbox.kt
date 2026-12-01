@@ -118,6 +118,8 @@ fun ServerInboxScreen(
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+    // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
+    var sending by remember { mutableStateOf(false) }
     // The tap the reading in progress began after, and the one the list on screen was read after.
     val tap by rememberUpdatedState(jump)
     var startedFor by remember { mutableStateOf<InboxJump?>(null) }
@@ -137,9 +139,9 @@ fun ServerInboxScreen(
         }
     }
     // Once a reading that began after the tap is in: the row with its mark opens; a mark no longer listed is said.
-    LaunchedEffect(jump, readFor, list) {
+    LaunchedEffect(jump, readFor, list, sending) {
         val asked = jump ?: return@LaunchedEffect
-        if (readFor !== asked) return@LaunchedEffect
+        if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
         open = found
@@ -148,7 +150,7 @@ fun ServerInboxScreen(
     }
     val item = open
     if (item != null) {
-        ItemView(server, item, sign, onOpenItem, now(), onBack = { open = null }, onDecided = { version++ })
+        ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
         return
     }
     InboxPage {
@@ -172,15 +174,17 @@ fun ServerInboxScreen(
 @Composable
 private fun ItemView(
     server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
-    onBack: () -> Unit, onDecided: () -> Unit,
+    sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
     var sites by remember(item.mark) { mutableStateOf(emptyList<TeamSite>()) }
     var pageLoaded by remember(item.mark) { mutableStateOf(false) }
-    // A fingerprint question is open or the answer is on its way: a second tap sends nothing, and Back waits.
-    var busy by remember(item.mark) { mutableStateOf(false) }
+    // A fingerprint question is open ([asking]) or the decision is on its way ([sending], the screen's, so a new
+    // alert waits for it): a second tap sends nothing, and Back waits.
+    var asking by remember(item.mark) { mutableStateOf(false) }
+    val busy = asking || sending
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
     var flagging by remember(item.mark) { mutableStateOf(false) }
     // In memory only, like everything a person types.
@@ -191,12 +195,14 @@ private fun ItemView(
     DisposableEffect(item.mark) { onDispose { shown.set(false) } }
     val back = { if (!busy) onBack() }
     BackHandler(onBack = back)
-    if (Approvals.opensHere(item)) LaunchedEffect(item.mark, pageVersion) {
-        pageLoaded = false
-        val (read, named) = withContext(Dispatchers.IO) { server.entry(item.name) to server.sites() }
-        page = read
-        sites = named
-        pageLoaded = true
+    // The entry and the sites' names are read side by side; the entry shows first, the names fill in when they come.
+    if (Approvals.opensHere(item)) {
+        LaunchedEffect(item.mark, pageVersion) {
+            pageLoaded = false
+            page = withContext(Dispatchers.IO) { server.entry(item.name) }
+            pageLoaded = true
+        }
+        LaunchedEffect(item.mark) { sites = withContext(Dispatchers.IO) { server.sites() } }
     }
     // "I have looked" belongs to one version of one entry.
     var seen by remember(item.mark, page?.revision) { mutableStateOf(false) }
@@ -206,26 +212,30 @@ private fun ItemView(
         if (busy || !Approvals.decidable(entry)) return
         Approvals.remarkProblem(verdict, remark)?.let { trouble = it; return }
         trouble = null
-        busy = true
+        asking = true
         val words = remark
         sign(Approvals.question(verdict, entry, sites, words)) { signed, why ->
             // The view went while the question was open: nothing is sent.
             if (!shown.get()) return@sign
+            asking = false
             if (!signed) {
-                busy = false
                 trouble = why
                 return@sign
             }
             val key = Approvals.idKey(verdict, entry, words)
             val id = InboxIds.of(key)
             val args = Approvals.args(verdict, entry, words, id)
+            onSending(true)
             scope.launch {
-                val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
-                val answer = Approvals.said(verdict, result, code)
-                if (!answer.keepId) InboxIds.forget(key)
-                busy = false
-                said = verdict to answer
-                if (answer.done) onDecided()
+                try {
+                    val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
+                    val answer = Approvals.said(verdict, result, code)
+                    if (!answer.keepId) InboxIds.forget(key)
+                    said = verdict to answer
+                    if (answer.done) onDecided()
+                } finally {
+                    onSending(false) // also when the screen went meanwhile: a waiting alert is never held for ever
+                }
             }
         }
     }
@@ -266,6 +276,8 @@ private fun ItemView(
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
                 when {
+                    // The decision is on its way: no button, and the line says why Back waits.
+                    sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
                     why != null -> {
                         Notice(StatusKind.INFO, why)
                         web?.invoke()

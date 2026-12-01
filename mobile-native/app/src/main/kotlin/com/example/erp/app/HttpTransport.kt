@@ -95,6 +95,10 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
             // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
             // went out whole, an answer that never came.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
+        } catch (e: RuntimeException) {
+            // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
+            // answer, saying whether the request had gone out.
+            return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } finally {
             connection.disconnect()
         }

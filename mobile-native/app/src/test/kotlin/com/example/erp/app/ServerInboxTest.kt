@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -112,8 +111,12 @@ class ServerInboxTest {
         }
     }
 
+    /** Set: the server's answer to a decision waits until the test opens it. */
+    private var gate: java.util.concurrent.CountDownLatch? = null
+
     private val writer = Transport { method, args, _ ->
         sent += Call(method, args)
+        gate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
         answers.removeFirstOrNull() ?: Reply.Answer(200, fields = mapOf("name" to args["name"], "state" to "Approved"))
     }
 
@@ -148,8 +151,14 @@ class ServerInboxTest {
 
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
-    /** "I have looked at everything above": every decision waits for it. */
-    private fun look() = reach(compose.onNode(hasText("I have looked at everything above", substring = true) and hasClickAction())).performClick()
+    /**
+     * "I have looked at everything above": every decision waits for it. First the sites' names, which are read beside
+     * the entry and fill in when they come, so the fingerprint question names the site.
+     */
+    private fun look() {
+        waitFor("Site A")
+        reach(compose.onNode(hasText("I have looked at everything above", substring = true) and hasClickAction())).performClick()
+    }
 
     /** The ring page's "Open" (and the banner and the list entry): the app opens on Inbox with the alert's mark. */
     private fun tapAlert(mark: String, about: About? = About.ATTENDANCE) {
@@ -176,7 +185,7 @@ class ServerInboxTest {
         tapAlert(approve)
         waitFor("Worker Two")
         shown("Attendance to approve")
-        shown("1 Dec 2026, Site A, Day shift")
+        waitFor("1 Dec 2026, Site A, Day shift")
         shown("In: 08:52")
         // Nothing is signed or sent by opening it; no decision is offered before the person says they looked.
         assertEquals(emptyList<String>(), signed)
@@ -231,8 +240,9 @@ class ServerInboxTest {
     }
 
     @Test
-    fun a11_backWaitsWhileTheFingerprintIsAskedAndALateAnswerAfterLeavingSendsNothing() {
+    fun a11_backWaitsWhileTheFingerprintIsAskedAndALateAnswerForAnItemNoLongerShownSendsNothing() {
         holdFingerprint = true
+        newOneFromRead = 2
         show()
         tapAlert(approve)
         waitFor("Worker Two")
@@ -243,12 +253,42 @@ class ServerInboxTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         shown("Worker Two")
-        // The person leaves for another place; the fingerprint answers afterwards.
-        compose.onNode(hasText("More") and isSelectable()).performClick()
-        compose.waitForIdle()
+        // A new alert is tapped while the question is open: the same view now shows the other item.
+        tapAlert(fresh)
+        waitFor("Worker Four")
+        absent("Worker Two")
+        // The fingerprint answers afterwards, for the item that is no longer shown.
         held!!(true, null)
         compose.waitForIdle()
-        assertEquals("nothing is sent from a view that is gone", 0, sent.size)
+        assertEquals("nothing is sent for an item that is no longer shown", 0, sent.size)
+        shown("Worker Four")
+    }
+
+    @Test
+    fun a12_whileADecisionIsSentNoButtonShowsBackWaitsAndANewAlertOpensOnlyAfterTheAnswer() {
+        gate = java.util.concurrent.CountDownLatch(1)
+        newOneFromRead = 2
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor("Sending your decision. Wait for the answer.")
+        absent("with your fingerprint")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        shown("Sending your decision")
+        // A new alert while the answer is on its way: it waits.
+        tapAlert(fresh)
+        compose.waitUntil(5_000) { read.count { it.method == Approvals.WAITING } >= 2 }
+        compose.waitForIdle()
+        shown("Worker Two")
+        absent("Worker Four")
+        // The answer comes; then the waiting alert opens its item.
+        gate!!.countDown()
+        waitFor("Worker Four")
+        assertEquals(1, sent.size)
     }
 
     @Test

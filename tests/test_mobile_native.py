@@ -625,7 +625,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val back = { if (!busy) onBack() }', screen)
         self.assertIn('BackHandler(onBack = back)', screen)
         # An alert's tap is resolved only against a list read after it.
-        self.assertIn('if (readFor !== asked) return@LaunchedEffect', screen)
+        self.assertIn('if (readFor !== asked || sending) return@LaunchedEffect', screen)
+        # While a decision is on its way no button shows, and the line says why Back waits.
+        self.assertIn('sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")', screen)
         self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, verdict, args)'))
         self.assertEqual(screen.count('server.decide('), 1)
         self.assertEqual(screen.count('sign('), 1)

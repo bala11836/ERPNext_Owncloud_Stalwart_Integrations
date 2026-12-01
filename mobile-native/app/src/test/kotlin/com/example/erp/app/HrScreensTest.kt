@@ -437,6 +437,9 @@ class HrScreensTest {
         tap("Cancel this request")
         tap("Yes, cancel it with your fingerprint")
         shown("No connection. Nothing was sent.")
+        // The button says what the sentence says (review, 1 Dec).
+        shown("Try again with your fingerprint")
+        absent("Yes, cancel it")
         back()
         back()
         leaveAndComeBack()

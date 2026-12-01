@@ -145,6 +145,8 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
     var result by remember { mutableStateOf<Pair<StatusKind, String>?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // The last cancel got no answer: its button says "Try again", as its sentence does (review, 1 Dec).
+    var cancelRetry by remember { mutableStateOf(false) }
     // The fingerprint question is open: nothing is sent yet, the button is switched off and a second tap asks nothing.
     var asking by remember { mutableStateOf(false) }
     val form = draft.form ?: LeaveForm(from = today, to = today)
@@ -205,6 +207,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
                 val id = draft.cancelId(target.id)
                 actions.save(id, "Cancel leave request", MyHr.CANCEL, MyHr.cancelArgs(target, id), emptyMap()) { answer ->
                     sending = false
+                    cancelRetry = answer.outcome == Outcome.NO_CONNECTION || answer.outcome == Outcome.SERVER_FAILED
                     if (answer.outcome == Outcome.SAVED || answer.outcome == Outcome.STORED_DIFFERENTLY) {
                         draft.cancelled(target.id)
                         result = StatusKind.OK to "Cancelled. Your leave approver no longer has it."
@@ -228,9 +231,9 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
             RequestView(request, facts.me, onBack = home, onCancel = { trouble = null; view = HrView.CANCEL })
         }
         view == HrView.CANCEL && request != null && MyHr.canCancel(request, facts.me) -> {
-            val back = { trouble = null; view = HrView.REQUEST }
+            val back = { trouble = null; cancelRetry = false; view = HrView.REQUEST }
             BackHandler(onBack = back)
-            CancelView(request, facts.online, trouble, sending, fingerprint, onBack = back, onCancel = { cancel(request) })
+            CancelView(request, facts.online, trouble, sending, fingerprint, cancelRetry, onBack = back, onCancel = { cancel(request) })
         }
         view == HrView.PAYSLIPS && settings.payslips -> {
             BackHandler(onBack = home)
@@ -408,7 +411,7 @@ private fun RequestView(request: LeaveRequest, me: String, onBack: () -> Unit, o
 }
 
 @Composable
-private fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?, sending: Boolean, fingerprint: Boolean, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
+private fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?, sending: Boolean, fingerprint: Boolean, retry: Boolean, onBack: () -> Unit, onCancel: () -> Unit) = HrPage {
     TopBar(onBack = onBack)
     Text("Cancel this request?", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(StatusKind.WARN, "Your request for ${request.type}, ${MyHr.span(request.from, request.to)}, is cancelled and your leave approver no longer has it. This cannot be undone; a new request can be made.")
@@ -417,6 +420,7 @@ private fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?,
         sending -> Status(StatusKind.WAIT, "Cancelling. It counts as cancelled only when the server answers.")
         // Nothing is signed that cannot be sent now.
         !online -> Notice(StatusKind.NONE, "No connection: you can cancel it when you have signal.")
+        retry -> OutlineButton(if (fingerprint) "Try again with your fingerprint" else "Try again", onCancel, danger = true)
         else -> OutlineButton(if (fingerprint) "Yes, cancel it with your fingerprint" else "Yes, cancel it", onCancel, danger = true)
     }
     OutlineButton("Keep the request", onBack)

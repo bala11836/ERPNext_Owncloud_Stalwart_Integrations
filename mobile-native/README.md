@@ -216,8 +216,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "I have looked at everything above", and only for an entry that came with its `revision` (else only "Read it
   again"). Each decision is signed with the fingerprint, whose question says what is signed ("Approve attendance:
   Worker, Site A, 1 Dec 2026, Day shift"; a flag also its remark, shortened), and goes through the Saver with the
-  revision seen and one request ID; Back waits while it is asked or sent, and a fingerprint answer that comes after
-  the view went sends nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
+  revision seen and one request ID; Back waits while it is asked or sent ("Sending your decision. Wait for the answer." in place of the
+  buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
+  nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
   so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
   `changed`) is read again. **Every other kind** (payments, purchases, leave, petty cash, store, tasks, HR's
   attendance exceptions) shows what is known, its reference and "Open it on the web", which opens the item's own page
@@ -381,7 +382,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (380), Android lint with warnings as errors, the app's screen, connection and sign-in tests (320) and a
+runs the rules module's unit tests (380), Android lint with warnings as errors, the app's screen, connection and sign-in tests (321) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -963,7 +963,8 @@ answers `state` **`Checking`** (and `result` empty) at once; the server reads it
 model and rules, and the capture becomes `Matched` (recorded and submitted in the supervisor's name; `result`
 `agrees`) or `Needs review` (in the project manager's face queue; `result` `agrees`, `disagrees` or `by_hand`, with
 its `reason`). Ask `face_capture_states` for the outcome, or send the capture again (it answers its current state
-with `repeated`). `standing[]` in the sync's answer counts what the sync itself counted (failed checks, hand marks);
+with `repeated`). The check is judged by the face settings in force when the capture arrived; it is tried
+`recheck_tries` times (Field Face Settings), a lost or failed try again after `recheck_stale_minutes`. `standing[]` in the sync's answer counts what the sync itself counted (failed checks, hand marks);
 a pick's count follows the re-check, and `face_capture_states` answers the worker's standing then. A capture refused
 by a rule that needs no photo is still refused in the sync's answer.
 
@@ -974,11 +975,12 @@ attendance rules refused it, for example another supervisor's worker), and since
 (G4, below) and `server_check_failed` (the server's background re-check failed three times: nothing to approve, only
 to reject, and the supervisor marks the worker again).
 
-### `face_capture_states` (GET or POST)
+### `face_capture_states` (POST)
 
 Takes `capture_ids` (a list, or a JSON list, of at most 100 capture IDs). Who: anyone signed in, for the captures
 they took themselves. Answers `captures[]`: for each ID, the same fields as the sync's answer (`capture_id`, `name`,
-`result`, `state`, `entry`, `employee`, `reason`), and once the re-check has decided, the worker's `standing`. An ID
+`result`, `state`, `entry`, `employee`, `reason`), and once the re-check has decided, the worker's `standing` (only while the worker is still one the person may
+record). POST only: asking may queue a lost re-check again. An ID
 that is unknown or another person's answers `state` `unknown`. More than 100 IDs, or anything but a list of texts:
 `capture_invalid`. Asking also queues again the person's own captures whose re-check was lost (still `Checking`
 five minutes after their last change). Added 1 December 2026 (P158 point 6(b)).

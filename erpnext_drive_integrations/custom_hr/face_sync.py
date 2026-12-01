@@ -22,20 +22,22 @@
 import hashlib
 import json
 import re
+import time
 
 import frappe
 from frappe.utils import add_days, add_to_date, get_datetime, now_datetime
 
 from erpnext_drive_integrations.custom_hr import domain, face, face_attempts, face_crowd, face_offline, face_phone, face_queue
 from erpnext_drive_integrations.custom_hr import face_service, handshake, request_log, service
-from erpnext_drive_integrations.custom_hr.access import (refuse_project_manager, require_site, require_user, site_access,
-                                                         supervised_users)
+from erpnext_drive_integrations.custom_hr.access import (project_manager_anywhere, refuse_project_manager, require_site,
+                                                         require_user, site_access, supervised_users)
 
 QUEUE = 'Field Face Capture'
 CHECKING = face_queue.rules.CHECKING  # P158 6(b): the server's re-check runs in the background
-RECHECK_JOB = 'erpnext_drive_integrations.custom_hr.face_sync.recheck_capture'
-RECHECK_TRIES = 3  # a re-check that fails this often goes to the project manager, and the admin is alerted
-STALE_MINUTES = 5  # a capture still `Checking` this long after its last try is queued again (`sweep_checking`)
+DRAIN_JOB = 'erpnext_drive_integrations.custom_hr.face_sync.drain_site'
+DRAIN_TIMEOUT = 300  # seconds RQ gives one drain job
+DRAIN_SECONDS = 240  # a drain job takes no new capture after this, and queues the next job instead
+OVERLOADED = getattr(frappe, 'QueueOverloaded', ())  # Frappe's refusal when its job queue is full
 REREGISTRATION = 'Field Face Reregistration'
 MAX_CAPTURES = 20
 MAX_ATTEMPTS = 500
@@ -90,9 +92,11 @@ def _sync(phone, user, captures, attempts, started=None, complete=True, last_upl
     room = max(limits['capture_per_hour'] - frappe.db.count(QUEUE, {'captured_by': user, 'source': 'Phone sync',
                                                                     'creation': ['>', add_to_date(now_datetime(), hours=-1)]}),
                0)
-    # The engine is not used here any more (P158 6(b): the re-check runs in the background), but a server without
+    # The engine is not built here any more (P158 6(b): the re-check runs in the background), but a server without
     # one still refuses the sync as before (`engine_off`), so captures do not pile up unchecked.
-    model = face_service.engine() if captures else None
+    if captures:
+        face_service.engine_configured()
+    model = None
     capture_results = []
     for item in captures:
         if room <= 0 and not _known(item):
@@ -230,15 +234,15 @@ def _capture(item, user, phone, limits, model, touched, last_upload=False):
                               captured_offline=1 if offline else 0,
                               device_captured_at=device_at,
                               clock_offset_s=int(item.get('clock_offset_s') or 0) if offline else 0,
-                              claimed_employee=claim['employee'], phone_how=claim['how'],
+                              claimed_employee=claim['employee'], phone_how=claim['how'], next_check_at=now,
                               phone_score=claim['picked_score'] if claim['how'] == 'picked' else claim['score']))
     face_queue._save(doc)
     face_queue.keep_photo(doc, photo)
 
-    # P158 6(b): the server's re-check of the photo runs in the background (`recheck_capture`), so the sync answers at
-    # once. What the re-check needs is kept on the capture until it has decided (the phone's claim, its points, and
-    # whether the capture is older than a day); the capture is `Checking` meanwhile and nobody may decide it.
-    _keep_for_recheck(doc, claim, points, old)
+    # P158 6(b): the server's re-check of the photo runs in the background (`drain_site`, `check_capture`), so the
+    # sync answers at once. What the re-check needs is kept on the capture until it has decided (the phone's claim,
+    # its points, whether it is older than a day, the rules in force); the capture is `Checking` meanwhile and nobody
+    # may decide it.
     if session:
         face_attempts.use_session(session, claim['employee'], hand_key)
     # The hand mark is counted now, as before, so its allowance cannot be used twice; the re-check adds the server's
@@ -248,7 +252,8 @@ def _capture(item, user, phone, limits, model, touched, last_upload=False):
         attempt_id=hand_key, capture=doc.name, outcome=CHOSEN[claim['how']])
     touched.add(claim['employee'])
     face_queue._save(doc)
-    queue_recheck(doc.name)
+    _keep_for_recheck(doc, claim, points, old, limits)
+    queue_recheck(site.name)
     if hand_new:
         hand_review(user, site.name)
     return _result(doc)
@@ -260,6 +265,9 @@ def _decide_team(doc, claim, server, probe, limits):
     project manager."""
     user, site_name, capture_id = doc.captured_by, doc.site, doc.capture_id
     captured_at = get_datetime(doc.captured_at)
+    # Two jobs deciding the same worker take turns (M4): the pick block, the self-update and the cleared failures read
+    # and write the worker's standing.
+    frappe.db.get_value(face_attempts.ENROLMENT, claim['employee'], 'name', for_update=True)
     doc.state = 'Needs review'  # until the rules below record it
     doc.alignment = server.get('alignment')  # which points the re-check lined the face up on (P135)
     before = face_attempts.standing(claim['employee'], limits) if claim['how'] == 'picked' else None
@@ -305,7 +313,6 @@ def _decide_team(doc, claim, server, probe, limits):
     doc.reason = verdict['reason'] if doc.state == 'Needs review' else None
     doc.note = face_queue.rules.join_notes(doc.note or '', REASONS.get(doc.reason or '', '') if doc.state ==
                                            'Needs review' else '')
-    doc.phone_claim = doc.phone_points = None  # kept only until the re-check has decided
     face_queue._save(doc)
     if doc.state == 'Needs review':
         face_queue.tell_approvers(doc, user)
@@ -384,14 +391,14 @@ def _removed_capture(item, claim, capture_id, user, phone, site, limits, model):
                               live_step_passed=face_service.live_step_passed(site.name, item.get('live_step')),
                               captured_offline=1, device_captured_at=device_at,
                               clock_offset_s=int(item.get('clock_offset_s') or 0),
-                              claimed_employee=claim['employee'], phone_how=claim['how'],
+                              claimed_employee=claim['employee'], phone_how=claim['how'], next_check_at=now,
                               phone_score=claim['picked_score'] if claim['how'] == 'picked' else claim['score']))
     face_queue._save(doc)
     face_queue.keep_photo(doc, photo)
     doc.reason = REMOVED  # P158 6(b): the background re-check reads the photo; see `_decide_removed`
-    _keep_for_recheck(doc, claim, points, False)
     face_queue._save(doc)
-    queue_recheck(doc.name)
+    _keep_for_recheck(doc, claim, points, False, limits)
+    queue_recheck(site.name)
     return _result(doc)
 
 
@@ -407,7 +414,6 @@ def _decide_removed(doc, claim, server):
     doc.suggested_employee = server.get('employee') if server.get('decision') == 'match' else None
     doc.reason = REMOVED
     doc.note = face_queue.rules.join_notes(server.get('note') or '', REASONS[REMOVED])
-    doc.phone_claim = doc.phone_points = None
     face_queue._save(doc)
     face_queue.tell_approvers(doc, doc.captured_by)
     return _result(doc)
@@ -494,59 +500,150 @@ def _result(doc):
 
 
 # ---------- P158 6(b): the server's re-check of a synced capture, in the background ----------
+#
+# One job per site drains every capture that is due there (`drain_site`), each capture with its own lock and commit,
+# so a sync of 20 captures queues one job, not 20 (Frappe refuses new jobs past its queue limit, which 30 to 50
+# supervisors syncing at once would reach). The try is counted and committed before the photo is read, so a job that
+# dies (a timeout, memory, a restart) still uses up a try; `next_check_at` both leases the capture to that job and
+# delays the next try. The number of tries and the minutes are admin settings (`recheck_tries`,
+# `recheck_stale_minutes`).
 
-def _keep_for_recheck(doc, claim, points, old):
-    """What the background re-check needs, kept on the capture (no face data: the workers and scores the phone
-    claimed, its five face points on the stored photo, and whether the capture is older than a day)."""
-    # The app version that sent it goes with it, so the entry the job records still says which app made it (P158).
-    doc.phone_claim = json.dumps({'claim': claim, 'app_version': handshake.app_version()}, sort_keys=True)
-    doc.phone_points = json.dumps(points) if points else None
-    doc.taken_long_ago = 1 if old else 0
+def _keep_for_recheck(doc, claim, points, old, limits):
+    """What the background re-check needs, kept on the capture until it has decided: the workers and scores the phone
+    claimed, its five face points on the stored photo, whether the capture is older than a day, the app version that
+    sent it, and the rules in force when it arrived (G7: a capture is judged by the rules at its time). Written
+    without a version row (the capture's history keeps no copy), and cleared the same way after the decision."""
+    kept = {'claim': claim, 'app_version': handshake.app_version(), 'limits': dict(limits)}
+    frappe.db.set_value(QUEUE, doc.name, {'phone_claim': json.dumps(kept, sort_keys=True, default=str),
+                                          'phone_points': json.dumps(points) if points else None,
+                                          'taken_long_ago': 1 if old else 0}, update_modified=False)
 
 
-def queue_recheck(name, tries=0):
-    """The re-check job for one capture, after this request commits (so the job finds the capture). One job per
-    capture and try (`job_id`); a capture that is not `Checking` any more is left alone by the job."""
-    frappe.enqueue(RECHECK_JOB, queue='short', timeout=300, enqueue_after_commit=True,
-                   job_id=f'face-recheck-{name}-{int(tries)}', deduplicate=True, name=name)
+def _forget_kept(name):
+    frappe.db.set_value(QUEUE, name, {'phone_claim': None, 'phone_points': None}, update_modified=False)
 
 
-def recheck_capture(name):
-    """The background job (frappe.enqueue on the `short` queue; no scheduler needed): the server reads the stored
-    photo with the same model and rules as the sync did before (face_offline.recheck) and decides the capture once.
-    Idempotent: the capture is locked, and one that is no longer `Checking` is not touched again. A failure is tried
-    again up to RECHECK_TRIES times; then the capture waits for the project manager (`server_check_failed`, with no
-    suggestion, so it can only be rejected and the worker marked again) and the admin is alerted."""
-    row = frappe.db.get_value(QUEUE, name, ['state', 'captured_by', 'check_tries'], as_dict=True, for_update=True)
-    if not row or row.state != CHECKING:
-        return 'done'
-    if frappe.session.user != row.captured_by:
-        frappe.set_user(row.captured_by)  # recorded in the supervisor's name, as the sync did
-    frappe.db.savepoint('face_recheck')
+def queue_recheck(site_name, again=False):
+    """The drain job for one site, after this request commits; at most one per site, request and minute. When Frappe
+    refuses new jobs (its queue is full), nothing is lost: the captures stay `Checking` and the sweep queues the job
+    again. Returns whether a job was queued."""
+    if not site_name:
+        return False
+    queued = getattr(frappe.local, 'face_recheck_queued', None)
+    if queued is None:
+        queued = set()
+        setattr(frappe.local, 'face_recheck_queued', queued)
+    if site_name in queued and not again:
+        return True
     try:
-        _decide(frappe.get_doc(QUEUE, name))
-        return 'decided'
-    except Exception:
-        frappe.db.rollback(save_point='face_recheck')
+        frappe.enqueue(DRAIN_JOB, queue='short', timeout=DRAIN_TIMEOUT, enqueue_after_commit=True,
+                       job_id=f'face-recheck-{site_name}-{now_datetime():%Y%m%d%H%M}{"-again" if again else ""}',
+                       deduplicate=True, site_name=site_name)
+    except OVERLOADED:
         getattr(frappe.local, 'response', {}).pop('code', None)
         frappe.clear_messages()
-        frappe.log_error(title='Face re-check of a synced capture failed')
-        return _recheck_failed(name, int(row.check_tries or 0) + 1)
+        return False
+    queued.add(site_name)
+    return True
 
 
-def _decide(doc):
+def drain_site(site_name):
+    """The background job (frappe.enqueue on the `short` queue; no scheduler needed): every capture of the site that
+    is `Checking` and due, oldest first, each locked so two jobs never take the same one. One face engine serves the
+    whole job. When its time is up with captures still due, it queues the next job."""
+    deadline = time.monotonic() + DRAIN_SECONDS
+    engine = {}
+    while time.monotonic() < deadline:
+        name = _next_due(site_name)
+        if not name:
+            return 'drained'
+        check_capture(name, engine)
+    queue_recheck(site_name, again=True)
+    return 'more'
+
+
+def _next_due(site_name):
+    rows = frappe.db.sql(
+        'SELECT name FROM `tabField Face Capture` WHERE site=%s AND state=%s AND next_check_at <= %s '
+        'ORDER BY next_check_at, creation LIMIT 1 FOR UPDATE SKIP LOCKED', (site_name, CHECKING, now_datetime()))
+    return rows[0][0] if rows else None
+
+
+def check_capture(name, engine=None):
+    """One capture: counted, leased and committed first; then read, decided and committed. Idempotent: a capture that
+    is not `Checking` any more, or that another job has leased since, is left alone. A capture that has used up its
+    tries waits for the project manager (`server_check_failed`), and the admin is alerted. A deadlock or a lock wait
+    timeout is raised again, so Frappe tries the job again (the try stays counted)."""
+    engine = {} if engine is None else engine
+    row = frappe.db.get_value(QUEUE, name, ['state', 'captured_by', 'check_tries'], as_dict=True, for_update=True)
+    if not row or row.state != CHECKING:
+        frappe.db.commit()
+        return 'done'
     limits = face_service.all_rules()
+    tries = int(row.check_tries or 0)
+    if tries >= limits['recheck_tries']:
+        _give_up(name, tries)
+        frappe.db.commit()
+        return 'to_pm'
+    tries += 1
+    frappe.db.set_value(QUEUE, name, {'check_tries': tries, 'next_check_at': add_to_date(
+        now_datetime(), minutes=limits['recheck_stale_minutes'] * tries)}, update_modified=False)
+    frappe.db.commit()
+    try:
+        again = frappe.db.get_value(QUEUE, name, ['state', 'check_tries'], as_dict=True, for_update=True)
+        if not again or again.state != CHECKING or int(again.check_tries or 0) != tries:
+            frappe.db.commit()
+            return 'taken'
+        if frappe.session.user != row.captured_by:
+            frappe.set_user(row.captured_by)  # recorded in the supervisor's name, as the sync did
+        _decide(frappe.get_doc(QUEUE, name), engine)
+        frappe.db.commit()
+        return 'decided'
+    except Exception as error:
+        frappe.db.rollback()
+        getattr(frappe.local, 'response', {}).pop('code', None)
+        frappe.clear_messages()
+        if frappe.db.is_deadlocked(error) or frappe.db.is_timedout(error):
+            raise
+        frappe.log_error(title='Face re-check of a synced capture failed')
+        frappe.db.commit()
+        return 'retry'
+
+
+def _model(engine):
+    if 'model' not in engine:
+        engine['model'] = face_service.engine()
+    return engine['model']
+
+
+def _decide(doc, engine=None):
+    engine = {} if engine is None else engine
     kept = json.loads(doc.phone_claim or '{}')
     claim = kept.get('claim') or {}
     points = json.loads(doc.phone_points) if doc.phone_points else None
     file = face_queue._photo_file(doc)
     if not claim or not file:
         raise ValueError('The capture lacks what the re-check needs.')
+    # G7: the rules in force when the capture arrived; a setting added since then takes its current value.
+    limits = {**face_service.all_rules(), **(kept.get('limits') or {})}
     frappe.flags.app_version = kept.get('app_version')  # read by handshake.app_version() in a job
-    server, probe = _server_view(file.get_content(), face_service.engine(), claim['employee'], limits, points)
-    if doc.reason == REMOVED:
-        return _decide_removed(doc, claim, server)
-    return _decide_team(doc, claim, server, probe, limits)
+    server, probe = _server_view(file.get_content(), _model(engine), claim['employee'], limits, points)
+    if doc.reason == REMOVED or _no_longer_marks(doc):
+        result = _decide_removed(doc, claim, server)
+    else:
+        result = _decide_team(doc, claim, server, probe, limits)
+    _forget_kept(doc.name)
+    return result
+
+
+def _no_longer_marks(doc):
+    """L9: the person who took it became a project manager somewhere, or their phone lost its face part, since the
+    capture arrived: it goes to the project manager as G4's marks do, and its hand mark no longer counts."""
+    phone = frappe.get_doc(face_phone.PHONE, doc.face_phone) if doc.face_phone else None
+    if not (project_manager_anywhere(doc.captured_by) or (phone and face_phone.role_withdrawn(phone))):
+        return False
+    frappe.db.delete(face_attempts.LOG, {'capture': doc.name, 'kind': face_offline.HAND})
+    return True
 
 
 def _complete_hand_row(doc, probe, score):
@@ -562,41 +659,42 @@ def _complete_hand_row(doc, probe, score):
     return True
 
 
-def _recheck_failed(name, tries):
-    if tries < RECHECK_TRIES:
-        frappe.db.set_value(QUEUE, name, 'check_tries', tries)
-        queue_recheck(name, tries)
-        return 'retry'
+def _give_up(name, tries):
     doc = frappe.get_doc(QUEUE, name)
-    doc.check_tries, doc.state, doc.reason = tries, 'Needs review', 'server_check_failed'
+    doc.state, doc.reason = 'Needs review', 'server_check_failed'
     doc.employee, doc.suggested_employee, doc.candidates = None, None, '[]'
     doc.note = face_queue.rules.join_notes(doc.note or '', REASONS['server_check_failed'])
-    doc.phone_claim = doc.phone_points = None
     face_queue._save(doc)
+    _forget_kept(name)
     face_queue.tell_approvers(doc, doc.captured_by)
     face_phone.alert('face-recheck-failed', 'A synced face capture could not be checked by the server',
                      f'The background re-check failed {tries} times; the capture waits for the project manager. '
                      'See the Error Log ("Face re-check of a synced capture failed").')
-    return 'to_pm'
 
 
 def sweep_checking(user=None, limit=50):
-    """Queues the re-check again for captures still `Checking` STALE_MINUTES after their last change (a job lost
-    with a restarted worker). Runs every five minutes where the scheduler runs, and for the person's own captures at
-    each of their syncs and state questions (the test site runs no scheduler)."""
-    filters = {'state': CHECKING, 'modified': ['<', add_to_date(now_datetime(), minutes=-STALE_MINUTES)]}
-    if user:
-        filters['captured_by'] = user
-    rows = frappe.get_all(QUEUE, filters=filters, fields=['name', 'check_tries'], order_by='modified asc', limit=limit)
-    for row in rows:
-        queue_recheck(row.name, int(row.check_tries or 0))
-    return len(rows)
+    """Queues the drain job again for every site with captures still `Checking` `recheck_stale_minutes` after they
+    were due (a job lost with a restarted worker, or refused by a full queue). Runs every five minutes where the
+    scheduler runs, and for the person's own captures at each of their syncs and state questions (the test site runs
+    no scheduler). Never fails the call it runs in."""
+    try:
+        minutes = face_service.all_rules()['recheck_stale_minutes']
+        filters = {'state': CHECKING, 'next_check_at': ['<=', add_to_date(now_datetime(), minutes=-minutes)]}
+        if user:
+            filters['captured_by'] = user
+        sites = sorted({r.site for r in frappe.get_all(QUEUE, filters=filters, fields=['site'], limit=limit)
+                        if r.site})
+        return sum(1 for site in sites if queue_recheck(site, again=True))
+    except Exception:
+        frappe.log_error(title='Face re-check sweep failed')
+        return 0
 
 
 def capture_states(capture_ids):
-    """`face_capture_states`: where the person's own synced captures stand (P158 6(b)): the same answer as the sync
-    gave, `state` `Checking` until the re-check has decided, then `Matched` (with `entry`) or `Needs review` (with
-    `reason`), and the worker's standing once decided. Unknown IDs and other people's captures answer `unknown`."""
+    """`face_capture_states` (POST): where the person's own synced captures stand (P158 6(b)): the same answer as the
+    sync gave, `state` `Checking` until the re-check has decided, then `Matched` (with `entry`) or `Needs review`
+    (with `reason`), and the worker's standing once decided while the worker is still one this person may record.
+    Unknown IDs and other people's captures answer `unknown`."""
     user = require_user()
     ids = capture_ids
     if isinstance(ids, str):
@@ -618,7 +716,7 @@ def capture_states(capture_ids):
             continue
         doc = frappe.get_doc(QUEUE, found[cid].name)
         item = _result(doc)
-        if doc.state != CHECKING and doc.claimed_employee:
+        if doc.state != CHECKING and doc.claimed_employee and own_worker(doc.site, user, doc.claimed_employee):
             item['standing'] = face_attempts.standing(doc.claimed_employee, limits)
         answer.append(item)
     return {'captures': answer}
@@ -645,6 +743,10 @@ def hand_review(user, site):
     hands = face_attempts.hand_count(user, window_from)
     marks = frappe.db.count('Field Attendance Entry', {'captured_by': user, 'entry_type': 'Team',
                                                        'captured_at': ['>=', window_from]})
+    # Captures still being checked in the background (P158 6(b)) are team marks too; else the share would count
+    # their hand marks against too few marks.
+    marks += frappe.db.count(QUEUE, {'captured_by': user, 'source': 'Phone sync', 'state': CHECKING,
+                                     'captured_at': ['>=', window_from]})
     percent = limits['hand_mark_review_percent']
     if not face_offline.review_reached(hands, marks, percent):
         return False

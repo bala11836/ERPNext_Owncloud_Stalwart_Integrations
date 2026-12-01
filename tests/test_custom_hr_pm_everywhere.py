@@ -189,7 +189,11 @@ class RemovedSupervisor(More):
         # P158 6(b): the server's re-check runs in the background; run the job's decision as the worker would.
         self.frappe.queued.clear()
         doc = Doc(self.saved[-1], name='FFC-9')
-        return sync._decide_removed(doc, json.loads(doc['phone_claim'])['claim'],
+        kept = {}
+        for args in self.frappe.set_values:  # written with db.set_value, so the capture's history keeps no copy
+            if args[0] == 'Field Face Capture' and isinstance(args[2], dict):
+                kept.update(args[2])
+        return sync._decide_removed(doc, json.loads(kept['phone_claim'])['claim'],
                                     server or {'decision': 'match', 'employee': 'EMP-1', 'score': 0.7})
 
     def test_a_capture_taken_before_the_removal_waits_for_the_project_manager(self):
@@ -197,7 +201,7 @@ class RemovedSupervisor(More):
         arrived, queued = self.checking
         self.assertEqual((arrived['state'], arrived['reason']), ('Checking', 'supervisor_removed'),
                          'P158 6(b): the sync answers at once; the re-check follows in the background')
-        self.assertEqual([m for m, kw in queued], ['erpnext_drive_integrations.custom_hr.face_sync.recheck_capture'])
+        self.assertEqual([m for m, kw in queued], ['erpnext_drive_integrations.custom_hr.face_sync.drain_site'])
         last = self.saved[-1]
         self.assertEqual((last['state'], last['reason'], last['captured_by'], last['suggested_employee'], last['result']),
                          ('Needs review', 'supervisor_removed', 'gone@x', 'EMP-1', 'agrees'))

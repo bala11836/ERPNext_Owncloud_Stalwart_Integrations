@@ -101,6 +101,11 @@ def last_recognition(employee, user, site, before):
     for filters in ({'employee': employee}, {'captured_by': user, 'site': site}):
         found.append(_latest('Field Attendance Entry', dict(filters, face_chosen_by='matched',
                                                             captured_at=['<=', before]), 'captured_at'))
+    # A synced recognition still being checked in the background (P158 6(b)) ends it too: the phone recognised the
+    # worker and the supervisor moved on.
+    found.append(_latest('Field Face Capture', {'captured_by': user, 'site': site, 'state': 'Checking',
+                                                'phone_how': 'recognised', 'captured_at': ['<=', before]},
+                         'captured_at'))
     # An online check the server matched, by this person at this site, ends the session too.
     found.append(_latest(LOG, {'kind': face_offline.MATCH, 'recorded_by': user, 'site': site, 'at': ['<=', before]},
                          'at'))

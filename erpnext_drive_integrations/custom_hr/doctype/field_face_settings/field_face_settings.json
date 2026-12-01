@@ -28,7 +28,9 @@
     "section_5",
     "identify_per_hour",
     "capture_per_hour",
-    "enrol_per_hour"
+    "enrol_per_hour",
+    "recheck_tries",
+    "recheck_stale_minutes"
   ],
   "fields": [
     {
@@ -209,6 +211,22 @@
       "reqd": 1,
       "default": "40",
       "description": "Default 40; allowed 5 to 200. Face_enrol."
+    },
+    {
+      "fieldname": "recheck_tries",
+      "label": "Tries of the server's re-check of a synced capture",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "3",
+      "description": "Default 3; allowed 1 to 5. After this many failed tries the capture waits for the project manager (nothing to approve, only to reject) and the admin is alerted."
+    },
+    {
+      "fieldname": "recheck_stale_minutes",
+      "label": "Minutes before a waiting re-check is queued again",
+      "fieldtype": "Int",
+      "reqd": 1,
+      "default": "5",
+      "description": "Default 5; allowed 2 to 30. Also the wait after each failed try (times the tries so far)."
     }
   ],
   "permissions": [

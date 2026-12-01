@@ -35,7 +35,7 @@ from erpnext_drive_integrations.custom_hr import domain, face, face_crowd, face_
 from erpnext_drive_integrations.custom_hr.access import (HR_ROLES, is_hr_or_admin, is_manager, refuse_project_manager,
                                                          require_site, require_user, site_access, site_ids,
                                                          supervised_users)
-from erpnext_drive_integrations.custom_hr.face_engine import EngineMissing, load
+from erpnext_drive_integrations.custom_hr.face_engine import NOT_READY, EngineMissing, load
 
 ENROLMENT = 'Field Face Enrolment'
 CONSENT = 'Biometric Consent'
@@ -123,6 +123,13 @@ def engine():
         return load(config())
     except EngineMissing as error:
         refuse(str(error), 'engine_off')
+
+
+def engine_configured():
+    """Refuses (`engine_off`) when no face engine is configured, without building it (the sync, which no longer reads
+    photos itself, P158 6(b))."""
+    if not str((config() or {}).get('engine') or '').strip():
+        refuse(NOT_READY, 'engine_off')
 
 
 def checked(fn, *args, **kwargs):

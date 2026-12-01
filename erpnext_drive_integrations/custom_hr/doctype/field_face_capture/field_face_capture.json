@@ -43,6 +43,7 @@
     "hr_told",
     "alignment",
     "check_tries",
+    "next_check_at",
     "phone_claim",
     "phone_points",
     "taken_long_ago"
@@ -296,6 +297,14 @@
       "read_only": 1,
       "default": "0",
       "description": "P158: how many times the background re-check of this synced capture failed and was tried again."
+    },
+    {
+      "fieldname": "next_check_at",
+      "label": "Server re-check due",
+      "fieldtype": "Datetime",
+      "read_only": 1,
+      "search_index": 1,
+      "description": "P158: when the background re-check takes this capture (again); while a try runs, the time after which it may be taken again."
     },
     {
       "fieldname": "phone_claim",

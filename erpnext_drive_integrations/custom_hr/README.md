@@ -592,10 +592,12 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
 
 Every limit of face attendance is an admin setting in the Single doctype **Field Face Settings** (`/app/field-face-settings`),
 with a default and an allowed range checked when it is saved (`face_settings.py`). The **security numbers** (marked
-"owner") can be changed only by the owner: a user listed in the private site config `custom_hr_owners` on the server
-(set there, never from the Desk; the user Administrator only while the site is installed or migrated); HR managers and
-the admin change the others. A security number written around the page (one that differs from the newest settings
-version) is not used, and the admin is alerted.
+"owner") can be changed only by the owner: named in the private site config `custom_hr_owners` on the server as
+`{"user", "sub"}` (the ERP user and their sign-in subject; set there, never from the Desk) and signed in through the
+sign-in service as that subject in the same session (the user Administrator only while the site is installed or
+migrated); HR managers and the admin change the others. A security number written around the page (one that differs
+from the newest settings version) is not used, a save is compared with that version, and the hourly check tells the
+admin.
 Every change is kept in the version history (who, what, when). On install and every migrate the values in force are
 written into empty fields; until then, for `match_line` and `match_margin`, the older site config `custom_hr_face` ->
 `thresholds` (`match`, `margin`) is read, except that `match` 0.40, the server's old default, gives way to the new
@@ -642,7 +644,9 @@ list.
 
 - **Written around the page** (a script, a direct database write): a stored value out of range falls back to its
   default, key by key; a security setting that differs from the newest settings version is not used (the version's
-  value is). Both alert the admin. A migrate also alerts when server scripts are switched on (`server_script_enabled`).
+  value is), and a save of the page is compared with that version. The hourly `app_settings.check_settings` tells the
+  admin once and closes the alert when all is well. A migrate also alerts when server scripts are switched on
+  (`server_script_enabled`).
 - **Enforced where:** `auto_check_out_hours` and `location_max_age_minutes` by the server too (the stricter of the
   setting in force at the capture and now); `trace_visible_to` by the server (a task's trail is answered only to the
   people it names); `key_unused_days` by the app until the server's device keys (P82) are built; `chat_one_to_one`

@@ -46,7 +46,7 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 | `client_id` | yes | The OAuth client's ID, 8 to 40 small letters or digits. Not a secret; the app build carries the same (`erpClientId`) |
 | `package` | for the link file | The Android app ID (`erpAppId`) |
 | `fingerprints` | for the link file | SHA-256 fingerprint(s) of the app's signing certificate(s), `AA:BB:...` (32 pairs). Never in this repository; see `docs/sop/native-app-link.md` |
-| `link_path` | no | The return link's path (`erpAppLinkPath`), default `/signed-in` (since 1 December 2026; before, `/app/signed-in`). Never under `/app`, `/desk` or `/api` (refused): Frappe 16 redirects `/app/*` to `/desk/*` with the query, so a return link opened in a browser would carry the sign-in code into the Desk. `/signed-in` is a plain page (`www/signed_in`) that drops the code from the address bar and says "Open the app"; the sign-in gate lets exactly that path through. Its host is always the site's own `host_name` |
+| `link_path` | no | The return link's path (`erpAppLinkPath`), default `/signed-in` (since 1 December 2026; before, `/app/signed-in`). Only `/signed-in` is accepted: Frappe 16 redirects `/app/*` to `/desk/*` with the query, so a return link opened in a browser would carry the sign-in code into the Desk. `/signed-in` is a plain page (`www/signed_in`) that drops the code from the address bar and says "Open the app"; the sign-in gate lets exactly that path through. Its host is always the site's own `host_name` |
 | `app_name` | no | The client's name in the Desk, default `Unformat app` |
 | `under_test` | no | `true` on production while the app is under test (P38): the client stays blocked there; a marked test copy opens it |
 

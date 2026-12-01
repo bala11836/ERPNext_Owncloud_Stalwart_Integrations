@@ -13,8 +13,8 @@ discussion that led to a decision is not repeated here.
   browser (the app not installed, or Android did not verify the link) the sign-in code was carried into the Desk and
   through the sign-in gate. `/signed-in` is a plain page (`www/signed_in`) that removes the code from the address bar
   without reading it and says "Open the app"; the sign-in gate lets exactly that path through
-  (`deployment/config/proxy/identity-apps.yaml`), as `/mail-signed-in` for the mail sign-in (P148). A return path
-  under `/app`, `/desk` or `/api` is now refused in the profile. No transition period: the app is on the test site
+  (`deployment/config/proxy/identity-apps.yaml`), as `/mail-signed-in` for the mail sign-in (P148). Only `/signed-in`
+  is accepted in the profile (the path the gate lets through; an allow list, not a block list). No transition period: the app is on the test site
   only, and the build's `erpAppLinkPath` changes in the same round.
 - **PKCE, checked at the same time:** Frappe 16.60.2's own server does not require PKCE (it saves a challenge only
   when one is sent and accepts `plain`), so a public client's code could be redeemed without a verifier. Our app
@@ -87,6 +87,33 @@ discussion that led to a decision is not repeated here.
     Frappe's rate limiter the download refuses rather than serve unlimited.
   - **`latest_app_version` is the release the page really offers**, left out when none; the default announcement
     role is `HR User` only.
+- **After a second review (same day):**
+  - **The owner is bound to the sign-in identity, not to an ERP account.** `custom_hr_owners` entries are
+    `{"user": ..., "sub": ...}`: the ERP user and the sign-in service's subject. `is_owner` is true only in that
+    user's own session made by a verified sign-in as that subject (the session records its `sub`); a password
+    session, or an ERP account renamed or made again under the owner's name by an admin, is not the owner. The cost:
+    whoever administers the sign-in service can sign in as anyone, so is in effect the owner too (SOP).
+  - **A save compares the security settings with the newest settings version**, not with the database, so a value
+    written around the page cannot become official through someone else's save; only the owner can make it so.
+  - **The admin is told once, hourly** (`app_settings.check_settings`), not on every read: a read may be rolled back
+    and happens at every capture. The alert closes when all is well again.
+  - **A task's trail is at permlevel 1** (System Manager only) in REST and the Desk; the app call answers it by
+    `trace_visible_to`. Frappe's permission levels are per role, so "all" applies to the app call only.
+  - **PKCE S256 also for every OAuth client our code made** (by its `software_id`), whatever the site config lists;
+    when it cannot be read, the rule applies (fails closed).
+  - **The return path is an allow list:** only `/signed-in`.
+  - **Release together:** the promotion plan for the return path says to release the app build that uses
+    `/signed-in` in the same batch (an older build stops signing in).
+  - **Real client addresses are now stored.** With the web server taking the address from the proxy's
+    X-Forwarded-For, Frappe's Access Log and Activity Log, the rate limits, `restrict_ip` checks and the onboarding
+    replies' event rows (`onboarding/respond.py`, `ip`) hold each person's own address, no longer the proxy's.
+    That is personal data: it stays under the same access and retention as those logs, and is named in the privacy
+    notice when the notice is written. A user whose "Restrict IP" names the proxy's network would be refused after
+    the release: `operations/release_checks.users_restricted_to_network` lists them first (a release step).
+  - **Not done (optional): the address bar's code in the access log.** `/signed-in?code=...` still reaches the proxy's
+    and web server's access logs with its query when the link opens in a browser. The code is single-use and bound to
+    PKCE, so it is useless without the app's verifier; leaving it out of the logs needs a log format per path, noted
+    for later.
 - **Where:** `custom_hr/app_settings.py`, `app_start.py`, `mail_reach.py`, `app_release.py`, `access.py`
   (`is_owner`), `team_tasks/api.py` (the trail), the ERP stack's web server inputs, the doctypes Phone App Settings, Phone App
   Module Rule and Phone App Settings Version, `checkout.py`, `domain.py`, `service.py`, `face_phone.py`

@@ -12,9 +12,11 @@ face numbers. A change reaches every phone at its next start, so a person decide
 
 - **Admin** (System Manager): changes the settings.
 - **Owner:** the security settings (marked "the owner only": the lock numbers, the photo size, the days a phone key
-  may stay unused, the release's SHA-256, and the face numbers on Field Face Settings). The owner is a user listed in
-  the server's private site config `custom_hr_owners` (set on the server, never from the Desk) who also holds the
-  System Manager role.
+  may stay unused, the release's SHA-256, and the face numbers on Field Face Settings). The owner is named in the
+  server's private site config `custom_hr_owners` (set on the server, never from the Desk) as
+  `{"user": <ERP user>, "sub": <the sign-in service's subject>}`, holds the System Manager role, and must be signed in
+  through the sign-in service (a password session is not the owner). Whoever administers the sign-in service can
+  sign in as anyone, so is in effect the owner too: keep that role to the owner.
 - **HR managers** can read the settings.
 
 ## When
@@ -48,9 +50,10 @@ Note why a security setting was changed in the private records.
 
 - Set the value back to the earlier one (the settings version shows what it was) and save. The phones take it at
   their next start.
-- **An admin alert "A security setting was changed outside its page"** (or "A face security number ..."): someone
-  wrote a security value without the page. It is not used. Find out who (the database and server logs), tell the
-  owner, and have the owner save the page with the right value.
+- **An admin alert "A security setting was changed outside its page"** (raised by the hourly check): someone wrote a
+  security value without the page. It is not used, and the page refuses other saves until it is back to the newest
+  version's value. Find out who (the database and server logs), tell the owner, and have the owner save the page with
+  the right value. The alert closes by itself at the next hourly check.
 - **An admin alert "A phone app setting is out of range":** a stored value is outside its range, so its default
   applies. Open the page, correct it and save.
 

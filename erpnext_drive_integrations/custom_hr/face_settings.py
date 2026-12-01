@@ -175,26 +175,26 @@ def _legacy():
     return (frappe.conf.get('custom_hr_face') or {}).get('thresholds') or {}
 
 
-def values(trust_stored=False):
+def values(trust_stored=False, report=None):
     """All settings of this site. A stored value that is somehow out of range (written around the form) falls back
     to the default rather than breaking face attendance. A security number that differs from the newest settings
-    version (written around the page) is held at the version's value and the admin is alerted (P141), unless
-    `trust_stored` (right after the page's own checked save)."""
+    version (written around the page) is held at the version's value (P141), unless `trust_stored` (right after the
+    page's own checked save); the hourly app_settings.check_settings tells the admin. `report`, a dict, receives the
+    held keys under `held`."""
     stored, legacy = _stored(), _legacy()
     try:
         found = resolve(stored, legacy)
     except SettingError:
         found = resolve({}, legacy)
+    held = []
     if not trust_stored:
         from erpnext_drive_integrations.custom_hr import app_settings
         record = (app_settings.newest_record() or {}).get('face') or {}
         held = [key for key in OWNER_ONLY if key in record and found.get(key) != record[key]]
         for key in held:
             found[key] = record[key]
-        if held:
-            app_settings.alert('face-settings-held', 'A face security number was changed outside its page',
-                               'Not used, because it differs from the newest settings version: ' + ', '.join(held)
-                               + '. Check who changed it; only the owner changes these, on the page.')
+    if report is not None:
+        report.update(held=held)
     return found
 
 

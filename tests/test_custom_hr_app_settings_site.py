@@ -25,7 +25,9 @@ FRESH = (f'{PKG}.access', f'{PKG}.app_release', f'{PKG}.app_start',
          f'{PKG}.doctype.phone_app_settings_version.phone_app_settings_version',
          f'{PKG}.doctype.field_face_settings.field_face_settings')
 FAKED = ('frappe', 'frappe.utils', 'frappe.utils.response', 'frappe.model', 'frappe.model.document',
-         'frappe.rate_limiter', 'werkzeug', 'werkzeug.wrappers', 'erpnext_drive_integrations.admin_alerts.api')
+         'frappe.rate_limiter', 'werkzeug', 'werkzeug.wrappers', 'erpnext_drive_integrations.admin_alerts.api',
+         'erpnext_drive_integrations.portal.sso')
+OWNERS = ({'user': 'owner@x', 'sub': 'sub-owner'},)
 
 
 class Refused(Exception):
@@ -61,9 +63,11 @@ class Site:
                       'hr@x': Row(enabled=1, full_name='A Person'), 'gone@x': Row(enabled=0)}
         self.alerts, self.logged, self.sent = [], [], []
         self.folder = folder
+        # The sign-in subject of each person's current session (portal.sso.session_subject); none: a password session.
+        self.subjects = {'owner@x': 'sub-owner', 'admin@x': 'sub-admin'}
 
 
-def install(site, owners=('owner@x',), limiter=True):
+def install(site, owners=OWNERS, limiter=True):
     """A fake Frappe for `site`, put in sys.modules; the modules under test are imported fresh on it."""
     frappe = types.ModuleType('frappe')
     frappe.conf = {'custom_hr_owners': list(owners)}
@@ -186,10 +190,12 @@ def install(site, owners=('owner@x',), limiter=True):
     alerts = types.ModuleType('erpnext_drive_integrations.admin_alerts.api')
     alerts.enabled = lambda: True
     alerts.validate = lambda body: body
-    alerts.upsert = lambda source, body: site.alerts.append(body['key'])
+    alerts.upsert = lambda source, body: site.alerts.append((body['key'], body['state']))
+    sso = types.ModuleType('erpnext_drive_integrations.portal.sso')
+    sso.session_subject = lambda: site.subjects.get(frappe.session.user)
     modules = {'frappe': frappe, 'frappe.utils': utils, 'frappe.utils.response': response, 'frappe.model': model,
                'frappe.model.document': document, 'werkzeug': werkzeug, 'werkzeug.wrappers': wrappers,
-               'erpnext_drive_integrations.admin_alerts.api': alerts}
+               'erpnext_drive_integrations.admin_alerts.api': alerts, 'erpnext_drive_integrations.portal.sso': sso}
     if limiter:
         modules['frappe.rate_limiter'] = limiter_module
     else:
@@ -198,6 +204,8 @@ def install(site, owners=('owner@x',), limiter=True):
     sys.modules.update(modules)
     import erpnext_drive_integrations.admin_alerts as package
     package.api = alerts
+    import erpnext_drive_integrations.portal as portal
+    portal.sso = sso
     for name in FRESH:
         forget(name)
     if not limiter:  # whatever imported it meanwhile: this site has no rate limiter
@@ -221,7 +229,9 @@ class SiteTest(unittest.TestCase):
     def setUp(self):
         saved = {name: sys.modules.get(name) for name in FAKED + FRESH}
         import erpnext_drive_integrations.admin_alerts as package
+        import erpnext_drive_integrations.portal as portal
         had_api = getattr(package, 'api', None)
+        had_sso = getattr(portal, 'sso', None)
 
         def restore():
             for name, module in saved.items():
@@ -229,11 +239,12 @@ class SiteTest(unittest.TestCase):
                     sys.modules.pop(name, None)
                 else:
                     sys.modules[name] = module
-            if had_api is None:
-                if hasattr(package, 'api'):
-                    del package.api
-            else:
-                package.api = had_api
+            for holder, name, had in ((package, 'api', had_api), (portal, 'sso', had_sso)):
+                if had is None:
+                    if hasattr(holder, name):
+                        delattr(holder, name)
+                else:
+                    setattr(holder, name, had)
         self.addCleanup(restore)
         folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, folder, True)
@@ -269,12 +280,31 @@ class SiteTest(unittest.TestCase):
 class Owner(SiteTest):
     def test_only_a_user_listed_on_the_server_is_the_owner(self):
         access = self.fresh('access')
+        self.frappe.session.user = 'owner@x'
         self.assertTrue(access.is_owner('owner@x'))
+        self.frappe.session.user = 'admin@x'
         self.assertFalse(access.is_owner('admin@x'))  # a System Manager is the admin, not the owner
-        self.frappe.conf['custom_hr_owners'].append('gone@x')
+        self.assertFalse(access.is_owner('owner@x'))  # only the owner's own session proves it
+        self.frappe.conf['custom_hr_owners'] = [{'user': 'gone@x', 'sub': 'sub-gone'}]
+        self.site.subjects['gone@x'] = 'sub-gone'
+        self.frappe.session.user = 'gone@x'
         self.assertFalse(access.is_owner('gone@x'))  # a disabled user is nobody's owner
-        self.frappe.conf['custom_hr_owners'] = 'owner@x'  # not a list: nobody
+        self.frappe.session.user = 'owner@x'
+        for owners in ('owner@x', ['owner@x'], [{'user': 'owner@x'}], [{'user': 'owner@x', 'sub': ' '}]):
+            self.frappe.conf['custom_hr_owners'] = owners  # no sign-in subject bound: nobody
+            self.assertFalse(access.is_owner('owner@x'), owners)
+
+    def test_the_owner_is_bound_to_the_sign_in_identity(self):
+        # An admin who renames the owner's ERP account and makes a new one under the owner's name, or sets its
+        # password, signs in as another subject (or with a password, as none): not the owner.
+        access = self.fresh('access')
+        self.frappe.session.user = 'owner@x'
+        self.site.subjects['owner@x'] = 'sub-admin'
         self.assertFalse(access.is_owner('owner@x'))
+        del self.site.subjects['owner@x']  # a password session
+        self.assertFalse(access.is_owner('owner@x'))
+        self.site.subjects['owner@x'] = 'sub-owner'
+        self.assertTrue(access.is_owner('owner@x'))
 
     def test_administrator_only_while_installing_or_migrating(self):
         access = self.fresh('access')
@@ -362,25 +392,42 @@ class Versions(SiteTest):
 
 
 class AroundThePage(SiteTest):
-    def test_a_security_value_written_without_the_page_is_not_used_and_alerted(self):
+    def test_a_security_value_written_without_the_page_is_not_used_and_alerted_hourly(self):
         self.save_page('Phone App Settings', {'lock_misses': 5}, 'admin@x')
         self.site.singles['Phone App Settings']['lock_misses'] = 10  # a script wrote it
         self.a.forget_newest()
         self.assertEqual(self.a.values()['lock_misses'], 5)
-        self.assertIn('phone-app-settings-held', self.site.alerts)
+        self.assertEqual(self.site.alerts, [])  # a read never alerts (it may be rolled back, and it is at every capture)
+        self.assertEqual(self.a.check_settings()['held'], ['lock_misses'])
+        self.assertIn(('phone-app-settings-held', 'open'), self.site.alerts)
+
+    def test_someone_elses_save_cannot_make_the_written_value_official(self):
+        self.save_page('Phone App Settings', {'lock_misses': 5}, 'admin@x')
+        self.site.singles['Phone App Settings']['lock_misses'] = 10  # a script wrote it
+        with self.assertRaises(Refused):  # compared with the newest version, not with the database
+            self.save_page('Phone App Settings', {'remind_hours': 4}, 'admin@x')
+        self.save_page('Phone App Settings', {'lock_misses': 5, 'remind_hours': 4}, 'admin@x')  # back to the version
+        self.save_page('Phone App Settings', {'lock_misses': 10}, 'owner@x')  # the owner may make it official
+        self.assertEqual(self.a.values()['lock_misses'], 10)
+        self.a.check_settings()
+        self.assertEqual(self.site.alerts[-2:], [('phone-app-settings-held', 'resolved'),
+                                                ('phone-app-settings-invalid', 'resolved')])
 
     def test_a_face_number_written_without_the_page_too(self):
         self.save_page('Field Face Settings', {'reregistration_days': 9}, 'admin@x')
         self.site.singles['Field Face Settings']['match_line'] = 0.39
         self.a.forget_newest()
         self.assertEqual(self.face.values()['match_line'], 0.45)
-        self.assertIn('face-settings-held', self.site.alerts)
+        self.assertEqual(self.a.check_settings()['held'], ['match_line'])
+        with self.assertRaises(Refused):
+            self.save_page('Field Face Settings', {'reregistration_days': 10}, 'admin@x')
 
     def test_an_out_of_range_value_falls_back_alone(self):
         self.site.singles['Phone App Settings'].update(remind_hours=99, chat_keep_days=9)
         found = self.a.values()
         self.assertEqual((found['remind_hours'], found['chat_keep_days']), (2, 9))
-        self.assertIn('phone-app-settings-invalid', self.site.alerts)
+        self.assertEqual(self.a.check_settings()['bad'], ['remind_hours'])
+        self.assertIn(('phone-app-settings-invalid', 'open'), self.site.alerts)
 
 
 class StartAnswer(SiteTest):

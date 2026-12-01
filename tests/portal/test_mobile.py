@@ -40,6 +40,11 @@ class FakeDB:
     def get_value(self, doctype, name, fields, as_dict=False):
         if doctype == 'User':
             return self.users.get(name)
+        if doctype == 'OAuth Client':
+            found = getattr(self, 'clients', {}).get(name)
+            if isinstance(found, Exception):
+                raise found
+            return found
         token = self.tokens.get(name)
         if token is None:
             return None
@@ -68,6 +73,7 @@ frappe.get_request_header = lambda name, default='': frappe.local.headers.get(na
 
 APP = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
+sys.path.insert(0, str(APP.parents[1]))  # the repository, so the file also runs as a script
 from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
 
 SECOND, HOV, OTHER = 'second-client', 'onboarding-client', 'other-client'
@@ -128,7 +134,7 @@ class MobileBindingTests(unittest.TestCase):
     def add_browser(self, bid='browser-a', user='user-a', sid='sid-a'):
         with sso.registry() as db:
             db.execute('INSERT INTO browsers VALUES(?,?,0,?)', (bid, user, int(time.time())))
-            db.execute('INSERT INTO sessions VALUES(?,?,?,?,?,?)',
+            db.execute('INSERT INTO sessions(site,hash,browser,oidc_sid,user,created) VALUES(?,?,?,?,?,?)',
                        ('erp.internal', sso.digest(sid), bid, 'oidc-' + bid, user, int(time.time())))
 
     def authorize(self, client, code='code-1', method='S256'):
@@ -160,6 +166,25 @@ class MobileBindingTests(unittest.TestCase):
     def assertRefused(self, fn, *args):
         with self.assertRaises(frappe.AuthenticationError):
             fn(*args)
+
+    # ---- the sign-in subject of a session (P141 review: the owner is bound to it) ---------------
+    def test_a_session_knows_its_sign_in_subject_and_a_password_session_has_none(self):
+        frappe.conf.cloud_sso_enforced = 1
+        with sso.registry() as db:
+            db.execute('INSERT INTO browsers VALUES(?,?,0,?)', ('browser-o', 'owner-a', int(time.time())))
+            db.execute('INSERT INTO sessions(site,hash,browser,oidc_sid,user,created,sub) VALUES(?,?,?,?,?,?,?)',
+                       ('erp.internal', sso.digest('sid-o'), 'browser-o', 'oidc-o', 'owner-a', int(time.time()), 'sub-1'))
+        frappe.session = Bag(user='owner-a', sid='sid-o')
+        self.assertEqual(sso.session_subject(), 'sub-1')
+        frappe.session = Bag(user='owner-a', sid='password-session')  # no record: not made by a verified sign-in
+        self.assertIsNone(sso.session_subject())
+        frappe.session = Bag(user='user-a', sid='sid-a')  # a session from before the column: no subject
+        self.assertIsNone(sso.session_subject())
+        frappe.session = Bag(user='someone-else', sid='sid-o')  # the record names another user
+        self.assertIsNone(sso.session_subject())
+        frappe.conf.cloud_sso_enforced = 0
+        frappe.session = Bag(user='owner-a', sid='sid-o')
+        self.assertIsNone(sso.session_subject())
 
     # ---- approved apps work --------------------------------------------------------------------
     def test_old_switch_name_still_works_until_the_site_config_is_renamed(self):
@@ -221,6 +246,21 @@ class MobileBindingTests(unittest.TestCase):
         # The same session with S256 is accepted, so the refusals above are the PKCE rule's, not the session's.
         mobile.code_created(Bag(client=HOV, user='user-a', authorization_code='c', code_challenge='challenge',
                                 code_challenge_method='S256'))
+
+    def test_a_client_our_code_made_needs_s256_whatever_the_site_config_lists(self):
+        # P141 review: the rule must not switch off when the site config stops listing the client.
+        from erpnext_drive_integrations.portal import native_app
+        frappe.session = Bag(user='user-a', sid='sid-a')
+        frappe.db.clients = {'madebyus01': native_app.SOFTWARE_ID, 'someoneelse': 'other.software'}
+        unlisted = lambda client, method: mobile.code_created(Bag(  # noqa: E731
+            client=client, user='user-a', authorization_code='c', code_challenge='x' if method else None,
+            code_challenge_method=method))
+        self.assertRefused(unlisted, 'madebyus01', None)
+        self.assertRefused(unlisted, 'madebyus01', 'plain')
+        unlisted('madebyus01', 'S256')  # S256 passes; an unlisted client needs no app session
+        unlisted('someoneelse', None)  # another tool's client is not ours to judge
+        frappe.db.clients['broken'] = RuntimeError('no database')
+        self.assertRefused(unlisted, 'broken', None)  # cannot tell: fails closed
 
     def test_fresh_passkey_session_required(self):
         frappe.session = Bag(user='user-a', sid='no-such-session')

@@ -129,6 +129,8 @@ class Description(unittest.TestCase):
             {'client_id': 'nativeapp01', 'link_path': '/desk/signed-in'},
             {'client_id': 'nativeapp01', 'link_path': '/api/method/x'},
             {'client_id': 'nativeapp01', 'link_path': '/app'},
+            {'client_id': 'nativeapp01', 'link_path': '/signed-in-too'},  # only the exempted path, nothing else
+            {'client_id': 'nativeapp01', 'link_path': '/welcome'},
             {'client_id': 'nativeapp01', 'secret': 'x'},
             ['nativeapp01'],
         ]
@@ -181,8 +183,8 @@ class Client(unittest.TestCase):
             'skip_authorization': 1, 'redirect_uris': LIVE, 'default_redirect_uri': LIVE})
 
     def test_the_return_link_is_on_the_sites_own_https_host(self):
-        app = native_app.read(dict(APP, link_path='/m/back'))
-        self.assertEqual(native_app.redirect_uri(app, 'https://test.example.com:8443/'), 'https://test.example.com:8443/m/back')
+        app = native_app.read(dict(APP, link_path='/signed-in'))
+        self.assertEqual(native_app.redirect_uri(app, 'https://test.example.com:8443/'), 'https://test.example.com:8443/signed-in')
         for wrong in ('http://erp.example.com', '', None, 'erp.example.com'):
             with self.assertRaises(native_app.ConfigError):
                 native_app.redirect_uri(app, wrong)

@@ -38,6 +38,8 @@ website_route_rules = [{"from_route": "/field-team", "to_route": "field_team"},
 
 # Run on the server; no open browser or phone connection is required.
 scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr.checkout.close_due_entries"]},
+                    # P141 review: settings written around their pages, told to the admin once
+                    "hourly": ["erpnext_drive_integrations.custom_hr.app_settings.check_settings"],
                     "daily": ["erpnext_drive_integrations.custom_hr.face_queue.purge_rejected",
                               "erpnext_drive_integrations.custom_hr.request_log.purge",
                               # P135: field attendance phones and the offline face rules

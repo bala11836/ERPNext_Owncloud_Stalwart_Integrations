@@ -193,6 +193,17 @@ class SettingsInForce(unittest.TestCase):
         self.assertEqual(domain.checkout_time(check_in, check_in + timedelta(hours=11)), check_in + timedelta(hours=11))
 
 
+class ProxyNetworkRestriction(unittest.TestCase):
+    def test_a_restrict_ip_naming_the_proxy_network_is_found(self):
+        from erpnext_drive_integrations.operations import release_checks as r
+        net = '10.44.0.0/24'
+        for named in ('10.44.', '10.44.0.7', '10.44.0.0/16', '192.168.1.1, 10.44.0', '10.4'):
+            self.assertTrue(r.names_network(named, net), named)
+        for other in ('', None, '192.168.', '10.45.', '10.44.1.0/24', '10.440'):
+            self.assertFalse(r.names_network(other, net), other)
+        self.assertTrue(r.names_network('10.', '10.0.0.0/8'))  # a large network by its range
+
+
 class StartAnswer(unittest.TestCase):
     def test_the_organisations_words_most_senior_first(self):
         self.assertEqual(app_start.role_words({'System Manager', 'HR Manager'}), ['Admin', 'HR Head'])
@@ -321,6 +332,15 @@ class Records(unittest.TestCase):
         doc = json.loads((HR / 'doctype/phone_app_settings_version/phone_app_settings_version.json').read_text(encoding='utf-8'))
         self.assertFalse(any(p.get('write') or p.get('create') or p.get('delete') for p in doc['permissions']))
         self.assertTrue(next(f for f in doc['fields'] if f['fieldname'] == 'version').get('unique'))
+
+    def test_a_tasks_trail_is_kept_from_rest_and_the_desk_for_all_but_system_managers(self):
+        # P141 review: trace_visible_to is applied by the app call; Frappe strips a permlevel-1 field elsewhere.
+        doc = json.loads((ROOT / 'erpnext_drive_integrations/team_tasks/doctype/team_task/team_task.json')
+                         .read_text(encoding='utf-8'))
+        trail = next(f for f in doc['fields'] if f['fieldname'] == 'trail')
+        self.assertEqual(trail.get('permlevel'), 1)
+        level_one = [p for p in doc['permissions'] if p.get('permlevel') == 1]
+        self.assertEqual([(p['role'], p.get('read'), p.get('write')) for p in level_one], [('System Manager', 1, None)])
 
     def test_the_readme_lists_every_setting(self):
         text = (HR / 'README.md').read_text(encoding='utf-8')

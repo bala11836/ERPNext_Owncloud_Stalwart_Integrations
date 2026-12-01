@@ -14,6 +14,9 @@ class FieldFaceSettings(Document):
         stored = {key: self.get(key) for key in face_settings.BY_KEY}
         previous = {**face_settings.DEFAULTS, **{k: v for k, v in (frappe.db.get_singles_dict(
             self.doctype, cast=False) or {}).items() if k in face_settings.BY_KEY and v not in (None, '')}}
+        # The security numbers are compared with the newest settings version (P141 review), not with the database.
+        from erpnext_drive_integrations.custom_hr import app_settings
+        previous.update(app_settings.version_values('face'))
         try:
             face_settings.validate(stored, previous, is_owner())
         except face_settings.SettingError as error:

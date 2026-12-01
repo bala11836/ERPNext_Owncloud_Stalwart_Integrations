@@ -19,8 +19,11 @@ Where the settings live:
   (`in_force`), never by an older number a phone sends (G7 on #225; so a phone cannot choose a laxer rule); for the
   two rules the server applies itself, the stricter of then and now.
 * **A write that went around the page** (a script, a direct database write) cannot change a security setting: a
-  stored owner-only value that differs from the newest version is not used (the version's value is), and the admin
-  is alerted. A stored value that is out of range falls back to its default, key by key, and the admin is alerted.
+  stored owner-only value that differs from the newest version is not used (the version's value is), and a save of
+  the page compares the security settings with that version too, so a non-owner's save cannot make the written
+  value official. A stored value that is out of range falls back to its default, key by key. An hourly check
+  (`check_settings`) tells the admin about both, once, and closes the alert when all is well again; reading the
+  settings never raises an alert (a read may be rolled back, and it happens at every capture).
 
 Two of the numbers are also the server's own rules, so phone and server never disagree:
 `auto_check_out_hours` (the automatic check-out, fixed at check-in) and `location_max_age_minutes` (how old a GPS fix
@@ -370,18 +373,20 @@ def stricter(then, now):
 
 # ---------- on a site ----------
 
-def alert(key, title, detail):
-    """An entry in the admin alert inbox (no values, no names); logged when the inbox is not there."""
+def alert(key, title, detail, state='open'):
+    """An entry in the admin alert inbox (no values, no names), one per key; `state` 'resolved' closes it. Logged when
+    the inbox is not there (an open one only)."""
     import frappe
     try:
         from erpnext_drive_integrations.admin_alerts import api as alerts
         if alerts.enabled():
             alerts.upsert('custom_hr', alerts.validate({'key': key, 'severity': 'warning', 'title': title,
-                                                         'detail': detail, 'state': 'open'}))
+                                                         'detail': detail, 'state': state}))
             return
-    except Exception:  # noqa: BLE001 - an alert never breaks a settings read
+    except Exception:  # noqa: BLE001 - an alert never breaks a settings check
         pass
-    frappe.log_error(title=title, message=detail)
+    if state == 'open':
+        frappe.log_error(title=title, message=detail)
 
 
 def _existing_roles():
@@ -434,24 +439,47 @@ def forget_newest():
             pass
 
 
-def values(trust_stored=False):
+def values(trust_stored=False, report=None):
     """The settings of this site. A stored value that is somehow out of range (written around the form) falls back
     to its default, key by key; a security setting that differs from the newest version is held at the version's
-    value (unless `trust_stored`: right after the page's own checked save). Both are reported to the admin."""
+    value (unless `trust_stored`: right after the page's own checked save). Nothing is alerted here (`check_settings`
+    does, hourly); `report`, a dict, receives the keys under `bad` and `held`."""
     stored, _ = _stored()
     found, bad = resolve_leniently(stored)
-    if bad:
-        alert('phone-app-settings-invalid', 'A phone app setting is out of range',
-              'Stored outside its range, so its default applies: ' + ', '.join(bad) + '. Save Phone App Settings '
-              'again to correct it.')
-    if not trust_stored:
-        record = newest_record()
-        held = held_back(found, (record or {}).get('app'))
-        if held:
-            alert('phone-app-settings-held', 'A security setting was changed outside its page',
-                  'Not used, because it differs from the newest settings version: ' + ', '.join(held) + '. Check '
-                  'who changed it; only the owner changes these, on the page.')
+    held = [] if trust_stored else held_back(found, (newest_record() or {}).get('app'))
+    if report is not None:
+        report.update(bad=bad, held=held)
     return found
+
+
+def check_settings():
+    """Hourly: tell the admin, once, about a setting written around its page (a security value held at the newest
+    version, or a value out of range), and close the alert when all is well again. The face numbers too."""
+    from erpnext_drive_integrations.custom_hr import face_settings
+    forget_newest()
+    app, face = {}, {}
+    values(report=app)
+    face_settings.values(report=face)
+    held = app['held'] + face['held']
+    checks = (
+        ('phone-app-settings-held', 'A security setting was changed outside its page', held,
+         'Not used, because it differs from the newest settings version: {}. Check who changed it; only the owner '
+         'changes these, on the page.'),
+        ('phone-app-settings-invalid', 'A phone app setting is out of range', app['bad'],
+         'Stored outside its range, so its default applies: {}. Save Phone App Settings again to correct it.'),
+    )
+    for key, title, keys, text in checks:
+        alert(key, title, text.format(', '.join(keys)) if keys else 'Back to normal.', 'open' if keys else 'resolved')
+    return {'held': held, 'bad': app['bad']}
+
+
+def version_values(part):
+    """The newest version's security values of one page (`app` or `face`), for that page's save: a security value
+    written around the page cannot become official through someone else's save."""
+    record = (newest_record() or {}).get(part) or {}
+    from erpnext_drive_integrations.custom_hr import face_settings
+    keys = OWNER_ONLY if part == 'app' else face_settings.OWNER_ONLY
+    return {k: record[k] for k in keys if k in record}
 
 
 def value(key):

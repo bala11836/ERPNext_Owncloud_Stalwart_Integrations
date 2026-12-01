@@ -29,8 +29,9 @@ fingerprint looks exactly the same.
    into the site's settings and switches native sign-in on) or, in the production operator profile's
    `site_settings`, `cloud_native_app` together with `cloud_native_mobile_enabled: true`. The values: `client_id`,
    `package` (the app ID), `fingerprints` (a list), and `link_path` only when the build uses another path than
-   `/signed-in`. The path is never under `/app`, `/desk` or `/api` (the site refuses it): Frappe redirects `/app` to
-   `/desk` with the sign-in code. `/signed-in` is a plain page that drops the code and says "Open the app".
+   `/signed-in`; it is the only path the site accepts (Frappe redirects `/app` to `/desk` with the sign-in code, and
+   the sign-in gate lets only `/signed-in` through). `/signed-in` is a plain page that drops the code and says "Open
+   the app".
    While the app is still under test (P38), add `under_test: true` on production: the client is then made but
    kept blocked there (an `urn:blocked:` return link and the consent page), and the test site opens it after every
    refresh. Remove it when the owner releases the app to production.

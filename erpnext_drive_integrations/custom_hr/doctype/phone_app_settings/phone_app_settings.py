@@ -15,6 +15,9 @@ class PhoneAppSettings(Document):
         stored = {key: self.get(key) for key in app_settings.BY_KEY}
         previous = {k: v for k, v in (frappe.db.get_singles_dict(self.doctype, cast=False) or {}).items()
                     if k in app_settings.BY_KEY}
+        # The security settings are compared with the newest settings version, not with what the database holds: a
+        # value written around the page cannot become official through someone else's save.
+        previous.update(app_settings.version_values('app'))
         roles = set(frappe.get_all('Role', pluck='name'))
         try:
             values = app_settings.validate(stored, previous, is_owner(), roles)

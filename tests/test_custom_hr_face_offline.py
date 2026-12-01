@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # the repository, so the file also runs as a script
 HR = ROOT / 'erpnext_drive_integrations' / 'custom_hr'
 
 _frappe = sys.modules.setdefault('frappe', types.ModuleType('frappe'))

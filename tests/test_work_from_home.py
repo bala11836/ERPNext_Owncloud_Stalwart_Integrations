@@ -265,6 +265,17 @@ class CheckIn(WFH):
                          'only the leave\'s own On Leave record is linked; anything else is refused')
         self.assertEqual((asked[0]['status'], asked[0]['leave_application']), ('On Leave', 'HR-LAP-1'))
 
+    def test_after_an_amended_leave_the_amendment_counts(self):
+        s, f = self.m.service, self.frappe
+        self.patch(self.m.wfh, 'approved_day', lambda employee, day: 'HR-LAP-1-1')
+        asked = []
+        f.db.get_value = lambda doctype, filters, field=None, **k: asked.append(filters) or 'HR-ATT-LEAVE-1'
+        entry = Doc(name='FAE-1', employee='EMP-1', attendance_date='2026-12-08', shift='Day Shift', work_from_home=1,
+                    leave_application='HR-LAP-1')
+        s.hr_attendance(entry)
+        self.assertEqual((asked[0]['leave_application'], entry.leave_application, entry.attendance),
+                         ('HR-LAP-1-1', 'HR-LAP-1-1', 'HR-ATT-LEAVE-1'))
+
     def test_no_approval_once_the_days_work_from_home_is_no_longer_approved(self):
         s, f = self.m.service, self.frappe
         self.patch(self.m.wfh, 'approved_day', lambda employee, day: None)

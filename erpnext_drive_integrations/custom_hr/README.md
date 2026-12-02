@@ -425,7 +425,8 @@ in [`API.md`](API.md), "Work from home" and `self_check_in`.
   submit, and a cancelled leave takes its flags back.
 - **A returned work-from-home entry** is corrected by the same rule as its check-in (`self_correct`), while the day is
   still approved (defensive: nobody returns entries since 1 December 2026). A work-from-home entry whose day is no
-  longer approved cannot be approved (`wfh_not_approved`).
+  longer approved cannot be approved (`wfh_not_approved`; rejected, the day is put right in its attendance
+  exception).
 - **Every own-face check** (a site that requires it, a check-in or correction without a location, a work-from-home
   check-in) refuses a photograph without a live reading (`not_live`), never passes it.
 - Document events in `hooks.py` (Leave Application `validate`, `before_submit`, `on_submit`, `on_cancel`; Attendance Request

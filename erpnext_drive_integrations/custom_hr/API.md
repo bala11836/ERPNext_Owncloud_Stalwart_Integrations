@@ -527,7 +527,9 @@ approved **after** the supervisor recorded entries on its days flags those entri
 tells the project managers once for each day not told before, per approval: an amended leave tells again); a
 cancelled leave takes its flags back. Each such change leaves a note on the entry. **A work-from-home entry whose day
 is no longer approved** (the leave was cancelled while it waited) cannot be approved (`wfh_not_approved`): it was
-never fenced; the approver rejects it and the person checks in at the site. Nothing else is refused: the project
+never fenced; the approver rejects it, and the day is put right in the attendance exception the rejection opens.
+When the leave was amended, the amendment's approval counts (the entry is linked to it). Nothing else is refused: the
+project
 manager and HR decide.
 
 No settings: the decision names none, and each rule is the owner's.

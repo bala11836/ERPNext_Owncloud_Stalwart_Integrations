@@ -164,7 +164,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   (`leave_day_flagged` on each entry they record that day, and at the leave's approval on entries recorded before it;
   a cancelled leave takes them back, each with a note on the entry) and the project manager is told. A returned
   work-from-home entry is corrected by the same rule as its check-in; one whose day is no longer approved cannot be
-  approved (`wfh_not_approved`). Every own-face check (a site that requires it, without a location, from home)
+  approved (`wfh_not_approved`; rejected, the day is put right in its attendance exception). Every own-face check (a site that requires it, without a location, from home)
   refuses a photograph without a live reading. No delegation is needed
   for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
   approver, or who may edit their department's approvers, gets work from home only once someone else sets their

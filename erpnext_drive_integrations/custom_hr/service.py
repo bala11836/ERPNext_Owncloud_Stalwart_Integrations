@@ -1035,11 +1035,14 @@ def hr_attendance(doc):
     """Create and submit the HR Attendance for an entry and mark the entry approved (the caller saves it)."""
     if doc.get('work_from_home'):
         # P174: the entry was never fenced, so it is approved only while the day's work from home still is (a leave
-        # cancelled while the entry waits makes it unapprovable; the person checks in again at the site).
+        # cancelled while the entry waits makes it unapprovable: rejected, the day is put right in its attendance
+        # exception). The leave that approves it now counts (an amended leave replaces the cancelled one).
         from erpnext_drive_integrations.custom_hr import work_from_home
-        if not work_from_home.approved_day(doc.employee,doc.attendance_date):
+        leave=work_from_home.approved_day(doc.employee,doc.attendance_date)
+        if not leave:
             stop('This check-in was taken away from the site on a day of work from home that is no longer approved. '
-                 'Reject it; the person checks in at the site.','wfh_not_approved')
+                 'Reject it; the day is put right in its attendance exception.','wfh_not_approved')
+        doc.leave_application=leave
         # P174: Frappe HR made the day's attendance when the leave was approved ("On Leave", any shift). The approved
         # work-from-home check-in is linked to it, never a second attendance beside it (Frappe HR refuses a second
         # record on a date); whether the day stays leave is Frappe HR's leave record, unchanged here.

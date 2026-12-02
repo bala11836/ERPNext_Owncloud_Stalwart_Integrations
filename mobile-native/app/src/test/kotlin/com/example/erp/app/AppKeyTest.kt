@@ -297,6 +297,48 @@ class AppKeyTest {
     }
 
     @Test
+    fun pk33AClockSetBackCannotReorderTheNewKeys() {
+        clock = 1000
+        make()
+        clock = 5 // the phone's clock was set back
+        val later = (make() as KeyOutcome.Done).value
+        assertEquals("$rp AQ new 1001", records()[WebAuthn.b64url(later.credentialId)])
+        assertArrayEquals("the last one made signs", later.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
+    }
+
+    @Test
+    fun pk32AnExcludeListNamingAnotherPersonTooStillRefuses() {
+        val a = registered(byteArrayOf(1))
+        val other = (make(byteArrayOf(2)) as KeyOutcome.Done).value
+        val before = chip.keys.keys.toSet()
+        assertEquals(KeyOutcome.AlreadyRegistered, make(request = create(byteArrayOf(1), excluded = listOf(a.credentialId, other.credentialId))))
+        assertEquals(before, chip.keys.keys)
+    }
+
+    @Test
+    fun pk32ThePasskeyServiceRouteKeepsTheSpecsRefusal() {
+        val a = registered()
+        val supplied = CreateRequest.supplied(scope, rp, web, ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(a.credentialId))!!
+        assertTrue(!supplied.enrolment)
+        assertTrue(create().enrolment)
+        assertEquals(KeyOutcome.AlreadyRegistered, make(request = supplied))
+        assertEquals(1, chip.keys.size)
+    }
+
+    @Test
+    fun pk24OldOrBrokenRecordFormsAreDamagedAndNeverSign() {
+        val id = WebAuthn.b64url(ByteArray(32) { 3 })
+        chip.keys[AppKey.PREFIX + id] = chip.pair()
+        val prefs = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)
+        for (broken in listOf("$rp AQ new", "$rp AQ new x", "$rp AQ new 99999999999999999999", "$rp AQ new -5", "$rp AQ ", "$rp AQ new 7 ", "$rp AQ old 7", "$rp  AQ")) {
+            prefs.edit().clear().putString(id, broken).commit()
+            assertEquals(broken, AppKey.DAMAGED, (signIn(get()) as KeyOutcome.Trouble).sentence)
+            assertEquals(broken, AppKey.DAMAGED, (signIn(get(ByteArray(32) { 3 })) as KeyOutcome.Trouble).sentence)
+        }
+        assertEquals("no fingerprint asked", 0, asked)
+    }
+
+    @Test
     fun confirmingAKeyAlreadyConfirmedDeletesNothing() {
         val a = registered()
         val b = (make() as KeyOutcome.Done).value

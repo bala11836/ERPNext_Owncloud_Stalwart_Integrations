@@ -472,7 +472,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt'])
         # The sign-in key (P82) keeps only public details unsealed: its ID, the relying party and the user handle.
         self.assertEqual(re.findall(r'putString\(([^\n]+)\)\.commit\(\)', kotlin['AppKey.kt']),
-                         ['WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + now()',
+                         ['WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + madeAt',
                           'key.name, key.rpId + " " + WebAuthn.b64url(key.userHandle)'])
         # What sign-in keeps unsealed is who is signed in and the three lock numbers, which the door needs before
         # the fingerprint. The tokens and the server's start answer go only through the safe.

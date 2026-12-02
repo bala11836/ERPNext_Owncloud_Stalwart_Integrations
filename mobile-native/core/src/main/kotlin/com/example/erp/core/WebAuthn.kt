@@ -231,6 +231,8 @@ class CreateRequest private constructor(
     val aaguid: ByteArray,
     val algorithms: List<Long>,
     val excluded: List<ByteArray>,
+    /** True only for [own]: the app's own enrolment, the one route that may replace the same person's held key (PK32). */
+    val enrolment: Boolean,
 ) {
     /** The server takes the only kind of key this app makes; an empty list means ES256 and RS256 (WebAuthn L3 5.1.3). */
     val takesEs256: Boolean get() = algorithms.isEmpty() || WebAuthn.ES256 in algorithms
@@ -238,11 +240,15 @@ class CreateRequest private constructor(
     fun excludes(credentialId: ByteArray): Boolean = excluded.any { it.contentEquals(credentialId) }
 
     companion object {
-        /** The app writes the client data. Null when any part is not allowed (PK1-PK6, PK25): unreadable, nothing is made. */
+        /**
+         * The app's own enrolment (contract section 2), the app writing the client data; only enrolment builds this, and
+         * it alone carries [enrolment]. A passkey-service or QR route uses [supplied] or [fromHybrid] and can never get
+         * the re-key of PK32 by accident. Null when any part is not allowed (PK1-PK6, PK25): unreadable, nothing is made.
+         */
         fun own(
             scope: KeyScope, rpId: String, origin: String, challenge: ByteArray, userHandle: ByteArray,
             algorithms: List<Long>, excluded: List<ByteArray>,
-        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded) { ClientData.own(WebAuthn.CREATE, rpId, origin, challenge) }
+        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded, enrolment = true) { ClientData.own(WebAuthn.CREATE, rpId, origin, challenge) }
 
         /** A caller Android verified handed the client data's hash and its origin (PK7). */
         fun supplied(
@@ -257,10 +263,11 @@ class CreateRequest private constructor(
         ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded) { ClientData.fromHybrid(clientDataHash) }
 
         private fun of(
-            scope: KeyScope, rpId: String, userHandle: ByteArray, algorithms: List<Long>, excluded: List<ByteArray>, clientData: () -> ClientData?,
+            scope: KeyScope, rpId: String, userHandle: ByteArray, algorithms: List<Long>, excluded: List<ByteArray>, enrolment: Boolean = false,
+            clientData: () -> ClientData?,
         ): CreateRequest? {
             if (rpId != scope.rpId || userHandle.size !in 1..64 || excluded.any { it.size !in 1..1023 }) return null
-            return CreateRequest(rpId, clientData() ?: return null, userHandle.copyOf(), scope.aaguid.copyOf(), algorithms.toList(), excluded.map { it.copyOf() })
+            return CreateRequest(rpId, clientData() ?: return null, userHandle.copyOf(), scope.aaguid.copyOf(), algorithms.toList(), excluded.map { it.copyOf() }, enrolment)
         }
     }
 }

@@ -99,9 +99,9 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK28 | the server names a key held here as registered, or takes no ES256 (an empty list means ES256 is taken) | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
  * | PK29 | the server names a new key (a key it holds is not yet enrolled: contract 5.8) | nothing is confirmed or deleted here: a confirmed key named with it signs; only the new key named: it signs, and the old key stays until the route calls [confirmed] |
  * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
- * | PK32 | the app's own enrolment (contract 2) while the person's confirmed key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and another person's excluded key, still AlreadyRegistered |
- * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (the record keeps when it was made); keys of different people: Trouble MANY |
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
+ * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered |
+ * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
  * the app's package and signing key), StrongBox, the fingerprint question, and the chip destroying the key when a
@@ -145,7 +145,7 @@ class AppKey internal constructor(
         // because the server removes that person's old key when it accepts the new one (5.7) and confirmed() then
         // removes it here; every other route keeps the spec's refusal.
         val excludedHere = stored().filter { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }
-        val ownReKey = request.clientData.json != null && excludedHere.all { it.userHandle.contentEquals(request.userHandle) }
+        val ownReKey = request.enrolment && excludedHere.all { it.userHandle.contentEquals(request.userHandle) }
         if (excludedHere.isNotEmpty() && !ownReKey) return done(KeyOutcome.AlreadyRegistered)
         val hash = request.clientData.hash
         val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
@@ -173,7 +173,9 @@ class AppKey internal constructor(
             matched.update(WebAuthn.signedBytes(authData, hash))
             val created = Created(credentialId, request.clientData.json, authData, matched.sign(), chain)
             // Kept beside any older key, marked new, until the route reports the server took it ([confirmed]).
-            if (!records.edit().putString(WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + now()).commit()) {
+            // Made-at only grows (the clock may be set back): the newest key is always the last one made.
+            val madeAt = maxOf(now(), (stored().maxOfOrNull { it.madeAt } ?: 0) + 1)
+            if (!records.edit().putString(WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + madeAt).commit()) {
                 return@ask LockResult.Trouble(NOT_KEPT)
             }
             made = created

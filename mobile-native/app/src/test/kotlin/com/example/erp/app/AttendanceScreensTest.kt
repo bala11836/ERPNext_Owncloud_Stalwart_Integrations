@@ -103,6 +103,9 @@ class AttendanceScreensTest {
     private val inside = PlaceRead.Fix(17.0, 78.0, 8.0, now)
     private val day = SiteShift("SHIFT-DAY", "Day", "08:00", "20:00", today)
     private val ownSite = CheckInSite("SITE-A", "Site A", Fence(17.0, 78.0, 100.0, 50.0), listOf(day), "SHIFT-DAY", selfPhotoRequired = false)
+
+    /** ead47fb: a Poor GPS site, as `bootstrap` sends it (`no_location_face_required` true wherever allowed). */
+    private val poorGps = ownSite.copy(noLocationAllowed = true, noLocationFaceRequired = true)
     private val teamSite = TeamSite("SITE-A", "Site A", supervisor = true, approver = false, verifier = false, shifts = listOf(day), shiftNow = "SHIFT-DAY", assets = listOf(SiteAsset("AST-1", "Excavator 1")))
     private val checkedIn = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03", "location_missing" to "false"))
     private val drafted = Reply.Answer(200, fields = mapOf("name" to "FAE-7", "state" to "Draft", "revision" to "1"))
@@ -250,7 +253,9 @@ class AttendanceScreensTest {
         checkLayout("$name / outside")
         place("outside")
         shown("No location: the phone's location is switched off.")
-        shown("You can go on without a location.")
+        // O24 (ead47fb): Site A is no Poor GPS site.
+        shown("Turn on location to check in.")
+        absent("You can go on without a location.")
         checkLayout("$name / no location")
         place("no location")
         shown("Your phone says this location is made up.")
@@ -456,7 +461,8 @@ class AttendanceScreensTest {
         place("inside")
         place("outside")
         shown("No location: the phone's location is switched off.")
-        tap("Check in without a location")
+        // O25 (ead47fb): the office is a Poor GPS site: without a location, the selfie with the face check of oneself.
+        tap("Take a selfie and check in without a location")
         // The office needs no approval, but without a location the approver always decides.
         shown("Checked in at 09:00. With the approver: waiting for approval. No location was recorded, so the approver decides.")
         assertEquals(1, server.myAttendance().first()["location_missing"])
@@ -466,18 +472,40 @@ class AttendanceScreensTest {
 
     @Test
     fun o3_noLocation_everyReasonIsSaidAndThePhonesSettingsAreOffered() {
-        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED) }
-        showOwn(script)
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED); verdict = null }
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList()))
         shown("No location: the app is not allowed to read it.")
         tap("Phone settings for location")
         assertEquals(1, script.settingsOpened)
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
         tap("Read the place again")
         shown("No location: the phone found none in time.")
-        tap("Check in without a location")
+        tap("Take a selfie and check in without a location")
         val payload = script.sent.single().payload
         assertEquals(true, payload.get("no_location"))
+        assertEquals("O25: the face check of oneself", 1, script.faces)
+        assertEquals("EMP-ME", script.faceOf)
+        assertTrue(payload.has("photo"))
         assertFalse("no invented numbers", payload.has("latitude") || payload.has("longitude") || payload.has("accuracy_m") || payload.has("gps_captured_at"))
+    }
+
+    /** O24 (ead47fb): at a site that is not a Poor GPS site nothing is offered without a location, in or out. */
+    @Test
+    fun o24_noLocationOutsideAPoorGpsSite_offersNothingAndSaysTurnItOn() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
+        showOwn(script)
+        shown("Turn on location to check in.")
+        absent("without a location")
+        tap("Phone settings for location")
+        assertEquals(1, script.settingsOpened)
+        assertEquals(0, script.sent.size)
+        // The server's `location_needed` says the same, with the phone's settings.
+        script.place = inside
+        script.answers.addFirst(Reply.Answer(417, "Turn on location to check in", mapOf("code" to "location_needed")))
+        tap("Read the place again")
+        tap("Check in")
+        shown("Turn on location to check in.")
+        absent("Go on without a location")
     }
 
     @Test

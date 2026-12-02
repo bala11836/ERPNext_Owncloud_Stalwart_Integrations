@@ -143,10 +143,13 @@ fun ServerInboxScreen(
     LaunchedEffect(version) {
         val after = tap
         startedFor = after
-        // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
-        val (items, hr) = withContext(Dispatchers.IO) { server.waiting().let { it to if (it != null && hrConfirms) server.hrConfirmations() else emptyList() } }
+        // H1 (4.5, ead47fb): `waiting` lists each day for HR once (reason `hr_confirm`); `hr_confirmations` only gives
+        // those items their row. H5: its missing part is said, never left out silently (W1).
+        val (items, hr) = withContext(Dispatchers.IO) {
+            server.waiting().let { it to if (hrConfirms && it.orEmpty().any { item -> item.reason == Approvals.HR_REASON }) server.hrConfirmations() else emptyList() }
+        }
         hrFailed = items != null && hr == null
-        list = items?.let { it + hr.orEmpty() }
+        list = items?.let { Approvals.withHr(it, hr) }
         loaded = true
         readFor = after
     }

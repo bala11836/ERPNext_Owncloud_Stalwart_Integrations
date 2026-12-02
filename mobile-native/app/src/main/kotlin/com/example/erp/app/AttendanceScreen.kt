@@ -329,7 +329,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         sendOnce(
             draft, actions, request, fingerprint, { sending = it }, { trouble = it },
             onRefused = { answer, code ->
-                refusal = Attendance.refusal(code, answer.sentence, where.first, where.second)
+                refusal = Attendance.refusal(code, answer.sentence, where.first, where.second, site?.noLocationAllowed == true, request.method == Attendance.CHECK_OUT)
                 if (refusal?.after == After.SELFIE) selfieAsked = true
             },
             onDone = done,
@@ -353,8 +353,9 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         // the server decides (it refuses a check-in without an employee).
         val me = facts.employee
         // P155: the face check of oneself only where the site's `own_face_required`; elsewhere a photo with no face check.
-        if (target.selfPhotoRequired || target.ownFaceRequired || selfieAsked) {
-            if (me == null || !target.ownFaceRequired) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
+        val noLocation = at is PlaceRead.Missing
+        if (Attendance.needsSelfie(target, noLocation, selfieAsked)) {
+            if (me == null || !Attendance.ownFaceCheck(target, noLocation)) actions.photo.take(true) { photo -> if (photo == null) trouble = "No selfie was taken. Nothing was sent." else begin(photo) }
             else actions.photo.face(true, FaceWho(me, null), emptyList()) { shot ->
                 when {
                     shot == null -> trouble = "No selfie was taken. Nothing was sent."
@@ -405,7 +406,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 facts, site, place, waiting, fingerprint, selfieAsked, trouble, refusal, sending, actions, onLeave,
                 onSite = { siteName = it; refusal = null; trouble = null },
                 onRead = ::readPlace,
-                onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null },
+                onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.noLocationAllowed == true },
                 onRefresh = { refusal = null; trouble = null; actions.refresh() },
                 onCheckIn = ::checkIn, onCheckOut = ::checkOut,
             )
@@ -430,7 +431,7 @@ private fun AfterRefusal(refusal: AttendanceRefusal?, actions: AttendanceActions
 @Composable
 private fun OwnHome(
     facts: OwnFacts, site: CheckInSite?, place: PlaceRead?, waiting: Boolean, fingerprint: Boolean, selfieAsked: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, onBack: () -> Unit, onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: () -> Unit, onRefresh: () -> Unit,
+    actions: AttendanceActions, onBack: () -> Unit, onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
     onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit,
 ) = AttendancePage {
     TopBar(onBack = onBack)
@@ -468,12 +469,16 @@ private fun OwnHome(
                 val acts = now.action == OwnAction.CHECK_IN || now.action == OwnAction.CHECK_OUT
                 if (acts) {
                     PlacePart(site.fence, site.label, place, actions, onRead)
-                    if (place is PlaceRead.Missing) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
+                    // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
+                    if (place is PlaceRead.Missing) {
+                        if (site.noLocationAllowed) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
+                        else Notice(StatusKind.WARN, Attendance.turnOnLocation(now.action == OwnAction.CHECK_OUT))
+                    }
                 }
-                val selfie = now.action == OwnAction.CHECK_IN && (site.selfPhotoRequired || site.ownFaceRequired || selfieAsked)
+                val selfie = now.action == OwnAction.CHECK_IN && Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked)
                 if (selfie) Status(StatusKind.INFO, "This site asks for a selfie with the check-in.")
                 if (trouble != null) RefusalNotice(trouble)
-                AfterRefusal(refusal, actions, onWithoutPlace.takeIf { acts }, onRefresh)
+                AfterRefusal(refusal, actions, onWithoutPlace?.takeIf { acts }, onRefresh)
                 val without = if (place is PlaceRead.Missing) " without a location" else ""
                 val with = if (fingerprint) ", with your fingerprint" else ""
                 val entry = now.entry
@@ -482,6 +487,7 @@ private fun OwnHome(
                     // Nothing is offered that cannot be sent now.
                     !facts.online -> Unit
                     place == null -> Unit
+                    place is PlaceRead.Missing && !site.noLocationAllowed -> Unit
                     now.action == OwnAction.CHECK_IN -> MainButton((if (selfie) "Take a selfie and check in" else "Check in") + without + with, { onCheckIn(site, place) })
                     now.action == OwnAction.CHECK_OUT && entry != null -> MainButton("Check out$without$with", { onCheckOut(site, entry, place) })
                 }

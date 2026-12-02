@@ -181,6 +181,8 @@ class SignInTest {
         assertFalse((SignIn.start(answer + ("contract" to "a6edef44805b"), "0.1.0", null) as Start.Go).newerServer)
         // #218 1dd261c8 (P141-P143, P150, P157, the return path `/signed-in`), 1 Dec 2026.
         assertFalse((SignIn.start(answer + ("contract" to "64089e43b406"), "0.1.0", null) as Start.Go).newerServer)
+        // cf8dc20 and ead47fb (the test site since 2 Dec 2026: Poor GPS sites, `captured_by_name`, HR once in `waiting`).
+        for (known in listOf("812c91d84a95", "301c914b7eed")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

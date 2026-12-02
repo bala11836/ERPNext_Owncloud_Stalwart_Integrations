@@ -130,8 +130,10 @@ class AttendanceTest {
         val leads = Attendance.CODES.associateWith { Attendance.refusal(it, server).after }
         assertEquals(After.READ_PLACE, leads["location_inaccurate"])
         assertEquals(After.READ_PLACE, leads["location_old"])
-        assertEquals(After.WITHOUT_LOCATION, leads["location_needed"])
-        assertEquals(After.WITHOUT_LOCATION, leads["location_invalid"])
+        // O24 (ead47fb): without a Poor GPS site, the location must be on; at one, going on without it is offered.
+        assertEquals(After.PHONE_SETTINGS, leads["location_needed"])
+        assertEquals(After.PHONE_SETTINGS, leads["location_invalid"])
+        assertEquals(After.WITHOUT_LOCATION, Attendance.refusal("location_needed", server, noLocation = true).after)
         assertEquals(After.REASON, leads["reason_needed"])
         assertEquals(After.REASON, leads["remarks_too_long"])
         assertEquals(After.REFRESH, leads["closed_automatically"])
@@ -596,15 +598,71 @@ class AttendanceTest {
         assertTrue(Attendance.OTHER_TEAM in Approvals.cautions(page))
     }
 
+    /** O24 (ead47fb): a site that is not a Poor GPS site says plainly to turn the location on, in and out. */
+    @Test
+    fun o24_withoutAPoorGpsSiteTheLocationMustBeOn() {
+        assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x"))
+        assertEquals(AttendanceRefusal("Turn on location to check out.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", checkOut = true))
+        assertFalse(site.noLocationAllowed)
+        // `bootstrap` at ead47fb: both flags read as the server sends them; an older answer without them: not allowed.
+        val boot = mapOf(
+            "check_in_sites" to listOf(
+                mapOf("name" to "SITE-P", "label" to "Poor GPS", "shifts" to emptyList<Any>(), "self_photo_required" to false, "own_face_required" to false,
+                    "no_location_allowed" to true, "no_location_face_required" to true),
+                mapOf("name" to "SITE-N", "label" to "Normal", "shifts" to emptyList<Any>(), "self_photo_required" to false),
+            ),
+        )
+        val (poor, normal) = Attendance.checkInSites(boot)!!
+        assertTrue(poor.noLocationAllowed && poor.noLocationFaceRequired)
+        assertFalse(normal.noLocationAllowed || normal.noLocationFaceRequired)
+    }
+
+    /** O25 (ead47fb): at a Poor GPS site a check-in without a location always takes the selfie with the live face check. */
+    @Test
+    fun o25_aPoorGpsCheckInWithoutALocationTakesTheFaceCheck() {
+        val poor = site.copy(selfPhotoRequired = false, ownFaceRequired = false, noLocationAllowed = true, noLocationFaceRequired = true)
+        assertTrue(Attendance.needsSelfie(poor, noLocation = true, asked = false))
+        assertTrue(Attendance.ownFaceCheck(poor, noLocation = true))
+        assertFalse("with a location the site's own settings decide", Attendance.needsSelfie(poor, noLocation = false, asked = false))
+        assertFalse(Attendance.ownFaceCheck(poor, noLocation = false))
+        assertTrue("the server asked (`photo_needed`)", Attendance.needsSelfie(poor, noLocation = false, asked = true))
+        assertFalse("a normal site offers no check-in without a location at all", Attendance.ownFaceCheck(site.copy(ownFaceRequired = false), noLocation = true))
+    }
+
+    /** O26 (4.6, ead47fb): only a check-out that itself waits for HR says so. */
+    @Test
+    fun o26_aCheckOutSaysItWaitsForHrOnlyWhenItDoes() {
+        assertEquals("Checked out at 18:00.", Attendance.checkedOut(mapOf("check_out_time" to "2026-12-02 18:00:00", "hr_confirmation_required" to "false")))
+        assertEquals("Checked out at 18:00. Waiting for HR to confirm (you were outside the site).",
+            Attendance.checkedOut(mapOf("check_out_time" to "2026-12-02 18:00:00", "hr_confirmation_required" to "true", "outside_fence" to "true")))
+    }
+
     /** Review of 9086411: re-registration from My team fails closed: only the row's own supervisor, by the user ID. */
     @Test
     fun mayAskReregistration_failsClosed() {
         val row = TeamWorker("W1", "Worker One", supervisor = "Sup@Example.com")
-        assertTrue("the case of a user ID does not matter", Attendance.mayAskReregistration(row, "sup@example.com"))
-        assertFalse("nobody known", Attendance.mayAskReregistration(row, null))
-        assertFalse("a blank user", Attendance.mayAskReregistration(row, " "))
-        assertFalse("a row that names no supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "sup@example.com"))
-        assertFalse("another supervisor's worker", Attendance.mayAskReregistration(row, "other@example.com"))
-        assertFalse("another team's worker", Attendance.mayAskReregistration(row.copy(otherTeam = true), "sup@example.com"))
+        assertTrue("the case of a user ID does not matter", Attendance.mayAskReregistration(row, "sup@example.com", supervises))
+        assertFalse("nobody known", Attendance.mayAskReregistration(row, null, supervises))
+        assertFalse("a blank user", Attendance.mayAskReregistration(row, " ", supervises))
+        assertFalse("a row that names no supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "sup@example.com", supervises))
+        assertFalse("another supervisor's worker", Attendance.mayAskReregistration(row, "other@example.com", supervises))
+        assertFalse("another team's worker of no department of mine", Attendance.mayAskReregistration(row.copy(otherTeam = true), "sup@example.com", supervises))
+    }
+
+    private val supervises = TeamSite("SITE-A", "Site A", true, false, false, emptyList(), null, emptyList(), departments = listOf("Civil"))
+
+    /** 5.9 (ead47fb): who may ask, as the team row and the site tell it; still fail-closed. */
+    @Test
+    fun mayAskReregistration_5_9_whoTheServerTakes() {
+        val row = TeamWorker("W1", "Worker One", supervisor = "sup@example.com", department = "Civil")
+        assertTrue("the own supervisor, or the engineer who leads the team", Attendance.mayAskReregistration(row, "sup@example.com", supervises))
+        val engineer = supervises.copy(supervisor = false, verifier = true)
+        assertTrue("the engineer at the site: the row is an assigned supervisor's worker", Attendance.mayAskReregistration(row, "eng@example.com", engineer))
+        assertTrue("another team of the worker's department, flagged by the server", Attendance.mayAskReregistration(row.copy(otherTeam = true, supervisor = "other@example.com"), "sup@example.com", supervises))
+        assertFalse("another team of another department", Attendance.mayAskReregistration(row.copy(otherTeam = true, department = "Electrical", supervisor = "other@example.com"), "sup@example.com", supervises))
+        assertFalse("a plain supervisor and someone else's worker", Attendance.mayAskReregistration(row.copy(supervisor = "other@example.com"), "sup@example.com", supervises))
+        assertFalse("a project manager (G1)", Attendance.mayAskReregistration(row, "sup@example.com", supervises.copy(approver = true)))
+        assertFalse("no site known", Attendance.mayAskReregistration(row, "sup@example.com", null))
+        assertFalse("an engineer, a row without a supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "eng@example.com", engineer))
     }
 }

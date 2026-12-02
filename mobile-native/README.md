@@ -113,6 +113,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
   test builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
 
+- **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
+  location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
+  on location to check in." (or out), and so does `location_needed`. There, a check-in without a location always takes
+  the selfie with the live face check of oneself (`no_location_face_required`). Who marked an entry is
+  `captured_by_name`, never an ID. An HR confirmation is listed once, from `waiting` (reason `hr_confirm`), with its
+  `hr_confirmations` row attached by name. A re-registration may be asked by the worker's supervisor, the engineer at
+  the site, or another team of the worker's department (then "The project manager is told").
+
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start

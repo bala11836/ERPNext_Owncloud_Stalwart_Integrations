@@ -25,7 +25,14 @@ import java.util.Locale
  * | O1  | inside the fence                         | "Inside the site."; sent with place and its time; the server's answer |
  * | O2  | outside the fence                        | "About N m outside"; still sent: the server refuses (`outside_fence`) |
  * | O3  | no location: permission refused,         | said by its reason; sent with `no_location` and no coordinates; the   |
- * |     | location off, no fix in time             | answer says it goes to the approver                                   |
+ * |     | location off, no fix in time             | answer says it goes to the approver; ONLY at a Poor GPS site (O24)    |
+ * | O24 | no location at a site that is not a Poor | never offered: "Turn on location to check in." (or out), no button;   |
+ * |     | GPS site (`no_location_allowed` false;   | `location_needed` says the same (ead47fb, owner 2 Dec 2026)           |
+ * |     | ead47fb)                                 |                                                                       |
+ * | O25 | no location at a Poor GPS site           | offered; a check-in takes the selfie with the live face check of      |
+ * |     | (`no_location_face_required`)            | oneself, whatever the site's selfie settings say; a check-out none    |
+ * | O26 | `hr_confirmation_required` on check-out  | only when this check-out waits for HR (4.6): "Waiting for HR to       |
+ * |     |                                          | confirm."; false after a confirmed away check-in: no line             |
  * | O4  | a made-up (mock) location                | said plainly; sent with `mock_location`; the server refuses           |
  * | O5  | selfie wanted / not wanted by the site   | a photo step and `photo` only where `self_photo_required`; a selfie   |
  * |     |                                          | given up sends nothing                                                |
@@ -128,6 +135,10 @@ data class CheckInSite(
     val selfPhotoRequired: Boolean,
     /** P155: the selfie is checked against one's own registered face (then always asked); false: a photo only (O22). */
     val ownFaceRequired: Boolean = false,
+    /** O24 (ead47fb): a "Poor GPS site": only here may a check-in or check-out go without a location. */
+    val noLocationAllowed: Boolean = false,
+    /** O25 (ead47fb): a check-in without a location here takes the selfie with the live face check of oneself. */
+    val noLocationFaceRequired: Boolean = false,
 )
 
 data class SiteAsset(val name: String, val label: String)
@@ -232,6 +243,8 @@ data class EntryPage(
     val photoCheck: String? = null,
     /** Who made the entry (`captured_by`, the server's user ID). */
     val capturedBy: String? = null,
+    /** 3.5 (ead47fb): the full name of `captured_by`, or null; never a user ID or a mail address. */
+    val capturedByName: String? = null,
     /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
     val capturedByRemoved: Boolean = false,
     /** P159: another team's worker of the marker's department (`other_team_mark`): it waits for the project manager. */
@@ -456,7 +469,10 @@ object Attendance {
     /** `bootstrap` `check_in_sites[]`. */
     fun checkInSites(bootstrap: Map<String, Any?>): List<CheckInSite>? = rows(bootstrap["check_in_sites"])?.map {
         val name = it.text("name") ?: return null
-        CheckInSite(name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"))
+        CheckInSite(
+            name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"),
+            it.yes("no_location_allowed"), it.yes("no_location_face_required"),
+        )
     }
 
     /** `bootstrap` `sites[]`. */
@@ -520,7 +536,7 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"),
+            capturedBy = answer.text("captured_by"), capturedByName = answer.text("captured_by_name"), capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }
@@ -636,7 +652,13 @@ object Attendance {
      * What a refusal says and where it leads (plan 4.2). [server] is the server's own sentence, as [Saver] made it
      * readable; it is shown for `refused`, for a code this app does not know and when the server sent no code.
      */
-    fun refusal(code: String?, server: String, siteLabel: String? = null, place: PlaceLine? = null): AttendanceRefusal = when (code) {
+    fun refusal(code: String?, server: String, siteLabel: String? = null, place: PlaceLine? = null, noLocation: Boolean = false, checkOut: Boolean = false): AttendanceRefusal = when (code) {
+        // O24 (ead47fb): without a location only at a Poor GPS site; anywhere else the location must be on.
+        "location_needed", "location_invalid" -> if (noLocation) {
+            AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
+        } else {
+            AttendanceRefusal(turnOnLocation(checkOut), After.PHONE_SETTINGS)
+        }
         "outside_fence" -> AttendanceRefusal(
             (place?.metresOutside?.let { "You are about $it m outside ${siteLabel ?: "the site"}." } ?: "You are outside ${siteLabel ?: "the site"}'s attendance area.") +
                 " Go to the site and read the place again.",
@@ -644,7 +666,6 @@ object Attendance {
         )
         "location_inaccurate" -> AttendanceRefusal("The location is not exact enough. Step outside or wait a moment, then read the place again.", After.READ_PLACE)
         "location_old" -> AttendanceRefusal("The location was read too long ago. Read the place again.", After.READ_PLACE)
-        "location_needed", "location_invalid" -> AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
         "mock_location" -> AttendanceRefusal("Your phone says the location is made up. Switch off any app that changes the location, then read the place again. The attempt was recorded.", After.PHONE_SETTINGS)
         "photo_needed" -> AttendanceRefusal("This site needs a selfie.", After.SELFIE)
         "already_checked_in" -> AttendanceRefusal("You are already checked in for this shift.", After.REFRESH)
@@ -794,7 +815,10 @@ object Attendance {
         return "Checked in$at. " + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
     }
 
-    /** After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). */
+    /**
+     * After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). O26 (4.6,
+     * ead47fb): `hr_confirmation_required` only when this check-out itself waits; otherwise it is shown as sent.
+     */
     fun checkedOut(answer: Map<String, String?>): String {
         val at = time(answer["check_out_time"])?.let { " at ${clock(it)}" }.orEmpty()
         fun yes(key: String) = answer[key]?.lowercase().let { it == "true" || it == "1" }
@@ -862,15 +886,34 @@ object Attendance {
     }
 
     /**
-     * M1 (review of 21ead11): a re-registration is asked only by the worker's own supervisor, as the team row names
-     * them (`supervisor`), never for another team's worker. ponytail: the server also lets the worker's engineer ask;
-     * sir is asked for a per-row flag, then this follows it.
+     * M1, 5.9 (ead47fb, API.md `face_reregistration_request`): offered only where the team row and the site say the
+     * server takes it: the worker's own supervisor or the engineer who leads the team (the row's `supervisor` is the
+     * person), the engineer at the site (`sites[].verifier`: `team` lists that engineer's assigned supervisors'
+     * workers), or another team of the worker's department at the site (`other_team` with the worker's department in
+     * the person's `departments[]`; the server flags it for the project manager). Fail-closed: nobody known, a row
+     * without a supervisor or department, a project manager, or no site: no.
      */
-    fun mayAskReregistration(worker: TeamWorker, user: String?): Boolean =
-        !worker.otherTeam && user != null && worker.supervisor?.trim()?.equals(user.trim(), ignoreCase = true) == true
+    fun mayAskReregistration(worker: TeamWorker, user: String?, site: TeamSite?): Boolean {
+        val me = user?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (site == null || site.approver) return false
+        // Another team's row names that team's supervisor: it is asked only as the department case, never as "own".
+        val own = !worker.otherTeam && worker.supervisor?.trim()?.equals(me, ignoreCase = true) == true
+        val sameDepartment = worker.otherTeam && worker.department?.let { it in site.departments } == true
+        return own || sameDepartment || (!worker.otherTeam && site.verifier && worker.supervisor != null)
+    }
 
     /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
     const val OTHER_TEAM = "Marked from another team: waits for the PM."
+
+    /** O24: what a site that is not a Poor GPS site says without a location. */
+    fun turnOnLocation(checkOut: Boolean): String = if (checkOut) "Turn on location to check out." else "Turn on location to check in."
+
+    /** O25: a check-in takes a selfie: the site's settings, the server's ask, or no location at a Poor GPS site. */
+    fun needsSelfie(site: CheckInSite, noLocation: Boolean, asked: Boolean): Boolean =
+        site.selfPhotoRequired || site.ownFaceRequired || asked || (noLocation && site.noLocationFaceRequired)
+
+    /** O25: the selfie is checked against one's own registered face with the live check. */
+    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || (noLocation && site.noLocationFaceRequired)
 
     /** The same worker before the mark (second review). */
     const val OTHER_TEAM_ROW = "Another team's worker: a mark waits for the PM."

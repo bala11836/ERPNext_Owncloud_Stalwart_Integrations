@@ -168,4 +168,15 @@ class FaceRegistrationTest {
         assertEquals("none when an older server sends no removed[]", emptyList<FacePerson>(), FaceRegistration.removed(null))
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", null))
     }
+
+    /** 5.9 (ead47fb): a request for another team's worker of one's department is flagged `other_team` and said so. */
+    @Test
+    fun reregistration_5_9_anotherTeamsWorkerIsFlaggedForThePm() {
+        val flagged = FaceRegistration.answered(Reply.Answer(200, fields = mapOf("request" to "FRR-1", "state" to "Open", "other_team" to "true")))
+        assertEquals(Enrolled.Done(false, null, otherTeam = true), flagged)
+        assertFalse((FaceRegistration.answered(Reply.Answer(200, fields = mapOf("request" to "FRR-2", "state" to "Open"))) as Enrolled.Done).otherTeam)
+        assertTrue(FaceRegistration.REREGISTRATION_ASKED_OTHER_TEAM.contains("The project manager is told"))
+        // Another department: refused, the server's own words or the app's.
+        assertTrue(FaceRegistration.answered(Reply.Answer(417, "This worker belongs to another department.", mapOf("code" to "other_department"))) is Enrolled.Refused)
+    }
 }

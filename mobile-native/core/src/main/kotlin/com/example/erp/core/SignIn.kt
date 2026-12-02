@@ -234,7 +234,11 @@ object SignIn {
     // 296332beea50 (c27242c1): #218 without the face switch, a PM anywhere is one everywhere, G4, Q5 (1 Dec 2026).
     // 64089e43b406 (1dd261c8): P141-P143 (settings, role words, release, mailboxes), P157 (every write once), P150
     // (crash reports, Cockpit cards), the return path `/signed-in` (1 Dec 2026).
-    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b", "64089e43b406")
+    // 812c91d84a95 (cf8dc20): P118 approvals, P144 pay privacy. 301c914b7eed (ead47fb, the test site since 2 Dec 2026):
+    // Poor GPS sites (not additive: no location only there), `captured_by_name`, HR confirmations once in `waiting`.
+    val KNOWN_CONTRACTS = setOf(
+        "c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b", "64089e43b406", "812c91d84a95", "301c914b7eed",
+    )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
 

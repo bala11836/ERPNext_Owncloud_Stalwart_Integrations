@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -7,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,7 +50,7 @@ class ServerTasksTest {
     }
 
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
     private val signed = mutableListOf<String>()
@@ -100,8 +101,13 @@ class ServerTasksTest {
         }
     }
 
+    /** Set: the next write waits until the test lets it go (a request still on its way). */
+    @Volatile
+    private var hold: java.util.concurrent.CountDownLatch? = null
+
     private val writer = Transport { method, args, id ->
         sent += Call(method, args, id)
+        hold?.let { hold = null; it.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
         answers.poll() ?: Reply.Answer(200, fields = mapOf("ok" to "true", "request_id" to id, "task" to drain().replace("\"state\": \"Open\"", "\"state\": \"In progress\""), "name" to "TASK-9"))
     }
 
@@ -262,11 +268,80 @@ class ServerTasksTest {
     fun aDamagedListIsUnreadableNeverEmpty() {
         mineReply = Reply.Answer(200, fields = mapOf("ok" to "true", "level" to "member", "today" to "$today", "groups" to "{\"overdue\": [{\"name\": \"TASK-1\"}]}", "given_by_me" to "[]"))
         show()
-        shown("Nothing could be read.")
+        shown(Tasks.UNREADABLE)
         absent("Nothing is given to you now")
         mineReply = null
         tap("Try again")
         shown("Order safety helmets")
+    }
+
+    /** N1 (second review of 45a5384): a list the server refused says why, never "no connection". */
+    @Test
+    fun aRefusedListSaysWhyNotNoConnection() {
+        mineReply = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+        show()
+        shown("Tasks are not open to you. Ask your admin.")
+        absent("No connection")
+        mineReply = Reply.NoConnection("UnknownHostException")
+        tap("Try again")
+        shown("No connection. Nothing could be read.")
+    }
+
+    /** S2 (b): while an action is on its way, a second tap sends nothing and Back waits for the answer. */
+    @Test
+    fun whileAnActionIsOnItsWayNothingMoreIsSentAndBackWaits() {
+        val release = java.util.concurrent.CountDownLatch(1).also { hold = it }
+        show()
+        tap("Clear the drain at the gate")
+        tap("Start")
+        tap("Start with your fingerprint")
+        waitSent(1)
+        shown("Sending. Wait for the answer.")
+        tap("Start with your fingerprint")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        tap("Back to the task")
+        compose.waitForIdle()
+        // Still on the action's page, still waiting.
+        shown("Sending. Wait for the answer.")
+        shown("Start with your fingerprint")
+        release.countDown()
+        shown("Saved. The task is now In progress.")
+        assertEquals(1, sent.size)
+        assertEquals(listOf("Start: Clear the drain at the gate"), signed)
+    }
+
+    /**
+     * S1 (second review of 45a5384): the place is left while a new task is on its way, so its answer is never read.
+     * Back again, the task is locked as it was sent: nothing can be edited, and only the same request can follow.
+     */
+    @Test
+    fun aNewTaskLeftWhileOnItsWayComesBackLockedAsSent() {
+        val release = java.util.concurrent.CountDownLatch(1).also { hold = it }
+        show()
+        tap("New task")
+        type("What is to be done (needed)", "Sweep the store room")
+        tap("Worker A")
+        tap("Add with your fingerprint")
+        waitSent(1)
+        tap("More")
+        // The place is gone (and its work with it) before the answer comes.
+        compose.waitForIdle()
+        absent("Sending. Wait for the answer.")
+        release.countDown()
+        compose.waitForIdle()
+        tap("Tasks")
+        tap("New task")
+        shown(NO_ANSWER)
+        assertEquals("nothing to type in", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        absent("Add with your fingerprint")
+        pastTheGap()
+        tap("Try again with your fingerprint")
+        shown("Added. It is in the list of Worker A.")
+        assertEquals(2, sent.size)
+        val (first, second) = sent.toList()
+        assertEquals("Sweep the store room", first.args["title"])
+        assertEquals("the same request", first.args, second.args)
+        assertEquals(first.trackingId, second.trackingId)
     }
 
     /** R86: a task the person may no longer see says so, with no buttons. */

@@ -332,6 +332,9 @@ class TasksAnswerTest {
         assertEquals("Saved. The task is now In progress.", saved.sentence)
         // A saved answer whose task cannot be read is still saved; the page then reads the task again.
         assertEquals(TaskResult.Saved(null, "Saved. The task is now null."), write(ok("task" to "{}"), "damaged"))
+        // Then a step's own sentence never guesses: "Saved.", never "Given to No person yet." (N2).
+        assertEquals("Saved.", Tasks.saved(TaskAction.ASSIGN, null, emptyMap()))
+        assertEquals("Saved.", Tasks.saved(TaskAction.MOVE_DUE, null, emptyMap()))
     }
 
     @Test
@@ -432,6 +435,16 @@ class TasksAnswerTest {
         )
         for ((what, read) in broken) assertNull(what, read)
         assertNull(Tasks.level(mapOf("ok" to "false", "level" to "top")))
+        // Why they cannot be shown: the first answer that failed says it (second review of 45a5384, N1).
+        val none = emptyMap<String, Any?>()
+        val good = Reply.Answer(200) to mine
+        assertEquals("No connection. Nothing could be read.", Tasks.unread(listOf(Reply.NoConnection("x") to none)))
+        assertEquals("You are signed out. Sign in again.", Tasks.unread(listOf(Reply.Answer(401) to none)))
+        assertEquals("Tasks are not open to you. Ask your admin.", Tasks.unread(listOf(good, Reply.Answer(403) to none)))
+        assertEquals("Tasks are not open to you. Ask your admin.", Tasks.unread(listOf(good, Reply.Answer(200) to mapOf("ok" to "false", "code" to "not_allowed"))))
+        assertEquals("The server does not have Tasks. Ask your admin.", Tasks.unread(listOf(Reply.Answer(404) to none)))
+        assertEquals(Tasks.UNREADABLE, Tasks.unread(listOf(good, Reply.Answer(503) to none)))
+        assertEquals("all answered, one damaged", Tasks.UNREADABLE, Tasks.unread(listOf(good, Reply.Answer(200) to people)))
     }
 
     @Test

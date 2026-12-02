@@ -55,12 +55,19 @@ class ServerTasks(private val reader: Transport, writer: Transport, tracer: Trac
         return reply to fields.mapValues { (name, value) -> if (name in Tasks.NESTED) ServerAttendance.nested(value) else value }
     }
 
-    /** `mine`, then `board` for supervisors and above, then `people`; null when any of them cannot be read (R85). */
-    fun book(): TaskBook? {
-        val mine = read(Tasks.MINE).second
-        val leads = Tasks.level(mine)?.leads ?: return null
-        val board = if (leads) read(Tasks.BOARD).second else null
-        return Tasks.book(mine, board, read(Tasks.PEOPLE).second)
+    /**
+     * `mine`, then `board` for supervisors and above, then `people`: the book, or null with why it cannot be read
+     * (R85, `Tasks.unread`).
+     */
+    fun book(): Pair<TaskBook?, String> {
+        val replies = mutableListOf<Pair<Reply, Map<String, Any?>>>()
+        fun take(method: String) = read(method).also { replies += it }.second
+        val mine = take(Tasks.MINE)
+        val leads = Tasks.level(mine)?.leads
+        // ponytail: `board` has no limit or paging argument (#218 ead47fb); a board over HttpTransport's 1 MB answer cap is
+        // unreadable (cleanup row). Use one when sir adds it.
+        val book = if (leads == null) null else Tasks.book(mine, if (leads) take(Tasks.BOARD) else null, take(Tasks.PEOPLE))
+        return book to if (book == null) Tasks.unread(replies) else ""
     }
 
     /** `task`: the task's own page with its history and the actions allowed now (R86). */
@@ -130,10 +137,12 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // The last book read stays on screen while it is read again; [online] says whether the last reading worked.
     var book by remember { mutableStateOf<TaskBook?>(null) }
     var online by remember { mutableStateOf(false) }
+    var why by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(version) {
-        val read = withContext(Dispatchers.IO) { server.book() }
+        val (read, failed) = withContext(Dispatchers.IO) { server.book() }
+        why = failed
         if (read != null) {
             book = read
             days = ChronoUnit.DAYS.between(LocalDate.now(), read.today)
@@ -158,7 +167,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
         shown == null -> Column(Modifier.fillMaxSize().padding(Look.Gap)) {
             Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Notice(StatusKind.NONE, "No connection, or the server's answer could not be read. Nothing could be read.")
+            Notice(StatusKind.NONE, why)
             MainButton("Try again", { loaded = false; version++ })
         }
         else -> {

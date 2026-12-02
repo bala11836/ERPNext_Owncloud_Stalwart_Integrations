@@ -64,8 +64,9 @@ class TasksActions(
 
 /**
  * The unsent new task and its request ID, held outside the Tasks screens by whoever shows them (like HR's [HrDraft]),
- * so leaving the page or the place and coming back keeps both. A send that got no answer locks the task exactly as
- * it was sent: it can only be tried again (the same content with the same ID, which the server does once, P157) or
+ * so leaving the page or the place and coming back keeps both. A send locks the task exactly as it was sent from the
+ * moment it leaves until the server answered (also when the place is left meanwhile and the answer never read): it can
+ * only be tried again (the same content with the same ID, which the server does once, P157) or
  * discarded, so one ID never goes with two contents. A new ID is made only after the server answered: saved, or
  * refused (then nothing was made with it). In memory only, wiped at sign-out.
  */
@@ -179,7 +180,9 @@ fun TasksScreen(
     LaunchedEffect(openName, detailVersion) {
         val name = openName ?: return@LaunchedEffect
         detail = null
-        actions.open(name) { if (openName == name) detail = it }
+        // Opened twice quickly: only the answer to the last reading is shown, never an older one that came later.
+        val asked = detailVersion
+        actions.open(name) { if (openName == name && detailVersion == asked) detail = it }
     }
     val toAdd = { trouble = null; step = TasksStep.ADD }
     val toList = { if (!sending) { step = TasksStep.LIST; openName = null; action = null; result = null; trouble = null } }
@@ -231,6 +234,9 @@ fun TasksScreen(
         signed(Tasks.questionNew(new, names), small = forMe(new)) {
             gap.mark()
             sending = true
+            // Locked as sent before it leaves: leaving the place ends the screen's work with it, and the answer is then
+            // never read. The task comes back locked, so only the same content with the same ID can follow.
+            draft.lost(new, NO_ANSWER)
             actions.add(new) { answer ->
                 sending = false
                 when (answer) {
@@ -273,7 +279,7 @@ fun TasksScreen(
             BackHandler(onBack = toList)
             val unanswered = draft.unanswered
             if (unanswered != null) {
-                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, sending, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { draft.done(); toList() })
+                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, sending, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { if (!sending) { draft.done(); toList() } })
             } else {
                 AddPage(me, people, names, today, online, draft, trouble, busy, sending, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
             }
@@ -501,7 +507,7 @@ private fun AddPage(
 private fun UnansweredPage(sent: NewTask, why: String, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
     TopBar(onBack = onBack)
     Text("New task", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    Notice(StatusKind.WARN, why)
+    if (!sending) Notice(StatusKind.WARN, why)
     Panel {
         Fact("What is to be done", sent.title)
         Fact("Who does it", if (sent.responsible == me.user) "You" else Tasks.name(sent.responsible, names))

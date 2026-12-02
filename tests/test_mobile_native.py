@@ -673,6 +673,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val id = InboxIds.of(key)', decide)
         self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
         self.assertIn('InboxIds.clear()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1])
+        # The same for Tasks: unsent new tasks and the IDs of unanswered actions go at sign-out.
+        self.assertIn('forgetServerTasks()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1].split('\n    }\n')[0])
         # Nothing of the Inbox is written to the phone, and it reads no setting: approvals are always signed.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|settings')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')

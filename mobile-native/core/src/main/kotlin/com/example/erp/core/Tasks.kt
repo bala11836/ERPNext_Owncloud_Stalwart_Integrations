@@ -112,6 +112,7 @@ import java.time.temporal.ChronoUnit
  * | R84 | 401, 403                                                  | signed out; not allowed                               |
  * | R85 | `mine`, `board`, `people` damaged (a task without a known | unreadable: nothing is shown as empty                 |
  * |     | state, a revision that is not a number, a missing list)   |                                                       |
+ * |     | or not answered: no connection, 401, 403, 404, 5xx        | the first failure's own sentence (`unread`)           |
  * | R86 | `task` for one the person may not see (`ok: false`        | "You may not do this to this task." No buttons        |
  * |     | `not_allowed`), or 404                                    | ("This task no longer exists.")                       |
  * | R87 | a `*_name` or user that is a mail address                 | never shown: "Someone"                                |
@@ -593,8 +594,9 @@ object Tasks {
     }
 
     fun saved(action: TaskAction, after: TeamTask?, names: Map<String, String>): String = when (action) {
-        TaskAction.ASSIGN -> "Given to ${name(after?.responsible, names)}."
-        TaskAction.MOVE_DUE -> "The due date is now ${after?.dueDate?.let { Format.date(it) } ?: "changed"}."
+        // A saved answer whose task cannot be read says only that it was saved, never "No person yet".
+        TaskAction.ASSIGN -> after?.responsible?.let { "Given to ${name(it, names)}." } ?: "Saved."
+        TaskAction.MOVE_DUE -> after?.dueDate?.let { "The due date is now ${Format.date(it)}." } ?: "Saved."
         TaskAction.CONFIRM -> "Confirmed."
         else -> "Saved. The task is now ${after?.state?.wire ?: action.to?.wire ?: "changed"}."
     }
@@ -685,6 +687,22 @@ object Tasks {
     }
 
     const val UNREADABLE = "The server's answer could not be read. Nothing is shown from it."
+
+    /**
+     * R85: why the lists cannot be shown, said by the first of [replies] (`mine`, `board`, `people`, each with its
+     * fields) that failed: no connection, signed out, not allowed, no Tasks on the server, a refusal, a server failure;
+     * all answered but damaged: unreadable.
+     */
+    fun unread(replies: List<Pair<Reply, Map<String, Any?>>>): String {
+        val (reply, fields) = replies.firstOrNull { (reply, fields) -> reply !is Reply.Answer || reply.status !in 200..299 || fields["ok"] != "true" } ?: return UNREADABLE
+        val status = (reply as? Reply.Answer)?.status
+        return when {
+            reply is Reply.NoConnection -> "No connection. Nothing could be read."
+            status == 403 || (fields["ok"] == "false" && fields["code"] == RefusalCode.NOT_ALLOWED.wire) -> "Tasks are not open to you. Ask your admin."
+            status == 404 -> "The server does not have Tasks. Ask your admin."
+            else -> (opened(reply, fields) as? Opened.Failed)?.sentence ?: UNREADABLE
+        }
+    }
 
     /** `mine`'s level: whether `board` is read too (supervisors and above); null when `mine` cannot be read. */
     fun level(mine: Map<String, Any?>): Level? = if (mine["ok"] == "true") (mine["level"] as? String)?.let(Level::of) else null

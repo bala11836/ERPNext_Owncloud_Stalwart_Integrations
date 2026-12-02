@@ -642,6 +642,9 @@ class Request(unittest.TestCase):
             self.assertIn(f'Method(`{method}`)', rule)
             self.assertNotIn('PathPrefix', rule)
             self.assertEqual(mine[name]['middlewares'], ['cloud-native-clean-headers'])
+        hooks = (root / 'erpnext_drive_integrations/phone_app/hooks.py').read_text(encoding='utf-8')
+        self.assertIn("{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mobile_invite'}", hooks,
+                      'Frappe serves the www file under this address only through a route rule')
         page = (root / 'erpnext_drive_integrations/www/erp_mobile_invite.html').read_text(encoding='utf-8')
         self.assertIn("history.replaceState(null,'',location.pathname)", page, 'the token is dropped from the bar')
 

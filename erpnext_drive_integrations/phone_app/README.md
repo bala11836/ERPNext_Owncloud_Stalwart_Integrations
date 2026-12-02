@@ -182,15 +182,21 @@ short:
 
 1. **Request** (open, POST): mail address, mobile number, name, a face photo, the confirmation the person gave in the
    app, the app's install ID. The person is looked up among active Employees and enabled users by mail or mobile;
-   exactly one must be found. The answer (a sign-up ID and a 6-digit check code) is the same whether or not anyone
-   was found, so nobody learns who has an account. Only for a person found is a **Phone Sign-up Request** made.
+   exactly one must be found. The answer (a sign-up ID and a 6-digit check code) is the same, after the same minimum
+   time, whether or not anyone was found, so nobody learns who has an account. Only for a person found is a **Phone
+   Sign-up Request** made, and the person is told by mail at their own address on record.
 2. **Identity check:** the project manager of the person's site (P159's site membership; the HR Head when the person
    has none) meets the person, checks an original identity document, checks the phone's fingerprints and faces with
-   them, and types in the check code the person's phone shows. Never the person themselves.
-3. **Approval:** an admin (System Manager), not the person and not the one who checked the identity. It makes a
-   single-use, expiring invitation in the sign-in service for the flow `erp-mobile-enrollment`, with the fixed data
-   `{username, email, erp_signup_request}` (the user name is the full mail address).
-4. **The link** reaches the app through `status`: once, only for the install ID that asked, only after the approval.
+   them, and types in the check code the person's phone shows. Never the person themselves, under any of their
+   accounts (the same employee record, mail address or mobile number on record). The account to invite is fixed then.
+3. **Approval:** an admin (System Manager), not the person and not the one who checked the identity (under any of
+   their accounts). The sign-in service and its flow are checked and the person's keys noted; the person is told by
+   mail.
+4. **The link:** the app's first `status` after the approval makes the single-use, expiring invitation in the sign-in
+   service (flow `erp-mobile-enrollment`, fixed data `{username, email, erp_signup_request}`; the user name is the
+   full mail address) and hands its link in the same answer: once, only for the install ID that asked. The business
+   system keeps only the invitation's name, never the link, so nobody can read a usable link out of it (an admin's
+   `frappe.client.get_password` included). A lost link: the admin approves again, until the request's expiry.
 5. **Enrolment** is found by reading the person's keys in the sign-in service: a key of ERP Mobile (by its AAGUID)
    that was not there at the approval. Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
 6. **Replacement phone:** the same steps. The app's keys the person had at the approval are recorded as the old
@@ -198,15 +204,16 @@ short:
    it cannot).
 
 **The face photo** serves only the identity check: kept as a private file with a random name and without the camera's
-metadata, shown only to whoever may check the identity while the request waits for that check, and deleted at the
-identity check, a refusal or an expiry. It is taken out of the request's arguments before anything else runs, so no
-error report holds it. Backups taken while it waited still hold it until they expire.
+metadata, shown only through `detail` to whoever may check the identity while the request waits for that check (the
+field is hidden in the Desk, and a `has_permission` hook on File refuses opening it as a file, to the admin too), and
+deleted at the identity check, a refusal or an expiry. It is taken out of the request's arguments before anything
+else runs and is saved last, so no error report holds it and a failed request leaves no file behind. Backups taken
+while it waited still hold it until they expire.
 
 **What the request keeps:** the name, mail address and mobile number as entered; the person found (user, employee);
 who checked the identity, when, the type of document (never its number) and that the phone's list was checked; the
 confirmation text version; who approved and when; the old and new keys; who refused, why, or why it expired. The
-check code only as a keyed hash; the sign-up ID and install ID only as hashes; the invitation only encrypted
-(Frappe's password store). The request is read-only in the Desk (admin): it changes only through its calls, and it is
+check code only as a keyed hash; the sign-up ID and install ID only as hashes; of the invitation only its name. The request is read-only in the Desk (admin): it changes only through its calls, and it is
 never deleted (it is the record of who approved a phone).
 
 **Sign-in service settings** (site config `cloud_signup_authentik`, from the private deployment profile, never Git):
@@ -221,17 +228,21 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | Setting | Default | Range | Why the default |
 |:--|:--|:--|:--|
 | `request_expiry_hours`: hours a request waits for both approvals | 72 | 1 to 336 | a weekend and a project manager on another site |
-| `invitation_valid_hours`: hours the approved invitation stays valid | 24 | 1 to 72 | the person opens the app within a day; single-use, one install |
+| `invitation_valid_hours`: hours the approved invitation stays valid (**owner only**) | 24 | 1 to 72 | the person opens the app within a day; single-use, one install |
 | `requests_per_address_hour`: requests from one network address in an hour | 20 | 5 to 200 | field teams share one mobile network address |
 | `requests_per_install_day`: requests from one app install in a day | 5 | 1 to 20 | an app that keeps asking is stopped |
 | `requests_per_person_day`: requests for one person in a day | 3 | 1 to 10 | more are answered as usual and make nothing |
 | `status_per_install_hour`: status checks from one install in an hour | 360 | 60 to 3600 | one check every 10 seconds |
-| `check_code_tries`: wrong check codes before the request is refused | 5 | 3 to 10 | a typo or two, never a guess |
+| `check_code_tries`: wrong check codes before the request is refused (**owner only**) | 5 | 3 to 10 | a typo or two, never a guess |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
+The two security numbers are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+Fixed in code: every accepted request takes at least 1.5 seconds (`MIN_ANSWER_SECONDS`), found or not.
 
-**Alerts** (admin inbox, source `phone-app`): a request with nobody to check the identity; an invitation or an old
-key the sign-in service could not remove; a request that could not be made.
+**Alerts** (admin inbox, source `phone-app`): a request with nobody to check the identity; requests for one person
+over the day's limit (the person may be locked out until tomorrow, or someone asks in their name); an invitation the
+sign-in service could not remove yet (retried every 5 minutes); an old key it could not remove; a link handed but no
+enrolment found before it expired; a request that could not be made.
 
 ## Tests
 

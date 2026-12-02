@@ -37,7 +37,8 @@ message, a mail or a call: always the person and their phone in front of the pro
    own fingerprint. *(The 6-digit codes by mail and over WhatsApp to prove the address and the number, decided on
    27 November 2026, are not built yet; the WhatsApp code waits for P04.)*
 2. **The app shows a 6-digit check code.** The employee goes to their project manager with the phone. The request
-   reaches the project manager's Inbox ("sign-up waiting").
+   reaches the project manager's Inbox ("sign-up waiting"), and the employee gets a mail at their own address on
+   record saying that ERP Mobile was asked for on their account.
 3. **The project manager meets the employee in person** and compares them with an **original** identity document:
    Aadhaar, PAN card, driving licence, voter ID, passport or company ID card. The name and the face photo in the
    request must match the person and the document. Photocopies, photos of a document and a document of someone else
@@ -49,9 +50,9 @@ message, a mail or a call: always the person and their phone in front of the pro
    (this proves it is the phone that asked), choose the type of document they checked (never its number), and tick
    that the phone's list was checked. The face photo is deleted at that moment.
 6. **The admin approves** (in the Inbox of the app, or in the Desk: Phone Sign-up Request, **Approve**). The admin
-   checks that the identity was confirmed by the right project manager and that the person is the employee the
-   request names (the employee record is linked). The approval makes a single-use invitation for that phone only,
-   valid for a day by default.
+   checks that the identity was confirmed by the right project manager and that the account shown is the
+   employee's own. The employee gets a mail that a phone was approved. The approval lets that phone, and only that
+   phone, fetch a single-use invitation, valid for a day by default; nobody else can see or copy the link.
 7. **The app creates the key** in the phone's secure hardware when it next checks (it does so by itself while the
    screen is open) and signs the employee in. The request shows **Enrolled**.
 
@@ -107,6 +108,14 @@ request can confirm without the phone.
   the employee asks again.
 - **The employee left** before the phone enrolled: the request expires by itself and no link is handed.
 - **Two requests for one person:** approving one closes the others (one phone per person).
+- **The employee gets a mail about a sign-up they did not ask for:** they tell HR at once; HR tells the project
+  manager and the admin, who refuse the request. Nobody approves a request the employee did not make in front of the
+  project manager.
+- **"The account changed"** (`account_changed`): the employee record was linked to another account after the
+  identity check, or the new account does not carry the employee's mail address. HR checks the record; the employee
+  asks again.
+- **A refused request still shows "waiting" in the app:** on purpose (the app does not say "refused" before the
+  identity check, so nobody can find out who works here); the project manager tells the employee in person.
 - **An old key could not be removed** (an admin alert): the admin removes it in the sign-in service.
 - **The phone has no strong sensor:** the employee needs another phone; tell HR.
 - **After 5 wrong fingerprints the key is erased:** the employee starts again at step 1 (common with wet, dusty or

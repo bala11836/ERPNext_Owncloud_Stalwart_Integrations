@@ -1481,7 +1481,8 @@ contract fingerprint:
 ## Phone sign-up (P82; owner, 26 November and 2 December 2026)
 
 How a person gets ERP Mobile's key: they ask in the app, their project manager confirms their identity in person,
-an admin approves, and the app receives a single-use invitation of the sign-in service with which it creates its key
+an admin approves, and the app receives a single-use invitation of the sign-in service (made at that moment, for that
+install, so the business system never holds a usable link) with which it creates its key
 (the enrolment flow `erp-mobile-enrollment`, the sign-in service's half of P82). A new or replacement phone goes the
 same way. The calls are in the module `phone_app`:
 `/api/method/erpnext_drive_integrations.phone_app.mobile_signup.<name>`. All of them are part of the contract
@@ -1518,8 +1519,9 @@ call on this page. Every refusal carries `code`.
 | `request_id` | yes | P157's request ID (or `X-Request-ID`): a resend with the same ID from the same install answers the first answer (`repeated: true`); other content under the same ID is refused (`request_id_mismatch`) |
 
 **Answer:** `{signup_id, check_code, state: "pending_identity", expires_at}`, the same for everyone: a person who is
-found, one who is not, and one asked for too often today. Nothing in it tells whether the mail address or the number
-belongs to anyone. `signup_id` is 48 characters, valid only with this install ID; `check_code` is 6 digits;
+found, one who is not, and one asked for too often today, and after the same minimum time (1.5 seconds). Nothing in it
+tells whether the mail address or the number belongs to anyone. A person found is told by mail at their own address
+on record (never the one typed in) that ERP Mobile was asked for on their account. `signup_id` is 48 characters, valid only with this install ID; `check_code` is 6 digits;
 `expires_at` is UTC (`2026-12-05T10:00:00Z`), the end of the wait for the two approvals.
 
 The person is found among active Employees (work, personal or preferred mail, user, mobile) and enabled system users
@@ -1547,17 +1549,22 @@ disabled user or an employee who left count as nobody.
 |:--|:--|
 | `pending_identity` | waiting for the project manager; show the check code |
 | `identity_confirmed` | waiting for the admin |
-| `approved` | the first answer in this state carries `invitation_url` and `expires_at` is the link's end: open it at once. Later answers carry no link |
+| `approved` | the first answer in this state makes the invitation and carries `invitation_url`; `expires_at` is the link's end: open it at once. Later answers carry no link. When the sign-in service could not make it, the answer has no link and the next poll tries again |
 | `enrolled` | the key is enrolled; sign in |
-| `refused` | refused (by the project manager or the admin); the person asks again only after speaking to them |
+| `refused` | refused after the identity check (by the admin); the person asks again only after speaking to them |
 | `expired` | not decided in time, the link not used in time, the person no longer active, or another request of theirs was approved; ask again |
+
+**Before the identity check, a refusal reads as waiting.** A request refused, or closed early, before the project
+manager confirmed the identity answers `pending_identity` until its own `expires_at`, then `expired`, exactly like a
+request for nobody: otherwise a stranger who asked with someone's mail address would learn that it has an account.
+The real person hears the refusal from the project manager in person.
 
 The link is handed **once**, under a row lock, so two calls at once cannot both get it. A lost answer (the network
 dropped it) cannot be fetched again: the admin approves again, which replaces the invitation, and the next `status`
 hands the new link.
 
 **Refusals:** `not_available`, `install_id_invalid`, `rate_limited` (status checks per install and hour),
-`not_found` (404: the sign-up ID is not one this install got; also for a changed ID), `signin_service_not_configured`.
+`not_found` (404: the sign-up ID is not one this install got; also for a changed ID).
 
 ### `pending` (GET) and `detail` (GET), signed in
 
@@ -1581,10 +1588,13 @@ also carries `photo` (a data URL). **Refusals:** `not_found`, `not_allowed`, `no
 `Aadhaar`, `PAN card`, `Driving licence`, `Voter ID`, `Passport` or `Company ID card`; the number is never sent),
 `phone_list_seen` (1: the phone's fingerprints and faces were checked with the person and only theirs are left),
 `version` (the item's `version`), `request_id`. Answers `{code: "done", name, state: "Identity confirmed", version}`.
-The photo is deleted then. The admins get the request in their Inbox.
+The photo is deleted then. The account the invitation will be for (`account`) is fixed now. The admins get the
+request in their Inbox.
 
 Only a project manager of the person's site (an enabled Approver member of an enabled site where the person is a
-member or assigned), never the person; when the person has none, the HR Head.
+member or assigned), never the person; when the person has none, the HR Head. "The person" counts every account of
+theirs: a caller who shares an employee record, a mail address or a mobile number on record with the person is the
+person (`own_request`).
 
 **Refusals:**
 
@@ -1605,21 +1615,27 @@ member or assigned), never the person; when the person has none, the HR Head.
 
 ### `approve` (POST), the admin
 
-`name`, `version`, `request_id`. Makes a single-use, expiring invitation in the sign-in service (flow
-`erp-mobile-enrollment`, fixed data `{username, email, erp_signup_request}`, the user name being the person's ERP
-user, which is their full mail address). Answers `{code: "done", name, state: "Approved", kind, version,
-invitation_expires_at}`. The person's other waiting or approved requests close (one phone per person). On an approved
-request not yet enrolled, `approve` again replaces the invitation (the first is removed), for a link that was lost.
+`name`, `version`, `request_id`. Checks the sign-in service and its flow and notes the person's ERP Mobile keys
+(the old keys of a replacement); the single-use, expiring invitation itself (flow `erp-mobile-enrollment`, fixed data
+`{username, email, erp_signup_request}`, the user name being the person's ERP user, which is their full mail address)
+is made at the app's next `status` and handed to it there, so no usable link is ever kept in the business system.
+Answers `{code: "done", name, state: "Approved", kind, account, version, invitation_expires_at}`. The person's other
+waiting or approved requests close (one phone per person), and the person is told by mail at their own address. On an
+approved request not yet enrolled, `approve` again removes the earlier invitation and lets the app get a new one (a
+link that was lost), until the request's own `expires_at`; the old keys stay those of the first approval.
 
 A System Manager who is a real person (never the user Administrator), not the person, and not the one who confirmed
-the identity.
+the identity, under any of their accounts (the same employee record, mail address or mobile number on record).
 
 **Refusals:** `not_found`, `version_needed`, `decided`, `changed`, `not_allowed` (not an admin),
 `own_request`, `second_approver_needed` (the caller confirmed this identity), `expired`, `person_inactive`,
 `no_erp_user` (the person has no enabled ERP user yet: make it, with the full mail address, then approve),
+`account_changed` (the account linked to the person is not the one fixed at the identity check, or a user made
+afterwards does not carry the person's mail address on record),
 `signin_service_not_configured` (the site config `cloud_signup_authentik` is missing or wrong),
 `signin_service_error` (the sign-in service refused or could not be reached, or listed a key without saying which app
-made it; nothing was approved), `request_id_needed`, `request_id_mismatch`.
+made it; nothing was approved), `request_id_needed`, `request_id_mismatch`. `expired` also stops a new link for an
+approved request after the request's `expires_at`.
 
 ### `refuse` (POST), the project manager or the admin
 
@@ -1639,7 +1655,8 @@ was not there at the approval. Then the request is `Enrolled`, its invitation is
 keys of ERP Mobile the person had at the approval (the old keys) are checked: the enrolment flow removes them when the
 new key enrols; any left are removed by the ERP, and an admin alert says so if that fails. Chosen over an event from
 the sign-in service because it needs no new open address on the ERP and no shared secret for a webhook, and because
-the key list is the truth either way (an event can be lost; the list cannot).
+the key list is the truth either way (an event can be lost; the list cannot). A link that was handed but led to no
+key found before it expired raises an admin alert (for example a key enrolled with another AAGUID).
 
 ## Not on this page
 

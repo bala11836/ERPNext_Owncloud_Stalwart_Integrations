@@ -19,17 +19,22 @@ half; the sign-in service's enrolment flow (`erp-mobile-enrollment`) and the app
   made and reaches the Inbox of the project manager of the person's site (P159's member list; the HR Head when the
   person has none). The project manager confirms in person: an original identity document (its type is recorded,
   never its number), the phone's own fingerprints and faces, and the 6-digit check code shown on the person's phone.
-  An admin (System Manager) then approves, which makes a single-use, expiring invitation of the sign-in service with
-  the fixed data `{username, email, erp_signup_request}`. The app gets the link through `status`, once, only for its
-  own install ID.
+  An admin (System Manager) then approves. The app's next `status` makes the single-use, expiring invitation of the
+  sign-in service with the fixed data `{username, email, erp_signup_request}` and hands its link once, only to its own
+  install ID; the business system keeps only the invitation's name (a link kept in the ERP could be read by any System
+  Manager through Frappe's own `get_password`, found by the independent review).
 - **The owner's rules, enforced in code:** nobody decides their own request; the admin is never the person and never
-  the one who confirmed the identity; the project manager only confirms or refuses (no transaction). The face photo
+  the one who confirmed the identity; the project manager only confirms or refuses (no transaction). "The person" and
+  "the one who confirmed" count every account of theirs (the same employee record, mail address or mobile number on
+  record). The account to invite is fixed at the identity check (`account_changed` otherwise). The face photo
   is deleted at the identity check, a refusal or an expiry, and is taken out of the call's arguments before anything
   can log it.
 - **Agent design, chosen with the build (a business decision only where marked):**
-  - **The answer to a request is the same whether or not a person was found** (a sign-up ID and a check code, the same
-    states later), so the open call tells nobody who has an account. A person asked for more than 3 times a day gets
-    the same answer and nothing is made.
+  - **The answer to a request is the same whether or not a person was found** (a sign-up ID and a check code, after
+    at least 1.5 seconds; later, a refusal before the identity check reads as waiting until the request's expiry),
+    so the open call tells nobody who has an account. A person asked for more than 3 times a day gets the same answer
+    and nothing is made (an admin alert). The person is told by mail at their own address on record of a request and
+    of an approval, so someone asking in their name does not go unnoticed.
   - **The check code** proves the phone in front of the project manager is the one that asked; it is kept only as a
     keyed fingerprint, so an admin who can read the request cannot confirm without the phone. Five wrong codes
     refuse the request.
@@ -44,12 +49,15 @@ half; the sign-in service's enrolment flow (`erp-mobile-enrollment`) and the app
   - **The HR Head checks the identity of a person with no project manager** (office staff; a site's only project
     manager signing up). **For the owner to confirm** (a business rule the 26 November decision did not cover).
 - **Settings** (Phone Sign-up Settings, the admin's, ranges checked on save, changes in the versions):
-  `request_expiry_hours` 72 (1 to 336), `invitation_valid_hours` 24 (1 to 72), `requests_per_address_hour` 20
-  (5 to 200), `requests_per_install_day` 5 (1 to 20), `requests_per_person_day` 3 (1 to 10),
-  `status_per_install_hour` 360 (60 to 3600), `check_code_tries` 5 (3 to 10). The sign-in service's address, API
+  `request_expiry_hours` 72 (1 to 336), `invitation_valid_hours` 24 (1 to 72, owner only),
+  `requests_per_address_hour` 20 (5 to 200), `requests_per_install_day` 5 (1 to 20), `requests_per_person_day` 3
+  (1 to 10), `status_per_install_hour` 360 (60 to 3600), `check_code_tries` 5 (3 to 10, owner only). The sign-in service's address, API
   token and ERP Mobile's AAGUID are deployment settings (`cloud_signup_authentik`), never admin settings.
 - **Not built here:** the 6-digit codes by mail and over WhatsApp decided on 27 November (WhatsApp waits for P04);
   the enrolment flow and the app's key (built alongside).
+- **Left for the owner (from the independent review):** a project manager who asks in a worker's name from their own
+  phone and then confirms it themselves is stopped only by the worker's mail and by the admin; a waiting time before a
+  replacement's link is released, or a confirmation on the old phone, would close it. A business decision.
 
 *Where:* `docs/sop/onboarding-identity-and-biometrics.md`, `docs/guides/sign-in.md` (section 3, "Signing up a
 phone"); `custom_hr/API.md` ("Phone sign-up"); `phone_app/README.md`; `docs/upstream-customizations.md`

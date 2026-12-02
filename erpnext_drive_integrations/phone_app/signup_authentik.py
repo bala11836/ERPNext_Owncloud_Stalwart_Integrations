@@ -91,6 +91,15 @@ class Client:
         self.call('DELETE', f'stages/invitation/invitations/{urllib.parse.quote(str(pk), safe="")}/',
                   ok=(204, 404))
 
+    def delete_invitation_named(self, name):
+        """Remove the invitation of this name (the ERP keeps only the name, never the link's token). None there (used
+        or expired) is fine."""
+        rows = (self.call('GET', 'stages/invitation/invitations/?' + urllib.parse.urlencode({'name': name})) or {}).get(
+            'results') or []
+        for row in rows:
+            if row.get('name') == name and row.get('pk'):
+                self.delete_invitation(row['pk'])
+
     def user(self, username):
         rows = (self.call('GET', 'core/users/?' + urllib.parse.urlencode({'username': username})) or {}).get(
             'results') or []

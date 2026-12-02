@@ -25,6 +25,7 @@
   "surname",
   "user",
   "employee",
+  "account",
   "column_person",
   "email",
   "mobile",
@@ -45,7 +46,7 @@
   "approval_section",
   "approved_by",
   "approved_at",
-  "invitation",
+  "invitation_name",
   "invitation_expires_at",
   "invitation_expires_utc",
   "link_handed_at",
@@ -127,6 +128,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "label": "Account invited",
+   "options": "User",
+   "read_only": 1,
+   "description": "Fixed at the identity check: the account the invitation is for."
+  },
+  {
    "fieldname": "column_person",
    "fieldtype": "Column Break"
   },
@@ -147,6 +156,7 @@
    "fieldtype": "Attach Image",
    "label": "Face photo (until the identity check)",
    "read_only": 1,
+   "hidden": 1,
    "description": "Only for the project manager's identity check; deleted when the request is decided or expires."
   },
   {
@@ -247,11 +257,11 @@
    "read_only": 1
   },
   {
-   "fieldname": "invitation",
-   "fieldtype": "Password",
-   "label": "Invitation",
+   "fieldname": "invitation_name",
+   "fieldtype": "Data",
+   "label": "Invitation (its name in the sign-in service)",
    "read_only": 1,
-   "hidden": 1
+   "description": "Made at the app's first status after the approval and handed to it once. Only its name is kept here, to remove it; the link itself is never stored."
   },
   {
    "fieldname": "invitation_expires_at",

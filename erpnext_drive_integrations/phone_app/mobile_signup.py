@@ -3,7 +3,8 @@
 Open to anyone (the person has no key yet), POST only, rate limited, and the only two calls of this module that the
 proxy lets past the sign-in gateway (`deployment/config/proxy/cloud-native-clients.yaml`):
 - `request`: ask for access. Answers {signup_id, check_code, state, expires_at}, the same for everyone.
-- `status`: what happened to it; the invitation link once, after the approval, for the install that asked.
+- `status`: what happened to it; the invitation link once, after the approval, for the install that asked (the
+  invitation is made in that call, so the ERP never holds a usable link).
 
 For signed-in people (the project manager, the admin):
 - `pending` (GET), `detail` (GET): the requests waiting for this person; one request, with the face photo for the
@@ -28,8 +29,8 @@ def request(email=None, mobile=None, first_name=None, surname=None, photo=None, 
 
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 def status(signup_id=None, install_id=None):
-    """Answers {signup_id, state, check_code, expires_at} and, once, invitation_url. Refusals: not_available,
-    install_id_invalid, rate_limited, not_found, signin_service_not_configured."""
+    """Answers {signup_id, state, check_code, expires_at} and, once, invitation_url (the invitation is made at that
+    moment). Refusals: not_available, install_id_invalid, rate_limited, not_found."""
     return signup.status(signup_id=signup_id, install_id=install_id)
 
 
@@ -64,8 +65,8 @@ def confirm_identity(name=None, check_code=None, id_document=None, phone_list_se
 @frappe.whitelist(methods=['POST'])
 def approve(name=None, version=None, request_id=None):
     """Refusals: not_found, version_needed, decided, changed, not_allowed, own_request, second_approver_needed,
-    expired, person_inactive, no_erp_user, signin_service_not_configured, signin_service_error, request_id_needed,
-    request_id_mismatch."""
+    expired, person_inactive, no_erp_user, account_changed, signin_service_not_configured, signin_service_error,
+    request_id_needed, request_id_mismatch."""
     signup.crash.require_feature()
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log.once('signup_approve', request_id, lambda: signup.approve(name, version), reference=name,

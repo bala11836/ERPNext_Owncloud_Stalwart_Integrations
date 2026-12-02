@@ -57,6 +57,8 @@ scheduler_events.setdefault("daily", []).append("erpnext_drive_integrations.phon
 # phone_app feature is switched off; enrolments of approved phones are found by the same job.
 scheduler_events.setdefault("cron", {}).setdefault("*/5 * * * *", []).append(
     "erpnext_drive_integrations.phone_app.signup.sweep")
+# P82: a sign-up request's face photo is opened only through the sign-up's own call, never as a file.
+has_permission.setdefault("File", "erpnext_drive_integrations.phone_app.signup.file_permission")
 
 boot_session = "erpnext_drive_integrations.bootstrap.boot_session"
 # Optional one-time compatibility aliases are supplied privately by the operator.

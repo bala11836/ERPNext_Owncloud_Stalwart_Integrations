@@ -14,6 +14,7 @@ import time
 import types
 import unittest
 from datetime import datetime, timedelta
+from pathlib import Path
 
 # ---------- a small Frappe ----------
 fake = types.ModuleType('frappe')
@@ -253,6 +254,11 @@ def get_doc(arg, name=None, for_update=False):
 fake.get_doc = get_doc
 fake.get_request_header = lambda name: HEADERS.get(name)
 HEADERS = {}
+SENT = []
+fake.sendmail = lambda recipients=None, subject=None, message=None, **_: SENT.append((tuple(recipients), subject))
+fake.get_site_path = lambda *parts: '/nonexistent/' + '/'.join(parts)
+fake.db.get_singles_dict = lambda doctype, cast=False: dict(SINGLES)
+SINGLES = {}
 
 from erpnext_drive_integrations.phone_app import mobile_signup, signup  # noqa: E402
 from erpnext_drive_integrations.phone_app import signup_authentik as authentik  # noqa: E402
@@ -293,6 +299,10 @@ class FakeService:
             pk = f'inv-{self.made:04d}-0000-0000-0000-000000000000'
             self.invitations[pk] = data
             return 201, json.dumps({'pk': pk}).encode()
+        if path.startswith('stages/invitation/invitations/?') and method == 'GET':
+            name = path.split('name=')[1].split('&')[0]
+            return 200, json.dumps({'results': [dict(v, pk=k) for k, v in self.invitations.items()
+                                                if v['name'] == name]}).encode()
         if path.startswith('stages/invitation/invitations/') and method == 'DELETE':
             pk = path.split('/')[3]
             return (204 if self.invitations.pop(pk, None) else 404), b''
@@ -321,6 +331,7 @@ TOLD, SETTLED = [], []
 signup.tell = lambda users, doc: TOLD.append((sorted(users), doc.name, doc.state))
 signup.settle = lambda doc: SETTLED.append((doc.name, doc.state))
 signup._alerts = lambda: None
+signup.MIN_ANSWER_SECONDS = 0  # the padding has its own test
 
 
 def reset():
@@ -331,6 +342,8 @@ def reset():
     SETTLED.clear()
     LOGGED.clear()
     HEADERS.clear()
+    SENT.clear()
+    SINGLES.clear()
     fake.cache.store.clear()
     fake.conf.clear()
     fake.conf['cloud_signup_authentik'] = {'url': 'https://sso.example.com', 'token': TOKEN,
@@ -514,6 +527,18 @@ class Request(unittest.TestCase):
         self.assertEqual(set(mobile_signup.status(signup_id=known['signup_id'], install_id=INSTALL)),
                          set(mobile_signup.status(signup_id=unknown['signup_id'], install_id=INSTALL)))
 
+    def test_every_accepted_request_takes_the_same_minimum_time(self):
+        slept = []
+        _sleep, signup.time.sleep = signup.time.sleep, slept.append
+        signup.MIN_ANSWER_SECONDS = 1.5
+        try:
+            ask()
+            ask(email='nobody@example.com', mobile='9000000999')
+        finally:
+            signup.time.sleep, signup.MIN_ANSWER_SECONDS = _sleep, 0
+        self.assertEqual(len(slept), 2)
+        self.assertTrue(all(0 < s <= 1.5 for s in slept), slept)
+
     def test_ambiguous_or_disabled_people_are_answered_alike_and_get_nothing(self):
         TABLES['User']['ravi@example.com']['enabled'] = 0
         ask()
@@ -628,17 +653,21 @@ class Decisions(unittest.TestCase):
         self.assertIn((['admin2@example.com', 'admin@example.com'], self.name, rules.CONFIRMED), TOLD)
         self.assertEqual(self.status()['state'], 'identity_confirmed')
         approved = self.approve()
-        self.assertEqual((approved['state'], approved['kind']), (rules.APPROVED, rules.FIRST))
+        self.assertEqual((approved['state'], approved['kind'], approved['account']),
+                         (rules.APPROVED, rules.FIRST, 'ravi@example.com'))
+        self.assertEqual(SERVICE[0].invitations, {}, 'no invitation exists until the app asks for it')
+        self.assertIn((('ravi@example.com',), 'A phone was approved for your account'), SENT)
+        # Another install learns nothing and makes nothing.
+        self.assertEqual(code_of(lambda: self.status(OTHER_INSTALL))[0], 'not_found')
+        self.assertEqual(SERVICE[0].invitations, {})
+        first = self.status()
         invitation = list(SERVICE[0].invitations.values())[0]
         self.assertEqual(invitation['fixed_data'], {'username': 'ravi@example.com', 'email': 'ravi@example.com',
                                                     'erp_signup_request': self.name})
         self.assertTrue(invitation['single_use'])
         self.assertEqual(invitation['flow'], 'flow-pk')
         self.assertNotIn('inv-', json.dumps(TABLES['Phone Sign-up Request'][self.name], default=str),
-                         'the invitation is kept only encrypted')
-        # The link reaches the install that asked, once; another install learns nothing.
-        self.assertEqual(code_of(lambda: self.status(OTHER_INSTALL))[0], 'not_found')
-        first = self.status()
+                         'the link\'s token is never stored, so nobody can read it from the ERP')
         self.assertEqual(first['state'], 'approved')
         self.assertTrue(first['invitation_url'].startswith(
             'https://sso.example.com/if/flow/erp-mobile-enrollment/?itoken=inv-'))
@@ -698,16 +727,25 @@ class Decisions(unittest.TestCase):
         self.assertEqual(code_of(lambda: self.approve(user='pm@example.com'))[0], 'second_approver_needed')
         self.assertEqual(code_of(lambda: self.approve(user='sup@example.com'))[0], 'not_allowed')
         self.assertEqual(code_of(lambda: self.approve(user='Administrator'))[0], 'not_allowed')
+        # The confirmer's second account (the same mobile number on record) is still the confirmer.
+        TABLES['User']['pm-other@example.com'] = {'name': 'pm-other@example.com', 'email': 'pm-other@example.com',
+                                                  'enabled': 1, 'user_type': 'System User',
+                                                  'mobile_no': '9000000001'}
+        ROLES['pm-other@example.com'] = ['System Manager']
+        self.assertEqual(code_of(lambda: self.approve(user='pm-other@example.com'))[0], 'second_approver_needed')
         self.approve()
         first = self.status()['invitation_url']
         self.approve(user='admin2@example.com')  # the answer was lost: approved again
         second = self.status()['invitation_url']
         self.assertNotEqual(first, second)
         self.assertEqual(len(SERVICE[0].invitations), 1, 'the first invitation was removed')
+        NOW[0] += timedelta(hours=73)
+        self.assertEqual(code_of(lambda: self.approve())[0], 'expired', 'no new link after the request\'s expiry')
 
     def test_refusing_an_approved_request_removes_its_invitation(self):
         self.confirm()
         self.approve()
+        self.assertIn('invitation_url', self.status())
         as_user('admin2@example.com')
         self.assertEqual(code_of(lambda: signup.refuse_request(self.name, '', version(self.name)))[0],
                          'reason_needed')
@@ -728,13 +766,31 @@ class Decisions(unittest.TestCase):
         row['check_code_digest'] = rules.code_digest('site-secret-key', '123456')
         self.confirm(code='123456')
         self.assertEqual(code_of(lambda: self.approve())[0], 'no_erp_user')
+        # HR makes her user afterwards: accepted only when it carries her mail address on record.
+        TABLES['User']['someone@example.com'] = {'name': 'someone@example.com', 'email': 'someone@example.com',
+                                                 'enabled': 1, 'user_type': 'System User', 'mobile_no': None}
+        TABLES['Employee']['EMP-2']['user_id'] = 'someone@example.com'
+        self.assertEqual(code_of(lambda: self.approve())[0], 'account_changed')
+        TABLES['User']['asha@example.com'] = {'name': 'asha@example.com', 'email': 'asha@example.com', 'enabled': 1,
+                                              'user_type': 'System User', 'mobile_no': None}
+        TABLES['Employee']['EMP-2']['user_id'] = 'asha@example.com'
+        self.assertEqual(self.approve()['account'], 'asha@example.com')
         reset()
         self.answer = ask()
         self.name = only_request()['name']
         self.confirm()
-        SERVICE[0].fail = 'invitations'
+        SERVICE[0].fail = 'flows'
         self.assertEqual(code_of(lambda: self.approve())[0], 'signin_service_error')
         self.assertEqual(TABLES['Phone Sign-up Request'][self.name]['state'], rules.CONFIRMED)
+        SERVICE[0].fail = None
+        self.approve()
+        SERVICE[0].fail = 'invitations'
+        answer = self.status()
+        self.assertEqual(answer['state'], 'approved')
+        self.assertNotIn('invitation_url', answer, 'no link when the invitation could not be made')
+        self.assertNotIn('code', fake.local.response, 'nothing of the failure in a successful answer')
+        SERVICE[0].fail = None
+        self.assertIn('invitation_url', self.status(), 'the next poll makes it')
 
     def test_a_replacement_phone_records_the_old_key_and_the_erp_removes_what_is_left(self):
         SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com'}
@@ -759,8 +815,9 @@ class Decisions(unittest.TestCase):
         rows = {r['name']: r['state'] for r in TABLES['Phone Sign-up Request'].values()}
         self.assertEqual(sorted(rows.values()), [rules.APPROVED, rules.EXPIRED])
         self.assertEqual(TABLES['File'], {}, 'the other request\'s photo is gone too')
+        # Closed before any identity check: it reads as waiting, like a request for nobody, until its expiry.
         self.assertEqual(mobile_signup.status(signup_id=other['signup_id'], install_id=OTHER_INSTALL)['state'],
-                         'expired')
+                         'pending_identity')
 
     def test_expiry_deletes_the_photo_and_an_unused_invitation(self):
         NOW[0] += timedelta(hours=73)
@@ -787,6 +844,38 @@ class Decisions(unittest.TestCase):
         self.assertNotIn('invitation_url', answer)
         self.assertEqual(SERVICE[0].invitations, {})
 
+    def test_a_refusal_before_the_identity_check_reads_as_waiting_like_a_request_for_nobody(self):
+        as_user('pm@example.com')
+        signup.refuse_request(self.name, 'Not our worker', version(self.name))
+        self.assertEqual(self.status()['state'], 'pending_identity')
+        NOW[0] += timedelta(hours=73)
+        _real = time.time
+        time.time = lambda: _real() + 73 * 3600
+        try:
+            self.assertEqual(self.status()['state'], 'expired')
+        finally:
+            time.time = _real
+
+    def test_the_person_is_told_at_their_own_address_never_the_typed_one(self):
+        self.assertEqual(SENT, [(('ravi@example.com',), 'ERP Mobile was asked for on your account')])
+        reset()
+        ask(email='attacker@example.net', mobile='9876543210')
+        self.assertEqual(SENT, [(('ravi@example.com',), 'ERP Mobile was asked for on your account')])
+
+    def test_the_photo_is_no_file_anyone_may_open(self):
+        file = types.SimpleNamespace(attached_to_doctype='Phone Sign-up Request')
+        self.assertFalse(signup.file_permission(file, 'read', 'admin@example.com'))
+        self.assertIsNone(signup.file_permission(types.SimpleNamespace(attached_to_doctype='Item'), 'read', 'x'))
+        meta = json.loads((Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations/phone_app/doctype/'
+                           'phone_sign_up_request/phone_sign_up_request.json').read_text(encoding='utf-8'))
+        fields = {f['fieldname']: f for f in meta['fields']}
+        self.assertEqual(fields['photo'].get('hidden'), 1)
+        self.assertNotIn('Password', {f['fieldtype'] for f in meta['fields']}, 'no stored link anyone can read')
+        self.assertEqual(meta['permissions'], [{'role': 'System Manager', 'read': 1, 'report': 1}])
+
+    def test_alert_keys_fit_the_inbox(self):
+        self.assertRegex(rules.alert_key('PSU-2026-00001-old-key'), r'^[a-z0-9._:-]{1,80}$')
+
     def test_the_request_cannot_be_saved_around_its_calls(self):
         from erpnext_drive_integrations.phone_app.doctype.phone_sign_up_request import phone_sign_up_request as dt
         doc = types.SimpleNamespace(flags=types.SimpleNamespace(get=lambda k, d=None: None))
@@ -810,6 +899,13 @@ class Settings(unittest.TestCase):
         values.clear()
         st.PhoneSignupSettings.validate(doc)
         self.assertEqual(values['invitation_valid_hours'], 24)
+        values.clear()
+        values['check_code_tries'] = 9
+        with self.assertRaises(fake.PermissionError):  # a security number: the owner's only
+            st.PhoneSignupSettings.validate(doc)
+        values.clear()
+        values['requests_per_address_hour'] = 50
+        st.PhoneSignupSettings.validate(doc)
 
     def test_every_setting_and_code_is_in_the_docs(self):
         from pathlib import Path

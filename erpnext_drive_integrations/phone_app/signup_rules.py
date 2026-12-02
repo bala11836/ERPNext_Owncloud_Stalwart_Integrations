@@ -65,7 +65,7 @@ SETTINGS = (
     {'key': 'request_expiry_hours', 'label': 'Hours a sign-up request waits for its approvals', 'default': 72,
      'low': 1, 'high': 336},
     {'key': 'invitation_valid_hours', 'label': 'Hours the approved invitation stays valid', 'default': 24,
-     'low': 1, 'high': 72},
+     'low': 1, 'high': 72, 'owner_only': True},
     {'key': 'requests_per_address_hour', 'label': 'Sign-up requests from one network address in an hour',
      'default': 20, 'low': 5, 'high': 200},
     {'key': 'requests_per_install_day', 'label': 'Sign-up requests from one app install in a day', 'default': 5,
@@ -75,10 +75,13 @@ SETTINGS = (
     {'key': 'status_per_install_hour', 'label': 'Status checks from one app install in an hour', 'default': 360,
      'low': 60, 'high': 3600},
     {'key': 'check_code_tries', 'label': 'Wrong check codes before the request is refused', 'default': 5,
-     'low': 3, 'high': 10},
+     'low': 3, 'high': 10, 'owner_only': True},
 )
+# The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
+# and how many check codes may be guessed.
 SETTING = {s['key']: s for s in SETTINGS}
 DEFAULTS = {s['key']: s['default'] for s in SETTINGS}
+OWNER_ONLY = tuple(s['key'] for s in SETTINGS if s.get('owner_only'))
 
 
 def checked_setting(key, value):
@@ -98,6 +101,21 @@ def checked_setting(key, value):
     if not spec['low'] <= number <= spec['high']:
         raise wrong
     return number
+
+
+def owner_only_changed(stored, previous):
+    """The security numbers a save would change (an empty field stands for the default, so emptying one is a change
+    only when the default differs from what was in force)."""
+    changed = []
+    for key in OWNER_ONLY:
+        try:
+            before = checked_setting(key, (previous or {}).get(key))
+        except ValueError:
+            before = SETTING[key]['default']
+        after = checked_setting(key, (stored or {}).get(key))
+        if after != before:
+            changed.append(key)
+    return changed
 
 
 def settings_from(values):
@@ -305,11 +323,24 @@ def person_key(user, employee):
 
 # ---------- who decides ----------
 
-def own(actor, person_users, actor_employee=None, person_employee=None):
-    """Whether the actor is the person the request is for: their user, or their employee record."""
+def marks(employees=(), mails=(), mobiles=()):
+    """What makes a human the same human across accounts: their employee records, mail addresses and mobile numbers
+    (the last ten digits)."""
+    out = {'employee:' + str(e) for e in employees if e}
+    out |= {'mail:' + str(m).strip().lower() for m in mails if m and str(m).strip()}
+    for number in mobiles:
+        digits = re.sub(r'\D', '', str(number or ''))
+        if len(digits) >= 10:
+            out.add('mobile:' + digits[-10:])
+    return out
+
+
+def own(actor, person_users, actor_marks=(), person_marks=()):
+    """Whether the actor is the person the request is for: their user, or the same human by any employee record,
+    mail address or mobile number on record (a second account of the same person counts)."""
     if actor and actor in {u for u in person_users if u}:
         return True
-    return bool(actor_employee and person_employee and actor_employee == person_employee)
+    return bool(set(actor_marks) & set(person_marks))
 
 
 def identity_checkers(project_managers, hr_heads, person_users):
@@ -322,14 +353,15 @@ def identity_checkers(project_managers, hr_heads, person_users):
     return sorted({u for u in hr_heads if u and u not in people}), 'hr_head'
 
 
-def may_approve(actor, is_admin, person_users, identity_by, actor_employee=None, person_employee=None):
+def may_approve(actor, is_admin, person_users, identity_by, actor_marks=(), person_marks=(), checker_marks=()):
     """The admin's approval: a System Manager (a real person, never the user Administrator), never the person, and
-    never the one who confirmed the identity (two different people decide). Answers None or (sentence, code)."""
+    never the one who confirmed the identity, under any of their accounts (two different people decide). Answers
+    None or (sentence, code)."""
     if not is_admin:
         return 'Only an admin approves a phone sign-up.', 'not_allowed'
-    if own(actor, person_users, actor_employee, person_employee):
+    if own(actor, person_users, actor_marks, person_marks):
         return 'Nobody approves their own sign-up.', 'own_request'
-    if actor == identity_by:
+    if actor == identity_by or set(actor_marks) & set(checker_marks):
         return 'A second person approves: you confirmed this identity.', 'second_approver_needed'
     return None
 
@@ -402,6 +434,21 @@ def new_keys(current, before):
 
 def invitation_link(base_url, invitation_pk, flow=ENROLMENT_FLOW):
     return f'{base_url.rstrip("/")}/if/flow/{flow}/?itoken={invitation_pk}'
+
+
+def shown_state(state, identity_confirmed, now_epoch, expires_epoch):
+    """What `status` tells the app. Until the identity was confirmed in person, a refused or early-closed request reads
+    as waiting until its signed expiry, exactly like a request for nobody: otherwise a stranger who asks with someone's
+    mail address would learn that the address has an account when a project manager refuses. The real person hears
+    a refusal from the project manager in person."""
+    if not identity_confirmed and state in (REFUSED, EXPIRED):
+        return PENDING if now_epoch <= expires_epoch else EXPIRED
+    return state
+
+
+def alert_key(key):
+    """The admin inbox's key form: a-z 0-9 . _ : -, up to 80."""
+    return re.sub(r'[^a-z0-9._:-]', '-', ('signup-' + str(key)).lower())[:80]
 
 
 def invitation_name(request_name, rand=None):

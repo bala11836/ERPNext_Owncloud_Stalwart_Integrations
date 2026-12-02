@@ -1565,11 +1565,12 @@ every authentik upgrade.**
 ### AUTHENTIK-16 The business system makes phone sign-up invitations and reads passkeys through the API (P82)
 
 - **What and why:** after a phone sign-up is approved, the business system makes a single-use, expiring invitation
-  for the flow `erp-mobile-enrollment` with the fixed data `{username, email, erp_signup_request}`, removes it when
-  the request is refused or expires, and finds the enrolment by listing the person's passkeys; for a replacement
+  for the flow `erp-mobile-enrollment` with the fixed data `{username, email, erp_signup_request}` when the app asks
+  for it (keeping only its name), removes it by name when the request is refused or expires, and finds the enrolment by listing the person's passkeys; for a replacement
   phone it removes the old ERP Mobile keys the enrolment flow left (`erpnext_drive_integrations/phone_app/`).
 - **How:** authentik's REST API with an API token of a service account (site config `cloud_signup_authentik`):
-  `GET flows/instances/?slug=`, `POST` and `DELETE stages/invitation/invitations/`, `GET core/users/?username=`,
+  `GET flows/instances/?slug=`, `POST`, `GET ?name=` and `DELETE stages/invitation/invitations/`,
+  `GET core/users/?username=`,
   `GET` and `DELETE authenticators/admin/webauthn/` (paged with `pagination.next` as a page number). Relies on: an
   invitation's `pk` being the link token (`/if/flow/<slug>/?itoken=<pk>`); `single_use` and `expires` being honoured;
   each listed passkey carrying `user` (with its `pk`) and its AAGUID (`aaguid`, or `device_type.aaguid`). A passkey

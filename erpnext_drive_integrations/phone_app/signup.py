@@ -5,16 +5,21 @@ The flow, in short:
 1. The app asks (`request`, open to anyone, rate limited): mail address, mobile number, name, a face photo, the
    confirmation the person gave in the app, and the app's install ID. The person is looked up among active Employees
    and enabled users by mail or mobile. The answer is the same whether or not the person was found: a sign-up ID and a
-   check code. Only for a person found is a "Phone Sign-up Request" made, with the photo, and their project managers
-   get it in the Inbox (the notification service, `decide`).
+   check code, after the same minimum time. Only for a person found is a "Phone Sign-up Request" made, with the
+   photo; their project managers get it in the Inbox (the notification service, `decide`), and the person is told
+   at their own mail address on record.
 2. A project manager of the person's site meets the person, checks an identity document, sees that only the person's
    own fingerprints and face are on the phone, and types in the check code shown on the person's phone
-   (`confirm_identity`). The photo is deleted then, or when the request is refused or expires.
-3. An admin (System Manager), not the person and not the project manager who confirmed, approves (`approve`). That
-   makes a single-use, expiring invitation of the sign-in service for the ERP Mobile enrolment flow.
-4. The app polls `status` with its sign-up ID and install ID; once approved it gets the invitation link, once, for
-   that install only, and enrols its key. The ERP learns of the enrolment by reading the person's keys in the sign-in
-   service (on the app's next `status` and every 5 minutes): a key of the app that was not there at the approval.
+   (`confirm_identity`). The account the invitation will be for is fixed then. The photo is deleted then, or when the
+   request is refused or expires.
+3. An admin (System Manager), not the person and not the project manager who confirmed (under any of their
+   accounts), approves (`approve`). The sign-in service is checked and the person's keys are noted, but no
+   invitation is made yet, so the ERP never holds a usable link.
+4. The app polls `status` with its sign-up ID and install ID. The first `status` after the approval makes the
+   single-use, expiring invitation of the sign-in service and hands its link in the same answer, once, to that install
+   only; the ERP keeps only the invitation's name, to remove it. The app enrols its key. The ERP learns of the
+   enrolment by reading the person's keys in the sign-in service (on the app's next `status` and every 5 minutes): a
+   key of the app that was not there at the approval.
 5. A replacement phone goes through 1 to 4 again. The keys of the app the person had at the approval are the old
    keys: the enrolment flow removes them when the new key enrols, and the ERP removes any left over (a backstop).
 """
@@ -22,9 +27,11 @@ import base64
 import hashlib
 import io
 import json
+import os
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+import traceback
+from datetime import datetime, timezone
 
 import frappe
 from frappe.utils import add_to_date, cint, get_datetime, now_datetime
@@ -40,13 +47,13 @@ ADMIN_ROLE = 'System Manager'
 APPROVER_ROLE = 'Field Attendance Approver'   # the project manager (custom_hr.access.APPROVER)
 HR_HEAD_ROLE = 'HR Manager'                   # the HR Head (custom_hr.access.HR_HEAD_ROLE)
 CHECK_EVERY = 30                              # seconds between two looks at the sign-in service for one request
+# Every accepted `request` takes at least this long, found or not, so the time it takes does not tell whether a person
+# exists (a security floor, fixed in code; making a request takes well under it).
+MIN_ANSWER_SECONDS = 1.5
 ALERT_SOURCE = crash.SOURCE
-FIELDS = ['name', 'state', 'kind', 'user', 'employee', 'person_name', 'first_name', 'surname', 'email', 'mobile',
-          'requested_at', 'expires_at', 'identity_checkers', 'checker_role', 'identity_by', 'identity_at',
-          'id_document', 'approved_by', 'approved_at', 'modified']
 SUMMARY = ('name', 'state', 'kind', 'employee', 'person_name', 'first_name', 'surname', 'email', 'mobile',
-           'requested_at', 'expires_at', 'checker_role', 'identity_by', 'identity_at', 'id_document', 'approved_by',
-           'approved_at')
+           'account', 'requested_at', 'expires_at', 'checker_role', 'identity_by', 'identity_at', 'id_document',
+           'approved_by', 'approved_at')
 
 
 # ---------- small helpers ----------
@@ -57,6 +64,19 @@ def refuse(message, code, exc=None):
 
 def refuse_error(error, exc=None):
     refuse(str(error), error.code, exc)
+
+
+def quiet():
+    """Forget what a caught refusal left behind (its sentence and its code), so a successful answer carries neither."""
+    frappe.clear_messages()
+    response = getattr(getattr(frappe, 'local', None), 'response', None)
+    if isinstance(response, dict):
+        response.pop('code', None)
+
+
+def log(title):
+    """An error log without the call's local values (developer mode would capture them; a photo could be one)."""
+    frappe.log_error(title=title, message=traceback.format_exc())
 
 
 def _rate_error():
@@ -130,10 +150,11 @@ def alert(key, title, detail, resolved=False):
         return
     try:
         alerts.upsert(ALERT_SOURCE, alerts.validate({
-            'key': 'signup-' + key, 'severity': 'warning', 'state': 'resolved' if resolved else 'open',
+            'key': rules.alert_key(key), 'severity': 'warning', 'state': 'resolved' if resolved else 'open',
             'title': title, 'detail': detail, 'link': '/desk/phone-sign-up-request'}))
     except Exception:  # noqa: BLE001 - the inbox is the admin's; never fails the call
-        frappe.log_error(title='Phone sign-up alert not raised')
+        quiet()
+        log('Phone sign-up alert not raised')
 
 
 def _notices():
@@ -156,6 +177,36 @@ def settle(doc):
     notices, _ = _notices()
     if notices:
         notices.resolve(DOCTYPE, doc.name, doc.state if doc.state in rules.OPEN else None)
+
+
+PERSON_MAIL = {
+    'asked': ('ERP Mobile was asked for on your account',
+              'Someone asked for ERP Mobile, the phone app, on your account. Your project manager checks your identity '
+              'in person before anything is given. If this was not you, tell HR at once.'),
+    'approved': ('A phone was approved for your account',
+                 'A phone was approved for ERP Mobile on your account, after your project manager checked your '
+                 'identity. If this was not you, tell HR and the admin at once.'),
+}
+
+
+def tell_person(doc, what):
+    """The person hears of a request and of an approval at their own mail address on record (never the address typed
+    in the request), so someone asking in their name cannot go unnoticed. Queued; it never fails the call."""
+    try:
+        address = None
+        user = erp_user(doc)
+        if user:
+            address = frappe.db.get_value('User', user, 'email')
+        if not address and doc.get('employee'):
+            row = frappe.db.get_value('Employee', doc.employee, ['company_email', 'personal_email'], as_dict=True)
+            address = row and (row.get('company_email') or row.get('personal_email'))
+        if not address:
+            return
+        subject, body = PERSON_MAIL[what]
+        frappe.sendmail(recipients=[address], subject=subject, message=f'<p>{body}</p>')
+    except Exception:  # noqa: BLE001
+        quiet()
+        log('Phone sign-up: the person could not be told')
 
 
 def save(doc):
@@ -213,10 +264,51 @@ def find_person(mail, number):
 
 
 def person_users(doc):
-    users = {doc.get('user')}
+    users = {doc.get('user'), doc.get('account')}
     if doc.get('employee'):
         users.add(frappe.db.get_value('Employee', doc.employee, 'user_id'))
     return {u for u in users if u}
+
+
+def _employee_marks(names):
+    mails, mobiles = [], []
+    for name in names:
+        row = frappe.db.get_value('Employee', name, ['company_email', 'personal_email', 'prefered_email',
+                                                     'cell_number'], as_dict=True)
+        if row:
+            mails += [row.get('company_email'), row.get('personal_email'), row.get('prefered_email')]
+            mobiles.append(row.get('cell_number'))
+    return mails, mobiles
+
+
+def user_marks(user):
+    """Everything on record that makes this user the same human as another account: every employee record linked to
+    them, their mail address and mobile number, and those of those employee records."""
+    if not user:
+        return set()
+    employees = frappe.get_all('Employee', filters={'user_id': user}, pluck='name')
+    row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True)
+    mails, mobiles = _employee_marks(employees)
+    if row:
+        mails.append(row.get('email'))
+        mobiles.append(row.get('mobile_no'))
+    mails.append(user)
+    return rules.marks(employees, mails, mobiles)
+
+
+def person_marks(doc):
+    """The same for the person a request is for (from their records, never from what was typed in)."""
+    out = set()
+    for user in person_users(doc):
+        out |= user_marks(user)
+    if doc.get('employee'):
+        mails, mobiles = _employee_marks([doc.employee])
+        out |= rules.marks([doc.employee], mails, mobiles)
+    return out
+
+
+def is_person(user, doc):
+    return rules.own(user, person_users(doc), user_marks(user), person_marks(doc))
 
 
 def person_active(doc):
@@ -227,7 +319,9 @@ def person_active(doc):
 
 
 def erp_user(doc):
-    return doc.get('user') or (doc.get('employee') and frappe.db.get_value('Employee', doc.employee, 'user_id'))
+    """The account the request is for: fixed at the identity check (`account`); before it, the person's user."""
+    return doc.get('account') or doc.get('user') or (
+        doc.get('employee') and frappe.db.get_value('Employee', doc.employee, 'user_id'))
 
 
 def holds_role(user, role):
@@ -267,10 +361,18 @@ def checkers(user, employee, users=None):
     return rules.identity_checkers(managers, _people_with(HR_HEAD_ROLE), people)
 
 
+def doc_checkers(doc):
+    """The identity checkers of a request now, without anyone who is the same human as the person."""
+    found, role = checkers(doc.get('user'), doc.get('employee'), person_users(doc))
+    theirs = person_marks(doc)
+    return [u for u in found if not (user_marks(u) & theirs)], role
+
+
 def admins(doc):
-    users = person_users(doc)
+    users, theirs = person_users(doc), person_marks(doc)
+    checker = user_marks(doc.get('identity_by'))
     return [u for u in _people_with(ADMIN_ROLE) if holds_role(u, ADMIN_ROLE) and u not in users
-            and u != doc.get('identity_by')]
+            and u != doc.get('identity_by') and not (user_marks(u) & (theirs | checker))]
 
 
 # ---------- the photo ----------
@@ -298,14 +400,28 @@ def decode_photo(data):
         raise SignupError('Take the face photo again.', 'photo_invalid')
 
 
-def keep_photo(doc, raw):
-    file = frappe.get_doc({'doctype': 'File', 'file_name': f'signup-{secrets.token_hex(8)}.jpg',
-                           'attached_to_doctype': DOCTYPE, 'attached_to_name': doc.name,
-                           'attached_to_field': 'photo', 'is_private': 1, 'content': raw})
+def photo_file_name():
+    return f'signup-{secrets.token_hex(8)}.jpg'
+
+
+def keep_photo(doc, raw, file_name):
+    file = frappe.get_doc({'doctype': 'File', 'file_name': file_name, 'attached_to_doctype': DOCTYPE,
+                           'attached_to_name': doc.name, 'attached_to_field': 'photo', 'is_private': 1,
+                           'content': raw})
     file.flags.signup_service = True
     file.insert(ignore_permissions=True)
     frappe.db.set_value(DOCTYPE, doc.name, 'photo', file.file_url, update_modified=False)
     doc.photo = file.file_url
+
+
+def remove_photo_file(file_name):
+    """The stored file itself, for when its record was rolled back (a rollback to a savepoint leaves files on disk)."""
+    try:
+        path = frappe.get_site_path('private', 'files', file_name)
+        if os.path.isfile(path):
+            os.remove(path)
+    except Exception:  # noqa: BLE001
+        log('Phone sign-up: a photo file could not be removed')
 
 
 def _photo_files(name):
@@ -332,6 +448,15 @@ def photo_url(doc):
     return 'data:image/jpeg;base64,' + base64.b64encode(content).decode()
 
 
+def file_permission(doc, ptype=None, user=None):
+    """The `has_permission` hook of File: the photo of a sign-up request is read only through `detail`, by whoever
+    checks the identity; nobody opens it as a file, not even an admin in the Desk. Every other file: no opinion."""
+    if getattr(doc, 'attached_to_doctype', None) == DOCTYPE or (
+            isinstance(doc, dict) and doc.get('attached_to_doctype') == DOCTYPE):
+        return False
+    return None
+
+
 # ---------- 1. the request (open to anyone) ----------
 
 def _forget_photo():
@@ -346,10 +471,17 @@ def _epoch_text(epoch):
     return datetime.fromtimestamp(int(epoch), tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
 
+def _pad(started):
+    left = MIN_ANSWER_SECONDS - (time.monotonic() - started)
+    if left > 0:
+        time.sleep(left)
+
+
 def receive(email=None, mobile=None, first_name=None, surname=None, photo=None, install_id=None,
             confirmation_version=None, request_id=None):
     """Answers {signup_id, check_code, state: pending_identity, expires_at} for everyone alike."""
     _forget_photo()
+    started = time.monotonic()
     crash.require_feature()
     from erpnext_drive_integrations.custom_hr import handshake, request_log
     values = settings()
@@ -371,6 +503,7 @@ def receive(email=None, mobile=None, first_name=None, surname=None, photo=None, 
         kept = json.loads(kept) if isinstance(kept, str) else kept
         if kept.get('digest') != digest:
             refuse(request_log.MISMATCH, 'request_id_mismatch')
+        _pad(started)
         return dict(kept['answer'], repeated=True)
     limited('install', install_digest, 86400, values['requests_per_install_day'])
     try:
@@ -380,42 +513,56 @@ def receive(email=None, mobile=None, first_name=None, surname=None, photo=None, 
         raw = decode_photo(photo)
     except SignupError as error:
         refuse_error(error)
+    photo = None  # noqa: F841 - the photo text is not kept past here
     hours = values['request_expiry_hours']
     expires_epoch = int(time.time()) + hours * 3600
     signup_id = rules.make_signup_id(secret(), install_digest, expires_epoch)
     code = rules.check_code(secret(), signup_id)
     person = find_person(mail, number)
-    if person and count('person', person['key'], 86400, values['requests_per_person_day']):
-        make(person, signup_id, code, install_digest, mail, number, first, last, version, raw, hours,
-             handshake.app_version())
-    # A person not found, or asked for too often today, gets the same answer and nothing is made.
+    if person:
+        if count('person', person['key'], 86400, values['requests_per_person_day']):
+            make(person, signup_id, code, install_digest, mail, number, first, last, version, raw, hours,
+                 handshake.app_version())
+        else:
+            alert('person-limit', 'Phone sign-up requests for one person went over the day\'s limit',
+                  'Someone asked for a phone sign-up for the same person more often than the setting allows today. '
+                  'The person may be locked out until tomorrow, or someone may be asking in their name. See the '
+                  'Phone Sign-up Request list.')
+    # A person not found, or asked for too often today, gets the same answer, after the same time, and nothing is made.
     answer = {'signup_id': signup_id, 'check_code': code, 'state': rules.APP_STATE[rules.PENDING],
               'expires_at': _epoch_text(expires_epoch)}
     frappe.cache.set_value(key, json.dumps({'digest': digest, 'answer': answer}), expires_in_sec=hours * 3600)
+    quiet()
+    _pad(started)
     return answer
 
 
 def make(person, signup_id, code, install_digest, mail, number, first, last, version, raw, hours, app_version):
     """The request of a person found, with its photo, in the Inbox of whoever confirms the identity. A failure here
     is logged and the app is answered as for anyone else, so an error cannot tell that the person exists."""
+    file_name = photo_file_name()
     frappe.db.savepoint('phone_signup_make')
     try:
         return _make(person, signup_id, code, install_digest, mail, number, first, last, version, raw, hours,
-                     app_version)
+                     app_version, file_name)
     except Exception:  # noqa: BLE001
-        frappe.db.rollback(save_point='phone_signup_make')
-        frappe.clear_messages()
-        frappe.log_error(title='Phone sign-up: a request could not be made')
+        log('Phone sign-up: a request could not be made')
+        try:
+            frappe.db.rollback(save_point='phone_signup_make')
+        except Exception:  # noqa: BLE001 - the database ended the whole transaction (a deadlock): roll it all back
+            frappe.db.rollback()
+        remove_photo_file(file_name)
+        quiet()
         alert('make-failed', 'A phone sign-up request could not be made',
               'A sign-up request from the app failed on the server. See the error log (Phone sign-up).')
         return None
 
 
-def _make(person, signup_id, code, install_digest, mail, number, first, last, version, raw, hours, app_version):
+def _make(person, signup_id, code, install_digest, mail, number, first, last, version, raw, hours, app_version,
+          file_name):
     users = {person['user']} if person['user'] else set()
     if person['employee']:
         users |= {frappe.db.get_value('Employee', person['employee'], 'user_id')} - {None, ''}
-    found, role = checkers(person['user'], person['employee'], users)
     now = now_datetime()
     doc = frappe.get_doc({
         'doctype': DOCTYPE, 'state': rules.PENDING, 'user': person['user'], 'employee': person['employee'],
@@ -423,17 +570,19 @@ def _make(person, signup_id, code, install_digest, mail, number, first, last, ve
         'email': mail, 'mobile': number, 'requested_at': now, 'expires_at': add_to_date(now, hours=hours),
         'signup_hash': rules.signup_hash(signup_id), 'install_hash': install_digest,
         'check_code_digest': rules.code_digest(secret(), code),
-        'identity_checkers': '\n'.join(found), 'checker_role': role, 'confirmation_version': version,
-        'app_version': app_version, 'code_misses': 0})
+        'confirmation_version': version, 'app_version': app_version, 'code_misses': 0})
+    found, role = doc_checkers(doc)
+    doc.identity_checkers, doc.checker_role = '\n'.join(found), role
     doc.flags.signup_service = True
     doc.insert(ignore_permissions=True)
-    keep_photo(doc, raw)
     if found:
         tell(found, doc)
     else:
         alert(doc.name, 'A phone sign-up has nobody to confirm the identity',
               f'Sign-up request {doc.name} has no project manager and no HR Head who is not the person. Name one, '
               'or refuse the request.')
+    tell_person(doc, 'asked')
+    keep_photo(doc, raw, file_name)  # last, so nothing after it can fail and leave the file behind
     return doc
 
 
@@ -465,23 +614,48 @@ def status(signup_id=None, install_id=None):
     if not secrets.compare_digest(str(doc.install_hash or ''), install_digest):
         return _unknown_answer(signup_id, expires_epoch)  # cannot happen with a valid ID; answered as unknown
     refresh(doc)
-    answer = {'signup_id': signup_id, 'state': rules.APP_STATE[doc.state],
-              'check_code': rules.check_code(secret(), signup_id),
-              'expires_at': _epoch_text(expires_epoch)}
+    shown = rules.shown_state(doc.state, bool(doc.get('identity_at')), time.time(), expires_epoch)
+    answer = {'signup_id': signup_id, 'state': rules.APP_STATE[shown],
+              'check_code': rules.check_code(secret(), signup_id), 'expires_at': _epoch_text(expires_epoch)}
     if doc.state == rules.APPROVED:
         answer['expires_at'] = doc.invitation_expires_utc
         if not doc.link_handed_at:
-            answer['invitation_url'] = hand_link(doc)
+            link = hand_link(doc)
+            if link:
+                answer['invitation_url'] = link
+    quiet()
     return answer
 
 
 def hand_link(doc):
-    """The invitation link, once: the request row is locked, so two status calls at once cannot both get it."""
-    cfg = config()
-    link = rules.invitation_link(cfg['url'], doc.get_password('invitation'), cfg['flow'])
-    doc.link_handed_at = now_datetime()
+    """Make the invitation now and hand its link, once: the request row is locked, so two status calls at once cannot
+    both get it. The ERP keeps only the invitation's name; the link's token is never stored here. If the answer is
+    not committed, the invitation is removed again. A failure is logged and the next poll tries again."""
+    try:
+        cfg = config()
+        service = client(cfg)
+        name = rules.invitation_name(doc.name)
+        account = erp_user(doc)
+        mail = frappe.db.get_value('User', account, 'email') or account
+        pk = service.create_invitation(name, service.flow_pk(cfg['flow']), doc.invitation_expires_utc,
+                                       rules.fixed_data(account.lower(), mail, doc.name))
+    except (authentik.SigninServiceError, frappe.ValidationError):
+        quiet()
+        log('Phone sign-up: the invitation could not be made')
+        return None
+    after_rollback = getattr(frappe.db, 'after_rollback', None)
+    if after_rollback is not None and hasattr(after_rollback, 'add'):
+        after_rollback.add(lambda: _remove_named(service, name))
+    doc.invitation_name, doc.link_handed_at = name, now_datetime()
     save(doc)
-    return link
+    return rules.invitation_link(cfg['url'], pk, cfg['flow'])
+
+
+def _remove_named(service, name):
+    try:
+        service.delete_invitation_named(name)
+    except Exception:  # noqa: BLE001
+        log('Phone sign-up: an invitation of a rolled-back answer could not be removed')
 
 
 # ---------- keeping a request current ----------
@@ -493,7 +667,8 @@ def lock(name):
 
 
 def close(doc, state, why=None):
-    """Close a request as Expired (or Refused by the service): its photo, Inbox items and invitation go."""
+    """Close a request as Expired: its photo, Inbox items and invitation go (an invitation that cannot be removed now
+    is kept by name and removed by the sweep)."""
     doc.state = state
     if state == rules.EXPIRED:
         doc.expired_at = now_datetime()
@@ -505,34 +680,23 @@ def close(doc, state, why=None):
 
 
 def remove_invitation(doc, strict=False):
-    """The approved invitation is removed from the sign-in service and forgotten here."""
-    pk = None
-    if doc.get('invitation'):
-        try:
-            pk = doc.get_password('invitation', raise_exception=False)
-        except Exception:  # noqa: BLE001 - nothing stored
-            pk = None
-    if pk:
-        try:
-            client(config()).delete_invitation(pk)
-        except (authentik.SigninServiceError, frappe.ValidationError):
-            if strict:
-                raise
-            frappe.clear_messages()
-            frappe.log_error(title='Phone sign-up: an invitation could not be removed')
-            alert(doc.name + '-invitation', 'A phone sign-up invitation could not be removed',
-                  f'Remove the invitation of sign-up request {doc.name} in the sign-in service; it expires by itself '
-                  'at its end.')
-    forget_invitation(doc)
-
-
-def forget_invitation(doc):
-    doc.invitation = None
+    """Remove the request's invitation from the sign-in service (found by its name). Only when that worked is the
+    name forgotten; otherwise `strict` raises, and the lenient form alerts and leaves it for the sweep."""
+    if not doc.get('invitation_name'):
+        return True
     try:
-        from frappe.utils.password import remove_encrypted_password
-        remove_encrypted_password(DOCTYPE, doc.name, 'invitation')
-    except Exception:  # noqa: BLE001 - nothing stored
-        pass
+        client(config()).delete_invitation_named(doc.invitation_name)
+    except (authentik.SigninServiceError, frappe.ValidationError):
+        if strict:
+            raise
+        quiet()
+        log('Phone sign-up: an invitation could not be removed')
+        alert(doc.name + '-invitation', 'A phone sign-up invitation could not be removed yet',
+              f'The invitation of sign-up request {doc.name} could not be removed from the sign-in service. It is '
+              'tried again every 5 minutes; remove it there if this stays.')
+        return False
+    doc.invitation_name = None
+    return True
 
 
 def refresh(doc):
@@ -556,6 +720,11 @@ def refresh(doc):
             return
     if late:
         close(doc, rules.EXPIRED, 'The invitation was not used in time')
+        if doc.link_handed_at:
+            alert(doc.name + '-no-enrolment', 'A phone sign-up link was handed, but no enrolment was found',
+                  f'Sign-up request {doc.name}: the app got its link, but no new ERP Mobile key was found on the '
+                  'account before the link expired. Check the account\'s keys in the sign-in service (a key with '
+                  'another AAGUID is not counted).')
 
 
 def check_enrolment(doc):
@@ -570,8 +739,8 @@ def check_enrolment(doc):
             return False
         current = rules.mobile_keys(service.keys(account['pk']), account['pk'], cfg['aaguid'])
     except (authentik.SigninServiceError, SignupError, frappe.ValidationError):
-        frappe.clear_messages()
-        frappe.log_error(title='Phone sign-up: the enrolment could not be checked')
+        quiet()
+        log('Phone sign-up: the enrolment could not be checked')
         return False
     before = json.loads(doc.get('keys_before') or '[]')
     new = rules.new_keys(current, before)
@@ -604,27 +773,31 @@ def username(doc):
 
 
 def sweep():
-    """Every 5 minutes (and on each `status`, since a test site runs no scheduler): expire what waited too long, and
-    find enrolments. It runs while the feature is switched off too, so a waiting photo is still deleted on time."""
+    """Every 5 minutes (and on each `status`, since a test site runs no scheduler): expire what waited too long, find
+    enrolments, and remove invitations that could not be removed before. It runs while the feature is switched off
+    too, so a waiting photo is still deleted on time."""
     names = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.OPEN) + [rules.APPROVED]]}, pluck='name')
-    for name in names:
+    left = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.CLOSED)], 'invitation_name': ['is', 'set']},
+                          pluck='name')
+    for name in names + left:
         try:
-            refresh(lock(name))
+            doc = lock(name)
+            if doc.state in rules.CLOSED:
+                if remove_invitation(doc):
+                    save(doc)
+            else:
+                refresh(doc)
             frappe.db.commit()
         except Exception:  # noqa: BLE001 - one request never stops the others
             frappe.db.rollback()
-            frappe.log_error(title='Phone sign-up: a request could not be brought up to date')
-    return len(names)
+            log('Phone sign-up: a request could not be brought up to date')
+    return len(names) + len(left)
 
 
 # ---------- 3. the project manager and the admin ----------
 
 def require_user():
     return crash.require_user()
-
-
-def _employee_of(user):
-    return frappe.db.get_value('Employee', {'user_id': user}, 'name')
 
 
 def _too_late(code, doc):
@@ -647,22 +820,26 @@ def _current(doc, version, states):
 
 
 def _not_own(doc, user):
-    if rules.own(user, person_users(doc), _employee_of(user), doc.get('employee')):
+    if is_person(user, doc):
         refuse('Nobody decides their own sign-up.', 'own_request', frappe.PermissionError)
+
+
+def _second(doc, user):
+    """Not the one who confirmed the identity, under any of their accounts."""
+    return user != doc.get('identity_by') and not (user_marks(user) & user_marks(doc.get('identity_by')))
 
 
 def actions(doc, user):
     """What this person may do with this request now; nothing on their own."""
-    if rules.own(user, person_users(doc), _employee_of(user), doc.get('employee')):
+    if is_person(user, doc):
         return []
+    admin = holds_role(user, ADMIN_ROLE)
     if doc.state == rules.PENDING:
-        return ['confirm_identity', 'refuse'] if user in checkers(doc.get('user'), doc.get('employee'),
-                                                                  person_users(doc))[0] else (
-            ['refuse'] if holds_role(user, ADMIN_ROLE) else [])
-    if doc.state == rules.CONFIRMED and holds_role(user, ADMIN_ROLE):
-        return ['refuse'] if user == doc.get('identity_by') else ['approve', 'refuse']
-    if doc.state == rules.APPROVED and holds_role(user, ADMIN_ROLE):
-        return ['refuse'] if user == doc.get('identity_by') else ['approve', 'refuse']  # approve again: a new link
+        if user in doc_checkers(doc)[0]:
+            return ['confirm_identity', 'refuse']
+        return ['refuse'] if admin else []
+    if doc.state in (rules.CONFIRMED, rules.APPROVED) and admin:
+        return ['approve', 'refuse'] if _second(doc, user) else ['refuse']  # approve an approved one: a new link
     return []
 
 
@@ -670,6 +847,7 @@ def view(doc, user, with_photo=False):
     out = {key: (str(doc.get(key)) if doc.get(key) is not None and key.endswith('_at') else doc.get(key))
            for key in SUMMARY}
     out['employee_name'] = doc.get('employee') and frappe.db.get_value('Employee', doc.employee, 'employee_name')
+    out['account'] = erp_user(doc)
     out['version'] = rules.stamp(doc.modified)
     out['actions'] = actions(doc, user)
     out['link_handed'] = bool(doc.get('link_handed_at'))
@@ -680,16 +858,18 @@ def view(doc, user, with_photo=False):
 
 def pending():
     """The sign-up requests waiting for this person: a project manager's identity checks, an admin's approvals (and
-    approved requests not yet enrolled, which an admin may re-issue or refuse). Never their own."""
+    approved requests not yet enrolled, which an admin may approve again or refuse). Never their own."""
     user = require_user()
-    admin = holds_role(user, ADMIN_ROLE)
-    states = [rules.PENDING] + ([rules.CONFIRMED, rules.APPROVED] if admin else [])
-    rows = frappe.get_all(DOCTYPE, filters={'state': ['in', states]}, pluck='name', order_by='requested_at asc',
-                          limit=200)
+    if holds_role(user, ADMIN_ROLE):
+        filters = {'state': ['in', [rules.PENDING, rules.CONFIRMED, rules.APPROVED]]}
+    else:
+        filters = {'state': rules.PENDING, 'identity_checkers': ['like', f'%{user}%']}
+    rows = frappe.get_all(DOCTYPE, filters=filters, pluck='name', order_by='requested_at asc', limit=500)
     items = []
     for name in rows:
         doc = frappe.get_doc(DOCTYPE, name)
-        if doc.state == rules.PENDING and not admin and user not in (doc.identity_checkers or '').split('\n'):
+        if doc.state == rules.PENDING and not holds_role(user, ADMIN_ROLE) and user not in (
+                doc.identity_checkers or '').split('\n'):
             continue
         item = view(doc, user)
         if item['actions']:
@@ -715,8 +895,7 @@ def confirm_identity(name, check_code, id_document, phone_list_seen, version):
     doc = lock(name)
     _current(doc, version, (rules.PENDING,))
     _not_own(doc, user)
-    allowed, _ = checkers(doc.get('user'), doc.get('employee'), person_users(doc))
-    if user not in allowed:
+    if user not in doc_checkers(doc)[0]:
         refuse('Only the person\'s project manager confirms their identity.', 'not_allowed', frappe.PermissionError)
     if now_datetime() > get_datetime(doc.expires_at):
         refuse('This request has expired. The person asks again.', 'expired')
@@ -743,6 +922,7 @@ def confirm_identity(name, check_code, id_document, phone_list_seen, version):
         return {'code': 'check_code_wrong', 'name': doc.name, 'state': doc.state, 'version': rules.stamp(doc.modified)}
     doc.state, doc.identity_by, doc.identity_at = rules.CONFIRMED, user, now_datetime()
     doc.id_document, doc.phone_list_seen = document, 1
+    doc.account = erp_user(doc)  # the account the invitation will be for, fixed now
     drop_photo(doc)
     save(doc)
     settle(doc)
@@ -750,55 +930,84 @@ def confirm_identity(name, check_code, id_document, phone_list_seen, version):
     return {'code': 'done', 'name': doc.name, 'state': doc.state, 'version': rules.stamp(doc.modified)}
 
 
-def approve(name, version):
-    """The admin approves: a single-use, expiring invitation for the ERP Mobile enrolment flow is made for the
-    person. Approving an approved request again (its link was lost) replaces the invitation."""
-    user = require_user()
-    doc = lock(name)
-    _current(doc, version, (rules.CONFIRMED, rules.APPROVED))
-    problem = rules.may_approve(user, holds_role(user, ADMIN_ROLE), person_users(doc), doc.get('identity_by'),
-                                _employee_of(user), doc.get('employee'))
-    if problem:
-        refuse(problem[0], problem[1], frappe.PermissionError)
-    if doc.state == rules.CONFIRMED and now_datetime() > get_datetime(doc.expires_at):
-        refuse('This request has expired. The person asks again.', 'expired')
-    if not person_active(doc):
-        refuse('This person is no longer active.', 'person_inactive')
+def _account(doc):
+    """The account to invite: the one fixed at the identity check. When the person had none then (an employee whose
+    user HR made afterwards), the user now linked, but only when its mail address is the person's on record or the
+    one they typed in; anything else is refused as a changed account."""
+    if doc.get('account'):
+        current = doc.get('user') or (doc.get('employee') and frappe.db.get_value('Employee', doc.employee,
+                                                                                    'user_id'))
+        if current and current != doc.account:
+            refuse('The account linked to this person changed after the identity check. Ask again.',
+                   'account_changed')
+        return doc.account
     account = erp_user(doc)
     if not account or not _enabled_user(account):
         refuse('This person has no account in the business system yet. Make one (the full mail address), then '
                'approve.', 'no_erp_user')
-    mail = frappe.db.get_value('User', account, 'email') or account
+    mail = str(frappe.db.get_value('User', account, 'email') or account).lower()
+    known = {str(doc.get('email') or '').lower()}
+    if doc.get('employee'):
+        mails, _ = _employee_marks([doc.employee])
+        known |= {str(m).lower() for m in mails if m}
+    if mail not in known:
+        refuse('The account linked to this person is not theirs on record. Check the employee record.',
+               'account_changed')
+    return account
+
+
+def approve(name, version):
+    """The admin approves. The sign-in service and the flow are checked and the person's keys are noted now; the
+    single-use invitation itself is made at the app's next `status`, so no usable link is ever held by the ERP.
+    Approving an approved request again (its link was lost) removes the earlier invitation and lets the app get a new
+    one, until the request's own expiry."""
+    user = require_user()
+    doc = lock(name)
+    _current(doc, version, (rules.CONFIRMED, rules.APPROVED))
+    problem = rules.may_approve(user, holds_role(user, ADMIN_ROLE), person_users(doc), doc.get('identity_by'),
+                                user_marks(user), person_marks(doc), user_marks(doc.get('identity_by')))
+    if problem:
+        refuse(problem[0], problem[1], frappe.PermissionError)
+    if now_datetime() > get_datetime(doc.expires_at):
+        refuse('This request has expired. The person asks again.', 'expired')
+    if not person_active(doc):
+        refuse('This person is no longer active.', 'person_inactive')
+    account = _account(doc)
+    if not _enabled_user(account):
+        refuse('This person has no account in the business system yet. Make one (the full mail address), then '
+               'approve.', 'no_erp_user')
     cfg = config()
     hours = settings()['invitation_valid_hours']
     service = client(cfg)
+    again = doc.state == rules.APPROVED
     try:
-        flow = service.flow_pk(cfg['flow'])
-        existing = service.user(account.lower())
-        before = rules.mobile_keys(service.keys(existing['pk']), existing['pk'], cfg['aaguid']) if existing else []
-        if doc.state == rules.APPROVED:
+        service.flow_pk(cfg['flow'])
+        if again:
             remove_invitation(doc, strict=True)
-        expires = (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        pk = service.create_invitation(rules.invitation_name(doc.name), flow, expires,
-                                       rules.fixed_data(account.lower(), mail, doc.name))
+            before = json.loads(doc.get('keys_before') or '[]')  # the keys at the first approval stay the old keys
+        else:
+            existing = service.user(account.lower())
+            before = rules.mobile_keys(service.keys(existing['pk']), existing['pk'], cfg['aaguid']) if existing else []
     except authentik.SigninServiceError as error:
-        refuse(f'The sign-in service did not make the invitation: {error}', 'signin_service_error')
+        refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
     except SignupError as error:
         refuse_error(error)
-    earlier = frappe.db.exists(DOCTYPE, {'name': ['!=', doc.name], 'state': rules.ENROLLED,
-                                         'user': account}) if account else None
-    doc.kind = rules.REPLACEMENT if before or earlier else rules.FIRST
-    doc.keys_before = json.dumps(before)
+    if not again:
+        earlier = frappe.db.exists(DOCTYPE, {'name': ['!=', doc.name], 'state': rules.ENROLLED, 'account': account})
+        doc.kind = rules.REPLACEMENT if before or earlier else rules.FIRST
+        doc.keys_before = json.dumps(before)
+    expires = add_to_date(now_datetime(), hours=hours)
+    doc.account = account
     doc.state, doc.approved_by, doc.approved_at = rules.APPROVED, user, now_datetime()
-    doc.invitation = pk
-    doc.invitation_expires_at = add_to_date(now_datetime(), hours=hours)
-    doc.invitation_expires_utc = expires
+    doc.invitation_expires_at = expires
+    doc.invitation_expires_utc = _epoch_text(time.time() + hours * 3600)
     doc.link_handed_at = None
     doc.last_checked_at = None
     save(doc)
     settle(doc)
     supersede(doc)
-    return {'code': 'done', 'name': doc.name, 'state': doc.state, 'kind': doc.kind,
+    tell_person(doc, 'approved')
+    return {'code': 'done', 'name': doc.name, 'state': doc.state, 'kind': doc.kind, 'account': account,
             'version': rules.stamp(doc.modified), 'invitation_expires_at': str(doc.invitation_expires_at)}
 
 
@@ -811,13 +1020,14 @@ def supersede(doc):
         names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, employee=doc.employee), pluck='name'))
     for user in users:
         names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, user=user), pluck='name'))
+        names |= set(frappe.get_all(DOCTYPE, filters=dict(filters, account=user), pluck='name'))
     for name in sorted(names):
         close(lock(name), rules.EXPIRED, f'Replaced by {doc.name}')
 
 
 def refuse_request(name, reason, version):
     """A project manager refuses at the identity check; an admin at any step until the phone enrolled (an approved
-    invitation is removed from the sign-in service first)."""
+    request's invitation is removed from the sign-in service first)."""
     user = require_user()
     doc = lock(name)
     _current(doc, version, (rules.PENDING, rules.CONFIRMED, rules.APPROVED))

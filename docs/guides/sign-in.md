@@ -83,17 +83,21 @@ it takes two people besides the person.
    are on the phone. The app sends it with its install ID (a random value the app made at its first start) to
    `phone_app.mobile_signup.request`, one of two calls open without a sign-in. The business system looks the person
    up among active employees and enabled users, by mail or mobile, and answers **the same whether or not it found
-   anyone**: a sign-up ID and a 6-digit check code, which the app shows. Only for a person found is a **Phone Sign-up
-   Request** made, and it reaches their project manager's Inbox.
+   anyone**, after the same minimum time: a sign-up ID and a 6-digit check code, which the app shows. Only for a person
+   found is a **Phone Sign-up Request** made; it reaches their project manager's Inbox, and the person is told by mail
+   at their own address on record.
 2. **The project manager checks the identity in person:** an original identity document, the name and the photo,
    the phone's list of fingerprints and faces (only the person's own), and the **check code on the person's phone**,
    which they type in (`confirm_identity`). This proves the phone in front of them is the one that asked. The photo
-   is deleted then. A person with no project manager is checked by the HR Head. Never the person themselves.
-3. **An admin approves** (`approve`), never the person and never the one who checked the identity. The business
-   system asks the sign-in service for a **single-use, expiring invitation** for the flow `erp-mobile-enrollment`,
-   with the fixed data `{username, email, erp_signup_request}` (the user name is the full mail address).
-4. **The app gets the link once** through `status`, only for its own install ID, opens the enrolment flow and creates
-   the key in the phone's secure hardware; the sign-in service keeps only its public half.
+   is deleted then, and the account to invite is fixed. A person with no project manager is checked by the HR Head.
+   Never the person themselves, under any of their accounts.
+3. **An admin approves** (`approve`), never the person and never the one who checked the identity (under any of
+   their accounts). The sign-in service is checked and the person's keys noted; the person is told by mail.
+4. **The app gets the link once:** its first `status` after the approval makes the **single-use, expiring
+   invitation** for the flow `erp-mobile-enrollment`, with the fixed data `{username, email, erp_signup_request}`
+   (the user name is the full mail address), and hands its link in the same answer, only to its own install ID. The
+   business system keeps only the invitation's name, never a usable link. The app opens the enrolment flow and
+   creates the key in the phone's secure hardware; the sign-in service keeps only its public half.
 5. **The business system sees the enrolment** by reading the person's keys in the sign-in service: a key of ERP
    Mobile (its AAGUID) that was not there at the approval. The request then shows **Enrolled**.
 6. **A new or replacement phone** goes through 1 to 5 again. The ERP Mobile keys the person had at the approval are
@@ -145,7 +149,7 @@ activity.
 | Office computers are bound by company certificates from our own certificate authority, checked against the admin's allow-list; phones need none. | Owner, 26 November 2026 (P82): only free tools; the paid stage was refused. **Decided, not built.** SOP: [office computer certificates](../sop/office-computer-certificates.md) (A17). | "Office computers are bound by company certificates…" |
 | Sign-up in the phone app: full name, the full mail address as the user name, a 6-digit code by our own mail and one over WhatsApp (10 minutes, 5 tries, a new code after 60 seconds). | Owner, 27 November 2026 (P82, P04). The name and the user name are **built** (2 December 2026); the two codes are **decided, not built** (WhatsApp waits for P04). SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md) step 1. | "Native app Phase 1 and sign-up…" |
 | A phone's key is issued only after the person's project manager confirms the identity in person (original document, the phone's own fingerprints and faces, the check code on that phone) and then an admin approves; nobody decides their own request and the two are different people; the face photo is deleted at the identity check; a new or replacement phone goes the same way and the old key is removed when the new one enrols. | Owner, 26 November 2026 (P82), built on the owner's go of 2 December 2026 ("no short cuts, let's take the full app to the trials"). **Built on test** (the business system's half). SOP: [onboarding](../sop/onboarding-identity-and-biometrics.md). | "Phone sign-up: the project manager confirms the identity, an admin approves, the app gets a single-use invitation (P82)" |
-| The sign-up answers alike whether or not a person has an account; the invitation link reaches only the install that asked, once. | Agent design with the build, 2 December 2026 (P82): an open call must not tell who works here, and a link must not reach another phone. | the same |
+| The sign-up answers alike whether or not a person has an account (the same answer and time; a refusal before the identity check reads as waiting); the invitation is made when the app asks for it and its link reaches only the install that asked, once; the business system never holds a usable link. | Agent design with the build, 2 December 2026 (P82), tightened after its independent review: an open call must not tell who works here, and a link must not reach another phone or another person. | the same |
 | After a rebuild or upgrade of the sign-in service, both **Invite users** and **Invitations** must be present. | 24 November 2026 (P49): without them nobody can be invited. SOP: [sign-in check after a deploy](../sop/sign-in-check-after-deploy.md) step 7. | "Invitation controls are part of the Authentik build" |
 | Top-level admin rights for one short session (about an hour), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
 | ~~The business system's sign-in sends `prompt=login` with `max_age=0`.~~ Replaced on 20 November 2026 by the 10-minute window. | — | "Logout ends on the website…" |
@@ -184,19 +188,19 @@ activity.
 | Setting | Default | Allowed |
 |:--|:--|:--|
 | `request_expiry_hours` | 72 | 1 to 336 |
-| `invitation_valid_hours` | 24 | 1 to 72 |
+| `invitation_valid_hours` (owner only) | 24 | 1 to 72 |
 | `requests_per_address_hour` | 20 | 5 to 200 |
 | `requests_per_install_day` | 5 | 1 to 20 |
 | `requests_per_person_day` | 3 | 1 to 10 |
 | `status_per_install_hour` | 360 | 60 to 3600 |
-| `check_code_tries` | 5 | 3 to 10 |
+| `check_code_tries` (owner only) | 5 | 3 to 10 |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,
 `rate_limited`, `email_invalid`, `mobile_invalid`, `name_invalid`, `confirmation_needed`, `photo_invalid`,
 `not_found`, `not_signed_in`, `version_needed`, `decided`, `changed`, `own_request`, `not_allowed`, `expired`,
 `person_inactive`, `id_document_needed`, `phone_list_needed`, `check_code_wrong`, `second_approver_needed`,
-`no_erp_user`, `signin_service_not_configured`, `signin_service_error`, `reason_needed`.
+`no_erp_user`, `account_changed`, `signin_service_not_configured`, `signin_service_error`, `reason_needed`.
 
 **Fixed in code:**
 - the fresh-sign-in window, 600 s (`FRESH_WINDOW`);

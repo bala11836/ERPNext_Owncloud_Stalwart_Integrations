@@ -102,11 +102,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   HTTP client (no added library). It talks to the one configured server and to nothing else (a redirect is handed
   back, never followed, and reads as "signed out"), encrypted only (the device's own loopback address is the single
   exception, for the tests' pretend server; the manifest forbids cleartext as well), sends the tracking number with
-  every call (`X-Request-ID`) and the sign-in token only as a header. It reads ERPNext's answers: the record's
+  every call (`X-Request-ID`), the app's version on every call (`X-App-Version`, P158: from this client only, never
+  from a web page) and the sign-in token only as a header. Every write the app makes carries its request ID under
+  the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
+  answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,
+  `request_id_used` and `attempt_id_needed` have plain sentences (`core` `Requests`, which also reads
+  `request_status` and asks `face_capture_states` for the outbox and the offline face work, not built yet). It reads ERPNext's answers: the record's
   fields, the server's own refusal sentence, 401 as signed out, 403 as not allowed; a page where an answer should
   be (a hotspot's or a sign-in page) is never taken for "saved". Numbers are written out in full (never "1.25E7"),
   so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
   test builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
+
+- **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
+  report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
+  frames only, never a message; the app's version and build, the Android level, the maker and model. The next start
+  answer of a signed-in person sends it once to `phone_app.api.report_crash` (its report ID is also the request's
+  ID); it stays while it may still go (no answer, rate limited) and goes once refused for good. No crash library.
 
 - **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with their passkey in the **phone's own
   browser** (never a page inside the app), through the server's OAuth with PKCE S256 (a public client, no secret,
@@ -114,8 +125,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `autoVerify`; no private scheme). The link is believed only as the answer to the attempt this phone started: its
   `state` is compared first, it is used once, within 10 minutes (the server's code lives that long), and for one
   host and path; anything else is refused and nothing is sent. The code is exchanged for tokens, which wait in
-  memory until the key is made and then live **only in the safe**. Then `bootstrap`: who the person is, their sites,
-  `settings` (through `settingsMap` and `AppSettings.parse`), `contract` and `minimum_app_version`. An app older
+  memory until the key is made and then live **only in the safe**. Then `bootstrap` (GET): who the person is, their sites,
+  `settings` (through `settingsMap` and `AppSettings.parse`; yes/no settings arrive as "yes" and "no"),
+  `settings_version`, `employee_name` and `role_word` (This phone shows "Name (Supervisor)", never the user ID),
+  `latest_app_version` and `app_download_url` (a newer release: one line on This phone with the download address as
+  text, never opened by the app), `has_mailbox` and `mailboxes` (Mail only with a mailbox), `contract` and
+  `minimum_app_version`. An app older
   than the minimum shows "Update the app" and nothing else; an unknown `contract` lets the person in with one line
   that the server is newer. The three lock numbers are kept unsealed (the door needs them before the fingerprint),
   each the **stricter** of the kept and the sent value. Without a connection the app opens from the last start
@@ -371,7 +386,8 @@ Without them the build shows test alerts and receives none.
 
 Sign-in needs three more, also private: `erpClientId` (the public ID of the server's OAuth client for this app;
 not a secret, but the deployment's own), `erpAppLinkHost` (the host of the return link; the server's own host
-when not set) and `erpAppLinkPath` (default `/app/signed-in`). The server registers `https://<host><path>` as
+when not set) and `erpAppLinkPath` (default `/signed-in`, the server's return path since contract 64089e43b406; the App Link
+filter follows the same setting). The server registers `https://<host><path>` as
 the client's return address and serves `/.well-known/assetlinks.json` on that host, publicly, with the app ID and
 the signing key's SHA-256. Without a client ID the build signs in nowhere and says so.
 

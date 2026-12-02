@@ -179,7 +179,8 @@ object FaceRegistration {
         "employee_inactive" -> "This worker is no longer active."
         // R12 (P159): nobody removes a face; it goes when the employee leaves.
         "no_manual_removal" -> "A face cannot be removed by hand. It goes when the worker leaves the company."
-        else -> readable(server) ?: "The server did not accept this."
+        // P157: the request ID itself (Requests, Q2 to Q5). A refusal is final here, so the next try has a new ID.
+        else -> Requests.sentence(code) ?: readable(server) ?: "The server did not accept this."
     }
 
     /** `face_agreement` (as plain values, `texts` already an object): its version and English text, or null. */

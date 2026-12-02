@@ -28,7 +28,9 @@ class AppSettingsTest {
 
     private fun yesNo(setting: YesNo) {
         val other = !setting.default
-        fiveWays(setting, other to other, listOf((if (other) 1 else 0) to other, (if (other) 0 else 1) to setting.default), listOf(2, -1), if (other) "yes" else "no")
+        fiveWays(setting, other to other, listOf((if (other) 1 else 0) to other, (if (other) 0 else 1) to setting.default), listOf(2, -1), "nein")
+        // The server's own words (app_settings.py at 1dd261c8).
+        assertEquals("${setting.key} as the server sends it", other to false, one(setting, if (other) "yes" else "no"))
     }
 
     private fun whole(setting: Whole, valid: Int) =
@@ -121,8 +123,10 @@ class AppSettingsTest {
     }
 
     @Test
-    fun p13YesNoWrongType() {
-        for (raw in listOf<Any>("yes", "true", "1", listOf(true))) assertEquals("$raw", false to true, one(AppSettings.OWN_REQUEST_FINGERPRINT, raw))
+    fun p13YesNoAsTheServersWordsOnly() {
+        assertEquals(true to false, one(AppSettings.OWN_REQUEST_FINGERPRINT, "yes"))
+        assertEquals(false to false, one(AppSettings.PAYSLIPS, "no"))
+        for (raw in listOf<Any>("Yes", " yes", "true", "1", "", listOf(true))) assertEquals("$raw", false to true, one(AppSettings.OWN_REQUEST_FINGERPRINT, raw))
     }
 
     @Test

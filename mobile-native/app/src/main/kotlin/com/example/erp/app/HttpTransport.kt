@@ -15,14 +15,19 @@ import org.json.JSONObject
  *   (the saving layer reads it as "signed out");
  * - encrypted only (https). The single exception is the device's own loopback address, which the tests' pretend
  *   server uses; nothing sent there leaves the device;
- * - the tracking number travels with every call;
+ * - the tracking number travels with every call (`X-Request-ID`): each caller passes the write's own request ID as
+ *   the tracking number, so the header and the argument never differ (API.md "Every write, once", P157);
+ * - the app's version travels with every call (`X-App-Version`, P158): from here only, the app's own API client, never
+ *   from a web page the app shows (the app shows none: sign-in and web pages open in the phone's browser);
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
  * It must be called off the main thread.
  */
-class HttpTransport(base: String, private val token: () -> String? = { null }) : Transport {
+class HttpTransport(base: String, private val appVersion: String = BuildConfig.VERSION_NAME, private val token: () -> String? = { null }) : Transport {
     private val root: URI
 
     init {
+        // API.md: at most 40 of A-Z a-z 0-9 . _ + -; a build with another version name is a build fault.
+        require(VERSION.matches(appVersion)) { "the app version is 1 to 40 of A-Z a-z 0-9 . _ + -" }
         val uri = runCatching { URI(base) }.getOrNull()
         require(
             uri != null && uri.host != null && uri.userInfo == null && uri.query == null && uri.fragment == null &&
@@ -79,6 +84,7 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
             connection.setRequestProperty("Accept", "application/json")
             type?.let { connection.setRequestProperty("Content-Type", it) }
             connection.setRequestProperty("X-Request-ID", trackingId)
+            connection.setRequestProperty("X-App-Version", appVersion)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             if (body != null) {
                 val bytes = body.toByteArray()
@@ -111,6 +117,7 @@ class HttpTransport(base: String, private val token: () -> String? = { null }) :
         const val MAX_BYTES = 1_048_576
         val METHOD = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")
         val TRACKING = Regex("[A-Za-z0-9_-]{16,80}")
+        val VERSION = Regex("[A-Za-z0-9._+-]{1,40}")
 
         fun encode(text: String): String = java.net.URLEncoder.encode(text, Charsets.UTF_8.name())
 

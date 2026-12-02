@@ -311,8 +311,8 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
     }
     Eyebrow("What happened so far")
     Panel {
-        if (task.trail.isEmpty()) Text("Nothing yet.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-        for (line in task.trail) {
+        Tasks.historyNote(task)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
+        if (!task.trailHidden) for (line in task.trail) {
             Text(Tasks.stepLine(line, names, now), style = MaterialTheme.typography.bodyLarge)
             line.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
         }

@@ -23,6 +23,27 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('minSdk = 28', build)
         self.assertEqual((APP / 'res/values/strings.xml').read_text(encoding='utf-8').count('>ERP<'), 1)
 
+    def test_the_sign_in_returns_to_signed_in_and_the_app_link_follows_the_setting(self):
+        # Contract 64089e43b406 (#218 1dd261c8): the return path is /signed-in; /app/signed-in is refused there.
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('providers.gradleProperty("erpAppLinkPath").getOrElse("/signed-in")', build)
+        self.assertIn('manifestPlaceholders["appLinkPath"] = linkPath', build)
+        self.assertIn('buildConfigField("String", "APP_LINK_PATH", "\\"$linkPath\\"")', build)
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertIn('<data android:path="${appLinkPath}" />', manifest)
+        self.assertNotIn('/app/signed-in', manifest)
+
+    def test_the_apps_own_client_alone_sends_its_version_and_every_write_its_id(self):
+        # P158, P157: X-App-Version from HttpTransport only (never from web content: the app shows no web page).
+        transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('connection.setRequestProperty("X-App-Version", appVersion)', transport)
+        self.assertIn('connection.setRequestProperty("X-Request-ID", trackingId)', transport)
+        for path in APP.rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn('WebView', text, path.name)
+            if path.name != 'HttpTransport.kt':
+                self.assertNotIn('setRequestProperty("X-App-Version"', text, path.name)
+
     def test_the_icon_is_our_own_neutral_mark_in_the_accent_colour(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('android:icon="@mipmap/ic_launcher"', manifest)
@@ -741,13 +762,14 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val REGISTER_PHONE = "erpnext_drive_integrations.mobile_push.api.register_device"', sign_in)
         # Through the one calling layer, signed, with its own request ID; only for a signed-in person.
         tell = account.split('private fun tellAlerts() {')[1].split('\n    }\n')[0]
-        self.assertIn('Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))', tell)
+        # P157: its request ID as the argument and as the tracking number, the same value.
+        self.assertIn('Saver(tracer, transport).save(request, "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android", "request_id" to request))', tell)
         self.assertIn('if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return', tell)
         # One lock: the registration's check and send, and sign-out's removal, never overlap.
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
         out = account.split('fun signOut(')[1].split('\n    }\n')[0]
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
-        self.assertIn('if (address != null) http.callAs(last.access, SignIn.FORGET_PHONE', out)
+        self.assertIn('if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }', out)
         # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
         # server. The order: wipe, then the alert address removed (best effort), then the token revoked. Google's
         # address is not dropped (second review, 1 Dec: a quick new sign-in would register a dead address).

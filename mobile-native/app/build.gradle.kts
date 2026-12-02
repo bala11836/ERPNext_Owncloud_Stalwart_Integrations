@@ -68,7 +68,9 @@ android {
         buildConfigField("String", "CLIENT_ID", "\"$client\"")
         val linkHost = providers.gradleProperty("erpAppLinkHost").getOrElse(server.removePrefix("https://").substringBefore(":").ifEmpty { "app.invalid" })
         require(Regex("[a-z0-9]([a-z0-9.-]*[a-z0-9])?").matches(linkHost)) { "erpAppLinkHost must be a host name in small letters and nothing else" }
-        val linkPath = providers.gradleProperty("erpAppLinkPath").getOrElse("/app/signed-in")
+        // The return path is `/signed-in` (sir, #225, 1 Dec 2026, contract 64089e43b406: `/app/signed-in` is refused once
+        // the test site runs that deploy). The App Link filter in the manifest takes the same value (appLinkPath).
+        val linkPath = providers.gradleProperty("erpAppLinkPath").getOrElse("/signed-in")
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(linkPath)) { "erpAppLinkPath must be a plain path" }
         buildConfigField("String", "APP_LINK_HOST", "\"$linkHost\"")
         buildConfigField("String", "APP_LINK_PATH", "\"$linkPath\"")

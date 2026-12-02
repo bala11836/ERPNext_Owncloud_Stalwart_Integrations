@@ -212,6 +212,8 @@ object Inbox {
  * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject: decide it on the web for now |
  * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
+ * | A9  | `request_id_mismatch`, `request_id_needed` (P157)          | Requests' plain sentence; the ID is spent: a new one next time      |
+ * | A10 | a repeat (`repeated: true`, P157)                          | the first answer: the decision's own sentence, as A1                |
  * | H1  | HR or the admin: `hr_confirmations`                        | one row each, beside `waiting`: "Check-in to confirm", or "Check-out to confirm" for `checkout_only` |
  * | H2  | a row and the server's `can_confirm`                       | Approve, Reject (`hr_confirm`); without it no button                |
  * | H3  | `hr_confirm`'s answer                                      | `checkout_confirmed` true: "Check-out confirmed."; false: kept approved, an exception opened |
@@ -460,7 +462,9 @@ object Approvals {
         code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
         code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
         code == "return_off" || code == "decision_unknown" -> Said("The server does not take this decision. Nothing was decided. Update the app.", false)
+        // P157: the ID is spent or belongs to other content: a new one next time (keepId false); needed: update.
         code == "request_id_used" -> Said("The server could not take this request. Open it again and decide again.", false)
+        code == "request_id_mismatch" || code == "request_id_needed" || code == "request_id_invalid" -> Said(Requests.sentence(code)!!, false)
         result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
         // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.
         else -> Said(result.sentence, false, keepId = true)

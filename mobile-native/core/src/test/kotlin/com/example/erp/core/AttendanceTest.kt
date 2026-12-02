@@ -137,8 +137,9 @@ class AttendanceTest {
         assertEquals(After.REFRESH, leads["closed_automatically"])
         assertEquals(After.REFRESH, leads["rejected_final"])
         assertEquals(After.BACK, leads["supervisor_records"])
-        // 29, and since P159 the four of teams by department and the nine of team requests, and three of 6fb435cb.
-        assertEquals(45, Attendance.CODES.toSet().size)
+        // 29, and since P159 the four of teams by department and the nine of team requests, three of 6fb435cb, and five
+        // of P157 (every write once: request_id_mismatch, request_id_invalid, attempt_id_needed, in_progress, payload_invalid).
+        assertEquals(50, Attendance.CODES.toSet().size)
     }
 
     @Test

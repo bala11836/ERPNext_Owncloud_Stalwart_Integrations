@@ -26,7 +26,8 @@ package com.example.erp.core
  * | P10 | a number too big for the phone, or not a number (NaN, 1e300)  | the default and a problem, never a crash             |
  * | P11 | yes or no                                                     | used                                                 |
  * | P12 | yes or no as 1 or 0 (a tick box on the desk); 2               | 1 and 0 used; 2 is the default and a problem         |
- * | P13 | a text ("yes") where yes or no belongs                        | the default and a problem                            |
+ * | P13 | "yes" or "no", as the server sends them (app_settings.py at  | used; any other text ("Yes", "true", "1") is the     |
+ * |     | 1dd261c8 normalises every yes/no setting to these words)      | default and a problem                                |
  * | P14 | one of the allowed words, with spaces around it               | used, without the spaces                             |
  * | P15 | a word that is not allowed, or in other capitals              | the default and a problem                            |
  * | P16 | a list of allowed items, one twice, a domain in capitals      | used, each once, a domain in small letters           |
@@ -50,18 +51,18 @@ package com.example.erp.core
  * | #   | Setting (server name)            | Default            | Valid       | Edge            | Out of range  | Wrong type |
  * |-----|----------------------------------|--------------------|-------------|-----------------|---------------|------------|
  * | B30 | attendance_unapproved_shown_as   | waiting            | present     | " waiting "     | approved      | 1          |
- * | B32 | leave_apply                      | yes                | no          | 0               | 2             | "no"       |
- * | B33 | own_request_fingerprint          | no                 | yes         | 1               | 2             | "yes"      |
- * | B35 | payslips                         | yes                | no          | 0               | 2             | "no"       |
- * | B36 | chat_one_to_one                  | no                 | yes         | 1               | 2             | "yes"      |
+ * | B32 | leave_apply                      | yes                | no          | 0               | 2             | "nein"     |
+ * | B33 | own_request_fingerprint          | no                 | yes         | 1               | 2             | "nein"     |
+ * | B35 | payslips                         | yes                | no          | 0               | 2             | "nein"     |
+ * | B36 | chat_one_to_one                  | no                 | yes         | 1               | 2             | "nein"     |
  * | B37 | chat_announcement_posters        | HR User, Management| [HR User]   | []              | [""]          | "HR User"  |
- * | B38 | chat_pin_announcements           | yes                | no          | 0               | 2             | "no"       |
+ * | B38 | chat_pin_announcements           | yes                | no          | 0               | 2             | "nein"     |
  * | B38 | chat_pinned_rooms                | none               | [room-1]    | []              | [""]          | "room-1"   |
- * | B38 | chat_own_site_first              | yes                | no          | 0               | 2             | "no"       |
+ * | B38 | chat_own_site_first              | yes                | no          | 0               | 2             | "nein"     |
  * | B39 | chat_archive_hours               | 72                 | 24          | 1, 720          | 0, 721        | "72"       |
  * | B39 | chat_keep_days                   | 7                  | 3           | 1, 30           | 0, 31         | "7"        |
  * | B40 | chat_make_task                   | managers           | nobody      | " managers "    | everyone      | true       |
- * | B41 | mail_save_attachments            | no                 | yes         | 1               | 2             | "yes"      |
+ * | B41 | mail_save_attachments            | no                 | yes         | 1               | 2             | "nein"     |
  * | B42 | mail_company_domains             | none (all outside) | [example.com]| []             | [not a domain]| "x.com"    |
  * | B43 | modules                          | the six built ones | [chat]      | []              | [games]       | "chat"     |
  * | B44 | lock_away_minutes                | 3                  | 2           | 1, 30           | 0 → 1, 31 → 30 | "3"       |
@@ -69,7 +70,7 @@ package com.example.erp.core
  * | B46 | offline_lock_hours               | 12                 | 4           | 1, 24           | 0 → 1, 25 → 24 | "12"      |
  * | B47 | remind_hours                     | 2                  | 4           | 1, 24           | 0, 25         | "2"        |
  * | B49 | language                         | en                 | en          | " en "          | hi            | 1          |
- * | B50 | tasks_small_step_fingerprint     | no                 | yes         | 1               | 2             | "yes"      |
+ * | B50 | tasks_small_step_fingerprint     | no                 | yes         | 1               | 2             | "nein"     |
  * | B51 | tasks_count                      | overdue, today, to_confirm | [overdue] | []        | [late]        | "overdue"  |
  * | B53 | picks_before_block               | 5                  | 3           | 1, 20           | 0, 21         | "5"        |
  * | B55 | days_without_sync_stop           | 2                  | 1           | 1, 3            | 0, 4          | "2"        |
@@ -85,6 +86,11 @@ package com.example.erp.core
  * window. `hand_mark_review_percent` is counted by the server (a week's marks are not on the phone). The older keys
  * `face_pick_limit`, `face_watch_percent`, `face_stop_days` and `face_wipe_days` are gone; the face check of one's
  * own check-in is per site (`check_in_sites[].own_face_required`), not a setting.
+ *
+ * The server's table (custom_hr README, "Phone app settings", at 1dd261c8) also sends `auto_check_out_hours`,
+ * `location_max_age_minutes`, `photo_max_side_px`, `key_unused_days`, `trace_visible_to`, `date_format` and
+ * `time_format`. The app does not read them yet (P4: ignored, no problem; cleanup 2.61): the server enforces the
+ * first two and `trace_visible_to` itself.
  *
  * Not settings, because the server decides them and refuses anything else: a new task always has a due date, today
  * or later (owner, 30 November 2026; #169 `check_due_for_new`), and only managers make a task from a chat message
@@ -135,10 +141,15 @@ class Whole(key: String, register: String, title: String, default: Int, val min:
     override fun show(value: Any): String = "$value $unit"
 }
 
-/** Yes or no. A tick box on the desk sends 1 or 0, which counts too. */
+/**
+ * Yes or no. The server sends the words "yes" and "no" (`app_settings.check` at 1dd261c8); a yes/no value and a tick
+ * box's 1 or 0 count too.
+ */
 class YesNo(key: String, register: String, title: String, default: Boolean) : Setting<Boolean>(key, register, title, default) {
     override fun read(raw: Any): Boolean? = when (raw) {
         is Boolean -> raw
+        "yes" -> true
+        "no" -> false
         is Int, is Long -> when ((raw as Number).toLong()) {
             1L -> true
             0L -> false

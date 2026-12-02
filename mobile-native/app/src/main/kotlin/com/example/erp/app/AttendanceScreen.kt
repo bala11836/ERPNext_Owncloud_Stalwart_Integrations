@@ -206,6 +206,13 @@ private fun placeKind(kind: PlaceKind) = when (kind) {
  * Sends one request and sorts the answer: accepted, refused (the ID stays for the corrected request), or no answer
  * at all (kept as [AttendanceDraft.unanswered]). Nothing is reported as done before the server's answer.
  */
+private fun refused(draft: AttendanceDraft, request: Unsent, answer: SaveResult, code: String?, onRefused: (SaveResult, String?) -> Unit) {
+    draft.answered(request.key, accepted = false)
+    // P157: an ID used for other content, or by someone else, is spent: the next try is a new request.
+    if (com.example.erp.core.Requests.newIdNeeded(code)) draft.forget(request.key)
+    onRefused(answer, code)
+}
+
 internal fun sendOnce(
     draft: AttendanceDraft, actions: AttendanceActions, request: Unsent, sign: Boolean,
     onSending: (Boolean) -> Unit, onTrouble: (String?) -> Unit, onRefused: (SaveResult, String?) -> Unit, onDone: (SaveResult) -> Unit,
@@ -225,10 +232,15 @@ internal fun sendOnce(
                     draft.noAnswer(request)
                     onTrouble(NO_ANSWER)
                 }
-                Outcome.REFUSED, Outcome.NOT_ALLOWED, Outcome.NOT_SIGNED_IN -> {
-                    draft.answered(request.key, accepted = false)
-                    onRefused(answer, code)
+                // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
+                // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
+                Outcome.REFUSED -> if (code == "in_progress") {
+                    draft.noAnswer(request)
+                    onTrouble(com.example.erp.core.Requests.sentence(code))
+                } else {
+                    refused(draft, request, answer, code, onRefused)
                 }
+                Outcome.NOT_ALLOWED, Outcome.NOT_SIGNED_IN -> refused(draft, request, answer, code, onRefused)
             }
         }
     }

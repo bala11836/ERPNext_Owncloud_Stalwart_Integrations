@@ -9,7 +9,7 @@ import org.junit.Test
 /** The sign-in rules, one test per row of the path table in SignIn.kt (named by the row's number). */
 class SignInTest {
     private fun address(scheme: String, rest: String) = "$scheme://$rest"
-    private val config = SignInConfig(address("https", "erp.example.com"), "client-1", "erp.example.com", "/app/signed-in")
+    private val config = SignInConfig(address("https", "erp.example.com"), "client-1", "erp.example.com", "/signed-in")
     private val verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     private val state = SignIn.secret(ByteArray(32) { 5 })
     private fun link(query: String, base: String = config.returnAddress) = "$base?$query"
@@ -31,7 +31,7 @@ class SignInTest {
         val address = SignIn.authorise(config, state, verifier)!!
         assertTrue(address, address.startsWith(config.server + "/api/method/frappe.integrations.oauth2.authorize?client_id=client-1&"))
         for (part in listOf(
-            "redirect_uri=https%3A%2F%2Ferp.example.com%2Fapp%2Fsigned-in", "response_type=code", "scope=all+openid", "state=$state",
+            "redirect_uri=https%3A%2F%2Ferp.example.com%2Fsigned-in", "response_type=code", "scope=all+openid", "state=$state",
             "code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "code_challenge_method=S256",
         )) assertTrue(part, "&$part" in address)
         assertFalse("the verifier never leaves in an address", verifier in address)
@@ -67,15 +67,16 @@ class SignInTest {
         val query = "code=code-1&state=$state"
         assertEquals(Returned.Code("code-1"), check(link(query)))
         for (base in listOf(
-            address("http", "erp.example.com/app/signed-in"), // not encrypted
-            address("app", "erp.example.com/app/signed-in"), // a private scheme
-            address("https", "other.example.com/app/signed-in"),
-            address("https", "erp.example.com.other.example/app/signed-in"),
-            address("https", "ERP.example.com/app/signed-in"),
-            address("https", "erp.example.com:8443/app/signed-in"),
-            address("https", "erp.example.com@other.example/app/signed-in"),
-            address("https", "other.example@erp.example.com/app/signed-in"),
-            address("https", "erp.example.com/app/signed-in/"),
+            address("http", "erp.example.com/signed-in"), // not encrypted
+            address("app", "erp.example.com/signed-in"), // a private scheme
+            address("https", "other.example.com/signed-in"),
+            address("https", "erp.example.com.other.example/signed-in"),
+            address("https", "ERP.example.com/signed-in"),
+            address("https", "erp.example.com:8443/signed-in"),
+            address("https", "erp.example.com@other.example/signed-in"),
+            address("https", "other.example@erp.example.com/signed-in"),
+            address("https", "erp.example.com/signed-in/"),
+            address("https", "erp.example.com/app/signed-in"), // the old return path, refused since 1dd261c8
             address("https", "erp.example.com/app/other"),
             address("https", "erp.example.com/app/%73igned-in"),
             address("https", "erp.example.com"),
@@ -178,6 +179,8 @@ class SignInTest {
         // P159 (#218 39177a27): sir's contract with teams by department and no manual face removal.
         assertFalse((SignIn.start(answer + ("contract" to "f146733e58b8"), "0.1.0", null) as Start.Go).newerServer)
         assertFalse((SignIn.start(answer + ("contract" to "a6edef44805b"), "0.1.0", null) as Start.Go).newerServer)
+        // #218 1dd261c8 (P141-P143, P150, P157, the return path `/signed-in`), 1 Dec 2026.
+        assertFalse((SignIn.start(answer + ("contract" to "64089e43b406"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)
@@ -267,6 +270,65 @@ class SignInTest {
         assertEquals(SignInFailure.WHO_UNKNOWN, SignIn.startTrouble(Outcome.NOT_SIGNED_IN))
         assertEquals(SignInFailure.NO_CONNECTION, SignIn.startTrouble(Outcome.NO_CONNECTION))
         assertEquals(SignInFailure.NOT_ALLOWED, SignIn.startTrouble(Outcome.NOT_ALLOWED))
+    }
+
+    private val download = address("https", "erp.example.com/app-download")
+
+    /** `bootstrap` at #218 1dd261c8 as the app keeps it: every field as text, lists as lists (Account.startMap). */
+    private val p142 = answer + mapOf(
+        "full_name" to "User A", "employee_name" to "Worker A", "role_word" to "Supervisor", "role_words" to listOf("Engineer", "Supervisor"),
+        "roles" to listOf("Employee", "Field Supervisor"), "latest_app_version" to "0.2.0", "app_download_url" to download,
+        "has_mailbox" to true, "mailboxes" to listOf("office@example.com", "site-a@example.com"), "office_mailbox" to "office@example.com",
+        "settings_version" to "7", "contract" to "64089e43b406",
+        "settings" to mapOf("leave_apply" to "no", "chat_one_to_one" to "yes", "remind_hours" to 4, "auto_check_out_hours" to 12, "trace_visible_to" to "admin"),
+    )
+
+    @Test
+    fun s31TheStartAnswerOfP141ToP143AndM3IsReadAsTheServerSendsIt() {
+        val go = SignIn.start(p142, "0.1.0", null) as Start.Go
+        val person = go.person
+        assertEquals("Worker A", person.employeeName)
+        assertEquals("Supervisor", person.roleWord)
+        assertEquals(listOf("Engineer", "Supervisor"), person.roleWords)
+        assertEquals("the role line, never the user ID", "Worker A (Supervisor)", person.label)
+        assertEquals("0.2.0", person.latestAppVersion)
+        assertEquals(download, person.appDownloadUrl)
+        assertEquals(listOf("office@example.com", "site-a@example.com"), person.mailboxes)
+        assertEquals("office@example.com", person.officeMailbox)
+        assertEquals(7, person.settingsVersion)
+        assertEquals(7, (SignIn.start(p142 + ("settings_version" to 7), "0.1.0", null) as Start.Go).person.settingsVersion)
+        assertFalse(go.newerServer)
+        // Yes/no settings arrive as "yes" and "no"; the server's own keys the app does not read are no problem.
+        assertFalse(go.settings.settings.leaveApply)
+        assertTrue(go.settings.settings.chatOneToOne)
+        assertEquals(4, go.settings.settings.remindHours)
+        assertEquals(emptyList<String>(), go.settings.problems)
+        // No word applies (role_word null, role_words empty): the name alone; no Employee record: the full name.
+        val plain = (SignIn.start(p142 + mapOf("role_word" to null, "role_words" to emptyList<String>(), "employee_name" to null), "0.1.0", null) as Start.Go).person
+        assertEquals("User A", plain.label)
+        assertNull(plain.roleWord)
+        // An older answer without these fields: the defaults, nothing guessed.
+        val older = (SignIn.start(answer, "0.1.0", null) as Start.Go).person
+        assertEquals("Person A", older.label)
+        assertEquals(emptyList<String>(), older.mailboxes)
+        assertNull(older.latestAppVersion)
+        assertNull(older.settingsVersion)
+    }
+
+    @Test
+    fun s32ANewerReleaseIsOneLineWithTheAddressAsText() {
+        val person = (SignIn.start(p142, "0.1.0", null) as Start.Go).person
+        assertEquals("A newer version of the app is ready (0.2.0). Download it in the phone's browser from $download", SignIn.updateNotice("0.1.0", person))
+        // The same, an older or a build-marked release, or none: no line.
+        for (have in listOf("0.2.0", "0.2.1", "1.0.0", "0.2.0+ab12cd")) assertNull(have, SignIn.updateNotice(have, person))
+        assertNull(SignIn.updateNotice("0.1.0", person.copy(latestAppVersion = null)))
+        assertNull("not a version", SignIn.updateNotice("0.1.0", person.copy(latestAppVersion = "latest")))
+        assertTrue(SignIn.newerRelease("0.1.9", "0.2.0+4f2a"))
+        assertTrue(SignIn.newerRelease("0.1.0-debug", "0.1.1"))
+        assertFalse("an app version that cannot be read nags nobody", SignIn.newerRelease("dev", "0.2.0"))
+        // An address that is not https is never shown: the person is told to ask.
+        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", SignIn.updateNotice("0.1.0", person.copy(appDownloadUrl = address("http", "erp.example.com/app-download"))))
+        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", SignIn.updateNotice("0.1.0", person.copy(appDownloadUrl = null)))
     }
 
     @Test

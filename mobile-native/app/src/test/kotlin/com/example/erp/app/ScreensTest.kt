@@ -67,7 +67,7 @@ class ScreensTest {
     // A test build starts from the stand-in server's settings, as on the phone.
     private var signOuts = 0
 
-    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false) {
+    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null) {
         val tracer = Tracer()
         if (withTraces) TestParts.sampleTraces(tracer)
         compose.setContent {
@@ -77,7 +77,7 @@ class ScreensTest {
             var note by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
             ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -447,17 +447,21 @@ class ScreensTest {
     /** More, This phone: who is signed in and to which server; sign-out asks once more. */
     @Test
     fun thisPhoneSaysWhoIsSignedInAndSignOutAsksOnceMore() {
-        show(Palettes.LIGHT, signedIn = "Person A (a@example.com), on erp.example.com", newerServer = true)
+        // P142: the role line, never the user ID; P143: the newer release's address as text, never a link the app opens.
+        val update = "A newer version of the app is ready (0.2.0). Download it in the phone's browser from " + "https" + "://erp.example.com/app-download"
+        show(Palettes.LIGHT, signedIn = "Person A (Supervisor), on erp.example.com", newerServer = true, updateNotice = update)
         tool(Tool.PHONE)
         shown("Signed in")
-        shown("Person A (a@example.com), on erp.example.com")
+        shown("Person A (Supervisor), on erp.example.com")
         shown("The server is newer than this app.")
+        shown(update)
+        assertEquals("the address is text, never a button", 0, compose.onAllNodes(hasText(update, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         tap("Sign out")
         shown(SIGN_OUT_QUESTION)
         inDialog("Cancel").performClick()
         assertEquals("Cancel changes nothing", 0, signOuts)
         absent(SIGN_OUT_QUESTION)
-        shown("Person A (a@example.com), on erp.example.com")
+        shown("Person A (Supervisor), on erp.example.com")
         // Back closes it and changes nothing.
         tap("Sign out")
         shown(SIGN_OUT_QUESTION)
@@ -476,7 +480,7 @@ class ScreensTest {
         compose.waitForIdle()
         assertEquals("a tap beside it changes nothing", 0, signOuts)
         absent(SIGN_OUT_QUESTION)
-        shown("Person A (a@example.com), on erp.example.com")
+        shown("Person A (Supervisor), on erp.example.com")
         tap("Sign out")
         compose.onNode(androidx.compose.ui.test.isDialog()).assertExists()
         checkTargets("the sign-out dialog")

@@ -130,6 +130,11 @@ class TasksPathTest(private val row: String, private val run: () -> Any?, privat
                 r("R71 a new task's due date cannot be in the past", RefusalCode.DATE_NEEDED) { add(O, new.copy(dueDate = today.minusDays(1))) },
                 r("R72 a new task may be due today", "ok") { add(O, new.copy(dueDate = today)) },
                 r("R73 the due date is checked last", RefusalCode.TITLE_NEEDED) { add(D, new.copy(title = "  ", dueDate = null)) },
+                // 1dd261c8: `trail_hidden` as the connection hands it on ("true") and as a yes/no.
+                r("R74 a hidden trail says so, never 'Nothing yet'", Tasks.TRAIL_HIDDEN) { Tasks.historyNote(Cast.task.copy(trail = emptyList(), trailHidden = Tasks.trailHidden("true"))) },
+                r("R75 a trail shown to the person has its lines", null) {
+                    Tasks.historyNote(Cast.task.copy(trail = listOf(TaskStep("added", "c", java.time.LocalDateTime.of(2026, 11, 30, 9, 0))), trailHidden = Tasks.trailHidden(false)))
+                },
             )
         }
     }

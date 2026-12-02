@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import com.example.erp.core.AppSettings
+import com.example.erp.core.CrashReport
 import com.example.erp.core.Door
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockNumbers
@@ -59,7 +60,7 @@ class AccountTest {
         private val socket = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<Request>()
         val base: String = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
-        val config = SignInConfig(base, "client-1", "erp.example.com", "/app/signed-in")
+        val config = SignInConfig(base, "client-1", "erp.example.com", "/signed-in")
 
         // The script: what this server says. Changed by a test to play a path.
         @Volatile var user = "a@example.com"
@@ -67,6 +68,10 @@ class AccountTest {
         @Volatile var contract: String? = SignIn.KNOWN_CONTRACTS.first()
         @Volatile var settings: String? = null
         @Volatile var bootstrapStatus = 200
+
+        /** How `report_crash` answers (P150): its status and refusal code. */
+        @Volatile var crashStatus = 200
+        @Volatile var crashCode: String? = null
 
         /** Set: the whole `bootstrap` answer (its "message"), shaped as the test needs. */
         @Volatile var boot: String? = null
@@ -156,6 +161,9 @@ class AccountTest {
                     }
                     200 to """{"message": {"ok": true}}"""
                 }
+                // As phone_app.api.report_crash answers (P150): {ok, report_id, repeated, group}, or a refusal with its code.
+                CrashReport.METHOD -> if (crashStatus != 200) crashStatus to """{"exc_type": "ValidationError", "code": ${crashCode?.let { "\"$it\"" }}}"""
+                    else 200 to """{"message": {"ok": true, "report_id": "${org.json.JSONObject(org.json.JSONObject(request.body).getString("report")).getString("report_id")}", "repeated": false, "group": "0123456789abcdef"}}"""
                 else -> 200 to """{"message": "pong"}"""
             }
         }
@@ -203,6 +211,12 @@ class AccountTest {
             socket.close()
             worker.join(3000)
         }
+    }
+
+    private companion object {
+        const val MAILBOXES = """["office@example.com", "site-a@example.com"]"""
+        const val DOWNLOAD = "https" + "://erp.example.com/app-download"
+        const val OFFICE = "\"office@example.com\""
     }
 
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
@@ -662,7 +676,7 @@ class AccountTest {
         tellServer()
         assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
         assertEquals("access-1", server.requests[0].bearer)
-        assertEquals("""{"token":"delivery-address-1"}""", server.requests[0].body)
+        assertEquals("""{"token":"delivery-address-1","request_id":"${requestId(server.requests[0])}"}""", server.requests[0].body)
         assertEquals("the gateway lets the revoke through only with the token as a header", "access-1", server.requests[1].bearer)
         assertEquals(mapOf("token" to "access-1", "client_id" to "client-1"), server.requests[1].form)
         assertEquals(1, server.revoked)
@@ -686,7 +700,11 @@ class AccountTest {
         assertEquals("told right after the start answer", listOf(SignIn.TOKEN, SignIn.BOOTSTRAP, SignIn.REGISTER_PHONE), server.asked)
         val register = server.requests[2]
         assertEquals("through the signed connection", "access-1", register.bearer)
-        assertEquals(mapOf("token" to "delivery-address-1", "platform" to "android"), org.json.JSONObject(register.body).let { json -> json.keys().asSequence().associateWith { json.getString(it) } })
+        assertEquals(
+            "P157: its request ID as the argument, the same as the header",
+            mapOf("token" to "delivery-address-1", "platform" to "android", "request_id" to requestId(register)),
+            org.json.JSONObject(register.body).let { json -> json.keys().asSequence().associateWith { json.getString(it) } },
+        )
         assertTrue("with its own request ID", requestId(register).orEmpty().length >= 16)
         assertFalse("the address is never part of an address", server.requests.any { "delivery" in it.path })
         val saved = tracer.all().single { it.action == "Alerts on this phone" }
@@ -716,7 +734,7 @@ class AccountTest {
         assertEquals(emptyList<String>(), server.asked)
         tellServer()
         assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
-        assertEquals("""{"token":"delivery-address-3"}""", server.requests[0].body)
+        assertEquals("""{"token":"delivery-address-3","request_id":"${requestId(server.requests[0])}"}""", server.requests[0].body)
         assertEquals("access-1", server.requests[0].bearer)
         assertTrue(requestId(server.requests[0]).orEmpty().length >= 16)
         assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
@@ -800,6 +818,123 @@ class AccountTest {
         assertTrue("an unreadable answer wipes nothing", kept)
     }
 
+    /** `bootstrap` as api.py and app_start.py answer it at #218 1dd261c8 (contract 64089e43b406): P141-P143 and M3. */
+    private fun bootAt1dd261c8(mailbox: Boolean) = """{"user": "sup@example.com", "full_name": "User A", "manager": false, "hr": false, "hr_head": false,
+        "sites": $supervisorSite, "check_in_sites": $ownSite, "server_now": "2026-12-01 09:00:00", "server_now_utc": "2026-12-01T03:30:00+00:00",
+        "time_zone": "Asia/Kolkata", "data_epoch": 0, "employee": "EMP-1", "version": "0.2.0+1dd261c8aaaa", "contract": "64089e43b406", "minimum_app_version": "0.0.0",
+        "settings": {"modules": ["cockpit", "tasks", "inbox", "chat", "mail", "hr"], "lock_away_minutes": 3, "lock_misses": 5, "offline_lock_hours": 12,
+            "remind_hours": 4, "language": "en", "attendance_unapproved_shown_as": "waiting", "own_request_fingerprint": "no", "leave_apply": "no",
+            "payslips": "yes", "tasks_small_step_fingerprint": "no", "tasks_count": ["overdue", "today", "to_confirm"], "chat_one_to_one": "yes",
+            "chat_announcement_posters": ["HR User"], "chat_pin_announcements": "yes", "chat_pinned_rooms": [], "chat_own_site_first": "yes",
+            "chat_archive_hours": 72, "chat_keep_days": 7, "chat_make_task": "managers", "mail_save_attachments": "no", "auto_check_out_hours": 12,
+            "location_max_age_minutes": 5, "photo_max_side_px": 1280, "key_unused_days": 7, "trace_visible_to": "admin", "date_format": "d MMM yyyy",
+            "time_format": "24h", "match_line": 0.45, "picks_before_block": 5, "days_without_sync_stop": 2, "failed_checks_mark_by_hand": 5,
+            "hand_marks_before_reregistration": 3, "hand_mark_review_percent": 10},
+        "settings_version": 3, "employee_name": "Worker A", "roles": ["Employee", "Field Supervisor"], "role_word": "Supervisor", "role_words": ["Supervisor"],
+        "app_download_url": "$DOWNLOAD", "has_mailbox": $mailbox,
+        "mailboxes": ${if (mailbox) MAILBOXES else "[]"}, "office_mailbox": ${if (mailbox) OFFICE else "null"},
+        "latest_app_version": "0.2.0"}"""
+
+    /** S31, S32: the real start path (the connection, the safe's kept copy, the rules) with a server-shaped answer. */
+    @Test
+    fun s31TheStartAnswerAt1dd261c8IsReadThroughTheRealStartPath() = Pretend().use { server ->
+        server.boot = bootAt1dd261c8(mailbox = true)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val door = account.door as Door.In
+        val person = door.person
+        assertEquals("Worker A (Supervisor)", person.label)
+        assertEquals(listOf("Supervisor"), person.roleWords)
+        assertEquals(listOf("office@example.com", "site-a@example.com"), person.mailboxes)
+        assertEquals("office@example.com", person.officeMailbox)
+        assertEquals(3, person.settingsVersion)
+        assertFalse("a known contract", door.newerServer)
+        // The settings as the server sends them: yes/no as words, numbers, lists; its own keys are no problem.
+        assertEquals(emptyList<String>(), door.problems)
+        assertFalse(SettingsInUse.now.leaveApply)
+        assertTrue(SettingsInUse.now.chatOneToOne)
+        assertEquals(4, SettingsInUse.now.remindHours)
+        assertTrue("Mail with a mailbox (R9)", com.example.erp.core.Screen.MAIL in com.example.erp.core.Access.screens(door.facts, faceFiles = false, modules = SettingsInUse.now.modules.toSet()))
+        assertEquals(
+            "A newer version of the app is ready (0.2.0). Download it in the phone's browser from $DOWNLOAD",
+            SignIn.updateNotice("0.1.0", person),
+        )
+        // `bootstrap` is read with GET (API.md), and every call names the app's version (P158).
+        val boot = server.requests.first { it.path.endsWith(SignIn.BOOTSTRAP) }
+        assertEquals("a GET has no body", "", boot.body)
+        assertTrue(boot.head, boot.head.contains("X-App-Version: 0.1.0"))
+        assertTrue(server.requests.all { it.head.contains("X-App-Version: 0.1.0") })
+        // The copy kept in the safe reads back the same (the lists were text on the way: the LISTS lesson).
+        Session.lock()
+        val again = account(server)
+        assertTrue(open(again))
+        assertEquals(person, (again.door as Door.In).person)
+    }
+
+    @Test
+    fun s31WithoutAMailboxThereIsNoMail() = Pretend().use { server ->
+        server.boot = bootAt1dd261c8(mailbox = false)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val door = account.door as Door.In
+        assertEquals(emptyList<String>(), door.person.mailboxes)
+        assertNull(door.person.officeMailbox)
+        assertFalse(com.example.erp.core.Screen.MAIL in com.example.erp.core.Access.screens(door.facts, faceFiles = false, modules = SettingsInUse.now.modules.toSet()))
+    }
+
+    private fun crashes(server: Pretend) = server.requests.filter { it.path.endsWith(CrashReport.METHOD) }
+
+    /** P150, C1-C4, C6, C10: a report kept from an earlier run goes once, after the start answer, with nothing personal. */
+    @Test
+    fun crashAReportFromAnEarlierRunGoesOnceForTheSignedInPersonOnly() = Pretend().use { server ->
+        Crashes.keep(app, IllegalStateException("Worker A at Site A, +91 98765 43210").apply { stackTrace = arrayOf(StackTraceElement("com.example.erp.app.TeamScreen", "saveMark", "TeamScreen.kt", 212)) })
+        val account = account(server)
+        account.alertsAt("delivery-address-1")
+        assertEquals("nobody signed in: nothing is sent", emptyList<String>(), server.asked)
+        signIn(account, server)
+        until("the report is sent") { crashes(server).isNotEmpty() }
+        val sent = crashes(server).single()
+        assertEquals("through the signed connection", "access-1", sent.bearer)
+        val report = org.json.JSONObject(org.json.JSONObject(sent.body).getString("report"))
+        assertTrue(report.keys().asSequence().toSet().containsAll(setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "occurred_at", "stack")))
+        assertTrue("only the server's fields", setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "device", "occurred_at", "stack").containsAll(report.keys().asSequence().toSet()))
+        assertEquals("its report ID is the request's", report.getString("report_id"), requestId(sent))
+        assertEquals("crash", report.getString("kind"))
+        assertEquals(BuildConfig.VERSION_NAME, report.getString("app_version"))
+        assertEquals(BuildConfig.VERSION_CODE, report.getInt("app_build"))
+        assertEquals(android.os.Build.VERSION.SDK_INT, report.getInt("android_sdk"))
+        assertEquals("java.lang.IllegalStateException\n\tat com.example.erp.app.TeamScreen.saveMark(TeamScreen.kt:212)", report.getString("stack"))
+        for (personal in listOf("Worker A", "Site A", "98765", "a@example.com")) assertFalse(personal, sent.body.contains(personal))
+        assertNull("sent: gone from the phone", Crashes.kept(app))
+        assertTrue(open(account))
+        account.start()
+        assertEquals("once", 1, crashes(server).size)
+    }
+
+    /** C7, C8, C9: kept while it may still go, the same report under the same ID; gone once refused for good. */
+    @Test
+    fun crashAReportThatCouldNotGoIsKeptAndOneRefusedForGoodGoes() = Pretend().use { server ->
+        Crashes.keep(app, RuntimeException("first"))
+        Crashes.keep(app, IllegalStateException("second"))
+        val kept = Crashes.kept(app)!!
+        assertTrue("one report kept, the newest", kept.second.contains("java.lang.IllegalStateException"))
+        server.crashStatus = 503
+        val account = signedInAndOpen(server)
+        until("the report is tried") { crashes(server).isNotEmpty() }
+        assertEquals("no answer: kept", kept, Crashes.kept(app))
+        server.crashStatus = 417
+        server.crashCode = "crash_rate_limited"
+        account.start()
+        assertEquals("rate limited: kept", kept, Crashes.kept(app))
+        server.crashCode = "crash_invalid"
+        account.start()
+        assertNull("refused for good: gone", Crashes.kept(app))
+        assertEquals(3, crashes(server).size)
+        assertEquals("every try the same request", listOf(kept.first), crashes(server).map { requestId(it) }.distinct())
+        account.start()
+        assertEquals("nothing more", 3, crashes(server).size)
+    }
+
     private fun until(what: String, check: () -> Boolean) {
         val end = System.currentTimeMillis() + 5_000
         while (!check()) {
@@ -859,7 +994,7 @@ class AccountTest {
         server.requests.clear()
         later.signOut()()
         assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
-        assertEquals("""{"token":"delivery-address-1"}""", server.requests[0].body)
+        assertEquals("""{"token":"delivery-address-1","request_id":"${requestId(server.requests[0])}"}""", server.requests[0].body)
         assertEquals(Door.Out(Account.SIGNED_OUT), later.door)
     }
 

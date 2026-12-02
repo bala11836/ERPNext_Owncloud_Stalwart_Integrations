@@ -62,6 +62,13 @@ import java.util.Base64
  * | S29 | a build without a server or a client ID                    | no address is made; a real build says so, a test build keeps the    | SignInTest s29; AccountTest s29 |
  * |     |                                                            | stand-in                                                            | |
  * | S30 | a bootstrap that does not say who the person is            | as S26                                                              | SignInTest s30 |
+ * | S31 | a bootstrap with P141-P143 and M3 (`employee_name`,         | read as the server sends them, lists also as JSON text, yes/no as   | SignInTest s31; AccountTest s31 |
+ * |     | `role_word(s)`, `latest_app_version`, `app_download_url`,  | "true"; the role line is "Name (Supervisor)", never the user ID;    | |
+ * |     | `has_mailbox`, `mailboxes`, `settings`, `settings_version`)| yes/no settings arrive as "yes" and "no"                            | |
+ * | S32 | `latest_app_version` newer than the app                    | one line "A newer version of the app is ready", the download page's | SignInTest s32; AccountTest s31 |
+ * |     |                                                            | address as text; never opened; equal, older or not a version: none  | |
+ * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
+ * |     |                                                            | the App Link filter takes the same setting                          | |
  */
 
 /** What a build knows about its server's sign-in. All public values, set privately when the app is built. */
@@ -143,8 +150,33 @@ data class LockNumbers(val awayMinutes: Int, val misses: Int, val offlineHours: 
     }
 }
 
-/** Who the server says is signed in, and what it lets the app know about them. Roles are shown, never trusted. */
-data class SignedIn(val user: String, val fullName: String, val manager: Boolean, val roles: List<String>, val sites: List<String>)
+/**
+ * Who the server says is signed in, and what it lets the app know about them (API.md `bootstrap`). Roles are shown,
+ * never trusted: every call checks them on the server.
+ */
+data class SignedIn(
+    val user: String,
+    val fullName: String,
+    val manager: Boolean,
+    val roles: List<String>,
+    val sites: List<String>,
+    /** P142: the Employee's name, or the user's full name without an Employee record. */
+    val employeeName: String = fullName,
+    /** P142: the organisation's word for what the person is (`role_word`, the first that applies) and all that apply. */
+    val roleWord: String? = null,
+    val roleWords: List<String> = emptyList(),
+    /** P142, P143: the release the download page really offers (null: none), and the page's address. */
+    val latestAppVersion: String? = null,
+    val appDownloadUrl: String? = null,
+    /** M3: every mailbox the person reaches, and the first. Mail is offered only with `has_mailbox` (Access R9). */
+    val mailboxes: List<String> = emptyList(),
+    val officeMailbox: String? = null,
+    /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
+    val settingsVersion: Int? = null,
+) {
+    /** "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID: it is a mail address. */
+    val label: String get() = roleWord?.let { "$employeeName ($it)" } ?: employeeName
+}
 
 /** What the server's `bootstrap` means for this app. */
 sealed interface Start {
@@ -200,7 +232,9 @@ object SignIn {
     /** The `contract` fingerprints of the server versions this app was built against (P104). */
     // efcb14974f4d and 5d654d7d7377 (912e282): #218's p155/roles-and-switch (1 Dec 2026); bootstrap's shape is unchanged.
     // 296332beea50 (c27242c1): #218 without the face switch, a PM anywhere is one everywhere, G4, Q5 (1 Dec 2026).
-    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b")
+    // 64089e43b406 (1dd261c8): P141-P143 (settings, role words, release, mailboxes), P157 (every write once), P150
+    // (crash reports, Cockpit cards), the return path `/signed-in` (1 Dec 2026).
+    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b", "64089e43b406")
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
 
@@ -302,6 +336,30 @@ object SignIn {
         is TokenAnswer.NoAnswer -> if (answer.failed) SignInFailure.SERVER_FAILED else SignInFailure.NO_CONNECTION
     }
 
+    /**
+     * True when the download page offers a release newer than this app (P142 `latest_app_version`). A release that is
+     * not `number.number.number` (a build mark after "+" or "-" aside), or an app version that cannot be read: false,
+     * so a mistyped release never nags anyone.
+     */
+    fun newerRelease(appVersion: String, latest: String?): Boolean {
+        val offered = version(latest?.substringBefore("+")?.substringBefore("-")) ?: return false
+        val have = version(appVersion.substringBefore("+").substringBefore("-")) ?: return false
+        for (i in 0..2) if (have[i] != offered[i]) return have[i] < offered[i]
+        return false
+    }
+
+    /**
+     * The update line (P142, P143): only when the server offers a newer release. The download page's address is shown
+     * as text for the person to open in the phone's browser; the app never opens it by itself. An address that is not
+     * https is not shown.
+     */
+    fun updateNotice(appVersion: String, person: SignedIn): String? {
+        if (!newerRelease(appVersion, person.latestAppVersion)) return null
+        val address = person.appDownloadUrl?.trim()?.takeIf { it.startsWith("https://") && it.length <= 300 && it.none { c -> c <= ' ' } }
+        return "A newer version of the app is ready (${person.latestAppVersion?.trim()})." +
+            (address?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
+    }
+
     /** `number.number.number` as three numbers; null for anything else. */
     private fun version(text: String?): List<Int>? {
         val parts = text?.trim()?.split(".") ?: return null
@@ -335,9 +393,17 @@ object SignIn {
         fun texts(value: Any?, field: String? = null): List<String> = (value as? List<*>).orEmpty().mapNotNull {
             (if (field == null) it else (it as? Map<*, *>)?.get(field)) as? String
         }
+        fun text(name: String): String? = (answer[name] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        val fullName = text("full_name") ?: user
         val person = SignedIn(
-            user, (answer["full_name"] as? String)?.trim().orEmpty().ifEmpty { user }, answer["manager"] == true,
+            user, fullName, answer["manager"] == true,
             roles = texts(answer["roles"]), sites = texts(answer["sites"], "label"),
+            employeeName = text("employee_name") ?: fullName,
+            roleWord = text("role_word"), roleWords = texts(answer["role_words"]),
+            latestAppVersion = text("latest_app_version"), appDownloadUrl = text("app_download_url"),
+            mailboxes = texts(answer["mailboxes"]), officeMailbox = text("office_mailbox"),
+            // A number, or the number as text (the connection hands every field on as text).
+            settingsVersion = (answer["settings_version"] as? Number)?.toInt() ?: text("settings_version")?.toIntOrNull(),
         )
         @Suppress("UNCHECKED_CAST")
         val sent = (answer["settings"] as? Map<String, Any?>).orEmpty()

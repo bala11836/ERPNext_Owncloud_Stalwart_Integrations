@@ -94,7 +94,7 @@ class MainActivity : FragmentActivity() {
             when {
                 account.config.ready -> account.transport
                 server.isEmpty() -> Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
-                else -> HttpTransport(server)
+                else -> HttpTransport(server, BuildConfig.VERSION_NAME)
             },
         )
     }
@@ -365,7 +365,9 @@ class MainActivity : FragmentActivity() {
                         alerts = alerts,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
-                        signedIn = (now as? Door.In)?.let { "${it.person.fullName} (${it.person.user}), on ${account.config.host}" },
+                        // "Name (Supervisor)" (P142): never the user ID, which is a mail address (handbook 7).
+                        signedIn = (now as? Door.In)?.let { "${it.person.label}, on ${account.config.host}" },
+                        updateNotice = (now as? Door.In)?.let { SignIn.updateNotice(BuildConfig.VERSION_NAME, it.person) },
                         // What this person may be shown (piece 2): the server's facts, the face files, the modules.
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,

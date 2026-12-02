@@ -93,6 +93,9 @@ import java.time.temporal.ChronoUnit
  * | R71 | O                                     | add for themselves, due yesterday     | date_needed                |
  * | R72 | O                                     | add for themselves, due today         | ok                         |
  * | R73 | D                                     | add, no title and no due date         | title_needed (date last)   |
+ * | R74 | O (whom `trace_visible_to` leaves out)| opens a task: `trail_hidden: true`     | "The history of this task  |
+ * |     |                                       | with an empty trail (1dd261c8)        | is not shown to you."      |
+ * | R75 | A (whom it names)                     | opens the same task                   | the trail's lines          |
  *
  * The lists, the clock, the offered actions and the server's refusal codes have their own tests in `TasksTest`.
  * Restart, damaged records and two people at once are the server's (revision check, `changed`); a phone holds no
@@ -103,7 +106,8 @@ import java.time.temporal.ChronoUnit
  * - GET `mine`: ok, level, today, counts {open, due_soon, overdue, to_confirm}, groups {overdue, today, this_week,
  *   later, to_confirm}, given_by_me. Every task carries days_late, due_soon, waits_for_check and `can`.
  * - GET `board(project, department, person)`: level, numbers, grid, by_person, tasks, scope {projects, departments}.
- * - GET `task(name)`: one task with its trail (step, by, at, reason, from_value, to_value) and `can`.
+ * - GET `task(name)`: one task with its trail (step, by, at, reason, from_value, to_value) and `can`; since #218
+ *   1dd261c8 the trail only for the people `trace_visible_to` names, everyone else an empty one with `trail_hidden`.
  * - GET `people`: the people I may give a task to (user, label, department).
  * - POST `add(title, description, kind, priority, due_date, project, department, responsible, needs_proof,
  *   needs_check, chat_room, chat_event)`: ok, name. The due date is always needed, today or later (`date_needed`;
@@ -213,6 +217,8 @@ data class TeamTask(
     val completionNote: String? = null,
     val trail: List<TaskStep> = emptyList(),
     val can: Set<TaskAction> = emptySet(),
+    /** `trail_hidden` (1dd261c8): the server answers the trail only to the people `trace_visible_to` names. */
+    val trailHidden: Boolean = false,
 )
 
 /** The person the rules decide for (#169 `rules.person`): level, projects and departments, the users who report to them. */
@@ -463,6 +469,24 @@ object Tasks {
     fun rowLine(task: TeamTask, today: LocalDate, names: Map<String, String>, withPerson: Boolean): String =
         // The pill already says "Due today": the line does not say it again (walk F14).
         listOfNotNull(dueLine(task, today).takeIf { it != badge(task, today).second }, name(task.responsible, names).takeIf { withPerson }).joinToString(" · ")
+
+    const val TRAIL_HIDDEN = "The history of this task is not shown to you."
+
+    /**
+     * `task`'s `trail_hidden` as the server sends it: yes/no, or "true" as the connection hands every field on (#218
+     * 1dd261c8: the trail only for the people the setting `trace_visible_to` names; everyone else an empty trail).
+     */
+    fun trailHidden(value: Any?): Boolean = value == true || value == "true"
+
+    /**
+     * What the history part says instead of its lines: the trail is not shown to this person, or there is none yet;
+     * null when there are lines to show. A hidden trail is never "Nothing yet": that would say nothing happened.
+     */
+    fun historyNote(task: TeamTask): String? = when {
+        task.trailHidden -> TRAIL_HIDDEN
+        task.trail.isEmpty() -> "Nothing yet."
+        else -> null
+    }
 
     /** One line of the trail in words. */
     fun stepLine(step: TaskStep, names: Map<String, String>, now: LocalDateTime): String {

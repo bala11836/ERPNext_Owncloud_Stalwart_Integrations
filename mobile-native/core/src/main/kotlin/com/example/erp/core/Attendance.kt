@@ -623,6 +623,8 @@ object Attendance {
         "already_checked_in", "not_a_site_shift", "no_shift", "offline_too_old", "time_future", "time_needed", "clock_invalid",
         "checkout_before_check_in", "closed_automatically", "no_open_check_in", "not_yours", "not_returned", "reason_needed", "rejected_final",
         "no_employee", "supervisor_records", "not_your_site", "company_mismatch", "request_id_needed", "request_id_used", "remarks_too_long", "refused",
+        // P157: every write once (API.md "Every write, once").
+        "request_id_mismatch", "request_id_invalid", "attempt_id_needed", "in_progress", "payload_invalid",
         // P159: teams by department, and team requests.
         "no_team", "other_department", "not_your_team", "already_marked",
         "no_department", "same_team", "supervisor_needed", "request_pending", "other_site", "site_disabled", "already_assigned", "own_request", "approver_unknown",
@@ -660,7 +662,10 @@ object Attendance {
         "no_employee" -> AttendanceRefusal("Your sign-in is not linked to an employee record. Ask HR.", After.BACK)
         "supervisor_records" -> AttendanceRefusal("Your supervisor records your attendance. Nothing is needed here.", After.BACK)
         "not_your_site", "company_mismatch" -> AttendanceRefusal("You cannot check in at this site. Ask HR.", After.REFRESH)
-        "request_id_needed", "request_id_used" -> AttendanceRefusal("The server could not take this request. Go back and start it again.", After.BACK)
+        // P157: the request ID itself (Requests, Q2 to Q6); the screens make a new ID for a mismatch or a used one.
+        "request_id_needed", "request_id_used", "request_id_mismatch", "request_id_invalid", "attempt_id_needed", "in_progress" ->
+            AttendanceRefusal(Requests.sentence(code)!!, After.BACK)
+        "payload_invalid" -> AttendanceRefusal("The server could not read this request. Nothing was changed. Update the app.", After.BACK)
         // A plain 417 with `code` (#218 API.md): at one's own check-in with `own_face_required`, and a team capture.
         "face_not_registered" -> AttendanceRefusal("The face is not registered, or the project manager has not approved it yet. Nobody is marked present by face until then.", After.REFRESH)
         // P155 (API.md on p155/field-face-rules). The hourly limit only means wait: it never opens marking by hand.

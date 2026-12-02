@@ -296,6 +296,21 @@ class ApprovalsTest {
         assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
     }
 
+    @Test
+    fun a9_anIdOfOtherContentOrNoIdIsSaidPlainlyAndTheIdIsSpent() {
+        for (code in listOf("request_id_mismatch", "request_id_needed")) {
+            val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "This request identifier was already used for a different request."), code)
+            assertEquals(code, Said(Requests.sentence(code)!!, done = false), said)
+            assertFalse("a new ID next time", said.keepId)
+        }
+    }
+
+    @Test
+    fun a10_aRepeatIsTheFirstAnswerAndSaysTheDecision() {
+        // The Saver reads `repeated: true` as saved; the decision's own sentence follows, as for the first answer.
+        assertEquals(Said("Approved.", done = true), Approvals.said(Verdict.APPROVE, SaveResult(Outcome.SAVED, SAVED_BEFORE, Trace("t", "a", 0L, emptyList()), mapOf("repeated" to "true")), null))
+    }
+
     private fun hrRow(name: String, checkoutOnly: Boolean, canConfirm: Boolean = true) = mapOf(
         "name" to name, "employee" to "E1", "employee_name" to "PM A", "site" to "SITE-A", "state" to if (checkoutOnly) "Approved" else "Submitted",
         "check_in_time" to "2026-12-01 08:00:00", "check_out_time" to if (checkoutOnly) "2026-12-01 18:00:00" else null,

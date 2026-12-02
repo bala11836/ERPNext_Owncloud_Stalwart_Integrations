@@ -588,9 +588,11 @@ class AttendanceScreensTest {
     @Test
     fun o9_everyRefusalCode_showsItsSentenceAndAWayOnAndNothingAsRecorded() {
         val server = "The server's own sentence."
-        val script = Script(*Attendance.CODES.map { Reply.Answer(417, server, mapOf("code" to it)) }.toTypedArray())
+        // `in_progress` is no refusal: the request waits for "Try again" as it was sent (o10_inProgress).
+        val codes = Attendance.CODES - "in_progress"
+        val script = Script(*codes.map { Reply.Answer(417, server, mapOf("code" to it)) }.toTypedArray())
         showOwn(script)
-        for (code in Attendance.CODES) {
+        for (code in codes) {
             reach(compose.onNode(hasText("heck in", substring = true) and hasClickAction())).performClick()
             val refusal = Attendance.refusal(code, server, "Site A")
             shown(refusal.sentence)
@@ -610,8 +612,25 @@ class AttendanceScreensTest {
                 After.REASON, After.BACK -> reach(compose.onNodeWithContentDescription("Back")).assertIsDisplayed()
             }
         }
-        assertEquals(Attendance.CODES.size, script.sent.size)
-        assertEquals("a refused request keeps its ID", 1, script.sent.map { it.id }.toSet().size)
+        assertEquals(codes.size, script.sent.size)
+        // A refused request keeps its ID, except after `request_id_mismatch` or `request_id_used` (P157): a new one.
+        for (i in 1 until codes.size) {
+            assertEquals(codes[i - 1], !com.example.erp.core.Requests.newIdNeeded(codes[i - 1]), script.sent[i].id == script.sent[i - 1].id)
+        }
+    }
+
+    /** P157: "still being carried out" (409) keeps the request exactly as sent: a payload made anew would be another request. */
+    @Test
+    fun o10_inProgress_isTriedAgainWithTheSameIdAndTheSamePayload() {
+        val script = Script(Reply.Answer(409, "This request is still being carried out.", mapOf("code" to "in_progress")), checkedIn)
+        showOwn(script)
+        tap("Check in")
+        heading("No answer yet")
+        shown(com.example.erp.core.Requests.sentence("in_progress")!!)
+        tap("Try again")
+        shown("Checked in at 08:57.")
+        assertEquals("the same request", script.sent[0].id, script.sent[1].id)
+        assertEquals("exactly the same payload", script.sent[0].args, script.sent[1].args)
     }
 
     @Test

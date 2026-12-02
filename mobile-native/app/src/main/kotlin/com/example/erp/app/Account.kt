@@ -61,7 +61,8 @@ class Account(
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val safe = Safe(app)
-    private val http: HttpTransport? = if (config.ready) HttpTransport(config.server) else null
+    /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
+    private val http: HttpTransport? = if (config.ready) HttpTransport(config.server, appVersion) else null
 
     private class Attempt(val state: String, val verifier: String, val startedAt: Long)
 
@@ -309,18 +310,20 @@ class Account(
     }
 
     /**
-     * Asks the server who this is and what it allows (`bootstrap`), at sign-in and after every opening of the app
-     * (S19 to S27). Without an answer the last one, kept in the safe, stays in use.
+     * Asks the server who this is and what it allows (`bootstrap`, read with GET as API.md says), at sign-in and after
+     * every opening of the app (S19 to S27). Without an answer the last one, kept in the safe, stays in use. Then a
+     * crash report kept from an earlier run goes, for the signed-in person only (P150, core CrashReport C10).
      */
     fun start() {
         if (tokens() == null) return
-        val result = Saver(tracer, transport).save(id(), "Start", SignIn.BOOTSTRAP, emptyMap())
+        val result = Saver(tracer, reader).save(id(), "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
         when (result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                 use(startText(result.fields), firstHand = true)
                 tellAlerts()
+                if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
@@ -350,7 +353,9 @@ class Account(
             // A sign-out (or another sign-in) came while this waited: nothing is sent for the sign-in that ended.
             if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return
             alertsSent = address
-            val result = Saver(tracer, transport).save(id(), "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android"))
+            // P157: its request ID as the argument and as the tracking number, the same value.
+            val request = id()
+            val result = Saver(tracer, transport).save(request, "Alerts on this phone", SignIn.REGISTER_PHONE, mapOf("token" to address, "platform" to "android", "request_id" to request))
             if (result.outcome == Outcome.SAVED && generation == mine) {
                 alertsTold = mine to address
                 // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
@@ -459,7 +464,7 @@ class Account(
                 if (last != null && http != null) {
                     val address = alertAddress ?: alertsSent ?: this.alertAddress ?: if (made) askAddress?.invoke()?.takeIf { it.isNotEmpty() } else null
                     // The alert address first: it needs the token that the revoke below ends.
-                    if (address != null) http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address), id())
+                    if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }
                 }
                 alertsSent = null
             }
@@ -521,6 +526,9 @@ class Account(
         const val START = "erp-start"
         const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."
 
+        /** The fields of `bootstrap` that are lists; every other field stays text (or yes/no, below). */
+        private val LISTS = setOf("roles", "sites", "check_in_sites", "role_words", "mailboxes")
+
         // Holds only the application's context (Account, Safe and PhoneLock each take applicationContext), which
         // lives as long as the app itself: no screen is kept alive by it.
         @SuppressLint("StaticFieldLeak")
@@ -559,7 +567,8 @@ class Account(
                     when {
                         value == null -> null
                         name == "settings" -> settingsMap(JSONObject(value))
-                        name == "roles" || name == "sites" || name == "check_in_sites" -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
+                        // The lists of `bootstrap` (API.md; P142 `role_words`, M3 `mailboxes`): kept as text, read as lists.
+                        name in LISTS -> settingsMap(JSONObject().put("list", JSONArray(value)))["list"]
                         // `bootstrap`'s yes/no fields (API.md): `manager`, `hr` (P158), `hr_head` (P159) and `has_mailbox`.
                         name == "manager" || name == "hr" || name == "hr_head" || name == "has_mailbox" -> value == "true" || value == "1"
                         else -> value

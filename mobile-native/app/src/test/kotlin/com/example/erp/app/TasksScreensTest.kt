@@ -259,6 +259,19 @@ class TasksScreensTest {
         for (action in TaskAction.entries) assertEquals(action.label, 0, buttons(action.label))
     }
 
+    /** R74 (#218 1dd261c8): a task whose trail the server keeps from this person says so, never "Nothing yet". */
+    @Test
+    fun aHiddenHistoryIsSaidAndNeverShownAsEmpty() {
+        val hidden = com.example.erp.core.TeamTask(
+            "TASK-00009", "Clear the drain at the Site A gate", com.example.erp.core.TaskState.OPEN, now.toLocalDate().plusDays(2),
+            responsible = "worker-a", assignedBy = "worker-a", trailHidden = com.example.erp.core.Tasks.trailHidden("true"),
+        )
+        direct(TaskDraft(), TaskLists(listOf(hidden), emptyList(), emptyList(), null))
+        tap("Clear the drain at the Site A gate")
+        shown("The history of this task is not shown to you.")
+        absent("Nothing yet.")
+    }
+
     @Test
     fun aTaskChangedSinceItWasOpenedIsRefusedAndLookedAtAgain() {
         show()

@@ -15,6 +15,8 @@ INSTALL = (MODULE / 'install.sh').read_text()
 FIREWALL = (MODULE / 'pbx-firewall.sh').read_text()
 TEMPLATE = (MODULE / 'user-data.template.yaml').read_text()
 README = (MODULE / 'README.md').read_text()
+SSO = (MODULE / 'enable_sso.sh').read_text()
+CLIENT = (MODULE / 'authentik_test_client.py').read_text()
 COMMIT = re.compile(r'^[0-9a-f]{40}$')
 KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq7example0nlyForTests0000000000000000000 test'
 
@@ -25,7 +27,7 @@ def version(text):
 
 class PinsTests(unittest.TestCase):
     def test_every_source_is_pinned_to_a_full_commit(self):
-        for name in ('installer', 'fusionpbx', 'freeswitch', 'sofia_sip', 'spandsp', 'libks'):
+        for name in ('installer', 'fusionpbx', 'freeswitch', 'sofia_sip', 'spandsp', 'libks', 'open_id_app'):
             self.assertRegex(LOCK[name]['commit'], COMMIT, name)
             self.assertTrue(LOCK[name]['repo'].startswith('https://github.com/'), name)
 
@@ -62,8 +64,37 @@ class InstallTests(unittest.TestCase):
         self.assertIn('system_password=random', INSTALL)
         self.assertNotRegex(INSTALL, r'(echo|printf)[^\n]*cat "\$SECRETS')
 
+    def test_installer_runs_with_the_usual_umask(self):
+        # Under umask 077 the installer made /etc/fusionpbx root-only and FreeSWITCH started no SIP profile.
+        head = INSTALL.split('HERE=')[0]
+        self.assertIn('umask 022', head)
+        self.assertNotRegex(head, r'(?m)^umask 077')
+
+    def test_install_ends_with_both_sip_profiles_running(self):
+        self.assertIn("sofia status", INSTALL)
+        self.assertIn('(internal|external)', INSTALL)
+
     def test_snmp_is_removed(self):
         self.assertIn('apt-get purge -y -q snmpd', INSTALL)
+
+
+class SignInTests(unittest.TestCase):
+    def test_the_client_secret_never_reaches_a_command_line_or_the_screen(self):
+        # psql reads the secret from a root-only file on standard input, which is then removed.
+        self.assertIn('<"$SQL"', SSO)
+        self.assertIn('chmod 600 "$SQL"', SSO)
+        self.assertIn('shred -u "$SQL"', SSO)
+        self.assertNotRegex(SSO, r'echo[^\n]*client_secret')
+        self.assertNotRegex(CLIENT, r'print\([^\n]*client_secret')
+
+    def test_only_the_generic_plugin_is_on_and_users_are_matched_by_mail(self):
+        self.assertIn("('open_id_google', 'open_id_okta')", SSO)
+        self.assertIn("'email=user_email'", SSO)
+
+    def test_the_sign_in_client_is_test_only_with_one_exact_redirect(self):
+        self.assertIn("SLUG = 'test-pbx'", CLIENT)
+        self.assertIn("'matching_mode': 'strict'", CLIENT)
+        self.assertIn('Refusing to edit the template provider', CLIENT)
 
 
 class FirewallTests(unittest.TestCase):

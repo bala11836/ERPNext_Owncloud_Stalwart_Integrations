@@ -34,6 +34,8 @@ router.
   agent, automatic security updates. `../../tools/pbx_seed.py` fills it in and writes the seed ISO.
 - `install.sh`: the install on the VM, from the lock file (below).
 - `pbx-firewall.sh`: the firewall that replaces the installer's.
+- `enable_sso.sh`: sign-in through our sign-in service with FusionPBX's OpenID Connect app (below).
+- `authentik_test_client.py`: the phone system's client on the test sign-in service (`ak shell`).
 - `../../tests/test_pbx.py`: checks the pins, the firewall and that no secret is in the files.
 
 ## Requirements
@@ -85,6 +87,19 @@ Sources: the projects' GitHub security advisories and OSV.dev (GIT ranges). Fusi
 - after the install: SNMP is removed (the installer starts it with the read community "public"), and the
   installer's firewall, which accepts SIP, call audio and the admin page from anywhere, is replaced by
   `pbx-firewall.sh`.
+
+## Sign-in
+
+`enable_sso.sh` adds FusionPBX's OpenID Connect app at its pinned commit and points its generic plugin (named
+"microsoft" in the app; the discovery address, client and claim mapping are all settings) at our sign-in service.
+The Google and Okta buttons are switched off. It reads the client from `/root/pbx-secrets/oidc-client.json` and the
+sign-in service's host from `/etc/pbx/site.json` (`sso_domain`), and never prints the secret.
+
+How it works, from the app's code: the authorization-code flow with a `state` check; the code is exchanged over a
+direct TLS connection with the client secret. It sends no PKCE challenge and no nonce, and it does not check the ID
+token's signature (it trusts the direct TLS answer). A person is let in only when a FusionPBX user with the same
+e-mail address already exists; **groups are not mapped**: what a person may do comes from their FusionPBX groups.
+Signing out of FusionPBX does not end the sign-in service's session. Results of the trial: "Trial results".
 
 ## The backup door and passwords
 

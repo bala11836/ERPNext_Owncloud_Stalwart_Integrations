@@ -36,6 +36,11 @@
     "repo": "https://github.com/signalwire/libks.git",
     "commit": "7efce4292b3b56c846c19c3b440b719e1e37ffca"
   },
+  "open_id_app": {
+    "repo": "https://github.com/fusionpbx/fusionpbx-app-open_id.git",
+    "commit": "d8788a26bdaf56b53ecedad8ccf49ec53ca67368",
+    "version": "main after the security hardening of 16 November 2026 (CSRF and input checks)"
+  },
   "settings": {
     "system_branch": "5.6",
     "switch_branch": "stable",

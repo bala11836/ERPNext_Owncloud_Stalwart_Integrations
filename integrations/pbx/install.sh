@@ -14,7 +14,11 @@
 #      community "public"), and replaces the installer's open firewall with pbx-firewall.sh.
 # It prints no password. It stops at the first error.
 set -eu
-umask 077
+# The installer creates folders and settings that FreeSWITCH (www-data) and PostgreSQL must read, so it runs with
+# the usual umask 022. Only our secret files and the log are made root-only, each with its own umask 077 below.
+# (A first trial ran the whole installer under 077: /etc/fusionpbx became root-only and FreeSWITCH started no
+# SIP profile.)
+umask 022
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 LOCK="$HERE/pbx-lock.json"
@@ -76,14 +80,13 @@ sed -i "s|git checkout v\$switch_version|git -c advice.detachedHead=false checko
 
 # 3. The local administrator (the backup door when single sign-on is down): a password made here, kept in a
 #    root-only file, never printed. Letters and digits only, as the installer's SQL and PHP quoting needs.
-mkdir -p "$SECRETS"; chmod 700 "$SECRETS"
-if [ ! -s "$SECRETS/admin-password" ]; then
-    tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 >"$SECRETS/admin-password"
-fi
-chmod 600 "$SECRETS/admin-password"
+(umask 077; mkdir -p "$SECRETS"; [ -s "$SECRETS/admin-password" ] ||
+    tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 >"$SECRETS/admin-password")
+chmod 700 "$SECRETS"; chmod 600 "$SECRETS/admin-password"
+chmod 600 "$CONFIG"
 sed -i "s|^system_password=[^ ]*|system_password=$(cat "$SECRETS/admin-password")|" "$CONFIG"
 
-: >"$LOG"; chmod 600 "$LOG"
+(umask 077; : >"$LOG"); chmod 600 "$LOG"
 status=0
 (cd "$INST" && sh ./install.sh) >>"$LOG" 2>&1 || status=$?
 # The installer prints the administrator's password at its end; keep it out of the log, and out of config.sh.
@@ -110,5 +113,14 @@ apt-get purge -y -q snmpd >/dev/null
 sh "$HERE/pbx-firewall.sh"
 
 systemctl is-active --quiet fail2ban || { echo "fail2ban is not running" >&2; exit 1; }
+
+#    The installer asks for a reboot; a restart of FreeSWITCH is what it needs. It must then run both SIP profiles.
+systemctl restart freeswitch
+for i in $(seq 1 30); do
+    running=$(fs_cli -x 'sofia status' 2>/dev/null | grep -c -E '^[[:space:]]*(internal|external)[[:space:]].*RUNNING' || true)
+    [ "$running" -ge 2 ] && break
+    sleep 2
+done
+[ "${running:-0}" -ge 2 ] || { echo "FreeSWITCH did not start its internal and external SIP profiles" >&2; exit 1; }
 echo "installed: FusionPBX $(pin .fusionpbx.commit | cut -c1-12), FreeSWITCH $(pin .freeswitch.version)"
 echo "administrator password: $SECRETS/admin-password (root only); install log: $LOG"

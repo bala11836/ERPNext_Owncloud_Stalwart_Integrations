@@ -107,6 +107,7 @@
 | [spandsp](https://github.com/freeswitch/spandsp) | LGPL-2.1 | pbx (P167 trial) | — | FreeSWITCH's fax and tone library (P167 trial), pinned commit |
 | [libks](https://github.com/signalwire/libks) | MIT | pbx (P167 trial) | — | FreeSWITCH's support library (P167 trial), pinned commit |
 | [Asterisk](https://github.com/asterisk/asterisk) | GPL-2.0 | P167 | — | alternative on record for the office phone system (P167, decision log 2 December 2026); not installed |
+| [FusionPBX OpenID Connect app](https://github.com/fusionpbx/fusionpbx-app-open_id) | MPL-1.1 | pbx (P167 trial) | — | sign-in to the phone system's admin page through authentik, with its generic plugin (P167 trial); pinned commit, no licence file (MPL 1.1 file headers) |
 
 ## Used before
 

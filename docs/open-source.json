@@ -1109,6 +1109,16 @@
       ],
       "status": "evaluating",
       "note": "alternative on record for the office phone system (P167, decision log 2 December 2026); not installed"
+    },
+    {
+      "name": "FusionPBX OpenID Connect app",
+      "repo": "https://github.com/fusionpbx/fusionpbx-app-open_id",
+      "licence": "MPL-1.1",
+      "used_in": [
+        "pbx (P167 trial)"
+      ],
+      "status": "evaluating",
+      "note": "sign-in to the phone system's admin page through authentik, with its generic plugin (P167 trial); pinned commit, no licence file (MPL 1.1 file headers)"
     }
   ]
 }

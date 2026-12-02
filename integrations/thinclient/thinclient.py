@@ -66,6 +66,7 @@ DEFAULTS = {
         'retry_seconds': 30,
         'http_port': 80,
         'firewall': 'none',         # 'iptables': the boot services open their own ports while they run
+        'tftp_ports': [50000, 50049],   # the ports TFTP transfers answer from (after the request on port 69)
         'serial_log': False,
     },
 }
@@ -280,6 +281,11 @@ def check_profile(profile):
     port = boot['http_port']
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535 or port in RESERVED_PORTS:
         errors.append('boot.http_port: 1 to 65535, not ' + ', '.join(str(p) for p in sorted(RESERVED_PORTS)))
+    ports = boot['tftp_ports']
+    if not (isinstance(ports, list) and len(ports) == 2 and all(isinstance(p, int) and not isinstance(p, bool)
+                                                                 for p in ports)
+            and 1024 <= ports[0] <= ports[1] <= 65535 and ports[1] - ports[0] < 1000):
+        errors.append('boot.tftp_ports: [first, last], 1024 to 65535, at most 1000 ports')
     if boot['firewall'] not in FIREWALLS:
         errors.append('boot.firewall: one of ' + ', '.join(FIREWALLS))
 
@@ -403,8 +409,10 @@ def dnsmasq_conf(s, version_hint='current'):
         f'pxe-service={restrict}tag:ipxe,BC_EFI,"Thin client",{url}',
     ]
     if boot['dnsmasq_tftp']:
-        # One port for the whole transfer, so a firewall needs to open only port 69.
-        lines += ['enable-tftp', f"tftp-root={boot['tftp_root']}", 'tftp-no-fail', 'tftp-single-port']
+        # Transfers answer from a small known range, so a firewall opens port 69 and that range only.
+        # (dnsmasq's tftp-single-port was tried and made a 1 MB transfer take close to a minute.)
+        first, last = boot['tftp_ports']
+        lines += ['enable-tftp', f"tftp-root={boot['tftp_root']}", 'tftp-no-fail', f'tftp-port-range={first},{last}']
     else:
         lines.append(f"# TFTP: another server on this host serves {boot['tftp_root']} (undionly.kpxe, ipxe.efi)")
     return fill((TEMPLATES / 'dnsmasq-thinclient.conf.template').read_text(encoding='utf-8'),
@@ -437,7 +445,8 @@ def firewall_script(s):
     iface = f"-i {boot['interface']} " if boot['interface'] else ''
     return fill((TEMPLATES / 'thinclient-firewall.template').read_text(encoding='utf-8'),
                 {'subnet': boot['subnet'], 'iface': iface, 'http_port': boot['http_port'],
-                 'tftp': '1' if boot['dnsmasq_tftp'] else '0'})
+                 'tftp': '1' if boot['dnsmasq_tftp'] else '0',
+                 'tftp_ports': '{}:{}'.format(*boot['tftp_ports'])})
 
 
 def boot_ipxe(s, version):

@@ -138,7 +138,8 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `boot.allowed_macs` | `[]` = any PC that asks for a network boot | 0 to 500 MAC addresses: only these machines get the boot answer. |
 | `boot.retry_seconds` | `30` | 5 to 600: iPXE's wait before trying again when the image cannot be loaded. |
 | `boot.http_port` | `80` | 1 to 65535, not 22, 53, 67, 68, 69, 443 or 4011: the port of the images' own nginx (`thinclient-http`). Pick one no other service on the boot server uses. |
-| `boot.firewall` | `none` | `none`, or `iptables`: each boot service opens its own ports (DHCP 67, PXE 4011, TFTP 69, the HTTP port) for the office network in a chain of its own while it runs, and removes it when it stops. For a host whose firewall drops by default. |
+| `boot.firewall` | `none` | `none`, or `iptables`: each boot service opens its own ports (DHCP 67, PXE 4011, TFTP 69 and `boot.tftp_ports`, the HTTP port) for the office network in a chain of its own while it runs, and removes it when it stops. For a host whose firewall drops by default. |
+| `boot.tftp_ports` | `[50000, 50049]` | First and last port, 1024 to 65535, at most 1000: the ports TFTP transfers answer from after the request on port 69 (what a firewall opens). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. |
 
 ## Build, try and roll out

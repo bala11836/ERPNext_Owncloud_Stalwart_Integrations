@@ -6,6 +6,45 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-02
 
+### Thin clients: every office PC, the test Desk, sign-in by phone only, Bluetooth firmware for every common chip (P166)
+
+- **Owner (2 December 2026):** "dont limit to 1 trial pc"; the thin clients open the **test** site for now
+  (production runs on the VPS); a USB security key "is not an option. it can be exchanged more easily than a
+  personal phone"; "add firmware for all common chips, intel mediatek broadcom".
+- **Every office PC:** the office's boot server answers any PC on the office network that starts from the network
+  (`boot.allowed_macs` stays empty). A PC that should keep its own system puts its disk first in the boot order.
+- **The boot server shares the phone system's server (P167)** without touching the phone system: Debian's
+  `dnsmasq-base` runs as its own service (proxy-DHCP and TFTP only, never addresses), and the images are served by
+  an nginx instance of its own, bound to the server's office address on a port of its own (`boot.http_port`),
+  allowing only the office network. Where the host's firewall drops by default, each of the two services opens
+  only its own ports in a chain of its own while it runs (`boot.firewall` `iptables`) and removes it when it
+  stops; one command stops everything (SOP). TFTP transfers answer from a small port range (`boot.tftp_ports`).
+- **Sign-in by the person's phone only:** a passkey on a USB key can be handed over or swapped unnoticed; a
+  personal phone is not. The thin client offers Chromium's phone sign-in (QR code, then Bluetooth nearness) and
+  nothing is built or advertised for USB keys. Allowing only phone passkeys is the sign-in service's rule, not the
+  thin client's (it cannot tell a key from a phone): a separate item for the owner, for example authentik's
+  WebAuthn settings for allowed authenticator types. Not changed here.
+- **Bluetooth firmware:** the default `firmware_packages` are Debian's `firmware-realtek` (`rtl_bt`),
+  `firmware-iwlwifi` (Intel `ibt-*`), `firmware-mediatek` (`BT_RAM_CODE_*`), `firmware-atheros` (Qualcomm `qca/`,
+  Atheros `ar3k/`), `firmware-misc-nonfree` and `bluez-firmware`, all from the pinned snapshot (286 Bluetooth files
+  in the image). **Broadcom:** Debian ships only the old BCM203x, the BCM43430 and BCM4345 (`bluez-firmware`) and one
+  USB chip, 0a5c:6410 (`firmware-misc-nonfree`); it has no firmware for the common USB dongles (BCM20702, BCM20703),
+  which run on their built-in firmware or not at all. Nothing is taken from outside Debian. **Licences:**
+  non-free-firmware, each file under its maker's binary-redistribution licence as listed in Debian's copyright file
+  (Intel, MediaTek, Qualcomm-Atheros, Cypress and Broadcom: redistribution allowed; Realtek's Bluetooth files under
+  a "restrictive" licence that allows redistribution with Linux, as Debian does). The image is only served on our
+  own office network; publishing an image anywhere else needs a licence review first. Wi-Fi firmware from the same
+  packages is removed again, because the image has no Wi-Fi drivers (the network comes over the cable).
+- **Size:** the system image grows from 332 MB to 355 MB (1.07 to 1.13 GB unpacked); the start-up image from 32 to
+  34 MB.
+- **Printers found on the office network:** the multifunction printer reports itself over IPP as an HP LaserJet
+  MFP M437-M443 and offers PostScript and PCL but no driverless format (no PWG or Apple raster, no PDF), so its
+  queue refuses jobs with "does not offer driverless printing"; the M126nw did not answer on the network and is a
+  placeholder. Both are for the owner (P166); no HP driver is added.
+
+*Where:* guide [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md) ("The
+office boot server": what runs there, how to stop it in one command, how a PC opts out).
+
 ### Thin clients: the first image, Debian live-boot with cage and Chromium, tried in a virtual machine (P166)
 
 - **Owner (2 December 2026):** "all is go" for the trial: the office PCs start from the phone system's server, kiosk

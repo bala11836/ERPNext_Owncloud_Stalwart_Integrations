@@ -15,6 +15,8 @@ case "$action" in
       iptables -A "$chain" {{iface}}-s {{subnet}} -p udp --dport 4011 -j ACCEPT
       if [ {{tftp}} = 1 ]; then
         iptables -A "$chain" {{iface}}-s {{subnet}} -p udp --dport 69 -j ACCEPT
+        # The transfer itself: the PC answers dnsmasq's port from this range.
+        iptables -A "$chain" {{iface}}-s {{subnet}} -p udp --dport {{tftp_ports}} -j ACCEPT
       fi
     else
       iptables -A "$chain" {{iface}}-s {{subnet}} -p tcp --dport {{http_port}} -j ACCEPT

@@ -98,6 +98,8 @@ class ProfileChecks(unittest.TestCase):
         self.bad(boot={'http_port': 443})
         self.bad(boot={'http_port': 70000})
         self.bad(boot={'firewall': 'ufw'})
+        self.bad(boot={'tftp_ports': [60000, 50000]})
+        self.bad(boot={'tftp_ports': [1000, 1010]})
         self.bad(unknown_setting=1)
 
     def test_the_network_screen_and_input_drivers_cannot_be_dropped(self):
@@ -231,7 +233,8 @@ class RenderedFiles(unittest.TestCase):
         _, plain = render(EXAMPLE)
         self.assertFalse((plain / 'server' / 'thinclient-firewall').exists())
         self.assertNotIn('thinclient-firewall', (plain / 'server' / 'thinclient-http.service').read_text(encoding='utf-8'))
-        self.assertIn('tftp-single-port', (plain / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
+        self.assertIn('tftp-port-range=50000,50049', (plain / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
+        self.assertIn('-s 192.0.2.0/24 -p udp --dport 50000:50049 -j ACCEPT', firewall)
 
     def test_ipxe_script_points_at_its_own_version(self):
         settings, folder = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24',

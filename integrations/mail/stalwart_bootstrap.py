@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native Stalwart v1.1 JMAP configuration from a private operator profile.
+"""Native Stalwart JMAP configuration (made on v1.1, re-checked on v1.2.2) from a private operator profile.
 
 Keep the recovery credential and this profile on the deployment host. Test mode
 retargets OIDC, removes copied local account credentials and disables protocol
@@ -78,16 +78,31 @@ def denied_permissions(user_role):
             **{name:True for name in names if name.startswith(DENIED_PREFIXES) or name in DENIED}}
 
 
+def exchange_off(client):
+    """P163 (owner, 2 December 2026): Stalwart 1.2's Exchange protocols (EWS, MAPI over HTTP, ActiveSync,
+    Autodiscover) stay off: they are other mail apps (P18), and mail retention (P69) has not been proved on them.
+    Off is upstream's default; set it anyway so a changed default or a hand-made switch cannot open them.
+    Returns True when it changed the setting. Stalwart 1.1 has no Exchange object."""
+    try:current=client.call('x:Exchange/get',{'ids':['singleton']})['list']
+    except NativeError as error:
+        if error.kind=='unknownMethod':return False
+        raise
+    if current and current[0].get('enable') is False:return False
+    client.call('x:Exchange/set',{'update':{'singleton':{'enable':False}}})
+    return True
+
+
 def restrict_people(client,tier):
     listeners=client.call('x:NetworkListener/get',{})['list']
     destroy=[row['id'] for row in listeners if unwanted_listener(row,tier)]
     if destroy:client.call('x:NetworkListener/set',{'destroy':destroy})
+    exchange_changed=exchange_off(client)
     users=[row for row in client.call('x:Role/get',{})['list']
            if row.get('description')=='User' and not row.get('memberTenantId')]
     if len(users)!=1:raise ValueError('The built-in User role could not be identified')
     user_role=users[0]
     denied=denied_permissions(user_role)
-    changed=bool(destroy)
+    changed=bool(destroy) or exchange_changed
     if denied!=(user_role.get('disabledPermissions') or {}):
         client.call('x:Role/set',{'update':{user_role['id']:{'disabledPermissions':denied}}});changed=True
     people=[row for row in client.call('x:Account/get',{})['list']
@@ -102,8 +117,8 @@ def restrict_people(client,tier):
     if with_credentials:client.call('x:Account/set',{'update':with_credentials})
     # Listeners and role permissions are read by the running server at start only (seen on the test server: a closed
     # listener still answered and a person could still make an app password until a restart).
-    return {'listeners_closed':len(destroy),'people':len(people),'credentials_removed':removed+len(with_credentials),
-            'restart_needed':changed}
+    return {'listeners_closed':len(destroy),'exchange_turned_off':exchange_changed,'people':len(people),
+            'credentials_removed':removed+len(with_credentials),'restart_needed':changed}
 
 
 # P149 (owner, 1 December 2026): the mail server tells the ERP about new mail and changed mail, and the ERP sends

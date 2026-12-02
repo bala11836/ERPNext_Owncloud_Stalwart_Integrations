@@ -3043,3 +3043,33 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Stalwart 1.2.2, with the Exchange protocols kept off (P163, reopens P75's question)
+
+- **Decision (owner, 2 December 2026: "stalwart go"):** move the mail server from Stalwart 1.1.1 to 1.2.2 by digest,
+  with three upgrade steps:
+  - **Exchange stays off.** 1.2 adds Exchange Web Services, MAPI over HTTP, ActiveSync and Autodiscover (off by
+    default). The mail set-up (`stalwart_bootstrap.py`, `exchange_off`) sets `x:Exchange` `enable` to false on every
+    run, so a changed default or a hand-made switch cannot open them. They are other mail apps (P18), and mail
+    retention (P69) has not been proved on them.
+  - **The permission step:** one start with `STALWART_UPDATE_ROLE_PERMISSIONS=true`, then a start without it.
+    Upstream then adds to the built-in roles only the permissions that came after its first stable release (mail
+    rules, junk-mail lists, calendar settings, the administrators' Exchange settings). A permission in a role's
+    `disabledPermissions` is never added, so the denials of P18 and P69 stay.
+  - **The spam-rule update** (`SpamFilterMaintenance`, `updateRules`) after the upgrade, so 1.2.2's new QR-code tags
+    are scored.
+- **Why:** 1.2.1 hardens app passwords (an app password can no longer change the account password or remove its
+  two-factor login), which concerns our sender accounts (MAIL-2); 1.2.0 to 1.2.2 also fix IMAP and JMAP permission
+  checks, stop logging presented credentials on failed sign-ins, and refuse control characters in mailbox names. No
+  advisory is open for 1.1.1 or 1.2.2. P75 set 1.2.0 aside for the permission step and the Exchange protocols; both
+  are handled above.
+- **Image provenance:** `stalwartlabs/stalwart:v1.2.2` = `sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2`,
+  verified with `gh attestation verify`: built by upstream's `.github/workflows/ci.yml` at tag `v1.2.2`. Licence
+  files unchanged from 1.1.1 (AGPL-3.0 or the commercial SEL).
+- **Set aside:** turning Exchange on for Outlook or phone mail apps. That would need the owner's decision against
+  P18 and a retention proof on each Exchange protocol.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tests/test_mail_clients_only.py`, register MAIL-1, MAIL-6 and MAIL-7.
+  Release notes: [1.2.0](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.0),
+  [1.2.1](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.1),
+  [1.2.2](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.2). AI-assisted by Claude Code.

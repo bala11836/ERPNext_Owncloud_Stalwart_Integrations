@@ -1460,7 +1460,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1.
+Made against: 1.1.1; re-checked on 1.2.2 (P163).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -1469,9 +1469,9 @@ Made against: 1.1.1.
   `x:SystemSettings`, `x:NetworkListener`. Workarounds: bootstrap mode is detected
   by the error text `'bootstrap mode'`; a container restart activates bootstrap;
   another restart because the running server caches session advertisements.
-- **Upgrade:** **re-check** on an isolated server. Loud. 1.2.0 needs a manual role
-  permission step and adds protocols retention would have to cover (`docs/decisions.md`
-  P75), so it is not adopted yet.
+- **Upgrade:** **re-check** on an isolated server or the test server. Loud. Re-checked on 1.2.2 (P163), which
+  needed a one-time role permission step (`STALWART_UPDATE_ROLE_PERMISSIONS=true` for one start) and adds the
+  Exchange protocols, kept off by `exchange_off` (`x:Exchange`).
 - **Tests:** none (runs during test refresh, `tools/restore_test_data.py`).
 
 ### MAIL-2 Sender-only service accounts
@@ -1538,7 +1538,10 @@ Made against: 1.1.1.
   - the `settings-tab-security` test id changes, so the page shows again (the server still refuses);
   - credentials move out of `credentials`, `x:AppPassword` or `x:ApiKey`.
 
-  1.2.0 adds protocols (MAIL-1): review the role before adopting it.
+  1.2 adds the Exchange protocols: `exchange_off` keeps them off at every set-up, and the "User" role's permission
+  names are compared before and after each upgrade (P163, 1.2.2).
+  - **Exchange off:** `exchange_off` sets `x:Exchange` `enable` to false and the set-up restarts the server when it
+    changed it. Stalwart 1.1 has no such object and is left alone.
 - **Tests:** `tests/test_mail_clients_only.py` (fake server; renderer); on the test server, the receipt of the
   first run lists the closed listeners and the refused app password.
 
@@ -1557,7 +1560,8 @@ Made against: 1.1.1.
 - **Upgrade:** **re-check** on the test site with `retention.py status` and the
   end-to-end checks in PR #69: a journal copy for each path, a refused permanent delete,
   the reader's read-only access, the log on the data volume. **Silent** if a new
-  protocol or permission can destroy mail (1.2.0 adds protocols, see MAIL-1).
+  protocol or permission can destroy mail: 1.2 adds the Exchange protocols, kept off (MAIL-6), and its permission
+  step never re-adds a permission listed in `disabledPermissions`.
 - **Tests:** `tests/test_mail_retention.py` (fake server).
 
 ## Bulwark webmail

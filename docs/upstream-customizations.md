@@ -2070,3 +2070,29 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   for programs must be taken off the list. Check a public share link, a sync client and webmail's
   pop-out window.
 - **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).
+
+- **The Desk's own search, focused with "/" (P31; owner, 2 December 2026; made against Frappe 16.60.2):** the earlier
+  custom "Command" field was removed; ERPNext's own search bar is unchanged. `public/slash-search-20261202.js` adds a
+  capturing `keydown` handler so **/** focuses the Desk's search input (`#navbar-search`, `.navbar .search-bar input`
+  and similar). It does nothing while the person is typing in a field, with a modifier held, with a dialog or menu
+  open, or if the event was already handled (a newer Frappe that binds "/" itself). **Upgrade: re-check** that "/"
+  focuses the search and does not fire while typing; **silent** if Frappe renames the search input (nothing on "/").
+- **The module switcher as one 2-level dropdown (P170; owner, 2 December 2026; made against Frappe 16.60.2):**
+  `public/module-header-20261115.js` draws the "choose module" button and, instead of `frappe.ui.Dropdown`'s
+  cascading pop-up, opens the shared helper `public/two-level-menu-20261202.js` (`window.ufTwoLevelMenu`): one
+  scrollable panel, level 1 each module of the current app (`frappe.boot.module_sidebars` filtered by `app`, opened
+  with `frappe.app.sidebar.open_module`) and level 2 that module's own screens (its sidebar Link items, routed with
+  `frappe.set_route`). It is an accordion (owner: "when one dropdown is clicked, close earlier"): one module open at
+  a time, the current module open by default. `frappe.ui.Dropdown` stays only as a fallback if the helper is absent.
+  The helper is reused by Insights and, later, Builder (P171). **Upgrade: re-check** the dropdown opens as one
+  2-level accordion (no cascade), a module and a screen both navigate, at desktop and phone width, as a limited role
+  and an administrator; **silent** if `module_sidebars`, its `items`/`link_type`/`link_to`, or `open_module`/
+  `set_route` are renamed (the menu is empty or a choice does nothing).
+  Owner, 2 December 2026 (P170): the groups are an **accordion** — opening Manage, Attributes or Administration
+  collapses the one open before it (the `h6.uf-group` toggle clears the other `open[*]` and closes the Attributes
+  submenu; opening Attributes clears the `h6` groups). Paperless's own caret/sort glyph on the group headings is
+  hidden (icon elements inside `h6.uf-group`: `i`, `svg`, `i-bs`, `[class^="bi-"]`), so only our own expand
+  chevron (the `::after`) shows; the label is a text node and the chevron a pseudo-element, so both stay.
+  **Upgrade: re-check** at full browser width that only our chevron shows (no up/down glyph) and that opening one
+  group closes the others, at desktop and phone width. **Silent** if Paperless renames the heading or draws the
+  glyph as the heading's own text.

@@ -54,27 +54,35 @@ for kernel_dir in "$root"/usr/lib/modules/*; do
   # A dropped folder must not hold anything a needed driver depends on. depmod run after the drop would quietly
   # leave such a dependency out, and the driver would fail only on real hardware (the first office PC lost its
   # screen that way: cec.ko). So check the full dependency chains in Debian's own modules.dep before dropping.
-  python3 - "$kernel_dir/modules.dep" $TC_DROP_MODULE_DIRS <<'PY'
-import re, sys
-dep_file, drops = sys.argv[1], sys.argv[2:]
+  python3 - "$kernel_dir" $TC_DROP_MODULE_DIRS <<'PY'
+import os, re, sys
+kernel_dir, drops = sys.argv[1], sys.argv[2:]
 deps = {}
-for line in open(dep_file):
+for line in open(os.path.join(kernel_dir, 'modules.dep')):
     mod, _, rest = line.partition(':')
     deps[mod.strip()] = rest.split()
-needed = re.compile(r'^kernel/(drivers/(gpu|net/ethernet|hid|bluetooth|input|usb/(host|core)|video|acpi|platform)/'
-                    r'|net/bluetooth/)')
+# The drivers the thin client cannot do without: screen, network, keyboard and mouse, USB, Bluetooth.
+needed = re.compile(r'^kernel/(drivers/(gpu|net/ethernet|bluetooth|input|usb/(host|core)|video|acpi|platform)/'
+                    r'|drivers/hid/(hid\.ko|hid-generic\.ko|usbhid/)|net/bluetooth/)')
 dropped = lambda m: any(m == d or m.startswith(d + '/') for d in drops)
-broken = set()
+broken, orphans = set(), set()
 for mod, chain in deps.items():
-    if needed.match(mod) and not dropped(mod):
-        for d in chain:
-            if dropped(d):
-                broken.add(f'  {mod} needs {d}')
+    if dropped(mod):
+        continue
+    lost = [d for d in chain if dropped(d)]
+    if lost and needed.match(mod):
+        broken.update(f'  {mod} needs {d}' for d in lost)
+    elif lost:
+        orphans.add(mod)
 if broken:
     print('a needed driver depends on a module in drop_module_dirs:', file=sys.stderr)
     print('\n'.join(sorted(broken)[:20]), file=sys.stderr)
     sys.exit(1)
-print(f'module check: {sum(1 for m in deps if needed.match(m))} needed drivers, none depends on a dropped folder')
+# Modules that could only load with a dropped one (a MIDI keyboard needs sound) go too, so nothing is half there.
+for mod in sorted(orphans):
+    os.remove(os.path.join(kernel_dir, mod))
+print(f'module check: {sum(1 for m in deps if needed.match(m))} needed drivers keep every dependency; '
+      f'{len(orphans)} other modules removed with the dropped folders')
 PY
   for d in $TC_DROP_MODULE_DIRS; do
     rm -rf "${kernel_dir:?}/$d"

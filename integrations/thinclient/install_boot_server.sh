@@ -11,7 +11,8 @@ stage=$1 version=$2
 (cd "$stage/$version" && sha256sum -c --quiet SHA256SUMS)
 command -v nginx >/dev/null || { echo "nginx is missing: install Debian's nginx first (and disable its own service if" \
   "the host does not use it); the images get an nginx instance of their own"; exit 1; }
-installed() { dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' "$@" 2>/dev/null | awk '$1 == "ii" {print $2}'; }
+# dpkg-query fails for a package never installed; with pipefail that would end the script, so it may fail here.
+installed() { { dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' "$@" 2>/dev/null || true; } | awk '$1 == "ii" {print $2}'; }
 before=$(installed dnsmasq-base libnftables1 | tr '\n' ' ')
 if [ -z "$(installed dnsmasq-base)" ]; then
   DEBIAN_FRONTEND=noninteractive apt-get -q install -y --no-install-recommends dnsmasq-base >/dev/null

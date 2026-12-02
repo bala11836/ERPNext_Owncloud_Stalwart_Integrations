@@ -60,6 +60,26 @@ written with P48 and P166.
 
 ## 2026-12-01
 
+### A check that fails when a decision is not written down (P161)
+
+- **Owner (1 December 2026):** "build the check". Decisions reached the SOPs only when someone remembered; the
+  owner had to ask several times. The owner's working agreements now say every decision is written down as
+  workflow, logic and code, and a decision that lives only in a chat, a comment or an agent's memory counts as
+  not recorded.
+- **What:** `tools/check_decisions_documented.py` runs in CI on every push and pull request, forks included.
+  - **Every decision entry a pull request adds or changes** names its SOP or guide in a Where line, or says
+    "no manual step: <reason>". Every SOP or guide it names must exist.
+  - **The SOPs and guides a pull request changes** hold no open point without a P item.
+  - **A pull request that changes behaviour** also changes the SOP or guide that describes it, or its
+    description says "No doc change: <reason>".
+- **Why it starts with what a pull request adds:** about 143 of the 160 entries on main are older than the rule
+  and name no SOP or guide yet. P162 works through them, using `--all` as its list. Then `START_DATE` moves to the
+  project's first day, so the whole log is checked on every push.
+- **Alternative considered:** a review checklist in the pull request template. Set aside, because it depends on
+  someone remembering it, which is the gap this closes.
+- **Where:** no manual step: a repository check that runs by itself; what a writer does is in the tools README
+  (`tools/README.md`) and in the work-list guide (`docs/guides/operations-work-list-and-records.md`).
+
 ### Secret rotation and the review before the first client (P162)
 
 The owner, 1 December 2026, "all as recommended":

@@ -95,9 +95,11 @@ it takes two people besides the person.
    their accounts). The sign-in service is checked and the person's keys noted; the person is told by mail.
 4. **The app gets the link once:** its first `status` after the approval makes the **single-use, expiring
    invitation** for the flow `erp-mobile-enrollment`, with the fixed data `{username, email, erp_signup_request}`
-   (the user name is the full mail address), and hands its link in the same answer, only to its own install ID. The
-   business system keeps only the invitation's name, never a usable link. The app opens the enrolment flow and
-   creates the key in the phone's secure hardware; the sign-in service keeps only its public half.
+   (the user name is the full mail address), and hands its link in the same answer, only to its own install ID, as a
+   verified App Link on the business system's host (`/erp-mobile-invite`, the token in the link's fragment). The
+   business system keeps only the invitation's name, never a usable link. The app runs the enrolment flow with its
+   own HTTP client (no browser, on every Android version) and creates the key in the phone's secure hardware; the
+   sign-in service keeps only its public half. The whole sign-up is in the app's welcome screens.
 5. **The business system sees the enrolment** by reading the person's keys in the sign-in service: a key of ERP
    Mobile (its AAGUID) that was not there at the approval. The request then shows **Enrolled**.
 6. **A new or replacement phone** goes through 1 to 5 again. The ERP Mobile keys the person had at the approval are

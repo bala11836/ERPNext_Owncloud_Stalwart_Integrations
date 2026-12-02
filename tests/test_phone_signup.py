@@ -45,6 +45,7 @@ utils.add_days = lambda value, days: value + timedelta(days=days)
 utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
 utils.cint = lambda value: int(value or 0) if str(value or '0').lstrip('-').isdigit() else (1 if value is True else 0)
 utils.get_system_timezone = lambda: 'Asia/Kolkata'
+utils.get_url = lambda path='': 'https://erp.example.com' + (path or '')
 password = types.ModuleType('frappe.utils.password')
 password.get_encryption_key = lambda: 'site-secret-key'
 AUTH = {}
@@ -608,6 +609,27 @@ class Request(unittest.TestCase):
         self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL))[0],
                          'rate_limited')
 
+    def test_only_the_two_open_calls_and_the_invitation_page_pass_the_sign_in_gateway(self):
+        import yaml
+        root = Path(__file__).resolve().parents[1]
+        http = yaml.safe_load((root / 'deployment/config/proxy/cloud-native-clients.yaml').read_text())['http']
+        mine = {n: r for n, r in http['routers'].items() if 'signup' in n}
+        self.assertEqual(sorted(mine), ['cloud-native-signup-invite', 'cloud-native-signup-request',
+                                        'cloud-native-signup-status'])
+        expect = {'cloud-native-signup-request': ('/api/method/erpnext_drive_integrations.phone_app.mobile_signup.request',
+                                                  'POST'),
+                  'cloud-native-signup-status': ('/api/method/erpnext_drive_integrations.phone_app.mobile_signup.status',
+                                                 'POST'),
+                  'cloud-native-signup-invite': (rules.INVITE_PATH, 'GET')}
+        for name, (path, method) in expect.items():
+            rule = ' '.join(mine[name]['rule'].split())
+            self.assertIn(f'Path(`{path}`)', rule)
+            self.assertIn(f'Method(`{method}`)', rule)
+            self.assertNotIn('PathPrefix', rule)
+            self.assertEqual(mine[name]['middlewares'], ['cloud-native-clean-headers'])
+        page = (root / 'erpnext_drive_integrations/www/erp_mobile_invite.html').read_text(encoding='utf-8')
+        self.assertIn("history.replaceState(null,'',location.pathname)", page, 'the token is dropped from the bar')
+
     def test_status_of_another_install_or_a_changed_id_is_not_found(self):
         answer = ask()
         self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'],
@@ -669,8 +691,9 @@ class Decisions(unittest.TestCase):
         self.assertNotIn('inv-', json.dumps(TABLES['Phone Sign-up Request'][self.name], default=str),
                          'the link\'s token is never stored, so nobody can read it from the ERP')
         self.assertEqual(first['state'], 'approved')
-        self.assertTrue(first['invitation_url'].startswith(
-            'https://sso.example.com/if/flow/erp-mobile-enrollment/?itoken=inv-'))
+        # A verified App Link on the ERP host; the token only in the fragment (#225 L9).
+        self.assertRegex(first['invitation_url'],
+                         r'^https://erp\.example\.com/erp-mobile-invite#itoken=inv-[0-9a-f-]+&flow=erp-mobile-enrollment$')
         again = self.status()
         self.assertNotIn('invitation_url', again, 'a replayed status call gets no link')
         # The phone enrols: a new key of the app on the account.

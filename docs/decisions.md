@@ -21,7 +21,10 @@ half; the sign-in service's enrolment flow (`erp-mobile-enrollment`) and the app
   never its number), the phone's own fingerprints and faces, and the 6-digit check code shown on the person's phone.
   An admin (System Manager) then approves. The app's next `status` makes the single-use, expiring invitation of the
   sign-in service with the fixed data `{username, email, erp_signup_request}` and hands its link once, only to its own
-  install ID; the business system keeps only the invitation's name (a link kept in the ERP could be read by any System
+  install ID, as a verified App Link on the ERP host, `https://<ERP host>/erp-mobile-invite#itoken=<token>&flow=<slug>`
+  (the developer's L9 on #225: the ERP host already serves the app's `assetlinks.json`; the token in the fragment
+  never reaches a server; a browser gets a static "open the app" page). The whole sign-up runs in the app's welcome
+  screens with its own HTTP client, no browser, on every Android version (L10, K1 to K3); the business system keeps only the invitation's name (a link kept in the ERP could be read by any System
   Manager through Frappe's own `get_password`, found by the independent review).
 - **The owner's rules, enforced in code:** nobody decides their own request; the admin is never the person and never
   the one who confirmed the identity; the project manager only confirms or refuses (no transaction). "The person" and

@@ -16,11 +16,15 @@ import hashlib
 import hmac
 import re
 import secrets
+import urllib.parse
 import uuid
 
 DOCTYPE = 'Phone Sign-up Request'
 SETTINGS_DOCTYPE = 'Phone Sign-up Settings'
 ENROLMENT_FLOW = 'erp-mobile-enrollment'  # the sign-in service's flow the invitation opens (fixed with the other half)
+# The App Link the app gets (#225 L9): an https address on the ERP host, which serves the app's assetlinks.json, so
+# Android opens it in ERP Mobile. The invitation's token is in the fragment, which a browser never sends to a server.
+INVITE_PATH = '/erp-mobile-invite'
 
 # ---------- the states ----------
 PENDING = 'Pending identity'
@@ -433,7 +437,15 @@ def new_keys(current, before):
 
 
 def invitation_link(base_url, invitation_pk, flow=ENROLMENT_FLOW):
+    """The sign-in service's own invitation address (for the record; the app gets `app_link`)."""
     return f'{base_url.rstrip("/")}/if/flow/{flow}/?itoken={invitation_pk}'
+
+
+def app_link(erp_url, invitation_pk, flow=ENROLMENT_FLOW):
+    """The verified App Link the app gets: `https://<ERP host>/erp-mobile-invite#itoken=<token>&flow=<slug>`. The
+    app reads the fragment and runs the enrolment flow with its own HTTP client, against the sign-in service it
+    already knows (never an address taken from the link)."""
+    return f'{erp_url.rstrip("/")}{INVITE_PATH}#' + urllib.parse.urlencode({'itoken': invitation_pk, 'flow': flow})
 
 
 def shown_state(state, identity_confirmed, now_epoch, expires_epoch):

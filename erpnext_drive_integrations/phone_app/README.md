@@ -194,7 +194,9 @@ short:
    mail.
 4. **The link:** the app's first `status` after the approval makes the single-use, expiring invitation in the sign-in
    service (flow `erp-mobile-enrollment`, fixed data `{username, email, erp_signup_request}`; the user name is the
-   full mail address) and hands its link in the same answer: once, only for the install ID that asked. The business
+   full mail address) and hands its link in the same answer, as a verified App Link on the ERP host
+   (`https://<ERP host>/erp-mobile-invite#itoken=<token>&flow=erp-mobile-enrollment`, the token in the fragment;
+   `www/erp_mobile_invite` is the static page a browser sees): once, only for the install ID that asked. The business
    system keeps only the invitation's name, never the link, so nobody can read a usable link out of it (an admin's
    `frappe.client.get_password` included). A lost link: the admin approves again, until the request's expiry.
 5. **Enrolment** is found by reading the person's keys in the sign-in service: a key of ERP Mobile (by its AAGUID)

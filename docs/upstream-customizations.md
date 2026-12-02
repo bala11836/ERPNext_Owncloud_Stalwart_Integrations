@@ -1570,7 +1570,8 @@ every authentik upgrade.**
   phone it removes the old ERP Mobile keys the enrolment flow left (`erpnext_drive_integrations/phone_app/`).
 - **How:** authentik's REST API with an API token of a service account (site config `cloud_signup_authentik`):
   `GET flows/instances/?slug=`, `POST`, `GET ?name=` and `DELETE stages/invitation/invitations/`,
-  `GET core/users/?username=`,
+  `GET core/users/?username=`, and the app runs the flow through the flow API with the token the ERP's App Link
+  carries (`/erp-mobile-invite#itoken=<pk>&flow=<slug>`),
   `GET` and `DELETE authenticators/admin/webauthn/` (paged with `pagination.next` as a page number). Relies on: an
   invitation's `pk` being the link token (`/if/flow/<slug>/?itoken=<pk>`); `single_use` and `expires` being honoured;
   each listed passkey carrying `user` (with its `pk`) and its AAGUID (`aaguid`, or `device_type.aaguid`). A passkey

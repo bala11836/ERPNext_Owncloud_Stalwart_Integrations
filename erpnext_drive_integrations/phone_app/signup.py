@@ -648,7 +648,7 @@ def hand_link(doc):
         after_rollback.add(lambda: _remove_named(service, name))
     doc.invitation_name, doc.link_handed_at = name, now_datetime()
     save(doc)
-    return rules.invitation_link(cfg['url'], pk, cfg['flow'])
+    return rules.app_link(frappe.utils.get_url(), pk, cfg['flow'])
 
 
 def _remove_named(service, name):

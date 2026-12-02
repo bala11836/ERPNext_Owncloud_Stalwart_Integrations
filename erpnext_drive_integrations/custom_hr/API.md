@@ -1492,6 +1492,13 @@ fingerprint. The rules are in `phone_app/README.md`.
 two paths past the sign-in gateway; send them without a Bearer header. The others are for signed-in people, as any
 call on this page. Every refusal carries `code`.
 
+**From the app's own screens and HTTP client (#225 L10, K1 to K3).** The whole sign-up runs in the app's welcome
+screens ("Request access", the check code, waiting, the key), with no browser and no Custom Tab, on every Android
+version: `request` and `status` are plain POSTs (a JSON or form body; no cookie, no CSRF token, no Bearer header);
+the invitation comes back in `status` as an App Link the app reads itself (below); the enrolment flow is the sign-in
+service's, run by the app through that service's flow API (the sign-in service's half of P82). The project manager's
+and the admin's calls are ordinary signed-in calls with the Bearer token.
+
 ### The app's side
 
 1. The app makes an **install ID** once, at its first start: random, 32 to 128 of `A-Z a-z 0-9 _ -` (for example 32
@@ -1501,8 +1508,14 @@ call on this page. Every refusal carries `code`.
    text, its version) and confirms it with their fingerprint. Then the app sends `request`.
 3. The app shows the **check code** large on the screen. The person shows it to their project manager, who types it in.
 4. The app polls `status` (every 15 to 60 seconds while the screen is open; on opening the app otherwise). Once the
-   state is `approved` it gets `invitation_url` **once**: it opens the enrolment flow with it at once and creates the
-   key. It never stores or shows the link.
+   state is `approved` it gets `invitation_url` **once**: a verified App Link on the ERP host,
+   `https://<ERP host>/erp-mobile-invite#itoken=<token>&flow=erp-mobile-enrollment` (#225 L9). The ERP host serves
+   the app's `assetlinks.json`, so Android opens the link in ERP Mobile (the app's intent filter names the host and
+   the path `/erp-mobile-invite`). The app takes `itoken` and `flow` from the fragment, never an address from the
+   link, and at once runs the enrolment flow against the sign-in service it already knows, creating the key. It
+   never stores or shows the link and is never asked to type a code. The token is in the fragment, which a browser
+   never sends to a server: opened in a browser, `/erp-mobile-invite` is a static page that drops it from the
+   address bar and says to open the app; nothing is used up.
 5. `status` answers `enrolled` after the key is enrolled. The app then signs in as usual.
 
 ### `request` (POST, open)

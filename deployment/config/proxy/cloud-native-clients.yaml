@@ -62,6 +62,17 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P82 (#225 L9): the invitation's App Link page, for a browser only (the app opens the link itself; the token is
+    # in the fragment, never sent). GET, this exact path, static.
+    cloud-native-signup-invite:
+      rule: Host(`erp.example.com`) && Path(`/erp-mobile-invite`) && Method(`GET`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

@@ -30,6 +30,11 @@ discussion that led to a decision is not repeated here.
   - `intel-microcode` and `amd64-microcode` may be added through `firmware_packages`; not in the default (owner).
 - **Why:** a PC that stops at a blank screen must say why without a cable or a keyboard shortcut; and graphics that
   need firmware must not depend on which PC the office plugs in.
+- **Tried** (`4dd57c2`, QEMU on the test VM): BIOS with standard VGA and UEFI with virtio graphics reach the kiosk
+  (46 to 47 s); the "show messages" entry boots with its messages; a PC with only the firmware frame buffer (QEMU
+  `ramfb`) gets no kiosk ("Found 0 GPUs"): Debian's kernel has no `simpledrm`, so the kiosk needs a working graphics
+  driver, and the "show messages" entry says so on the screen. The image grows to 390 MB (graphics firmware and the
+  media modules kept). No real Intel graphics in a virtual machine: the office PC is the test.
 
 *Where:* SOP [thin-client image](sop/thin-client-image.md) ("When it goes wrong: a PC will not start": choose "show
 messages" and photograph the screen); guide [thin clients](guides/thin-clients.md).

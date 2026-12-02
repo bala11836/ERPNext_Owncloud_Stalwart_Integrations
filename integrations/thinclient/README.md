@@ -187,6 +187,8 @@ First tried build, 2 December 2026 (QEMU with KVM on the test VM, 4 GB, 2 proces
 | Power-on to kiosk, legacy BIOS / UEFI | 38 s / 47 s (each with a 15 s clock wait that ran out in the test network) |
 | Memory available two minutes after start | 2.9 to 3.0 GB of 3.9 GB (the image takes 317 MB) |
 | With Bluetooth firmware for every common chip (`a7ac083`) | 355 MB system image (1.13 GB unpacked), 34 MB start-up image; kiosk 49 s (BIOS) / 46 s (UEFI) after power-on, 2.9 GB available |
+| With graphics firmware and the media modules kept (`4dd57c2`) | 390 MB system image (1.26 GB unpacked), 38 MB start-up image; kiosk 46 s (BIOS) / 47 s (UEFI, virtio) after power-on |
+| No graphics driver (firmware frame buffer only) | no kiosk: Debian's kernel has no `simpledrm`; the "show messages" entry shows "Found 0 GPUs" |
 | Build time | about 7 to 11 minutes |
 
 Later builds record theirs in the release record.

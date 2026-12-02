@@ -87,6 +87,7 @@ written with P48 and P166.
   - the company's rooms let members take part in calls (`org.matrix.msc3401.call.member` at the members' level);
     the bot adds it to older rooms; read-only rooms have no calls;
   - the Desk's chat frame, and only it, may use the camera, the microphone and screen sharing.
+- **Where:** the calls SOP [calls in chat](sop/chat-calls.md); the administrator switch and settings in the chat README (register CHAT-11).
 - **Choosing a tool (1 December 2026):**
 
   | | LiveKit server + lk-jwt-service (chosen) | Jitsi Meet | Element's older one-to-one calls (with coturn) |

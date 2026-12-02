@@ -1035,10 +1035,14 @@ class MobileNativeTests(unittest.TestCase):
         gradle = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn(r'require(signInHost.length <= 253 && Regex("(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+(?=[a-z0-9-]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?").matches(signInHost))', gradle)
         rule = re.compile(r'(([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?')
-        for good in ('', 'sign-in.example.com', 'a1.example'):
-            self.assertTrue(rule.fullmatch(good), good)
-        for bad in ('localhost', 'Example.com', '-a.example.com', 'a-.example.com', 'example.123', 'example..com', 'example.com.', 'https://example.com', 'a' * 64 + '.com'):
-            self.assertFalse(rule.fullmatch(bad), bad)
+        self.assertTrue(rule.fullmatch(''), 'empty: no sign-in key')
+        # The same case list as core WebAuthnTest (pk1TheSharedHostCasesAgreeWithTheRule), with the build's length limit.
+        cases = (NATIVE / 'core/src/test/resources/sign-in-hosts.txt').read_text(encoding='utf-8').splitlines()
+        cases = [c for c in cases if c.strip() and not c.startswith('#')]
+        self.assertGreater(len(cases), 20)
+        for case in cases:
+            verdict, host = case.split(' ', 1)
+            self.assertEqual(verdict == 'ok', len(host) <= 253 and bool(rule.fullmatch(host)), case)
         self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
         self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)
 

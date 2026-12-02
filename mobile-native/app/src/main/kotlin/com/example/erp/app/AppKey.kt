@@ -87,7 +87,7 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * |:--|:--|:--|
  * | PK15 | make a key for an account | a new key under a new name, its challenge the client data's hash; the record kept; the answer verifies with the key's public half |
  * | PK16 | fingerprint cancelled or missed at making; no lock key on the phone | no key and no record left behind; without the lock key nothing is made and no fingerprint asked, so a miss never erases a lock key that never existed (misses count in the lock's row: P82, 5 erase) |
- * | PK17 | make again for the same account | both keys kept until the route reports the server accepted the new one ([confirmed]); only then the older keys of that relying party and user go; a failed upload leaves the old key signing |
+ * | PK17 | make again for the same account | both keys kept until the route reports the server accepted the new one ([confirmed]: after enrolment step 3's redirect, or after the server accepted a sign-in with it); only then the older keys of that relying party and user go; a failed upload leaves the old key signing |
  * | PK18 | a different account | its own key; signing in for one never uses the other's |
  * | PK19 | sign in, no key here, or not one the server names | Gone, nothing signed, no fingerprint asked |
  * | PK20 | sign in after a fingerprint was added (the chip says the key is destroyed) | key and record deleted, Gone |
@@ -96,9 +96,9 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here |
  * | PK24 | a damaged record | Trouble, nothing signed; cleared when a new key is confirmed |
  * | PK28 | the server names a key held here as registered, or takes no ES256 (an empty list means ES256 is taken) | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
- * | PK29 | the server names a new key (sign-in list, or excluded at making): it took it, the answer was lost | the key confirmed first, the older one gone; at making still AlreadyRegistered; a new key the server's exclude list leaves out was never taken and goes |
+ * | PK29 | the server names a new key (a key it holds is not yet enrolled: contract 5.8) | nothing is confirmed or deleted here: a confirmed key named with it signs; only the new key named: it signs, and the old key stays until the route calls [confirmed] |
  * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
- * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here |
+ * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
  * the app's package and signing key), StrongBox, the fingerprint question, and the chip destroying the key when a
@@ -130,19 +130,16 @@ class AppKey internal constructor(
 
     internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) {
         // PK25 again, here: only this build's sign-in host, before any chip call or fingerprint question.
-        if (request.rpId != scope()?.rpId) return done(KeyOutcome.Trouble(WRONG_SERVICE))
+        val scope = scope()
+        if (scope == null || request.rpId != scope.rpId || !request.aaguid.contentEquals(scope.aaguid)) return done(KeyOutcome.Trouble(WRONG_SERVICE))
         // PK16: the sign-in key's misses count in the lock's row, so it is made only beside a lock key.
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
         if (!request.takesEs256) return done(KeyOutcome.NotSupported)
-        val mine = stored().filter { !it.damaged && it.rpId == request.rpId }
-        val excluded = mine.filter { request.excludes(it.credentialId) }
-        if (excluded.isNotEmpty()) {
-            // PK29: the server already holds a key made here, so it took a new key whose answer was lost: confirm it.
-            excluded.firstOrNull { it.fresh }?.let { confirmed(it.credentialId) }
+        // PK28, PK29: a key held here that the server names as registered (the spec refuses whoever it belongs to);
+        // nothing is confirmed or deleted on that word alone.
+        if (stored().any { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }) {
             return done(KeyOutcome.AlreadyRegistered)
         }
-        // A new key the server does not name was never accepted; the server removed it when this invitation opened.
-        mine.filter { it.fresh && it.userHandle.contentEquals(request.userHandle) && request.excluded.isNotEmpty() }.forEach { forgetOne(it.name) }
         val hash = request.clientData.hash
         val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
         val alias = PREFIX + WebAuthn.b64url(credentialId)
@@ -178,35 +175,38 @@ class AppKey internal constructor(
     }
 
     /**
-     * PK17: the server accepted the key [credentialId] (the route says so after the upload): it is no longer new, and
-     * the older keys of the same relying party and user, and damaged records, go now. False when no such key is here.
+     * PK17: the route's call once the server accepted the key [credentialId]: after enrolment step 3 answered
+     * `xak-flow-redirect`, or after the server accepted a sign-in made with it. Never on the server merely naming the
+     * key (contract 5.8: a key can be held there without being enrolled). The older keys of the same relying party and
+     * user, and damaged records, go; the key is no longer new. False when no such key is here, or a removal failed.
      */
     fun confirmed(credentialId: ByteArray): Boolean {
         val held = stored()
         val key = held.firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
         // The older keys first (each record before its chip key), the new key marked confirmed last: a stop half-way
         // leaves the new key still new, and the next confirmation finishes the job.
-        held.filter { it.damaged || (it !== key && it.rpId == key.rpId && it.userHandle.contentEquals(key.userHandle)) }.forEach { forgetOne(it.name) }
+        val older = held.filter { it.damaged || (it !== key && it.rpId == key.rpId && it.userHandle.contentEquals(key.userHandle)) }
+        if (!older.all { forgetOne(it.name) }) return false
         return records.edit().putString(key.name, key.rpId + " " + WebAuthn.b64url(key.userHandle)).commit()
     }
 
-    /** The server refused this key (`APP_KEY_REFUSED`): the contract says delete it here too. False when it is not here. */
+    /**
+     * The server refused this key (`APP_KEY_REFUSED`): the contract says delete it here too, which is only ever a new
+     * key. A confirmed key stays (a refusal of it is the server's to fix, not a reason to lock the person out).
+     */
     fun discard(credentialId: ByteArray): Boolean {
-        val key = stored().firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
-        forgetOne(key.name)
-        return true
+        val key = stored().firstOrNull { !it.damaged && it.fresh && it.credentialId.contentEquals(credentialId) } ?: return false
+        return forgetOne(key.name)
     }
 
     internal fun getAssertion(request: GetRequest, ask: AskFingerprint, title: String = SIGN, done: (KeyOutcome<Asserted>) -> Unit) {
         if (request.rpId != scope()?.rpId) return done(KeyOutcome.Trouble(WRONG_SERVICE))
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
-        // PK29: the server names a new key, so it took it (the answer was lost, or the app stopped): confirm it first.
-        stored().firstOrNull { !it.damaged && it.fresh && it.rpId == request.rpId && request.allowCredentials.any { id -> id.contentEquals(it.credentialId) } }
-            ?.let { confirmed(it.credentialId) }
         val held = stored()
-        // A key not yet confirmed signs only when the server names it, or when it is the only one (the first key).
+        // PK29: a confirmed key the server takes signs; a new key signs only when no confirmed one is taken. Nothing is
+        // confirmed or deleted here: that is the route's call once the server accepted the sign-in.
         val named = held.filter { !it.damaged && it.rpId == request.rpId && request.allows(it.credentialId) }
-        val mine = if (request.allowCredentials.isEmpty() && named.size > 1) named.filter { !it.fresh } else named
+        val mine = named.filter { !it.fresh }.ifEmpty { named }
         val record = when {
             mine.size > 1 -> return done(KeyOutcome.Trouble(MANY))
             mine.isEmpty() && held.any { it.damaged } -> return done(KeyOutcome.Trouble(DAMAGED))
@@ -249,14 +249,23 @@ class AppKey internal constructor(
             Log.e(TAG, "the chip did not list its keys", e)
             emptyList()
         }
-        (inChip + records.all.keys.map { PREFIX + it }).toSet().forEach(::deleteKey)
+        val named = records.all.keys.map { PREFIX + it }
+        // A wipe deletes the keys whatever happens to the records: without its key a record names nothing usable.
         if (!records.edit().clear().commit()) Log.e(TAG, "the sign-in key records could not be cleared")
+        (inChip + named).toSet().forEach(::deleteKey)
     }
 
-    /** The record first, then the chip key: a stop in between leaves an unusable key that the next wipe finds. */
-    private fun forgetOne(name: String) {
-        if (!records.edit().remove(name).commit()) Log.e(TAG, "a sign-in key record could not be removed")
+    /**
+     * The record first, then the chip key: a stop in between leaves an unusable key that the next wipe finds. False
+     * (and the key kept) when the record could not be removed, so no record ever names a key that is gone.
+     */
+    private fun forgetOne(name: String): Boolean {
+        if (!records.edit().remove(name).commit()) {
+            Log.e(TAG, "a sign-in key record could not be removed; its key is kept")
+            return false
+        }
         deleteKey(PREFIX + name)
+        return true
     }
 
     private fun deleteKey(alias: String) {

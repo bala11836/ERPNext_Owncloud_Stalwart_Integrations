@@ -184,32 +184,37 @@ class AppKeyTest {
     }
 
     @Test
-    fun pk29AServerThatTookTheNewKeyWhoseAnswerWasLostIsBelieved() {
+    fun pk29ANamedNewKeyIsNotProofTheServerEnrolledIt() {
         val a = registered()
-        val b = (make() as KeyOutcome.Done).value // the server took it; the answer never came, confirmed() never ran
-        // At making: the server names B as held. Still AlreadyRegistered, but B is now confirmed and A gone.
+        val b = (make() as KeyOutcome.Done).value // made, perhaps held by the server, perhaps never enrolled (contract 5.8)
+        val both = setOf(a, b).map { AppKey.PREFIX + WebAuthn.b64url(it.credentialId) }.toSet()
+        // Both named: the confirmed key signs, both are kept.
+        assertArrayEquals(a.credentialId, (signIn(get(a.credentialId, b.credentialId)) as KeyOutcome.Done).value.credentialId)
+        assertEquals(both, chip.keys.keys)
+        // Only the new key named: it signs, nothing is deleted.
+        assertArrayEquals(b.credentialId, (signIn(get(b.credentialId)) as KeyOutcome.Done).value.credentialId)
+        assertEquals(both, chip.keys.keys)
+        assertEquals("$rp AQ new", records()[WebAuthn.b64url(b.credentialId)])
+        // Excluded at making: AlreadyRegistered, and still nothing confirmed or deleted.
         assertEquals(KeyOutcome.AlreadyRegistered, make(request = create(excluded = listOf(b.credentialId))))
+        assertEquals(both, chip.keys.keys)
+        assertEquals("$rp AQ new", records()[WebAuthn.b64url(b.credentialId)])
+        // The route's word that the server accepted B: only now A goes.
+        assertTrue(key.confirmed(b.credentialId))
         assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
-        assertArrayEquals("a sign-in naming no keys signs with B", b.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
         assertEquals(KeyOutcome.Gone, signIn(get(a.credentialId)))
     }
 
     @Test
-    fun pk29ASignInNamingTheNewKeyConfirmsIt() {
-        val a = registered()
-        val b = (make() as KeyOutcome.Done).value
-        assertArrayEquals("both named: B signs, not two keys", b.credentialId, (signIn(get(a.credentialId, b.credentialId)) as KeyOutcome.Done).value.credentialId)
-        assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
-        assertEquals(mapOf(WebAuthn.b64url(b.credentialId) to "$rp AQ"), records())
-    }
-
-    @Test
-    fun pk29ANewKeyTheServersListLeavesOutWasNeverTakenAndGoes() {
-        val a = registered()
-        val b = (make() as KeyOutcome.Done).value // never taken: the next invitation's list names only A
-        val c = (make(request = create(excluded = listOf(ByteArray(32) { 8 }))) as KeyOutcome.Done).value
-        assertEquals("B went, A and the new C stay", setOf(a, c).map { AppKey.PREFIX + WebAuthn.b64url(it.credentialId) }.toSet(), chip.keys.keys)
-        assertTrue(!key.confirmed(b.credentialId))
+    fun pk29AnExcludeListTouchesNoKeyOfAnyPerson() {
+        val a = registered(byteArrayOf(1))
+        val other = (make(byteArrayOf(2)) as KeyOutcome.Done).value
+        val before = chip.keys.keys.toSet()
+        // The spec refuses when any listed key is held here, whoever's it is, and nothing is confirmed or deleted.
+        assertEquals(KeyOutcome.AlreadyRegistered, make(request = create(byteArrayOf(1), excluded = listOf(other.credentialId))))
+        assertEquals(before, chip.keys.keys)
+        assertEquals("$rp Ag new", records()[WebAuthn.b64url(other.credentialId)])
+        assertTrue(AppKey.PREFIX + WebAuthn.b64url(a.credentialId) in chip.keys)
     }
 
     @Test
@@ -237,6 +242,9 @@ class AppKeyTest {
         val make = make(request = CreateRequest.fromHybrid(other, "other.example", ByteArray(32), byteArrayOf(1), listOf(-7L), emptyList())!!)
         assertEquals(AppKey.WRONG_SERVICE, (make as KeyOutcome.Trouble).sentence)
         assertEquals(AppKey.WRONG_SERVICE, (signIn(GetRequest.fromHybrid(other, "other.example", ByteArray(32), emptyList())!!) as KeyOutcome.Trouble).sentence)
+        val otherAaguid = KeyScope.of(rp, "11111111-2222-3333-4444-555555555555")!!
+        assertEquals("another AAGUID than this build's", AppKey.WRONG_SERVICE,
+            (make(request = CreateRequest.own(otherAaguid, rp, web, ByteArray(32) { 1 }, byteArrayOf(1), listOf(-7L), emptyList())!!) as KeyOutcome.Trouble).sentence)
         scopeInUse = null
         assertEquals("no sign-in host set", AppKey.WRONG_SERVICE, (signIn(get()) as KeyOutcome.Trouble).sentence)
         assertEquals(AppKey.WRONG_SERVICE, (make() as KeyOutcome.Trouble).sentence)
@@ -245,12 +253,16 @@ class AppKeyTest {
     }
 
     @Test
-    fun pk31AKeyTheServerRefusedIsDiscarded() {
-        val made = (make() as KeyOutcome.Done).value
+    fun pk31AKeyTheServerRefusedIsDiscardedOnlyWhileNew() {
+        val a = registered(byteArrayOf(1))
+        val other = registered(byteArrayOf(2))
+        val made = (make(byteArrayOf(1)) as KeyOutcome.Done).value
         assertTrue(key.discard(made.credentialId))
-        assertTrue(chip.keys.isEmpty())
-        assertTrue(records().isEmpty())
         assertTrue(!key.discard(made.credentialId))
+        assertTrue("a confirmed key is never discarded", !key.discard(a.credentialId))
+        assertEquals("the confirmed key and the other person's key stay",
+            setOf(a, other).map { AppKey.PREFIX + WebAuthn.b64url(it.credentialId) }.toSet(), chip.keys.keys)
+        assertEquals(2, records().size)
     }
 
     @Test
@@ -319,8 +331,10 @@ class AppKeyRequestTest {
         assertTrue("an empty list means ES256 is taken", CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(2), emptyList(), emptyList())!!.takesEs256)
         assertEquals("no fingerprint asked, nothing made", 1, asked)
         assertEquals(1, chip.keys.size)
-        // Another key named as registered (from another phone) does not stop this one.
+        // Another key named as registered (from another phone) does not stop this one, and deletes nothing here.
         assertTrue(make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(ByteArray(32) { 5 }))!!) is KeyOutcome.Done)
+        assertEquals("the earlier new key is kept until the route confirms one", 2, chip.keys.size)
+        assertTrue(chip.keys.containsKey(AppKey.PREFIX + WebAuthn.b64url(held.credentialId)))
     }
 
     @Test

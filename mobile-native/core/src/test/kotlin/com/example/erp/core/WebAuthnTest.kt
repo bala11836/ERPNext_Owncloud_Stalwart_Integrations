@@ -104,6 +104,18 @@ class WebAuthnTest {
         }
     }
 
+    /** The shared case list, also run against the build's check of erpSignInHost by tests/test_mobile_native.py. */
+    @Test
+    fun pk1TheSharedHostCasesAgreeWithTheRule() {
+        val cases = java.io.File("src/test/resources/sign-in-hosts.txt").readLines(Charsets.UTF_8).filter { it.isNotBlank() && !it.startsWith("#") }
+        assertTrue(cases.size > 20)
+        for (case in cases) {
+            val (verdict, host) = case.split(' ', limit = 2)
+            assertEquals(case, verdict == "ok", WebAuthn.rpIdOk(host))
+            assertEquals(case, verdict == "ok", KeyScope.of(host) != null)
+        }
+    }
+
     @Test
     fun pk2OriginIsExactlyTheSignInHostsOwnOrAVerifiedWebsitesOn() {
         // Where the app writes the client data (enrolment, its own sign-in): exactly https://<sign-in host> (contract 3).

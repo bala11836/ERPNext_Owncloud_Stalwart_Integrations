@@ -1249,6 +1249,24 @@ class Rekey(unittest.TestCase):
         nobody = self.ask(email='nobody@example.com', mobile='9000000999', install='install-78' + 'f' * 40)
         self.assertEqual(code_of(lambda: self.face(nobody, install='install-78' + 'f' * 40))[0], 'face_not_matched')
 
+    def test_photos_that_fail_the_live_or_cue_check_never_use_up_the_persons_day(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_person_day': 10}}
+        for n in range(6):
+            install = f'install-{n:02d}' + 'g' * 40
+            answer = self.ask(install=install)
+            self.assertEqual(code_of(lambda: self.face(answer, install=install, front=face_photo(live=20)))[0],
+                             'not_live', 'someone sends prints to the person\'s request')
+        answer = self.ask(install='install-88' + 'g' * 40)
+        self.assertEqual(self.face(answer, install='install-88' + 'g' * 40)['state'], 'face_matched')
+
+    def test_the_person_is_told_when_their_face_checks_run_out(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_person_day': 10}}
+        for n in range(6):
+            install = f'install-{n:02d}' + 'h' * 40
+            answer = self.ask(install=install)
+            code_of(lambda: self.face(answer, install=install, front=face_photo(person=200)))
+        self.assertIn('The face check for a new phone key stopped for today', [subject for _, subject in SENT])
+
     def test_tries_are_counted_only_with_a_valid_cue(self):
         answer = self.ask()
         for _ in range(8):

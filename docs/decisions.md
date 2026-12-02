@@ -40,7 +40,8 @@ business system: P82's re-key, and P174, work from home.
   - **A new phone** re-keys like an added fingerprint, as the decision's SOP lists it under re-keying.
   - **After the independent review:** a re-key only for an account whose earlier sign-up enrolled (a first key always
     takes the full sign-up); face tries counted only with a valid cue, per request in the answer and per person
-    silently (so the count tells nobody who exists); a live line of at least 0.80 fixed in code; the line manager and
+    silently, and per person only for live photos that followed the cue, with a mail to the person (so the count
+    tells nobody who exists, and nobody else can use up their day); a live line of at least 0.80 fixed in code; the line manager and
     the HR Head only after the project manager's wait or when there is none; the confirmer sees the straight photo.
     **The honest limit:** three prepared still photos of a person (straight, left, right) can answer a two-way cue;
     only the passive live check and the project manager stand against that. A cue of several steps checked on a short
@@ -57,13 +58,15 @@ business system: P82's re-key, and P174, work from home.
   application, on Frappe HR's Attendance Request "Work From Home", at check-in). **A supervisor's work on a day of
   approved leave** (not a half day) is flagged on each attendance entry they record that day, and the site's project
   managers are told once that day. "Supervisor" also covers an engineer who leads a team (P159), and an approver
-  on record the person set themselves (Frappe's version log) does not count. **An open point for the owner and HR:**
+  on record the person set themselves does not count (the Employee's version log; the department, which keeps no
+  versions, does not count for a person who may edit it: fail closed). The approved check-in links only the leave's
+  own "On Leave" attendance; any other attendance that day is refused (`attendance_exists`). **An open point for the owner and HR:**
   Frappe HR makes "On Leave" attendance for every day of an approved leave, so a work-from-home day stays counted as
   leave; the approved check-in is linked to that attendance (Frappe HR allows one a date).
 - **Settings:** the re-key's, in Phone Sign-up Settings (ranges checked on save, changes in the versions):
   `rekey_match_percent` 55 (50 to 95, owner only), `rekey_turn_percent` 15 (8 to 40, owner only),
   `rekey_cue_seconds` 120 (30 to 600), `rekey_face_tries_day` 5 (3 to 10, owner only), `rekeys_before_hr_alert` 2
-  (1 to 10), `rekey_window_days` 90 (7 to 365), `rekey_fallback_hours` 24 (1 to 72). Work from home has none: the decision names none and each rule is the
+  (1 to 10), `rekey_window_days` 90 (7 to 365), `rekey_fallback_hours` 24 (1 to 72, owner only). Work from home has none: the decision names none and each rule is the
   owner's.
 - **Not built here:** the key suspension for a person absent or on leave who acts in the system, the check-in before
   work, the phone-only approvals and the second-device rules (P173, in parallel); the agreement's version 4 (P175);

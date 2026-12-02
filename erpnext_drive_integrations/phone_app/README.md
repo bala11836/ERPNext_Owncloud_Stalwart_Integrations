@@ -256,14 +256,14 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `rekey_match_percent`: the re-key's match line against the registered face, in hundredths (**owner only**) | 55 | 50 to 95, and never below the crowd search's line (Field Face Settings) + 5, on save and at use | the right person's straight photos scored mostly 0.42 to 0.86 in the phone trial, other real people at most 0.19: 0.55 is well clear of others and keeps most of the person's photos |
 | `rekey_turn_percent`: the head turn the cue needs, in hundredths of the eye distance (**owner only**) | 15 | 8 to 40 | a plain head turn moves the nose a quarter of the eye distance or more; a straight photo stays within half of it |
 | `rekey_cue_seconds`: seconds a cue may be answered | 120 | 30 to 600 | time to read the cue and take two photos, too short to make a recording to order |
-| `rekey_face_tries_day`: face checks with a valid cue per request in a day, and (silently, answered as a face that does not match) per person (**owner only**) | 5 | 3 to 10 | bad light or a helmet once or twice; more goes to an in-person registration |
+| `rekey_face_tries_day`: face checks with a valid cue per request in a day, and (silently, answered as a face that does not match; counted only for live photos that followed the cue; the person is told by mail) per person (**owner only**) | 5 | 3 to 10 | bad light or a helmet once or twice; more goes to an in-person registration |
 | `rekeys_before_hr_alert`: re-keys of one person in the window that tell HR | 2 | 1 to 10 | a new phone a year is normal; a second re-key within the window is worth a word |
 | `rekey_window_days`: the days counted for that alert | 90 | 7 to 365 | a quarter |
-| `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
+| `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then; **owner only**) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
-The five security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
-`rekey_face_tries_day`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+The six security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
+`rekey_face_tries_day`, `rekey_fallback_hours`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
 Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
 points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
 which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for

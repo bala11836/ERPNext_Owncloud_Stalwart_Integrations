@@ -126,7 +126,7 @@ SETTINGS = (
     # rekey_fallback_hours: how long the project manager has to confirm a re-key before the line manager and the HR
     #   Head may (the SOP's "project manager not available"); a working day.
     {'key': 'rekey_fallback_hours', 'label': 'Re-key: hours the project manager has before the line manager or HR',
-     'default': 24, 'low': 1, 'high': 72},
+     'default': 24, 'low': 1, 'high': 72, 'owner_only': True},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
 # how many check codes may be guessed, and the re-key's face line, head turn and face tries.

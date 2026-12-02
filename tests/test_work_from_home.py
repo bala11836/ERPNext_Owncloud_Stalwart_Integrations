@@ -151,16 +151,34 @@ class LeaveApplication(WFH):
                 return users.get(filters)
             return None
         f.db.get_value = get_value
-        f.get_all = lambda doctype, filters=None, pluck=None, **k: (
-            ['pm@x', 'emp2@x', 'emp@x'] if doctype == 'Department Approver' else [])
+        import json
+        versions = []
+
+        def get_all(doctype, filters=None, pluck=None, **k):
+            if doctype == 'Department Approver':
+                return ['pm@x', 'emp2@x', 'emp@x']
+            if doctype == 'Version':
+                field = filters['data'][1].strip('%"')
+                return [v for v in versions if f'"{field}"' in v['data']]  # the query asks for the field itself
+            return []
+        f.get_all = get_all
+        writers = set()
+        f.has_permission = lambda doctype, ptype, user=None: user in writers
         self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'],
                          'the department\'s approvers, without the person and their second account')
+        versions.append(Row(owner='emp@x', data=json.dumps({'changed': [['department', 'Old', 'Ops']]})))
+        self.assertEqual(w.approvers_on_record('EMP-1'), [], 'the person moved themselves into that department')
+        versions.clear()
+        writers.add('emp@x')
+        self.assertEqual(w.approvers_on_record('EMP-1'), [],
+                         'Department keeps no versions: a person who may edit it cannot use its approvers')
+        writers.clear()
         employees['EMP-1']['leave_approver'] = 'boss@x'
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'the employee\'s own approver first')
-        import json
-        versions = [Row(owner='emp@x', data=json.dumps({'changed': [['leave_approver', None, 'boss@x']]}))]
-        f.get_all = lambda doctype, filters=None, pluck=None, **k: versions if doctype == 'Version' else []
-        self.assertEqual(w.approvers_on_record('EMP-1'), [], 'an approver the person set themselves is not on record')
+        versions.append(Row(owner='emp@x', data=json.dumps({'changed': [['leave_approver', None, 'boss@x']]})))
+        versions[0:0] = [Row(owner='hr2@x', data=json.dumps({'changed': [['employee_name', 'A', 'B']]}))] * 60
+        self.assertEqual(w.approvers_on_record('EMP-1'), [],
+                         'an approver the person set themselves is not on record, after any number of other edits')
         versions.insert(0, Row(owner='hr2@x', data=json.dumps({'changed': [['leave_approver', 'boss@x', 'boss@x']]})))
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'set again by someone else')
 
@@ -237,6 +255,14 @@ class CheckIn(WFH):
         s.hr_attendance(entry)
         self.assertEqual((entry.attendance, entry.state, made), ('HR-ATT-LEAVE', 'Approved', []),
                          'Frappe HR refuses a second attendance on a date: the leave day is linked')
+        asked = []
+        f.db.get_value = lambda doctype, filters, field=None, **k: asked.append(filters) or None
+        f.db.exists = lambda doctype, filters=None, **k: 'HR-ATT-ABSENT' if doctype == 'Attendance' else None
+        other = Doc(name='FAE-2', employee='EMP-1', attendance_date='2026-12-08', shift='Day Shift', work_from_home=1,
+                    leave_application='HR-LAP-1')
+        self.assertEqual(self.code(lambda: s.hr_attendance(other)), 'attendance_exists',
+                         'only the leave\'s own On Leave record is linked; anything else is refused')
+        self.assertEqual((asked[0]['status'], asked[0]['leave_application']), ('On Leave', 'HR-LAP-1'))
 
     def test_without_an_approved_day_the_fence_holds(self):
         self.assertEqual(self.code(lambda: self.check_in(leave=None)), 'outside_fence')

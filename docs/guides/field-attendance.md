@@ -162,7 +162,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   (`wfh_not_for_supervisors`: on the leave, on Frappe HR's Attendance Request "Work From Home", at check-in), because
   their work needs them on the project; **a supervisor's work on a day of approved leave is flagged**
   (`leave_day_flagged` on each entry they record that day) and the project manager is told. No delegation is needed
-  for it. Why: legitimate work away from the site, while nobody works in the system on a day they are absent. The
+  for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
+  approver, or who may edit their department's approvers, gets work from home only once someone else sets their
+  leave approver on their Employee record). The approved check-in is linked to Frappe HR's "On Leave" attendance of
+  the day, so the day stays leave (an open point for the owner and HR). Why: legitimate work away from the site,
+  while nobody works in the system on a day they are absent. The
   work-from-home SOP is P172's (`docs/sop/work-from-home.md`, in the records pull request).
 
 - **The live-check model files are built by us** (owner, 1 December 2026, decision 14): our own rebuild of
@@ -191,7 +195,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `face_queue_reject`; phones in [the phone app guide](phone-app.md).
 - **Work from home (P174):** `work_from_home.py` and `wfh_rules.py`, Frappe HR's Leave Application and Attendance
   Request document events (register HRMS-7); refusal codes `wfh_not_for_supervisors`, `wfh_approver_not_on_record`,
-  `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, and at a work-from-home check-in `location_needed`,
+  `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` (its approval), and at a work-from-home check-in `location_needed`,
   `location_inaccurate`, `photo_needed` and the own-face codes. No settings.
 - **Refusal codes** (the full tables are API.md's "How a call refuses" and "Face refusal codes"): `not_allowed`,
   `own_record`, `own_request`, `no_team`, `other_department`, `already_marked`, `shift_moves_off`, `pm_also_marks`,

@@ -28,7 +28,9 @@ message, a mail or a call: always the person and their phone in front of the pro
   it: a fingerprint was added to the phone (which destroys the key), the app erased the key (5 wrong fingerprints in a
   row), the sign-in server removed a key not used for 7 days (after leave or illness), or a new, lost or replacement
   phone. The steps are under "Re-key" below; the old key is removed when the new one enrols. The full steps 1 to 7
-  stay open to them as the stricter way (for example when their face is not recognised).
+  stay open to them as the stricter way (for example when their face is not recognised). A re-key is only for an
+  employee whose earlier key came through this sign-up (an Enrolled request); a key made any other way (for example by
+  a sign-in administrator) needs steps 1 to 7.
 
 ## Steps
 
@@ -85,7 +87,7 @@ then the new phone re-keys as above.
 
 **When the re-key goes wrong:**
 - **Face not recognised** (helmet, mask, injury, poor light): try again in good light. After 5 failed checks in a day
-  (the setting `rekey_face_tries_day`) the app stops, the admin is alerted, and the project manager and HR register the
+  (the setting `rekey_face_tries_day`) the checks stop until tomorrow, the employee gets a mail, the admin is alerted, and the project manager and HR register the
   face again in person, as at enrolment (or the employee goes through steps 1 to 7).
 - **"The movement was not followed":** ask for a new cue and turn the head clearly, as shown.
 - **The project manager is not available:** after a day without their decision (or at once when the employee has

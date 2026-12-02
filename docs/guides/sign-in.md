@@ -219,7 +219,7 @@ activity.
 | `rekey_face_tries_day` (owner only) | 5 | 3 to 10 |
 | `rekeys_before_hr_alert` | 2 | 1 to 10 |
 | `rekey_window_days` | 90 | 7 to 365 |
-| `rekey_fallback_hours` | 24 | 1 to 72 |
+| `rekey_fallback_hours` (owner only) | 24 | 1 to 72 |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,

@@ -497,12 +497,16 @@ Desk, the HR app, a workflow and the API alike:
 
 **The HR attendance of a work-from-home day:** Frappe HR makes an "On Leave" attendance for every day of an approved
 leave, and refuses a second attendance on a date. So an approved work-from-home check-in is linked to that day's
-attendance (`attendance` on the entry), never a second one beside it; the day stays as Frappe HR's leave record says
-(counted as leave). Whether a work-from-home day should count as leave is for the owner and HR to decide.
+attendance (`attendance` on the entry: only that leave's own submitted "On Leave" record), never a second one beside
+it; any other attendance on that day (Absent, Half Day, another shift) is refused with `attendance_exists`, for HR to
+put right. The day stays as Frappe HR's leave record says (counted as leave). Whether a work-from-home day should count as leave is for the owner and HR to decide.
 
 **Who is a supervisor here:** a person who holds Field Supervisor, is a Supervisor member of a site, or is an
-engineer who leads a team of their own (P159). **An approver the person set themselves** (an HR user editing their own
-Employee record or their department's leave approvers, by Frappe's version log) is not on record.
+engineer who leads a team of their own (P159). **An approver the person set themselves** is not on record: the
+newest change of their Employee record's leave approver, or (when the department's approvers count) of their
+department, made by the same human (ERPNext keeps the Employee's versions). Department keeps no versions, so when its
+approvers count and the person may edit Departments (an HR Manager), they do not count either. Fail closed: such a
+person gets work from home only once someone else sets their leave approver on their Employee record.
 
 **A supervisor's work on a day of approved leave** (they have no work from home): every Field Attendance Entry they
 record that day (`captured_by`, their own check-in included) is marked `leave_day_flagged` with the
@@ -1847,9 +1851,11 @@ runs on the phone alone, and the invitation is made only after the face check an
    **Answer:** `{signup_id, state: "face_matched"}`; a resend with the same request ID answers the same with
    `repeated: true`. A request for nobody, or one refused before its face check, gets the same refusals in the same
    order (the last one `face_not_matched`) after the same minimum time. Only answers with a valid cue are counted: at
-   most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, kept silently: over
-   it, even the right face is answered `face_not_matched` (so the count tells nobody whether a person exists) and the
-   admin is alerted (the project manager and HR register the face again in person). The live line is the face
+   most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, counted only for
+   live photos that followed the cue (so photos sent to someone's request by another cannot use up their day) and
+   kept silently: over it, even the right face is answered `face_not_matched` (so the count tells nobody whether a
+   person exists), the person is told by mail at their own address, and the admin is alerted (the project manager and
+   HR register the face again in person). The live line is the face
    engine's `live_ok` and never below 0.80 (fixed in code). The straight photo is kept for the one who confirms (in
    `detail`) and deleted at the confirmation, a refusal or an expiry; the cue photo is never kept. The request keeps
    the cue, both scores, the lower live chance and the measured turn. **Refusals:** `not_available`, `install_id_invalid`, `request_id_needed`,
@@ -1859,8 +1865,9 @@ runs on the phone alone, and the invitation is made only after the face check an
 4. The project manager (signed in) gets it in the Inbox (`waiting`, `about: "signup"`) and calls
    **`confirm_rekey`** (POST): `name`, `version`, `request_id`. Who may confirm: the project managers of the person's
    sites; the person's line manager (Employee "Reports To") and the HR Head only when the person has no project
-   manager, or when the project manager has not decided within `rekey_fallback_hours` (24; they are then told by the
-   Inbox, once); **never the person** under any account (`own_request`), and the role is recorded (`rekey_confirmer_role`:
+   manager, or when the project manager has not decided within `rekey_fallback_hours` (24, owner only; they are then
+   told by the Inbox, once; the request's `version` changes then, so a project manager who had it open opens it
+   again); **never the person** under any account (`own_request`), and the role is recorded (`rekey_confirmer_role`:
    `project_manager`, `line_manager` or `hr_head`). Only after the face check passed (`decided` before it). The
    sign-in service is checked and the person's ERP Mobile keys are noted as the old keys, as at an approval.
    **Answer:** `{code: "done", name, state: "Approved", kind: "Re-key", account, confirmer_role, version,

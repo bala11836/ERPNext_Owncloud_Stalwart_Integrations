@@ -1004,10 +1004,13 @@ def hr_attendance(doc):
         # work-from-home check-in is linked to it, never a second attendance beside it (Frappe HR refuses a second
         # record on a date); whether the day stays leave is Frappe HR's leave record, unchanged here.
         leave_day=frappe.db.get_value('Attendance',{'employee':doc.employee,'attendance_date':doc.attendance_date,
-                                                    'docstatus':1},'name')
+            'docstatus':1,'status':'On Leave','leave_application':doc.get('leave_application')},'name')
         if leave_day:
             doc.attendance=leave_day;doc.state='Approved'
             return
+        if frappe.db.exists('Attendance',{'employee':doc.employee,'attendance_date':doc.attendance_date,'docstatus':['<',2]}):
+            stop('HR attendance of another kind already exists for this day. HR puts the day right; nothing was '
+                 'overwritten.','attendance_exists')
     attendance=frappe.get_doc(dict(doctype='Attendance',employee=doc.employee,company=doc.company,
         attendance_date=doc.attendance_date,shift=doc.shift,status=doc.attendance_status,custom_field_entry=doc.name,custom_field_project=doc.project))
     if attendance.meta.has_field('project'):attendance.project=doc.project

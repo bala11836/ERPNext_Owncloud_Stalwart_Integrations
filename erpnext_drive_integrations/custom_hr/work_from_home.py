@@ -134,11 +134,13 @@ def same_human(user, employee):
     return False
 
 
-def _last_change_by(doctype, name, touches, limit=50):
-    """Who made the newest change, in Frappe's version log, that `touches(data)` says changed the approver; None."""
+def _last_change_by(doctype, name, touches, field):
+    """Who made the newest change of `field`, in Frappe's version log (`touches(data)` confirms it); None. The
+    query asks for that field itself, so other edits never push the change out of view."""
     import json
-    for row in frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name},
-                              fields=['owner', 'data'], order_by='creation desc', limit=limit):
+    for row in frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name,
+                                                  'data': ['like', f'%"{field}"%']},
+                              fields=['owner', 'data'], order_by='creation desc'):
         try:
             data = json.loads(row.get('data') or '{}')
         except ValueError:
@@ -148,24 +150,25 @@ def _last_change_by(doctype, name, touches, limit=50):
     return None
 
 
-def _employee_approver_changed(data):
-    return any(isinstance(c, (list, tuple)) and c and c[0] == 'leave_approver' for c in data.get('changed') or ())
-
-
-def _department_approvers_changed(data):
-    rows = list(data.get('added') or ()) + list(data.get('removed') or ()) + list(data.get('row_changed') or ())
-    return any(isinstance(r, (list, tuple)) and r and r[0] == 'leave_approvers' for r in rows)
+def _changed(field):
+    return lambda data: any(isinstance(c, (list, tuple)) and c and c[0] == field for c in data.get('changed') or ())
 
 
 def approver_set_by_person(employee, department=None):
-    """Whether the person set their own approver on record (an HR user can edit their own Employee record or their
-    department): the newest change of it in Frappe's version log was made by the same human."""
-    who = _last_change_by('Employee', employee, _employee_approver_changed)
+    """Whether the person set their own approver on record (an HR user can edit their own Employee record): the
+    newest change of the Employee's leave approver, or, when the department's approvers count, of the Employee's
+    department, was made by the same human (ERPNext keeps the Employee's versions). Department keeps no versions, so
+    its approver list cannot be traced: when it counts and the person may edit Departments, it does not count
+    (fail closed; someone else sets their own leave approver on their Employee record)."""
+    who = _last_change_by('Employee', employee, _changed('leave_approver'), 'leave_approver')
     if who and same_human(who, employee):
         return True
     if department:
-        who = _last_change_by('Department', department, _department_approvers_changed)
+        who = _last_change_by('Employee', employee, _changed('department'), 'department')
         if who and same_human(who, employee):
+            return True
+        user = employee_user(employee)
+        if user and frappe.has_permission('Department', 'write', user=user):
             return True
     return False
 

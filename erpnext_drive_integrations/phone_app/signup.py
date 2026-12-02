@@ -194,6 +194,10 @@ PERSON_MAIL = {
     'rekey_asked': ('A new phone key was asked for on your account',
                     'Someone asked for a new ERP Mobile key on your account. It needs a live check of your face and '
                     'your project manager\'s confirmation. If this was not you, tell HR at once.'),
+    'rekey_locked': ('The face check for a new phone key stopped for today',
+                     'The face check for a new ERP Mobile key on your account failed more often today than allowed. '
+                     'Your project manager and HR register your face again in person. If this was not you, tell HR at '
+                     'once.'),
     'rekey_confirmed': ('A new phone key was confirmed for your account',
                         'A new ERP Mobile key was confirmed on your account after a live check of your face. If this '
                         'was not you, tell HR and the admin at once.'),
@@ -1380,8 +1384,6 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
         if not count('rekey-face-request', digest, FACE_TRIES_DAY, values['rekey_face_tries_day']):
             refuse('Too many face checks for this request today. Your project manager and HR register your face '
                    'again in person.', 'rekey_tries_exceeded', _rate_error())
-        person_over = doc is not None and not count('rekey-face', doc.employee, FACE_TRIES_DAY,
-                                                    values['rekey_face_tries_day'])
         try:
             front, turned = decode_photo(photo), decode_photo(cue_photo)
         except SignupError as error:
@@ -1403,6 +1405,10 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
         if not rules.cue_followed(cue['action'], front_turn, cue_turn, values['rekey_turn_percent']):
             refuse('The photos do not show the movement asked for. Ask for a new cue and follow it.',
                    'cue_not_followed')
+        # The person's own count only for live photos that followed the cue, so garbage sent to someone's request
+        # cannot use up their day; kept silently (answered as a face that does not match).
+        person_over = doc is not None and not count('rekey-face', doc.employee, FACE_TRIES_DAY,
+                                                    values['rekey_face_tries_day'])
         templates = _registration(model, doc.employee) if doc is not None else []
         line = rules.rekey_line(values['rekey_match_percent'], limits['match'])
         score = cue_score = 0.0
@@ -1410,6 +1416,7 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
             score = face.worker_score(face.normalise(front_unit, len(templates[0])), templates)
             cue_score = face.worker_score(face.normalise(cue_unit, len(templates[0])), templates)
         if person_over:
+            tell_person(doc, 'rekey_locked')
             alert(doc.name + '-face-tries', 'A phone re-key failed its face check too often today',
                   f'Re-key {doc.name}: more face checks for this person today than the setting allows. The project '
                   'manager and HR register the face again in person, as at enrolment.')

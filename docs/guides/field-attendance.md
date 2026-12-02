@@ -162,8 +162,10 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   (`wfh_not_for_supervisors`: on the leave, on Frappe HR's Attendance Request "Work From Home", at check-in), because
   their work needs them on the project; **a supervisor's work on a day of approved leave is flagged**
   (`leave_day_flagged` on each entry they record that day, and at the leave's approval on entries recorded before it;
-  a cancelled leave takes them back) and the project manager is told. A returned work-from-home entry is corrected
-  by the same rule as its check-in. The own check-in's face check refuses a photograph without a live reading. No delegation is needed
+  a cancelled leave takes them back, each with a note on the entry) and the project manager is told. A returned
+  work-from-home entry is corrected by the same rule as its check-in; one whose day is no longer approved cannot be
+  approved (`wfh_not_approved`). Every own-face check (a site that requires it, without a location, from home)
+  refuses a photograph without a live reading. No delegation is needed
   for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
   approver, or who may edit their department's approvers, gets work from home only once someone else sets their
   leave approver on their Employee record). The approved check-in is linked to Frappe HR's "On Leave" attendance of
@@ -197,7 +199,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `face_queue_reject`; phones in [the phone app guide](phone-app.md).
 - **Work from home (P174):** `work_from_home.py` and `wfh_rules.py`, Frappe HR's Leave Application and Attendance
   Request document events (register HRMS-7); refusal codes `wfh_not_for_supervisors`, `wfh_approver_not_on_record`,
-  `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` (its approval), and at a work-from-home check-in `location_needed`,
+  `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` and `wfh_not_approved` (its approval), and at a work-from-home check-in `location_needed`,
   `location_inaccurate`, `photo_needed` and the own-face codes. No settings.
 - **Refusal codes** (the full tables are API.md's "How a call refuses" and "Face refusal codes"): `not_allowed`,
   `own_record`, `own_request`, `no_team`, `other_department`, `already_marked`, `shift_moves_off`, `pm_also_marks`,

@@ -62,9 +62,10 @@ business system: P82's re-key, and P174, work from home.
   versions, does not count for a person who may edit it: fail closed). The approved check-in links only the leave's
   own "On Leave" attendance; any other attendance that day is refused (`attendance_exists`). A leave approved after
   a supervisor's entries exist flags them at its submit (a cancelled leave takes the flags back); a returned
-  work-from-home entry is corrected by the check-in's rule; the own check-in's face check refuses a photograph
-  without a live reading (`not_live`) instead of passing it (the re-key already refused it,
-  `rekey_not_available`). **An open point for the owner and HR:**
+  work-from-home entry is corrected by the check-in's rule (defensive: nobody returns entries now), and one whose day
+  is no longer approved cannot be approved (`wfh_not_approved`); every own-face check (a site that requires it,
+  without a location, from home) refuses a photograph without a live reading (`not_live`) instead of passing it (the
+  re-key already refused it, `rekey_not_available`). **An open point for the owner and HR:**
   Frappe HR makes "On Leave" attendance for every day of an approved leave, so a work-from-home day stays counted as
   leave; the approved check-in is linked to that attendance (Frappe HR allows one a date).
 - **Settings:** the re-key's, in Phone Sign-up Settings (ranges checked on save, changes in the versions):

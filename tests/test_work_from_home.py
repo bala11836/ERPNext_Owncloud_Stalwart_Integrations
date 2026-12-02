@@ -248,6 +248,7 @@ class CheckIn(WFH):
 
     def test_the_approval_links_frappe_hrs_leave_day_and_makes_no_second_attendance(self):
         s, f = self.m.service, self.frappe
+        self.patch(self.m.wfh, 'approved_day', lambda employee, day: 'HR-LAP-1')
         f.db.get_value = lambda doctype, filters, field=None, **k: 'HR-ATT-LEAVE' if doctype == 'Attendance' else None
         made = []
         f.get_doc = lambda *a, **k: made.append(a) or Row()
@@ -263,6 +264,17 @@ class CheckIn(WFH):
         self.assertEqual(self.code(lambda: s.hr_attendance(other)), 'attendance_exists',
                          'only the leave\'s own On Leave record is linked; anything else is refused')
         self.assertEqual((asked[0]['status'], asked[0]['leave_application']), ('On Leave', 'HR-LAP-1'))
+
+    def test_no_approval_once_the_days_work_from_home_is_no_longer_approved(self):
+        s, f = self.m.service, self.frappe
+        self.patch(self.m.wfh, 'approved_day', lambda employee, day: None)
+        made = []
+        f.get_doc = lambda *a, **k: made.append(a) or Row()
+        entry = Doc(name='FAE-1', employee='EMP-1', attendance_date='2026-12-08', shift='Day Shift', work_from_home=1,
+                    leave_application='HR-LAP-1')
+        self.assertEqual(self.code(lambda: s.hr_attendance(entry)), 'wfh_not_approved',
+                         'the leave was cancelled while the unfenced entry waited')
+        self.assertEqual((made, entry.get('attendance')), ([], None))
 
     def test_without_an_approved_day_the_fence_holds(self):
         self.assertEqual(self.code(lambda: self.check_in(leave=None)), 'outside_fence')
@@ -341,6 +353,8 @@ class Correction(WFH):
 
     def test_without_the_approved_day_the_fence_holds_again(self):
         self.assertEqual(self.code(lambda: self.correct(leave=None)), 'outside_fence')
+        self.assertEqual((self.entry.work_from_home, self.entry.leave_application, self.entry.outside_fence),
+                         (0, None, 0), 'the away marks go with the day')
 
 
 class OwnFaceLive(WFH):
@@ -356,8 +370,14 @@ class OwnFaceLive(WFH):
 
 
 class LeaveApprovedLater(WFH):
+    def notes(self):
+        f, notes = self.frappe, []
+        f.get_doc = lambda data, *a, **k: notes.append(data) or Row(insert=lambda **kw: None)
+        return notes
+
     def test_a_leave_approved_after_the_entries_flags_them_and_tells_once_a_day(self):
         w, f, fs = self.m.wfh, self.frappe, self.m.face_service
+        notes = self.notes()
         self.patch(w, 'is_supervisor', lambda user: user == 'sup@x')
         self.patch(w, 'employee_user', lambda employee: 'sup@x')
         self.patch(w, 'approved_day', lambda employee, day: None)
@@ -375,12 +395,22 @@ class LeaveApprovedLater(WFH):
         self.patch(fs, 'tell', lambda people, title, doctype=None, name=None, skip=None: told.append(name))
         leave = self.leave(status='Approved', docstatus=1, employee='EMP-S', half_day=1, half_day_date=date(2026, 12, 10))
         w.on_submit_leave(leave)
-        self.assertEqual(asked[0]['captured_by'], 'sup@x')
+        self.assertEqual(asked[0], {'captured_by': 'sup@x',
+                                    'attendance_date': ['between', ['2026-12-07', '2026-12-11']]},
+                         'the supervisor\'s own entries of the leave\'s days')
         self.assertEqual([n for n, _ in set_values], ['FAE-1', 'FAE-2', 'FAE-5'],
                          'not the half day, not one already flagged')
         self.assertEqual(set_values[0][1], {'leave_day_flagged': 1, 'leave_application': 'HR-LAP-1'})
         self.assertEqual(told, ['FAE-1'], 'once for the 8th; the 9th was told when its first entry was flagged')
+        self.assertEqual([(n['reference_name'], n['comment_type']) for n in notes],
+                         [('FAE-1', 'Info'), ('FAE-2', 'Info'), ('FAE-5', 'Info')], 'a note for each change')
         set_values.clear()
+        w.on_submit_leave(self.leave(status='Rejected', docstatus=1, employee='EMP-S'))
+        self.assertEqual(set_values, [], 'a rejected leave flags nothing')
+        self.patch(w, 'approved_day', lambda employee, day: 'HR-LAP-2')
+        w.on_submit_leave(leave)
+        self.assertEqual(set_values, [], 'a day of approved work from home is not flagged')
+        self.patch(w, 'approved_day', lambda employee, day: None)
         self.patch(w, 'is_supervisor', lambda user: False)
         w.on_submit_leave(leave)
         self.assertEqual(set_values, [], 'not a supervisor')
@@ -391,8 +421,24 @@ class LeaveApprovedLater(WFH):
             ['FAE-1'] if filters == {'leave_application': 'HR-LAP-1', 'leave_day_flagged': 1} else [])
         set_values = []
         f.db.set_value = lambda doctype, name, values, *a, **k: set_values.append((name, values))
+        notes = self.notes()
         w.on_cancel_leave(self.leave(custom_work_from_home=0, docstatus=2))
         self.assertEqual(set_values, [('FAE-1', {'leave_day_flagged': 0, 'leave_application': None})])
+        self.assertEqual([n['reference_name'] for n in notes], ['FAE-1'])
+
+    def test_a_cancelled_work_from_home_leave_is_cancelled_and_its_flags_taken_back_together(self):
+        w, f = self.m.wfh, self.frappe
+        f.get_all = lambda doctype, filters=None, pluck=None, **k: (
+            ['FAE-9'] if filters == {'leave_application': 'HR-LAP-1', 'leave_day_flagged': 1} else [])
+        set_values = []
+        f.db.set_value = lambda doctype, name, values, *a, **k: set_values.append((name, values))
+        self.notes()
+        states = []
+        leave = self.leave(docstatus=2, custom_wfh_status='Approved')
+        leave.db_set = lambda field, value, **k: states.append((field, value))
+        w.on_cancel_leave(leave)
+        self.assertEqual(states, [('custom_wfh_status', 'Cancelled')])
+        self.assertEqual([n for n, _ in set_values], ['FAE-9'])
 
 
 class LeaveDay(WFH):

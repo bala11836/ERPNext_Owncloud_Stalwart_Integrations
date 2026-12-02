@@ -884,7 +884,7 @@ def self_correct(data):
         leave=work_from_home.check_in(doc.employee,user,doc.attendance_date)
         if leave:
             return wfh_correct(doc,data,user,site,reason,leave)
-        doc.work_from_home=0;doc.leave_application=None
+        doc.work_from_home=0;doc.leave_application=None;doc.outside_fence=0
     # Owner, 2 December 2026 (1.10, 1.11): a correction to "no location" only at a "Poor GPS site", and then with a new
     # selfie checked against the person's own registered face, as a check-in without a location.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -916,7 +916,8 @@ def self_correct(data):
 def wfh_correct(doc,data,user,site,reason,leave):
     """A returned work-from-home check-in put right (P174), as the work-from-home check-in: a real location, recorded
     and never fenced; a new selfie checked against the person's own registered face with the live check. It goes back
-    to the approvers."""
+    to the approvers. Defensive: nobody returns an entry since 1 December 2026 (`return_off`), so only an entry returned
+    before could reach it, and work from home began on 2 December; it keeps the rule whole if returns come back."""
     from erpnext_drive_integrations.custom_hr import face_service, wfh_rules
     lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
         data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
@@ -1033,6 +1034,12 @@ def existing_attendance(doc):
 def hr_attendance(doc):
     """Create and submit the HR Attendance for an entry and mark the entry approved (the caller saves it)."""
     if doc.get('work_from_home'):
+        # P174: the entry was never fenced, so it is approved only while the day's work from home still is (a leave
+        # cancelled while the entry waits makes it unapprovable; the person checks in again at the site).
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        if not work_from_home.approved_day(doc.employee,doc.attendance_date):
+            stop('This check-in was taken away from the site on a day of work from home that is no longer approved. '
+                 'Reject it; the person checks in at the site.','wfh_not_approved')
         # P174: Frappe HR made the day's attendance when the leave was approved ("On Leave", any shift). The approved
         # work-from-home check-in is linked to it, never a second attendance beside it (Frappe HR refuses a second
         # record on a date); whether the day stays leave is Frappe HR's leave record, unchanged here.

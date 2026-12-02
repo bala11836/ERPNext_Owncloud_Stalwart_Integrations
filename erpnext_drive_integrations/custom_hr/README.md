@@ -424,8 +424,10 @@ in [`API.md`](API.md), "Work from home" and `self_check_in`.
   the project managers of the site are told once that day; a leave approved after the entries exist flags them at its
   submit, and a cancelled leave takes its flags back.
 - **A returned work-from-home entry** is corrected by the same rule as its check-in (`self_correct`), while the day is
-  still approved.
-- **The own check-in's face check** refuses a photograph without a live reading (`not_live`), never passes it.
+  still approved (defensive: nobody returns entries since 1 December 2026). A work-from-home entry whose day is no
+  longer approved cannot be approved (`wfh_not_approved`).
+- **Every own-face check** (a site that requires it, a check-in or correction without a location, a work-from-home
+  check-in) refuses a photograph without a live reading (`not_live`), never passes it.
 - Document events in `hooks.py` (Leave Application `validate`, `before_submit`, `on_submit`, `on_cancel`; Attendance Request
   `validate`; Field Attendance Entry `before_insert`, `after_insert`); the custom fields are made by `setup.install`.
   Register entry: `docs/upstream-customizations.md`, HRMS-7.

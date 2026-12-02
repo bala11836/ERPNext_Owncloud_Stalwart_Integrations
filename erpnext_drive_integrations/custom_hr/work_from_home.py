@@ -225,9 +225,17 @@ def before_submit_leave(doc, method=None):
 def on_cancel_leave(doc, method=None):
     if doc.get('custom_work_from_home') and doc.get('custom_wfh_status') == wfh_rules.APPROVED:
         doc.db_set('custom_wfh_status', wfh_rules.CANCELLED, update_modified=False)
-    # The leave is gone: its days are no longer days of leave, so the flags it set are taken back.
+    # The leave is gone: its days are no longer days of leave, so the flags it set are taken back, each with a note on
+    # the entry (the flag itself keeps no version).
     for name in frappe.get_all(ENTRY, filters={'leave_application': doc.name, 'leave_day_flagged': 1}, pluck='name'):
         frappe.db.set_value(ENTRY, name, {'leave_day_flagged': 0, 'leave_application': None})
+        note(name, f'Leave-day flag taken back: leave application {doc.name} was cancelled.')
+
+
+def note(entry, text):
+    """A note on the entry's timeline, for a change made without a version (frappe.db.set_value)."""
+    frappe.get_doc({'doctype': 'Comment', 'comment_type': 'Info', 'reference_doctype': ENTRY,
+                    'reference_name': entry, 'content': text}).insert(ignore_permissions=True)
 
 
 def on_submit_leave(doc, method=None):
@@ -249,6 +257,7 @@ def on_submit_leave(doc, method=None):
         if row.get('leave_day_flagged') or day == half or approved_day(doc.employee, day):
             continue
         frappe.db.set_value(ENTRY, row.get('name'), {'leave_day_flagged': 1, 'leave_application': doc.name})
+        note(row.get('name'), f'Flagged: recorded by a supervisor on a day of the leave approved later, {doc.name}.')
         if day not in told:
             told.add(day)
             tell_project_managers(frappe._dict(name=row.get('name'), captured_by=user,

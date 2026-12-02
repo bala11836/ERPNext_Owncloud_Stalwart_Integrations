@@ -52,7 +52,8 @@ class Rules(unittest.TestCase):
             android = rules.message(TOKEN, kind, mark=MARK)['message']['android']
             self.assertEqual(android['priority'], 'HIGH', kind)
             self.assertIn('collapse_key', android, kind)
-        self.assertEqual(rules.QUIET_KINDS, ('remove',), 'a reminder rings again on the phone: it stays high')
+        # `read` (P149, #226) refreshes the mail count and shows nothing either
+        self.assertEqual(rules.QUIET_KINDS, ('remove', 'read'), 'a reminder rings again on the phone: it stays high')
 
     def test_no_document_and_no_site_can_reach_google(self):
         sent = json.dumps(rules.message(TOKEN, 'verify', 'attendance', MARK, extra={

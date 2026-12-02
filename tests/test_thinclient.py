@@ -98,6 +98,7 @@ class ProfileChecks(unittest.TestCase):
         self.bad(boot={'http_port': 443})
         self.bad(boot={'http_port': 70000})
         self.bad(boot={'firewall': 'ufw'})
+        self.bad(boot={'menu_seconds': 31})
         self.bad(boot={'tftp_ports': [60000, 50000]})
         self.bad(boot={'tftp_ports': [1000, 1010]})
         self.bad(unknown_setting=1)
@@ -244,6 +245,17 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('set base http://192.0.2.10/thinclient/20261202-abc1234', script)
         self.assertIn('boot=live fetch=http://192.0.2.10/thinclient/20261202-abc1234/filesystem.squashfs', script)
         self.assertNotIn('console=ttyS0', script)
+        self.assertIn('item messages Thin client (show messages)', script)
+        self.assertIn('choose --default normal --timeout 3000 target', script)
+        normal = [ln for ln in script.splitlines() if ln.startswith('set args ')]
+        self.assertEqual(len(normal), 2)
+        self.assertIn(' quiet ', normal[0] + ' ')
+        self.assertNotIn('quiet', normal[1])
+        self.assertIn('systemd.show_status=1', normal[1])
+        self.assertIn('systemd.journald.forward_to_console=1', normal[1])
+        _, plain = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'menu_seconds': 0}),
+                          version='v2')
+        self.assertNotIn('choose', (plain / 'server' / 'http' / 'v2' / 'boot.ipxe').read_text(encoding='utf-8'))
         self.assertNotIn('{{', script)
         with self.assertRaises(tc.ProfileError):
             tc.render(settings, Path(tempfile.mkdtemp()), '../escape')
@@ -257,7 +269,7 @@ class RenderedFiles(unittest.TestCase):
         self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*chromium[a-z0-9,.+-]*cage|cage[a-z0-9,.+-]*chromium")
         self.assertIn('bluez', env)
         for firmware in ('firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
-                         'firmware-misc-nonfree', 'bluez-firmware'):
+                         'firmware-misc-nonfree', 'bluez-firmware', 'firmware-intel-graphics', 'firmware-amd-graphics'):
             self.assertIn(firmware, env, 'Bluetooth firmware for every common chip (owner, 2 December 2026)')
         self.assertIn('TC_DROP_WIFI_FIRMWARE=yes', env)
         _, folder = render({'bluetooth': False})

@@ -5,7 +5,10 @@
 # network card. Everything runs inside one throwaway privileged container with its own network; nothing touches
 # the host's network.
 #
-#   sudo ./qemu_netboot_test.sh --out DIR --version VERSION [--firmware bios|uefi] [--seconds 300]
+#   sudo ./qemu_netboot_test.sh --out DIR --version VERSION [--firmware bios|uefi] [--gpu std|virtio|ramfb]
+#        [--entry normal|messages] [--seconds 300]
+# --gpu ramfb (UEFI only) gives the firmware's plain frame buffer and nothing else, as a PC whose graphics driver
+# does not load; --entry messages picks the boot menu's "show messages" entry with the arrow key.
 #
 # DIR is build.sh's output folder. The image must be built from a profile whose boot server is 192.0.2.10 on
 # 192.0.2.0/24 with boot.interface "br0" and boot.serial_log true (profile.example.json's test values plus those two).
@@ -13,26 +16,30 @@
 set -euo pipefail
 IMAGE='debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0'
 die() { echo "qemu_netboot_test.sh: $*" >&2; exit 1; }
-out='' version='' firmware=bios seconds=300
+out='' version='' firmware=bios seconds=300 gpu=std entry=normal
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$(readlink -f "$2"); shift 2 ;;
     --version) version=$2; shift 2 ;;
     --firmware) firmware=$2; shift 2 ;;
     --seconds) seconds=$2; shift 2 ;;
+    --gpu) gpu=$2; shift 2 ;;
+    --entry) entry=$2; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
 done
 [ -d "$out/$version" ] || die "no image at $out/$version"
 case "$firmware" in bios|uefi) ;; *) die "--firmware bios or uefi" ;; esac
+case "$gpu" in std|virtio) ;; ramfb) [ "$firmware" = uefi ] || die "--gpu ramfb needs --firmware uefi" ;; *) die "--gpu std, virtio or ramfb" ;; esac
+case "$entry" in normal|messages) ;; *) die "--entry normal or messages" ;; esac
 [ -e /dev/kvm ] || die "/dev/kvm is missing: this test needs KVM"
 grep -q 'http://192.0.2.10/' "$out/$version/boot.ipxe" || die "the image was not built for the test boot server 192.0.2.10"
 grep -q '^interface=br0' "$out/server/dnsmasq-thinclient.conf" || die "the test needs boot.interface br0 in the profile"
-results="qemu-test-$firmware-$(date -u +%Y%m%dT%H%M%SZ)"
+results="qemu-test-$firmware-$gpu-$entry-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$out/$results"
 
 docker run --rm --privileged --device /dev/kvm -e VERSION="$version" -e FIRMWARE="$firmware" \
-  -e SECONDS_MAX="$seconds" -e RESULTS="/out/$results" -v "$out:/out" "$IMAGE" bash -euo pipefail -c '
+  -e SECONDS_MAX="$seconds" -e GPU="$gpu" -e ENTRY="$entry" -e RESULTS="/out/$results" -v "$out:/out" "$IMAGE" bash -euo pipefail -c '
 apt-get -q update >/dev/null 2>&1
 apt-get -q install -y --no-install-recommends qemu-system-x86 ipxe-qemu seabios ovmf dnsmasq-base nginx-light \
   iproute2 iptables curl python3 >/dev/null 2>&1 || apt-get -q install -y --no-install-recommends qemu-system-x86 \
@@ -81,19 +88,35 @@ if [ "$FIRMWARE" = uefi ]; then
 else
   fw="-machine pc"
 fi
+case "$GPU" in
+  std) video="-vga std" ;;
+  virtio) video="-vga none -device virtio-vga" ;;
+  ramfb) video="-vga none -device ramfb" ;;
+esac
 start=$(date +%s)
 # shellcheck disable=SC2086
 qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 $fw -boot n \
   -netdev tap,id=n0,ifname=tap0,script=no,downscript=no -device e1000,netdev=n0,mac=52:54:00:16:60:01 \
-  -vga std -display none -serial file:$R/serial.log -monitor unix:/run/qemu.mon,server,nowait \
+  $video -display none -serial file:$R/serial.log -monitor unix:/run/qemu.mon,server,nowait \
   -pidfile /run/qemu.pid -daemonize
 mon() { python3 -c "import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.connect(\"/run/qemu.mon\"); time.sleep(0.3); s.recv(4096); s.sendall((sys.argv[1]+\"\n\").encode()); time.sleep(1.5); print(s.recv(65536).decode(errors=\"replace\"))" "$1"; }
 mark() { echo "$1: $(( $(date +%s) - start ))s after power-on" >> $R/summary.txt; }
 seen_kiosk="" seen_fetch=""
+if [ "$ENTRY" = messages ]; then
+  # The menu shows as soon as boot.ipxe is fetched; pick the second entry before its timeout.
+  until grep -q "GET /thinclient/boot.ipxe HTTP/1.1\" 200" $R/http.log 2>/dev/null || [ $(( $(date +%s) - start )) -ge 120 ]; do
+    sleep 0.3
+  done
+  sleep 0.5
+  mon "sendkey down" >/dev/null || true
+  mon "sendkey ret" >/dev/null || true
+  mark "show-messages entry chosen"
+fi
 while [ $(( $(date +%s) - start )) -lt "$SECONDS_MAX" ]; do
   if [ -z "$seen_fetch" ] && grep -q "filesystem.squashfs HTTP/1.1\" 200" $R/http.log 2>/dev/null; then seen_fetch=1; mark "system image fetched"; fi
   if [ -z "$seen_kiosk" ] && grep -q "Started thinclient-kiosk" $R/serial.log 2>/dev/null; then seen_kiosk=1; mark "kiosk started"; fi
   if grep -q "thinclient report:" $R/serial.log 2>/dev/null; then break; fi
+  if [ -n "$seen_kiosk" ] && [ "$ENTRY" = messages ] && [ $(( $(date +%s) - start )) -ge 90 ]; then break; fi
   sleep 2
 done
 [ -n "$seen_kiosk" ] && sleep 20
@@ -103,7 +126,8 @@ mon "quit" >/dev/null || true
 sleep 2
 {
   echo "--- from the serial console:"
-  grep -E "printer|thinclient report|Started thinclient|Failed|cage|chromium" $R/serial.log | grep -v "^\s*$" | tail -40 || true
+  echo "gpu $GPU, entry $ENTRY; kernel command line: $(grep -m1 -o "Command line: .*" $R/serial.log | cut -c1-200)"
+  grep -E "printer|thinclient report|Started thinclient|Failed|cage|chromium|resolvconf|network/interfaces" $R/serial.log | grep -v "^\s*$" | tail -40 || true
   echo "--- proxy-DHCP answers:"
   grep -cE "proxy|PXE|bootfile|tags: ipxe" $R/proxy-dhcp.log || true
   echo "--- HTTP requests:"

@@ -13,6 +13,11 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-report"
 chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 
+# live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
+# 9990-main.sh: resolv.conf is a link to systemd-resolved, so it assumes resolvconf). Neither file is used here
+# (systemd-networkd and resolved take over), but without the folders it prints errors at every start.
+mkdir -p "$root/etc/network" "$root/etc/resolvconf/resolv.conf.d"
+
 echo "== the kiosk user (no password, no shell) and a locked root"
 groups=video,render,input
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi

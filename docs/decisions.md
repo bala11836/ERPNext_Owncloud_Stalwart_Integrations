@@ -6,6 +6,28 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-02
 
+### Thin clients: graphics firmware in the image and a "show messages" boot entry, after the first office PC (P166)
+
+- **What happened:** the first office PC (a 9th-generation Intel desktop with UHD Graphics 630, UEFI) loaded the whole
+  image and then showed nothing more. The `resolvconf` and `network/interfaces` lines on its screen also appear in
+  every virtual-machine boot that worked: live-boot writes the start-up network settings into those folders, assumes
+  resolvconf because `/etc/resolv.conf` is a link to systemd-resolved, and the image had no such folders. Harmless;
+  the image now has the folders, so the lines are gone. The quiet start-up hid whatever came after.
+- **What changes:**
+  - the default `firmware_packages` add Debian's `firmware-intel-graphics` (the display and power firmware of Intel
+    graphics, such as the DMC files of this PC's generation) and `firmware-amd-graphics` (AMD cards show nothing
+    without it); kernel graphics drivers were never dropped (`drop_module_dirs` refuses `kernel/drivers/gpu`), and
+    the firmware frame buffer (`simpledrm`, built into Debian's kernel) stays as the fallback when a driver fails;
+  - the boot menu gets a second entry, **"Thin client (show messages)"**: no quiet start-up, systemd's status lines
+    and every log line, the kiosk's own errors too, on the screen; still no login. The normal entry starts by
+    itself after `boot.menu_seconds` (3);
+  - `intel-microcode` and `amd64-microcode` may be added through `firmware_packages`; not in the default (owner).
+- **Why:** a PC that stops at a blank screen must say why without a cable or a keyboard shortcut; and graphics that
+  need firmware must not depend on which PC the office plugs in.
+
+*Where:* SOP [thin-client image](sop/thin-client-image.md) ("When it goes wrong: a PC will not start": choose "show
+messages" and photograph the screen); guide [thin clients](guides/thin-clients.md).
+
 ### Thin clients: every office PC, the test Desk, sign-in by phone only, Bluetooth firmware for every common chip (P166)
 
 - **Owner (2 December 2026):** "dont limit to 1 trial pc"; the thin clients open the **test** site for now

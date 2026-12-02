@@ -113,6 +113,10 @@ time, memory, the test results, who gave the go, and the previous version (the w
 ## When it goes wrong: a PC will not start
 
 Look at the PC's screen, then at the boot server's logs (`journalctl -u thinclient-dnsmasq`, nginx's access log).
+If the screen stops after the system image is "saved", restart the PC and, in the boot menu (a few seconds after the
+network boot starts), choose **"Thin client (show messages)"** with the arrow keys and Enter: the start-up then shows
+every message, including the kiosk's own errors. Photograph the screen where it stops. The lines about
+`resolvconf` and `network/interfaces` that older images (before the first office PC) printed are harmless.
 
 | What the screen shows | Likely cause | What to do |
 |---|---|---|

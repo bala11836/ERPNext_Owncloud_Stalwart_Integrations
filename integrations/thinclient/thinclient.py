@@ -49,7 +49,10 @@ DEFAULTS = {
     # Bluetooth for phone sign-in on USB and built-in adapters (owner, 2 December 2026: "add firmware for all common
     # chips, intel mediatek broadcom"): Realtek, Intel, MediaTek, Qualcomm/Atheros and the Broadcom chips Debian has.
     'firmware_packages': ['firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
-                          'firmware-misc-nonfree', 'bluez-firmware'],
+                          'firmware-misc-nonfree', 'bluez-firmware',
+                          # The screen: Intel's display and power firmware, and AMD's, without which amdgpu and
+                          # radeon cards show nothing (first office PC, 2 December 2026).
+                          'firmware-intel-graphics', 'firmware-amd-graphics'],
     'extra_packages': [],
     'compression': 'xz',
     'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media', 'kernel/drivers/infiniband',
@@ -64,6 +67,7 @@ DEFAULTS = {
         'interface': '',
         'allowed_macs': [],         # empty: any machine that asks for a network boot
         'retry_seconds': 30,
+        'menu_seconds': 3,          # the boot menu's wait before the normal entry (0: no menu)
         'http_port': 80,
         'firewall': 'none',         # 'iptables': the boot services open their own ports while they run
         'tftp_ports': [50000, 50049],   # the ports TFTP transfers answer from (after the request on port 69)
@@ -81,7 +85,7 @@ CORE_PACKAGES = [
     'cups', 'cups-client', 'cups-filters', 'zstd',
 ]
 BLUETOOTH_PACKAGES = ['bluez']
-FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
+FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
 SUITES = {'trixie': {'security': 'trixie-security', 'updates': 'trixie-updates'}}
@@ -90,7 +94,7 @@ COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompressi
 
 LIMITS = {
     'allowed_hosts': (0, 50), 'ntp_servers': (0, 4), 'printers': (0, 8), 'printer_retry_seconds': (15, 3600),
-    'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 12), 'extra_packages': (0, 20),
+    'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 16), 'extra_packages': (0, 20),
     'allowed_macs': (0, 500), 'retry_seconds': (5, 600), 'drop_module_dirs': (0, 20),
 }
 
@@ -278,6 +282,9 @@ def check_profile(profile):
     retry = boot['retry_seconds']
     if isinstance(retry, bool) or not isinstance(retry, int) or not 5 <= retry <= 600:
         errors.append('boot.retry_seconds: 5 to 600')
+    menu = boot['menu_seconds']
+    if isinstance(menu, bool) or not isinstance(menu, int) or not 0 <= menu <= 30:
+        errors.append('boot.menu_seconds: 0 to 30')
     port = boot['http_port']
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535 or port in RESERVED_PORTS:
         errors.append('boot.http_port: 1 to 65535, not ' + ', '.join(str(p) for p in sorted(RESERVED_PORTS)))
@@ -325,11 +332,19 @@ def http_base(s):
     return f"http://{s['boot']['server']}{'' if port == 80 else ':' + str(port)}{s['boot']['http_path']}"
 
 
-def kernel_args(s, version):
-    args = ['boot=live', f"fetch={http_base(s)}/{version}/filesystem.squashfs", 'components', 'quiet', 'loglevel=3',
-            'vt.global_cursor_default=0', 'sysrq_always_enabled=0', 'nosplash']
+def kernel_args(s, version, messages=False):
+    """The kernel command line. messages=True is the "show messages" entry: no quiet, systemd's status lines, and
+    every log line (the kiosk's own errors too) on the screen; it never opens a login."""
+    args = ['boot=live', f"fetch={http_base(s)}/{version}/filesystem.squashfs", 'components', 'sysrq_always_enabled=0',
+            'nosplash']
+    if messages:
+        args += ['loglevel=6', 'systemd.show_status=1', 'systemd.journald.forward_to_console=1']
+    else:
+        args += ['quiet', 'loglevel=3', 'vt.global_cursor_default=0']
     if s['boot']['serial_log']:
-        args += ['console=tty0', 'console=ttyS0,115200n8', 'systemd.journald.forward_to_console=1']
+        args += ['console=tty0', 'console=ttyS0,115200n8']
+        if not messages:
+            args.append('systemd.journald.forward_to_console=1')
     return ' '.join(args)
 
 
@@ -450,8 +465,12 @@ def firewall_script(s):
 
 
 def boot_ipxe(s, version):
+    menu = s['boot']['menu_seconds']
+    choose = (f'choose --default normal --timeout {menu * 1000} target || goto normal\ngoto ${{target}}'
+              if menu else 'goto normal')
     return fill((TEMPLATES / 'boot.ipxe.template').read_text(encoding='utf-8'),
                 {'version': version, 'base': f"{http_base(s)}/{version}", 'kernel_args': kernel_args(s, version),
+                 'kernel_args_messages': kernel_args(s, version, messages=True), 'choose': choose,
                  'retry_seconds': s['boot']['retry_seconds']})
 
 

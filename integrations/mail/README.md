@@ -106,8 +106,9 @@ The app has a small JMAP client of its own (no library). What the server side gi
   - **PKCE is the app's to send:** the pinned sign-in service (2026.8.7) checks a `code_challenge` when one is sent
     but has no setting that requires it for a public client (checked on the test sign-in service, 1 December 2026).
     The app always sends S256; a request without it is not refused by the server.
-  - On the test site, `app_return_host` (the test ERP's https address) in the private profile of
-    `integrations/authentik/configure_test_clients.py` adds the same path to the test mail client. On production the
+  - On the test site, the test sign-in service's set-up adds the same path to the test mail client: `app_return_host`
+    (the test ERP's https address) in the private profile of `integrations/authentik/configure_test_clients.py`, or,
+    for an isolated test sign-in service, its private set-up in the operations repository. On production the
     path is added by hand: SOP [mail in the phone app](../../docs/sop/mail-in-the-phone-app.md).
 - **The mail address** for the app (the JMAP session `https://<mail host>/.well-known/jmap`) goes only into the
   app's private build settings, never into this repository.

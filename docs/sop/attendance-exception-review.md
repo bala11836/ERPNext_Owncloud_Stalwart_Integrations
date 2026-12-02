@@ -16,7 +16,7 @@ The system also opens a **supervisor review** exception when a supervisor marked
 seven days (at most one per supervisor in seven days). It names the supervisor, the site, the seven days and the
 counts, and is reviewed the same way.
 
-Since 2 December 2026 (owner) it also opens a **no-location review** when a person's own check-ins without a location
+Since 2 December 2026 (owner) it also opens a **no-location review** when a person's own check-ins and check-outs without a location
 reach the admin's number in a rolling seven days (Field Attendance Exception Settings, default 3; at most one per
 person in seven days). It names the person, the site, the seven days and the count. The reviewer looks at those
 check-ins (their selfies were checked against the person's face) and asks why there was no location: a site that

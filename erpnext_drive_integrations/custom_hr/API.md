@@ -322,7 +322,7 @@ refused with `location_needed` ("Turn on location to check in"), for everyone, a
 included, before anything is kept. Where it is accepted, the selfie is always needed (`photo_needed`) and checked
 against the person's own registered face with the live check (the refusals of "Face check at own check-in" below),
 whatever the site's selfie and face settings say; the entry is marked `location_missing`, keeps the score as
-`face_score` and always goes to an approver. A person's own check-ins without a location are counted over a rolling
+`face_score` and always goes to an approver. A person's own check-ins and check-outs without a location are counted over a rolling
 7 days: when they reach `no_location_review_count` (Field Attendance Exception Settings, default 3, 1 to 7) a
 **No-location review** opens for whom the approval screen names (`no_location_review_approver`, default either the
 project manager or the HR Head), at most one per person in 7 days (see "Attendance exceptions"). The answer does not
@@ -362,7 +362,8 @@ entry goes to the site's approvers again and is never approved without one.
 Takes `payload`: `name` (the check-in's entry), `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` (or
 `no_location`, only at a Poor GPS site: refused with `location_needed` elsewhere, for everyone; owner, 2 December
 2026), `mock_location`, and the offline fields when offline. No photograph. A check-out without a location says so
-in `checkout_method` (`Self check-out, no location`).
+in `checkout_method` (`Self check-out, no location`). It needs no selfie, and it counts towards the person's 7-day
+no-location review like a check-in without a location (owner, 2 December 2026).
 
 Answers `name`, `check_out_time`, `checkout_method` (`Self check-out` or `Self check-out (offline)`), and
 `request_id` when `payload` had one. Since 1 December 2026 also `outside_fence` (the check-out was outside the site's
@@ -799,7 +800,7 @@ refuse one's own entry or submission (`own_record`) and an entry the person veri
 Three kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** for the entry (see `review`); a
 **Supervisor review** is opened by the server when a supervisor marked many workers by hand in a rolling seven days
 (at most one per supervisor in seven days; no entry); since 2 December 2026 a **No-location review** is opened by the
-server when a person's own check-ins without a location reach `no_location_review_count` in a rolling seven days (at
+server when a person's own check-ins and check-outs without a location reach `no_location_review_count` in a rolling seven days (at
 most one per person in seven days; no entry; reviewed by whom the approval screen names,
 `no_location_review_approver`, never by the person; when the screen's choice leaves nobody but the person, for
 example the site's only project manager, the HR Head reviews it, and the same holds for a supervisor review). A **rejected face capture** (`face_queue_reject`; owner,
@@ -1393,11 +1394,11 @@ worker's site are told. Answers `name`, `state` (`Unblocked`).
 and engineers of an enabled site; not project managers), the voice
 files and the notices for anyone signed in. The list comes from the publisher pins (`deployment/face-models.json`,
 written into the folder by `tools/fetch_face_addon.py`): the face part is `auraface_glintr100.onnx`,
-`MiniFASNetV2.onnx`, `MiniFASNetV1SE.onnx`, `face_landmarker.task`, `strangers.bin`, (optional) `ict468.bin`, and the
+`face_landmarker.task`, `strangers.bin`, (optional) `ict468.bin`, and the
 two MiniFASNet files the phone runs, built by us (#229): `MiniFASNetV2_float32.tflite` and
-`MiniFASNetV1SE_float32.tflite` (kind `face`, required; their SHA-256 in the manifest). As of 2 December 2026 the
-manifest still lists the two `.onnx` MiniFASNet files as required too (the server's own pins carry the phone flag);
-the phone needs only the `_float32.tflite` pair; the
+`MiniFASNetV1SE_float32.tflite` (kind `face`, required; their SHA-256 in the manifest), with `LICENSE.minifasnet`
+as their notice. Since 2 December 2026 (owner, decision 18: ship our own build) the two `.onnx` MiniFASNet files are
+no longer phone files: they stay on the server, whose own live check runs them; the
 voice is `kokoro_q8.onnx`, `af_heart.bin`, (optional) `af_bella.bin`, `kokoro_tokenizer.json`, `us_gold.json` and
 `us_silver.json`. `face_addon_file` takes `name` and answers the file itself (read-only; range requests continue a broken
 download). Check the SHA-256 before using a file. `file_not_found` for a file that is not listed or not allowed.

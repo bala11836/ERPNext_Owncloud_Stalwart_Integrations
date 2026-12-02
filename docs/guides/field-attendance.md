@@ -142,9 +142,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   everywhere~~ (29 November 2026): replaced on 2 December 2026, below.
 - **Without a location only at a "Poor GPS site"** (owner, 2 December 2026, the developer's 1.10 to 1.12 on #225):
   the admin marks such a site (default off); anywhere else a check-in, check-out or correction without a location is
-  refused (`location_needed`), a project manager's included. There a check-in without a location always needs the
-  selfie, checked against the person's own registered face with the live check; it always goes to an approver; and a
-  person's own check-ins without a location in a rolling 7 days, at the admin's number (default 3), open a
+  refused (`location_needed`), a project manager's included (the owner confirmed it the same day). There a check-in
+  without a location always needs the selfie (a check-out none, but it counts towards the review), checked against the person's own registered face with the live check; it always goes to an approver; and a
+  person's own check-ins and check-outs without a location in a rolling 7 days, at the admin's number (default 3), open a
   **no-location review** for whom the approval screen names. Why: anyone can switch location off, so the fence must
   not rest on the phone having one.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the

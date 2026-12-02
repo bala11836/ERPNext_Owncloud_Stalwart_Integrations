@@ -4,7 +4,7 @@
   "module": "Custom HR",
   "issingle": 1,
   "track_changes": 1,
-  "description": "Attendance exceptions (P156): when an open exception is reminded of, and (owner, 2 December 2026) how many own check-ins without a location in 7 days open a no-location review. Who reviews is no setting (P159): the project manager reviews a rejection's exception; Field Approval Settings names who reviews a supervisor review. Each setting has a default and an allowed range checked on save; every change is kept in the version history.",
+  "description": "Attendance exceptions (P156): when an open exception is reminded of, and (owner, 2 December 2026) how many own check-ins and check-outs without a location in 7 days open a no-location review. Who reviews is no setting (P159): the project manager reviews a rejection's exception; Field Approval Settings names who reviews a supervisor review. Each setting has a default and an allowed range checked on save; every change is kept in the version history.",
   "field_order": [
     "reminder_days",
     "no_location_review_count"
@@ -19,10 +19,10 @@
     },
     {
       "fieldname": "no_location_review_count",
-      "label": "Own check-ins without a location in 7 days that open a review",
+      "label": "Own check-ins and check-outs without a location in 7 days that open a review",
       "fieldtype": "Int",
       "default": "3",
-      "description": "Default 3; allowed 1 to 7. When a person's own check-ins without a location reach this many in a rolling 7 days, a No-location review opens for the approver Field Approval Settings names (at most one per person in 7 days)."
+      "description": "Default 3; allowed 1 to 7. When a person's own check-ins and check-outs without a location reach this many in a rolling 7 days, a No-location review opens for the approver Field Approval Settings names (at most one per person in 7 days)."
     }
   ],
   "permissions": [

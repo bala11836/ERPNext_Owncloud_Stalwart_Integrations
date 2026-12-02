@@ -173,8 +173,15 @@ class OwnCheckOut(More):
     def test_without_a_location_only_at_a_poor_gps_site(self):
         self.assertEqual(self.code(lambda: self.check_out()), 'location_needed')
         self.assertIsNone(self.doc.check_out_time, 'nothing was kept')
+        counted = []
+        self.patch(self.m.exception, 'no_location_check',
+                   lambda doc, user, checkout=False: counted.append((doc['name'], checkout)))
         out = self.check_out(poor_gps=1)
         self.assertIn('no location', out['checkout_method'])
+        self.assertEqual(counted, [('FAE-1', True)], 'counted towards the 7-day review, with no selfie')
+        counted.clear()
+        self.check_out(no_location=0, poor_gps=1, latitude=17)
+        self.assertEqual(counted, [], 'with a place nothing is counted')
 
     def test_4_6_hr_only_when_the_check_out_itself_waits(self):
         # A project manager's check-in away from the site, already confirmed by HR; the check-out is inside the fence.
@@ -232,21 +239,23 @@ class Review(More):
                       r.no_location_detail({'no_location_check_ins': 3}, 'FAX-1')):
             self.assertNotIn('emp@x', title)
 
-    def run_check(self, count, existing=None, limit=None):
+    def run_check(self, count, existing=None, limit=None, outs=0, entry=None, checkout=False):
         x, f = self.m.exception, self.frappe
-        counted = []
+        counted, locked = [], []
 
         def count_rows(doctype, filters=None):
             counted.append(filters)
-            return count
+            return outs if 'checkout_method' in filters else count
         f.db.count = count_rows
+        f.db.sql = lambda query, values=None, **k: locked.append(values)
         f.db.get_value = lambda doctype, filters=None, field=None, **k: existing if doctype == x.DOCTYPE else 'P'
         self.patch(x, '_stored', lambda: {'no_location_review_count': limit} if limit else {})
         inserted = []
         self.patch(x, '_insert', lambda values: inserted.append(values) or 'FAX-9')
-        entry = Row(employee='EMP-1', employee_name='Emp', site='SITE-1', project='P', entry_type='Self',
-                    location_missing=1)
-        return x.no_location_check(entry, 'emp@x'), counted, inserted
+        entry = entry or Row(employee='EMP-1', employee_name='Emp', site='SITE-1', project='P', entry_type='Self',
+                             location_missing=1)
+        self.locked = locked
+        return x.no_location_check(entry, 'emp@x', checkout=checkout), counted, inserted
 
     def test_opened_at_the_limit_over_a_rolling_week(self):
         name, counted, inserted = self.run_check(2)
@@ -260,6 +269,21 @@ class Review(More):
         self.assertEqual((values['kind'], values['employee'], values['captured_by'], values['no_location_check_ins']),
                          ('No-location review', 'EMP-1', 'emp@x', 3))
         self.assertEqual(self.run_check(1, limit=1)[0], 'FAX-9', "the admin's limit")
+        self.assertEqual(self.locked[-1], ('EMP-1',), 'counted under the employee lock')
+
+    def test_check_outs_without_a_location_count_too(self):
+        # Owner, 2 December 2026: a check-out without a location counts towards the review, with no selfie.
+        name, counted, inserted = self.run_check(1, outs=1)
+        self.assertEqual((name, inserted), (None, []), '2 of 3')
+        name, counted, inserted = self.run_check(1, outs=2)
+        self.assertEqual((name, inserted[0]['no_location_check_ins']), ('FAX-9', 3))
+        self.assertEqual(counted[1]['checkout_method'], ['like', '%, no location%'])
+        self.assertEqual(counted[1]['check_out_time'], ['>=', NOW - timedelta(days=7)])
+        out = Row(employee='EMP-1', site='SITE-1', entry_type='Self', location_missing=0,
+                  checkout_method='Self check-out (offline), no location')
+        self.assertEqual(self.run_check(1, outs=2, entry=out, checkout=True)[0], 'FAX-9', 'after the check-out itself')
+        fenced = Row(out, checkout_method='Self check-out')
+        self.assertIsNone(self.run_check(9, outs=9, entry=fenced, checkout=True)[0], 'a check-out with a place: nothing')
 
     def test_at_most_one_per_person_in_seven_days(self):
         name, _, inserted = self.run_check(5, existing='FAX-1')

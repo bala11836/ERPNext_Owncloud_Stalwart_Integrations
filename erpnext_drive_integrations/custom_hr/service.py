@@ -859,7 +859,7 @@ def self_correct(data):
     notify_approvers(doc,user,'Corrected self check-in ready for review')
     if missing:
         from erpnext_drive_integrations.custom_hr import attendance_exception
-        lock_employee(doc.employee);attendance_exception.no_location_check(doc,user)
+        attendance_exception.no_location_check(doc,user)
     return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':bool(missing)}
 
 
@@ -896,6 +896,11 @@ def self_checkout(data):
     doc.revision+=1;save(doc)
     if hr_needed:
         notify_hr_confirmers(doc,user,checkout=True)
+    if missing:
+        # Owner, 2 December 2026: a check-out without a location (a Poor GPS site only) counts towards the 7-day
+        # no-location review too, with no selfie, so the check-out stays quick and a pattern still shows.
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        attendance_exception.no_location_check(doc,user,checkout=True)
     # 4.6 (#225): whether this check-out waits for HR, not the entry's mark from a check-in HR already confirmed.
     return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method,
             'outside_fence':outside,'hr_confirmation_required':hr_needed}

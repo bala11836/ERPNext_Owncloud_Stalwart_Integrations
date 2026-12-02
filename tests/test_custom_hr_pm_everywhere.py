@@ -262,6 +262,10 @@ class OwnCheckOut(More):
         self.patch(s, 'hr_confirmers', lambda site=None, skip=None: ['hr@x'])
         self.told = []
         self.patch(s, 'notify', lambda user, title, doc=None: self.told.append((user, title)))
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        self.counted = []  # owner, 2 December 2026: a check-out without a location counts towards the review
+        self.patch(attendance_exception, 'no_location_check',
+                   lambda doc, user, checkout=False: self.counted.append((doc['name'], checkout)))
         return s.self_checkout(dict(name='FAE-9', latitude=latitude, longitude=78, accuracy_m=10, no_location=no_location))
 
     def test_away_from_the_site_it_is_accepted_and_waits_for_hr(self):
@@ -282,6 +286,7 @@ class OwnCheckOut(More):
         self.assertIsNone(entry.check_out_time, 'nothing was kept')
         out = self.check_out(approver=True, latitude=None, no_location=1, entry=entry, poor_gps=1)
         self.assertEqual(out['hr_confirmation_required'], True)
+        self.assertEqual(self.counted, [('FAE-9', True)], "a project manager's check-out counts too")
         self.assertEqual((entry.hr_confirmed_by, entry.hr_confirmed_at), (None, None), 'the check-out waits for HR')
         self.assertEqual(self.told, [('hr@x', 'A project manager’s check-out without a location needs HR’s confirmation')])
 

@@ -126,7 +126,7 @@ step 9) makes a check-in without a location need the face check there too.
     | Changing a worker's team | Either |
     | A project manager's own check-in or check-out away from the site | HR Head |
     | A supervisor review (many hand marks) | Either |
-    | A no-location review (many own check-ins without a location) | Either |
+    | A no-location review (many own check-ins and check-outs without a location) | Either |
 
     Fixed and not on the screen: **approving attendance** and **confirming a face registration** are the project
     manager's alone. Nobody approves their own request, whatever the screen says, and a project manager never
@@ -147,7 +147,7 @@ step 9) makes a check-in without a location need the face check there too.
 
     Leave the defaults unless the owner decided otherwise.
 13. Desk, **Field Attendance Exception Settings**: days before an open exception is reminded of (default 3, range 1
-    to 14), and own check-ins without a location in a rolling 7 days that open a no-location review (default 3,
+    to 14), and own check-ins and check-outs without a location in a rolling 7 days that open a no-location review (default 3,
     range 1 to 7; owner, 2 December 2026).
 
 **7. Check the departments (admin).**

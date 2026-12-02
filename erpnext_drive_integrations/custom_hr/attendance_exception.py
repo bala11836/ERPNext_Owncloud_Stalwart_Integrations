@@ -240,17 +240,27 @@ def open_supervisor_review(supervisor, site, hand_marks, team_marks, percent, wi
     return _insert(dict(values, kind=rules.SUPERVISOR_REVIEW, project=project, opened_at=now))
 
 
-def no_location_check(entry, user):
-    """After one's own check-in without a location (owner, 2 December 2026, 1.12): count this person's own check-ins
-    without a location in a rolling seven days, this one included; at `no_location_review_count` a no-location
+NO_LOCATION_CHECKOUT = '%, no location%'  # how service.self_checkout writes a check-out without a location
+
+
+def no_location_check(entry, user, checkout=False):
+    """After one's own check-in (or, `checkout`, check-out) without a location (owner, 2 December 2026, 1.12; the
+    check-out counts too, owner's answer of the same day): count this person's own check-ins and check-outs without a
+    location in a rolling seven days, this one included, each one once; at `no_location_review_count` a no-location
     review opens for whom the approval screen names (`no_location_review_approver`), at most one per person in seven
-    days. Returns the exception's name, or None while under the setting. The caller holds the employee's lock."""
-    if not entry.get('location_missing') or entry.get('entry_type') != 'Self':
+    days. Returns the exception's name, or None while under the setting."""
+    counted = (NO_LOCATION_CHECKOUT.strip('%') in str(entry.get('checkout_method') or '') if checkout
+               else bool(entry.get('location_missing')))
+    if entry.get('entry_type') != 'Self' or not counted:
         return None
+    # Two check-ins or check-outs of one person at the same moment count each other here.
+    frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', (entry.employee,))
     now = now_datetime()
     window_from = now - rules.NO_LOCATION_WINDOW
-    count = frappe.db.count('Field Attendance Entry', {'employee': entry.employee, 'entry_type': 'Self',
-                                                       'location_missing': 1, 'check_in_time': ['>=', window_from]})
+    own = {'employee': entry.employee, 'entry_type': 'Self'}
+    count = frappe.db.count('Field Attendance Entry', dict(own, location_missing=1, check_in_time=['>=', window_from]))
+    count += frappe.db.count('Field Attendance Entry', dict(own, checkout_method=['like', NO_LOCATION_CHECKOUT],
+                                                            check_out_time=['>=', window_from]))
     if not rules.no_location_review_due(count, settings()['no_location_review_count']):
         return None
     existing = frappe.db.get_value(DOCTYPE, {'kind': rules.NO_LOCATION_REVIEW, 'employee': entry.employee,

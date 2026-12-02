@@ -63,10 +63,6 @@
           "target": "MiniFASNetV2.onnx",
           "sha256": "b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907",
           "licence": "Apache-2.0",
-          "phone": {
-            "kind": "face",
-            "required": true
-          },
           "size": 1743581
         },
         {
@@ -74,10 +70,6 @@
           "target": "MiniFASNetV1SE.onnx",
           "sha256": "ebab7f90c7833fbccd46d3a555410e78d969db5438e169b6524be444862b3676",
           "licence": "Apache-2.0",
-          "phone": {
-            "kind": "face",
-            "required": true
-          },
           "size": 1742335
         },
         {
@@ -93,7 +85,7 @@
       ]
     }
   ],
-  "_comment_phone": "P135: the phone add-on (the face part and the optional voice), served read-only from the site's private folder face-addon/ (custom_hr/face_phone.py). Files marked \"phone\" in sources and every file in phone_sources are fetched from their publishers at an exact revision by tools/fetch_face_addon.py, which checks every SHA-256 and writes the manifest the server serves; the files built by us have no publisher: they are copied from our own copy (--local), or from this repository where an entry names its repository_copy (the two MiniFASNet LiteRT files, owner 1 December 2026). Checked on 1 December 2026: every publisher file equals the copy the developer tested on the phone.",
+  "_comment_phone": "P135: the phone add-on (the face part and the optional voice), served read-only from the site's private folder face-addon/ (custom_hr/face_phone.py). Files marked \"phone\" in sources and every file in phone_sources are fetched from their publishers at an exact revision by tools/fetch_face_addon.py, which checks every SHA-256 and writes the manifest the server serves; the files built by us have no publisher: they are copied from our own copy (--local), or from this repository where an entry names its repository_copy (the two MiniFASNet LiteRT files, owner 1 December 2026). Checked on 1 December 2026: every publisher file equals the copy the developer tested on the phone. Since 2 December 2026 (owner, decision 18: ship our own build) the two MiniFASNet ONNX files are the server's only: the phone list holds the two _float32.tflite files built from them; LICENSE.minifasnet stays a phone notice for those.",
   "phone_sources": [
     {
       "name": "MediaPipe Face Landmarker (finds the face and its points on the phone)",

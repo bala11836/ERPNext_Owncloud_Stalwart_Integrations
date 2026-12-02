@@ -226,7 +226,7 @@ on save; version history on):
 | Setting | Default | Range | What |
 |---|---|---|---|
 | `reminder_days` | 3 | 1 to 14 | days an exception may stay open before the reviewers are reminded, and again every so many days |
-| `no_location_review_count` | 3 | 1 to 7 | a person's own check-ins and check-outs without a location in a rolling 7 days that open a no-location review (owner, 2 December 2026): one or two days a week without a fix pass quietly, a third is a pattern |
+| `no_location_review_count` | 3 | 1 to 7 | a person's days with an own check-in or check-out without a location (a day once) in a rolling 7 days that open a no-location review (owner, 2 December 2026): one or two days a week without a fix pass quietly, a third is a pattern |
 
 An empty field means the default; a stored value somehow out of range (written around the form) falls back to the
 default. Who reviews is no setting since P159 (see above; the former review-roles setting is gone).

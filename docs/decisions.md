@@ -29,8 +29,9 @@ managing director's own check-in without a location from far away was accepted):
 - `bootstrap` tells the app per check-in site: `no_location_allowed` and `no_location_face_required`.
 - **The owner's answers the same day ("all as recommended"):** the rule holds for a **project manager** too (away
   from the site they check in with their location on, and HR confirms it as before); a **check-out without a
-  location** at a Poor GPS site needs no selfie but **counts towards the 7-day review** (`no_location_check_ins`
-  counts check-ins and check-outs), so the check-out stays quick and a pattern still shows.
+  location** at a Poor GPS site needs no selfie but **counts towards the 7-day review**, so the check-out stays quick
+  and a pattern still shows. The review counts **days** (own entries) with a check-in or a check-out without a
+  location, a day without one at both ends once, so the default of 3 keeps its meaning (`no_location_check_ins`).
 - **Why:** anyone can switch location off or deny it to the app, so with "no location" accepted everywhere the fence
   rested on the phone, and only the approver's judgement remained, one day at a time. Sites that really get no fix
   (tunnels) are marked by the admin, and there the face check stands in for the place.

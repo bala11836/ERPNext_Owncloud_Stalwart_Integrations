@@ -147,7 +147,7 @@ step 9) makes a check-in without a location need the face check there too.
 
     Leave the defaults unless the owner decided otherwise.
 13. Desk, **Field Attendance Exception Settings**: days before an open exception is reminded of (default 3, range 1
-    to 14), and own check-ins and check-outs without a location in a rolling 7 days that open a no-location review (default 3,
+    to 14), and days with an own check-in or check-out without a location (a day once) in a rolling 7 days that open a no-location review (default 3,
     range 1 to 7; owner, 2 December 2026).
 
 **7. Check the departments (admin).**

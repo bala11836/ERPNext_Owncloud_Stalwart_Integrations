@@ -868,7 +868,9 @@ def self_checkout(data):
     check-out, only at a "Poor GPS site": owner, 2 December 2026, `location_needed` elsewhere) and the server's (or
     corrected) time; no selfie. `hr_confirmation_required` in the answer says whether this check-out itself waits for
     HR (4.6 on #225), not what the entry carries from its check-in."""
-    user=require_user();doc=lock_doc('Field Attendance Entry',data.get('name'))
+    # The employee before the entry, as every other writer of an entry (lock_entry_for_submission): a check-out without
+    # a location also counts under the employee's lock (attendance_exception.no_location_check).
+    user=require_user();doc=lock_entry_for_submission(data.get('name'))
     if doc.get('entry_type')!='Self' or doc.captured_by!=user:stop('This is not your check-in.','not_yours',frappe.PermissionError)
     if doc.check_out_time:return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method}
     if doc.attendance_status!='Present' or doc.state not in ('Submitted','Approved'):stop('There is no open check-in to close.','no_open_check_in')

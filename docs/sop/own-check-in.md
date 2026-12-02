@@ -50,7 +50,7 @@ At the start and at the end of each working day.
      check, whatever the site's selfie and face settings say. Without a registered face it is refused: ask the HR
      Exec. The check-in is marked "Checked in without a location", no coordinates are kept, and it always goes to an
      approver, even at a site that needs no approval.
-   - **Counted over a rolling 7 days.** When a person's own check-ins and check-outs without a location reach the admin's number
+   - **Counted over a rolling 7 days.** When a person's days with an own check-in or check-out without a location (a day once) reach the admin's number
      (Field Attendance Exception Settings, default 3), a **no-location review** opens for the project manager or the
      HR Head (as the approval screen says), at most once per person in 7 days, so a pattern is seen, not only one
      day at a time. The reviewer finds the cause and records what was done, as for any

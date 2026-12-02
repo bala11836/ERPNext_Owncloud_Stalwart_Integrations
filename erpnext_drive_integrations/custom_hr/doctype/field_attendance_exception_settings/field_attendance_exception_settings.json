@@ -19,10 +19,10 @@
     },
     {
       "fieldname": "no_location_review_count",
-      "label": "Own check-ins and check-outs without a location in 7 days that open a review",
+      "label": "Days with an own check-in or check-out without a location in 7 days that open a review",
       "fieldtype": "Int",
       "default": "3",
-      "description": "Default 3; allowed 1 to 7. When a person's own check-ins and check-outs without a location reach this many in a rolling 7 days, a No-location review opens for the approver Field Approval Settings names (at most one per person in 7 days)."
+      "description": "Default 3; allowed 1 to 7. When the days (own entries) on which a person checked in or out without a location reach this many in a rolling 7 days, a No-location review opens for the approver Field Approval Settings names (at most one per person in 7 days). A day without a location at both ends counts once (owner, 2 December 2026)."
     }
   ],
   "permissions": [

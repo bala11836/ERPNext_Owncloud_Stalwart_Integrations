@@ -253,7 +253,7 @@ class OwnCheckOut(More):
                                 check_in_time=NOW - timedelta(hours=8), revision=2, hr_confirmation_required=0,
                                 hr_confirmed_by=None, hr_confirmed_at=None)
         self.patch(s, 'require_user', lambda: 'pm@x')
-        self.patch(s, 'lock_doc', lambda doctype, name: self.doc)
+        self.patch(s, 'lock_entry_for_submission', lambda name: self.doc)  # the employee, then the entry
         f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
                                         poor_gps_site=poor_gps)
         self.patch(s, 'has_membership', lambda site, user, role, user_role: approver)

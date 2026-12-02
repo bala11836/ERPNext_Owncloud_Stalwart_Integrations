@@ -144,7 +144,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   the admin marks such a site (default off); anywhere else a check-in, check-out or correction without a location is
   refused (`location_needed`), a project manager's included (the owner confirmed it the same day). There a check-in
   without a location always needs the selfie (a check-out none, but it counts towards the review), checked against the person's own registered face with the live check; it always goes to an approver; and a
-  person's own check-ins and check-outs without a location in a rolling 7 days, at the admin's number (default 3), open a
+  person's days with an own check-in or check-out without a location (a day once) in a rolling 7 days, at the admin's number (default 3), open a
   **no-location review** for whom the approval screen names. Why: anyone can switch location off, so the fence must
   not rest on the phone having one.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the

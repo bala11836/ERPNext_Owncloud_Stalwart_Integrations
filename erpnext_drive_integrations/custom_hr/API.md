@@ -322,7 +322,7 @@ refused with `location_needed` ("Turn on location to check in"), for everyone, a
 included, before anything is kept. Where it is accepted, the selfie is always needed (`photo_needed`) and checked
 against the person's own registered face with the live check (the refusals of "Face check at own check-in" below),
 whatever the site's selfie and face settings say; the entry is marked `location_missing`, keeps the score as
-`face_score` and always goes to an approver. A person's own check-ins and check-outs without a location are counted over a rolling
+`face_score` and always goes to an approver. A person's days with an own check-in or check-out without a location (a day once) are counted over a rolling
 7 days: when they reach `no_location_review_count` (Field Attendance Exception Settings, default 3, 1 to 7) a
 **No-location review** opens for whom the approval screen names (`no_location_review_approver`, default either the
 project manager or the HR Head), at most one per person in 7 days (see "Attendance exceptions"). The answer does not
@@ -800,7 +800,7 @@ refuse one's own entry or submission (`own_record`) and an entry the person veri
 Three kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** for the entry (see `review`); a
 **Supervisor review** is opened by the server when a supervisor marked many workers by hand in a rolling seven days
 (at most one per supervisor in seven days; no entry); since 2 December 2026 a **No-location review** is opened by the
-server when a person's own check-ins and check-outs without a location reach `no_location_review_count` in a rolling seven days (at
+server when a person's days with an own check-in or check-out without a location (a day once) reach `no_location_review_count` in a rolling seven days (at
 most one per person in seven days; no entry; reviewed by whom the approval screen names,
 `no_location_review_approver`, never by the person; when the screen's choice leaves nobody but the person, for
 example the site's only project manager, the HR Head reviews it, and the same holds for a supervisor review). A **rejected face capture** (`face_queue_reject`; owner,

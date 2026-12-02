@@ -39,8 +39,8 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
    the ERP provider's issuer, and keep `cloud_approved_claim` unset, or matching the claim the mapping sends.
 7. **Render the runtime** with the private profile: `landing_url` (the company website), the brand, the template
    prefix and the logo.
-8. **For the phone sign-up (P82):** in the sign-in service, a service account with an API token that may view flows
-   and users, make and delete invitations, and list and delete passkeys; the enrolment flow `erp-mobile-enrollment`
+8. **For the phone sign-up (P82):** in the sign-in service, a service account in "App Key Invitation Issuers" with
+   an API token that may add and view invitations and view flows, users and WebAuthn devices (its CONTRACT.md 5.5); the enrolment flow `erp-mobile-enrollment`
    (the sign-in service's half). Put the token, the address and ERP Mobile's AAGUID in the business system's site
    config `cloud_signup_authentik` through the private profile (section 5). Open the proxy route of the two open
    calls (`deployment/config/proxy/cloud-native-clients.yaml`).
@@ -190,7 +190,7 @@ activity.
 | Setting | Default | Allowed |
 |:--|:--|:--|
 | `request_expiry_hours` | 72 | 1 to 336 |
-| `invitation_valid_hours` (owner only) | 24 | 1 to 72 |
+| `invitation_valid_hours` (owner only) | 24 | 1 to 24 |
 | `requests_per_address_hour` | 20 | 5 to 200 |
 | `requests_per_install_day` | 5 | 1 to 20 |
 | `requests_per_person_day` | 3 | 1 to 10 |
@@ -202,7 +202,7 @@ activity.
 `rate_limited`, `email_invalid`, `mobile_invalid`, `name_invalid`, `confirmation_needed`, `photo_invalid`,
 `not_found`, `not_signed_in`, `version_needed`, `decided`, `changed`, `own_request`, `not_allowed`, `expired`,
 `person_inactive`, `id_document_needed`, `phone_list_needed`, `check_code_wrong`, `second_approver_needed`,
-`no_erp_user`, `account_changed`, `signin_service_not_configured`, `signin_service_error`, `reason_needed`.
+`no_erp_user`, `account_changed`, `no_signin_account`, `signin_admin_account`, `signin_service_not_configured`, `signin_service_error`, `reason_needed`.
 
 **Fixed in code:**
 - the fresh-sign-in window, 600 s (`FRESH_WINDOW`);

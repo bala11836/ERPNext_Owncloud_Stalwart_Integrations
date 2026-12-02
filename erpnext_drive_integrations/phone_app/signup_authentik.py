@@ -106,10 +106,30 @@ class Client:
         found = [row for row in rows if str(row.get('username', '')).lower() == username.lower()]
         return found[0] if len(found) == 1 else None
 
+    WEBAUTHN = 'authentik_stages_authenticator_webauthn.webauthndevice'
+
     def keys(self, user_pk):
-        """Every passkey listed for this user (the caller keeps only the user's own and the app's)."""
-        return self.pages('authenticators/admin/webauthn/?' + urllib.parse.urlencode(
-            {'user': user_pk, 'page_size': 100}))
+        """The person's passkeys as the sign-in service's contract says to read them (CONTRACT.md, section 5.8): the
+        list of all their keys (`authenticators/admin/all/?user=`), and for each WebAuthn key its own record, which
+        carries the AAGUID (the list does not, for a key authentik does not know, which ours is). Each answer is
+        {pk, aaguid}."""
+        answer = self.call('GET', 'authenticators/admin/all/?' + urllib.parse.urlencode({'user': user_pk}))
+        rows = answer if isinstance(answer, list) else (answer or {}).get('results') or []
+        keys = []
+        for row in rows:
+            if str(row.get('type') or row.get('meta_model_name') or '').lower() != self.WEBAUTHN:
+                continue
+            detail = self.call('GET', f'authenticators/admin/webauthn/{urllib.parse.quote(str(row.get("pk")), safe="")}/')
+            keys.append({'pk': str(row.get('pk')), 'aaguid': (detail or {}).get('aaguid'),
+                         'device_type': (detail or {}).get('device_type')})
+        return keys
+
+    def app_keys(self, user_pk):
+        """The keys the sign-in service's rule accepted for this person: `attributes.app_keys` of the person, one entry
+        per accepted key, keyed by the key's pk."""
+        person = self.call('GET', f'core/users/{urllib.parse.quote(str(user_pk), safe="")}/') or {}
+        found = (person.get('attributes') or {}).get('app_keys') or {}
+        return {str(k) for k in found} if isinstance(found, (dict, list)) else set()
 
     def delete_key(self, pk):
         self.call('DELETE', f'authenticators/admin/webauthn/{urllib.parse.quote(str(pk), safe="")}/',

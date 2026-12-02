@@ -57,7 +57,7 @@ class SignupError(Exception):
 # ---------- the admin settings: defaults and ranges, in one place ----------
 # request_expiry_hours: three days covers a weekend and a project manager on another site; never above two weeks.
 # invitation_valid_hours: the person opens the app within a day of the approval; the link is single-use and handed to
-#   that install only, so a day is safe; never above three days.
+#   that install only, so a day is safe; never above a day, the most the sign-in service accepts (CONTRACT.md 5.4).
 # requests_per_address_hour: field teams share one mobile network address (carrier NAT), so the per-address limit is
 #   generous; the per-install and per-person limits do the real work.
 # requests_per_install_day: an app that keeps asking is stopped.
@@ -69,7 +69,7 @@ SETTINGS = (
     {'key': 'request_expiry_hours', 'label': 'Hours a sign-up request waits for its approvals', 'default': 72,
      'low': 1, 'high': 336},
     {'key': 'invitation_valid_hours', 'label': 'Hours the approved invitation stays valid', 'default': 24,
-     'low': 1, 'high': 72, 'owner_only': True},
+     'low': 1, 'high': 24, 'owner_only': True},
     {'key': 'requests_per_address_hour', 'label': 'Sign-up requests from one network address in an hour',
      'default': 20, 'low': 5, 'high': 200},
     {'key': 'requests_per_install_day', 'label': 'Sign-up requests from one app install in a day', 'default': 5,
@@ -407,21 +407,12 @@ def key_aaguid(row):
     return aaguid(found) if found else None
 
 
-def key_owner(row):
-    user = row.get('user') if isinstance(row, dict) else None
-    if isinstance(user, dict):
-        return user.get('pk')
-    return user
-
-
-def mobile_keys(rows, user_pk, app_aaguid):
-    """The person's ERP Mobile keys among the sign-in service's key list: of this user, with the app's AAGUID. A row
-    without any AAGUID makes the answer unknown (SignupError): the old key could not be told apart, so the approval
-    stops instead of leaving it."""
+def mobile_keys(rows, app_aaguid):
+    """The person's keys made with ERP Mobile's AAGUID, among the sign-in service's answers ({pk, aaguid}). A key
+    whose record gives no AAGUID makes the answer unknown (SignupError): the old key could not be told apart, so the
+    approval stops instead of leaving it."""
     keys = []
     for row in rows:
-        if str(key_owner(row)) != str(user_pk):
-            continue
         found = key_aaguid(row)
         if found is None:
             raise SignupError('The sign-in service did not say which app made a key. Nothing was changed.',
@@ -431,9 +422,14 @@ def mobile_keys(rows, user_pk, app_aaguid):
     return sorted(keys)
 
 
-def new_keys(current, before):
-    """Keys of the app that were not there at the approval: the phone enrolled."""
-    return sorted(set(current) - set(before))
+def new_keys(current, before, accepted=None):
+    """Keys of the app that were not there at the approval: the phone enrolled. With `accepted` (the person's
+    `attributes.app_keys`), only keys the sign-in service's rule accepted count; a key of the app without its record
+    was made in a step the app did not finish (CONTRACT.md 5.8) and is not an enrolment."""
+    found = set(current) - set(before)
+    if accepted is not None:
+        found &= set(accepted)
+    return sorted(found)
 
 
 def invitation_link(base_url, invitation_pk, flow=ENROLMENT_FLOW):

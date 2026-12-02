@@ -65,8 +65,8 @@ def confirm_identity(name=None, check_code=None, id_document=None, phone_list_se
 @frappe.whitelist(methods=['POST'])
 def approve(name=None, version=None, request_id=None):
     """Refusals: not_found, version_needed, decided, changed, not_allowed, own_request, second_approver_needed,
-    expired, person_inactive, no_erp_user, account_changed, signin_service_not_configured, signin_service_error,
-    request_id_needed, request_id_mismatch."""
+    expired, person_inactive, no_erp_user, account_changed, no_signin_account, signin_admin_account,
+    signin_service_not_configured, signin_service_error, request_id_needed, request_id_mismatch."""
     signup.crash.require_feature()
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log.once('signup_approve', request_id, lambda: signup.approve(name, version), reference=name,
@@ -76,7 +76,7 @@ def approve(name=None, version=None, request_id=None):
 @frappe.whitelist(methods=['POST'])
 def refuse(name=None, reason=None, version=None, request_id=None):
     """Refusals: not_found, version_needed, decided, changed, own_request, not_allowed, reason_needed,
-    signin_service_error, request_id_needed, request_id_mismatch."""
+    request_id_needed, request_id_mismatch."""
     signup.crash.require_feature()
     from erpnext_drive_integrations.custom_hr import request_log
     return request_log.once('signup_refuse', request_id, lambda: signup.refuse_request(name, reason, version),

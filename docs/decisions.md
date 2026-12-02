@@ -52,7 +52,8 @@ half; the sign-in service's enrolment flow (`erp-mobile-enrollment`) and the app
   - **The HR Head checks the identity of a person with no project manager** (office staff; a site's only project
     manager signing up). **For the owner to confirm** (a business rule the 26 November decision did not cover).
 - **Settings** (Phone Sign-up Settings, the admin's, ranges checked on save, changes in the versions):
-  `request_expiry_hours` 72 (1 to 336), `invitation_valid_hours` 24 (1 to 72, owner only),
+  `request_expiry_hours` 72 (1 to 336), `invitation_valid_hours` 24 (1 to 24, owner only; the most the sign-in
+  service accepts),
   `requests_per_address_hour` 20 (5 to 200), `requests_per_install_day` 5 (1 to 20), `requests_per_person_day` 3
   (1 to 10), `status_per_install_hour` 360 (60 to 3600), `check_code_tries` 5 (3 to 10, owner only). The sign-in service's address, API
   token and ERP Mobile's AAGUID are deployment settings (`cloud_signup_authentik`), never admin settings.

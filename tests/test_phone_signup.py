@@ -307,12 +307,25 @@ class FakeService:
         if path.startswith('stages/invitation/invitations/') and method == 'DELETE':
             pk = path.split('/')[3]
             return (204 if self.invitations.pop(pk, None) else 404), b''
-        if path.startswith('core/users/'):
+        if path.startswith('core/users/?'):
             name = path.split('username=')[1].split('&')[0].replace('%40', '@')
             user = self.users.get(name)
             return 200, json.dumps({'results': [user] if user else []}).encode()
+        if path.startswith('core/users/') and method == 'GET':
+            pk = path.split('/')[2]
+            user = next((u for u in self.users.values() if str(u['pk']) == pk), None)
+            if not user:
+                return 404, b''
+            accepted = {k['pk']: {'signed': True} for k in self.keys if k.get('accepted') and str(k['user']['pk']) == pk}
+            return 200, json.dumps(dict(user, attributes={'app_keys': accepted})).encode()
+        if path.startswith('authenticators/admin/all/') and method == 'GET':
+            pk = path.split('user=')[1].split('&')[0]
+            return 200, json.dumps([{'pk': k['pk'], 'type': 'authentik_stages_authenticator_webauthn.WebAuthnDevice'}
+                                    for k in self.keys if str(k['user']['pk']) == pk]).encode()
         if path.startswith('authenticators/admin/webauthn/') and method == 'GET':
-            return 200, json.dumps({'pagination': {'next': 0}, 'results': self.keys}).encode()
+            pk = path.split('/')[3]
+            key = next((k for k in self.keys if str(k['pk']) == pk), None)
+            return (200, json.dumps(key).encode()) if key else (404, b'')
         if path.startswith('authenticators/admin/webauthn/') and method == 'DELETE':
             pk = path.split('/')[3]
             before = len(self.keys)
@@ -320,8 +333,8 @@ class FakeService:
             return (204 if len(self.keys) < before else 404), b''
         return 404, b''
 
-    def key(self, pk, user_pk, aaguid=AAGUID):
-        self.keys.append({'pk': pk, 'user': {'pk': user_pk}, 'aaguid': aaguid})
+    def key(self, pk, user_pk, aaguid=AAGUID, accepted=True):
+        self.keys.append({'pk': pk, 'user': {'pk': user_pk}, 'aaguid': aaguid, 'accepted': accepted})
 
 
 TOKEN = 'token-for-tests-0123456789abcdef'
@@ -355,6 +368,8 @@ def reset():
     fake.session.user = 'Guest'
     NOW[0] = datetime(2026, 12, 2, 10, 0, 0)
     SERVICE[0] = FakeService()
+    SERVICE[0].users = {'ravi@example.com': {'pk': 7, 'username': 'ravi@example.com', 'is_active': True},
+                        'asha@example.com': {'pk': 8, 'username': 'asha@example.com', 'is_active': True}}
     TABLES['DocType'] = {}
     TABLES['Phone Sign-up Request'] = {}
     TABLES['File'] = {}
@@ -491,14 +506,14 @@ class Rules(unittest.TestCase):
         self.assertIsNone(rules.may_approve('a', True, {'r'}, 'pm'))
 
     def test_keys_of_the_app_only_and_a_key_without_its_maker_stops(self):
-        rows = [{'pk': 1, 'user': {'pk': 7}, 'aaguid': AAGUID}, {'pk': 2, 'user': {'pk': 7}, 'aaguid': OTHER_AAGUID},
-                {'pk': 3, 'user': {'pk': 8}, 'aaguid': AAGUID},
-                {'pk': 4, 'user': {'pk': 7}, 'device_type': {'aaguid': AAGUID.upper()}}]
-        self.assertEqual(rules.mobile_keys(rows, 7, AAGUID), ['1', '4'])
+        rows = [{'pk': 1, 'aaguid': AAGUID}, {'pk': 2, 'aaguid': OTHER_AAGUID},
+                {'pk': 4, 'device_type': {'aaguid': AAGUID.upper()}}]
+        self.assertEqual(rules.mobile_keys(rows, AAGUID), ['1', '4'])
         with self.assertRaises(rules.SignupError) as caught:
-            rules.mobile_keys([{'pk': 5, 'user': {'pk': 7}}], 7, AAGUID)
+            rules.mobile_keys([{'pk': 5}], AAGUID)
         self.assertEqual(caught.exception.code, 'signin_service_error')
         self.assertEqual(rules.new_keys(['1', '9'], ['1']), ['9'])
+        self.assertEqual(rules.new_keys(['1', '9', '10'], ['1'], {'10'}), ['10'], 'only keys the rule accepted')
 
     def test_the_invitation_carries_the_fixed_interface(self):
         self.assertEqual(rules.fixed_data('ravi@example.com', 'ravi@example.com', 'PSU-2026-00001'),
@@ -696,8 +711,11 @@ class Decisions(unittest.TestCase):
                          r'^https://erp\.example\.com/erp-mobile-invite#itoken=inv-[0-9a-f-]+&flow=erp-mobile-enrollment$')
         again = self.status()
         self.assertNotIn('invitation_url', again, 'a replayed status call gets no link')
-        # The phone enrols: a new key of the app on the account.
-        SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com'}
+        # A key of the app the sign-in service's rule did not accept (an unfinished step) is no enrolment.
+        SERVICE[0].key('k-half', 7, accepted=False)
+        NOW[0] += timedelta(minutes=1)
+        self.assertEqual(self.status()['state'], 'approved')
+        # The phone enrols: a new, accepted key of the app on the account.
         SERVICE[0].key('k-new', 7)
         NOW[0] += timedelta(minutes=1)
         self.assertEqual(self.status()['state'], 'enrolled')
@@ -777,6 +795,36 @@ class Decisions(unittest.TestCase):
         self.assertEqual(self.status()['state'], 'refused')
         self.assertNotIn('invitation_url', self.status())
 
+    def test_the_person_must_be_in_the_sign_in_service_and_no_administrator(self):
+        self.confirm()
+        SERVICE[0].users.pop('ravi@example.com')
+        self.assertEqual(code_of(lambda: self.approve())[0], 'no_signin_account')
+        SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com', 'is_active': False}
+        self.assertEqual(code_of(lambda: self.approve())[0], 'no_signin_account')
+        SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com', 'is_active': True,
+                                                'is_superuser': True}
+        self.assertEqual(code_of(lambda: self.approve())[0], 'signin_admin_account')
+
+    def test_without_delete_rights_a_refusal_still_refuses_and_tells_the_admin(self):
+        raised = []
+        signup._alerts = lambda: types.SimpleNamespace(validate=lambda a: a, upsert=lambda src, a: raised.append(a['key']))
+        try:
+            self.confirm()
+            self.approve()
+            self.status()
+            SERVICE[0].fail = 'invitations/inv'
+            as_user('admin2@example.com')
+            signup.refuse_request(self.name, 'Phone lost', version(self.name))
+        finally:
+            signup._alerts = lambda: None
+        row = TABLES['Phone Sign-up Request'][self.name]
+        self.assertEqual(row['state'], rules.REFUSED)
+        self.assertTrue(row['invitation_name'], 'kept for the sweep and the admin')
+        self.assertIn(rules.alert_key(self.name + '-invitation'), raised)
+        NOW[0] += timedelta(hours=25)
+        signup.sweep()
+        self.assertIsNone(TABLES['Phone Sign-up Request'][self.name]['invitation_name'], 'forgotten after its end')
+
     def test_the_admin_cannot_approve_without_the_sign_in_service_or_an_erp_account(self):
         self.confirm()
         fake.conf['cloud_signup_authentik'] = {'url': 'https://sso.example.com', 'token': 'x'}
@@ -816,7 +864,6 @@ class Decisions(unittest.TestCase):
         self.assertIn('invitation_url', self.status(), 'the next poll makes it')
 
     def test_a_replacement_phone_records_the_old_key_and_the_erp_removes_what_is_left(self):
-        SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com'}
         SERVICE[0].key('k-old', 7)
         SERVICE[0].key('k-apple', 7, OTHER_AAGUID)
         self.confirm()

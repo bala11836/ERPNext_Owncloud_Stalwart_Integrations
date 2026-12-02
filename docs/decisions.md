@@ -19,8 +19,8 @@ discussion that led to a decision is not repeated here.
   systemd-resolved. Harmless; the image now has the folders, so the lines are gone.
 - **What changes:**
   - `drop_module_dirs` now drops only the TV, radio and camera parts of `kernel/drivers/media` and refuses `cec`,
-    `rc` and `mc`, and the graphics, ACPI, platform, I2C and video folders; the build asks depmod for unknown symbols
-    and stops when a driver the thin client needs lost a dependency;
+    `rc` and `mc`, and the graphics, ACPI, platform, I2C and video folders; before dropping, the build reads Debian's own
+    module dependency list and stops when a driver the thin client needs depends on a dropped module;
   - the default `firmware_packages` add Debian's `firmware-intel-graphics` (the display and power firmware of Intel
     graphics, such as the DMC files of this PC's generation) and `firmware-amd-graphics` (AMD cards show nothing
     without it);

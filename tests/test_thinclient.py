@@ -291,6 +291,24 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('sha256sum -c', install)
         self.assertIn('mv -T', install)
 
+    def test_the_build_refuses_to_drop_what_a_needed_driver_uses(self):
+        # The first office PC lost its screen: kernel/drivers/media was dropped and i915 needs media/cec's cec.ko.
+        import subprocess
+        text = (MODULE / 'customize.sh').read_text(encoding='utf-8')
+        code = text.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        folder = Path(tempfile.mkdtemp())
+        (folder / 'check.py').write_text(code, encoding='utf-8')
+        (folder / 'modules.dep').write_text(
+            'kernel/drivers/gpu/drm/i915/i915.ko.xz: kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz '
+            'kernel/drivers/media/cec/core/cec.ko.xz\nkernel/drivers/media/cec/core/cec.ko.xz:\n'
+            'kernel/sound/core/snd.ko.xz:\n', encoding='utf-8')
+        run = lambda *drops: subprocess.run([sys.executable, str(folder / 'check.py'), str(folder / 'modules.dep'),
+                                             *drops], capture_output=True, text=True)
+        refused = run('kernel/drivers/media', 'kernel/sound')
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn('i915.ko.xz needs kernel/drivers/media/cec/core/cec.ko.xz', refused.stderr)
+        self.assertEqual(run(*tc.DEFAULTS['drop_module_dirs']).returncode, 0)
+
     def test_scripts_pin_the_build_container(self):
         for name in ('build_in_container.sh', 'qemu_netboot_test.sh'):
             text = (MODULE / name).read_text(encoding='utf-8')

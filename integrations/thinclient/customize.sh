@@ -51,22 +51,35 @@ rm -f "$root"/tmp/ipxe_*.deb
 
 echo "== kernel modules the thin client never uses"
 for kernel_dir in "$root"/usr/lib/modules/*; do
+  # A dropped folder must not hold anything a needed driver depends on. depmod run after the drop would quietly
+  # leave such a dependency out, and the driver would fail only on real hardware (the first office PC lost its
+  # screen that way: cec.ko). So check the full dependency chains in Debian's own modules.dep before dropping.
+  python3 - "$kernel_dir/modules.dep" $TC_DROP_MODULE_DIRS <<'PY'
+import re, sys
+dep_file, drops = sys.argv[1], sys.argv[2:]
+deps = {}
+for line in open(dep_file):
+    mod, _, rest = line.partition(':')
+    deps[mod.strip()] = rest.split()
+needed = re.compile(r'^kernel/(drivers/(gpu|net/ethernet|hid|bluetooth|input|usb/(host|core)|video|acpi|platform)/'
+                    r'|net/bluetooth/)')
+dropped = lambda m: any(m == d or m.startswith(d + '/') for d in drops)
+broken = set()
+for mod, chain in deps.items():
+    if needed.match(mod) and not dropped(mod):
+        for d in chain:
+            if dropped(d):
+                broken.add(f'  {mod} needs {d}')
+if broken:
+    print('a needed driver depends on a module in drop_module_dirs:', file=sys.stderr)
+    print('\n'.join(sorted(broken)[:20]), file=sys.stderr)
+    sys.exit(1)
+print(f'module check: {sum(1 for m in deps if needed.match(m))} needed drivers, none depends on a dropped folder')
+PY
   for d in $TC_DROP_MODULE_DIRS; do
     rm -rf "${kernel_dir:?}/$d"
   done
-  kver=$(basename "$kernel_dir")
-  # depmod quietly leaves out a dependency that was dropped, so a driver then fails only on real hardware (the
-  # first office PC lost its screen that way). Ask depmod for unknown symbols and stop the build when a driver the
-  # thin client needs is missing one.
-  in_root depmod -a -e -F "/boot/System.map-$kver" "$kver" 2> "$work/depmod.log" || true
-  broken=$(grep -E 'needs unknown symbol' "$work/depmod.log" | grep -E \
-    'kernel/drivers/(gpu|net/ethernet|hid|bluetooth|input|usb/(host|core)|video|acpi)/|kernel/net/bluetooth/' || true)
-  if [ -n "$broken" ]; then
-    echo "a needed driver lost a dependency to drop_module_dirs:" >&2
-    echo "$broken" | sed -E 's#^.*/kernel/#  kernel/#' | sort -u | head -20 >&2
-    exit 1
-  fi
-  echo "depmod: $(grep -c 'needs unknown symbol' "$work/depmod.log" || true) unknown-symbol warnings, none in needed drivers"
+  in_root depmod -a "$(basename "$kernel_dir")"
 done
 
 if [ "$TC_DROP_WIFI_FIRMWARE" = yes ]; then

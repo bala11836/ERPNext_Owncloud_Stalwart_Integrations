@@ -5,6 +5,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
 import com.example.erp.core.GetRequest
+import com.example.erp.core.KeyScope
 import com.example.erp.core.WebAuthn
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -24,7 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * One test per app row of the path table in `AppKey.kt` (PK15-PK24), against a software chip: the computer has no
+ * One test per app row of the path table in `AppKey.kt` (PK15-PK24, PK28), against a software chip: the computer has no
  * key store. Only a real phone shows the attestation chain, StrongBox, the fingerprint question and the chip
  * destroying a key when a fingerprint is added.
  */
@@ -33,15 +34,18 @@ import org.robolectric.annotation.Config
 class AppKeyTest {
     private val app = RuntimeEnvironment.getApplication()
     private val chip = SoftChip()
-    private val key = AppKey(app, chip)
+    private var lockKey = true
+    private val key = AppKey(app, chip) { lockKey }
     private val rp = "example.com"
     private val web = "https://$rp"
-    private val aaguid = "00112233-4455-6677-8899-aabbccddeeff"
+    private val scope = KeyScope.of(rp)!!
     private var asked = 0
+    private val titles = mutableListOf<String>()
 
     /** A match: the stand-in for one real fingerprint. */
-    private val touch: AskFingerprint = { _, signature, done, onMatch ->
+    private val touch: AskFingerprint = { title, signature, done, onMatch ->
         asked++
+        titles += title
         done(onMatch(signature))
     }
     private val cancel: AskFingerprint = { _, _, done, _ ->
@@ -54,18 +58,23 @@ class AppKeyTest {
         app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun create(user: ByteArray = byteArrayOf(1)) = CreateRequest.own(rp, web, ByteArray(32) { 1 }, user, aaguid)!!
-    private fun get(vararg allow: ByteArray) = GetRequest.own(rp, web, ByteArray(32) { 2 }, allow.toList())!!
+    private fun create(user: ByteArray = byteArrayOf(1), algorithms: List<Long> = listOf(-7L), excluded: List<ByteArray> = emptyList()) =
+        CreateRequest.own(scope, rp, web, ByteArray(32) { 1 }, user, algorithms, excluded)!!
+    private fun get(vararg allow: ByteArray) = GetRequest.own(scope, rp, web, ByteArray(32) { 2 }, allow.toList())!!
 
-    private fun make(user: ByteArray = byteArrayOf(1), ask: AskFingerprint = touch): KeyOutcome<Created> {
+    private fun make(user: ByteArray = byteArrayOf(1), ask: AskFingerprint = touch, request: CreateRequest = create(user)): KeyOutcome<Created> {
         var result: KeyOutcome<Created>? = null
-        key.makeCredential(create(user), ask) { result = it }
+        key.makeCredential(request, ask) { result = it }
         return result!!
     }
 
-    private fun signIn(request: GetRequest, ask: AskFingerprint = touch): KeyOutcome<com.example.erp.core.Asserted> {
+    /** Made, and the server took it (the route's upload succeeded). */
+    private fun registered(user: ByteArray = byteArrayOf(1)): Created =
+        (make(user) as KeyOutcome.Done).value.also { assertTrue(key.confirmed(it.credentialId)) }
+
+    private fun signIn(request: GetRequest, ask: AskFingerprint = touch, title: String = AppKey.SIGN): KeyOutcome<com.example.erp.core.Asserted> {
         var result: KeyOutcome<com.example.erp.core.Asserted>? = null
-        key.getAssertion(request, ask) { result = it }
+        key.getAssertion(request, ask, title) { result = it }
         return result!!
     }
 
@@ -85,7 +94,11 @@ class AppKeyTest {
         assertArrayEquals(WebAuthn.registrationData(rp, create().aaguid, made.credentialId, chip.keys[alias]!!.public as ECPublicKey), made.authenticatorData)
         assertTrue(verify(chip.keys[alias]!!, made.authenticatorData + WebAuthn.sha256(made.clientDataJson!!), made.signature))
         assertEquals(listOf("leaf", "root"), made.chain.map { String(it) })
+        assertEquals("kept as new until the server takes it", mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ new"), records())
+        assertTrue(key.confirmed(made.credentialId))
         assertEquals(mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ"), records())
+        assertEquals(listOf(AppKey.MAKE), titles)
+        assertTrue("sir's AAGUID", made.authenticatorData.copyOfRange(37, 53).contentEquals(WebAuthn.aaguid(KeyScope.AAGUID)))
     }
 
     @Test
@@ -97,23 +110,37 @@ class AppKeyTest {
         assertEquals("missed", (make(ask = missed) as KeyOutcome.Trouble).sentence)
         assertTrue(chip.keys.isEmpty())
         assertTrue(records().isEmpty())
+        // No lock key: nothing is made and no fingerprint asked, so a miss can never erase a lock key that never existed.
+        lockKey = false
+        asked = 0
+        assertEquals(AppKey.NO_LOCK, (make() as KeyOutcome.Trouble).sentence)
+        assertEquals(AppKey.NO_LOCK, (signIn(get()) as KeyOutcome.Trouble).sentence)
+        assertEquals(0, asked)
+        assertTrue(chip.keys.isEmpty())
     }
 
     @Test
-    fun pk17MakingAgainReplacesTheOldKeyOnlyOnceTheNewOneIsMade() {
-        val first = (make() as KeyOutcome.Done).value
+    fun pk17TheOldKeyStaysUntilTheServerTookTheNewOne() {
+        val first = registered()
         assertEquals(KeyOutcome.Cancelled, make(ask = cancel))
         assertEquals("a cancelled new key never costs the old one", 1, chip.keys.size)
-        assertTrue(signIn(get()) is KeyOutcome.Done)
+        // A new key made while the old one exists, and the upload fails: both stay, and the old key still signs.
         val second = (make() as KeyOutcome.Done).value
+        assertEquals(2, chip.keys.size)
+        assertArrayEquals("the server named only the old key", first.credentialId, (signIn(get(first.credentialId)) as KeyOutcome.Done).value.credentialId)
+        assertArrayEquals("no names: the confirmed key, not the new one", first.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
+        // The route reports the server took it: only now the old key goes.
+        assertTrue(key.confirmed(second.credentialId))
         assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(second.credentialId)), chip.keys.keys)
         assertEquals(KeyOutcome.Gone, signIn(get(first.credentialId)))
+        assertArrayEquals(second.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
+        assertTrue("an unknown key is not confirmed", !key.confirmed(ByteArray(16) { 9 }))
     }
 
     @Test
     fun pk18EachAccountHasItsOwnKey() {
-        val a = (make(byteArrayOf(1)) as KeyOutcome.Done).value
-        val b = (make(byteArrayOf(2)) as KeyOutcome.Done).value
+        val a = registered(byteArrayOf(1))
+        val b = registered(byteArrayOf(2))
         assertEquals(2, chip.keys.size)
         val signed = (signIn(get(b.credentialId)) as KeyOutcome.Done).value
         assertArrayEquals(b.credentialId, signed.credentialId)
@@ -129,7 +156,7 @@ class AppKeyTest {
         assertEquals(KeyOutcome.Gone, signIn(get()))
         make()
         assertEquals("not one the server names", KeyOutcome.Gone, signIn(get(ByteArray(16) { 9 })))
-        assertEquals(KeyOutcome.Gone, signIn(GetRequest.own("other.example", "https://" + "other.example", ByteArray(32), emptyList())!!))
+        assertEquals(KeyOutcome.Gone, signIn(GetRequest.fromHybrid(KeyScope.of("other.example")!!, "other.example", ByteArray(32), emptyList())!!))
         assertEquals("only the making asked", 1, asked)
     }
 
@@ -158,8 +185,8 @@ class AppKeyTest {
 
     @Test
     fun pk22TwoKeysAndNoNameIsTrouble() {
-        make(byteArrayOf(1))
-        make(byteArrayOf(2))
+        registered(byteArrayOf(1))
+        registered(byteArrayOf(2))
         assertEquals(AppKey.MANY, (signIn(get()) as KeyOutcome.Trouble).sentence)
     }
 
@@ -186,11 +213,56 @@ class AppKeyTest {
         app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().putString(WebAuthn.b64url(ByteArray(16)), "$rp not-base64!").commit()
         assertEquals(AppKey.DAMAGED, (signIn(get()) as KeyOutcome.Trouble).sentence)
         assertEquals(0, asked)
-        // A new key for the person clears it.
-        make()
+        // A new key for the person, once the server took it, clears it.
+        registered()
         assertEquals(1, records().size)
         assertNull(records()[WebAuthn.b64url(ByteArray(16))])
         assertTrue(signIn(get()) is KeyOutcome.Done)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AppKeyRequestTest {
+    private val app = RuntimeEnvironment.getApplication()
+    private val chip = SoftChip()
+    private val key = AppKey(app, chip) { true }
+    private val scope = KeyScope.of("example.com")!!
+    private var asked = 0
+    private val touch: AskFingerprint = { _, signature, done, onMatch ->
+        asked++
+        done(onMatch(signature))
+    }
+
+    @Test
+    fun pk28AKeyTheServerAlreadyHoldsOrNoEs256MakesNothing() {
+        app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        fun make(request: CreateRequest): KeyOutcome<Created> {
+            var result: KeyOutcome<Created>? = null
+            key.makeCredential(request, touch) { result = it }
+            return result!!
+        }
+        val held = (make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), emptyList())!!) as KeyOutcome.Done).value
+        assertEquals(1, asked)
+        assertEquals(KeyOutcome.AlreadyRegistered, make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(held.credentialId))!!))
+        assertEquals(KeyOutcome.NotSupported, make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-257L), emptyList())!!))
+        assertEquals("no fingerprint asked, nothing made", 1, asked)
+        assertEquals(1, chip.keys.size)
+        // Another key named as registered (from another phone) does not stop this one.
+        assertTrue(make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(ByteArray(16) { 5 }))!!) is KeyOutcome.Done)
+    }
+
+    @Test
+    fun theQrRoutesQuestionHasItsOwnTitle() {
+        app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        val titles = mutableListOf<String>()
+        val ask: AskFingerprint = { title, signature, done, onMatch ->
+            titles += title
+            done(onMatch(signature))
+        }
+        key.makeCredential(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), emptyList())!!, ask) {}
+        key.getAssertion(GetRequest.fromHybrid(scope, "example.com", ByteArray(32), emptyList())!!, ask, AppKey.SIGN_ON_COMPUTER) {}
+        assertEquals(listOf(AppKey.MAKE, "Sign in on the computer"), titles)
     }
 }
 

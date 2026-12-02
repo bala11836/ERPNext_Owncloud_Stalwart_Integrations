@@ -74,6 +74,11 @@ android {
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(linkPath)) { "erpAppLinkPath must be a plain path" }
         buildConfigField("String", "APP_LINK_HOST", "\"$linkHost\"")
         buildConfigField("String", "APP_LINK_PATH", "\"$linkPath\"")
+        // The app's own sign-in key (P82): the one relying party its keys are for, this deployment's sign-in host. Set
+        // privately (erpSignInHost), never in this repository. Empty: no sign-in key is made or used.
+        val signInHost = providers.gradleProperty("erpSignInHost").getOrElse("")
+        require(Regex("([a-z0-9]([a-z0-9.-]*[a-z0-9])?)?").matches(signInHost)) { "erpSignInHost must be a host name in small letters and nothing else" }
+        buildConfigField("String", "SIGN_IN_HOST", "\"$signInHost\"")
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
         // Alerts: the four values Google's messaging needs to know this app. Set privately like the server address

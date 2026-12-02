@@ -477,7 +477,8 @@ class Account(
     /**
      * Sign-out, and a different person signing in (S24). Wiped, all of it:
      * 1. the attempt in the browser and a sign-in waiting in memory;
-     * 2. the fingerprint key, its locked data key and the count of misses (`PhoneLock.forget`);
+     * 2. the fingerprint key, its locked data key and the count of misses, and the app's own sign-in keys (P82)
+     *    with their records (`PhoneLock.forget`, which calls `AppKey.forget`);
      * 3. the safe, whole: the tokens, the server's last start answer (person, roles, sites, settings), the test note;
      * 4. the open app (the data key in memory is overwritten);
      * 5. every alert on the phone, the reminder alarm and what the alerts remembered;

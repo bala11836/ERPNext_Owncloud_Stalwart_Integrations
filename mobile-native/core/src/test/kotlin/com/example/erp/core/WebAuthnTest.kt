@@ -16,7 +16,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** One test per row of the path table in `WebAuthn.kt` (PK1-PK14), the CBOR examples of RFC 8949 appendix A, and the P82 trial's vectors. */
+/** One test per row of the path table in `WebAuthn.kt` (PK1-PK14, PK25-PK27), the CBOR examples of RFC 8949 appendix A, and the P82 trial's vectors. */
 class WebAuthnTest {
     private val rp = "example.com"
     private val web = "https://$rp"
@@ -27,8 +27,15 @@ class WebAuthnTest {
     private fun p256(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     private fun hex(text: String): ByteArray = text.replace(" ", "").chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun hexOf(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
-    private fun create(rpId: String = rp, origin: String = web, chall: ByteArray = challenge, handle: ByteArray = user, aaguid: String? = aaguidText) =
-        CreateRequest.own(rpId, origin, chall, handle, aaguid)
+    private val scope = KeyScope.of(rp, aaguidText)!!
+    private val es256 = listOf(-7L)
+    private val none = emptyList<ByteArray>()
+
+    /** A request made by the app itself; the scope follows a well-formed [rpId] here, so the other rows are tested alone. */
+    private fun create(rpId: String = rp, origin: String = web, chall: ByteArray = challenge, handle: ByteArray = user, aaguid: String? = aaguidText): CreateRequest? {
+        val own = KeyScope.of(if (WebAuthn.rpIdOk(rpId)) rpId else rp, aaguid ?: return null) ?: return null
+        return CreateRequest.own(own, rpId, origin, chall, handle, es256, none)
+    }
 
     @Test
     fun cborMatchesTheExamplesOfRfc8949() {
@@ -91,7 +98,8 @@ class WebAuthnTest {
             ".example.com", "example.com.", "-a.example.com", "10.0.0.1", "ex ample.com", "exämple.com")) {
             assertTrue(bad, !WebAuthn.rpIdOk(bad))
             assertNull(bad, create(rpId = bad))
-            assertNull(bad, GetRequest.supplied(bad, null, ByteArray(32), emptyList()))
+            assertNull(bad, GetRequest.fromHybrid(scope, bad, ByteArray(32), emptyList()))
+            assertNull(bad, KeyScope.of(bad))
         }
     }
 
@@ -99,14 +107,22 @@ class WebAuthnTest {
     fun pk2OriginIsTheRelyingPartysOwnOrAnAndroidApp() {
         val app = WebAuthn.APK_ORIGIN + "A".repeat(42) + "_"
         for (good in listOf(web, "https://" + "sign-in.$rp", "https://$rp:8443", app)) assertNotNull(good, create(origin = good))
-        for (bad in listOf("http://$rp", "https://" + "not$rp", "https://$rp.evil.example", "https://$rp/", "https://$rp:", "https://$rp:123456",
+        for (bad in listOf("http://$rp", "https://" + "not$rp", "https://$rp.evil.example", "https://$rp//", "https://$rp:", "https://$rp:123456",
+            "https://$rp:443", "https://$rp:0", "https://$rp:08443", "https://$rp:65536",
             "https://" + "user@$rp", "https://", WebAuthn.APK_ORIGIN + "A".repeat(42), WebAuthn.APK_ORIGIN + "A".repeat(42) + "=", "android:$rp", "")) {
             assertNull(bad, create(origin = bad))
-            assertNull(bad, GetRequest.own(rp, bad, challenge, emptyList()))
-            assertNull(bad, CreateRequest.supplied(rp, bad, ByteArray(32), user, aaguidText))
+            assertNull(bad, GetRequest.own(scope, rp, bad, challenge, emptyList()))
+            assertNull(bad, CreateRequest.supplied(scope, rp, bad, ByteArray(32), user, es256, none))
         }
         // A browser's verified origin is a website: an app origin is never taken from a caller.
-        assertNull(CreateRequest.supplied(rp, app, ByteArray(32), user, aaguidText))
+        assertNull(CreateRequest.supplied(scope, rp, app, ByteArray(32), user, es256, none))
+        // One trailing "/" from a verified caller (Credential Manager may hand it) is dropped before the comparison;
+        // where the app writes the client data itself, it is refused.
+        assertNotNull(CreateRequest.supplied(scope, rp, "$web/", ByteArray(32), user, es256, none))
+        assertNotNull(GetRequest.supplied(scope, rp, "https://" + "sign-in.$rp/", ByteArray(32), none))
+        assertNotNull(GetRequest.supplied(scope, rp, web, ByteArray(32), none))
+        assertNull(create(origin = "$web/"))
+        assertNull(GetRequest.supplied(scope, rp, "$web//", ByteArray(32), none))
     }
 
     @Test
@@ -115,7 +131,7 @@ class WebAuthnTest {
         assertNotNull(create(chall = ByteArray(16)))
         assertNotNull(create(chall = ByteArray(1024)))
         assertNull(create(chall = ByteArray(1025)))
-        assertNull(GetRequest.own(rp, web, ByteArray(15), emptyList()))
+        assertNull(GetRequest.own(scope, rp, web, ByteArray(15), emptyList()))
     }
 
     @Test
@@ -123,7 +139,7 @@ class WebAuthnTest {
         assertNull(create(handle = ByteArray(0)))
         assertNotNull(create(handle = ByteArray(64)))
         assertNull(create(handle = ByteArray(65)))
-        assertNull(CreateRequest.supplied(rp, web, ByteArray(32), ByteArray(65), aaguidText))
+        assertNull(CreateRequest.supplied(scope, rp, web, ByteArray(32), ByteArray(65), es256, none))
     }
 
     @Test
@@ -136,7 +152,7 @@ class WebAuthnTest {
             "{0112233-4455-6677-8899-aabbccddeef}")) {
             assertNull("$bad", WebAuthn.aaguid(bad))
             assertNull("$bad", create(aaguid = bad))
-            assertNull("$bad", CreateRequest.supplied(rp, web, ByteArray(32), user, bad))
+            assertNull("$bad", KeyScope.of(rp, bad ?: ""))
         }
     }
 
@@ -149,7 +165,7 @@ class WebAuthnTest {
         assertArrayEquals(WebAuthn.sha256(made.json!!), made.hash)
         assertEquals("{\"type\":\"webauthn.get\",\"challenge\":\"-_8\",\"origin\":\"$web\",\"crossOrigin\":false}",
             String(WebAuthn.clientData(WebAuthn.GET, byteArrayOf(-5, -1), web), Charsets.UTF_8))
-        assertTrue(String(GetRequest.own(rp, web, challenge, emptyList())!!.clientData.json!!, Charsets.UTF_8).startsWith("{\"type\":\"webauthn.get\""))
+        assertTrue(String(GetRequest.own(scope, rp, web, challenge, emptyList())!!.clientData.json!!, Charsets.UTF_8).startsWith("{\"type\":\"webauthn.get\""))
         // CCDToString: quote and backslash escaped, controls as \u and four lower-case hex digits, the rest as it is.
         assertEquals("\"a\\\"b\\\\c\\u000a\\u001f\u007fé😀\"", WebAuthn.ccd("a\"b\\c\n\u001f\u007fé😀"))
     }
@@ -157,15 +173,21 @@ class WebAuthnTest {
     @Test
     fun pk7AHashFromAVerifiedCallerIsUsedAsItIs() {
         val hash = ByteArray(32) { 4 }
-        val browser = CreateRequest.supplied(rp, "https://" + "sign-in.$rp", hash, user, aaguidText)!!
+        val browser = CreateRequest.supplied(scope, rp, "https://" + "sign-in.$rp", hash, user, es256, none)!!
         assertNull("no client data is invented", browser.clientData.json)
         assertArrayEquals(hash, browser.clientData.hash)
         hash[0] = 9
         assertEquals("kept as it was given", 4, browser.clientData.hash[0].toInt())
-        assertNotNull("the computer's browser on the own QR route checks its origin itself", GetRequest.supplied(rp, null, hash, emptyList()))
-        assertNull(GetRequest.supplied(rp, web, ByteArray(31), emptyList()))
-        assertNull(GetRequest.supplied(rp, web, ByteArray(33), emptyList()))
-        assertNull("another website's verified browser", GetRequest.supplied(rp, "https://" + "other.example", hash, emptyList()))
+        // The own QR route has its own factory: a missing verification can never pass as the QR case.
+        val computer = GetRequest.fromHybrid(scope, rp, hash, emptyList())!!
+        assertNull(computer.clientData.json)
+        assertArrayEquals(hash, computer.clientData.hash)
+        assertNotNull(CreateRequest.fromHybrid(scope, rp, hash, user, es256, none))
+        for (size in listOf(31, 33)) {
+            assertNull(GetRequest.supplied(scope, rp, web, ByteArray(size), emptyList()))
+            assertNull(GetRequest.fromHybrid(scope, rp, ByteArray(size), emptyList()))
+        }
+        assertNull("another website's verified browser", GetRequest.supplied(scope, rp, "https://" + "other.example", hash, emptyList()))
         assertRefused { WebAuthn.signedBytes(ByteArray(37), ByteArray(31)) }
     }
 
@@ -250,7 +272,7 @@ class WebAuthnTest {
         assertTrue(verify(key, authData + WebAuthn.sha256(made.clientDataJson!!), statement["sig"] as ByteArray))
         assertTrue("a changed client data fails", !verify(key, authData + WebAuthn.sha256(made.clientDataJson!! + 0), statement["sig"] as ByteArray))
         // At sign-in.
-        val get = GetRequest.own(rp, web, ByteArray(32) { 5 }, emptyList())!!
+        val get = GetRequest.own(scope, rp, web, ByteArray(32) { 5 }, emptyList())!!
         val signed = WebAuthn.assertionData(get.rpId)
         assertTrue(verify(key, signed + WebAuthn.sha256(get.clientData.json!!), sign(pair, WebAuthn.signedBytes(signed, get.clientData.hash))))
     }
@@ -264,9 +286,9 @@ class WebAuthnTest {
     fun pk13OnlyAKeyTheServerNamesIsUsed() {
         val mine = ByteArray(16) { 1 }
         val other = ByteArray(16) { 2 }
-        assertTrue(GetRequest.own(rp, web, challenge, emptyList())!!.allows(mine))
-        assertTrue(GetRequest.own(rp, web, challenge, listOf(other, mine))!!.allows(mine))
-        assertTrue(!GetRequest.own(rp, web, challenge, listOf(other))!!.allows(mine))
+        assertTrue(GetRequest.own(scope, rp, web, challenge, emptyList())!!.allows(mine))
+        assertTrue(GetRequest.own(scope, rp, web, challenge, listOf(other, mine))!!.allows(mine))
+        assertTrue(!GetRequest.own(scope, rp, web, challenge, listOf(other))!!.allows(mine))
     }
 
     @Test
@@ -277,8 +299,45 @@ class WebAuthnTest {
         assertEquals(37 + 16 + 2 + 1023 + 77, WebAuthn.registrationData(rp, aaguid, ByteArray(1023), key).size)
         assertEquals("1023 is 03ff", "03ff", hexOf(WebAuthn.registrationData(rp, aaguid, ByteArray(1023), key).copyOfRange(53, 55)))
         assertRefused { WebAuthn.registrationData(rp, aaguid, ByteArray(1024), key) }
-        assertNull(GetRequest.own(rp, web, challenge, listOf(ByteArray(1024))))
-        assertNull(GetRequest.own(rp, web, challenge, listOf(ByteArray(0))))
+        assertNull(GetRequest.own(scope, rp, web, challenge, listOf(ByteArray(1024))))
+        assertNull(GetRequest.own(scope, rp, web, challenge, listOf(ByteArray(0))))
+    }
+
+    @Test
+    fun pk25OnlyThisDeploymentsSignInHostOnEveryRoute() {
+        val other = "other.example"
+        assertNull(CreateRequest.own(scope, other, "https://$other", challenge, user, es256, none))
+        assertNull(CreateRequest.supplied(scope, other, "https://$other", ByteArray(32), user, es256, none))
+        assertNull(CreateRequest.fromHybrid(scope, other, ByteArray(32), user, es256, none))
+        assertNull(GetRequest.own(scope, other, "https://$other", challenge, none))
+        assertNull(GetRequest.supplied(scope, other, "https://$other", ByteArray(32), none))
+        assertNull("the QR route too", GetRequest.fromHybrid(scope, other, ByteArray(32), none))
+        assertNull("a parent of the sign-in host is another relying party", GetRequest.fromHybrid(KeyScope.of("sign-in.$rp")!!, rp, ByteArray(32), none))
+        assertNull("no sign-in host set", KeyScope.of(""))
+        assertEquals(rp, scope.rpId)
+    }
+
+    @Test
+    fun pk26TheServersKeyKindsAndHeldKeysAreCarried() {
+        val held = ByteArray(16) { 6 }
+        val request = CreateRequest.own(scope, rp, web, challenge, user, listOf(-8L, -7L, -257L), listOf(held))!!
+        assertTrue(request.takesEs256)
+        assertTrue(request.excludes(held))
+        assertTrue(!request.excludes(ByteArray(16) { 7 }))
+        assertTrue(!CreateRequest.own(scope, rp, web, challenge, user, listOf(-257L), none)!!.takesEs256)
+        assertTrue(!CreateRequest.fromHybrid(scope, rp, ByteArray(32), user, emptyList(), none)!!.takesEs256)
+        assertNull(CreateRequest.own(scope, rp, web, challenge, user, es256, listOf(ByteArray(1024))))
+    }
+
+    @Test
+    fun pk27SirsAaguidIsWrittenOnceAndParses() {
+        assertEquals("3afe8bda-553a-4a9d-bf07-f7a98be90bd6", KeyScope.AAGUID)
+        assertEquals("3afe8bda553a4a9dbf07f7a98be90bd6", hexOf(KeyScope.of(rp)!!.aaguid))
+        assertEquals("3afe8bda553a4a9dbf07f7a98be90bd6", hexOf(CreateRequest.own(KeyScope.of(rp)!!, rp, web, challenge, user, es256, none)!!.aaguid))
+        // Written nowhere else in the app's code.
+        val sources = java.io.File("src/main/kotlin").walk().filter { it.extension == "kt" } +
+            java.io.File("../app/src/main/kotlin").walk().filter { it.extension == "kt" }
+        assertEquals(listOf("WebAuthn.kt"), sources.filter { "3afe8bda" in it.readText() }.map { it.name }.toList())
     }
 
     private fun sign(pair: KeyPair, bytes: ByteArray): ByteArray =

@@ -18,23 +18,27 @@ import java.util.Base64
  * differences, both stricter: map keys are sorted into canonical order instead of kept as given (the same bytes for
  * every structure here), and the client data the app writes itself follows the spec's serialisation exactly.
  *
- * The client data comes one of two ways, so every route fits: the app writes it itself ([CreateRequest.own]: the app
- * signing in for itself), or a caller that Android verified hands only its hash ([CreateRequest.supplied]: the
- * phone's browser or Google Play services through the passkey service on Android 14+, or the computer's browser
- * through the app's own QR route). Verifying that caller is the route's job (the trial's `Caller.kt`), before a
- * request is built.
+ * The client data comes one of three ways, so every route fits: the app writes it itself ([CreateRequest.own]: the
+ * app signing in for itself); a caller whose origin Android verified hands its hash ([CreateRequest.supplied]: the
+ * phone's browser or Google Play services through the passkey service on Android 14+); or the computer's browser
+ * hands its hash through the app's own QR route ([CreateRequest.fromHybrid], where the browser checks its own origin
+ * and Bluetooth proves nearness). Verifying the caller is the route's job (the trial's `Caller.kt`), before a request
+ * is built; a missing verification can never pass as the QR case, because that case has its own factory.
+ *
+ * Every request is for one relying party only, this deployment's own sign-in host ([KeyScope], a private setting):
+ * P82 keys exist for our sign-in service and nothing else.
  *
  * Path table (one test per row in `WebAuthnTest`; the app's rows PK15-PK24 are in `AppKey`):
  *
  * | Row  | Way in | Result |
  * |:--|:--|:--|
  * | PK1  | relying-party ID not a lower-case host name with a dot (scheme, path, port, upper case, empty label, an IP, a bare ending) | refused: no request |
- * | PK2  | origin not https on that host or below it, and (only where the app writes the client data) not an Android app origin | refused |
+ * | PK2  | origin not https on that host or below it, and (only where the app writes the client data) not an Android app origin; an explicit port 443 or 0; a verified caller's origin may end in one "/" | refused; the "/" is dropped before the comparison |
  * | PK3  | challenge shorter than 16 or longer than 1024 bytes | refused |
  * | PK4  | user handle empty or longer than 64 bytes | refused |
  * | PK5  | AAGUID missing, not 8-4-4-4-12 hex, or all zero | refused; a good one is its 16 bytes in order |
  * | PK6  | client data the app writes | exactly type, challenge (base64url), origin, crossOrigin false, in that order, escaped as the spec says |
- * | PK7  | a hash handed by a verified caller | used as it is when it is 32 bytes and the caller's origin may use the relying party; no client data is invented |
+ * | PK7  | a hash handed by a verified caller (`supplied`, an origin required) or by the computer's browser (`fromHybrid`) | used as it is when it is 32 bytes and the origin may use the relying party; no client data is invented |
  * | PK8  | authenticator data when the key is made | rpIdHash, flags UP UV AT (BE, BS, ED off), counter 0, AAGUID, ID length, ID, COSE key |
  * | PK9  | the public key | COSE EC2, alg -7, P-256, x and y 32 bytes each, canonical order; any other curve refused |
  * | PK10 | attestation object | canonical CBOR: fmt `android-key`, attStmt {alg -7, sig, x5c leaf first}, authData; no chain refused |
@@ -42,6 +46,9 @@ import java.util.Base64
  * | PK12 | authenticator data at sign-in | rpIdHash, flags UP UV only, counter 0, nothing more |
  * | PK13 | the server names which keys it takes | a key it does not name is not used; no names: any key of that relying party |
  * | PK14 | credential ID | 16 to 1023 bytes, else refused |
+ * | PK25 | a relying party other than this deployment's sign-in host, on any route; no sign-in host set | refused: no request |
+ * | PK26 | the key kinds the server takes (`pubKeyCredParams`) and the keys it already holds (`excludeCredentials`) | carried in the request; the app refuses without ES256 (-7) and when it holds an excluded key |
+ * | PK27 | sir's AAGUID | written once, in [KeyScope.AAGUID], and parses to its 16 bytes |
  *
  * The counter is always 0: the phone's chip keeps no counter, and the key cannot be copied out of it, so a counter
  * would prove nothing (WebAuthn allows 0, "not supported"). The server must accept 0.
@@ -95,19 +102,22 @@ object WebAuthn {
 
     /**
      * PK2: the relying party's own https origin (or one below it), or, when the app writes the client data itself, an
-     * Android app's origin.
+     * Android app's origin. A [verifiedCaller]'s origin is a website's, never an app's.
      */
-    fun originOk(origin: String, rpId: String, appOrigin: Boolean = true): Boolean {
-        if (appOrigin && origin.startsWith(APK_ORIGIN)) {
+    fun originOk(origin: String, rpId: String, verifiedCaller: Boolean = false): Boolean {
+        if (!verifiedCaller && origin.startsWith(APK_ORIGIN)) {
             val hash = origin.removePrefix(APK_ORIGIN)
             return hash.length == 43 && hash.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
         }
-        if (!origin.startsWith(HTTPS)) return false
-        val authority = origin.removePrefix(HTTPS)
+        // A verified caller (Credential Manager) may hand its origin with a trailing "/": one is dropped there, never elsewhere.
+        val web = if (verifiedCaller) origin.removeSuffix("/") else origin
+        if (!web.startsWith(HTTPS)) return false
+        val authority = web.removePrefix(HTTPS)
         val host = authority.substringBefore(':')
         if (':' in authority) {
             val port = authority.substringAfter(':')
-            if (port.length !in 1..5 || !port.all { it in '0'..'9' }) return false
+            // The spec writes no port for 443, so ":443" (and ":0", or a leading zero) never comes from a real browser.
+            if (port.length !in 1..5 || !port.all { it in '0'..'9' } || port.startsWith('0') || port == "443" || port.toInt() > 65535) return false
         }
         return rpIdOk(host) && rpIdOk(rpId) && (host == rpId || host.endsWith(".$rpId"))
     }
@@ -175,8 +185,25 @@ object WebAuthn {
 }
 
 /**
- * The client data a key signs: [json] when the app wrote it, null when a verified caller handed only its [hash] (the
- * server then reads the client data from that caller, not from the app).
+ * Which relying party and AAGUID this build's sign-in keys are for (PK25, PK27): the deployment's own sign-in host,
+ * from the private settings, and sir's AAGUID. Every request is checked against it.
+ */
+class KeyScope private constructor(val rpId: String, val aaguid: ByteArray) {
+    companion object {
+        /** Sir's fixed AAGUID for ERP Mobile (P82 contract, 2 Dec 2026; not secret). The one place it is written. */
+        const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"
+
+        /** Null when no sign-in host is set, or it is not a plain host name: then no key is made or used. */
+        fun of(signInHost: String, aaguid: String = AAGUID): KeyScope? {
+            val id = WebAuthn.aaguid(aaguid) ?: return null
+            return if (WebAuthn.rpIdOk(signInHost)) KeyScope(signInHost, id) else null
+        }
+    }
+}
+
+/**
+ * The client data a key signs: [json] when the app wrote it, null when a caller handed only its [hash] (the server
+ * then reads the client data from that caller, not from the app).
  */
 class ClientData private constructor(val json: ByteArray?, val hash: ByteArray) {
     companion object {
@@ -186,34 +213,57 @@ class ClientData private constructor(val json: ByteArray?, val hash: ByteArray) 
             return WebAuthn.clientData(type, challenge, origin).let { ClientData(it, WebAuthn.sha256(it)) }
         }
 
-        /**
-         * PK2, PK7: a verified caller hands its hash. [verifiedOrigin] is the origin Android verified for a browser on
-         * the passkey service, and must be the relying party's; null only for a computer's browser on the app's own
-         * QR route, which (as the FIDO standard says) checks its origin against the relying party itself.
-         */
-        internal fun supplied(rpId: String, verifiedOrigin: String?, hash: ByteArray): ClientData? {
-            if (verifiedOrigin != null && !WebAuthn.originOk(verifiedOrigin, rpId, appOrigin = false)) return null
-            if (hash.size != 32) return null
-            return ClientData(null, hash.copyOf())
-        }
+        /** PK2, PK7: a caller Android verified hands its hash and its origin, which must be the relying party's. */
+        internal fun supplied(rpId: String, verifiedOrigin: String, hash: ByteArray): ClientData? =
+            if (WebAuthn.originOk(verifiedOrigin, rpId, verifiedCaller = true)) fromHybrid(hash) else null
+
+        /** PK7: the computer's browser on the app's own QR route hands its hash; it checks its origin itself. */
+        internal fun fromHybrid(hash: ByteArray): ClientData? = if (hash.size == 32) ClientData(null, hash.copyOf()) else null
     }
 }
 
-/** What the server asks for when the person's key is made. Built only through [own] or [supplied], so it is always one WebAuthn allows. */
-class CreateRequest private constructor(val rpId: String, val clientData: ClientData, val userHandle: ByteArray, val aaguid: ByteArray) {
+/**
+ * What the server asks for when the person's key is made. Built only through [own], [supplied] or [fromHybrid], so it
+ * is always one WebAuthn and P82 allow. [algorithms] are the server's `pubKeyCredParams` algorithms, [excluded] its
+ * `excludeCredentials` (PK26).
+ */
+class CreateRequest private constructor(
+    val rpId: String,
+    val clientData: ClientData,
+    val userHandle: ByteArray,
+    val aaguid: ByteArray,
+    val algorithms: List<Long>,
+    val excluded: List<ByteArray>,
+) {
+    /** The server takes the only kind of key this app makes. */
+    val takesEs256: Boolean get() = WebAuthn.ES256 in algorithms
+
+    fun excludes(credentialId: ByteArray): Boolean = excluded.any { it.contentEquals(credentialId) }
+
     companion object {
-        /** The app writes the client data. Null when any part is not what WebAuthn and P82 allow (PK1-PK6): unreadable, nothing is made. */
-        fun own(rpId: String, origin: String, challenge: ByteArray, userHandle: ByteArray, aaguid: String?): CreateRequest? =
-            of(rpId, userHandle, aaguid) { ClientData.own(WebAuthn.CREATE, rpId, origin, challenge) }
+        /** The app writes the client data. Null when any part is not allowed (PK1-PK6, PK25): unreadable, nothing is made. */
+        fun own(
+            scope: KeyScope, rpId: String, origin: String, challenge: ByteArray, userHandle: ByteArray,
+            algorithms: List<Long>, excluded: List<ByteArray>,
+        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded) { ClientData.own(WebAuthn.CREATE, rpId, origin, challenge) }
 
-        /** A verified caller handed the client data's hash (PK7). */
-        fun supplied(rpId: String, verifiedOrigin: String?, clientDataHash: ByteArray, userHandle: ByteArray, aaguid: String?): CreateRequest? =
-            of(rpId, userHandle, aaguid) { ClientData.supplied(rpId, verifiedOrigin, clientDataHash) }
+        /** A caller Android verified handed the client data's hash and its origin (PK7). */
+        fun supplied(
+            scope: KeyScope, rpId: String, verifiedOrigin: String, clientDataHash: ByteArray, userHandle: ByteArray,
+            algorithms: List<Long>, excluded: List<ByteArray>,
+        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded) { ClientData.supplied(rpId, verifiedOrigin, clientDataHash) }
 
-        private fun of(rpId: String, userHandle: ByteArray, aaguid: String?, clientData: () -> ClientData?): CreateRequest? {
-            val id = WebAuthn.aaguid(aaguid) ?: return null
-            if (!WebAuthn.rpIdOk(rpId) || userHandle.size !in 1..64) return null
-            return CreateRequest(rpId, clientData() ?: return null, userHandle.copyOf(), id)
+        /** The computer's browser handed the client data's hash through the app's own QR route (PK7). */
+        fun fromHybrid(
+            scope: KeyScope, rpId: String, clientDataHash: ByteArray, userHandle: ByteArray,
+            algorithms: List<Long>, excluded: List<ByteArray>,
+        ): CreateRequest? = of(scope, rpId, userHandle, algorithms, excluded) { ClientData.fromHybrid(clientDataHash) }
+
+        private fun of(
+            scope: KeyScope, rpId: String, userHandle: ByteArray, algorithms: List<Long>, excluded: List<ByteArray>, clientData: () -> ClientData?,
+        ): CreateRequest? {
+            if (rpId != scope.rpId || userHandle.size !in 1..64 || excluded.any { it.size !in 1..1023 }) return null
+            return CreateRequest(rpId, clientData() ?: return null, userHandle.copyOf(), scope.aaguid.copyOf(), algorithms.toList(), excluded.map { it.copyOf() })
         }
     }
 }
@@ -224,14 +274,17 @@ class GetRequest private constructor(val rpId: String, val clientData: ClientDat
     fun allows(credentialId: ByteArray): Boolean = allowCredentials.isEmpty() || allowCredentials.any { it.contentEquals(credentialId) }
 
     companion object {
-        fun own(rpId: String, origin: String, challenge: ByteArray, allowCredentials: List<ByteArray>): GetRequest? =
-            of(rpId, allowCredentials) { ClientData.own(WebAuthn.GET, rpId, origin, challenge) }
+        fun own(scope: KeyScope, rpId: String, origin: String, challenge: ByteArray, allowCredentials: List<ByteArray>): GetRequest? =
+            of(scope, rpId, allowCredentials) { ClientData.own(WebAuthn.GET, rpId, origin, challenge) }
 
-        fun supplied(rpId: String, verifiedOrigin: String?, clientDataHash: ByteArray, allowCredentials: List<ByteArray>): GetRequest? =
-            of(rpId, allowCredentials) { ClientData.supplied(rpId, verifiedOrigin, clientDataHash) }
+        fun supplied(scope: KeyScope, rpId: String, verifiedOrigin: String, clientDataHash: ByteArray, allowCredentials: List<ByteArray>): GetRequest? =
+            of(scope, rpId, allowCredentials) { ClientData.supplied(rpId, verifiedOrigin, clientDataHash) }
 
-        private fun of(rpId: String, allowCredentials: List<ByteArray>, clientData: () -> ClientData?): GetRequest? {
-            if (!WebAuthn.rpIdOk(rpId) || allowCredentials.any { it.size !in 1..1023 }) return null
+        fun fromHybrid(scope: KeyScope, rpId: String, clientDataHash: ByteArray, allowCredentials: List<ByteArray>): GetRequest? =
+            of(scope, rpId, allowCredentials) { ClientData.fromHybrid(clientDataHash) }
+
+        private fun of(scope: KeyScope, rpId: String, allowCredentials: List<ByteArray>, clientData: () -> ClientData?): GetRequest? {
+            if (rpId != scope.rpId || allowCredentials.any { it.size !in 1..1023 }) return null
             return GetRequest(rpId, clientData() ?: return null, allowCredentials.map { it.copyOf() })
         }
     }

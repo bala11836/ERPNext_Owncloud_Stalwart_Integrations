@@ -472,7 +472,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt'])
         # The sign-in key (P82) keeps only public details unsealed: its ID, the relying party and the user handle.
         self.assertEqual(re.findall(r'putString\(([^\n]+)\)\.commit\(\)', kotlin['AppKey.kt']),
-                         ['WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle)'])
+                         ['WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW',
+                          'key.name, key.rpId + " " + WebAuthn.b64url(key.userHandle)'])
         # What sign-in keeps unsealed is who is signed in and the three lock numbers, which the door needs before
         # the fingerprint. The tokens and the server's start answer go only through the safe.
         account = kotlin['Account.kt']
@@ -1024,9 +1025,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
         self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done)', lock)
         self.assertEqual(lock.count('AppKey.forget(app)'), 2)
-        # The AAGUID and the relying party are inputs; the key is never exported or written anywhere.
+        # Sir's AAGUID is written once, in KeyScope; the relying party is a private setting; the key is never exported.
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
-        self.assertNotRegex(core + key, r'AAGUID\s*[:=]\s*(?:hex\(|byteArrayOf|"[0-9a-fA-F-]{32,36}")')
+        self.assertIn('const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"', core)
+        sources = ''.join(p.read_text(encoding='utf-8') for p in NATIVE.rglob('src/main/**/*.kt'))
+        self.assertEqual(len(re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources)), 1)
         self.assertNotRegex(key, r'\.private\.encoded|getEncoded\(\)|setIsStrongBoxBacked\(false\)')
         self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
         self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)

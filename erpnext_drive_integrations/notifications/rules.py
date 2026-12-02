@@ -216,7 +216,9 @@ def attendance_reason(state):
 # attendance's exception (P156) waits for HR and the admin as attendance.
 ABOUT = {ATTENDANCE: 'attendance', 'Field Attendance Exception': 'attendance', 'Payment Entry': 'payment',
          'Purchase Order': 'purchase', 'Purchase Invoice': 'purchase', 'Material Request': 'purchase',
-         'Leave Application': 'leave', 'Expense Claim': 'petty_cash', 'Stock Entry': 'store', 'Team Task': 'task'}
+         'Leave Application': 'leave', 'Expense Claim': 'petty_cash', 'Stock Entry': 'store', 'Team Task': 'task',
+         # P82: a phone sign-up waits for the project manager's identity check or the admin's approval.
+         'Phone Sign-up Request': 'signup'}
 
 
 def about(doctype):

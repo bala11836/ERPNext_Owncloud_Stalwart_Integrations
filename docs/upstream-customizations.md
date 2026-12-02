@@ -1558,6 +1558,25 @@ every authentik upgrade.**
   proof above with the new image (cases in the record of 2 December).
 - **Tests:** `tests/test_signin_clients.py`, `tests/test_mail_alerts.py` (the return page and its route).
 
+### AUTHENTIK-16 The business system makes phone sign-up invitations and reads passkeys through the API (P82)
+
+- **What and why:** after a phone sign-up is approved, the business system makes a single-use, expiring invitation
+  for the flow `erp-mobile-enrollment` with the fixed data `{username, email, erp_signup_request}`, removes it when
+  the request is refused or expires, and finds the enrolment by listing the person's passkeys; for a replacement
+  phone it removes the old ERP Mobile keys the enrolment flow left (`erpnext_drive_integrations/phone_app/`).
+- **How:** authentik's REST API with an API token of a service account (site config `cloud_signup_authentik`):
+  `GET flows/instances/?slug=`, `POST` and `DELETE stages/invitation/invitations/`, `GET core/users/?username=`,
+  `GET` and `DELETE authenticators/admin/webauthn/` (paged with `pagination.next` as a page number). Relies on: an
+  invitation's `pk` being the link token (`/if/flow/<slug>/?itoken=<pk>`); `single_use` and `expires` being honoured;
+  each listed passkey carrying `user` (with its `pk`) and its AAGUID (`aaguid`, or `device_type.aaguid`). A passkey
+  listed without an AAGUID stops the approval (`signin_service_error`) instead of guessing which key is old. Made
+  against 2026.8.7, from the API the invitation companion already uses (`test_native.py`).
+- **Upgrade:** **re-check** on the test site: approve a test person's sign-up, see the invitation in the admin
+  screens with its fixed data and expiry, open the link, enrol, and see the request turn Enrolled; refuse another and
+  see its invitation gone. A renamed field fails closed (no invitation, or no enrolment found; the person cannot
+  finish), never open.
+- **Tests:** `tests/test_phone_signup.py` (the API faked).
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of

@@ -1,0 +1,828 @@
+"""Phone sign-up (P82): the rules and the refusals with their codes, offline. Frappe and the sign-in service are faked
+(an in-memory table store and a recorded API); the module's own code is imported for real.
+
+What is checked: nobody learns from the answers whether a person has an account; the photo is deleted at the
+identity check, a refusal and an expiry, and never logged; the project manager of the person's site confirms, never
+the person; the admin is a second person; the invitation reaches only the install that asked, once; a replacement
+phone records the old keys and the enrolment removes what the enrolment flow left; every setting has its range.
+"""
+import base64
+import io
+import json
+import sys
+import time
+import types
+import unittest
+from datetime import datetime, timedelta
+
+# ---------- a small Frappe ----------
+fake = types.ModuleType('frappe')
+fake.conf = {}
+fake.session = types.SimpleNamespace(user='Guest')
+fake.local = types.SimpleNamespace(response={}, form_dict={}, request_ip='198.51.100.7')
+fake.flags = types.SimpleNamespace(in_install=False, in_migrate=False, in_patch=False)
+fake.whitelist = lambda **_: (lambda f: f)
+fake._ = lambda s: s
+for _name in ('ValidationError', 'AuthenticationError', 'PermissionError', 'DuplicateEntryError',
+              'UniqueValidationError', 'DoesNotExistError', 'TimestampMismatchError', 'RateLimitExceededError'):
+    setattr(fake, _name, type(_name, (Exception,), {}))
+LOGGED = []
+
+
+def throw(message, exc=None):
+    raise (exc or fake.ValidationError)(message)
+
+
+fake.throw = throw
+fake.log_error = lambda *a, **k: LOGGED.append((a, k))
+fake.clear_messages = lambda: None
+NOW = [datetime(2026, 12, 2, 10, 0, 0)]
+utils = types.ModuleType('frappe.utils')
+utils.now_datetime = lambda: NOW[0]
+utils.add_to_date = lambda value, hours=0, **_: value + timedelta(hours=hours)
+utils.add_days = lambda value, days: value + timedelta(days=days)
+utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+utils.cint = lambda value: int(value or 0) if str(value or '0').lstrip('-').isdigit() else (1 if value is True else 0)
+utils.get_system_timezone = lambda: 'Asia/Kolkata'
+password = types.ModuleType('frappe.utils.password')
+password.get_encryption_key = lambda: 'site-secret-key'
+AUTH = {}
+password.remove_encrypted_password = lambda doctype, name, field: AUTH.pop((doctype, name, field), None)
+utils.password = password
+fake.utils = utils
+model = types.ModuleType('frappe.model')
+document = types.ModuleType('frappe.model.document')
+document.Document = object
+sys.modules.update({'frappe': fake, 'frappe.utils': utils, 'frappe.utils.password': password, 'frappe.model': model,
+                    'frappe.model.document': document})
+
+
+class Cache:
+    def __init__(self):
+        self.store = {}
+
+    def make_key(self, key):
+        return key
+
+    def get_value(self, key):
+        return self.store.get(key)
+
+    def set_value(self, key, value, expires_in_sec=None):
+        self.store[key] = value
+
+    def get(self, key):
+        return self.store.get(key)
+
+    def pipeline(self):
+        cache, ops = self, []
+
+        class Pipe:
+            def incrby(self, name, n):
+                ops.append(name)
+
+            def expire(self, name, seconds):
+                pass
+
+            def execute(self):
+                name = ops[0]
+                cache.store[name] = int(cache.store.get(name) or 0) + 1
+                return [cache.store[name]]
+        return Pipe()
+
+
+TABLES = {}
+ROLES = {}
+
+
+def _match(row, filters):
+    for key, want in (filters or {}).items():
+        have = row.get(key)
+        if isinstance(want, (list, tuple)):
+            op, value = want[0], want[1]
+            if op == 'in' and have not in value:
+                return False
+            if op == '!=' and have == value:
+                return False
+            if op == 'like' and str(value).strip('%') not in str(have or ''):
+                return False
+            if op == 'is' and (value == 'set') != bool(have):
+                return False
+        elif have != want:
+            return False
+    return True
+
+
+class DB:
+    def rows(self, doctype, filters):
+        if isinstance(filters, str):
+            row = TABLES.get(doctype, {}).get(filters)
+            return [row] if row else []
+        return [r for r in TABLES.get(doctype, {}).values() if _match(r, filters)]
+
+    def get_value(self, doctype, filters, fields='name', as_dict=False, **_):
+        rows = self.rows(doctype, filters)
+        if not rows:
+            return None
+        row = rows[0]
+        if isinstance(fields, (list, tuple)):
+            out = types.SimpleNamespace(**{f: row.get(f) for f in fields})
+            out.get = lambda k, d=None, _o=out: getattr(_o, k, d)
+            return out
+        return row.get(fields)
+
+    def exists(self, doctype, filters=None):
+        if doctype == 'DocType':
+            return filters in TABLES or filters in ('Phone Sign-up Settings',)
+        rows = self.rows(doctype, filters)
+        return rows[0]['name'] if rows else None
+
+    def set_value(self, doctype, name, field, value=None, update_modified=True):
+        values = field if isinstance(field, dict) else {field: value}
+        TABLES[doctype][name].update(values)
+
+    def get_single_value(self, doctype, key):
+        return TABLES.get(doctype, {}).get(doctype, {}).get(key)
+
+    def savepoint(self, name):
+        pass
+
+    def rollback(self, save_point=None):
+        pass
+
+    def commit(self):
+        COMMITS.append(1)
+
+
+COMMITS = []
+fake.db = DB()
+fake.cache = Cache()
+
+
+def get_all(doctype, filters=None, pluck=None, fields=None, **_):
+    rows = fake.db.rows(doctype, filters)
+    if pluck:
+        return [r.get(pluck) for r in rows]
+    return [types.SimpleNamespace(**r, get=r.get) if False else dict(r) for r in rows]
+
+
+fake.get_all = get_all
+fake.get_roles = lambda user: list(ROLES.get(user, []))
+COUNTER = [0]
+
+
+class Doc:
+    def __init__(self, data):
+        object.__setattr__(self, '_d', dict(data))
+        object.__setattr__(self, 'flags', types.SimpleNamespace(get=lambda k, d=None: None))
+
+    def __getattr__(self, key):
+        return self._d.get(key)
+
+    def __setattr__(self, key, value):
+        self._d[key] = value
+
+    def get(self, key, default=None):
+        return self._d.get(key, default)
+
+    def set(self, key, value):
+        self._d[key] = value
+
+    @property
+    def doctype(self):
+        return self._d['doctype']
+
+    @property
+    def name(self):
+        return self._d.get('name')
+
+    def _store(self):
+        data = dict(self._d)
+        if data.get('invitation') and data['invitation'] != '*****':
+            AUTH[(data['doctype'], data['name'], 'invitation')] = data['invitation']
+            data['invitation'] = '*****'
+            self._d['invitation'] = '*****'
+        TABLES.setdefault(data['doctype'], {})[data['name']] = data
+
+    def insert(self, ignore_permissions=False):
+        COUNTER[0] += 1
+        if self.doctype == 'File':
+            self._d['name'] = f'FILE-{COUNTER[0]}'
+            self._d['file_url'] = '/private/files/' + self._d['file_name']
+        else:
+            self._d['name'] = f'PSU-2026-{COUNTER[0]:05d}'
+            if self.doctype == 'Phone Sign-up Request':
+                assert getattr(self.flags, 'signup_service', False), 'inserted around the service'
+                for row in TABLES.get(self.doctype, {}).values():
+                    assert row.get('signup_hash') != self._d.get('signup_hash'), 'signup_hash is unique'
+        self._d['modified'] = NOW[0] + timedelta(microseconds=COUNTER[0])
+        self._store()
+        return self
+
+    def save(self, ignore_permissions=False):
+        assert getattr(self.flags, 'signup_service', False), 'saved around the service'
+        stored = TABLES[self.doctype][self.name]
+        assert stored['modified'] == self._d['modified'], 'saved from an old copy'
+        COUNTER[0] += 1
+        self._d['modified'] = NOW[0] + timedelta(microseconds=COUNTER[0])
+        self._store()
+
+    def delete(self, ignore_permissions=False):
+        TABLES[self.doctype].pop(self.name)
+
+    def reload(self):
+        self._d.update(TABLES[self.doctype][self.name])
+
+    def get_password(self, field, raise_exception=True):
+        value = AUTH.get((self.doctype, self.name, field))
+        if value is None and raise_exception:
+            raise fake.ValidationError('no password')
+        return value
+
+    def get_content(self):
+        return self._d['content']
+
+
+def get_doc(arg, name=None, for_update=False):
+    if isinstance(arg, dict):
+        return Doc(arg)
+    if name not in TABLES.get(arg, {}):
+        raise fake.DoesNotExistError(name)
+    return Doc(TABLES[arg][name])
+
+
+fake.get_doc = get_doc
+fake.get_request_header = lambda name: HEADERS.get(name)
+HEADERS = {}
+
+from erpnext_drive_integrations.phone_app import mobile_signup, signup  # noqa: E402
+from erpnext_drive_integrations.phone_app import signup_authentik as authentik  # noqa: E402
+from erpnext_drive_integrations.phone_app import signup_rules as rules  # noqa: E402
+
+AAGUID = '6e3c0f7a-1b2c-4d5e-8f90-a1b2c3d4e5f6'
+OTHER_AAGUID = 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd'   # Apple Passwords (an Apple-group key)
+
+
+def photo_data(size=(200, 240)):
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new('RGB', size, (120, 90, 60)).save(out, format='JPEG')
+    return 'data:image/jpeg;base64,' + base64.b64encode(out.getvalue()).decode()
+
+
+PHOTO = photo_data()
+
+
+class FakeService:
+    """The sign-in service: flows, invitations, users and keys, with every call recorded."""
+
+    def __init__(self):
+        self.calls, self.invitations, self.users, self.keys = [], {}, {}, []
+        self.fail, self.made = None, 0
+
+    def send(self, method, url, headers, body, timeout):
+        assert headers['Authorization'] == 'Bearer ' + TOKEN
+        path = url.split('/api/v3/', 1)[1]
+        self.calls.append((method, path))
+        if self.fail and self.fail in path:
+            return 500, b''
+        data = json.loads(body) if body else None
+        if path.startswith('flows/instances/'):
+            return 200, json.dumps({'results': [{'pk': 'flow-pk', 'slug': rules.ENROLMENT_FLOW}]}).encode()
+        if path == 'stages/invitation/invitations/' and method == 'POST':
+            self.made += 1
+            pk = f'inv-{self.made:04d}-0000-0000-0000-000000000000'
+            self.invitations[pk] = data
+            return 201, json.dumps({'pk': pk}).encode()
+        if path.startswith('stages/invitation/invitations/') and method == 'DELETE':
+            pk = path.split('/')[3]
+            return (204 if self.invitations.pop(pk, None) else 404), b''
+        if path.startswith('core/users/'):
+            name = path.split('username=')[1].split('&')[0].replace('%40', '@')
+            user = self.users.get(name)
+            return 200, json.dumps({'results': [user] if user else []}).encode()
+        if path.startswith('authenticators/admin/webauthn/') and method == 'GET':
+            return 200, json.dumps({'pagination': {'next': 0}, 'results': self.keys}).encode()
+        if path.startswith('authenticators/admin/webauthn/') and method == 'DELETE':
+            pk = path.split('/')[3]
+            before = len(self.keys)
+            self.keys = [k for k in self.keys if str(k['pk']) != pk]
+            return (204 if len(self.keys) < before else 404), b''
+        return 404, b''
+
+    def key(self, pk, user_pk, aaguid=AAGUID):
+        self.keys.append({'pk': pk, 'user': {'pk': user_pk}, 'aaguid': aaguid})
+
+
+TOKEN = 'token-for-tests-0123456789abcdef'
+SERVICE = [None]
+_Client = authentik.Client
+authentik.Client = lambda url, token, send=None, timeout=15: _Client(url, token, send=SERVICE[0].send)
+TOLD, SETTLED = [], []
+signup.tell = lambda users, doc: TOLD.append((sorted(users), doc.name, doc.state))
+signup.settle = lambda doc: SETTLED.append((doc.name, doc.state))
+signup._alerts = lambda: None
+
+
+def reset():
+    TABLES.clear()
+    ROLES.clear()
+    AUTH.clear()
+    TOLD.clear()
+    SETTLED.clear()
+    LOGGED.clear()
+    HEADERS.clear()
+    fake.cache.store.clear()
+    fake.conf.clear()
+    fake.conf['cloud_signup_authentik'] = {'url': 'https://sso.example.com', 'token': TOKEN,
+                                          'erp_mobile_aaguid': AAGUID}
+    fake.local.response = {}
+    fake.local.form_dict = {}
+    fake.local.request_ip = '198.51.100.7'
+    fake.session.user = 'Guest'
+    NOW[0] = datetime(2026, 12, 2, 10, 0, 0)
+    SERVICE[0] = FakeService()
+    TABLES['DocType'] = {}
+    TABLES['Phone Sign-up Request'] = {}
+    TABLES['File'] = {}
+
+    def user(name, roles=(), mobile=None, enabled=1):
+        TABLES.setdefault('User', {})[name] = {'name': name, 'email': name, 'enabled': enabled,
+                                               'user_type': 'System User', 'mobile_no': mobile}
+        ROLES[name] = list(roles)
+        for role in roles:
+            TABLES.setdefault('Has Role', {})[f'{name}-{role}'] = {'name': f'{name}-{role}', 'parent': name,
+                                                                   'role': role, 'parenttype': 'User'}
+    user('ravi@example.com', mobile='+91 98765 43210')
+    user('pm@example.com', roles=['Field Attendance Approver'])
+    user('admin@example.com', roles=['System Manager'])
+    user('admin2@example.com', roles=['System Manager'])
+    user('hrhead@example.com', roles=['HR Manager'])
+    user('sup@example.com', roles=['Field Supervisor'])
+    TABLES['Employee'] = {
+        'EMP-1': {'name': 'EMP-1', 'user_id': 'ravi@example.com', 'status': 'Active', 'company_email': None,
+                  'cell_number': '9876543210', 'employee_name': 'Ravi'},
+        'EMP-2': {'name': 'EMP-2', 'user_id': None, 'status': 'Active', 'company_email': 'asha@example.com',
+                  'cell_number': '91234 56789', 'employee_name': 'Asha'},
+        'EMP-PM': {'name': 'EMP-PM', 'user_id': 'pm@example.com', 'status': 'Active', 'cell_number': '9000000001'},
+    }
+    TABLES['Field Site'] = {'SITE-1': {'name': 'SITE-1', 'enabled': 1}}
+    TABLES['Field Site Member'] = {
+        'm1': {'name': 'm1', 'parent': 'SITE-1', 'parenttype': 'Field Site', 'user': 'pm@example.com',
+               'team_role': 'Approver', 'enabled': 1},
+        'm2': {'name': 'm2', 'parent': 'SITE-1', 'parenttype': 'Field Site', 'user': 'sup@example.com',
+               'team_role': 'Supervisor', 'enabled': 1}}
+    TABLES['Field Worker Assignment'] = {'a1': {'name': 'a1', 'employee': 'EMP-1', 'site': 'SITE-1'},
+                                         'a2': {'name': 'a2', 'employee': 'EMP-2', 'site': 'SITE-1'}}
+
+
+INSTALL = 'install-' + 'a' * 40
+OTHER_INSTALL = 'install-' + 'b' * 40
+
+
+def ask(email='ravi@example.com', mobile='9876543210', install=INSTALL, request_id=None, **more):
+    fake.session.user = 'Guest'
+    fake.local.form_dict = {'photo': more.get('photo', PHOTO)}
+    args = dict(email=email, mobile=mobile, first_name='Ravi', surname='Kumar', photo=PHOTO, install_id=install,
+                confirmation_version='1', request_id=request_id or ('req-' + str(time.time_ns()) + 'x' * 8))
+    args.update(more)
+    return mobile_signup.request(**args)
+
+
+def code_of(call):
+    fake.local.response = {}
+    try:
+        call()
+    except Exception as error:  # noqa: BLE001
+        return fake.local.response.get('code'), type(error).__name__
+    return None, None
+
+
+def only_request():
+    rows = list(TABLES['Phone Sign-up Request'].values())
+    assert len(rows) == 1, rows
+    return rows[0]
+
+
+def as_user(user):
+    fake.session.user = user
+    fake.local.response = {}
+
+
+def version(name):
+    return rules.stamp(TABLES['Phone Sign-up Request'][name]['modified'])
+
+
+class Rules(unittest.TestCase):
+    def test_every_setting_has_a_default_in_range_and_out_of_range_is_refused(self):
+        for spec in rules.SETTINGS:
+            self.assertEqual(rules.checked_setting(spec['key'], None), spec['default'])
+            self.assertTrue(spec['low'] <= spec['default'] <= spec['high'])
+            for wrong in (spec['low'] - 1, spec['high'] + 1, 'abc', True, 1.5):
+                with self.assertRaises(ValueError, msg=(spec['key'], wrong)):
+                    rules.checked_setting(spec['key'], wrong)
+        self.assertEqual(rules.settings_from({'request_expiry_hours': 9999})['request_expiry_hours'], 72)
+
+    def test_what_the_app_sends_is_checked_with_a_code(self):
+        cases = ((rules.email, 'not-an-address', 'email_invalid'), (rules.mobile, '12345', 'mobile_invalid'),
+                 (lambda v: rules.name(v, True), '', 'name_invalid'),
+                 (lambda v: rules.name(v, True), 'R2D2', 'name_invalid'),
+                 (rules.install_id, 'short', 'install_id_invalid'), (rules.confirmation, '', 'confirmation_needed'),
+                 (rules.reason, '  ', 'reason_needed'), (rules.id_document, 'Library card', 'id_document_needed'))
+        for check, value, code in cases:
+            with self.assertRaises(rules.SignupError) as caught:
+                check(value)
+            self.assertEqual(caught.exception.code, code)
+        self.assertEqual(rules.email(' Ravi@Example.com '), 'ravi@example.com')
+        self.assertEqual(rules.mobile('+91 98765-43210'), '919876543210')
+        self.assertEqual(rules.name('  Mary  Ann ', True), 'Mary Ann')
+        self.assertEqual(rules.name(None, False), '')
+        self.assertTrue(rules.same_mobile('+919876543210', '98765 43210'))
+        self.assertFalse(rules.same_mobile('9876543211', '9876543210'))
+
+    def test_a_signup_id_is_bound_to_its_install_and_cannot_be_changed(self):
+        install = rules.install_hash(INSTALL)
+        signup_id = rules.make_signup_id('k', install, 2_000_000_000)
+        self.assertRegex(signup_id, r'^[A-Za-z0-9_-]{48}$')
+        self.assertEqual(rules.read_signup_id('k', signup_id, install), 2_000_000_000)
+        self.assertIsNone(rules.read_signup_id('k', signup_id, rules.install_hash(OTHER_INSTALL)))
+        self.assertIsNone(rules.read_signup_id('other-key', signup_id, install))
+        changed = signup_id[:-2] + ('AA' if signup_id[-2:] != 'AA' else 'BB')
+        self.assertIsNone(rules.read_signup_id('k', changed, install))
+        self.assertIsNone(rules.read_signup_id('k', 'x' * 48, install))
+        self.assertIsNone(rules.read_signup_id('k', None, install))
+
+    def test_the_check_code_is_kept_only_as_a_keyed_hash(self):
+        code = rules.check_code('k', 'some-id')
+        self.assertRegex(code, r'^\d{6}$')
+        kept = rules.code_digest('k', code)
+        self.assertNotIn(code, kept)
+        self.assertTrue(rules.same_code('k', code, kept))
+        self.assertTrue(rules.same_code('k', code[:3] + ' ' + code[3:], kept))
+        self.assertFalse(rules.same_code('k', '000000' if code != '000000' else '111111', kept))
+        self.assertFalse(rules.same_code('other', code, kept))
+
+    def test_one_person_or_nobody(self):
+        ravi = {'key': 'user:r', 'user': 'r', 'employee': 'E1'}
+        self.assertEqual(rules.match([ravi, dict(ravi, user=None)])['employee'], 'E1')
+        self.assertIsNone(rules.match([ravi, {'key': 'employee:E2', 'user': None, 'employee': 'E2'}]))
+        self.assertIsNone(rules.match([]))
+
+    def test_who_decides(self):
+        self.assertEqual(rules.identity_checkers(['pm', 'ravi'], ['hr'], {'ravi'}), (['pm'], 'project_manager'))
+        self.assertEqual(rules.identity_checkers(['ravi'], ['hr', 'ravi'], {'ravi'}), (['hr'], 'hr_head'))
+        self.assertEqual(rules.may_approve('a', False, {'r'}, 'pm')[1], 'not_allowed')
+        self.assertEqual(rules.may_approve('r', True, {'r'}, 'pm')[1], 'own_request')
+        self.assertEqual(rules.may_approve('a', True, {'r'}, 'a')[1], 'second_approver_needed')
+        self.assertEqual(rules.may_approve('a', True, {'r'}, 'pm', 'E9', 'E9')[1], 'own_request')
+        self.assertIsNone(rules.may_approve('a', True, {'r'}, 'pm'))
+
+    def test_keys_of_the_app_only_and_a_key_without_its_maker_stops(self):
+        rows = [{'pk': 1, 'user': {'pk': 7}, 'aaguid': AAGUID}, {'pk': 2, 'user': {'pk': 7}, 'aaguid': OTHER_AAGUID},
+                {'pk': 3, 'user': {'pk': 8}, 'aaguid': AAGUID},
+                {'pk': 4, 'user': {'pk': 7}, 'device_type': {'aaguid': AAGUID.upper()}}]
+        self.assertEqual(rules.mobile_keys(rows, 7, AAGUID), ['1', '4'])
+        with self.assertRaises(rules.SignupError) as caught:
+            rules.mobile_keys([{'pk': 5, 'user': {'pk': 7}}], 7, AAGUID)
+        self.assertEqual(caught.exception.code, 'signin_service_error')
+        self.assertEqual(rules.new_keys(['1', '9'], ['1']), ['9'])
+
+    def test_the_invitation_carries_the_fixed_interface(self):
+        self.assertEqual(rules.fixed_data('ravi@example.com', 'ravi@example.com', 'PSU-2026-00001'),
+                         {'username': 'ravi@example.com', 'email': 'ravi@example.com',
+                          'erp_signup_request': 'PSU-2026-00001'})
+        self.assertEqual(rules.invitation_link('https://sso.example.com/', 'abc'),
+                         'https://sso.example.com/if/flow/erp-mobile-enrollment/?itoken=abc')
+        self.assertRegex(rules.invitation_name('PSU-2026-00001', 'ab12cd'), r'^[a-z0-9_-]+$')
+
+
+class Request(unittest.TestCase):
+    def setUp(self):
+        reset()
+
+    def test_a_known_and_an_unknown_person_get_the_same_answer(self):
+        known = ask()
+        unknown = ask(email='nobody@example.com', mobile='9000000999')
+        self.assertEqual(set(known), set(unknown))
+        self.assertEqual(known['state'], unknown['state'])
+        self.assertEqual(len(known['signup_id']), len(unknown['signup_id']))
+        self.assertEqual(known['expires_at'], unknown['expires_at'])
+        self.assertEqual(len(TABLES['Phone Sign-up Request']), 1, 'only the known person has a request')
+        # The status calls answer alike too, and for both after the expiry.
+        for answer in (known, unknown):
+            now = mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+            self.assertEqual((now['state'], now['check_code']), ('pending_identity', answer['check_code']))
+        self.assertEqual(set(mobile_signup.status(signup_id=known['signup_id'], install_id=INSTALL)),
+                         set(mobile_signup.status(signup_id=unknown['signup_id'], install_id=INSTALL)))
+
+    def test_ambiguous_or_disabled_people_are_answered_alike_and_get_nothing(self):
+        TABLES['User']['ravi@example.com']['enabled'] = 0
+        ask()
+        TABLES['User']['ravi@example.com']['enabled'] = 1
+        ask(email='asha@example.com', mobile='9876543210')  # mail of one person, number of another
+        self.assertEqual(TABLES['Phone Sign-up Request'], {})
+
+    def test_a_person_found_by_mobile_alone_gets_the_mail_address_on_record_later(self):
+        ask(email='typo@example.com', mobile='+91 91234 56789')
+        row = only_request()
+        self.assertEqual((row['employee'], row['user']), ('EMP-2', None))
+        self.assertEqual(TOLD, [(['pm@example.com'], row['name'], rules.PENDING)])
+
+    def test_the_photo_is_kept_privately_without_metadata_and_never_in_the_arguments(self):
+        ask()
+        row = only_request()
+        files = list(TABLES['File'].values())
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0]['is_private'], 1)
+        self.assertNotIn('ravi', files[0]['file_name'].lower())
+        self.assertTrue(row['photo'].startswith('/private/files/signup-'))
+        self.assertNotIn('photo', fake.local.form_dict, 'taken out before anything can log it')
+        self.assertNotIn('check_code', row)
+        self.assertNotIn(PHOTO[:40], json.dumps(row, default=str))
+
+    def test_refusals_carry_codes(self):
+        cases = {'install_id_invalid': dict(install='short'), 'email_invalid': dict(email='x'),
+                 'mobile_invalid': dict(mobile='12'), 'name_invalid': dict(first_name=''),
+                 'confirmation_needed': dict(confirmation_version=''), 'photo_invalid': dict(photo='data:text/plain;base64,AA'),
+                 'request_id_invalid': dict(request_id='bad id!')}
+        for code, change in cases.items():
+            reset()
+            self.assertEqual(code_of(lambda: ask(**change))[0], code, change)
+        reset()
+        self.assertEqual(code_of(lambda: mobile_signup.request(
+            email='ravi@example.com', mobile='9876543210', first_name='Ravi', photo=PHOTO, install_id=INSTALL,
+            confirmation_version='1'))[0], 'request_id_needed')
+        fake.conf['cloud_features'] = {'phone_app': False}
+        self.assertEqual(code_of(lambda: ask()), ('not_available', 'PermissionError'))
+
+    def test_a_resend_gets_the_first_answer_and_other_content_is_refused(self):
+        first = ask(request_id='same-request-id-0001')
+        again = ask(request_id='same-request-id-0001')
+        self.assertEqual(again['signup_id'], first['signup_id'])
+        self.assertTrue(again['repeated'])
+        self.assertEqual(len(TABLES['Phone Sign-up Request']), 1)
+        self.assertEqual(code_of(lambda: ask(request_id='same-request-id-0001', first_name='Other'))[0],
+                         'request_id_mismatch')
+        # An unknown person's resend is answered the same way.
+        one = ask(email='nobody@example.com', mobile='9000000999', request_id='same-request-id-0002')
+        self.assertEqual(ask(email='nobody@example.com', mobile='9000000999',
+                             request_id='same-request-id-0002')['signup_id'], one['signup_id'])
+
+    def test_rate_limits(self):
+        for _ in range(5):
+            ask()
+        self.assertEqual(code_of(lambda: ask())[0], 'rate_limited', 'per install and day')
+        self.assertEqual(len(TABLES['Phone Sign-up Request']), 3, 'three per person a day; the rest answered alike')
+        reset()
+        for n in range(20):
+            ask(install=f'install-{n:02d}' + 'c' * 40, email='nobody@example.com', mobile='9000000999')
+        self.assertEqual(code_of(lambda: ask(install='install-99' + 'c' * 40))[0], 'rate_limited', 'per address')
+        reset()
+        answer = ask()
+        for _ in range(360):
+            mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL))[0],
+                         'rate_limited')
+
+    def test_status_of_another_install_or_a_changed_id_is_not_found(self):
+        answer = ask()
+        self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'],
+                                                              install_id=OTHER_INSTALL))[0], 'not_found')
+        self.assertEqual(code_of(lambda: mobile_signup.status(signup_id='A' * 48, install_id=INSTALL))[0], 'not_found')
+        self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'], install_id='x'))[0],
+                         'install_id_invalid')
+
+
+class Decisions(unittest.TestCase):
+    def setUp(self):
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+
+    def confirm(self, user='pm@example.com', code=None, **more):
+        as_user(user)
+        args = dict(check_code=code or self.answer['check_code'], id_document='Aadhaar', phone_list_seen=1,
+                    version=version(self.name))
+        args.update(more)
+        return signup.confirm_identity(self.name, **args)
+
+    def approve(self, user='admin@example.com'):
+        as_user(user)
+        return signup.approve(self.name, version(self.name))
+
+    def status(self, install=INSTALL):
+        fake.session.user = 'Guest'
+        return mobile_signup.status(signup_id=self.answer['signup_id'], install_id=install)
+
+    def test_the_whole_way_first_phone(self):
+        as_user('pm@example.com')
+        listed = signup.pending()['items']
+        self.assertEqual([i['name'] for i in listed], [self.name])
+        self.assertEqual(listed[0]['actions'], ['confirm_identity', 'refuse'])
+        self.assertTrue(signup.detail(self.name)['photo'].startswith('data:image/jpeg;base64,'))
+        self.assertEqual(self.confirm()['state'], rules.CONFIRMED)
+        row = TABLES['Phone Sign-up Request'][self.name]
+        self.assertEqual((row['identity_by'], row['id_document'], row['phone_list_seen']),
+                         ('pm@example.com', 'Aadhaar', 1))
+        self.assertEqual(TABLES['File'], {}, 'the photo is gone after the identity check')
+        self.assertIsNone(row['photo'])
+        self.assertIn((['admin2@example.com', 'admin@example.com'], self.name, rules.CONFIRMED), TOLD)
+        self.assertEqual(self.status()['state'], 'identity_confirmed')
+        approved = self.approve()
+        self.assertEqual((approved['state'], approved['kind']), (rules.APPROVED, rules.FIRST))
+        invitation = list(SERVICE[0].invitations.values())[0]
+        self.assertEqual(invitation['fixed_data'], {'username': 'ravi@example.com', 'email': 'ravi@example.com',
+                                                    'erp_signup_request': self.name})
+        self.assertTrue(invitation['single_use'])
+        self.assertEqual(invitation['flow'], 'flow-pk')
+        self.assertNotIn('inv-', json.dumps(TABLES['Phone Sign-up Request'][self.name], default=str),
+                         'the invitation is kept only encrypted')
+        # The link reaches the install that asked, once; another install learns nothing.
+        self.assertEqual(code_of(lambda: self.status(OTHER_INSTALL))[0], 'not_found')
+        first = self.status()
+        self.assertEqual(first['state'], 'approved')
+        self.assertTrue(first['invitation_url'].startswith(
+            'https://sso.example.com/if/flow/erp-mobile-enrollment/?itoken=inv-'))
+        again = self.status()
+        self.assertNotIn('invitation_url', again, 'a replayed status call gets no link')
+        # The phone enrols: a new key of the app on the account.
+        SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com'}
+        SERVICE[0].key('k-new', 7)
+        NOW[0] += timedelta(minutes=1)
+        self.assertEqual(self.status()['state'], 'enrolled')
+        row = TABLES['Phone Sign-up Request'][self.name]
+        self.assertEqual(row['new_key'], 'k-new')
+        self.assertEqual(SERVICE[0].invitations, {})
+
+    def test_nobody_decides_their_own_request(self):
+        ROLES['ravi@example.com'] = ['System Manager', 'Field Attendance Approver']
+        TABLES['Field Site Member']['m3'] = {'name': 'm3', 'parent': 'SITE-1', 'parenttype': 'Field Site',
+                                             'user': 'ravi@example.com', 'team_role': 'Approver', 'enabled': 1}
+        self.assertEqual(code_of(lambda: self.confirm(user='ravi@example.com'))[0], 'own_request')
+        as_user('ravi@example.com')
+        self.assertEqual(signup.pending()['items'], [])
+        self.confirm()
+        self.assertEqual(code_of(lambda: self.approve(user='ravi@example.com'))[0], 'own_request')
+        self.assertEqual(code_of(lambda: signup.refuse_request(self.name, 'no', version(self.name)))[0],
+                         'own_request')
+
+    def test_only_the_persons_project_manager_confirms_and_with_the_phones_code(self):
+        self.assertEqual(code_of(lambda: self.confirm(user='sup@example.com'))[0], 'not_allowed')
+        self.assertEqual(code_of(lambda: self.confirm(user='admin@example.com'))[0], 'not_allowed')
+        self.assertEqual(code_of(lambda: self.confirm(id_document=''))[0], 'id_document_needed')
+        self.assertEqual(code_of(lambda: self.confirm(phone_list_seen=0))[0], 'phone_list_needed')
+        self.assertEqual(code_of(lambda: self.confirm(version=None))[0], 'version_needed')
+        self.assertEqual(code_of(lambda: self.confirm(version='2020-01-01 00:00:00.000000'))[0], 'changed')
+        wrong = '000000' if self.answer['check_code'] != '000000' else '111111'
+        for n in range(4):
+            self.assertEqual(code_of(lambda: self.confirm(code=wrong))[0], 'check_code_wrong')
+        self.assertEqual(TABLES['Phone Sign-up Request'][self.name]['state'], rules.PENDING)
+        self.assertEqual(code_of(lambda: self.confirm(code=wrong))[0], 'check_code_wrong')
+        row = TABLES['Phone Sign-up Request'][self.name]
+        self.assertEqual(row['state'], rules.REFUSED, 'the fifth wrong code refuses the request')
+        self.assertEqual(TABLES['File'], {})
+        self.assertEqual(code_of(lambda: self.confirm())[0], 'decided')
+
+    def test_the_hr_head_confirms_when_the_person_has_no_project_manager(self):
+        TABLES['Field Worker Assignment'].clear()
+        reset_answer = ask(email='asha@example.com', mobile='9111111111', install=OTHER_INSTALL)
+        rows = [r for r in TABLES['Phone Sign-up Request'].values() if r['employee'] == 'EMP-2']
+        self.assertEqual(rows[0]['checker_role'], 'hr_head')
+        self.assertEqual(rows[0]['identity_checkers'], 'hrhead@example.com')
+        self.assertTrue(reset_answer['signup_id'])
+
+    def test_the_admin_is_a_second_person_and_the_link_is_lost_only_to_a_new_approval(self):
+        ROLES['pm@example.com'] = ['Field Attendance Approver', 'System Manager']
+        self.confirm()
+        self.assertEqual(code_of(lambda: self.approve(user='pm@example.com'))[0], 'second_approver_needed')
+        self.assertEqual(code_of(lambda: self.approve(user='sup@example.com'))[0], 'not_allowed')
+        self.assertEqual(code_of(lambda: self.approve(user='Administrator'))[0], 'not_allowed')
+        self.approve()
+        first = self.status()['invitation_url']
+        self.approve(user='admin2@example.com')  # the answer was lost: approved again
+        second = self.status()['invitation_url']
+        self.assertNotEqual(first, second)
+        self.assertEqual(len(SERVICE[0].invitations), 1, 'the first invitation was removed')
+
+    def test_refusing_an_approved_request_removes_its_invitation(self):
+        self.confirm()
+        self.approve()
+        as_user('admin2@example.com')
+        self.assertEqual(code_of(lambda: signup.refuse_request(self.name, '', version(self.name)))[0],
+                         'reason_needed')
+        signup.refuse_request(self.name, 'Phone lost before enrolling', version(self.name))
+        self.assertEqual(SERVICE[0].invitations, {})
+        self.assertEqual(self.status()['state'], 'refused')
+        self.assertNotIn('invitation_url', self.status())
+
+    def test_the_admin_cannot_approve_without_the_sign_in_service_or_an_erp_account(self):
+        self.confirm()
+        fake.conf['cloud_signup_authentik'] = {'url': 'https://sso.example.com', 'token': 'x'}
+        self.assertEqual(code_of(lambda: self.approve())[0], 'signin_service_not_configured')
+        reset()
+        ask(email='asha@example.com', mobile='9123456789')
+        self.name = only_request()['name']
+        self.answer = {'check_code': rules.check_code('site-secret-key', 'unused')}
+        row = only_request()
+        row['check_code_digest'] = rules.code_digest('site-secret-key', '123456')
+        self.confirm(code='123456')
+        self.assertEqual(code_of(lambda: self.approve())[0], 'no_erp_user')
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+        self.confirm()
+        SERVICE[0].fail = 'invitations'
+        self.assertEqual(code_of(lambda: self.approve())[0], 'signin_service_error')
+        self.assertEqual(TABLES['Phone Sign-up Request'][self.name]['state'], rules.CONFIRMED)
+
+    def test_a_replacement_phone_records_the_old_key_and_the_erp_removes_what_is_left(self):
+        SERVICE[0].users['ravi@example.com'] = {'pk': 7, 'username': 'ravi@example.com'}
+        SERVICE[0].key('k-old', 7)
+        SERVICE[0].key('k-apple', 7, OTHER_AAGUID)
+        self.confirm()
+        approved = self.approve()
+        self.assertEqual(approved['kind'], rules.REPLACEMENT)
+        self.assertEqual(json.loads(TABLES['Phone Sign-up Request'][self.name]['keys_before']), ['k-old'])
+        self.status()  # the link is handed
+        SERVICE[0].key('k-new', 7)   # the enrolment flow left the old key (the ERP's backstop removes it)
+        NOW[0] += timedelta(minutes=1)
+        self.assertEqual(self.status()['state'], 'enrolled')
+        self.assertEqual(sorted(k['pk'] for k in SERVICE[0].keys), ['k-apple', 'k-new'], 'only the old app key goes')
+        self.assertEqual(TABLES['Phone Sign-up Request'][self.name]['old_keys_removed'],
+                         'by the ERP (left by the enrolment flow)')
+
+    def test_one_phone_per_person_other_requests_close_at_the_approval(self):
+        other = ask(install=OTHER_INSTALL)
+        self.confirm()
+        self.approve()
+        rows = {r['name']: r['state'] for r in TABLES['Phone Sign-up Request'].values()}
+        self.assertEqual(sorted(rows.values()), [rules.APPROVED, rules.EXPIRED])
+        self.assertEqual(TABLES['File'], {}, 'the other request\'s photo is gone too')
+        self.assertEqual(mobile_signup.status(signup_id=other['signup_id'], install_id=OTHER_INSTALL)['state'],
+                         'expired')
+
+    def test_expiry_deletes_the_photo_and_an_unused_invitation(self):
+        NOW[0] += timedelta(hours=73)
+        signup.sweep()
+        row = only_request()
+        self.assertEqual((row['state'], row['closed_because']), (rules.EXPIRED, 'Not decided in time'))
+        self.assertEqual(TABLES['File'], {})
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+        self.confirm()
+        self.approve()
+        NOW[0] += timedelta(hours=25)
+        signup.sweep()
+        self.assertEqual(only_request()['state'], rules.EXPIRED)
+        self.assertEqual(SERVICE[0].invitations, {})
+
+    def test_a_leaver_gets_no_link(self):
+        self.confirm()
+        self.approve()
+        TABLES['Employee']['EMP-1']['status'] = 'Left'
+        answer = self.status()
+        self.assertEqual(answer['state'], 'expired')
+        self.assertNotIn('invitation_url', answer)
+        self.assertEqual(SERVICE[0].invitations, {})
+
+    def test_the_request_cannot_be_saved_around_its_calls(self):
+        from erpnext_drive_integrations.phone_app.doctype.phone_sign_up_request import phone_sign_up_request as dt
+        doc = types.SimpleNamespace(flags=types.SimpleNamespace(get=lambda k, d=None: None))
+        with self.assertRaises(fake.PermissionError):
+            dt.PhoneSignupRequest.validate(doc)
+        with self.assertRaises(fake.PermissionError):
+            dt.PhoneSignupRequest.on_trash(doc)
+
+    def test_a_decision_is_refused_without_sign_in(self):
+        as_user('Guest')
+        self.assertEqual(code_of(lambda: signup.pending())[0], 'not_signed_in')
+
+
+class Settings(unittest.TestCase):
+    def test_the_settings_form_refuses_out_of_range(self):
+        from erpnext_drive_integrations.phone_app.doctype.phone_sign_up_settings import phone_sign_up_settings as st
+        values = {'request_expiry_hours': 0}
+        doc = types.SimpleNamespace(get=values.get, set=values.__setitem__)
+        with self.assertRaises(fake.ValidationError):
+            st.PhoneSignupSettings.validate(doc)
+        values.clear()
+        st.PhoneSignupSettings.validate(doc)
+        self.assertEqual(values['invitation_valid_hours'], 24)
+
+    def test_every_setting_and_code_is_in_the_docs(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        readme = (root / 'erpnext_drive_integrations/phone_app/README.md').read_text(encoding='utf-8')
+        api = (root / 'erpnext_drive_integrations/custom_hr/API.md').read_text(encoding='utf-8')
+        for spec in rules.SETTINGS:
+            self.assertIn(f'| `{spec["key"]}`', readme, spec['key'])
+        source = (root / 'erpnext_drive_integrations/phone_app/mobile_signup.py').read_text(encoding='utf-8')
+        import re
+        codes = set(re.findall(r'\b([a-z]+(?:_[a-z]+)+)\b', ' '.join(re.findall(r'Refusals: ([^"]+)"', source))))
+        self.assertGreater(len(codes), 20)
+        for code in codes:
+            self.assertIn(f'`{code}`', api, code)
+
+
+if __name__ == '__main__':
+    unittest.main()

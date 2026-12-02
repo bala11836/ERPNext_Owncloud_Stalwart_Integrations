@@ -37,9 +37,9 @@ private companion.
 | A6 | Admin impersonation (reason, logging) | admin | service account set-up | in use, not described | — | yes |
 | A7 | Joiner access app by app (ERP roles, site membership, mailbox, Drive and DMS first sign-in) | admin | joiner | partly | — | yes |
 | A8 | Sign-in and logout acceptance after a sign-in or ERP deploy | owner | every such deploy | in use | — | yes |
-| A9 | Onboarding in UNformat ERP: identity check, then admin approval (P82) | project manager, admin | "Request access" | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
-| A10 | Only the person's own fingerprints and face on the phone; confirmation in the app (proposal) (P82) | project manager, employee | onboarding | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
-| A11 | Re-onboarding after a 5-miss erase, or a new, lost or replacement phone (P82) | employee, project manager, admin | lockout, phone change | designed | [onboarding](onboarding-identity-and-biometrics.md) | no |
+| A9 | Onboarding in UNformat ERP: identity check, then admin approval (P82) | project manager, admin | "Request access" | partly (server built, on test) | [onboarding](onboarding-identity-and-biometrics.md) | no |
+| A10 | Only the person's own fingerprints and face on the phone; confirmation in the app (P82) | project manager, employee | onboarding | partly (server built, on test) | [onboarding](onboarding-identity-and-biometrics.md) | no |
+| A11 | Re-onboarding after a 5-miss erase, or a new, lost or replacement phone (P82) | employee, project manager, admin | lockout, phone change | partly (server built, on test) | [onboarding](onboarding-identity-and-biometrics.md) | no |
 | A12 | Device and session review (phones and computers); unused-key grace days per group (P82) | admin | periodic, leavers | designed | — | no |
 | A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | — | yes |
 | A15 | Handling alerts about sign-ins from unusual places or networks; marking office and site networks as usual (P82) | admin | on each alert | designed | [admin alerts](admin-alerts-and-daily-checks.md) | yes |

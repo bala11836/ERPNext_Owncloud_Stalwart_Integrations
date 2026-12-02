@@ -1,0 +1,91 @@
+{
+ "doctype": "DocType",
+ "name": "Phone Sign-up Settings",
+ "module": "Phone App",
+ "engine": "InnoDB",
+ "creation": "2026-12-02 18:00:00.000000",
+ "modified": "2026-12-02 18:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "issingle": 1,
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "description": "The limits of phone sign-up (P82): how long a request and its invitation wait, and the rate limits. Admin only; ranges checked on save; every change is kept in the versions (who, what, when).",
+ "field_order": [
+  "request_expiry_hours",
+  "invitation_valid_hours",
+  "requests_per_address_hour",
+  "requests_per_install_day",
+  "requests_per_person_day",
+  "status_per_install_hour",
+  "check_code_tries"
+ ],
+ "fields": [
+  {
+   "fieldname": "request_expiry_hours",
+   "fieldtype": "Int",
+   "label": "Hours a sign-up request waits for its approvals",
+   "default": "72",
+   "reqd": 1,
+   "description": "1 to 336; default 72."
+  },
+  {
+   "fieldname": "invitation_valid_hours",
+   "fieldtype": "Int",
+   "label": "Hours the approved invitation stays valid",
+   "default": "24",
+   "reqd": 1,
+   "description": "1 to 72; default 24."
+  },
+  {
+   "fieldname": "requests_per_address_hour",
+   "fieldtype": "Int",
+   "label": "Sign-up requests from one network address in an hour",
+   "default": "20",
+   "reqd": 1,
+   "description": "5 to 200; default 20."
+  },
+  {
+   "fieldname": "requests_per_install_day",
+   "fieldtype": "Int",
+   "label": "Sign-up requests from one app install in a day",
+   "default": "5",
+   "reqd": 1,
+   "description": "1 to 20; default 5."
+  },
+  {
+   "fieldname": "requests_per_person_day",
+   "fieldtype": "Int",
+   "label": "Sign-up requests for one person in a day",
+   "default": "3",
+   "reqd": 1,
+   "description": "1 to 10; default 3."
+  },
+  {
+   "fieldname": "status_per_install_hour",
+   "fieldtype": "Int",
+   "label": "Status checks from one app install in an hour",
+   "default": "360",
+   "reqd": 1,
+   "description": "60 to 3600; default 360."
+  },
+  {
+   "fieldname": "check_code_tries",
+   "fieldtype": "Int",
+   "label": "Wrong check codes before the request is refused",
+   "default": "5",
+   "reqd": 1,
+   "description": "3 to 10; default 5."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ]
+}

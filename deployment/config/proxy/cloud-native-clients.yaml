@@ -40,6 +40,28 @@ http:
       - cloud-native-clean-headers
       - cloud-native-app-file
       tls: {}
+    # P82: the phone sign-up's two open calls, before the person has a key. POST only, these exact paths only; the
+    # calls limit themselves (per address, per install, per person) and answer alike whether or not a person exists.
+    cloud-native-signup-request:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.phone_app.mobile_signup.request`)
+        && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
+    cloud-native-signup-status:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.phone_app.mobile_signup.status`)
+        && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

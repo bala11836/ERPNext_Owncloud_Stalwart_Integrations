@@ -1,6 +1,8 @@
-"""Phone app server parts (P150 crash reports, Cockpit cards). Feature switch `phone_app` in cloud_features."""
+"""Phone app server parts (P150 crash reports, Cockpit cards, P82 phone sign-up). Feature switch `phone_app` in
+cloud_features."""
 # The daily clean-up of old crash reports is registered in the app's hooks.py, outside the feature switch, so
-# reports are still deleted on time after the feature is switched off.
+# reports are still deleted on time after the feature is switched off. The same for P82's sign-up sweep (a request's
+# face photo is deleted when it expires, whatever the switch says).
 scheduler_events = {
     "hourly": ["erpnext_drive_integrations.phone_app.crash.check_rising"],
 }

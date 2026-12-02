@@ -7,20 +7,29 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
 - **Crash reports**, received only on our own server, with no personal data.
 - **Cockpit cards**: which of ERPNext's own Number Cards each role sees on the phone's Cockpit. The figures are read
   through ERPNext's own call, as the signed-in person.
+- **Phone sign-up** (P82; owner, 26 November and 2 December 2026): "Request access" in the app, the project manager's
+  identity check, the admin's approval, and the single-use invitation the app enrols its key with.
 
 ## Contents
 
 - `api.py`: the two calls (`report_crash`, `cockpit_cards`), part of the contract fingerprint (`custom_hr/contract.py`).
 - `crash_rules.py` and `cockpit_rules.py`: the rules without Frappe, with every default and range in one place.
 - `crash.py` and `cockpit.py`: storing, counting, alerting and cleaning up, and the card list, on the site.
-- `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**.
-- `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate.
+- `mobile_signup.py`: the sign-up calls (`request`, `status`, `pending`, `detail`, `confirm_identity`, `approve`,
+  `refuse`), also part of the contract fingerprint; `signup.py` (on the site), `signup_rules.py` (the rules without
+  Frappe, with every default and range) and `signup_authentik.py` (the sign-in service's API).
+- `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**;
+  **Phone Sign-up Request** and **Phone Sign-up Settings**.
+- `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate. The sign-up sweep
+  (every 5 minutes) is registered in the app's `hooks.py`, outside the feature switch.
 
 ## Requirements
 
 Frappe and ERPNext as for the rest of this app. The admin inbox module (`admin_alerts`) for the alerts: without it,
 reports are still stored and nothing fails. HRMS for the leave and employee cards, which are left out when it is not
 installed.
+Phone sign-up also uses custom-hr (the field sites and their project managers, the request log), the notification
+service (the Inbox) and the sign-in service (authentik) with the enrolment flow `erp-mobile-enrollment`.
 
 ## Reuse
 
@@ -164,6 +173,66 @@ deleted. A card that cannot be made is logged and never stops the migrate:
 | Accounts Manager | paid this month |
 | System Manager (admin) | open admin alerts; crashes this week; open exceptions; paid this month |
 
+## Phone sign-up (P82)
+
+The whole flow, the calls and their refusal codes are in [`custom_hr/API.md`](../custom_hr/API.md), "Phone sign-up";
+the workflow in the guide [Sign-in](../../docs/guides/sign-in.md) and the steps for people in the SOP
+[Onboarding: identity check, biometrics and re-onboarding](../../docs/sop/onboarding-identity-and-biometrics.md). In
+short:
+
+1. **Request** (open, POST): mail address, mobile number, name, a face photo, the confirmation the person gave in the
+   app, the app's install ID. The person is looked up among active Employees and enabled users by mail or mobile;
+   exactly one must be found. The answer (a sign-up ID and a 6-digit check code) is the same whether or not anyone
+   was found, so nobody learns who has an account. Only for a person found is a **Phone Sign-up Request** made.
+2. **Identity check:** the project manager of the person's site (P159's site membership; the HR Head when the person
+   has none) meets the person, checks an original identity document, checks the phone's fingerprints and faces with
+   them, and types in the check code the person's phone shows. Never the person themselves.
+3. **Approval:** an admin (System Manager), not the person and not the one who checked the identity. It makes a
+   single-use, expiring invitation in the sign-in service for the flow `erp-mobile-enrollment`, with the fixed data
+   `{username, email, erp_signup_request}` (the user name is the full mail address).
+4. **The link** reaches the app through `status`: once, only for the install ID that asked, only after the approval.
+5. **Enrolment** is found by reading the person's keys in the sign-in service: a key of ERP Mobile (by its AAGUID)
+   that was not there at the approval. Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
+6. **Replacement phone:** the same steps. The app's keys the person had at the approval are recorded as the old
+   keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert if
+   it cannot).
+
+**The face photo** serves only the identity check: kept as a private file with a random name and without the camera's
+metadata, shown only to whoever may check the identity while the request waits for that check, and deleted at the
+identity check, a refusal or an expiry. It is taken out of the request's arguments before anything else runs, so no
+error report holds it. Backups taken while it waited still hold it until they expire.
+
+**What the request keeps:** the name, mail address and mobile number as entered; the person found (user, employee);
+who checked the identity, when, the type of document (never its number) and that the phone's list was checked; the
+confirmation text version; who approved and when; the old and new keys; who refused, why, or why it expired. The
+check code only as a keyed hash; the sign-up ID and install ID only as hashes; the invitation only encrypted
+(Frappe's password store). The request is read-only in the Desk (admin): it changes only through its calls, and it is
+never deleted (it is the record of who approved a phone).
+
+**Sign-in service settings** (site config `cloud_signup_authentik`, from the private deployment profile, never Git):
+`url` (the sign-in service, https), `token` (an API token of a service account that may view flows and users, make
+and delete invitations, and list and delete passkeys), `erp_mobile_aaguid` (ERP Mobile's AAGUID) and, optionally,
+`flow` (default `erp-mobile-enrollment`). On the test site `tools/prepare_test_profiles.py` fills it from the
+profile's `signup_authentik` (`token_file`, a root-only file; `erp_mobile_aaguid`; the address is the test sign-in
+origin). Without it, approving is refused with `signin_service_not_configured`.
+
+**Settings** (**Phone Sign-up Settings**, admin only, ranges checked on save, every change kept in the versions):
+
+| Setting | Default | Range | Why the default |
+|:--|:--|:--|:--|
+| `request_expiry_hours`: hours a request waits for both approvals | 72 | 1 to 336 | a weekend and a project manager on another site |
+| `invitation_valid_hours`: hours the approved invitation stays valid | 24 | 1 to 72 | the person opens the app within a day; single-use, one install |
+| `requests_per_address_hour`: requests from one network address in an hour | 20 | 5 to 200 | field teams share one mobile network address |
+| `requests_per_install_day`: requests from one app install in a day | 5 | 1 to 20 | an app that keeps asking is stopped |
+| `requests_per_person_day`: requests for one person in a day | 3 | 1 to 10 | more are answered as usual and make nothing |
+| `status_per_install_hour`: status checks from one install in an hour | 360 | 60 to 3600 | one check every 10 seconds |
+| `check_code_tries`: wrong check codes before the request is refused | 5 | 3 to 10 | a typo or two, never a guess |
+
+The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
+
+**Alerts** (admin inbox, source `phone-app`): a request with nobody to check the identity; an invitation or an old
+key the sign-in service could not remove; a request that could not be made.
+
 ## Tests
 
 Each file runs on its own, as CI runs them (`tools/run_unit_tests.py`): each fakes Frappe for itself, so the two do
@@ -171,6 +240,7 @@ not run together in one process.
 
     PYTHONPATH=. python tests/test_phone_app_crash.py
     PYTHONPATH=. python tests/test_phone_app_cockpit.py
+    PYTHONPATH=. python tests/test_phone_signup.py
 
 ### Not tested here
 
@@ -180,7 +250,10 @@ on the test site:
 - that the test accounts the app uses are System Users (a Website User is refused with `not_allowed`), and Redis's
   pipeline through `frappe.cache`;
 - the default cards being made at migrate;
-- a forced crash on a test phone arriving with nothing personal in it.
+- a forced crash on a test phone arriving with nothing personal in it;
+- phone sign-up against the real test sign-in service: the invitation API, the key list's AAGUID field, the
+  enrolment flow (the other half of P82) and the old key's removal; the proxy route of the two open calls; Frappe's
+  File storage and the password store for the invitation.
 
 ## Licenses
 

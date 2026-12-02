@@ -184,6 +184,14 @@
       "steps": ["when the return path (link_path) or its page changed: release the phone app build that uses the same path (erpAppLinkPath) in the same batch; a build still sending the old path stops signing in (redirect_uri mismatch)", "after the migrate: the OAuth client's redirect URI is https://<host>/signed-in (Desk, OAuth Client)"],
       "live": ["the private profile's cloud_native_app (native_app on the test site) has no link_path, or /signed-in"],
       "not_covered": "Android opening the link in the app needs the release key in assetlinks.json: check on a phone after promotion."
+    },
+    {
+      "name": "Phone sign-up (P82)",
+      "paths": ["erpnext_drive_integrations/phone_app/signup*.py", "erpnext_drive_integrations/phone_app/mobile_signup.py", "erpnext_drive_integrations/phone_app/doctype/phone_sign_up_*/**"],
+      "stacks": ["erp"],
+      "steps": ["before the release: the sign-in service has the flow erp-mobile-enrollment (the other half of P82) and a service account with an API token that may view flows and users, make and delete invitations, and list and delete passkeys", "after the migrate: Phone Sign-up Settings shows its defaults (Desk, admin)", "release the phone app build that calls mobile_signup.request and status in the same batch, and the proxy route of those two calls (deployment/config/proxy/cloud-native-clients.yaml, the proxy stack)"],
+      "live": ["the private profile's site_settings carry cloud_signup_authentik (url of the sign-in service, token, erp_mobile_aaguid; flow only when not erp-mobile-enrollment); on the test site the profile's signup_authentik (token_file, erp_mobile_aaguid)"],
+      "not_covered": "The production proxy route of the two open calls (POST mobile_signup.request and status pass without a sign-in, nothing else does) and the production sign-in service's invitation: check both right after promotion with a test person, and remove that person's request and key afterwards."
     }
   ]
 }

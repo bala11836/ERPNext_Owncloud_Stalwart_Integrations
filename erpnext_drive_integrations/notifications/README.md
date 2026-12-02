@@ -40,7 +40,7 @@ something is decided, by anyone and anywhere, its alert is removed from the phon
 
 **What leaves the server** (owner, 28 November 2026): to the phone, a reason (`approval`, `verify`, `returned`),
 `needs` and `sound` (see the table above), a short code for the sort of thing (`about`: `attendance`, `payment`, `purchase`,
-`leave`, `petty_cash`, `store`, `task`; none for other document types; a rejected attendance's exception, P156, is
+`leave`, `petty_cash`, `store`, `task`, `signup` for a phone sign-up waiting for its identity check or approval, P82; none for other document types; a rejected attendance's exception, P156, is
 `attendance`) and a **mark**. The mark stands for the thing
 without saying what it is: only this server can compute it, and it is different for every person. A reminder
 carries a count and the oldest wait in hours. A removal carries the mark alone. Never a document type, a document

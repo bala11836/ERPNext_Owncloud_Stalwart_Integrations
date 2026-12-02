@@ -6,6 +6,55 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-02
 
+### Phone sign-up: the project manager confirms the identity, an admin approves, the app gets a single-use invitation (P82)
+
+The owner's go of 2 December 2026, "no short cuts, let's take the full app to the trials", builds the approved sign-up
+decided on 26 November (onboarding in the app; the project manager approves the identity; the admin approves; the
+face photo is not kept; a new key needs both approvals and the old key is removed). This is the business system's
+half; the sign-in service's enrolment flow (`erp-mobile-enrollment`) and the app's key are built alongside.
+
+- **What:** the app's "Request access" (`phone_app.mobile_signup.request`, open, POST) sends the name, the work mail
+  address, the mobile number, a face photo, the confirmation the person gave with their fingerprint and the app's
+  install ID. One active employee or enabled user must match by mail or mobile; then a **Phone Sign-up Request** is
+  made and reaches the Inbox of the project manager of the person's site (P159's member list; the HR Head when the
+  person has none). The project manager confirms in person: an original identity document (its type is recorded,
+  never its number), the phone's own fingerprints and faces, and the 6-digit check code shown on the person's phone.
+  An admin (System Manager) then approves, which makes a single-use, expiring invitation of the sign-in service with
+  the fixed data `{username, email, erp_signup_request}`. The app gets the link through `status`, once, only for its
+  own install ID.
+- **The owner's rules, enforced in code:** nobody decides their own request; the admin is never the person and never
+  the one who confirmed the identity; the project manager only confirms or refuses (no transaction). The face photo
+  is deleted at the identity check, a refusal or an expiry, and is taken out of the call's arguments before anything
+  can log it.
+- **Agent design, chosen with the build (a business decision only where marked):**
+  - **The answer to a request is the same whether or not a person was found** (a sign-up ID and a check code, the same
+    states later), so the open call tells nobody who has an account. A person asked for more than 3 times a day gets
+    the same answer and nothing is made.
+  - **The check code** proves the phone in front of the project manager is the one that asked; it is kept only as a
+    keyed fingerprint, so an admin who can read the request cannot confirm without the phone. Five wrong codes
+    refuse the request.
+  - **How the business system learns of the enrolment: by reading the person's passkeys in the sign-in service**
+    (a key of ERP Mobile's AAGUID that was not there at the approval), on the app's `status` and every 5 minutes.
+    Chosen over an event from the sign-in service: no new open address and no webhook secret, and the key list is the
+    truth either way. **A replacement** records the ERP Mobile keys the person had at the approval as the old keys;
+    the enrolment flow removes them when the new key enrols; the business system removes any it left and alerts the
+    admin when it cannot. Approving one request closes the person's other requests (one phone per person).
+  - **A lost link** is replaced by approving the same request again (the first invitation is removed): the link is
+    never handed twice.
+  - **The HR Head checks the identity of a person with no project manager** (office staff; a site's only project
+    manager signing up). **For the owner to confirm** (a business rule the 26 November decision did not cover).
+- **Settings** (Phone Sign-up Settings, the admin's, ranges checked on save, changes in the versions):
+  `request_expiry_hours` 72 (1 to 336), `invitation_valid_hours` 24 (1 to 72), `requests_per_address_hour` 20
+  (5 to 200), `requests_per_install_day` 5 (1 to 20), `requests_per_person_day` 3 (1 to 10),
+  `status_per_install_hour` 360 (60 to 3600), `check_code_tries` 5 (3 to 10). The sign-in service's address, API
+  token and ERP Mobile's AAGUID are deployment settings (`cloud_signup_authentik`), never admin settings.
+- **Not built here:** the 6-digit codes by mail and over WhatsApp decided on 27 November (WhatsApp waits for P04);
+  the enrolment flow and the app's key (built alongside).
+
+*Where:* `docs/sop/onboarding-identity-and-biometrics.md`, `docs/guides/sign-in.md` (section 3, "Signing up a
+phone"); `custom_hr/API.md` ("Phone sign-up"); `phone_app/README.md`; `docs/upstream-customizations.md`
+(AUTHENTIK-16).
+
 ### The mail server takes a password only from the private networks (P168)
 
 - **Owner (2 December 2026):** "go" for the fix, after the test site showed that the mail server's local

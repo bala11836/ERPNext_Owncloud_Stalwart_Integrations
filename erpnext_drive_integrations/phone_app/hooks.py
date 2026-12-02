@@ -7,3 +7,5 @@ scheduler_events = {
     "hourly": ["erpnext_drive_integrations.phone_app.crash.check_rising"],
 }
 after_migrate = ["erpnext_drive_integrations.phone_app.cockpit.ensure_default_cards"]
+# P82 (#225 L9): the phone sign-up's invitation address, when it opens in a browser (www/erp_mobile_invite).
+website_route_rules = [{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mobile_invite'}]

@@ -72,6 +72,7 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Host: Docker, Tailscale, TrueNAS, RustFS](#host-docker-tailscale-truenas-rustfs)
 - [Mobile app (Expo, React Native)](#mobile-app-expo-react-native)
 - [Frigate (camera recorder)](#frigate-camera-recorder)
+- [FusionPBX and FreeSWITCH (office phone system)](#fusionpbx-and-freeswitch-office-phone-system)
 - [Retired](#retired)
 - [Lessons from earlier upgrades](#lessons-from-earlier-upgrades)
 - [Open questions found while building this register](#open-questions-found-while-building-this-register)
@@ -1918,6 +1919,30 @@ Added 29 November 2026 with P87, against Frigate 0.18.3 (source read at tag `v0.
 - **How:** `docs/sop/cameras.md`; the password is in the ERP's site settings (test: from a root-only file through
   `test_cameras` in the test profile).
 - **Upgrade:** **none**; re-check that the account still signs in after an upgrade (FRIGATE-1).
+
+## FusionPBX and FreeSWITCH (office phone system)
+
+### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)
+
+- **What and why:** FusionPBX has no official image; its official installer sets up the VM. We pin it and every
+  source it clones, and close what it opens: `integrations/pbx/install.sh` sets the installer's options from
+  `integrations/pbx/pbx-lock.json`, adds a checkout of our pinned commit after each of its `git clone` lines
+  (FusionPBX, FreeSWITCH, libks, sofia-sip, spandsp), makes the administrator's password itself (root-only file,
+  never printed; the installer prints it), removes SNMP (started with the community "public"), and replaces the
+  installer's firewall (SIP, call audio and the admin page open to anyone) with `pbx-firewall.sh` (office network
+  and tailnet only).
+- **How:** `integrations/pbx/` (README "Our changes to the installer"), `tests/test_pbx.py`.
+- **Upgrade:** **re-apply** at every new installer commit: the script stops when a clone or checkout line it
+  changes differs from the reviewed one (**loud**). Re-check that the installer has not added a new open port or
+  service (**silent**: compare its `iptables.sh` and `install.sh`).
+- **Upstream:** none yet. A pinned-version option in the installer would retire most of this.
+
+### PBX-2 Sign-in through authentik with FusionPBX's OpenID Connect app (P167)
+
+- **What and why:** people sign in to the admin page through single sign-on; the local `admin` stays as the
+  backup door. Uses FusionPBX's own OpenID Connect sign-in (not tested upstream with authentik); a test application
+  and provider in the test authentik. Results and limits: `integrations/pbx/README.md`, "Sign-in".
+- **Upgrade:** **re-check** sign-in, the group-to-role mapping and sign-out at every FusionPBX upgrade (**silent**).
 
 ## Retired
 

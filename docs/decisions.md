@@ -20,7 +20,10 @@ discussion that led to a decision is not repeated here.
     phone**, and another device sends the person to their phone;
   - one admin setting, off by default: "a second device works only on the phone's network" (tethering counts as
     the same network), checked every 15–30 minutes (default 15);
-  - a second device's idle timeout is 15–60 minutes (default 30), with a hard cap of 4 hours.
+  - a second device's idle timeout is 15–60 minutes (default 30, owner-only), with a hard cap of 4 hours that the
+    ERP enforces;
+  - **open (owner):** whether people in the Apple group, who have no app key yet, may approve from their iPhone's
+    Apple sign-in until the Apple app exists.
 - **Fingerprints and re-keying:**
   - a fingerprint added to the phone destroys the key (`android-key` with invalidation on biometric enrolment);
   - a new key is made only online, decided by the server, after a live face match against the registered photo
@@ -30,7 +33,11 @@ discussion that led to a decision is not repeated here.
   - photo self check-in for everyone, from the key phone, signed by its key; the option of a check-in without a
     photo, and the site face switch for it, are removed; at a Poor GPS site a check-in without a location stays
     allowed, always with the photo and the face match (owner, 2 December 2026);
-  - after a grace window from the shift start (an admin setting), a person without a check-in today cannot
+  - the daily photo self check-in also carries a one-second random cue (blink, turn): online, the server issues a
+    single-use cue (setting `check_in_cue_seconds`, default 30, range 10–120, owner-only) and the payload is signed
+    by the key. **Open (owner):** an offline check-in when no server cue is possible: accept it, key-signed with the
+    app's own cue (`cue_offline`) and always sent to an approver, or refuse offline check-in;
+  - after a grace window from the shift start (admin setting, default 60 minutes, range 15–240), a person without a check-in today cannot
     submit, verify, approve or pay;
   - promoters are exempt from check-in, and from the two rules above and below, by an admin control (exempt by
     default); every change is logged and shown to the admin;

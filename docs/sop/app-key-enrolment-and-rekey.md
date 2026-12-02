@@ -44,8 +44,16 @@ language, the identity document checked, who confirmed and who approved, and whe
 
 ## Daily check-in from the key phone
 Every working day the person checks in with a photo from the phone that holds their key; the face is compared with
-the registered face. At a Poor GPS site a check-in without a location is still allowed, always with the photo and
-the face match. Without a check-in, after the grace window, the person cannot submit, verify, approve or pay.
+the registered face. The app asks for one quick random cue (blink, or turn left or right): online, the server issues a
+single-use cue that lasts 30 seconds by default (owner setting, 10–120), and the check-in is signed by the key. At a Poor GPS site a check-in without a location is still allowed, always with the photo and
+the face match. Without a check-in, after the grace window (default 60 minutes from shift start, admin setting 15–240), the person
+cannot submit, verify, approve or pay.
+
+**Open questions for the owner (not decided yet):**
+- **Offline check-in** where the server cannot issue a cue: either accept it, signed by the key with the app's own
+  cue and always sent to an approver, or refuse offline check-in.
+- **Apple-group users without an app key:** whether they may approve from their iPhone's Apple sign-in until the
+  Apple app exists.
 
 **Accountability:** everything done with a person's key is that person's. The agreement says so.
 

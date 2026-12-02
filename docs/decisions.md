@@ -22,6 +22,13 @@ discussion that led to a decision is not repeated here.
   release) and Porteus Kiosk (security updates are a paid service) are out. The comparison is in P166 and the
   open-source list.
 
+- **The trial (owner, 2 December 2026, "all is go"):** at the office the phone system's server serves the boot file
+  from the same TFTP folder as the phones' firmware ("freeswitch tftp will serve debian thin os also"), with a
+  proxy-DHCP service answering only the PCs' boot request, so the ISP's router stays untouched; branches keep the
+  router's boot server (previous entry). Kiosk only ("browser in kiosk mode, nothing else"); passkey sign-in by the
+  phone's QR code (Bluetooth on the machine) or a USB security key; printing to the office's two printers by fixed
+  address, driverless first. The trial machine is a 64-bit PC about ten years old with 4 GB of memory.
+
 *Where:* no manual step: nothing is built yet; the SOP for building, trying and rolling out an image is written with
 P166.
 

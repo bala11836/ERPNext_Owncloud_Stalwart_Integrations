@@ -2045,6 +2045,21 @@ machine with no disk holds no company data, cannot be infected for longer than o
   Not checked yet: the image sizes above are estimates, to be measured on the trial build; memory use with the Desk,
   mail, Drive with a document in the editor, and chat open together; Bluetooth phone sign-in on the trial hardware.
 
+**The trial (owner, 2 December 2026, "all is go"):**
+- **Boot at the office:** "freeswitch tftp will serve debian thin os also": the phone system's server (P167, a VM on
+  TrueNAS on the office network) serves the iPXE file from the same TFTP folder as the phones' firmware; a
+  proxy-DHCP service there answers only the PCs' boot request, so the ISP's router stays untouched; the image comes
+  over HTTP from the same server. Branches keep the router's boot server (P48).
+- **The trial machine:** an x86 PC about 10 years old, 64-bit, 4 GB memory (the minimum: measured on the trial),
+  legacy network boot (iPXE `undionly.kpxe`) or UEFI.
+- **Kiosk only:** "it should run browser in kiosk mode, nothing else".
+- **Passkey by QR:** Chromium's own phone sign-in (QR code, then Bluetooth nearness); the machine needs a Bluetooth
+  adapter (a USB dongle on an old PC). A USB security key stays the fallback.
+- **Printing:** CUPS with the office's two printers, an HP Laser MFP 136w and an HP LaserJet Pro M126nw, set up by
+  fixed address (a DHCP reservation each), not by discovery, since a sleeping printer may not answer it. Driverless
+  IPP first; HP's own drivers only if needed, after a licence check. The addresses come from the private deployment
+  profile, never the public repository.
+
 **Tested by:** one trial thin client booting from the test copy on TrueNAS, then from the trial branch router (P48):
 boot time, memory with every app open, sign-in by USB key and by phone, printing, a reboot leaving nothing behind, a
 rollback to the previous image.

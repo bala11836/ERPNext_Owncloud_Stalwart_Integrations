@@ -27,6 +27,7 @@ import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceRefusal
+import com.example.erp.core.Doing
 import com.example.erp.core.EntryPage
 import com.example.erp.core.Capture
 import com.example.erp.core.EntryState
@@ -193,7 +194,7 @@ fun TeamScreen(
             onRefused = { answer, code ->
                 // A refused attempt is over: the corrected one is a new attempt for the same entry.
                 draft.forget("capture|${request.key}")
-                refusal = Attendance.refusal(code, answer.sentence, site?.label).let { if (it.after == After.BACK) it.copy(after = After.REFRESH) else it }
+                refusal = Attendance.refusal(code, answer.sentence, site?.label, doing = Doing.MARK).let { if (it.after == After.BACK) it.copy(after = After.REFRESH) else it }
             },
             onDone = {
                 draft.forget("capture|${request.key}")
@@ -247,7 +248,7 @@ fun TeamScreen(
                 }
                 val key = "submit|$entry"
                 val id = draft.id(key)
-                actions.save(id, "Send attendance", Attendance.SUBMIT, Attendance.submitArgs(entry, id)) { answer, _ ->
+                actions.save(id, "Send attendance", Attendance.SUBMIT, Attendance.submitArgs(entry, id)) { answer, code ->
                     lines += when (answer.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             draft.answered(key, accepted = true)
@@ -256,8 +257,13 @@ fun TeamScreen(
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED ->
                             StatusKind.NONE to "${target.employeeName}: no answer came, so it may have been sent. Sending again is the same request and cannot send it twice."
-                        Outcome.REFUSED, Outcome.NOT_ALLOWED, Outcome.NOT_SIGNED_IN -> {
+                        // P157: still being carried out: the ID is kept, so sending again is the same request.
+                        Outcome.REFUSED, Outcome.NOT_ALLOWED, Outcome.NOT_SIGNED_IN -> if (code == "in_progress") {
+                            StatusKind.NONE to "${target.employeeName}: ${com.example.erp.core.Requests.sentence(code)}"
+                        } else {
                             draft.answered(key, accepted = false)
+                            // An ID used for other content, or by someone else, is spent: the next send is a new request.
+                            if (com.example.erp.core.Requests.newIdNeeded(code)) draft.forget(key)
                             StatusKind.BAD to "${target.employeeName}: not sent. ${answer.sentence} It stays a draft."
                         }
                     }

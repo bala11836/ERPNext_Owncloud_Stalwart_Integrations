@@ -89,7 +89,7 @@ package com.example.erp.core
  *
  * The server's table (custom_hr README, "Phone app settings", at 1dd261c8) also sends `auto_check_out_hours`,
  * `location_max_age_minutes`, `photo_max_side_px`, `key_unused_days`, `trace_visible_to`, `date_format` and
- * `time_format`. The app does not read them yet (P4: ignored, no problem; cleanup 2.61): the server enforces the
+ * `time_format`. The app does not read them yet (P4: ignored, no problem; cleanup 2.62): the server enforces the
  * first two and `trace_visible_to` itself.
  *
  * Not settings, because the server decides them and refuses anything else: a new task always has a due date, today

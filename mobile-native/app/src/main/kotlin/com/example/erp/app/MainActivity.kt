@@ -367,7 +367,7 @@ class MainActivity : FragmentActivity() {
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
                         // "Name (Supervisor)" (P142): never the user ID, which is a mail address (handbook 7).
                         signedIn = (now as? Door.In)?.let { "${it.person.label}, on ${account.config.host}" },
-                        updateNotice = (now as? Door.In)?.let { SignIn.updateNotice(BuildConfig.VERSION_NAME, it.person) },
+                        updateNotice = (now as? Door.In)?.let { SignIn.updateNotice(BuildConfig.VERSION_NAME, it.person, account.config.server) },
                         // What this person may be shown (piece 2): the server's facts, the face files, the modules.
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,

@@ -240,8 +240,11 @@ data class WaitingItem(
     val hr: HrRow? = null,
 )
 
-/** H1, H2: what `hr_confirmations` says of one row beside the entry: only the check-out waits, and whether I may decide. */
-data class HrRow(val checkoutOnly: Boolean, val canConfirm: Boolean)
+/**
+ * H1, H2: what `hr_confirmations` says of one row beside the entry: only the check-out waits, and whether I may decide.
+ * [found] false: the list was read and has no row for me to decide (`not_allowed`, or `can_confirm` false).
+ */
+data class HrRow(val checkoutOnly: Boolean, val canConfirm: Boolean, val found: Boolean = true)
 
 /** The decisions on an attendance entry, each with the call it goes to and the word the server takes. */
 enum class Verdict(val word: String, val server: String, val method: String) {
@@ -314,7 +317,8 @@ object Approvals {
      * nothing else is added. [rows] null (not readable): the items stay without one, and cannot be decided here.
      */
     fun withHr(items: List<WaitingItem>, rows: List<WaitingItem>?): List<WaitingItem> = items.map { item ->
-        if (item.reason != HR_REASON) item else item.copy(hr = rows?.firstOrNull { it.name == item.name }?.hr)
+        if (item.reason != HR_REASON) item
+        else item.copy(hr = rows?.let { read -> read.firstOrNull { it.name == item.name }?.hr ?: HrRow(checkoutOnly = false, canConfirm = false, found = false) })
     }
 
     /** W2, W3: only an attendance entry to approve or to verify (or, H1, to confirm) is opened and decided on the phone. */
@@ -326,7 +330,7 @@ object Approvals {
     /** What a row is, in the app's own words. */
     fun heading(item: WaitingItem): String {
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
-        item.hr?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
+        item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
         return when (item.reason) {
@@ -343,6 +347,7 @@ object Approvals {
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
         !opensHere(item) -> "This kind cannot be opened in the app yet. Open it on the web."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
+        item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."
         page != null && choices(item, page).isEmpty() -> "You cannot decide this one here. Open it on the web if you think you should."
         else -> null
     }

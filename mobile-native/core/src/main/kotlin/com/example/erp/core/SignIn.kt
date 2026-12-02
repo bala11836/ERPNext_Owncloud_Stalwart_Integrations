@@ -66,7 +66,8 @@ import java.util.Base64
  * |     | `role_word(s)`, `latest_app_version`, `app_download_url`,  | "true"; the role line is "Name (Supervisor)", never the user ID;    | |
  * |     | `has_mailbox`, `mailboxes`, `settings`, `settings_version`)| yes/no settings arrive as "yes" and "no"                            | |
  * | S32 | `latest_app_version` newer than the app                    | one line "A newer version of the app is ready", the download page's | SignInTest s32; AccountTest s31 |
- * |     |                                                            | address as text; never opened; equal, older or not a version: none  | |
+ * |     |                                                            | address as text, only on the app's own server (https); never opened;| |
+ * |     |                                                            | equal, older, longer than 40 or not a version: no line              | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -174,8 +175,14 @@ data class SignedIn(
     /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
     val settingsVersion: Int? = null,
 ) {
-    /** "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID: it is a mail address. */
-    val label: String get() = roleWord?.let { "$employeeName ($it)" } ?: employeeName
+    /**
+     * "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID, which is a mail address:
+     * a name that is the ID (the server's last fallback) or holds an "@" is "Signed in".
+     */
+    val label: String get() {
+        val name = employeeName.takeIf { it != user && '@' !in it } ?: "Signed in"
+        return roleWord?.let { "$name ($it)" } ?: name
+    }
 }
 
 /** What the server's `bootstrap` means for this app. */
@@ -357,10 +364,18 @@ object SignIn {
      * as text for the person to open in the phone's browser; the app never opens it by itself. An address that is not
      * https is not shown.
      */
-    fun updateNotice(appVersion: String, person: SignedIn): String? {
-        if (!newerRelease(appVersion, person.latestAppVersion)) return null
-        val address = person.appDownloadUrl?.trim()?.takeIf { it.startsWith("https://") && it.length <= 300 && it.none { c -> c <= ' ' } }
-        return "A newer version of the app is ready (${person.latestAppVersion?.trim()})." +
+    fun updateNotice(appVersion: String, person: SignedIn, server: String): String? {
+        val latest = person.latestAppVersion?.trim()?.takeIf { it.length <= 40 } ?: return null
+        if (!newerRelease(appVersion, latest)) return null
+        // Only an https address on the app's own server (second review of 04187cb), never another host.
+        fun authority(address: String): String? = try {
+            URI(address).takeIf { it.scheme == "https" && it.rawUserInfo == null }?.rawAuthority
+        } catch (e: java.net.URISyntaxException) {
+            null
+        }
+        val own = authority(server)
+        val address = person.appDownloadUrl?.trim()?.takeIf { url -> own != null && url.length <= 300 && url.none { c -> c <= ' ' } && authority(url) == own }
+        return "A newer version of the app is ready ($latest)." +
             (address?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
     }
 

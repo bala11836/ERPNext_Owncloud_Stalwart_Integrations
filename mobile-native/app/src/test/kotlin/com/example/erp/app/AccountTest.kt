@@ -857,7 +857,7 @@ class AccountTest {
         assertTrue("Mail with a mailbox (R9)", com.example.erp.core.Screen.MAIL in com.example.erp.core.Access.screens(door.facts, faceFiles = false, modules = SettingsInUse.now.modules.toSet()))
         assertEquals(
             "A newer version of the app is ready (0.2.0). Download it in the phone's browser from $DOWNLOAD",
-            SignIn.updateNotice("0.1.0", person),
+            SignIn.updateNotice("0.1.0", person, "https" + "://erp.example.com"),
         )
         // `bootstrap` is read with GET (API.md), and every call names the app's version (P158).
         val boot = server.requests.first { it.path.endsWith(SignIn.BOOTSTRAP) }
@@ -909,6 +909,35 @@ class AccountTest {
         assertTrue(open(account))
         account.start()
         assertEquals("once", 1, crashes(server).size)
+    }
+
+    /** Second review of 04187cb: writing the report can never stop the phone's own handler, which ends the app. */
+    @Test
+    fun crashThePhonesOwnHandlerRunsEvenWhenWritingTheReportFails() {
+        Crashes.armAgain()
+        var handedOn = 0
+        Crashes.handler({ _, _ -> handedOn++ }) { error("no space left") }.uncaughtException(Thread.currentThread(), RuntimeException("x"))
+        assertEquals(1, handedOn)
+        // A second crash while the app ends writes nothing more, and still reaches the phone's handler.
+        var written = 0
+        Crashes.handler({ _, _ -> handedOn++ }) { written++ }.uncaughtException(Thread.currentThread(), RuntimeException("y"))
+        assertEquals(0, written)
+        assertEquals(2, handedOn)
+        Crashes.armAgain()
+    }
+
+    /** The report lives in the no-backup folder, and goes with everything else at sign-out. */
+    @Test
+    fun crashTheReportIsInTheNoBackupFolderAndGoesAtSignOut() = Pretend().use { server ->
+        Crashes.keep(app, RuntimeException("x"))
+        assertTrue(java.io.File(app.noBackupFilesDir, "crash-report.txt").isFile)
+        server.crashStatus = 503
+        val account = signedInAndOpen(server)
+        until("the report is tried") { crashes(server).isNotEmpty() }
+        assertTrue("no answer: kept", Crashes.kept(app) != null)
+        account.signOut()
+        assertNull("sign-out: gone", Crashes.kept(app))
+        assertFalse(java.io.File(app.noBackupFilesDir, "crash-report.txt").exists())
     }
 
     /** C7, C8, C9: kept while it may still go, the same report under the same ID; gone once refused for good. */

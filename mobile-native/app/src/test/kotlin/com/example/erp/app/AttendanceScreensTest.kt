@@ -50,6 +50,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -207,6 +208,7 @@ class AttendanceScreensTest {
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    private fun buttons(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().size
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
     private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
     private fun back() = reach(compose.onNodeWithContentDescription("Back")).performClick()
@@ -487,6 +489,29 @@ class AttendanceScreensTest {
         assertEquals("EMP-ME", script.faceOf)
         assertTrue(payload.has("photo"))
         assertFalse("no invented numbers", payload.has("latitude") || payload.has("longitude") || payload.has("accuracy_m") || payload.has("gps_captured_at"))
+    }
+
+    /** O24: a check-out without a location at a site that is not a Poor GPS site: nothing offered, the location asked for. */
+    @Test
+    fun o24_aCheckOutWithoutALocationAtANormalSite_offersNothing() {
+        val script = Script().apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
+        showOwn(script, ownFacts.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))))
+        shown("Turn on location to check out.")
+        absent("without a location")
+        assertEquals(0, buttons("Check out"))
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O27: sent without a location, refused `location_needed` (the Poor GPS flag was out of date): never offered again. */
+    @Test
+    fun o27_aRefusedNoLocationCheckIn_saysTurnItOnAndReadsTheSiteAgain() {
+        val script = Script(Reply.Answer(417, "Turn on location to check in", mapOf("code" to "location_needed"))).apply { place = PlaceRead.Missing(NoPlace.NO_FIX); verdict = null }
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList()))
+        tap("Take a selfie and check in without a location")
+        shown("Turn on location to check in.")
+        absent("Go on without a location")
+        assertEquals("the site data is read again", 1, script.refreshed)
+        assertEquals(true, script.sent.single().payload.get("no_location"))
     }
 
     /** O24 (ead47fb): at a site that is not a Poor GPS site nothing is offered without a location, in or out. */
@@ -1328,6 +1353,29 @@ class AttendanceScreensTest {
         tap("Back to the team")
         tap("Worker B")
         shown("With the engineer, who checks it first.")
+    }
+
+    /** P157 on Send: `in_progress` keeps the ID (the same request again); `request_id_mismatch` makes a new one. */
+    @Test
+    fun t11_stillRunningKeepsTheIdAndAMismatchGetsANewOne() {
+        val sheet = team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true))
+        val sentOk = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "state" to "Submitted"))
+        val script = Script(
+            Reply.Answer(409, "This request is still being carried out.", mapOf("code" to "in_progress")),
+            Reply.Answer(417, "This request identifier was already used for a different request.", mapOf("code" to "request_id_mismatch")),
+            sentOk, sentOk,
+        )
+        showTeam(script, sheet)
+        tap("Send 2 for approval")
+        tap("Send with your fingerprint")
+        shown("Worker One: " + com.example.erp.core.Requests.sentence("in_progress")!!)
+        shown("Worker Two: not sent. " + com.example.erp.core.Requests.sentence("request_id_mismatch")!!)
+        tap("Back to the team")
+        tap("Send 2 for approval")
+        tap("Send with your fingerprint")
+        assertEquals("still running: the same request", script.sent[0].id, script.sent[2].id)
+        assertNotEquals("a mismatch: a new request", script.sent[1].id, script.sent[3].id)
+        assertEquals(script.sent.map { it.id }, script.sent.map { it.args["request_id"] })
     }
 
     @Test

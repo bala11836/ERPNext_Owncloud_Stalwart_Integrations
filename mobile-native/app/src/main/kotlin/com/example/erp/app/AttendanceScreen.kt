@@ -25,6 +25,7 @@ import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.AttendanceRefusal
+import com.example.erp.core.Doing
 import com.example.erp.core.Capture
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.FaceMark
@@ -329,7 +330,16 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         sendOnce(
             draft, actions, request, fingerprint, { sending = it }, { trouble = it },
             onRefused = { answer, code ->
-                refusal = Attendance.refusal(code, answer.sentence, where.first, where.second, site?.noLocationAllowed == true, request.method == Attendance.CHECK_OUT)
+                val without = Attendance.sentWithoutLocation(request.args)
+                refusal = Attendance.refusal(
+                    code, answer.sentence, where.first, where.second, site?.noLocationAllowed == true,
+                    if (request.method == Attendance.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN, sentWithout = without,
+                )
+                // O27: the phone's Poor GPS flag was out of date: the site data is read again, so it is not offered again.
+                if (without && (code == "location_needed" || code == "location_invalid")) {
+                    actions.refresh()
+                    readPlace()
+                }
                 if (refusal?.after == After.SELFIE) selfieAsked = true
             },
             onDone = done,
@@ -472,7 +482,7 @@ private fun OwnHome(
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
                         if (site.noLocationAllowed) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
-                        else Notice(StatusKind.WARN, Attendance.turnOnLocation(now.action == OwnAction.CHECK_OUT))
+                        else Notice(StatusKind.WARN, Attendance.turnOnLocation(if (now.action == OwnAction.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN))
                     }
                 }
                 val selfie = now.action == OwnAction.CHECK_IN && Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked)

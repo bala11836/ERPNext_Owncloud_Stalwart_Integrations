@@ -31,6 +31,9 @@ import java.util.Locale
  * |     | ead47fb)                                 |                                                                       |
  * | O25 | no location at a Poor GPS site           | offered; a check-in takes the selfie with the live face check of      |
  * |     | (`no_location_face_required`)            | oneself, whatever the site's selfie settings say; a check-out none    |
+ * | O27 | sent without a location, refused         | "Turn on location to check in." (or out), no "without a location",   |
+ * |     | `location_needed` (the Poor GPS flag the  | and the site data is read again (second review of 04187cb)            |
+ * |     | phone had is out of date)                 |                                                                       |
  * | O26 | `hr_confirmation_required` on check-out  | only when this check-out waits for HR (4.6): "Waiting for HR to       |
  * |     |                                          | confirm."; false after a confirmed away check-in: no line             |
  * | O4  | a made-up (mock) location                | said plainly; sent with `mock_location`; the server refuses           |
@@ -143,6 +146,9 @@ data class CheckInSite(
 
 data class SiteAsset(val name: String, val label: String)
 
+/** O24, O27: what the place is needed for, in "Turn on location to ...". */
+enum class Doing(val words: String) { CHECK_IN("check in"), CHECK_OUT("check out"), MARK("mark") }
+
 /** One of `bootstrap` `sites[]`: a site where the person has a team role. */
 data class TeamSite(
     val name: String,
@@ -161,6 +167,11 @@ data class TeamSite(
     val mayRegister: Boolean = false,
     /** P159: the departments the person marks for here (`departments[]`); empty for a project manager. */
     val departments: List<String> = emptyList(),
+    /**
+     * P159 `may_request_team`: the site's HR Exec, the HR Head or the admin, who (like a project manager) see every
+     * worker of the site in `team` (API.md), so a row there says nothing about whose team it is.
+     */
+    val mayRequestTeam: Boolean = false,
     /**
      * A present worker needs a photo. The server's call needs one at every site today and names no setting for it;
      * `team_photo_required` is read when the server starts sending it.
@@ -485,6 +496,7 @@ object Attendance {
             fence = if (it["latitude"] != null) fence(it) else null,
             photoForPresent = if (it["team_photo_required"] == null) true else it.yes("team_photo_required"),
             mayRegister = it.yes("may_register"), departments = (it["departments"] as? List<*>).orEmpty().filterIsInstance<String>(),
+            mayRequestTeam = it.yes("may_request_team"),
         )
     }
 
@@ -652,12 +664,16 @@ object Attendance {
      * What a refusal says and where it leads (plan 4.2). [server] is the server's own sentence, as [Saver] made it
      * readable; it is shown for `refused`, for a code this app does not know and when the server sent no code.
      */
-    fun refusal(code: String?, server: String, siteLabel: String? = null, place: PlaceLine? = null, noLocation: Boolean = false, checkOut: Boolean = false): AttendanceRefusal = when (code) {
-        // O24 (ead47fb): without a location only at a Poor GPS site; anywhere else the location must be on.
-        "location_needed", "location_invalid" -> if (noLocation) {
+    fun refusal(
+        code: String?, server: String, siteLabel: String? = null, place: PlaceLine? = null, noLocation: Boolean = false, doing: Doing = Doing.CHECK_IN,
+        sentWithout: Boolean = false,
+    ): AttendanceRefusal = when (code) {
+        // O24 (ead47fb): without a location only at a Poor GPS site; anywhere else the location must be on. O27: sent
+        // without one and refused all the same, the site is no longer a Poor GPS site: never offered again.
+        "location_needed", "location_invalid" -> if (noLocation && !sentWithout) {
             AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
         } else {
-            AttendanceRefusal(turnOnLocation(checkOut), After.PHONE_SETTINGS)
+            AttendanceRefusal(turnOnLocation(doing), After.PHONE_SETTINGS)
         }
         "outside_fence" -> AttendanceRefusal(
             (place?.metresOutside?.let { "You are about $it m outside ${siteLabel ?: "the site"}." } ?: "You are outside ${siteLabel ?: "the site"}'s attendance area.") +
@@ -899,21 +915,34 @@ object Attendance {
         // Another team's row names that team's supervisor: it is asked only as the department case, never as "own".
         val own = !worker.otherTeam && worker.supervisor?.trim()?.equals(me, ignoreCase = true) == true
         val sameDepartment = worker.otherTeam && worker.department?.let { it in site.departments } == true
-        return own || sameDepartment || (!worker.otherTeam && site.verifier && worker.supervisor != null)
+        // The engineer case only where `team` lists the engineer's own supervisors' workers: not for whom it lists every
+        // worker of the site (an HR Exec there, the HR Head, the admin; a PM is out above). ponytail: sir is asked for a
+        // per-row flag; until then such a person asks only for their own team's and their departments' workers.
+        val seesEveryWorker = site.mayRequestTeam
+        return own || sameDepartment || (!seesEveryWorker && !worker.otherTeam && site.verifier && worker.supervisor != null)
     }
 
     /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
     const val OTHER_TEAM = "Marked from another team: waits for the PM."
 
     /** O24: what a site that is not a Poor GPS site says without a location. */
-    fun turnOnLocation(checkOut: Boolean): String = if (checkOut) "Turn on location to check out." else "Turn on location to check in."
+    fun turnOnLocation(doing: Doing): String = "Turn on location to ${doing.words}."
+
+    /**
+     * O25: a Poor GPS check-in without a location: either flag is enough (API.md: the face check wherever no location
+     * is allowed), so one flag the server leaves out never drops the face check (second review of 04187cb).
+     */
+    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.noLocationAllowed || site.noLocationFaceRequired)
 
     /** O25: a check-in takes a selfie: the site's settings, the server's ask, or no location at a Poor GPS site. */
     fun needsSelfie(site: CheckInSite, noLocation: Boolean, asked: Boolean): Boolean =
-        site.selfPhotoRequired || site.ownFaceRequired || asked || (noLocation && site.noLocationFaceRequired)
+        site.selfPhotoRequired || site.ownFaceRequired || asked || poorGpsWithout(site, noLocation)
 
     /** O25: the selfie is checked against one's own registered face with the live check. */
-    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || (noLocation && site.noLocationFaceRequired)
+    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || poorGpsWithout(site, noLocation)
+
+    /** O27: a request sent without a location (`no_location: true` in its payload). */
+    fun sentWithoutLocation(args: Map<String, String?>): Boolean = args["payload"]?.contains("\"no_location\":true") == true
 
     /** The same worker before the mark (second review). */
     const val OTHER_TEAM_ROW = "Another team's worker: a mark waits for the PM."

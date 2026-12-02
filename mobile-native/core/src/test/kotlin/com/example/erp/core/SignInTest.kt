@@ -308,6 +308,10 @@ class SignInTest {
         // No word applies (role_word null, role_words empty): the name alone; no Employee record: the full name.
         val plain = (SignIn.start(p142 + mapOf("role_word" to null, "role_words" to emptyList<String>(), "employee_name" to null), "0.1.0", null) as Start.Go).person
         assertEquals("User A", plain.label)
+        // The server's last fallback is the user ID: never on screen (second review of 04187cb).
+        val bare = (SignIn.start(p142 + mapOf("employee_name" to null, "full_name" to null), "0.1.0", null) as Start.Go).person
+        assertEquals("Signed in (Supervisor)", bare.label)
+        assertEquals("Signed in", bare.copy(roleWord = null, employeeName = "a@example.com").label)
         assertNull(plain.roleWord)
         // An older answer without these fields: the defaults, nothing guessed.
         val older = (SignIn.start(answer, "0.1.0", null) as Start.Go).person
@@ -317,20 +321,30 @@ class SignInTest {
         assertNull(older.settingsVersion)
     }
 
+    private val server = address("https", "erp.example.com")
+
     @Test
     fun s32ANewerReleaseIsOneLineWithTheAddressAsText() {
         val person = (SignIn.start(p142, "0.1.0", null) as Start.Go).person
-        assertEquals("A newer version of the app is ready (0.2.0). Download it in the phone's browser from $download", SignIn.updateNotice("0.1.0", person))
+        fun updateNotice(have: String, who: SignedIn) = SignIn.updateNotice(have, who, server)
+        // Only the app's own server's address (second review of 04187cb), and a version of at most 40 characters.
+        val ask = "A newer version of the app is ready (0.2.0). Ask your admin where to download it."
+        assertEquals(ask, updateNotice("0.1.0", person.copy(appDownloadUrl = address("https", "other.example.com/app-download"))))
+        assertEquals(ask, updateNotice("0.1.0", person.copy(appDownloadUrl = address("https", "erp.example.com.other.example/app-download"))))
+        assertEquals(ask, updateNotice("0.1.0", person.copy(appDownloadUrl = address("https", "x@erp.example.com/app-download"))))
+        assertEquals(ask, SignIn.updateNotice("0.1.0", person, address("http", "erp.example.com")))
+        assertNull(updateNotice("0.1.0", person.copy(latestAppVersion = "0.2.0+" + "a".repeat(40))))
+        assertEquals("A newer version of the app is ready (0.2.0). Download it in the phone's browser from $download", updateNotice("0.1.0", person))
         // The same, an older or a build-marked release, or none: no line.
-        for (have in listOf("0.2.0", "0.2.1", "1.0.0", "0.2.0+ab12cd")) assertNull(have, SignIn.updateNotice(have, person))
-        assertNull(SignIn.updateNotice("0.1.0", person.copy(latestAppVersion = null)))
-        assertNull("not a version", SignIn.updateNotice("0.1.0", person.copy(latestAppVersion = "latest")))
+        for (have in listOf("0.2.0", "0.2.1", "1.0.0", "0.2.0+ab12cd")) assertNull(have, updateNotice(have, person))
+        assertNull(updateNotice("0.1.0", person.copy(latestAppVersion = null)))
+        assertNull("not a version", updateNotice("0.1.0", person.copy(latestAppVersion = "latest")))
         assertTrue(SignIn.newerRelease("0.1.9", "0.2.0+4f2a"))
         assertTrue(SignIn.newerRelease("0.1.0-debug", "0.1.1"))
         assertFalse("an app version that cannot be read nags nobody", SignIn.newerRelease("dev", "0.2.0"))
         // An address that is not https is never shown: the person is told to ask.
-        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", SignIn.updateNotice("0.1.0", person.copy(appDownloadUrl = address("http", "erp.example.com/app-download"))))
-        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", SignIn.updateNotice("0.1.0", person.copy(appDownloadUrl = null)))
+        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", updateNotice("0.1.0", person.copy(appDownloadUrl = address("http", "erp.example.com/app-download"))))
+        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", updateNotice("0.1.0", person.copy(appDownloadUrl = null)))
     }
 
     @Test

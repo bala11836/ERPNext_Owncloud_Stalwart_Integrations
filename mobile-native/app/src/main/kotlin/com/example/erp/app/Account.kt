@@ -486,7 +486,7 @@ class Account(
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
-     * 9. the settings in use, back to those of nobody;
+     * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
@@ -510,6 +510,7 @@ class Account(
         TestParts.forgetDrafts()
         forgetAttendanceDrafts()
         InboxIds.clear()
+        Crashes.forget(app)
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 

@@ -324,10 +324,15 @@ class ApprovalsTest {
         assertEquals(HrRow(checkoutOnly = true, canConfirm = true), listed[0].hr)
         assertEquals("Check-out to confirm", Approvals.heading(listed[0]))
         assertNull(listed[1].hr)
-        // hr_confirmations unreadable, or no matching row: listed, said, nothing decided here.
-        val unmatched = Approvals.withHr(waiting, null)[0]
-        assertEquals("Attendance to confirm", Approvals.heading(unmatched))
-        assertTrue(Approvals.notHere(unmatched, null)!!.startsWith("The check-ins waiting for HR could not be read"))
+        // hr_confirmations unreadable: listed, said so, nothing decided here.
+        val unread = Approvals.withHr(waiting, null)[0]
+        assertEquals("Attendance to confirm", Approvals.heading(unread))
+        assertTrue(Approvals.notHere(unread, null)!!.startsWith("The check-ins waiting for HR could not be read"))
+        // Read, but no row of mine (`not_allowed`, or `can_confirm` false and so left out): "You cannot decide this one here."
+        val notMine = Approvals.withHr(waiting, emptyList())[0]
+        assertEquals("Attendance to confirm", Approvals.heading(notMine))
+        assertEquals("You cannot decide this one here.", Approvals.notHere(notMine, null))
+        assertTrue(Approvals.choices(notMine, Attendance.entryPage(mapOf("name" to "FAE-9", "employee_name" to "PM", "site" to "S", "attendance_date" to "2026-12-02", "state" to "Submitted"))!!).isEmpty())
     }
 
     /** L3 (3.5, ead47fb): who marked, by the server's `captured_by_name`; never an ID or a mail address. */

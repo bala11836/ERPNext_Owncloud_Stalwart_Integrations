@@ -602,7 +602,12 @@ class AttendanceTest {
     @Test
     fun o24_withoutAPoorGpsSiteTheLocationMustBeOn() {
         assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x"))
-        assertEquals(AttendanceRefusal("Turn on location to check out.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", checkOut = true))
+        assertEquals(AttendanceRefusal("Turn on location to check out.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", doing = Doing.CHECK_OUT))
+        assertEquals(AttendanceRefusal("Turn on location to mark.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", doing = Doing.MARK))
+        // O27: sent without a location at a site the phone took for a Poor GPS site, and refused: never offered again.
+        assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", noLocation = true, sentWithout = true))
+        assertTrue(Attendance.sentWithoutLocation(Attendance.payload(mapOf("site" to "S", "no_location" to true))))
+        assertFalse(Attendance.sentWithoutLocation(Attendance.payload(mapOf("site" to "S", "latitude" to 1.0))))
         assertFalse(site.noLocationAllowed)
         // `bootstrap` at ead47fb: both flags read as the server sends them; an older answer without them: not allowed.
         val boot = mapOf(
@@ -627,6 +632,10 @@ class AttendanceTest {
         assertFalse(Attendance.ownFaceCheck(poor, noLocation = false))
         assertTrue("the server asked (`photo_needed`)", Attendance.needsSelfie(poor, noLocation = false, asked = true))
         assertFalse("a normal site offers no check-in without a location at all", Attendance.ownFaceCheck(site.copy(ownFaceRequired = false), noLocation = true))
+        // Either flag is enough: allowed without the face flag still takes the face check (second review of 04187cb).
+        val allowedOnly = poor.copy(noLocationFaceRequired = false)
+        assertTrue(Attendance.needsSelfie(allowedOnly, noLocation = true, asked = false))
+        assertTrue(Attendance.ownFaceCheck(allowedOnly, noLocation = true))
     }
 
     /** O26 (4.6, ead47fb): only a check-out that itself waits for HR says so. */
@@ -658,6 +667,10 @@ class AttendanceTest {
         assertTrue("the own supervisor, or the engineer who leads the team", Attendance.mayAskReregistration(row, "sup@example.com", supervises))
         val engineer = supervises.copy(supervisor = false, verifier = true)
         assertTrue("the engineer at the site: the row is an assigned supervisor's worker", Attendance.mayAskReregistration(row, "eng@example.com", engineer))
+        // Whom `team` shows every worker of the site (an HR Exec there, the HR Head, the admin: `may_request_team`): the
+        // engineer case says nothing about whose team it is, so it is not offered (second review of 04187cb).
+        assertFalse(Attendance.mayAskReregistration(row, "eng@example.com", engineer.copy(mayRequestTeam = true)))
+        assertTrue("their own team's worker still", Attendance.mayAskReregistration(row, "sup@example.com", supervises.copy(mayRequestTeam = true)))
         assertTrue("another team of the worker's department, flagged by the server", Attendance.mayAskReregistration(row.copy(otherTeam = true, supervisor = "other@example.com"), "sup@example.com", supervises))
         assertFalse("another team of another department", Attendance.mayAskReregistration(row.copy(otherTeam = true, department = "Electrical", supervisor = "other@example.com"), "sup@example.com", supervises))
         assertFalse("a plain supervisor and someone else's worker", Attendance.mayAskReregistration(row.copy(supervisor = "other@example.com"), "sup@example.com", supervises))

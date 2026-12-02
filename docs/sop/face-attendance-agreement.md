@@ -1,12 +1,12 @@
 # Face attendance agreement
 
-**Status:** **version 4, DRAFT for the owner's and the lawyer's review** (P172, 2 December 2026). Version 4 adds the
-face's use for re-keying the phone app and for photo self check-in from the person's own key phone, and the
-person's accountability for what is done with their key. Until it is approved, version 3 (30 November 2026, P95,
-P135) stays in force; its text is unchanged below except where marked "new in version 4". `<Company>` and the
-contact details are filled in from the private companion; translations are listed there.
+**Status:** **version 4, APPROVED by the owner on 2 December 2026, in force from that date** (P172). Version 4 adds
+the face's use for re-keying the phone app and for photo self check-in from the person's own key phone, and the
+person's accountability for what is done with their key. Version 3 (30 November 2026, P95, P135) is superseded on
+2 December 2026; its text is unchanged below except where marked "new in version 4". `<Company>` and the contact
+details are filled in from the private companion; translations are listed there.
 
-**Version:** 2026-12-4 (draft). Version 3 was 2026-11-3. The version and the language shown are recorded with every
+**Version:** 2026-12-4 (in force from 2 December 2026). Version 3 was 2026-11-3, superseded on 2 December 2026. The version and the language shown are recorded with every
 acceptance; every translation of a version carries the same version.
 
 ---
@@ -78,7 +78,7 @@ supervisor or engineer; recorded by the system)  ·  Identity document checked (
   (the employment purposes in section 7 of the DPDP Act). The worker is still told in full and accepts the text at
   registration, and the acceptance is recorded. There is no withdrawal by the worker: a face is deleted only when
   the employment ends ("Employment ended") or a wrong face is found ("Wrong face found").
-- Version 4 (draft, 2 December 2026, P172): adds the face for self check-in and re-keying, and accountability for
+- Version 4 (approved by the owner and in force from 2 December 2026, P172; version 3 superseded that day): adds the face for self check-in and re-keying, and accountability for
   the key. A person who accepted version 3 accepts version 4 at their next re-key, re-registration, or when HR asks.
 - Earlier versions: draft 1 (26 November) and draft 2 (27 November) asked for consent that could be withdrawn and
   kept the template on the server only. Version 3 replaces them. A worker registered under draft 2 accepts version 3

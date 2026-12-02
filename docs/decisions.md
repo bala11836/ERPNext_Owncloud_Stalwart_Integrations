@@ -53,7 +53,7 @@ discussion that led to a decision is not repeated here.
     supervisor's work while on leave without it is flagged;
   - work from home needs no delegation; leave for an approver goes to the delegation matrix.
 - **Records and consent:** every approval records the phone, the session and the network; the face attendance
-  agreement becomes version 4 (the face also serves re-keying and self check-in); everything done with a person's
+  agreement becomes version 4 (approved by the owner, in force from 2 December 2026) (the face also serves re-keying and self check-in); everything done with a person's
   key is that person's; the rules apply by role (a worker who only marks attendance has the check-in and the
   fingerprint rules).
 - **Why:** sharing an account was possible in three ways: a second fingerprint on the phone, a signed-in laptop
@@ -82,7 +82,7 @@ discussion that led to a decision is not repeated here.
 - **Where:** SOPs [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
   [second devices](sop/second-devices.md), [work from home](sop/work-from-home.md) and
   [promoters exempt from check-in](sop/promoters-check-in-exemption.md); the agreement
-  [version 4 draft](sop/face-attendance-agreement.md); the guide [roles and access](guides/roles-and-access.md).
+  [version 4](sop/face-attendance-agreement.md), approved by the owner and in force from 2 December 2026; the guide [roles and access](guides/roles-and-access.md).
   The server rules are still to be built (P172). AI-assisted by Claude Code.
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)

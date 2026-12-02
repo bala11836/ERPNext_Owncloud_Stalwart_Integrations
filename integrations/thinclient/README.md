@@ -5,8 +5,8 @@
 A PC with no disk starts from the office network and shows one full-screen browser on the Desk. The whole system
 runs in memory, so every start is a clean machine and nothing is kept when it is switched off.
 
-*Status: first trial (owner's go, 2 December 2026). Built and booted in a virtual machine on the test VM; not yet
-on the office's boot server or the trial PC. See "What is not done yet".*
+*Status: first trial (owner's go, 2 December 2026). Built and booted (legacy BIOS and UEFI) in a virtual machine on
+the test VM; not yet on the office's boot server or the trial PC. See "What is not done yet".*
 
 Development of this module is assisted by AI agents (see the repository README).
 
@@ -167,8 +167,18 @@ never writes a normal DHCP range, `dhcp-authoritative` or DHCP options (tested).
 
 ## Measurements
 
-The image sizes, boot time and memory of each tested build are recorded in the decision log and the P166 item.
-First build (2 December 2026): see `docs/decisions.md`, "Thin clients: the first image".
+First tried build, 2 December 2026 (QEMU with KVM on the test VM, 4 GB, 2 processors; details in
+`docs/decisions.md`, "Thin clients: the first image"):
+
+| | Value |
+|---|---|
+| System image (`filesystem.squashfs`, xz) | 332 MB (1.07 GB unpacked) |
+| Start-up image / kernel | 32 MB / 12 MB |
+| Power-on to kiosk, legacy BIOS / UEFI | 38 s / 47 s (each with a 15 s clock wait that ran out in the test network) |
+| Memory available two minutes after start | 2.9 to 3.0 GB of 3.9 GB (the image takes 317 MB) |
+| Build time | about 7 minutes |
+
+Later builds record theirs in the release record.
 
 ## Limits and risks
 
@@ -180,6 +190,8 @@ First build (2 December 2026): see `docs/decisions.md`, "Thin clients: the first
   the passkey, which stays on the person's phone or security key.
 - **Debian's `ipxe.efi` is not signed for Secure Boot:** switch Secure Boot off on UEFI PCs (old PCs usually boot
   in legacy mode anyway).
+- **Fonts:** DejaVu and Liberation cover Latin, Greek, Cyrillic, Arabic and Hebrew; Chinese, Japanese, Korean and
+  Indian scripts show as boxes unless a font is added through `extra_packages` (for example `fonts-noto-core`).
 - **Bluetooth phone sign-in on Linux** works in Chromium with BlueZ but has mixed reports; to be measured on the
   trial PC with a USB Bluetooth adapter.
 

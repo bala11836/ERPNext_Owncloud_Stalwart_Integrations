@@ -1045,7 +1045,7 @@
     {
       "name": "live-boot",
       "repo": "https://salsa.debian.org/live-team/live-boot",
-      "licence": "GPL-3.0-or-later (to verify from the copyright file at the pinned version)",
+      "licence": "GPL-3.0-or-later (Debian copyright file of 1:20250815~deb13u1, read 2 December 2026)",
       "used_in": [
         "thinclient",
         "P166"
@@ -1089,7 +1089,7 @@
     {
       "name": "CUPS",
       "repo": "https://github.com/OpenPrinting/cups",
-      "licence": "Apache-2.0 (to verify)",
+      "licence": "Apache-2.0 with an exception for GPL-2.0 and LGPL-2.0 software (Debian copyright file of 2.4.10-3+deb13u2, read 2 December 2026)",
       "used_in": [
         "thinclient",
         "P166"
@@ -1100,7 +1100,7 @@
     {
       "name": "cups-filters",
       "repo": "https://github.com/OpenPrinting/cups-filters",
-      "licence": "Apache-2.0 and others (to verify)",
+      "licence": "GPL-2.0-or-later, some files GPL-2.0-only and others (Debian copyright file of 1.28.17-6+deb13u1, read 2 December 2026)",
       "used_in": [
         "thinclient",
         "P166"
@@ -1111,7 +1111,7 @@
     {
       "name": "BlueZ",
       "repo": "https://github.com/bluez/bluez",
-      "licence": "GPL-2.0-or-later (to verify)",
+      "licence": "GPL-2.0-or-later, some parts LGPL-2.1-or-later (Debian copyright file of 5.82-1.1, read 2 December 2026)",
       "used_in": [
         "thinclient",
         "P166"

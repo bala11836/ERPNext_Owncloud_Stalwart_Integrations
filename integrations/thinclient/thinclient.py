@@ -326,8 +326,11 @@ def chromium_flags(s):
 
 def chromium_policy(s):
     allow = []
-    for h in s['allowed_hosts']:
-        allow.append(h[2:] if h.startswith('*.') else h)
+    # The Desk itself is always allowed, whatever the profile's list says.
+    for h in [urlsplit(s['desk_url']).hostname] + s['allowed_hosts']:
+        h = h[2:] if h.startswith('*.') else h
+        if h not in allow:
+            allow.append(h)
     # Print preview and the PDF viewer are browser pages; blocking them breaks printing.
     allow += ['chrome://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai', 'about:blank']
     return {

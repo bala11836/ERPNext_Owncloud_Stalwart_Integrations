@@ -4,6 +4,55 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-02
+
+### Thin clients: the first image, Debian live-boot with cage and Chromium, tried in a virtual machine (P166)
+
+- **Owner (2 December 2026):** "all is go" for the trial: the office PCs start from the phone system's server, kiosk
+  only, passkey by QR code or USB key, the two office printers by fixed address.
+- **What:** `integrations/thinclient/` builds the image with `mmdebstrap` from a pinned Debian 13 snapshot
+  (`snapshot.debian.org`, `20261201T000000Z`), so one profile and one commit give the same package versions. A PC's
+  network boot gets iPXE (Debian's `undionly.kpxe` or `ipxe.efi`, same snapshot) over TFTP from a **proxy-DHCP**
+  dnsmasq (the office router keeps handing out addresses and is not touched); iPXE loads the kernel and start-up
+  image over HTTP, and Debian's **live-boot** (`fetch=`) loads the whole system into memory. `cage` shows one
+  full-screen Chromium for an unprivileged user without a password or shell; no console, no login prompt, no
+  debug shell; the browser profile is wiped at every start; a managed policy allows only the Desk's domain (and
+  hosts the profile adds). CUPS sets up each printer by address as driverless IPP Everywhere; a printer that does
+  not answer gets a placeholder queue that refuses jobs with a reason, and is tried again. BlueZ for phone sign-in;
+  systemd's own udev rules for USB security keys. Every operational choice (allowed hosts, printers, retry and
+  clock waits, firmware, compression, boot paths, the PCs allowed to boot) is a profile setting with a default
+  and a checked range (module README); the Desk address, the boot server and the printers' addresses are only in
+  the private profile.
+- **Why live-boot, not mkosi:** live-boot downloads the squashfs and keeps it **compressed** in memory (332 MB);
+  mkosi's in-memory form is one initrd that the kernel unpacks **uncompressed** (about 1.1 GB for this system),
+  which matters on a 4 GB PC; live-boot is part of Debian and comes from the same snapshot.
+- **Packages:** `linux-image-amd64`, `live-boot`, `initramfs-tools`, `busybox`, `wget`, `zstd`, `systemd`
+  (networkd, resolved, timesyncd), `dbus`, `cage`, `chromium`, Mesa's EGL and DRI drivers, `xkb-data`,
+  `fonts-dejavu-core`, `fonts-liberation`, `tzdata`, `ca-certificates`, `cups`, `cups-client`, `cups-filters`,
+  `bluez`, `firmware-realtek`; no "recommends", so no Avahi, cups-browsed or sound. Manuals, documentation and
+  translations are left out (copyright files kept); unused kernel-module folders (sound, media, wireless,
+  InfiniBand, ISDN, staging) are dropped.
+- **Measured** on 2 December 2026 (commit `9744c9b`; test VM, QEMU with KVM, 4 GB, 2 processors, Intel e1000
+  card, a virtual office network with its own router and the rendered dnsmasq and nginx):
+  - sizes: system image 332 MB (xz), start-up image 32 MB, kernel 12 MB, 376 MB to download per start; 1.07 GB
+    unpacked; boot loaders 0.1 MB (BIOS) and 1 MB (UEFI). Chromium 156.0.8078.114 from Debian's security updates.
+  - start: legacy BIOS, image loaded 22 s and kiosk started 38 s after power-on; UEFI (firmware PXE, then
+    `ipxe.efi` over TFTP, then iPXE over HTTP: the whole chain), 31 s and 47 s. Both include the 15 s clock wait,
+    which ran out because the test VM cannot reach outside time servers. The virtual network is faster than a real
+    one: on a 1 Gbit/s office network the download adds about 4 s, on 100 Mbit/s about 35 s.
+  - memory two minutes after start, Chromium on one page: 2.9 to 3.0 GB of 3.9 GB available; the system image takes
+    317 MB of it. Memory with the Desk, mail, Drive and chat open is still to be measured on the trial PC.
+  - both printer queues listed (as placeholders: the test addresses do not exist), the screen shows only the
+    browser; building takes about 7 minutes.
+- **Not tried in the virtual machine:** a legacy BIOS PC's own PXE loading `undionly.kpxe` (QEMU's network card
+  already carries iPXE, so it went straight to the HTTP step; the file itself was fetched over TFTP and checked),
+  and the browser refusing a host outside the allow list (the policy is checked by the unit tests).
+- **Not done yet:** the boot server on the phone system's server (P167), the trial PC, Bluetooth phone sign-in and
+  USB keys on real hardware, the two real printers, image signing, and our own copy of the Debian snapshot.
+
+*Where:* SOP [thin-client image](sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not
+start); `integrations/thinclient/README.md`; register THINCLIENT-1 and THINCLIENT-2.
+
 ## 2026-12-01
 
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)

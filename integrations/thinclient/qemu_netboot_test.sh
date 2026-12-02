@@ -65,7 +65,7 @@ nginx -c /etc/nginx/thinclient-test.conf
 for f in undionly.kpxe ipxe.efi; do
   curl -s -o /tmp/$f tftp://192.0.2.10/$f && cmp -s /tmp/$f /srv/thinclient/tftp/$f && echo "tftp $f: ok" >> $R/summary.txt
 done
-curl -s -o /dev/null --interface 192.0.2.10 -w "http boot.ipxe from the office network: %{http_code} (expect 200)\n" \
+ip netns exec router curl -s -o /dev/null -w "http boot.ipxe from the office network: %{http_code} (expect 200)\n" \
   http://192.0.2.10/thinclient/boot.ipxe >> $R/summary.txt
 curl -s -o /dev/null -w "http boot.ipxe from outside the office network: %{http_code} (expect 403)\n" \
   http://192.0.2.10/thinclient/boot.ipxe >> $R/summary.txt

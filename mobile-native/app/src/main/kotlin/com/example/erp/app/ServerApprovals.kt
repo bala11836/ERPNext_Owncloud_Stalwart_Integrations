@@ -137,7 +137,7 @@ internal fun OtherListNote(rows: List<WaitingItem>, other: OtherList?) {
 
 /**
  * One of the other approvals (P118), opened from Inbox: read live, the server's actions as buttons after "I have
- * looked at everything above", each signed with the fingerprint, "Decide later", and every answer in plain words.
+ * looked at everything above", each signed with the fingerprint, and every answer in plain words. No "Decide later" (MD, 28 Nov): Back goes back and sends nothing.
  */
 @Composable
 internal fun ApprovalPage(
@@ -263,7 +263,6 @@ private fun Shown(
             if (seen) for (action in item.actions) {
                 OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = action.trim().startsWith("Reject", ignoreCase = true))
             }
-            OutlineButton("Decide later", back)
         }
     }
 }

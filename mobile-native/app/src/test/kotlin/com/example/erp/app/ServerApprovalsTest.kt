@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -261,10 +262,15 @@ class ServerApprovalsTest {
     }
 
     @Test
-    fun decideLaterSendsNothingAndKeepsItWaiting() {
+    fun thereIsNoDecideLaterAndBackSendsNothing() {
         openItem()
-        tap("Decide later")
+        look()
+        // The MD, 28 Nov: no "Decide later" in the Inbox. Back goes back and sends nothing.
+        absent("Decide later")
+        // The page scrolled down to the switch: Back is at its top.
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
         waitFor("Waiting for me")
+        shown("Payment to approve")
         assertEquals(0, sent.size)
         assertEquals(emptyList<String>(), signed)
     }

@@ -695,6 +695,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val back = { if (!busy) onBack() }', screen)
         # Nothing of it is written to the phone; money only through Money.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|BigDecimal|toDouble')
+        # No "Decide later" in the Inbox (MD, 28 Nov): Back goes back and sends nothing.
+        self.assertNotIn('OutlineButton("Decide later"', screen)
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OtherApprovals.kt').read_text(encoding='utf-8')
         self.assertIn('map.text("amount")?.let(Money::parse)', rules)
         self.assertNotRegex(rules, r'toDouble|toFloat|runCatching|getOrDefault')

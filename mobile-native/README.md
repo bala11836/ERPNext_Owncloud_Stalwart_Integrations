@@ -246,8 +246,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   code; an amount ERPNext hides from the person says "Amount hidden from you", never 0, and is then not decided in
   the app), who sent it, since when, the state, who else it waits for. The buttons are exactly the workflow's
   `actions`, after "I have looked at everything above", each signed with the fingerprint ("Approve payment
-  ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; "Decide later"
-  sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
+  ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
+  "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
   background into `next_state`), `decided` (who decided first and when, from `now`), `changed` (read again and asked
   again), `busy` and `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
   own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, the request-ID codes; a lost

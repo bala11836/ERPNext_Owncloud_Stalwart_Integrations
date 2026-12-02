@@ -77,6 +77,10 @@
       "depends_on": [],
       "tests": ["tests/test_thinclient.py"],
       "upstream": [
+        {"name": "Debian", "license": "free software (DFSG), per package", "url": "https://www.debian.org"},
+        {"name": "Chromium", "license": "BSD-3-Clause and bundled licences", "url": "https://chromium.googlesource.com/chromium/src"},
+        {"name": "cage", "license": "MIT", "url": "https://github.com/cage-kiosk/cage"},
+        {"name": "iPXE", "license": "GPL-2.0-or-later, parts UBDL", "url": "https://github.com/ipxe/ipxe"},
         {"name": "live-boot", "license": "GPL-3.0-or-later", "url": "https://salsa.debian.org/live-team/live-boot"},
         {"name": "mmdebstrap", "license": "MIT", "url": "https://gitlab.mister-muffin.de/josch/mmdebstrap"},
         {"name": "dnsmasq", "license": "GPL-2.0-only OR GPL-3.0-only", "url": "https://thekelleys.org.uk/dnsmasq"},
@@ -754,6 +758,8 @@
         "tests/test_client_identity.py",
         "tools/check_foreign_commits.py",
         "tests/test_foreign_commits.py",
+        "tools/check_decisions_documented.py",
+        "tests/test_decisions_documented.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
         "tools/run_unit_tests.py",
@@ -820,7 +826,8 @@
         "tests/test_licence_policy.py",
         "tests/test_findings_decisions.py",
         "tests/test_open_source.py",
-        "tests/test_upstream_posts.py"
+        "tests/test_upstream_posts.py",
+        "tests/test_decisions_documented.py"
       ],
       "upstream": [
         {

@@ -1043,6 +1043,91 @@
       "note": "considered for team tasks and set aside for now (owner, 28 November 2026): young (v0.1.38), mostly one developer, built around discussions. Not installed"
     },
     {
+      "name": "Debian",
+      "repo": "https://www.debian.org",
+      "licence": "free software (Debian Free Software Guidelines), per package",
+      "used_in": [
+        "P166",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): chosen by the owner, 2 December 2026, as the thin-client system: Debian 13, minimal, built by a script in this repository, run in memory. Not built yet"
+    },
+    {
+      "name": "Chromium",
+      "repo": "https://chromium.googlesource.com/chromium/src",
+      "licence": "BSD-3-Clause (and bundled third-party licences; Debian copyright file of 156.0.8078.114-1~deb13u1, read 2 December 2026)",
+      "used_in": [
+        "P166",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the kiosk browser, from Debian's packages; chosen over Firefox, which cannot use a phone as the passkey on Linux (Mozilla bug 1543674)"
+    },
+    {
+      "name": "cage",
+      "repo": "https://github.com/cage-kiosk/cage",
+      "licence": "MIT (Expat; Debian copyright file of 0.2.0-2, read 2 December 2026)",
+      "used_in": [
+        "P166",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the Wayland kiosk compositor that shows one full-screen browser"
+    },
+    {
+      "name": "iPXE",
+      "repo": "https://github.com/ipxe/ipxe",
+      "licence": "GPL-2.0-or-later, parts UBDL (to verify)",
+      "used_in": [
+        "P166",
+        "P48",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the network boot loader served over TFTP by the branch router; also a candidate to carry in coreboot firmware"
+    },
+    {
+      "name": "Alpine Linux",
+      "repo": "https://alpinelinux.org",
+      "licence": "free software, per package",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the alternative on record (lighter, about 200 MB), set aside 2 December 2026: Chromium sits in its community repository with fixes for about six months per release"
+    },
+    {
+      "name": "LTSP",
+      "repo": "https://github.com/ltsp/ltsp",
+      "licence": "GPL-3.0-or-later (to verify)",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): considered and set aside 2 December 2026: last release 23.02, and it needs a Linux server at each branch"
+    },
+    {
+      "name": "ThinStation",
+      "repo": "https://github.com/Thinstation/thinstation",
+      "licence": "to verify",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): considered and set aside 2 December 2026: one maintainer, last tagged release 6.3.0 (late 2024), old browser"
+    },
+    {
+      "name": "Porteus Kiosk",
+      "repo": "https://porteus-kiosk.org",
+      "licence": "to verify (licence file not fully read)",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): considered and set aside 2 December 2026: security updates are a paid service"
+    },
+    {
       "name": "live-boot",
       "repo": "https://salsa.debian.org/live-team/live-boot",
       "licence": "GPL-3.0-or-later (Debian copyright file of 1:20250815~deb13u1, read 2 December 2026)",

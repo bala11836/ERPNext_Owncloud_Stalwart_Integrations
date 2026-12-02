@@ -11,7 +11,8 @@
 # Writes into DIR (mode 700; the image holds the profile's private values, such as printer addresses):
 #   VERSION/vmlinuz, initrd.img, filesystem.squashfs, boot.ipxe, packages.txt, build-info.json, SHA256SUMS
 #   tftp/undionly.kpxe, tftp/ipxe.efi              (from Debian's ipxe package, same snapshot)
-#   server/dnsmasq-thinclient.conf, server/nginx-thinclient.conf, server/thinclient-dnsmasq.service
+#   server/dnsmasq-thinclient.conf, thinclient-dnsmasq.service, thinclient-http.conf, thinclient-http.service,
+#   nginx-thinclient.conf (the same location block for an existing nginx), thinclient-firewall (boot.firewall)
 set -euo pipefail
 
 die() { echo "build.sh: $*" >&2; exit 1; }
@@ -76,8 +77,10 @@ cp "$root"/boot/initrd.img-* "$dest/initrd.img"
 cp "$work/packages.txt" "$dest/packages.txt"
 cp "$work/ipxe/usr/lib/ipxe/undionly.kpxe" "$work/ipxe/usr/lib/ipxe/ipxe.efi" "$out/tftp/"
 cp "$work/render/server/http/$version/boot.ipxe" "$dest/boot.ipxe"
-cp "$work/render/server/dnsmasq-thinclient.conf" "$work/render/server/nginx-thinclient.conf" \
-   "$work/render/server/thinclient-dnsmasq.service" "$out/server/"
+# Every boot-server file the profile renders (dnsmasq, nginx, units and, with boot.firewall, the firewall script).
+rm -f "$out"/server/*
+find "$work/render/server" -maxdepth 1 -type f -exec cp {} "$out/server/" \;
+if [ -f "$out/server/thinclient-firewall" ]; then chmod 755 "$out/server/thinclient-firewall"; fi
 
 echo "== squashfs ($TC_SQUASHFS_OPTIONS)"
 # shellcheck disable=SC2086

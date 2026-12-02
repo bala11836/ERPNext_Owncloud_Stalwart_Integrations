@@ -226,6 +226,18 @@ class CheckIn(WFH):
         return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=photo, latitude=latitude, longitude=79,
                                    accuracy_m=20, no_location=no_location, gps_captured_at=str(NOW)))
 
+    def test_from_home_it_needs_the_key_phone_its_signature_and_the_cue(self):
+        # The join review (finding 4): run with a person's request, so P172's rules apply: from home only the fence is
+        # skipped. A tablet, a laptop or an Apple sign-in is refused, and so is a phone without the key's signature.
+        from erpnext_drive_integrations.custom_hr import presence
+        self.patch(presence, 'applies', lambda: True)
+        for device in ('tablet', 'qr', 'apple', None):
+            self.patch(presence, 'request_device', lambda device=device: device)
+            self.assertEqual(self.code(lambda: self.check_in()), 'phone_only', device)
+        self.patch(presence, 'request_device', lambda: 'phone')
+        self.assertEqual(self.code(lambda: self.check_in()), 'signature_needed', 'not signed by the key')
+        self.assertEqual((self.saved, self.face_checked), ([], []), 'nothing kept, no face read')
+
     def test_away_from_the_site_it_is_taken_marked_and_face_checked(self):
         out = self.check_in()
         self.assertTrue(out['work_from_home'])

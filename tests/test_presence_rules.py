@@ -91,8 +91,11 @@ class Absence(unittest.TestCase):
         self.assertEqual(r.absence(team_marked_absent=True), r.ABSENT)
         self.assertIsNone(r.absence(['Present', 'Half Day']))
 
-    def test_work_from_home_makes_none_count(self):
-        self.assertIsNone(r.absence(['Absent'], True, True, work_from_home=True))
+    def test_work_from_home_makes_only_the_leave_not_count(self):
+        self.assertIsNone(r.absence([], True, False, work_from_home=True))
+        self.assertIsNone(r.absence(['On Leave'], False, False, work_from_home=True))
+        self.assertEqual(r.absence(['Absent'], True, False, work_from_home=True), r.ABSENT, 'marked absent by HR')
+        self.assertEqual(r.absence([], True, True, work_from_home=True), r.ABSENT, 'marked absent by the team')
 
 
 class SecondDevices(unittest.TestCase):

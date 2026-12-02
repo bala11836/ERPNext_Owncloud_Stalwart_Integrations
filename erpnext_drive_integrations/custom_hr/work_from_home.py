@@ -215,6 +215,10 @@ def before_submit_leave(doc, method=None):
     it (Frappe HR's approval is the submit with the state Approved or Rejected)."""
     if not doc.get('custom_work_from_home'):
         return
+    # P172: deciding work from home is an approval: only on the key phone, after the day's check-in, whatever save
+    # set the leave's status before (the join review: an approver could otherwise decide it from a laptop).
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve', doc.doctype, doc.name)
     user = frappe.session.user
     checked(wfh_rules.not_for_supervisors, employee_is_supervisor(doc.employee))
     state = checked(wfh_rules.decide, doc.get('status'), bool(doc.get('custom_wfh_leave_only')), user,

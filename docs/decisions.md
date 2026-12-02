@@ -171,6 +171,12 @@ business system: P82's re-key, and P174, work from home.
 - **Not built here:** the key suspension for a person absent or on leave who acts in the system, the check-in before
   work, the phone-only approvals and the second-device rules (P173, in parallel); the agreement's version 4 (P175);
   the app's screens (P176).
+- **Joined with P173 for the test round (2 December 2026):** a check-in, correction and check-out from home follow every
+  rule of an own check-in except the fence (from the key phone, signed by its key, with the cue); an approved day is
+  not "away" for the absent-day rule (an HR or team mark of Absent still is); deciding work from home with the leave
+  and confirming a re-key are approvals (key phone only); no re-key while the person's key is suspended. **Open for
+  the owner:** a supervisor on approved leave who submits the day's team entries now meets P173's absent-day refusal
+  (sessions ended, an incident for HR), on top of the leave-day flag here; one of the two should stand.
 
 *Where:* `docs/sop/onboarding-identity-and-biometrics.md` ("Re-key"), `docs/guides/sign-in.md` (section 3, step 6;
 section 4), `docs/guides/field-attendance.md` ("Own check-in", "In the code"); `custom_hr/API.md` ("Phone sign-up",

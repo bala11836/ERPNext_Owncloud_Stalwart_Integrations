@@ -804,6 +804,8 @@ class WhereItIsChecked(unittest.TestCase):
         'onboarding/amendment.py': {'approve': 'approve'},
         'custom_hr/pay_privacy.py': {'review_document': 'verify', 'review_request': 'approve'},
         'custom_hr/face_api.py': {'face_phone_lift': 'approve', 'face_unblock': 'approve'},
+        # the join's review: deciding work from home with the leave, whatever save set the leave's status
+        'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (
@@ -841,7 +843,8 @@ class WhereItIsChecked(unittest.TestCase):
             for name, action in functions.items():
                 body = found[name].body
                 statements = [ast.unparse(s) for s in body[:4]]
-                self.assertIn(f"presence.guard('{action}')", statements, f'{module}:{name}')
+                self.assertTrue(any(s.startswith(f"presence.guard('{action}'") for s in statements),
+                                f'{module}:{name}')
 
     def test_the_hooks_load_whatever_features_are_switched_off(self):
         hooks = (ROOT / 'erpnext_drive_integrations/hooks.py').read_text(encoding='utf-8')
@@ -867,6 +870,27 @@ class WhereItIsChecked(unittest.TestCase):
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/presence.py').read_text(encoding='utf-8')
         self.assertIn('for doctype, doc_method in entry_points._rest_methods(request.method, request.path):',
                       source.split('def check_request(')[1].split('\ndef ')[0], 'REST methods, whatever the feature')
+
+    def test_every_doctype_defines_what_it_orders(self):
+        # The join review (finding 1): the check-in proof fields had been written into the permissions list.
+        for path in sorted((ROOT / 'erpnext_drive_integrations').rglob('doctype/*/*.json')):
+            data = json.loads(path.read_text(encoding='utf-8'))
+            if data.get('doctype') != 'DocType':
+                continue
+            names = {f.get('fieldname') for f in data.get('fields') or []}
+            self.assertEqual([n for n in data.get('field_order') or [] if n not in names], [], str(path))
+            self.assertEqual([p for p in data.get('permissions') or [] if 'fieldname' in p], [], str(path))
+        entry = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/field_attendance_entry/'
+                                   'field_attendance_entry.json').read_text(encoding='utf-8'))
+        fields = {f['fieldname'] for f in entry['fields']}
+        for name in ('key_signed', 'check_in_device', 'cue', 'cue_result', 'cue_offline', 'cue_id', 'own_face_problem'):
+            self.assertIn(name, fields)
+
+    def test_no_re_key_while_the_key_is_suspended(self):
+        text = (ROOT / 'erpnext_drive_integrations/phone_app/signup.py').read_text(encoding='utf-8')
+        body = text.split('def confirm_rekey(')[1].split(chr(10) + 'def ')[0]
+        self.assertIn('if person and presence.suspended(person):', body)
+        self.assertLess(body.index('presence.suspended('), body.index('_current(doc, version'))
 
     def test_work_from_home_skips_only_the_fence(self):
         # P174 joined with P172: the check-in and its correction from home carry the same photo, key signature and cue.

@@ -1529,6 +1529,10 @@ def confirm_rekey(name, version):
     doc = lock(name)
     if doc.kind != rules.REKEY:
         refuse('This is not a re-key.', 'not_allowed', frappe.PermissionError)
+    person = erp_user(doc)
+    if person and presence.suspended(person):  # P172: HR lifts a suspension before a new key is made
+        refuse("This person's key is suspended. HR or the admin must lift the suspension first.", 'key_suspended',
+               frappe.PermissionError)
     _current(doc, version, (rules.FACE_MATCHED,))
     _not_own(doc, user)
     if not doc.get('face_passed_at'):

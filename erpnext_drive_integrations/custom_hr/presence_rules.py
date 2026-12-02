@@ -130,12 +130,10 @@ ABSENT, ON_LEAVE = 'absent', 'on_leave'
 
 def absence(attendance_statuses=(), on_leave=False, team_marked_absent=False, work_from_home=False):
     """Why the person counts as away today, or None: an HR attendance of the day marked Absent or On Leave, an
-    approved leave covering the day, or a team mark of Absent. Approved work from home (P174) makes none of these
-    count."""
-    if work_from_home:
-        return None
+    approved leave covering the day, or a team mark of Absent. Approved work from home (P174) makes only the leave not
+    count: an HR attendance or a team mark of Absent that day still counts."""
     statuses = {str(s) for s in attendance_statuses or ()}
-    if on_leave or 'On Leave' in statuses:
+    if (on_leave or 'On Leave' in statuses) and not work_from_home:
         return ON_LEAVE
     if 'Absent' in statuses or team_marked_absent:
         return ABSENT

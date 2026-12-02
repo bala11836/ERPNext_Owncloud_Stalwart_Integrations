@@ -453,7 +453,7 @@ private fun MoreScreen(
                 Tool.MAIL -> Unit // drawn above
                 Tool.HR, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice)
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()
                 Tool.WELCOME -> TestParts.Welcome()
                 Tool.DELEGATION -> TestParts.Delegation(testState, sign)

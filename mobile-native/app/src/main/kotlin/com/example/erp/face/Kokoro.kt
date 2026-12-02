@@ -46,7 +46,7 @@ class Kokoro(private val context: Context) {
         // A second guard beside the removed telemetry starter (manifest) and the refused address (network_security.xml):
         // ONNX Runtime's own switch for its usage statistics, off (second review, 1 Dec).
         env.setTelemetry(false)
-        session = env.createSession(copyAsset(context, MODEL, PINS.getValue(MODEL)).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
+        session = env.createSession(FaceFiles.file(context, MODEL).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
         for (name in listOf("us_gold.json", "us_silver.json")) {
             val words = JSONObject(pinnedText(name))
             for (key in words.keys()) {
@@ -131,10 +131,10 @@ class Kokoro(private val context: Context) {
         return out.toString()
     }
 
+    /** A voice file, only as the pinned one (FaceFiles: the downloaded copy or the field build's). */
     private fun pinnedBytes(name: String): ByteArray {
-        val bytes = context.assets.open(name).use { it.readBytes() }
-        pinned(bytes, name, PINS[name] ?: error("$name is not a pinned voice file"))
-        return bytes
+        check(name in PINS) { "$name is not a pinned voice file" }
+        return FaceFiles.raw(context, name)
     }
 
     private fun pinnedText(name: String) = String(pinnedBytes(name), Charsets.UTF_8)

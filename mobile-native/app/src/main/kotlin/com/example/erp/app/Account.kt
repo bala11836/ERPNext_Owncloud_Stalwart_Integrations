@@ -243,6 +243,23 @@ class Account(
         return again
     }
 
+    /**
+     * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
+     * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
+     */
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit): Fetched {
+        val http = http ?: return Fetched.Lost("no server address is set in this build")
+        val mine = generation
+        val first = usable(mine) ?: return Fetched.Refused(401, null)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress)
+        if (got !is Fetched.Refused || got.status != 401) return got
+        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
+        if (generation != mine) return got
+        val again = http.fetch(second.access, method, args, part, size, id(), progress)
+        if (again is Fetched.Refused && again.status == 401) ended(mine)
+        return again
+    }
+
     private fun usable(mine: Int): Tokens? {
         val now = tokens() ?: return null
         return if (SignIn.renewDue(now, wall())) renew(now, mine) ?: tokens()?.takeIf { generation == mine } else now
@@ -329,6 +346,10 @@ class Account(
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             else -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
         }
+        // P135: a person with face work: the phone's own self-wipe (also without signal), its state or registration,
+        // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
+        // A person without face work keeps no face files (they are public models, but take hundreds of MB).
+        (door as? Door.In)?.facts?.let { if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this) else com.example.erp.face.FaceFiles.deleteAll(app) }
     }
 
     /**

@@ -113,6 +113,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
   test builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
 
+- **The face files and the phone's face registration from the server** (`core` `FaceAddon`, `FacePhone`; `app`
+  `face/FaceFiles.kt`, `face/PhoneFaces.kt`; P135, P159): a regular build carries no face models. For a person whose
+  role does face work (the server's facts: supervisors, engineers, who registers; never a project manager), every
+  start (1) wipes the phone's faces by itself after `wipe_after_days` without an answer, (2) registers the phone once
+  (`face_phone_challenge`, a key in the secure chip with the challenge as its attestation: EC P-256 for key agreement
+  on Android 12 and newer, RSA 2048 with OAEP before; `face_phone_register` with the certificate chain) or asks
+  `face_phone_status`, (3) downloads the faces of the person's own sites (`face_download`, page by page; each page
+  opened with that key and accepted only when its sealed data names this phone, this version and this page; applied
+  only after the last page; kept sealed with the fingerprint's data key in the no-backup folder), and (4) checks the
+  face files (`face_addon_manifest`): each file downloads in pieces that continue after a lost connection (HTTP
+  Range), only on Wi-Fi unless the person taps "Download on mobile data", after a check of the free space; a file is
+  kept only when its SHA-256 is the manifest's (and the app's own pin where it has one), and checked again at every
+  load: a file that fails is deleted and never loaded. The MiniFASNet sums are the manifest's (cleanup 2.60); the
+  field build keeps its APK copies and their pins until it goes (2.43). `phone_revoked`, `face_part_not_granted`,
+  `wipe` or `face_part: false` delete the faces, the key and the registration. More, This phone shows it all
+  ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
+
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start

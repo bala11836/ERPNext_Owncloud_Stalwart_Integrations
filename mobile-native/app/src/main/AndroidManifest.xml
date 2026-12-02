@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- P135: the face files download by themselves on Wi-Fi only; on mobile data the person is asked first. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- The full page over a locked screen when an approval rings. Android 14 and newer: the person allows it
          once in the phone's settings; the Alerts screen leads there. -->

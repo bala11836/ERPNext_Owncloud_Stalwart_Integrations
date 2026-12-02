@@ -27,7 +27,7 @@ internal object FasCompare {
         var inputs = 0
         for ((m, model) in FAS_MODELS.withIndex()) {
             val net = Dnn.readNetFromONNX(copyAsset(context, model.file.replace("_float32.tflite", ".onnx")).path)
-            val lite = Interpreter(pinnedModel(context, model.file, model.sha256), Interpreter.Options().setNumThreads(1))
+            val lite = Interpreter(FaceFiles.bytes(context, model.file), Interpreter.Options().setNumThreads(1))
             val input = java.nio.ByteBuffer.allocateDirect(80 * 80 * 3 * 4).order(java.nio.ByteOrder.nativeOrder())
             val output = arrayOf(FloatArray(3))
             var worst = 0.0

@@ -420,8 +420,8 @@ class AttendanceTest {
 
     @Test
     fun t25_withoutTheFaceCheckOnThisPhone_nobodyIsMarked() {
-        assertEquals("Face marking needs the face part on this phone. Ask your admin.", Attendance.presentBlocked(null))
-        assertEquals(WorkerAction.MARK to "Face marking needs the face part on this phone. Ask your admin.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
+        assertEquals("Face marking needs the face files on this phone. Open More, then This phone, to download them.", Attendance.presentBlocked(null))
+        assertEquals(WorkerAction.MARK to "Face marking needs the face files on this phone. Open More, then This phone, to download them.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
         // What may not be marked anyway keeps its own reason.
         assertEquals(null to "This is you. Use your own check-in.", Attendance.markAction(worker("ME"), "ME", WorkerFace.REGISTERED, stopped = false))
     }
@@ -470,7 +470,7 @@ class AttendanceTest {
         assertEquals(boot(true), boot(false))
         val off = teamSite.copy(photoForPresent = false)
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1"), off, inside, false))
-        assertEquals(WorkerAction.MARK to "Face marking needs the face part on this phone. Ask your admin.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
+        assertEquals(WorkerAction.MARK to "Face marking needs the face files on this phone. Open More, then This phone, to download them.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
         assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
     }
 

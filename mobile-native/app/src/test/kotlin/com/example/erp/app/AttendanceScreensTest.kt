@@ -283,7 +283,7 @@ class AttendanceScreensTest {
         absent("reason:")
 
         tap("Take a selfie and check in")
-        shown("Checked in at 09:00. With the approver: waiting for approval.")
+        shown("Checked in at 09:00. Waiting for approval.")
         checkLayout("$name / result")
         tap("Back to my attendance")
         shown("Checked in at 09:00. Waiting for approval.")
@@ -346,7 +346,7 @@ class AttendanceScreensTest {
         // T13: no return for correction (P155): the rejected entry is opened, says so and offers nothing to change.
         tap("Worker C")
         // Walk F4: one line, said once.
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         absent("A rejection is final")
         for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
         checkLayout("$name / rejected entry")
@@ -374,7 +374,7 @@ class AttendanceScreensTest {
         tap("Send 1 for approval")
         tap("Send with your fingerprint")
         heading("Sent for approval")
-        shown("Worker B: with the approver.")
+        shown("Worker B: waiting for approval.")
         checkLayout("$name / sent")
         tap("Back to the team")
         shown("Marked 2 of 3 for 30 Nov 2026. Sent: 2.")
@@ -382,7 +382,7 @@ class AttendanceScreensTest {
         // A sent entry is opened, not changed.
         tap("Worker B")
         heading("Worker B")
-        shown("With the approver.")
+        shown("Waiting for approval.")
         absent("Change this entry")
         if (wide) tap("Close") else back()
 
@@ -431,7 +431,7 @@ class AttendanceScreensTest {
         absent("Checked in")
         cannotBeTapped("heck in")
         compose.runOnIdle { script.held!!() }
-        shown("Checked in at 08:57. With the approver: waiting for approval.")
+        shown("Checked in at 08:57. Waiting for approval.")
         val sent = script.sent.single()
         assertEquals("self_check_in", sent.method)
         assertEquals(listOf("SITE-A", 17.0, 78.0, "2026-11-30 09:00:00"), listOf(sent.payload.get("site"), sent.payload.get("latitude"), sent.payload.get("longitude"), sent.payload.get("gps_captured_at")))
@@ -466,7 +466,7 @@ class AttendanceScreensTest {
         // O25 (ead47fb): the office is a Poor GPS site: without a location, the selfie with the face check of oneself.
         tap("Take a selfie and check in without a location")
         // The office needs no approval, but without a location the approver always decides.
-        shown("Checked in at 09:00. With the approver: waiting for approval. No location was recorded, so the approver decides.")
+        shown("Checked in at 09:00. Waiting for approval. No location was recorded, so the approver decides.")
         assertEquals(1, server.myAttendance().first()["location_missing"])
         // The three reasons each have their own words.
         assertEquals(NoPlace.entries.size, NoPlace.entries.map { it.line }.toSet().size)
@@ -481,7 +481,17 @@ class AttendanceScreensTest {
         assertEquals(1, script.settingsOpened)
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
         tap("Read the place again")
-        shown("No location: the phone found none in time.")
+        // Walk R7: allowed and on, just no fix in time: "Try again", and no blame on the phone's settings.
+        shown("No location yet. Go outside or near a window, then try again.")
+        absent("Phone settings for location")
+        tap("Try again")
+        shown("No location yet.")
+        script.place = PlaceRead.Missing(NoPlace.LOCATION_OFF)
+        tap("Try again")
+        shown("No location: the phone's location is switched off.")
+        canBeTapped("Phone settings for location")
+        script.place = PlaceRead.Missing(NoPlace.NO_FIX)
+        tap("Read the place again")
         tap("Take a selfie and check in without a location")
         val payload = script.sent.single().payload
         assertEquals(true, payload.get("no_location"))
@@ -738,7 +748,7 @@ class AttendanceScreensTest {
         fun entry(state: String, out: LocalDateTime? = null) = OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, state, now, out, reviewRemarks = "Photo unclear", revision = 3)
         showOwn(script, ownFacts.copy(days = listOf(entry("Rejected"))))
         // No reason is shown on a rejection (P155), even when an older entry carries one.
-        shown("Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.")
+        shown("Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it.")
         absent("Photo unclear")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Archived")))
@@ -747,12 +757,12 @@ class AttendanceScreensTest {
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Approved", now.plusHours(9))))
         compose.waitForIdle()
-        shown("Checked in at 09:00, checked out at 18:00. Present.")
+        shown("Checked in at 09:00, checked out at 18:00. Approved.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         // An older returned entry reads as rejected and offers nothing (P155).
         ownFacts = ownFacts.copy(days = listOf(entry("Returned")))
         compose.waitForIdle()
-        shown("Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.")
+        shown("Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         absent("Photo unclear")
         assertTrue("nothing was sent", script.sent.isEmpty())
@@ -794,7 +804,8 @@ class AttendanceScreensTest {
         tap("Check in")
         shown("Checked in at 09:00. Approved.")
         tap("Back to my attendance")
-        shown("Checked in at 09:00. Present.")
+        // One word per state (walk R10): the same as My sent records.
+        shown("Checked in at 09:00. Approved.")
     }
 
     @Test
@@ -1137,7 +1148,7 @@ class AttendanceScreensTest {
     fun p155_aWorkerNotRegisteredOrWaitingForThePm_isNeverMarked() {
         val two = worker("EMP-2", "Worker Two")
         showTeam(Script(), team(one, two, site = faceSite), faces = faces("EMP-1" to com.example.erp.core.WorkerFace.NOT_REGISTERED, "EMP-2" to com.example.erp.core.WorkerFace.WAITING_FOR_PM))
-        shown("Not registered: cannot be marked present until the face is registered.")
+        shown("Face not registered yet: cannot be marked present. HR registers it.")
         shown("Not approved yet: waiting for the project manager.")
         // Nobody left to find by face.
         absent("Mark by face")
@@ -1145,6 +1156,9 @@ class AttendanceScreensTest {
         tap("Worker Two")
         cannotBeTapped("Present")
         canBeTapped("Absent")
+        // Walk R6: only what is possible; no "mark the worker by face".
+        shown("Only Absent can be chosen now.")
+        absent("by face.")
     }
 
     @Test
@@ -1387,7 +1401,7 @@ class AttendanceScreensTest {
         tap("Send 3 for approval")
         shown("3 entries: Site A, Day shift, 08:00 to 20:00")
         tap("Send with your fingerprint")
-        shown("Worker One: with the approver.")
+        shown("Worker One: waiting for approval.")
         shown("Worker Two: not sent. A photograph is required. It stays a draft.")
         shown("Worker Three: no answer came, so it may have been sent.")
         assertEquals(listOf("Send 3 entries for approval: Site A, Day shift, 08:00 to 20:00"), signed)
@@ -1409,11 +1423,11 @@ class AttendanceScreensTest {
         script.pages["FAE-1"] = EntryPage("FAE-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Present", "Returned", reviewRemarks = "Photo unclear", hasPhoto = true)
         showTeam(script, team(worker("EMP-1", "Worker One", "Returned", "FAE-1", edit = true), records = listOf(SentRecord("FAE-1", "EMP-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Returned", "Photo unclear"))))
         // No return for correction (P155): even with can_edit, it is only opened.
-        shown("Rejected: final. The day is not counted. HR and the admin will review it.")
+        shown("Rejected: final. The day is not counted. The project manager reviews it.")
         absent("to correct")
         cannotBeTapped("for approval")
         tap("Worker One")
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         absent("A rejection is final")
         absent("Photo unclear")
         for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
@@ -1427,7 +1441,7 @@ class AttendanceScreensTest {
         showTeam(script, others())
         shown("Rejected: final. The day is not counted.")
         tap("Worker Five")
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         // A rejection shows no reason (P155), even when the server still sends one.
         absent("Was not on site")
         shown("No photo was kept.")
@@ -1535,7 +1549,8 @@ class AttendanceScreensTest {
         absent("Worker Two")
         reach(compose.onNode(hasSetTextAction())).performTextClearance()
         type("nobody")
-        shown("Nobody on this list matches \"nobody\".")
+        // Walk R11: said, never an empty list.
+        shown("No worker matches \"nobody\".")
         canBeTapped("My sent records")
     }
 
@@ -1553,7 +1568,7 @@ class AttendanceScreensTest {
         shown("Marked: absent")
         // An older returned entry reads as rejected, with no reason and no correction (P155).
         absent("Which day?")
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         absent("Correct this entry")
         tap("Show the photo")
         shown("The photo could not be loaded.")

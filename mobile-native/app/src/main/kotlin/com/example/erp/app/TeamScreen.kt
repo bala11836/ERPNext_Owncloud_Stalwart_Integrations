@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -82,13 +85,13 @@ private enum class TeamView { LIST, MARK, SEND, SENT, ENTRY, RECORDS }
  * A rejected entry in one line (walk F4). No reason and no name: a rejection shows no reason (P155), and the server's
  * `entry` names nobody who rejected.
  */
-private const val REJECTED_LINE = "Rejected. The day is not counted. HR and the admin will review it."
+private const val REJECTED_LINE = com.example.erp.core.Approvals.REJECTED
 
 private fun stateLine(state: EntryState) = when (state) {
     EntryState.NOT_RECORDED -> "Not marked yet."
     EntryState.DRAFT -> "Saved as a draft. Not sent yet."
     EntryState.WITH_ENGINEER -> "With the engineer, who checks it first."
-    EntryState.SUBMITTED, EntryState.VERIFIED -> "With the approver."
+    EntryState.SUBMITTED, EntryState.VERIFIED -> "Waiting for approval."
     EntryState.APPROVED -> "Approved."
     // No return for correction (P155): an older returned entry reads as rejected.
     EntryState.RETURNED, EntryState.REJECTED -> REJECTED_LINE
@@ -384,7 +387,8 @@ fun TeamScreen(
             }
             view == TeamView.RECORDS -> {
                 BackHandler(onBack = ::list)
-                RecordsView(facts.records, sites, onBack = ::list, onOpen = { openEntry = it; entryFromRecords = true; view = TeamView.ENTRY })
+                // Walk R9: the team's records only (the person's own are in My attendance), the newest day first.
+                RecordsView(Attendance.sentRecords(facts.records, facts.employee), sites, onBack = ::list, onOpen = { openEntry = it; entryFromRecords = true; view = TeamView.ENTRY })
             }
             else -> {
                 BackHandler(onBack = onLeave)
@@ -392,6 +396,23 @@ fun TeamScreen(
             }
         }
     }
+}
+
+/** Walk R11: a search that finds nobody says so, with what was typed. */
+internal fun noMatch(search: String) = "No worker matches \"${search.trim()}\"."
+
+/** One worker of the team list. */
+@Composable
+private fun TeamRow(row: TeamWorker, online: Boolean, markAction: (TeamWorker) -> Pair<WorkerAction?, String?>, facePeople: List<FacePerson>, onWorker: (TeamWorker, WorkerAction) -> Unit) {
+    val state = EntryState.of(row.state)
+    val (action, why) = markAction(row)
+    // The face as the server says it (P159), read-only; a face that is not usable says so in [why] already.
+    val face = facePeople.firstOrNull { it.employee == row.employee }?.takeIf { it.face == WorkerFace.REGISTERED }?.let { if (it.event == FaceRegistration.REPLACED) FaceRegistration.stateWords(it) else "face registered" }
+    // Walk R13: the designation and the department each only when the server sends it; never a blank part.
+    val line = listOfNotNull(row.designation, row.department?.takeIf { it != row.designation }, "needs a machine".takeIf { row.machineRequired }, "a team change waits for approval".takeIf { row.teamRequestPending }, face, why).joinToString(" · ")
+    // Marking and changing need a connection; looking at an entry is tried in any case.
+    val tap = action?.takeIf { online || it == WorkerAction.OPEN }
+    RowCard(R.drawable.ic_person, row.employeeName, line, pill = attendanceKind(state.tone) to state.word, onClick = tap?.let { { onWorker(row, it) } })
 }
 
 /** Why a project manager sees drafts and no "Send" (T30). */
@@ -445,26 +466,24 @@ private fun TeamList(
                     if (notConnected) Notice(StatusKind.WARN, FaceIdentify.NOT_CONNECTED)
                     if (onFaces != null) OutlineButton("Faces of the team", onFaces)
                     SwitchRow("Only those still to mark", "Hides the workers who are marked already.", onlyOpen, onOnlyOpen)
-                    OutlinedTextField(search, onSearch, Modifier.fillMaxWidth(), label = { Text("Find a worker by name or ID") }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
                     val rows = Attendance.find(sheet.workers, search).filter { !onlyOpen || EntryState.of(it.state) == EntryState.NOT_RECORDED }
-                    if (rows.isEmpty()) Text(
-                        when {
-                            sheet.workers.isEmpty() -> "Nobody is on your team for this shift."
-                            search.isNotBlank() -> "Nobody on this list matches \"${search.trim()}\"."
-                            else -> "Everyone is marked."
-                        },
-                        style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
-                    )
-                    for (row in rows) {
-                        val state = EntryState.of(row.state)
-                        val (action, why) = markAction(row)
-                        // The face as the server says it (P159), read-only; a face that is not usable says so in [why] already.
-                        val face = facePeople.firstOrNull { it.employee == row.employee }?.takeIf { it.face == WorkerFace.REGISTERED }?.let { if (it.event == FaceRegistration.REPLACED) FaceRegistration.stateWords(it) else "face registered" }
-                        val line = listOfNotNull(row.designation, "needs a machine".takeIf { row.machineRequired }, "a team change waits for approval".takeIf { row.teamRequestPending }, face, why).joinToString(" · ")
-                        // Marking and changing need a connection; looking at an entry is tried in any case.
-                        val tap = action?.takeIf { facts.online || it == WorkerAction.OPEN }
-                        RowCard(R.drawable.ic_person, row.employeeName, line, pill = attendanceKind(state.tone) to state.word, onClick = tap?.let { { onWorker(row, it) } })
+                    // Walk R11: while typing, the field and what it found (the first row, or the no-match line) are
+                    // scrolled above the keyboard; the page itself already ends at the keyboard (imePadding).
+                    val found = remember { BringIntoViewRequester() }
+                    LaunchedEffect(search) { if (search.isNotEmpty()) found.bringIntoView() }
+                    Column(Modifier.bringIntoViewRequester(found), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(search, onSearch, Modifier.fillMaxWidth(), label = { Text("Find a worker by name or ID") }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
+                        if (rows.isEmpty()) Text(
+                            when {
+                                sheet.workers.isEmpty() -> "Nobody is on your team for this shift."
+                                search.isNotBlank() -> noMatch(search)
+                                else -> "Everyone is marked."
+                            },
+                            style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
+                        )
+                        rows.firstOrNull()?.let { TeamRow(it, facts.online, markAction, facePeople, onWorker) }
                     }
+                    for (row in rows.drop(1)) TeamRow(row, facts.online, markAction, facePeople, onWorker)
                     // Workers who left the company, their face removed (P159, `removed[]`).
                     for (gone in facePeople.filter { it.event == FaceRegistration.REMOVED && it.site == site.name }) Text("${gone.name ?: gone.employee} · ${FaceRegistration.stateWords(gone)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                     when {
@@ -496,7 +515,7 @@ private fun MarkView(
     TopBar(onBack = onBack.takeIf { !wide })
     if (note != null) Notice(StatusKind.OK, note)
     Text(worker.employeeName, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    Text(listOfNotNull(worker.designation, site.label).joinToString(", "), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+    Text(listOfNotNull(worker.designation, worker.department?.takeIf { it != worker.designation }, site.label).joinToString(", "), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     if (worker.entry != null) Status(attendanceKind(state.tone), stateLine(state))
 
     Eyebrow("Today")
@@ -612,7 +631,7 @@ private fun RecordsView(records: List<SentRecord>?, sites: List<TeamSite>, onBac
     Text("My sent records", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     when {
         records == null -> Status(StatusKind.BAD, "Your records could not be loaded.")
-        records.isEmpty() -> Text("You have recorded nobody yet.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+        records.isEmpty() -> Text("You have sent nobody of your team yet.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
         else -> for (record in records) {
             val state = EntryState.of(record.state)
             val line = listOfNotNull(

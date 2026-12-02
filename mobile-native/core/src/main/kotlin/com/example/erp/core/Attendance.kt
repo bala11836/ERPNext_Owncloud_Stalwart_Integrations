@@ -14,7 +14,7 @@ import java.util.Locale
  * `shift_now` and `face_on` on `sites[]`, `chosen_by`). The app shows what the server's fields allow and sends what
  * the person did; the server decides every time. Nothing operational is fixed here: the selfie, the fence, approval,
  * the engineer's check and a rejection all come from the server's answers. There is no return for correction (P155,
- * 1 December): a rejection is final and HR and the admin review it.
+ * 1 December): a rejection is final and the site's project manager reviews it (P159).
  *
  * Path table (rule R1, written before the code; one test per row, named by its number: `AttendanceTest` for the
  * rules, `AttendanceScreensTest` for the screens).
@@ -272,7 +272,8 @@ data class EntryPage(
 enum class NoPlace(val line: String) {
     PERMISSION_REFUSED("No location: the app is not allowed to read it."),
     LOCATION_OFF("No location: the phone's location is switched off."),
-    NO_FIX("No location: the phone found none in time."),
+    /** Allowed and switched on, but no fix in time (indoors, at night): nothing is wrong in the settings (walk R7). */
+    NO_FIX("No location yet. Go outside or near a window, then try again."),
 
     /** The server could not use the place it got, and the person chose to go on without one. */
     CHOSEN("No location: you chose to go on without one."),
@@ -295,8 +296,9 @@ enum class EntryState(val server: String?, val word: String, val tone: Tone) {
     NOT_RECORDED("Not recorded", "Not marked", Tone.CARE),
     DRAFT("Draft", "Not sent", Tone.CARE),
     WITH_ENGINEER("Pending Verification", "With the engineer", Tone.WAITING),
-    SUBMITTED("Submitted", "With the approver", Tone.WAITING),
-    VERIFIED("Verified", "With the approver", Tone.WAITING),
+    // One word per state across the app (walk R10): the same as My attendance says.
+    SUBMITTED("Submitted", "Waiting for approval", Tone.WAITING),
+    VERIFIED("Verified", "Waiting for approval", Tone.WAITING),
     APPROVED("Approved", "Approved", Tone.GOOD),
     // No return for correction (P155): an older returned entry reads as rejected.
     RETURNED("Returned", "Rejected", Tone.WRONG),
@@ -522,7 +524,8 @@ object Attendance {
                 it.text("department"), it.yes("other_team"), it.yes("team_request_pending"), it.text("supervisor"),
             )
         } ?: return null
-        return TeamSheet(workers, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
+        // Natural order (walk R13): fake-staff2 before fake-staff10; the server sends text order.
+        return TeamSheet(workers.sortedWith { a, b -> natural(a.employeeName, b.employeeName).takeIf { it != 0 } ?: a.employee.compareTo(b.employee) }, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
     }
 
     /** `my_records`. */
@@ -532,6 +535,40 @@ object Attendance {
             it.text("shift"), day(it.text("attendance_date")) ?: return null, it.text("state") ?: return null, it.text("review_remarks"),
         )
     }
+
+    /**
+     * Two names in natural order: a run of digits counts as one number ("staff2" before "staff10"), letters without
+     * case. Digits are only 0 to 9, by hand, so the phone's regex and locale play no part (E20).
+     */
+    fun natural(a: String, b: String): Int {
+        var i = 0
+        var j = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] in '0'..'9' && b[j] in '0'..'9') {
+                val startA = i
+                val startB = j
+                while (i < a.length && a[i] in '0'..'9') i++
+                while (j < b.length && b[j] in '0'..'9') j++
+                val x = a.substring(startA, i).trimStart('0')
+                val y = b.substring(startB, j).trimStart('0')
+                val order = if (x.length != y.length) x.length - y.length else x.compareTo(y)
+                if (order != 0) return order
+            } else {
+                val order = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+                if (order != 0) return order
+                i++
+                j++
+            }
+        }
+        return (a.length - i) - (b.length - j)
+    }
+
+    /**
+     * T21, walk R9: My sent records holds the team's entries only (the person's own check-ins are in My attendance),
+     * the newest day first; within a day the server's order (last changed first) stays. Null stays null: unreadable.
+     */
+    fun sentRecords(records: List<SentRecord>?, me: String?): List<SentRecord>? =
+        records?.filter { me == null || it.employee != me }?.sortedByDescending { it.attendanceDate }
 
     /** `entry`. */
     fun entryPage(answer: Map<String, Any?>): EntryPage? {
@@ -608,7 +645,8 @@ object Attendance {
     /** The word for an own check-in's state. Not approved yet: "Waiting for approval" or "Present", as B30 says. */
     fun ownWord(state: String, unapprovedWaiting: Boolean): Pair<Tone, String> = when (val known = EntryState.of(state)) {
         EntryState.SUBMITTED, EntryState.VERIFIED, EntryState.WITH_ENGINEER -> if (unapprovedWaiting) Tone.WAITING to "Waiting for approval" else Tone.GOOD to "Present"
-        EntryState.APPROVED -> Tone.GOOD to "Present"
+        // The same word as My sent records (walk R10).
+        EntryState.APPROVED -> Tone.GOOD to "Approved"
         else -> known.tone to known.word
     }
 
@@ -625,7 +663,7 @@ object Attendance {
         val checkedIn = entry.checkInTime?.let { " at ${clock(it)}" }.orEmpty()
         return when (val state = EntryState.of(entry.state)) {
             // No return for correction (P155): an older returned entry is shown as rejected, and nothing is corrected here.
-            EntryState.REJECTED, EntryState.RETURNED -> OwnNow(null, entry, "Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.", Tone.WRONG)
+            EntryState.REJECTED, EntryState.RETURNED -> OwnNow(null, entry, "Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it.", Tone.WRONG)
             EntryState.SUBMITTED, EntryState.APPROVED -> {
                 val (tone, word) = ownWord(entry.state, unapprovedWaiting)
                 val out = entry.checkOutTime
@@ -818,9 +856,9 @@ object Attendance {
 
     private fun where(state: String?, unapprovedWaiting: Boolean): String = when (EntryState.of(state)) {
         EntryState.APPROVED -> "Approved."
-        EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "With the approver: waiting for approval." else "With the approver."
+        EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "Waiting for approval." else "Present."
         EntryState.WITH_ENGINEER -> "With the engineer."
-        EntryState.RETURNED, EntryState.REJECTED -> "Rejected. HR and the admin will review it."
+        EntryState.RETURNED, EntryState.REJECTED -> Approvals.REJECTED
         else -> "The server answered a state this app does not know."
     }
 
@@ -849,7 +887,7 @@ object Attendance {
     /** After `submit`: where the entry went, by the server's state. */
     fun sent(state: String?): Pair<Tone, String> = when (val known = EntryState.of(state)) {
         EntryState.WITH_ENGINEER -> Tone.WAITING to "with the engineer, who checks it first"
-        EntryState.SUBMITTED, EntryState.VERIFIED -> Tone.WAITING to "with the approver"
+        EntryState.SUBMITTED, EntryState.VERIFIED -> Tone.WAITING to "waiting for approval"
         EntryState.APPROVED -> Tone.GOOD to "approved"
         EntryState.UNKNOWN -> Tone.CARE to "sent; the server answered a state this app does not know"
         else -> known.tone to known.word.lowercase()
@@ -866,7 +904,7 @@ object Attendance {
         return when {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
-            state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. HR and the admin will review it."
+            state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. The project manager reviews it."
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null
@@ -979,7 +1017,7 @@ object Attendance {
      */
     fun markProblem(form: MarkForm, worker: TeamWorker, site: TeamSite, place: PlaceRead?, hasPhoto: Boolean, presentOffered: Boolean = true): String? {
         // Where Present is not offered (no face check yet, not registered), the screen asks only for what it shows.
-        val present = form.present ?: return if (presentOffered) "Choose Present or Absent." else "Choose Absent, or mark the worker by face."
+        val present = form.present ?: return if (presentOffered) "Choose Present or Absent." else "Only Absent can be chosen now."
         return when {
             form.remarks.trim().length > MAX_REMARKS -> "The text is too long: at most $MAX_REMARKS characters."
             !present && form.remarks.isBlank() -> "Add the reason for the absence."

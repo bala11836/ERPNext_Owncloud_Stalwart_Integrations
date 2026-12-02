@@ -273,6 +273,12 @@ object Approvals {
     const val HR_REASON = "hr_confirm"
     const val ATTENDANCE = "Field Attendance Entry"
     const val EXCEPTION = "Field Attendance Exception"
+
+    /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
+    private const val RETURNED = "returned"
+
+    /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
+    const val RETURNED_HEADING = "Returned: correct it"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
     private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
@@ -281,6 +287,9 @@ object Approvals {
     private const val REMARK_SHOWN = 60
     private const val DESK = "/desk/"
     private val PATH = Regex("/desk/[a-z0-9-]{1,80}/[A-Za-z0-9._%-]{1,200}")
+
+    /** A rejection's words (P159, 1 Dec): the site's project manager reviews the exception it opens. */
+    const val REJECTED = "Rejected. The day is not counted. The project manager reviews it."
 
     /** B4: what the detail says when the entry came without the version a decision must name. */
     const val NO_VERSION = "This entry came without its version, so it cannot be decided now. Read it again."
@@ -329,13 +338,13 @@ object Approvals {
 
     /** What a row is, in the app's own words. */
     fun heading(item: WaitingItem): String {
+        if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
         return when (item.reason) {
             "verify" -> "$noun to verify"
-            "returned" -> "$noun returned to you"
             else -> "$noun to approve"
         }
     }
@@ -345,11 +354,18 @@ object Approvals {
 
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
-        !opensHere(item) -> "This kind cannot be opened in the app yet. Open it on the web."
+        item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."
         page != null && choices(item, page).isEmpty() -> "You cannot decide this one here. Open it on the web if you think you should."
         else -> null
+    }
+
+    /** W3 (walk R1): what a row the phone does not open is, in plain words; never its record name. */
+    private fun what(item: WaitingItem): String = when {
+        item.doctype == EXCEPTION -> "an attendance exception"
+        else -> item.about?.noun?.lowercase()?.let { (if (it.first() in "aeiou") "an " else "a ") + "$it approval" } ?: "this kind of approval"
     }
 
     /** B1 to B3: the buttons are the server's word for this person, never the app's guess. */
@@ -460,13 +476,14 @@ object Approvals {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
             when (verdict) {
                 Verdict.APPROVE -> "Approved."
-                Verdict.REJECT -> "Rejected. The day is not counted; HR and the admin will review it."
+                Verdict.REJECT -> REJECTED
                 Verdict.VERIFY -> "Verified. It goes on to the project manager."
                 Verdict.FLAG -> "Flagged. The project manager is told to look at it."
                 // H3: `checkout_confirmed` comes only for a day already approved (`checkout_only`).
                 Verdict.HR_APPROVE -> if (result.fields["checkout_confirmed"] == "true") "Check-out confirmed." else "Confirmed. The day is counted."
                 Verdict.HR_REJECT -> if (result.fields["checkout_confirmed"] == "false") "Check-out not accepted. The day stays approved; HR puts it right in the exception opened for it."
-                    else "Rejected. The day is not counted; HR and the admin will review it."
+                    // The PM's own day: nobody reviews an exception about their own attendance (API.md), so no reviewer is named.
+                    else "Rejected. The day is not counted. An exception is opened for it."
             },
             done = true,
         )

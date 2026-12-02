@@ -428,7 +428,7 @@ class MainActivity : FragmentActivity() {
         WelcomeScreen(
             front,
             WelcomeFacts(
-                account = account.user.orEmpty(),
+                account = account.shownAs.orEmpty(),
                 mobile = "",
                 now = LocalDateTime.now(),
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,

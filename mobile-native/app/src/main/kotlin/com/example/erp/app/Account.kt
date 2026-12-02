@@ -37,7 +37,8 @@ import org.json.JSONObject
  *   there for every call, so a locked app holds no token in memory;
  * - a finished sign-in before the key exists ([fresh]) and the attempt in the browser: in memory only, gone with
  *   the app's process;
- * - who is signed in and the three lock numbers: plain, because the door needs them before the fingerprint.
+ * - who is signed in (the user ID and the name, `full_name`) and the three lock numbers: plain, because the door needs
+ *   them before the fingerprint (the lock screen says whose key it is).
  *
  * Every function that talks to the server blocks: call it off the main thread.
  */
@@ -132,6 +133,12 @@ class Account(
 
     /** The ID of the person whose data this phone holds; null when it holds nobody's. Not a secret. */
     val user: String? get() = prefs.getString(USER, null)
+
+    /**
+     * Whose key this phone holds, as the lock screen says it before unlocking (MD hand test, 1 Dec): the person's name
+     * from the start answer (`full_name`), else the sign-in address. Wiped with the rest at sign-out.
+     */
+    val shownAs: String? get() = prefs.getString(NAME, null) ?: user
 
     /** The lock numbers kept for the door (S23); null before the first start answer. */
     val keptLock: LockNumbers?
@@ -377,7 +384,10 @@ class Account(
                 wipe()
                 fresh = mine
             }
-            prefs.edit(commit = true) { putString(USER, who) }
+            prefs.edit(commit = true) {
+                putString(USER, who)
+                (answer["full_name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }.let { if (it == null) remove(NAME) else putString(NAME, it) }
+            }
             freshOwner = who
             freshStart = text
         }
@@ -476,7 +486,7 @@ class Account(
      * 3. the safe, whole: the tokens, the server's last start answer (person, roles, sites, settings), the test note;
      * 4. the open app (the data key in memory is overwritten);
      * 5. every alert on the phone, the reminder alarm and what the alerts remembered;
-     * 6. who was signed in and the kept lock numbers (this class's plain file);
+     * 6. who was signed in (the user ID and the name) and the kept lock numbers (this class's plain file);
      * 7. the Data trace list;
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
@@ -511,6 +521,7 @@ class Account(
     companion object {
         const val FILE = "account"
         private const val USER = "user"
+        private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"
         private const val MISSES = "lock-misses"
         private const val OFFLINE = "lock-offline-hours"

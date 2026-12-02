@@ -101,7 +101,7 @@ class FacePicksTest {
         val d = pick(null)
         check(d, FaceOutcome.NOT_REGISTERED, pick = false, failed = false)
         assertFalse(d.failedCheck)
-        assertEquals("Not registered: cannot be marked present until the face is registered.", d.words)
+        assertEquals("Face not registered yet: cannot be marked present. HR registers it.", d.words)
         assertEquals(d.words, FacePicks.notMarkable(WorkerFace.NOT_REGISTERED))
         check(pick(null, failed = 0), FaceOutcome.NOT_REGISTERED, pick = false, failed = false)
     }

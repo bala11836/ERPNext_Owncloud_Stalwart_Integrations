@@ -143,8 +143,16 @@ class ApprovalsTest {
     fun w3_everyOtherKindIsShownAndOpensOnTheWeb() {
         for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item("returned"), item(doctype = "Team Task", about = About.TASK))) {
             assertFalse(other.doctype, Approvals.opensHere(other))
-            assertEquals("This kind cannot be opened in the app yet. Open it on the web.", Approvals.notHere(other, null))
+            // Walk R1: in plain words what it is, never the record's name.
+            val why = Approvals.notHere(other, null)!!
+            assertTrue(why, why.endsWith(" on the web.") && other.name !in why)
         }
+        assertEquals("The app cannot open a payment approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
+        assertEquals("The app cannot open an attendance exception yet. Open it on the web.", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
+        assertEquals("The app cannot open this kind of approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
+        // An entry returned before 1 Dec (sir 4.7): its maker may still correct it, on the web; no record name.
+        assertEquals("Returned: correct it", Approvals.heading(item("returned")))
+        assertEquals("This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web.", Approvals.notHere(item("returned"), null))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
@@ -256,7 +264,7 @@ class ApprovalsTest {
     @Test
     fun a1_acceptedSaysWhatHappenedAndSpendsTheId() {
         assertEquals(Said("Approved.", done = true), Approvals.said(Verdict.APPROVE, result(Outcome.SAVED), null))
-        assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.REJECT, result(Outcome.SAVED), null).sentence)
+        assertEquals("Rejected. The day is not counted. The project manager reviews it.", Approvals.said(Verdict.REJECT, result(Outcome.SAVED), null).sentence)
         assertEquals("Verified. It goes on to the project manager.", Approvals.said(Verdict.VERIFY, result(Outcome.SAVED), null).sentence)
         assertEquals("Flagged. The project manager is told to look at it.", Approvals.said(Verdict.FLAG, result(Outcome.STORED_DIFFERENTLY), null).sentence)
     }
@@ -337,7 +345,7 @@ class ApprovalsTest {
         assertEquals("Check-out not accepted. The day stays approved; HR puts it right in the exception opened for it.",
             Approvals.said(Verdict.HR_REJECT, done("state" to "Approved", "checkout_confirmed" to "false", "exception" to "FAX-1"), null).sentence)
         assertEquals("Confirmed. The day is counted.", Approvals.said(Verdict.HR_APPROVE, done("state" to "Approved"), null).sentence)
-        assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
+        assertEquals("Rejected. The day is not counted. An exception is opened for it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
         for (code in listOf("not_for_hr", "already_decided"))
             assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
     }

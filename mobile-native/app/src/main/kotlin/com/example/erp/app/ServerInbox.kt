@@ -74,6 +74,17 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
         return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.hrRows(ServerAttendance.nested(it["value"])) }?.filter { it.hr?.canConfirm == true }
     }
 
+    /**
+     * The list Inbox shows (H1, H5): the waiting rows and, for HR or the admin ([hrConfirms]), HR's; null when the
+     * waiting rows could not be read. The second value: HR's rows could not be read while the rest could. The bar's
+     * number is this list's size (walk R2).
+     */
+    fun list(hrConfirms: Boolean): Pair<List<WaitingItem>?, Boolean> {
+        val items = waiting()
+        val hr = if (items != null && hrConfirms) hrConfirmations() else emptyList()
+        return items?.let { it + hr.orEmpty() } to (items != null && hr == null)
+    }
+
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
     /**
@@ -126,6 +137,8 @@ fun ServerInboxScreen(
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
     /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
     hrConfirms: Boolean = false,
+    /** The number of what the list shows, each time it is read (the bar's Inbox number, walk R2); null: not all read. */
+    onCount: (Int?) -> Unit = {},
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -144,9 +157,11 @@ fun ServerInboxScreen(
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
-        val (items, hr) = withContext(Dispatchers.IO) { server.waiting().let { it to if (it != null && hrConfirms) server.hrConfirmations() else emptyList() } }
-        hrFailed = items != null && hr == null
-        list = items?.let { it + hr.orEmpty() }
+        val (items, failed) = withContext(Dispatchers.IO) { server.list(hrConfirms) }
+        hrFailed = failed
+        list = items
+        // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
+        onCount(items?.size?.takeIf { !failed })
         loaded = true
         readFor = after
     }
@@ -281,7 +296,7 @@ private fun ItemView(
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
-                Panel { Text("Reference: ${item.name}", style = MaterialTheme.typography.bodyLarge) }
+                // What it is in plain words, never the bare record name (walk R1).
                 Notice(StatusKind.INFO, Approvals.notHere(item, null)!!)
                 web?.invoke()
             }

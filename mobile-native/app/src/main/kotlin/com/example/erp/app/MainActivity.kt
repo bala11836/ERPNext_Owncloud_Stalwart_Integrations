@@ -280,9 +280,6 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
-        // P135 P4: the phone's faces go after `wipe_after_days` without an answer, whoever is signed in or not, locked
-        // or open (it needs no key and no signal).
-        com.example.erp.face.PhoneFaces.checkAge(this)
         AlertCenter.inApp = { alert -> runOnUiThread { line = alert } }
         if (!asking) readLock()
         readSafeNote()
@@ -291,6 +288,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // P135 P4: the phone's faces go after `wipe_after_days` without an answer, whoever is signed in or not, locked
+        // or open (it needs no key and no signal); at every resume, so the time seen is kept often (B1).
+        com.example.erp.face.PhoneFaces.checkAge(this)
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }

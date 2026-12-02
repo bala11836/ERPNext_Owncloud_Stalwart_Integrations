@@ -150,12 +150,27 @@ object PhoneFaces {
     @Volatile private var wipes = 0
     @Volatile private var contactOf = -1
 
+    /** N1: true while the last-sync hooks run before a wipe: nothing is marked from the faces meanwhile. */
+    @Volatile private var wiping = false
+
+    /** The line of the contact on its way (its sign-in), so a result of an earlier sign-in is never shown (S2). */
+    @Volatile private var activeLine: FaceLine? = null
+
+    /** A contact asked while one ran: it runs once more after it (a new sign-in meanwhile is never dropped, S2). */
+    @Volatile private var again: Account? = null
+
     /** What else goes when this phone wipes its faces (the offline marking's outbox registers here). */
     val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
     /** A last-sync hook (G4): [token] is [wipeToken] when it began; [progress] says it is still getting on. */
     fun interface LastSync {
-        fun run(context: Context, token: Int, progress: () -> Unit)
+        /**
+         * [token]: [wipeToken] when the wait began; every write on the phone goes through [unlessWiped] with it.
+         * [sameSignIn]: false once the person who was signed in has signed out (or another signed in): every send to
+         * the server checks it first and sends nothing then. [progress]: the hook is still getting on (S-c).
+         * Exceptions it throws are logged: their messages must never carry a name, an employee ID or a capture's details.
+         */
+        fun run(context: Context, token: Int, sameSignIn: () -> Boolean, progress: () -> Unit)
     }
 
     /**
@@ -301,8 +316,11 @@ object PhoneFaces {
      * back (P5), and the last answer is younger than `wipe_after_days` (P4). The sync limit is the next piece's.
      */
     fun markable(context: Context): Boolean {
+        if (wiping) return false
         val since = sinceAnswer(context)
         if (FacePhone.selfWipeDue(since, prefs(context).getInt(WIPE_DAYS, 1))) return false
+        // The capture path asks this before every capture: the time seen is kept here too (B1).
+        noteSeen(context, since)
         val h = held(context) ?: return false
         return !h.answer.state.mustWipe && faces(context) != null
     }
@@ -316,10 +334,12 @@ object PhoneFaces {
      * withdrawal keep them.
      */
     @Synchronized
-    fun wipe(context: Context) {
+    fun wipe(context: Context, files: Boolean = false) {
         val app = context.applicationContext
-        if (!prefs(app).edit().putBoolean(WIPE_PENDING, true).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
+        // N-1: the mark first, before anything is deleted; with [files] it says the face files go too (N5).
+        if (!prefs(app).edit().putString(WIPE_PENDING, if (files) ALL else FACES_ONLY).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
         wipes++
+        if (files) FaceFiles.deleteAll(app)
         dir(app).deleteRecursively()
         deleteKey()
         for (more in onWipe) {
@@ -335,9 +355,24 @@ object PhoneFaces {
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
     }
 
-    /** N-1: a wipe that was cut short is done again. */
+    private const val ALL = "all"
+    private const val FACES_ONLY = "faces"
+
+    /** N-1, N5: a wipe that was cut short is done again, the face files too when it was a sign-out. */
     private fun redoWipe(app: Context) {
-        if (prefs(app).getBoolean(WIPE_PENDING, false)) wipe(app)
+        when (prefs(app).getString(WIPE_PENDING, null)) {
+            null -> Unit
+            ALL -> wipe(app, files = true)
+            else -> wipe(app)
+        }
+    }
+
+    /** B1: the time seen since the answer, with the start and running time it was seen at; kept at every check. */
+    private fun noteSeen(context: Context, since: Long?) {
+        if (since == null) return
+        // Its result is checked: a time not kept only makes the next check less strict, never a wipe missed.
+        val kept = prefs(context).edit().putLong(SEEN, since).putInt(SEEN_BOOT, clock.boot(context)).putLong(SEEN_UP, clock.up(context)).commit()
+        if (!kept) Log.w(TAG, "the time seen could not be kept")
     }
 
     private fun deleteKey() {
@@ -373,14 +408,8 @@ object PhoneFaces {
         if (!p.contains(ANSWERED)) return false
         val since = sinceAnswer(context)
         if (!FacePhone.selfWipeDue(since, p.getInt(WIPE_DAYS, 1))) {
-            // S-2: the time seen so far is kept, so a clock set back after a restart is caught.
-            if (since != null && since > p.getLong(SEEN, 0)) {
-                // With the start and the running time it was seen at (B-1), so a later check in this start counts only
-                // the running time since then.
-                // Its result is checked: a time not kept only makes the next check less strict, never a wipe missed.
-                val kept = p.edit().putLong(SEEN, since).putInt(SEEN_BOOT, clock.boot(context)).putLong(SEEN_UP, clock.up(context)).commit()
-                if (!kept) Log.w(TAG, "the time seen could not be kept")
-            }
+            // The time seen so far is kept, so a clock set back after a restart is caught and the slack never adds up.
+            noteSeen(context, since)
             return false
         }
         wipeAll(context)
@@ -409,7 +438,8 @@ object PhoneFaces {
 
     // ---------- the contact ----------
 
-    private fun said(kind: FilesNow.Kind, words: String) = FilesNow(kind, words).also { now.value = it }
+    /** What the card shows; nothing of a contact whose sign-in has changed meanwhile (S2). */
+    private fun said(kind: FilesNow.Kind, words: String) = FilesNow(kind, words).also { if (activeLine?.sameSignIn?.invoke() != false) now.value = it }
 
     /**
      * At every start with a person whose role does face work, once the app is open: the self-wipe first, then the
@@ -420,7 +450,10 @@ object PhoneFaces {
         val app = context.applicationContext
         val line = FaceLine.of(account)
         synchronized(this) {
-            if (running) return
+            if (running) {
+                again = account
+                return
+            }
             running = true
         }
         worker.execute {
@@ -429,12 +462,15 @@ object PhoneFaces {
             } finally {
                 running = false
             }
-            FaceFiles.start(app, line)
+            if (line.sameSignIn()) FaceFiles.start(app, line)
+            val next = synchronized(this) { again.also { again = null } }
+            if (next != null) contact(app, next)
         }
     }
 
     /** The contact's steps on the calling thread (the tests call it directly). */
     internal fun contactNow(app: Context, line: FaceLine) {
+        activeLine = line
         try {
             redoWipe(app)
             if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
@@ -457,6 +493,8 @@ object PhoneFaces {
         } catch (e: RuntimeException) {
             Log.e(TAG, "contact", e)
             said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
+        } finally {
+            activeLine = null
         }
     }
 
@@ -493,10 +531,15 @@ object PhoneFaces {
         if (answer == null || answer.state.mustWipe) {
             if (answer == null && !FacePhone.saysWipe(fields, ::jsonOf)) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
             // G4: the outbox may send its last sync first ([beforeRoleWipe]); the wipe follows whatever the hooks do.
+            val token = wipeToken() // N3: one token for all the hooks
+            val sameSignIn = activeLine?.sameSignIn ?: { true }
+            wiping = true
             try {
-                for (last in beforeRoleWipe) lastSync(app, last)
+                if (beforeRoleWipe.isNotEmpty()) said(FilesNow.Kind.WORKING, "Sending the last attendance captures before face work is removed from this phone")
+                for (last in beforeRoleWipe) lastSync(app, last, token, sameSignIn)
             } finally {
                 FaceKit.withdraw(app)
+                wiping = false
             }
             return false.also { said(FilesNow.Kind.STOPPED, "Face work was removed from this phone. Its faces were deleted. Ask HR if this is wrong.") }
         }
@@ -508,11 +551,10 @@ object PhoneFaces {
      * One [beforeRoleWipe] hook on its own thread, waited for while it reports progress (S-c); its failure is logged,
      * never kept. A hook stopped waiting for may still run: its writes go through [unlessWiped].
      */
-    private fun lastSync(app: Context, hook: LastSync) {
-        val token = wipeToken()
+    private fun lastSync(app: Context, hook: LastSync, token: Int, sameSignIn: () -> Boolean) {
         val began = System.nanoTime()
         val heard = java.util.concurrent.atomic.AtomicLong(began)
-        val job = hooks.submit { hook.run(app, token) { heard.set(System.nanoTime()) } }
+        val job = hooks.submit { hook.run(app, token, sameSignIn) { heard.set(System.nanoTime()) } }
         try {
             while (true) {
                 val now = System.nanoTime()

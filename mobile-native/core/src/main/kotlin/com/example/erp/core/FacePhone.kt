@@ -234,8 +234,10 @@ object FacePhone {
      *   ever wipes early.
      * - After a restart the phone has run at least [seenMs] (the time already seen since the answer, kept at every
      *   check, at the start [seenBoot] and the running time [seenUp]) plus the running time since then: [upNow] when
-     *   it was seen in an earlier start, `upNow - seenUp` when in this one. A clock that says less was set back; the
-     *   slack ([RESTART_SLACK_MS], 30 minutes) is wide, so a network correction of the clock never wipes.
+     *   it was seen in an earlier start, `upNow - seenUp` when in this one. A clock that says less (beyond
+     *   [RESTART_SLACK_MS]) was set back. The answer is the larger of the clock and that least time, and it is what the
+     *   phone keeps as the time seen: so the time seen always grows by the running time and the slack never adds up
+     *   over restarts (a phone restarted every morning with its clock set to the same time reaches the limit).
      */
     fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int, seenMs: Long = 0, seenBoot: Int = -1, seenUp: Long = 0): Long? {
         val wall = wallNow - wallThen
@@ -243,11 +245,16 @@ object FacePhone {
         if (bootThen < 0 || bootNow < 0) return maxOf(up ?: Long.MIN_VALUE, wall).takeIf { it >= 0 }?.let { maxOf(it, seenMs) }
         if (bootThen == bootNow && up != null) return up
         val ranSince = if (seenBoot == bootNow && upNow >= seenUp) upNow - seenUp else upNow
-        return if (wall < seenMs + ranSince - RESTART_SLACK_MS) null else wall
+        val least = seenMs + ranSince
+        return if (wall < least - RESTART_SLACK_MS) null else maxOf(wall, least)
     }
 
-    /** How far a clock may lag the running time after a restart before it counts as set back (S-a). */
-    const val RESTART_SLACK_MS = 30 * 60_000L
+    /**
+     * How far a clock may lag the running time after a restart before it counts as set back. A network correction of a
+     * phone's clock moves it back by seconds, at most a few minutes; 5 minutes keeps an honest phone. It does not add
+     * up: the time seen grows by the running time at every check ([sinceAnswer]).
+     */
+    const val RESTART_SLACK_MS = 5 * 60_000L
 
     /** P5: the time since the answer cannot be trusted (the clock was set back). */
     fun clockSetBack(sinceMs: Long?): Boolean = sinceMs == null

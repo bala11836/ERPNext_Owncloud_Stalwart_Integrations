@@ -65,7 +65,8 @@ class PhoneFacesTest {
             doPhase(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(ephemeral)), true)
         }.generateSecret()
         override fun unwrap(wrapped: ByteArray): ByteArray = error("not an RSA key")
-        override fun delete() { pair = null }
+        var onDelete: () -> Unit = {}
+        override fun delete() { onDelete(); pair = null }
     }
 
     private class Clock(var wall: Long, var up: Long, var boot: Int) : FaceClock {
@@ -152,7 +153,7 @@ class PhoneFacesTest {
         var onCall: (String) -> Unit = {}
         fun on(method: String, vararg r: () -> Reply) { replies.getOrPut(method) { ArrayDeque() }.addAll(r) }
         private val t = Transport { method, _, _ -> calls += method; onCall(method); replies[method]?.removeFirstOrNull()?.invoke() ?: Reply.NoConnection("nothing scripted") }
-        val line = FaceLine(t, t) { _, _, _, _, _ -> Fetched.Lost("not here") }
+        val line = FaceLine(t, t, { _, _, _, _, _ -> Fetched.Lost("not here") })
     }
 
     private fun ok(fields: Map<String, String?>) = { Reply.Answer(200, null, fields) }
@@ -184,7 +185,7 @@ class PhoneFacesTest {
         registeredWithFaces()
         var lastSync = false
         var outbox = false
-        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _ -> lastSync = true }
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _, _ -> lastSync = true }
         PhoneFaces.onWipe += { outbox = true }
         val s = Server()
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
@@ -342,11 +343,109 @@ class PhoneFacesTest {
     }
 
     @Test
+    fun aTimeSeenLateInThisStartCountsOnlyTheRunningTimeSinceThen() {
+        registeredWithFaces()
+        val min = 60_000L
+        clock.boot = 4
+        clock.up = 2 * 60 * min // two hours after the restart
+        clock.wall += 2 * day
+        PhoneFaces.checkAgeNow(app)
+        clock.up += min
+        clock.wall += min
+        PhoneFaces.checkAgeNow(app)
+        assertNotNull("counting the two hours twice would wipe here", PhoneFaces.faces(app))
+        assertTrue(PhoneFaces.markable(app))
+    }
+
+    @Test
+    fun theSlackNeverAddsUpOverRestartsWithTheClockSetBack() {
+        registeredWithFaces()
+        val min = 60_000L
+        val answeredAt = clock.wall
+        var restarts = 0
+        // Every morning: restarted, the clock set to one hour after the answer, the app opened within ten minutes.
+        while (PhoneFaces.faces(app) != null && restarts < 20) {
+            restarts++
+            clock.boot += 1
+            clock.up = 10 * min
+            clock.wall = answeredAt + 60 * min
+            PhoneFaces.checkAgeNow(app)
+        }
+        assertNull("the faces went", PhoneFaces.faces(app))
+        assertTrue("within two restarts, not kept for good: $restarts", restarts <= 2)
+    }
+
+    @Test
+    fun theMarkIsCommittedBeforeAnythingIsDeleted() {
+        registeredWithFaces()
+        var marked: String? = null
+        key.onDelete = { marked = app.getSharedPreferences("face-phone", Context.MODE_PRIVATE).getString("wipe_pending", null) }
+        PhoneFaces.wipe(app)
+        assertEquals("faces", marked)
+        assertNull("and removed last", app.getSharedPreferences("face-phone", Context.MODE_PRIVATE).getString("wipe_pending", null))
+    }
+
+    @Test
+    fun theFaceFilesStayAtRegisteringAgainAndAtTheSelfWipe() {
+        registeredWithFaces()
+        val files = File(FaceFiles.dir(app), "files").apply { mkdirs() }
+        File(files, "strangers.bin").writeText("x")
+        val s = Server()
+        s.on(FacePhone.STATUS, no(417, "phone_not_registered"))
+        s.on(FacePhone.CHALLENGE, { Reply.NoConnection("lost") })
+        PhoneFaces.contactNow(app, s.line)
+        assertTrue("registering again", files.exists())
+        clock.up += 7 * day
+        assertTrue(PhoneFaces.wipeIfTooOld(app))
+        assertTrue("the self-wipe", files.exists())
+    }
+
+    @Test
+    fun aContactOfAnEarlierSignInShowsNothing() {
+        registeredWithFaces()
+        PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "before")
+        val s = Server()
+        s.on(FacePhone.STATUS, { Reply.NoConnection("lost") })
+        PhoneFaces.contactNow(app, FaceLine(s.line.reader, s.line.transport, s.line.fetch) { false })
+        assertEquals("before", PhoneFaces.now.value.words)
+    }
+
+    @Test
+    fun whileTheLastSyncRunsNothingIsMarkedAndTheCardSaysWhy() {
+        registeredWithFaces()
+        var markable: Boolean? = null
+        var words: String? = null
+        var signedIn: Boolean? = null
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { c, _, same, _ -> markable = PhoneFaces.markable(c); words = PhoneFaces.now.value.words; signedIn = same() }
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer(facePart = false, wipe = true)))
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(false, markable)
+        assertEquals("Sending the last attendance captures before face work is removed from this phone", words)
+        assertEquals(true, signedIn)
+    }
+
+    @Test
+    fun aDownloadOnItsWayAtSignOutKeepsNothingAndEndsQuietly() {
+        FaceFiles.pins = emptyMap()
+        var first = true
+        val signOut = { name: String, part: File, size: Long -> if (first) { first = false; FaceFiles.deleteAll(app) }; whole(name, part, size) }
+        val now = FaceFiles.runNow(app, files(signOut), false, Env())
+        assertEquals(FilesNow.Kind.NONE, now.kind)
+        assertEquals("", now.words)
+        assertTrue(FaceFiles.kept(app).isEmpty())
+    }
+
+    @Test
     fun aWipeCutShortIsDoneAgain() {
         registeredWithFaces()
-        app.getSharedPreferences("face-phone", Context.MODE_PRIVATE).edit().putBoolean("wipe_pending", true).commit()
+        val files = File(FaceFiles.dir(app), "files").apply { mkdirs() }
+        File(files, "strangers.bin").writeText("x")
+        // A sign-out's wipe cut short: done again, the face files too (N5).
+        app.getSharedPreferences("face-phone", Context.MODE_PRIVATE).edit().putString("wipe_pending", "all").commit()
         PhoneFaces.checkAgeNow(app)
         assertNull(PhoneFaces.faces(app))
+        assertFalse(files.exists())
         assertFalse(app.getSharedPreferences("face-phone", Context.MODE_PRIVATE).contains("wipe_pending"))
     }
 
@@ -365,8 +464,8 @@ class PhoneFacesTest {
         PhoneFaces.hookCapMs = 5_000
         registeredWithFaces()
         var finished = false
-        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, progress -> repeat(12) { Thread.sleep(50); progress() }; finished = true }
-        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _ -> Thread.sleep(3_000) }
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _, progress -> repeat(12) { Thread.sleep(50); progress() }; finished = true }
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _, _ -> Thread.sleep(3_000) }
         val s = Server()
         s.on(FacePhone.STATUS, ok(phoneAnswer(facePart = false, wipe = true)))
         val began = System.nanoTime()
@@ -382,7 +481,7 @@ class PhoneFacesTest {
         PhoneFaces.hookQuietMs = 200
         PhoneFaces.hookCapMs = 500
         registeredWithFaces()
-        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, progress -> repeat(100) { Thread.sleep(50); progress() } }
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _, progress -> repeat(100) { Thread.sleep(50); progress() } }
         val s = Server()
         s.on(FacePhone.STATUS, ok(phoneAnswer(facePart = false, wipe = true)))
         val began = System.nanoTime()
@@ -436,7 +535,7 @@ class PhoneFacesTest {
     fun aThrowingHookNeverStopsTheWipeAndTheLastSyncComesFirst() {
         registeredWithFaces()
         val order = mutableListOf<String>()
-        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _ -> order += "last sync"; error("the outbox failed") }
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { _, _, _, _ -> order += "last sync"; error("the outbox failed") }
         PhoneFaces.onWipe += { order += "outbox wiped"; error("this one failed too") }
         PhoneFaces.onWipe += { order += "second wipe hook" }
         val s = Server()
@@ -506,7 +605,7 @@ class PhoneFacesTest {
 
     private fun files(fetch: (String, File, Long) -> Fetched, fields: Map<String, String?> = manifest()): FaceLine {
         val t = Transport { _, _, _ -> Reply.Answer(200, null, fields) }
-        return FaceLine(t, t) { _, args, part, size, _ -> fetch(args["name"]!!, part, size) }
+        return FaceLine(t, t, { _, args, part, size, _ -> fetch(args["name"]!!, part, size) })
     }
 
     private val whole = { name: String, part: File, _: Long -> part.writeBytes(bodies.getValue(name)); Fetched.Whole }

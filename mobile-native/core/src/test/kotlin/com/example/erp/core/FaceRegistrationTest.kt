@@ -168,4 +168,12 @@ class FaceRegistrationTest {
         assertEquals("none when an older server sends no removed[]", emptyList<FacePerson>(), FaceRegistration.removed(null))
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", null))
     }
+
+    /** Drift check, 2 Dec: `agreement_outdated` (the worker accepted an older version; now version 4) says what to do. */
+    @Test
+    fun anOutdatedAgreementIsShownAndAcceptedAgain() {
+        assertEquals(FaceRegistration.AGREEMENT_CHANGED, FaceRegistration.refusal("agreement_outdated", "Agreement version 3 is outdated."))
+        assertTrue(FaceRegistration.agreementChanged("agreement_outdated"))
+        assertFalse(FaceRegistration.agreementChanged("agreement_not_accepted"))
+    }
 }

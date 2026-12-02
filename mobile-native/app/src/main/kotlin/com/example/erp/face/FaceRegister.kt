@@ -310,7 +310,13 @@ internal fun ServerFaceRegister(
             busy = false
             said[employee] = when (answer) {
                 is Enrolled.Done -> { unanswered.remove(key); done(); loadPeople(); if (method == FaceRegistration.ENROL) FaceRegistration.sentence(answer) else "Done." }
-                is Enrolled.Refused -> { unanswered.remove(key); done(); answer.sentence }
+                is Enrolled.Refused -> {
+                    unanswered.remove(key)
+                    done()
+                    // The worker accepted an older agreement: the current one is shown and accepted again (drift, 2 Dec).
+                    if (FaceRegistration.agreementChanged(answer.code)) { clearConsent(); loadAgreement() }
+                    answer.sentence
+                }
                 is Enrolled.TryAgain -> { unanswered[key] = Unanswered(method, employee, args); answer.sentence }
             }
         }

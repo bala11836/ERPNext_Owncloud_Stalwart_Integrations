@@ -223,10 +223,13 @@ object FaceFiles {
     }
 
     /** The download's steps on the calling thread, never throwing (the tests call it directly with their [env]). */
-    internal fun runNow(app: Context, line: FaceLine, mobileData: Boolean, env: FilesEnv = PhoneEnv): FilesNow =
-        try {
+    internal fun runNow(app: Context, line: FaceLine, mobileData: Boolean, env: FilesEnv = PhoneEnv): FilesNow {
+        val mine = deletes
+        return try {
             run(app, line, mobileData, env)
         } catch (e: IOException) {
+            // N6: the files were deleted under it (a sign-out): quietly over.
+            if (mine != deletes) return FilesNow(FilesNow.Kind.NONE, "")
             Log.e(TAG, "face files not written", e)
             FilesNow(FilesNow.Kind.STOPPED, "The face files could not be written on this phone. Free some space, then tap Try again.")
         } catch (e: RuntimeException) {
@@ -234,6 +237,7 @@ object FaceFiles {
             Log.e(TAG, "face files not checked", e)
             FilesNow(FilesNow.Kind.STOPPED, "The face files could not be checked. Tap Try again; if it stays, ask your admin.")
         }
+    }
 
     private fun stopped(words: String) = FilesNow(FilesNow.Kind.STOPPED, words)
 
@@ -292,6 +296,11 @@ object FaceFiles {
                 val got = line.fetch(FaceAddon.FILE, mapOf("name" to f.name), p, f.size) { have ->
                     now.value = FilesNow(FilesNow.Kind.WORKING, FaceAddon.progress(base + have, fetch.total), base + have, fetch.total)
                 }
+                // N6: deleted meanwhile (a sign-out): the download ends quietly, never as "damaged" or "lost".
+                if (got !is Fetched.Whole && mine != deletes) {
+                    p.delete()
+                    return FilesNow(FilesNow.Kind.NONE, "")
+                }
                 when (got) {
                     // Whole is the manifest's size, never less (a short file would be asked for again and again).
                     Fetched.Whole -> if (p.length() != f.size) { p.delete(); return stopped(FaceAddon.DAMAGED) }
@@ -344,9 +353,14 @@ class FaceLine(
     val reader: Transport,
     val transport: Transport,
     val fetch: (method: String, args: Map<String, String?>, part: File, size: Long, progress: (Long) -> Unit) -> Fetched,
+    /** False once the sign-in this line was made for has changed (signed out, another person; S2). */
+    val sameSignIn: () -> Boolean = { true },
 ) {
     companion object {
-        fun of(account: Account) = FaceLine(account.reader, account.transport) { m, a, p, s, progress -> account.fetch(m, a, p, s, progress) }
+        fun of(account: Account): FaceLine {
+            val made = account.signInNumber
+            return FaceLine(account.reader, account.transport, { m, a, p, s, progress -> account.fetch(m, a, p, s, progress) }) { account.signInNumber == made }
+        }
     }
 }
 

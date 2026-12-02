@@ -54,8 +54,10 @@ class ServerFaceRegisterTest {
         FacePerson("EMP-3", "Worker Three", WorkerFace.REGISTERED, true),
         FacePerson("EMP-SUP", "The Supervisor", WorkerFace.NOT_REGISTERED, true),
     ))
+    private var agreementLoads = 0
+    private var currentAgreement = Agreement("v1", "The agreement for the test.")
     private val registrar = FaceRegistrar(
-        agreement = { done -> done(Agreement("v1", "The agreement for the test.")) },
+        agreement = { done -> agreementLoads++; done(currentAgreement) },
         people = { done -> done(people) },
         save = { method, args, done -> saved += Saved(method, args); done(answers.removeFirst()) },
     )
@@ -71,6 +73,26 @@ class ServerFaceRegisterTest {
     private fun take(name: String) = compose.onNode(hasText("Take the face of $name") and hasClickAction()).also { it.performScrollTo() }
     private fun shown(text: String) = compose.onNodeWithText(text, substring = true).assertExists()
     private fun registerOne() { tap("Register Worker One"); tick(0); tick(1); take("Worker One").performClick() }
+
+    @Test
+    fun anOutdatedAgreementIsShownAgainAndAcceptedAnew() {
+        answers += Enrolled.Refused("agreement_outdated", FaceRegistration.refusal("agreement_outdated", null))
+        answers += Enrolled.Done(waiting = true, kind = "first")
+        show()
+        compose.waitForIdle()
+        assertEquals(1, agreementLoads)
+        // The server's agreement is now version 4: after the refusal the screen reads it again and the ticks are gone.
+        currentAgreement = Agreement("4", "The new agreement, version 4.")
+        registerOne()
+        shown(FaceRegistration.AGREEMENT_CHANGED)
+        assertEquals(2, agreementLoads)
+        assertEquals(0, ticks().size)
+        tap("Register Worker One")
+        shown("The new agreement, version 4.")
+        tick(0); tick(1)
+        take("Worker One").performClick()
+        assertEquals("4", saved.last().args["consent"]!!.let { Regex("\"agreement_version\":\"([^\"]*)\"").find(it)!!.groupValues[1] })
+    }
 
     @Test
     fun neverOnesOwnFace() {

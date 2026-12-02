@@ -118,6 +118,9 @@ class Account(
     @Volatile
     private var generation = 0
 
+    /** Which sign-in this is, for work that must not outlive it (the face part's contact and last sync, P135). */
+    val signInNumber: Int get() = generation
+
     @Volatile
     var door: Door = Door.Out()
         private set
@@ -511,7 +514,8 @@ class Account(
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
      * 9. the settings in use, back to those of nobody;
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
- *     (`FaceKit.forget`, plan of 1 Dec).
+ *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
+ *     registration, and the downloaded face files (P135; MD, 2 Dec).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * There are no cached lists yet; whichever piece adds one adds it here.
      */

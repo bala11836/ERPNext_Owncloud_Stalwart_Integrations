@@ -19,6 +19,8 @@ doc_events = {
     "Promoter Exemption": {"validate": P + "check_exemption", "on_update": P + "exemption_changed",
                            "on_trash": P + "exemption_changed"},
 }
+# AP3 (owner, 2 December 2026): the day's Apple-sign-in approvals to the owner, every day.
+scheduler_events = {"daily": [P + "apple_daily_digest"]}
 # After Frappe has signed the caller in: a suspended person, and a second device's idle time, cap and network rule.
 auth_hooks = [P + "check_request"]
 override_whitelisted_methods = {

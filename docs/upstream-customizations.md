@@ -928,8 +928,10 @@ Made against: v16.60.2 (`2df0425`).
   (4) **An `auth_hooks` entry** after FRAPPE-11's: the device of the request comes from the native token binding
   that FRAPPE-11 checked, or the cookie session's registry row; any other `Authorization` header is no device.
   Ends sessions through `frappe.sessions.clear_sessions(user, force=True)` and the registry, and revokes OAuth Bearer
-  Tokens by `status`. (5) **Activity Log** rows (subject `apple-signin: <action>`, `reference_doctype`,
-  `reference_name`, `user`; its `operation` field is not used, being a Select of Login, Logout, Impersonate).
+  Tokens by `status`. (5) **Activity Log** rows (subject `apple-signin: <action>`, `content`, `reference_doctype`,
+  `reference_name`, `user`; its `operation` field is not used, being a Select of Login, Logout, Impersonate), read back
+  by a daily job; and a **Notification Log** to the person who acted (Frappe's bell; our push relay sends it to the
+  phone).
   (6) P118's `entry_points` and, when that feature is off, stand-ins in `presence_hooks` check the routes that queue
   work: bulk submit and update (a workflow state or an approval field set in bulk is a decision), `run_doc_method`,
   `savedocs` (a `queue_in_background` submit), Data Import (update of a workflow type, submit after import); the

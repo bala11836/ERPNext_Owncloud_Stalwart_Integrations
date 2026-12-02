@@ -33,7 +33,10 @@ discussion that led to a decision is not repeated here.
     time); the network rule compares each second device's address with the key phone's signed heartbeat;
   - promoters exempt by the admin's Promoter Exemption list (exempt by default), every change logged and alerted;
   - Apple-group members (the group named in the ID token's `groups`) count as their key phone while the owner's switch
-    `apple_signin_approvals` is on, each action recorded as `apple-signin`;
+    `apple_signin_approvals` is on, each action recorded as `apple-signin`; with an Apple sign-in a payment is approved
+    or paid only up to `apple_pay_limit` (default ₹25,000, admin, 0 to ₹10,00,000; a payment that is not one amount
+    needs the key phone), the person is told on their devices each time, and the owner gets the day's list every
+    morning (owner, 2 December 2026, AP1 to AP3);
   - a face is registered only under agreement version 4 (`agreement_outdated` otherwise).
 - **Why:** the decision "Device and presence security … (P172)": the key alone cannot tell a person from someone
   they lend their phone or laptop to. Checked where a person's own request acts, never on the system's work, as P118.

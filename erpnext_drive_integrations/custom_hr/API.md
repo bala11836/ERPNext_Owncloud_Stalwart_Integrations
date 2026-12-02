@@ -1841,6 +1841,7 @@ decision and payment through the Desk or REST), and of every submit:
 
 | Code | When |
 |---|---|
+| `apple_pay_limit` | an Apple sign-in (Apple group, owner's switch on) paying or approving a payment above `apple_pay_limit` (default ₹25,000), or one that is not one amount (a payroll, a payment order): the key phone is needed |
 | `phone_only` | verify, approve or pay not on the key phone (submit works on any signed-in device); also the payment apps' own paying calls (bulk pay and submit, a RazorpayX payout), and a decision in a leave application's, expense claim's or shift request's own approval field. A member of the Apple exception group signed in with Apple counts as their phone while the owner's `apple_signin_approvals` is on; each such action is recorded as `apple-signin` |
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |

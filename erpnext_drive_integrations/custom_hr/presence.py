@@ -123,24 +123,80 @@ def apple_counts():
     return sso.session_apple_member()
 
 
-def record_apple(action, doctype=None, name=None):
+def what_text(action, doctype=None, name=None, amount=None):
+    words = {rules.VERIFY: 'Verified', rules.APPROVE: 'Approved', rules.PAY: 'Paid'}.get(action, action)
+    thing = f'{doctype} {name}' if doctype and name else (doctype or 'an item')
+    return f'{words} {thing}' + (f' ({rules.amount_text(amount)})' if amount is not None else '') + \
+        ' with your Apple sign-in.'
+
+
+def record_apple(action, doctype=None, name=None, amount=None):
     """Every verify, approve or pay through an Apple sign-in is written down as `apple-signin` (Frappe's Activity
-    Log, with the document when there is one)."""
+    Log, with the document and the amount when there is one), and the person is told on their devices (AP2: a bell
+    notice, which the phone gets as a push, and the Inbox). All in this request: undone with it if it fails."""
+    user, text = frappe.session.user, what_text(action, doctype, name, amount)
     try:
-        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{APPLE_SIGNIN}: {action}',
-                        'status': 'Success', 'user': frappe.session.user, 'reference_doctype': doctype,
+        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{APPLE_SIGNIN}: {action}', 'content': text,
+                        'status': 'Success', 'user': user, 'reference_doctype': doctype,
                         'reference_name': name}).insert(ignore_permissions=True)
     except Exception:  # noqa: BLE001 - the record never stops the action; the error log keeps that it failed
         frappe.log_error(title=f'{APPLE_SIGNIN} not recorded')
+    try:
+        frappe.get_doc({'doctype': 'Notification Log', 'for_user': user, 'type': 'Alert', 'subject': text,
+                        'document_type': doctype if name else None, 'document_name': name}).insert(
+            ignore_permissions=True)
+        tell_self(user, doctype, name, text)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title=f'{APPLE_SIGNIN} notice not sent')
 
 
-def require_phone(action, doctype=None, name=None):
+def tell_self(user, doctype, name, text):
+    """The Inbox notice to the person who acted (the notification service tells everyone but the actor, so this one
+    is written here, as its `inform` records are)."""
+    from erpnext_drive_integrations.notifications import rules as notice_rules
+    from erpnext_drive_integrations.notifications import service as notices
+    now = frappe.utils.now_datetime()
+    reference = (doctype or 'Activity Log', name or APPLE_SIGNIN + '-' + str(now))
+    key = notice_rules.record_key(notice_rules.INFORM, reference[0], reference[1], user)
+    frappe.get_doc(dict(doctype=notices.RECORD, user=user, kind=notice_rules.INFORM, reason=APPLE_SIGNIN,
+                        reference_doctype=reference[0], reference_name=reference[1], state=APPLE_SIGNIN,
+                        waiting_since=now, record_key=key, open_key=None, resolved_at=now, subject=text,
+                        channel=notice_rules.INBOX, sent_at=now)).insert(ignore_permissions=True)
+
+
+def require_phone(action, doctype=None, name=None, amount=None):
     if not rules.phone_only_refused(action, request_device()):
         return
     if apple_counts():
-        record_apple(action, doctype, name)
+        # AP1 (owner, 2 December 2026): a payment above the Apple limit, or one whose amount is not known here,
+        # needs the key phone.
+        if action == rules.PAY or doctype in PAY_DOCTYPES or amount is not None:
+            limit = setting('apple_pay_limit')
+            if amount is None or amount > limit:
+                refuse(_('A payment above {0} needs your key phone, not your Apple sign-in.').format(
+                    rules.amount_text(limit)), 'apple_pay_limit')
+        record_apple(action, doctype, name, amount)
         return
     refuse(_(rules.PHONE_ONLY_TEXT[action]) + ' ' + _('It cannot be done on this device.'), rules.PHONE_ONLY)
+
+
+def apple_daily_digest(day=None):
+    """AP3: every day, the day before's Apple-sign-in approvals to the owner: one admin alert (no names in it) and a
+    mail to each owner with the list."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    day = day or (frappe.utils.now_datetime().date() - datetime.timedelta(days=1))
+    rows = frappe.get_all('Activity Log', filters={'subject': ['like', APPLE_SIGNIN + ':%'],
+                                                     'creation': ['between', [str(day), str(day)]]},
+                          fields=['user', 'content', 'reference_doctype', 'reference_name', 'creation'],
+                          order_by='creation asc', limit=2000)
+    if not rows:
+        return 0
+    app_settings.alert(f'apple-signin-{day}', 'Approvals with an Apple sign-in',
+                       f'{len(rows)} on {day}. The list went to the owner by mail; each is in the Activity Log '
+                       f'(subject "{APPLE_SIGNIN}").', severity='warning')
+    lines = [f'{r.get("creation")}  {r.get("user")}  {r.get("content") or ""}' for r in rows]
+    app_settings.tell_owners(f'Approvals with an Apple sign-in on {day}: {len(rows)}', '\n'.join(lines))
+    return len(rows)
 
 
 # ---------- settings ----------
@@ -293,7 +349,7 @@ def cleared_today(user, day):
 
 # ---------- the guard ----------
 
-def guard(action, doctype=None, name=None):
+def guard(action, doctype=None, name=None, amount=None):
     """Every verify, approve, pay and submit of a person's request: the key not suspended; not away today (else the
     day is flagged and their sessions end); the key phone for verify, approve and pay; a check-in today after the
     grace window. Each action is checked once per request."""
@@ -316,7 +372,7 @@ def guard(action, doctype=None, name=None):
                 refuse(_('You are marked absent or on leave today, so you cannot work in the system. Your sessions '
                          'were ended, and HR and your project manager have been told.'), 'away_today',
                        frappe.AuthenticationError)
-        require_phone(action, doctype, name)
+        require_phone(action, doctype, name, amount)
         if employee:
             day, started = day_started_at(employee, now)
         else:  # nobody to check in as: the fallback hour, and never a check-in (HR links the employee record)
@@ -329,7 +385,7 @@ def guard(action, doctype=None, name=None):
                                                    'after the start of the day you cannot submit, verify, approve or '
                                                    'pay. Ask HR.'), 'no_check_in')
     else:
-        require_phone(action, doctype, name)
+        require_phone(action, doctype, name, amount)
     done.add(action)
     _set_local('p172_passed', done)
 
@@ -418,17 +474,32 @@ def on_save(doc, method=None):
         return
     action = workflow_action(doc) or field_decision(doc)
     if action:
-        guard(action, doc.doctype, doc.name)
+        guard(action, doc.doctype, doc.name, pay_amount(doc) if pays(doc) else None)
+
+
+def pay_amount(doc):
+    """The amount a payment document pays, in the company's currency, for the Apple limit (AP1); None when it is not
+    one number (a payroll, a payment order): such a payment needs the key phone."""
+    field = {'Payment Entry': 'base_paid_amount', 'Journal Entry': 'total_debit', 'Purchase Invoice': 'base_paid_amount',
+             'Salary Slip': 'base_net_pay'}.get(doc.doctype)
+    value = doc.get(field) if field else None
+    if value is None and doc.doctype == 'Salary Slip':
+        value = doc.get('net_pay')
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
 
 
 def on_submit(doc, method=None):
     """before_submit: a payment document pays; any other document is submitted; and its workflow move, if any."""
     if not applies():
         return
+    amount = pay_amount(doc) if pays(doc) else None
     action = workflow_action(doc)
     if action:
-        guard(action, doc.doctype, doc.name)
-    guard(rules.PAY if pays(doc) else rules.SUBMIT, doc.doctype, doc.name)
+        guard(action, doc.doctype, doc.name, amount)
+    guard(rules.PAY if pays(doc) else rules.SUBMIT, doc.doctype, doc.name, amount)
 
 
 def on_queue(doc, method=None):

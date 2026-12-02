@@ -157,6 +157,8 @@ SETTINGS = (
             'laptops, desktops, thin clients and tablets', 15, 60, owner_only=True, phone=False),
     Setting('second_device_max_hours', 4, 'number', 'Hours before a second device is signed out in any case',
             'the hard cap, from its sign-in', 1, 4, owner_only=True, phone=False),
+    Setting('apple_pay_limit', 25000, 'number', 'Largest payment an Apple sign-in may approve (rupees)',
+            'above it, or when the amount is not one number, the key phone is needed', 0, 1000000, phone=False),
     Setting('apple_signin_approvals', 'yes', 'yes_no', 'Apple sign-in approvals (until the iPhone app)',
             'members of the Apple exception group verify, approve and pay from their Apple sign-in; turn it off the '
             'day the iPhone app ships', owner_only=True, phone=False),

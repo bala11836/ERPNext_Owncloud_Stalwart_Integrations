@@ -57,7 +57,8 @@
   "check_in_offline_allowed",
   "second_device_idle_minutes",
   "second_device_max_hours",
-  "apple_signin_approvals"
+  "apple_signin_approvals",
+  "apple_pay_limit"
  ],
  "fields": [
   {
@@ -427,6 +428,13 @@
    "default": "yes",
    "description": "Default yes; allowed yes or no. Members of the Apple exception group verify, approve and pay from their Apple sign-in (an Apple Passwords key syncs to their iPad and Mac: the server cannot tell those apart). Turn it off the day the iPhone app ships. Security setting (owner only).",
    "permlevel": 1
+  },
+  {
+   "fieldname": "apple_pay_limit",
+   "label": "Largest payment an Apple sign-in may approve (rupees)",
+   "fieldtype": "Int",
+   "default": "25000",
+   "description": "Default 25000; allowed 0 to 1000000 (₹10,00,000). Above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed."
   }
  ],
  "permissions": [

@@ -66,6 +66,22 @@ def is_second_device(device):
     return device in SECOND_DEVICES
 
 
+def amount_text(amount):
+    """An amount as the owner writes it (Indian grouping, rupees): 25000 -> "₹25,000"."""
+    whole = int(round(float(amount or 0)))
+    digits, sign = str(abs(whole)), '-' if whole < 0 else ''
+    if len(digits) > 3:
+        head, tail = digits[:-3], digits[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        digits = ','.join(groups + [tail])
+    return f'{sign}₹{digits}'
+
+
 # ---------- no check-in, no work ----------
 
 def grace_over(shift_start, now, grace_minutes):

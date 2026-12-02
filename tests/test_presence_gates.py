@@ -196,7 +196,8 @@ from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
 
 SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_in_cue_seconds': 30,
             'check_in_offline_allowed': 'yes', 'same_network_rule': 'no', 'same_network_check_minutes': 15,
-            'second_device_idle_minutes': 30, 'second_device_max_hours': 4, 'apple_signin_approvals': 'no'}
+            'second_device_idle_minutes': 30, 'second_device_max_hours': 4, 'apple_signin_approvals': 'no',
+            'apple_pay_limit': 25000}
 
 
 def b64(data):
@@ -424,15 +425,56 @@ class AppleGroup(Site):
     def test_a_member_approves_with_the_switch_on_and_it_is_recorded(self):
         SETTINGS['apple_signin_approvals'] = 'yes'
         self.addCleanup(SETTINGS.__setitem__, 'apple_signin_approvals', 'no')
+        recorded = self.record_docs()
+        self.sign_in_apple(['Workspace Users', 'Apple Users'])
+        presence.guard('approve', 'Purchase Order', 'PO-1')
+        log = next(r for r in recorded if r['doctype'] == 'Activity Log')
+        self.assertEqual(log['subject'], 'apple-signin: approve')
+        self.assertEqual((log['reference_doctype'], log['reference_name']), ('Purchase Order', 'PO-1'))
+        # AP2: the person is told on their devices: a bell notice (pushed to the phone) and the Inbox
+        notice = next(r for r in recorded if r['doctype'] == 'Notification Log')
+        self.assertEqual((notice['for_user'], notice['subject']), ('pm@x', 'Approved Purchase Order PO-1 with your Apple sign-in.'))
+        inbox = next(r for r in recorded if r['doctype'] == 'Notification Record')
+        self.assertEqual((inbox['user'], inbox['kind'], inbox['subject']), ('pm@x', 'inform', notice['subject']))
+
+    def record_docs(self):
         recorded = []
         original = fake.get_doc
         fake.get_doc = lambda *a, **k: types.SimpleNamespace(insert=lambda **_: recorded.append(a[0])) if (
-            a and isinstance(a[0], dict) and a[0].get('doctype') == 'Activity Log') else original(*a, **k)
+            a and isinstance(a[0], dict) and a[0].get('doctype') in ('Activity Log', 'Notification Log',
+                                                                    'Notification Record')) else original(*a, **k)
         self.addCleanup(setattr, fake, 'get_doc', original)
-        self.sign_in_apple(['Workspace Users', 'Apple Users'])
-        presence.guard('approve', 'Purchase Order', 'PO-1')
-        self.assertEqual(recorded[0]['subject'], 'apple-signin: approve')
-        self.assertEqual((recorded[0]['reference_doctype'], recorded[0]['reference_name']), ('Purchase Order', 'PO-1'))
+        return recorded
+
+    def test_the_apple_pay_limit(self):
+        SETTINGS['apple_signin_approvals'] = 'yes'
+        self.addCleanup(SETTINGS.__setitem__, 'apple_signin_approvals', 'no')
+        recorded = self.record_docs()
+        self.sign_in_apple(['Apple Users'], sid='l1')
+        presence.guard('pay', 'Payment Entry', 'PE-1', 25000)
+        self.assertIn('Paid Payment Entry PE-1 (₹25,000) with your Apple sign-in.',
+                      [r.get('subject') for r in recorded])
+        self.sign_in_apple(['Apple Users'], sid='l2')
+        self.refused('apple_pay_limit', presence.guard, 'pay', 'Payment Entry', 'PE-2', 25001)
+        self.sign_in_apple(['Apple Users'], sid='l3')
+        self.refused('apple_pay_limit', presence.guard, 'pay', 'Payroll Entry', 'PAY-1', None)  # no one amount
+        self.sign_in_apple(['Apple Users'], sid='l4')
+        self.refused('apple_pay_limit', presence.guard, 'approve', 'Payment Entry', 'PE-3', 30000)  # approving a payment
+        self.sign_in('phone', sid='p')
+        presence.guard('pay', 'Payment Entry', 'PE-4', 900000)  # the key phone has no such limit
+        self.assertEqual(rules.amount_text(1000000), '₹10,00,000')
+
+    def test_the_daily_list_to_the_owner(self):
+        rows = [Bag(user='pm@x', content='Approved Purchase Order PO-1 with your Apple sign-in.', creation='t')]
+        told = []
+        from erpnext_drive_integrations.custom_hr import app_settings
+        with mock.patch.object(fake, 'get_all', new=lambda doctype, **kw: rows if doctype == 'Activity Log' else []), \
+                mock.patch.object(app_settings, 'alert', side_effect=lambda *a, **k: told.append(('alert', a))), \
+                mock.patch.object(app_settings, 'tell_owners', side_effect=lambda *a: told.append(('mail', a))):
+            self.assertEqual(presence.apple_daily_digest(datetime.date(2026, 12, 2)), 1)
+        self.assertEqual([k for k, _ in told], ['alert', 'mail'])
+        self.assertNotIn('pm@x', told[0][1][2], 'no names in the alert')
+        self.assertIn('pm@x', told[1][1][1], "the list in the owner's mail")
 
     def test_not_a_member_or_the_switch_off(self):
         SETTINGS['apple_signin_approvals'] = 'yes'

@@ -68,7 +68,9 @@ refused everywhere until HR or the admin **Lifts** it) or **Clear** (it was legi
 
 **Apple users** (until the iPhone app): a member of the Apple exception group signed in with Apple counts as their
 key phone for verify, approve and pay while the owner's switch is on; each such action is recorded as
-`apple-signin` (Activity Log).
+`apple-signin` (Activity Log), the person is told on their devices (a bell notice pushed to the phone, and the Inbox),
+and the owner gets the day's list every morning (the admin alert inbox and mail). A payment above `apple_pay_limit`
+(default ₹25,000), or one that is not one amount (a payroll, a payment order), needs the key phone (AP1 to AP3).
 
 ## 4. The rules
 
@@ -83,7 +85,7 @@ key phone for verify, approve and pay while the owner's switch is on; each such 
 | Photo self check-in everywhere from the key phone, signed by its key, with the server's random cue online; the site switches are gone; a check-in without a location stays allowed at a Poor GPS site, with the photo and the face match. | Owner, 2 December 2026. |
 | With a signal the server matches the own check-in; ordinary staff phones download no face files; offline the check-in is matched on arrival, unmatched to an approver. | Owner, 2 December 2026 (the developer's option b), replacing an own-template download. |
 | Promoters are exempt from check-in, "no check-in, no work" and the absent-day rule (exempt by default); everything else applies. | Owner, 2 December 2026 ([SOP](../sop/promoters-check-in-exemption.md)). |
-| Apple-group members approve from their Apple sign-in until the iPhone app, recorded; an owner switch ends it. An Apple Passwords key syncs to the person's iPad and Mac: the rule means "the person's Apple devices". | Owner, 2 December 2026 (the risk accepted for the Apple group on 30 November 2026). |
+| Apple-group members approve from their Apple sign-in until the iPhone app, recorded; an owner switch ends it; payments only up to a limit (default ₹25,000), each one told to the person's devices, the day's list to the owner (AP1 to AP3, owner, 2 December 2026). An Apple Passwords key syncs to the person's iPad and Mac: the rule means "the person's Apple devices". | Owner, 2 December 2026 (the risk accepted for the Apple group on 30 November 2026). |
 | Second devices: one at a time; idle 15–60 minutes (default 30) and a hard cap of 4 hours, enforced by the business system (the sign-in service has no idle time). | Owner, 2 December 2026. |
 | A face is registered only under the agreement in force (version 4, 2026-12-4). | Owner, 2 December 2026 (agreement version 4 approved). |
 
@@ -125,6 +127,7 @@ Employee Profile's document and change reviews, and the face phone's lift and un
 | `second_device_idle_minutes` | 30 | 15–60 | owner |
 | `second_device_max_hours` | 4 | 1–4 | owner |
 | `apple_signin_approvals` | yes | yes, no | owner |
+| `apple_pay_limit` | 25000 | 0–1000000 (rupees) | admin |
 
 **Site config:** `cloud_apple_exception_group`, `cloud_signup_authentik`.
 
@@ -132,7 +135,7 @@ Employee Profile's document and change reviews, and the face phone's lift and un
 `network_mismatch`, `cue_invalid`, `cue_expired`, `cue_failed`, `cue_needed`, `offline_check_in_off`,
 `signature_needed`, `signature_invalid`, `signature_mismatch`, `key_check_unavailable`, `network_needed`,
 `agreement_outdated`; incidents: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`,
-`changed`, `decided`, `signin_service_error`. What each call answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
+`changed`, `decided`, `signin_service_error`; Apple sign-in: `apple_pay_limit`. What each call answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
 
 **Tests:** `tests/test_presence_rules.py`, `tests/test_presence_gates.py`.
 

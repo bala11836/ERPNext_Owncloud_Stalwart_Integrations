@@ -845,6 +845,7 @@ list.
 | `same_network_check_minutes` | 15 | 15 to 30 | P172: minutes between the phone's network checks (its heartbeat); one missed beat is allowed. |
 | `second_device_idle_minutes` (owner) | 30 | 15 to 60 | P172: minutes without use before a second device (laptop, desktop, thin client, tablet) is signed out. Not in `settings`. |
 | `second_device_max_hours` (owner) | 4 | 1 to 4 | P172: hours from its sign-in before a second device is signed out in any case. Not in `settings`. |
+| `apple_pay_limit` | 25000 | 0 to 1000000 | P172 AP1 (owner, 2 December 2026): the largest payment (rupees, the company's currency) an Apple sign-in may approve or pay; above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed. Not in `settings`. |
 | `apple_signin_approvals` (owner) | yes | yes or no | P172 (owner, 2 December 2026): members of the Apple exception group verify, approve and pay from their Apple sign-in until the iPhone app exists; each is recorded as `apple-signin`. An Apple Passwords key syncs to the person's iPad and Mac: the server cannot tell them apart. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),

@@ -74,7 +74,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA'])
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE'])
         # No file is shared with another app (photos stay in memory): the one provider named is a library's, removed.
         self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
         self.assertEqual(manifest.count('<provider'), 1)
@@ -125,7 +125,7 @@ class MobileNativeTests(unittest.TestCase):
         # Everything behind More has a screen. Mail and HR live there, under "Work".
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -136,7 +136,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups; the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'ALERTS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP', 'LICENCES': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'ALERTS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -1029,7 +1029,9 @@ class MobileNativeTests(unittest.TestCase):
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"', core)
         sources = ''.join(p.read_text(encoding='utf-8') for p in NATIVE.rglob('src/main/**/*.kt'))
-        self.assertEqual(len(re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources)), 1)
+        # The own QR route's two standard numbers are not AAGUIDs: Bluetooth's FIDO service and RFC 6455's WebSocket GUID.
+        standard = {'0000fff9-0000-1000-8000-00805f9b34fb', '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'}
+        self.assertEqual(len([u for u in re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources) if u not in standard]), 1)
         self.assertNotRegex(key, r'\.private\.encoded|getEncoded\(\)|setIsStrongBoxBacked\(false\)')
         # The sign-in host (private erpSignInHost) is checked at build time by the same rule as the relying party.
         gradle = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
@@ -1045,6 +1047,51 @@ class MobileNativeTests(unittest.TestCase):
             self.assertEqual(verdict == 'ok', len(host) <= 253 and bool(rule.fullmatch(host)), case)
         self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
         self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)
+
+    def test_the_own_qr_route_is_a_separate_part_with_the_standards_relay_only(self):
+        # P82, owner 26 Nov 2026: a separate, removable part; Google's public relay number 0; Bluetooth nearness kept;
+        # no hand-written crypto where the platform has it; nothing logged that holds a key, a site or a name.
+        hybrid = KOTLIN / 'hybrid'
+        core = NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid'
+        app = {p.name: p.read_text(encoding='utf-8') for p in hybrid.glob('*.kt')}
+        rules = {p.name: p.read_text(encoding='utf-8') for p in core.glob('*.kt')}
+        self.assertEqual(sorted(app), ['ComputerSignInScreen.kt', 'HybridRun.kt', 'RelaySocket.kt'])
+        self.assertEqual(sorted(rules), ['Hybrid.kt', 'Session.kt'])
+        # The network is opened in the relay's file only, and only to the standard's relay.
+        self.assertEqual(sorted(n for n, t in app.items() if re.search(r'openConnection|HttpURLConnection\(|java\.net\.Socket|Socket\(|OkHttp', t)), ['RelaySocket.kt'])
+        self.assertIn('const val RELAY = 0', rules['Hybrid.kt'])
+        self.assertIn('const val RELAY_HOST = "cable.ua5v.com"', rules['Hybrid.kt'])
+        self.assertIn('InetSocketAddress(Hybrid.RELAY_HOST, 443)', app['RelaySocket.kt'])
+        self.assertIn('HttpsURLConnection.getDefaultHostnameVerifier().verify(Hybrid.RELAY_HOST, tls.session)', app['RelaySocket.kt'])
+        # The platform's crypto: no library, no own cipher.
+        for name, text in rules.items():
+            self.assertNotRegex(text, r'import (org\.bouncycastle|com\.google\.crypto|org\.conscrypt)', name)
+        self.assertIn('KeyAgreement.getInstance("ECDH")', rules['Hybrid.kt'])
+        self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', rules['Hybrid.kt'])
+        # The nearness check: the channel's psk comes from the advert; the browser's origin check: only its hash is used.
+        self.assertIn('Hybrid.psk(qr.secret, plaintext)', rules['Session.kt'])
+        self.assertIn('noise = Noise(qr.peerKey, Hybrid.psk(qr.secret, plaintext))', rules['Session.kt'])
+        self.assertEqual(rules['Session.kt'].count('Noise('), 1, 'the one handshake is keyed by the advert; no other way in')
+        # The route never sees the server's answer: it never confirms a key (key review, 2 Dec).
+        self.assertNotIn('confirmed(', app['HybridRun.kt'])
+        self.assertIn('CreateRequest.fromHybrid(scope', app['HybridRun.kt'])
+        self.assertIn('GetRequest.fromHybrid(scope', app['HybridRun.kt'])
+        self.assertIn('if (rpId != scope.rpId)', rules['Session.kt'])
+        # The log gets the session's notes (types and numbers) and exception class names only.
+        logged = re.findall(r'Log\.\w\(TAG, (.*)\)', app['HybridRun.kt'])
+        self.assertTrue(logged)
+        for line in logged:
+            self.assertNotRegex(line, r'rpId|userHandle|e\.message|\$e|qr|text', line)
+        # One switch, no reader until the MD and sir choose one, and not the trial's Play services scanner.
+        self.assertIn('const val ON = true', app['HybridRun.kt'])
+        self.assertIn('val reader: QrReader? = null', app['HybridRun.kt'])
+        self.assertNotIn('code-scanner', (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8'))
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertIn('(it != Tool.COMPUTER || HybridRoute.shown())', frame)
+        # Nothing else in the app uses the route's insides.
+        for path in KOTLIN.rglob('*.kt'):
+            if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
+                self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
 
 if __name__ == '__main__':

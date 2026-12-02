@@ -34,6 +34,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.example.erp.app.hybrid.ComputerScreen
+import com.example.erp.app.hybrid.HybridRoute
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Lead
 import com.example.erp.core.Palette
@@ -101,6 +103,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP, screen = Screen.TRACE),
+
+    /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.shown`). */
+    COMPUTER("Sign in on a computer", "Scan the computer's code, then your fingerprint.", R.drawable.ic_key, Group.APP),
 
     /** The open-source licences and notices of everything in the app, word for word (Apache-2.0 4(d), BSD clause 2). */
     LICENCES("Licences", "The open-source licences of everything in this app.", R.drawable.ic_shield, Group.APP),
@@ -236,7 +241,8 @@ fun AppFrame(
     val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
-        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
+        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
+            (it != Tool.COMPUTER || HybridRoute.shown())
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -455,6 +461,7 @@ private fun MoreScreen(
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice)
                 Tool.LICENCES -> LicencesScreen()
+                Tool.COMPUTER -> ComputerScreen()
                 Tool.WELCOME -> TestParts.Welcome()
                 Tool.DELEGATION -> TestParts.Delegation(testState, sign)
                 Tool.ALERTS -> AlertsScreen(state.alerts, state.testBuild, alertActions, settings.remindHours)

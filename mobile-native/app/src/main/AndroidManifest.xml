@@ -24,6 +24,13 @@
          until they are sent. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Signing in on a computer (the own QR route, app hybrid/): the phone announces itself over Bluetooth so the
+         computer knows it is near. Android 12 and newer ask for "Nearby devices" when the person taps Scan; older
+         phones have it from the install. Not connectable, no scanning, no location. Remove with the route. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- The phone's own voice (the face guide's fallback, copied from the face trial): Android 11 and newer show the
          text-to-speech engines only when asked for. -->

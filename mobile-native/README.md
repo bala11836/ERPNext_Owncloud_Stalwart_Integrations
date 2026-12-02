@@ -323,6 +323,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   fingerprint for every use, destroyed by a new fingerprint, StrongBox where present), with the client data's hash
   in its attestation, signs after the fingerprint, and deletes every such key with each wipe. Nothing calls it
   until the owner's sign-in contract and route are settled; it makes no network call.
+- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; not offered yet):**
+  the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core` `hybrid/` (the QR code, the advert, the
+  Noise KNpsk0 handshake, the encrypted channel, CTAP2 makeCredential and getAssertion, the time limits, one sign-in
+  at a time, each code once; path table H1-H21) and `app` `hybrid/` (the relay's WebSocket over the phone's own TLS,
+  the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The crypto is the
+  platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and tested. The
+  relay is the standard's number 0 (Google's; owner's decision). One switch (`HybridRoute.ON`); offered only once a
+  QR reader is chosen (none in the app yet) and `erpSignInHost` is set. Not yet run against a real computer.
 
 ## Settings
 

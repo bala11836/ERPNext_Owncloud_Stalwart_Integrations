@@ -1,0 +1,180 @@
+package com.example.erp.app.hybrid
+
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.example.erp.app.AppKey
+import com.example.erp.app.ErpTheme
+import com.example.erp.app.KeyOutcome
+import com.example.erp.core.Asserted
+import com.example.erp.core.Created
+import com.example.erp.core.KeyScope
+import com.example.erp.core.Palettes
+import com.example.erp.core.hybrid.Answer
+import com.example.erp.core.hybrid.Ask
+import com.example.erp.core.hybrid.Hybrid
+import com.example.erp.core.hybrid.HybridWords
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * More, "Sign in on a computer", with a pretend reader and a pretend sign-in (no camera, no Bluetooth, no relay): the
+ * steps, Bluetooth off, the permission refused, a code read and each state, a refusal and the end, leaving the screen;
+ * and the CTAP answer for each way the key's use ends (H11, H13, H19).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class ComputerSignInScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val scope = KeyScope.of("login.example.org")!!
+    private val code = "FIDO:/0123"
+
+    /** A reader that hands back [text] at once, as a camera screen would after a scan. */
+    private fun reader(text: String?): QrReader = { onRead -> Text("Reading"); androidx.compose.runtime.LaunchedEffect(Unit) { onRead(text) } }
+
+    private class Pretend(val problem: String? = null, val permission: Boolean = false) {
+        var started: String? = null
+        var stopped = false
+        var report: ((RunState) -> Unit)? = null
+        val parts = ComputerParts(
+            bluetoothProblem = { problem },
+            needsPermission = { permission },
+            start = { _, _, text, onState ->
+                started = text
+                report = onState
+                onState(RunState.Connecting)
+                ({ stopped = true })
+            },
+        )
+    }
+
+    private fun show(pretend: Pretend, reader: QrReader = reader(code), shown: androidx.compose.runtime.MutableState<Boolean>? = null) =
+        compose.setContent { ErpTheme(Palettes.LIGHT) { if (shown == null || shown.value) ComputerSignInScreen(scope, reader, pretend.parts) } }
+
+    @Test
+    fun theStepsArePlainAndScanReadsTheCodeThenEachStateShows() {
+        val pretend = Pretend()
+        show(pretend)
+        compose.onNodeWithText(ComputerWords.STEPS).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.NEAR).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(code, pretend.started)
+        compose.onNodeWithText(ComputerWords.CONNECTING).assertIsDisplayed()
+        for ((state, words) in listOf(RunState.Waiting to ComputerWords.WAITING, RunState.Connected to ComputerWords.CONNECTED, RunState.Fingerprint to ComputerWords.FINGERPRINT, RunState.Answered to ComputerWords.ANSWERED)) {
+            compose.runOnIdle { pretend.report!!(state) }
+            compose.onNodeWithText(words).assertIsDisplayed()
+        }
+        compose.runOnIdle { pretend.report!!(RunState.Ended(HybridWords.SIGNED, done = true)) }
+        compose.onNodeWithText(HybridWords.SIGNED).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.AGAIN).assertIsDisplayed()
+    }
+
+    @Test
+    fun aRefusalIsSaidInPlainWordsAndANewCodeCanBeScanned() {
+        val pretend = Pretend()
+        show(pretend)
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().performClick()
+        compose.runOnIdle { pretend.report!!(RunState.Ended(HybridWords.STRANGER, done = false)) }
+        compose.onNodeWithText(HybridWords.STRANGER).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.AGAIN).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(ComputerWords.CONNECTING).assertIsDisplayed() // read and started again
+    }
+
+    @Test
+    fun bluetoothOffIsSaidBeforeTheCameraWithTheWayToTheSettings() {
+        val pretend = Pretend(problem = HybridWords.BLUETOOTH_OFF)
+        show(pretend, reader = { Text("Reading") ; error("the reader must not open") })
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().performClick()
+        compose.onNodeWithText(HybridWords.BLUETOOTH_OFF).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.BLUETOOTH_SETTINGS).assertIsDisplayed()
+        compose.onNodeWithText(ComputerWords.BACK).performScrollTo().performClick()
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().assertIsDisplayed()
+        assertNull(pretend.started)
+    }
+
+    @Test
+    fun aPhoneWithoutBluetoothAdvertisingHasNoFix() {
+        val pretend = Pretend(problem = HybridWords.NO_BLUETOOTH)
+        show(pretend)
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().performClick()
+        compose.onNodeWithText(HybridWords.NO_BLUETOOTH).assertIsDisplayed()
+        assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasText(ComputerWords.BLUETOOTH_SETTINGS)).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun theReaderGivenUpStartsNothing() {
+        val pretend = Pretend()
+        show(pretend, reader = reader(null))
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertNull(pretend.started)
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun leavingTheScreenEndsTheSignIn() {
+        val pretend = Pretend()
+        val shown = androidx.compose.runtime.mutableStateOf(true)
+        show(pretend, shown = shown)
+        compose.onNodeWithText(ComputerWords.SCAN).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertFalse(pretend.stopped)
+        compose.runOnIdle { shown.value = false }
+        compose.waitForIdle()
+        assertTrue(pretend.stopped)
+    }
+
+    @Test
+    fun theRouteIsNotOfferedWithoutAReader() {
+        assertNull(HybridRoute.reader)
+        assertFalse(HybridRoute.shown())
+    }
+
+    @Test
+    fun eachWayTheKeyEndsHasItsCtapStatus() {
+        val created = Created(ByteArray(16), null, ByteArray(148), byteArrayOf(1), listOf(byteArrayOf(2)))
+        val asserted = Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))
+        assertTrue(answerOf(KeyOutcome.Done(created)) is Answer.Made)
+        assertTrue(answerOf(KeyOutcome.Done(asserted)) is Answer.Signed)
+        for ((outcome, status, sentence) in listOf(
+            Triple(KeyOutcome.Cancelled, Hybrid.STATUS_OPERATION_DENIED, HybridWords.CANCELLED),
+            Triple(KeyOutcome.Gone, Hybrid.STATUS_NO_CREDENTIALS, HybridWords.NO_KEY),
+            Triple(KeyOutcome.AlreadyRegistered, Hybrid.STATUS_CREDENTIAL_EXCLUDED, HybridWords.ALREADY_HERE),
+            Triple(KeyOutcome.NotSupported, Hybrid.STATUS_UNSUPPORTED_ALGORITHM, HybridWords.NO_ES256),
+            Triple(KeyOutcome.Trouble(AppKey.CHIP), Hybrid.STATUS_OPERATION_DENIED, AppKey.CHIP),
+            Triple(KeyOutcome.Trouble(AppKey.WRONG_SERVICE), Hybrid.STATUS_NO_CREDENTIALS, HybridWords.NOT_OUR_SITE),
+        )) {
+            val refused = answerOf(outcome) as Answer.Refused
+            assertEquals(status, refused.status)
+            assertEquals(sentence, refused.sentence)
+        }
+    }
+
+    @Test
+    fun eachAskBecomesTheKeysOwnRequestOnlyForThisSite() {
+        val make = Ask.Make("login.example.org", ByteArray(32) { 1 }, byteArrayOf(5), listOf(-7L), listOf(ByteArray(16) { 4 }))
+        val request = requestOf(scope, make) as com.example.erp.core.CreateRequest
+        assertTrue(request.takesEs256)
+        assertTrue(request.excludes(ByteArray(16) { 4 }))
+        assertFalse(request.enrolment) // the QR route never re-keys: an excluded key held here is refused (CTAP "credential excluded")
+        assertNull(request.clientData.json) // the computer's browser wrote the client data; the app invents none
+        assertTrue(requestOf(scope, Ask.Sign("login.example.org", ByteArray(32), emptyList())) is com.example.erp.core.GetRequest)
+        assertNull(requestOf(scope, Ask.Sign("example.org", ByteArray(32), emptyList())))
+    }
+}

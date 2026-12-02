@@ -39,8 +39,10 @@ admin inbox says so.
 1. In the sign-in service's admin, open the provider of the Mail application (`office-mail`).
 2. Under redirect URIs, add `https://<ERP host>/mail-signed-in`, matching **strict**. Keep the webmail's own address.
    Remove nothing else. Grant types stay "authorization code" and "refresh token" only.
-3. Save. The test site's client gets the same path from `app_return_host` in the private profile of
-   `integrations/authentik/configure_test_clients.py`; do not edit test by hand.
+3. Save. The test site's mail client gets the same path (on the test ERP's host) from the test sign-in service's own
+   set-up: `app_return_host` in the private profile of `integrations/authentik/configure_test_clients.py` where that
+   script makes the test clients, or the isolated test sign-in service's private set-up where it does (the
+   operations repository). Change the set-up and run it; do not edit test by hand.
 
 ### B. The alerts (test first, then production)
 1. Make the key: `umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(48))' > <key file>` on the mail

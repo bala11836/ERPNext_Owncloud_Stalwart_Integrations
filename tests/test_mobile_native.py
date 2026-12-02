@@ -443,7 +443,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
         self.assertIn('fun nearest(raw: Any): Int? = whole(raw)?.takeIf { toNearestLimit && it !in min..max }?.coerceIn(min.toLong(), max.toLong())?.toInt()', settings)
         self.assertIn('val toNearestLimit: Boolean = false)', settings)
-        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours'])
+        # And `key_unused_days` (owner-only, S2): a number outside 1 to 90 is the nearest limit, never the default.
+        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours', 'key_unused_days'])
         parse = settings.split('fun parse(')[1]
         self.assertLess(parse.index('if (value == null && nearest != null) {'), parse.index('values[setting.key] = nearest'))
         self.assertEqual(re.findall(r'values\[setting\.key\] = (\w+)', parse), ['nearest', 'value'])
@@ -486,7 +487,10 @@ class MobileNativeTests(unittest.TestCase):
         account = kotlin['Account.kt']
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
         # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
-        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE'])
+        # And (S34, 3a83b2c49787) the server's `key_unused_days` and when the app was last opened: a number and a time.
+        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'LAST_USED'])
+        self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
+        self.assertIn('putLong(LAST_USED, wall())', account)
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.

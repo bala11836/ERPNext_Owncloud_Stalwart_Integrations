@@ -251,7 +251,8 @@ object SignIn {
         // 3a83b2c49787 (3da0443): settings by their types, `may_ask_reregistration` on `team`, `seq` on alerts (additive).
         // test/p82-signup (2 Dec 2026, all additive): 27366772fbf6 and 3fd8eddd9530 (the P82 sign-up before and after its
         // alignment), 4fc7b8f3ddfa and 92d4d1534890 (S1-S6 joined with P82; the test site should report 92d4d1534890).
-        "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890",
+        // 5ce39daadfb9 (p82/erp-signup) and defb6bc1b5de (test/p82-signup, the build the test site should report now).
+        "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

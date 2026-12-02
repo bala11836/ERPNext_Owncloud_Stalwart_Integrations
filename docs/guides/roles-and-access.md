@@ -87,6 +87,10 @@ Field Site, not by sign-in groups:
 | HR Head = HR Manager, all projects; HR Exec = HR User named on the project's member list, one project. | Owner, 1 December 2026 (P159). **Being built.** | P159 |
 | The first administrator is chosen at setup; `akadmin` is off. | Owner, 25 November 2026 (P77). | "Choose the first administrator at setup…" |
 | Top-level admin rights for one short session (about an hour), approved by a second person the owner names, never self-approved; signing in as another user follows the same rule; it covers the server, deployment-tool and database administrators too. Until built, the owner is told every time. | Owner, 1 December 2026 (P28). **Decided, to be built.** | "The owner's answers to the open points of the SOPs" |
+| One phone per person holds the app's key. Verify, approve and pay only on that phone; submit on any signed-in device. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
+| Second devices: laptops, desktops and thin clients by QR from the phone, one at a time; a tablet with its own key only for top executives, allowed by the admin. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
+| No check-in today (after a grace window): no submit, verify, approve or pay. Promoters are exempt by an admin control. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
+| Work from home is asked and approved with the leave application; never for supervisors. | Owner, 2 December 2026 (P172). **Decided, to be built.** | "Device and presence security… (P172)" |
 
 ## 5. In the code
 

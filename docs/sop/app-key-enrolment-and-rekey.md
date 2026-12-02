@@ -1,0 +1,49 @@
+# Enrolment and re-keying of the phone app's key
+
+**Purpose:** give each person one sign-in key, on their own phone, that only they can use, and make a new key only
+when it is really them (P172, decision of 2 December 2026).
+
+**Who:** the person; the project manager of their site (confirms identity); HR or the project manager as the
+witness at enrolment; the admin (approves a new person).
+
+**When:** a new person's first sign-in; a new phone; the phone's key destroyed because a fingerprint was added; a
+lost key.
+
+## First enrolment (in person)
+
+1. The person brings their phone. The project manager checks their identity document against the employee record.
+2. **Fingerprints:** the witness asks the person to open the phone's fingerprint settings and remove every
+   fingerprint that is not their own. The witness watches, then ticks "other fingerprints removed" in the app.
+3. The person reads and accepts the face attendance agreement (current version) in the language they choose.
+4. The app registers the person's face with the guided live-face steps.
+5. The project manager confirms the person in the app; the admin approves the request.
+6. The invitation opens the app and the key is made on the phone, with the person's fingerprint.
+
+**Record (kept by the system):** who witnessed, the "other fingerprints removed" tick, the agreement version and
+language, the identity document checked, who confirmed and who approved, and when.
+
+## Re-keying (a fingerprint was added, a new phone, a lost key)
+
+1. The phone must be online; a re-key is never decided on the phone alone.
+2. The person does the live face check in the app: the server asks for one random cue (blink, turn left or right)
+   and compares the face with the photo registered at enrolment.
+3. The project manager receives the request and confirms it in the app.
+4. Only then is the new key made, with the person's fingerprint.
+
+## What we check
+- The face match is against the registered photo only, never against later self-updates.
+- A re-key after an added fingerprint: the project manager asks the person why a fingerprint was added. A
+  fingerprint that is not theirs is removed before the re-key.
+
+## When it goes wrong
+- **Face not recognised** (helmet, mask, injury, poor light): try again in good light without the helmet; if it
+  still fails, the project manager and HR register the face again in person, as at enrolment.
+- **Project manager not available:** the person's line manager or HR confirms instead, and the record says who.
+- **Suspected sharing** (several re-keys, a fingerprint added again and again): HR reviews the record with the
+  person; sharing a phone or fingerprint is a disciplinary matter.
+
+**Accountability:** everything done with a person's key is that person's. The agreement says so.
+
+Related: [second devices](second-devices.md), [face enrolment and consent](field-face-enrolment-and-consent.md),
+[face attendance agreement](face-attendance-agreement.md). Private details (names, sites) are in the private
+companion. AI-assisted by Claude Code.

@@ -53,7 +53,7 @@ class ApprovalScreen(More):
     def test_the_items_their_defaults_and_what_is_fixed(self):
         r = self.m.rules
         self.assertEqual(r.settings({}), {'team_setup': 'Either', 'team_change': 'Either', 'away_check_in': 'HR Head',
-                                          'supervisor_review': 'Either'})
+                                          'supervisor_review': 'Either', 'no_location_review': 'Either'})
         self.assertEqual({k for k, _, who in r.FIXED}, {'attendance', 'face_registration'})
         self.assertTrue(all(who == 'Project manager' for _, _, who in r.FIXED), 'the project manager alone')
         self.assertNotIn('attendance', r.DEFAULTS, 'attendance is not on the screen')

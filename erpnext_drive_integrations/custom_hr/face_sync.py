@@ -926,15 +926,41 @@ def request_reregistration(employee, reason, request_id=None):
                             content=dict(employee=employee, reason=reason))
 
 
+def may_request(user, site, supervisor, worker_department):
+    """Who may ask for a worker's re-registration (5.9 on #225; owner, 2 December 2026), and whether it is flagged:
+    `(refusal code or None, other_team)`.
+
+    - The worker's own team: their supervisor, the engineer assigned to that supervisor, or (P159) an engineer who
+      leads the worker's team (`teams.led_sites`). Not flagged.
+    - A supervisor or engineer who marks for the worker's department at the worker's site but is not their team
+      (P159: they mark such a worker too, flagged): allowed, and flagged for the project manager like their marks.
+    - Never another department, never anyone without a marking role at the site; a project manager is refused before
+      (G1). Refused with `other_department` for a worker of another department, `not_your_worker` otherwise."""
+    from erpnext_drive_integrations.custom_hr import approval_rules, teams
+    if not site:
+        return 'not_your_worker', False
+    own = bool(supervisor) and (
+        (supervisor == user and (site_access(site, 'Supervisor', user) or site in teams.led_sites(user)))
+        or supervisor in supervised_users(site, user))
+    try:
+        scope = approval_rules.mark_scope(own, worker_department, teams.marking_departments(site, user))
+    except domain.RuleError as error:
+        return ('other_department' if error.code == 'other_department' else 'not_your_worker'), False
+    return None, scope == approval_rules.OTHER_TEAM
+
+
 def _request(employee, reason):
     user = require_user()
     refuse_project_manager(user)  # G1 (owner, 1 December 2026): a project manager anywhere registers nothing
     site, supervisor = face_service.worker_site(employee), face_service.worker_supervisor(employee)
-    own = bool(site and supervisor and ((supervisor == user and site_access(site, 'Supervisor', user))
-                                        or supervisor in supervised_users(site, user)))
-    if not own:
-        refuse('Only the worker’s own supervisor or engineer can ask for a re-registration.', 'not_your_worker',
-               frappe.PermissionError)
+    from erpnext_drive_integrations.custom_hr import teams
+    code, other_team = may_request(user, site, supervisor, teams.department_of(employee))
+    if code == 'other_department':
+        refuse('This worker belongs to another department. Ask only for the workers of your own departments.',
+               'other_department', frappe.PermissionError)
+    if code:
+        refuse('Only the worker’s own supervisor or engineer, or a supervisor or engineer of the worker’s department '
+               'at their site, can ask for a re-registration.', 'not_your_worker', frappe.PermissionError)
     reason = str(reason or '').strip()
     if not 10 <= len(reason) <= 300:
         refuse('Give the reason for the re-registration in 10 to 300 characters.', 'reregistration_reason')
@@ -955,12 +981,14 @@ def _request(employee, reason):
                'reregistration_not_open')
     doc = frappe.get_doc(dict(doctype=REREGISTRATION, employee=employee, site=site, state='Open', requested_by=user,
                               requested_at=now_datetime(), reason=reason, attempts=standing_now['attempts'],
+                              other_team=int(other_team),
                               employee_name=frappe.db.get_value('Employee', employee, 'employee_name')))
     doc.flags.field_service = True
     doc.insert(ignore_permissions=True)
-    face_service.tell(face_service.site_approvers(site), 'A face re-registration was asked for', REREGISTRATION,
-                      doc.name, skip=user)
-    return {'request': doc.name, 'state': doc.state, 'standing': standing_now}
+    face_service.tell(face_service.site_approvers(site),
+                      'A face re-registration was asked for by another team of the department' if other_team
+                      else 'A face re-registration was asked for', REREGISTRATION, doc.name, skip=user)
+    return {'request': doc.name, 'state': doc.state, 'standing': standing_now, 'other_team': other_team}
 
 
 def worker_standing(employee):

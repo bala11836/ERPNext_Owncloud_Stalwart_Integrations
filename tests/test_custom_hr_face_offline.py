@@ -356,7 +356,8 @@ class Deletion(unittest.TestCase):
         request = function('face_sync', '_request')
         self.assertIn("if not standing_now['reregistration_open']:", request)
         self.assertIn("'reregistration_not_open'", request)
-        self.assertIn('supervised_users(site, user)', request)
+        self.assertIn('may_request(user, site, supervisor, teams.department_of(employee))', request)
+        self.assertIn('supervised_users(site, user)', function('face_sync', 'may_request'))
 
 
 class Codes(unittest.TestCase):

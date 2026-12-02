@@ -55,6 +55,7 @@ an existing site also gets at the migrate that adds it.
 | A worker marked present needs a photograph (`team_photo_required`) | **on** | Off: a supervisor or engineer marking a worker present needs no photograph; the place and time are still taken. `bootstrap` gives it per site (P134) |
 | Live-person step required for faces (`face_live_step_required`) | off | On: face identification, captures and enrolment need the app's live step (P95) |
 | Face check at own check-in (`own_checkin_face`) | Not required | Required: a person's own check-in selfie must match their own registered face on the server (P155) |
+| Poor GPS site (`poor_gps_site`) | off | Owner, 2 December 2026. Off: a person's own check-in, check-out or correction without a location is refused (`location_needed`), a project manager's included. On (a tunnel, a deep basement): it is accepted, a check-in (or correction) then always with the selfie checked against the person's own registered face with the live check, whatever the two settings above say, and it always goes to an approver. `bootstrap` gives it as `check_in_sites[].no_location_allowed` |
 | Engineer checks attendance before the project manager (`engineer_verification`) | off | On: Pending Verification before the approval. Smaller projects leave it off. An engineer's own marks, and another team's worker marked by a supervisor of the department (P159), skip it and go to the project manager |
 
 **P134, the native app (30 November 2026):** `bootstrap`, `team`, `entry` and `my_records` answer GET (and POST,
@@ -132,6 +133,7 @@ Manager changes it; version history on; defaults and ranges in one place, `appro
 | `team_change_approver` | Either | Project manager, HR Head, Either | who approves a change of team |
 | `away_check_in_approver` | HR Head | Project manager, HR Head, Either | who confirms a project manager's own check-in or check-out away from the site or without a location |
 | `supervisor_review_approver` | Either | Project manager, HR Head, Either | who reviews a supervisor review (many hand marks) |
+| `no_location_review_approver` | Either | Project manager, HR Head, Either | who reviews a no-location review (many own check-ins without a location; owner, 2 December 2026) |
 
 Fixed in the code, not on the screen: approving attendance and reviewing a rejection's exception, and confirming a
 face registration (the project manager). Every item always has an approver (an empty field means the default; a
@@ -163,8 +165,16 @@ value written around the form gives way to it), and nobody approves their own re
 A rejected attendance is a lapse somewhere: the supervisor, the process or a technical fault. It is reviewed so it
 does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-exception-review.md)).
 
-- **Two kinds** (`kind`): **Rejection** (below) and **Supervisor review**: a supervisor who marked many workers by
-  hand in a rolling seven days. `attendance_exception.open_supervisor_review(supervisor, site, hand_marks,
+- **Three kinds** (`kind`): **Rejection** (below), **Supervisor review**: a supervisor who marked many workers by
+  hand in a rolling seven days, and since 2 December 2026 **No-location review**: a person whose own check-ins
+  without a location reached `no_location_review_count` in a rolling seven days
+  (`attendance_exception.no_location_check`, called after every own check-in or correction without a location; at
+  most one per person in seven days; reviewed by whom `no_location_review_approver` names, never the person; the
+  exception keeps the count as `no_location_check_ins` and the window). When the screen's choice leaves nobody but
+  the person it is about (the site's only project manager under review, the item set to "Project manager"), the HR
+  Head reviews it (`attendance_exception.screen_reviewers`), for a supervisor review too.
+- **Inbox items made before 4.5** (a day waiting for HR as `approval`) are relabelled `hr_confirm` at the migrate for
+  the people who confirm it (`custom_hr.patches.hr_confirm_waiting`), so they are not closed and lost. `attendance_exception.open_supervisor_review(supervisor, site, hand_marks,
   team_marks, percent, window_from, window_to)` opens one, with no entry: the supervisor, the site, the window and
   the counts; at most one per supervisor in seven days (it returns the one already open in that time); values that
   cannot be right are refused (`supervisor_review_invalid`). P155's rolling hand-mark review calls it once both
@@ -216,6 +226,7 @@ on save; version history on):
 | Setting | Default | Range | What |
 |---|---|---|---|
 | `reminder_days` | 3 | 1 to 14 | days an exception may stay open before the reviewers are reminded, and again every so many days |
+| `no_location_review_count` | 3 | 1 to 7 | a person's own check-ins without a location in a rolling 7 days that open a no-location review (owner, 2 December 2026): one or two days a week without a fix pass quietly, a third is a pattern |
 
 An empty field means the default; a stored value somehow out of range (written around the form) falls back to the
 default. Who reviews is no setting since P159 (see above; the former review-roles setting is gone).
@@ -250,15 +261,20 @@ engineer assignment changes.
   Attendance Entry with **entry type "Self"**, submitted straight to the site's approvers. One check-in per person
   and shift; a retry with the same request ID returns the same entry.
 - **Self check-out** (`api.self_check_out`): inside the fence, no selfie, before the automatic 12-hour check-out.
+- **Changed on 2 December 2026 (owner, the developer's 1.10 to 1.12 on #225):** a check-in, check-out or correction
+  **without a location** only at a site marked **Poor GPS site** (`poor_gps_site`), else `location_needed`; there
+  a check-in or correction without a location always needs the selfie, checked against the person's own registered
+  face with the live check; many in 7 days open a no-location review (see "Attendance exceptions"). SOP:
+  [own check-in](../../docs/sop/own-check-in.md).
 - **Changed on 29 November 2026 (P122):** the selfie is a site setting, **"Own check-in without a selfie"** (off by
   default); the **server chooses the shift** from the time (from two hours before a shift starts, that shift;
   `bootstrap` gives `shift_now`); a check-in **without any location** is accepted with the mark `location_missing`
   and always goes to an approver; a location the phone marks as **made up** is refused and the approvers and
-  attendance managers get a note; a **returned** own check-in is corrected on the same entry with
+  admin (System Manager) get a note; a **returned** own check-in is corrected on the same entry with
   `api.self_correct` (since 1 December 2026 only one returned before: nobody returns an entry any more); every refusal of the own check-in carries a **`code`**. Details in `API.md`.
 - **Changed on 30 November 2026 (P136):** a **team mark** (`api.save_capture`, `api.face_capture`) whose phone
   marks the location as made up (`mock_location`) is refused the same way, with the code `mock_location`, and the
-  site's approvers and the attendance managers get the note "Team attendance refused: the phone of ... reported a
+  site's approvers and the admin (System Manager) get the note "Team attendance refused: the phone of ... reported a
   made-up location while marking ...". Before, only the own check-in, correction and check-out read the flag.
 - **Offline** (self and team captures): the phone sends `offline`, its own clock reading `device_captured_at` and
   `clock_offset_s` (server minus phone, measured at its last connection, for example from `bootstrap`'s

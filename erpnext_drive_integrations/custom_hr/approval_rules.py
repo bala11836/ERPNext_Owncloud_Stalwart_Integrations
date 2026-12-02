@@ -32,6 +32,9 @@ ITEMS = (
      HR_HEAD),
     ('supervisor_review', 'A supervisor review: a supervisor who marked many workers by hand (the share of hand marks)',
      EITHER),
+    # Owner, 2 December 2026 (the developer's 1.12 on #225): reviewed the same way as a supervisor review.
+    ('no_location_review', 'A no-location review: a person who checked in without a location many times in 7 days',
+     EITHER),
 )
 DEFAULTS = {key: default for key, _, default in ITEMS}
 # Fixed in the code, shown on the screen for reference only.

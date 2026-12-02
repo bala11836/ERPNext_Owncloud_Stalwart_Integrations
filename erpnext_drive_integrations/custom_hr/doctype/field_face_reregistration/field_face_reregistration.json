@@ -13,6 +13,7 @@
     "state",
     "requested_by",
     "requested_at",
+    "other_team",
     "reason",
     "attempts",
     "registered_by",
@@ -69,6 +70,14 @@
       "fieldtype": "Datetime",
       "read_only": 1,
       "reqd": 1
+    },
+    {
+      "fieldname": "other_team",
+      "label": "Asked by another team of the department",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "description": "Asked by a supervisor or engineer who marks for the worker's department at the site but is not the worker's own team: flagged for the project manager (owner, 2 December 2026)."
     },
     {
       "fieldname": "reason",

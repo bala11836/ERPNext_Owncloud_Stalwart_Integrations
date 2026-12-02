@@ -173,7 +173,10 @@ def forget(user):
 def state_now(doctype, name):
     """The state a waiting record is compared with: the attendance entry's state or the document's workflow state;
     None when the document or its workflow is gone."""
-    field = 'state' if doctype == rules.ATTENDANCE else _workflow(doctype, 'workflow_state_field')
+    if doctype == rules.ATTENDANCE:
+        row = frappe.db.get_value(doctype, name, ['state', 'hr_confirmation_required', 'hr_confirmed_at'], as_dict=True)
+        return rules.attendance_state(row.state or '', row.hr_confirmation_required, row.hr_confirmed_at) if row             else None
+    field = _workflow(doctype, 'workflow_state_field')
     if not field or not frappe.db.exists(doctype, name):
         return None
     return frappe.db.get_value(doctype, name, field) or ''

@@ -117,6 +117,26 @@ def assignment(employee,site=None,day=None,shift=None,lock=False):
     return base,extra,dict(supervisor=effective.supervisor,locked_by=base.locked_by or effective.locked_by,machine_required=bool(base.machine_required))
 
 
+def person_name(user):
+    """A person's full name for the app to show beside a user ID it never shows (3.5 on #225; owner, 2 December
+    2026): the User's full name, else their Employee's name; never the user ID or a mail address (None then)."""
+    if not user or user in ('Guest','Administrator'):
+        return None
+    name=frappe.db.get_value('User',user,'full_name') or frappe.db.get_value('Employee',{'user_id':user},'employee_name')
+    name=str(name or '').strip()
+    return name if name and '@' not in name and name!=user else None
+
+
+def with_names(rows,field='captured_by'):
+    """Each row gets `<field>_name` (person_name), looked up once per person."""
+    seen={}
+    for row in rows:
+        user=row.get(field)
+        if user not in seen:seen[user]=person_name(user)
+        row[field+'_name']=seen[user]
+    return rows
+
+
 def notify(user,title,entry=None):
     frappe.get_doc(dict(doctype='Notification Log',subject=title,for_user=user,type='Alert',
         document_type=entry.doctype if entry else None,document_name=entry.name if entry else None)).insert(ignore_permissions=True)
@@ -619,7 +639,10 @@ def self_capture(data):
     a selfie unless the site's settings make it optional. The server chooses the shift from the time (P122); a
     shift sent by an older app is still taken. It goes straight to the site's approvers; HR attendance is created
     only when one of them approves, or at once at a site that needs no approval (see approve_without_review).
-    A check-in without a location is accepted with a mark and always goes to the approvers."""
+    A check-in without a location is accepted only at a site the admin marked "Poor GPS site" (owner, 2 December
+    2026; `location_needed` elsewhere, for everyone), there always with the selfie checked against the person's own
+    registered face, with a mark, and it always goes to an approver; many of them in 7 days open a no-location review
+    (attendance_exception.no_location_check)."""
     user=require_user()
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     if not employee:stop('Your user is not linked to an active employee. Ask HR.','no_employee')
@@ -641,9 +664,12 @@ def self_capture(data):
     if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):stop('This request identifier is already used.','request_id_used')
     if domain.flag(data.get('mock_location')):made_up_location(site,worker,user)
     from erpnext_drive_integrations.custom_hr import face_service
+    # Owner, 2 December 2026 (1.10, 1.11): no location only at a "Poor GPS site", and there always with the selfie
+    # checked against the person's own registered face with the live check. Checked before anything is kept.
+    no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
     # P155: where the site requires it, the selfie is checked against the person's own registered face (a selfie is
     # then needed, whatever "own check-in without a selfie" says).
-    own_face=face_service.own_face_required(site)
+    own_face=face_service.own_face_required(site) or no_location
     # A site approver (project manager) checking in at their own site (owner, 1 December 2026): no fence, because
     # they go out on official work; away from the site or without a location, HR or the admin confirms it.
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
@@ -677,6 +703,10 @@ def self_capture(data):
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):
         notify_approvers(doc,user,'Self check-in without a location: please review' if missing else 'Self check-in ready for review')
+    if missing:
+        # 1.12 (owner, 2 December 2026): many own check-ins without a location in 7 days open a review.
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        attendance_exception.no_location_check(doc,user)
     return self_answer(doc)
 
 
@@ -732,6 +762,7 @@ def hr_confirmations():
     rows+=frappe.get_all('Field Attendance Entry',filters={'hr_confirmation_required':1,'state':'Approved',
         'hr_confirmed_at':['is','not set']},fields=fields,order_by='check_in_time asc',limit=200)
     rows=sorted((r for r in rows if may_confirm_away(r.site,user)),key=lambda r:str(r.check_in_time or ''))[:200]
+    with_names(rows)  # 3.5: who made it, by name
     for row in rows:
         row.checkout_only=row.state=='Approved'
         row.can_confirm=row.captured_by!=user and frappe.db.get_value('Employee',row.employee,'user_id')!=user
@@ -804,8 +835,15 @@ def self_correct(data):
     check_revision(doc,data.get('revision'))
     site=frappe.get_doc('Field Site',doc.site)
     if domain.flag(data.get('mock_location')):made_up_location(site,frappe.get_doc('Employee',doc.employee),user)
-    fail_rule(domain.own_photo_needed,bool(site.get('self_photo_optional')) or bool(doc.photo),bool(data.get('photo')))
+    # Owner, 2 December 2026 (1.10, 1.11): a correction to "no location" only at a "Poor GPS site", and then with a new
+    # selfie checked against the person's own registered face, as a check-in without a location.
+    no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
+    fail_rule(domain.own_photo_needed,(bool(site.get('self_photo_optional')) or bool(doc.photo)) and not no_location,
+              bool(data.get('photo')))
     photo=decode_photo(data['photo']) if data.get('photo') else None
+    if no_location:
+        from erpnext_drive_integrations.custom_hr import face_service
+        doc.face_score=face_service.check_own_face(doc.employee,photo)
     lat,lon,accuracy,missing=fail_rule(domain.own_location,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
         data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
     gps_time=None if missing else moment(data,with_gps=True)[1]
@@ -819,12 +857,17 @@ def self_correct(data):
         from frappe.utils.file_manager import save_file
         doc.photo=save_file(f'field-{doc.name}-{doc.revision}.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
     notify_approvers(doc,user,'Corrected self check-in ready for review')
+    if missing:
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        lock_employee(doc.employee);attendance_exception.no_location_check(doc,user)
     return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':bool(missing)}
 
 
 def self_checkout(data):
     """The employee's own check-out: location inside the site's fence (or "no location", which is written on the
-    check-out) and the server's (or corrected) time; no selfie."""
+    check-out, only at a "Poor GPS site": owner, 2 December 2026, `location_needed` elsewhere) and the server's (or
+    corrected) time; no selfie. `hr_confirmation_required` in the answer says whether this check-out itself waits for
+    HR (4.6 on #225), not what the entry carries from its check-in."""
     user=require_user();doc=lock_doc('Field Attendance Entry',data.get('name'))
     if doc.get('entry_type')!='Self' or doc.captured_by!=user:stop('This is not your check-in.','not_yours',frappe.PermissionError)
     if doc.check_out_time:return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method}
@@ -833,6 +876,7 @@ def self_checkout(data):
     if domain.flag(data.get('mock_location')):made_up_location(site,frappe.get_doc('Employee',doc.employee),user)
     # Q5 (owner, 1 December 2026): a project manager's own check-out at their own site is treated as their check-in:
     # away from the site or without a location it is accepted, marked, and HR or the admin confirm it (hr_confirm).
+    fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
     rule=domain.approver_own_location if own_site_approver else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
@@ -852,8 +896,9 @@ def self_checkout(data):
     doc.revision+=1;save(doc)
     if hr_needed:
         notify_hr_confirmers(doc,user,checkout=True)
+    # 4.6 (#225): whether this check-out waits for HR, not the entry's mark from a check-in HR already confirmed.
     return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method,
-            'outside_fence':outside,'hr_confirmation_required':bool(doc.get('hr_confirmation_required'))}
+            'outside_fence':outside,'hr_confirmation_required':hr_needed}
 
 
 def review_many(names,decision,remarks=''):

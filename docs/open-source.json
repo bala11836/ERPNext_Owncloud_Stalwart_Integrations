@@ -767,6 +767,17 @@
       ]
     },
     {
+      "name": "Eigen (inside LiteRT and MediaPipe, phone app)",
+      "repo": "https://gitlab.com/libeigen/eigen",
+      "licence": "MPL-2.0",
+      "used_in": [
+        "P50",
+        "mobile-app (#212): compiled into LiteRT 1.4.2 and MediaPipe 1.2.3, which run the face part on the phone"
+      ],
+      "status": "evaluating",
+      "note": "the phone app (#212, not merged) ships Eigen inside the LiteRT and MediaPipe libraries; no file of LiteRT 1.4.2 or MediaPipe 1.2.3 names the Eigen commit they were built with (MediaPipe's notice says only \"Eigen 3.3.90\"). The owner, 2 December 2026 (10.1 on #225, \"go, all as recommended\"): the app's notices name Eigen, its licence MPL-2.0 and point to the Eigen project, without naming a commit; enough for the notice. Status becomes adopted, watched through LiteRT and MediaPipe, when the app joins main"
+    },
+    {
       "name": "ONNX",
       "repo": "https://github.com/onnx/onnx",
       "licence": "Apache-2.0",

@@ -23,6 +23,80 @@ discussion that led to a decision is not repeated here.
 - **Not covered by this rule:** the mail protocols themselves (SMTP on port 25 has no sign-in; the senders' port
   465 is bound to private addresses only, `docs/mail-smtp.md`).
 
+### One's own check-in without a location: only at a "Poor GPS site", with the face check, and watched over a week (P135, P155)
+
+The owner, 2 December 2026, "go, all as recommended", on the developer's 1.10 to 1.12 on #225 (raised after the
+managing director's own check-in without a location from far away was accepted):
+- **1.10: without a location only where the admin marks the site "Poor GPS site"** (a per-site setting,
+  `poor_gps_site`, default off, the System Manager's, kept in the site's history). At every other site a check-in,
+  check-out or correction without a location is refused with `location_needed` ("Turn on location to check in"),
+  for everyone, the project manager at their own site included, before anything is kept. A project manager's check-in
+  away from the site with a location still goes to the HR Head as decided on 1 December.
+- **1.11: there, the selfie with the face check is always required** for a check-in (or correction) without a
+  location: checked on the server against the person's own registered face with the live check, whatever "Own
+  check-in without a selfie" and "Face check at own check-in" say. It always goes to an approver.
+- **1.12: counted per person over a rolling 7 days.** At `no_location_review_count` (Field Attendance Exception
+  Settings; default 3, range 1 to 7, checked on save, changes in the version history) a **No-location review** opens:
+  a third kind of attendance exception, opened and reviewed the same way as the supervisor review of hand marks, for
+  whom the approval screen names (new item `no_location_review_approver`, default either the project manager or the
+  HR Head), never the person, at most one per person in 7 days. Three: one or two days a week without a fix pass
+  quietly; a third is a pattern. When the screen's choice leaves nobody but the person (the site's only project
+  manager under review, the item set to "Project manager"), the HR Head reviews it (found in the independent review;
+  it holds for a supervisor review too).
+- `bootstrap` tells the app per check-in site: `no_location_allowed` and `no_location_face_required`.
+- **Why:** anyone can switch location off or deny it to the app, so with "no location" accepted everywhere the fence
+  rested on the phone, and only the approver's judgement remained, one day at a time. Sites that really get no fix
+  (tunnels) are marked by the admin, and there the face check stands in for the place.
+
+*Where:* `docs/sop/own-check-in.md`, `docs/sop/field-project-setup.md` (steps 9, 11 and 13: the new site setting, the
+approval-screen item and the exception setting), `docs/sop/attendance-exception-review.md`,
+`docs/sop/field-roles.md`, `docs/guides/field-attendance.md`; `custom_hr/README.md` and `custom_hr/API.md`.
+
+### Registration stays with the HR Exec, confirmed by the project manager; no engineer registers at a remote site (P159)
+
+- **Decision (the owner, 2 December 2026, "go, all as recommended", on the developer's 5.8 on #225, which the
+  managing director had since left to the delegation matrix):** the owner keeps his rule. The **HR Exec** of the
+  worker's project registers the face (or the HR Head or the admin), the **project manager** alone confirms it, and
+  no supervisor or engineer registers, also not at a remote site where the HR Exec is away. A new worker does not
+  start work until the face is registered and confirmed and the team approved; the HR Exec registers the worker at
+  the site once they are there, and the timing at a remote site is the HR Exec's to arrange.
+- **Why:** registering a face is the identity check behind every later mark. It stays with HR, never with the people
+  whose marks depend on it, and the project manager who approves the attendance confirms it.
+
+*Where:* `docs/sop/field-roles.md` ("Who registers a face, and why only the HR Exec"), the "Who" of
+`docs/sop/field-face-enrolment-and-consent.md`, `docs/guides/field-attendance.md`.
+
+### The phone app's notices point to the Eigen project without naming a commit (P50)
+
+- **Decision (the owner, 2 December 2026, "go, all as recommended", on the developer's 10.1 on #225):** the app's
+  notices name Eigen and its licence (MPL-2.0, compiled into LiteRT 1.4.2 and MediaPipe 1.2.3) and point to the Eigen
+  project, without naming the commit. No file of LiteRT 1.4.2 or MediaPipe 1.2.3 names the Eigen commit they were
+  built with; MediaPipe's own notice says only "Eigen 3.3.90".
+- **Why:** the notice names the work, its licence and where its source is; a commit nobody can name would be a
+  guess.
+
+*Where:* `docs/open-source.json` (Eigen, evaluating until the app joins main; `docs/open-source.md`); the app's own
+notices screen is the developer's (#212).
+
+### The smaller server points of the same list (3.5, 4.5, 4.6, 5.9; P135, P159)
+
+The owner, 2 December 2026, "go, all as recommended":
+- **3.5: a name beside every user the app shows.** `captured_by_name` beside `captured_by` on `entry`, `approvals`,
+  `verifications`, `hr_confirmations` and the face queue's rows: the User's full name, else their Employee name,
+  never a user ID or a mail address (null then). A supervisor who has left the site is still named.
+- **4.5: a day waiting for HR's confirmation is one Inbox item.** It waited in `waiting` as an `approval` (which
+  `approvals` never lists) beside its row in `hr_confirmations`, and an approved day's check-out did not wait there at
+  all. Now it waits once, with `reason` `hr_confirm`, from the check-in or the check-out until HR decides; the app
+  lists `waiting` and opens such an item with its row of `hr_confirmations` and `hr_confirm`.
+- **4.6:** `self_check_out` answers `hr_confirmation_required` only when the check-out itself waits for HR, not
+  when HR already confirmed the away check-in and the check-out is inside the fence.
+- **5.9: who asks for a re-registration.** Also an engineer who leads the worker's team, and, flagged for the
+  project manager (`other_team` on the request and the notice), a supervisor or engineer of another team of the
+  worker's department at the site, as their marks are; never across departments (`other_department`), never a
+  project manager.
+
+*Where:* `docs/sop/field-roles.md`, `docs/guides/field-attendance.md`; `custom_hr/API.md`.
+
 ## 2026-12-01
 
 ### Mail in the phone app: its return link, and content-free alerts from a signed mail-server webhook (P148, P149)
@@ -197,8 +271,9 @@ ERPNext screens that submitted documents directly, and the face files limited to
   their own marks).
 - **Face files on phones (owner, 11).** Only supervisors, engineers (also one who leads a team), HR Execs, the HR Head
   and the admin get the face part (the download and the add-on manifest follow it); not every HR User. A project
-  manager still gets none. The download itself is still the company's registered faces for every one of them; making
-  it per site is not part of this.
+  manager still gets none. ~~The download itself is still the company's registered faces for every one of them; making
+  it per site is not part of this.~~ Replaced the same day by "A phone holds only the faces of its person's own
+  sites" (above, "Three more of the owner's decisions"; built in 17d5267).
 - **Where (SOP, guide):** `docs/sop/field-roles.md`, `docs/sop/field-teams.md`, `docs/sop/field-project-setup.md`, `docs/sop/leaver-offboarding.md`, `docs/guides/field-attendance.md` (P162).
 
 ### Pay records only for the person, the HR Head and the admin (P144; decisions 13 and 26)

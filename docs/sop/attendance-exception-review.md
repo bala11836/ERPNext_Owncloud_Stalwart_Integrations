@@ -16,12 +16,21 @@ The system also opens a **supervisor review** exception when a supervisor marked
 seven days (at most one per supervisor in seven days). It names the supervisor, the site, the seven days and the
 counts, and is reviewed the same way.
 
+Since 2 December 2026 (owner) it also opens a **no-location review** when a person's own check-ins without a location
+reach the admin's number in a rolling seven days (Field Attendance Exception Settings, default 3; at most one per
+person in seven days). It names the person, the site, the seven days and the count. The reviewer looks at those
+check-ins (their selfies were checked against the person's face) and asks why there was no location: a site that
+really gets no fix, a phone setting, or a person avoiding the fence. It is reviewed and closed the same way.
+
 ## Who
 
 - **Project manager** of the site: reviews and closes a **rejection's** exception, the one who rejected included
   (owner, 1 December 2026: "in the matters of attendance, PM is the only authority"; P159).
 - **A supervisor review:** whom the approval screen (Field Approval Settings) names; by default **either** the
   project manager or the **HR Head** (HR Manager).
+- **A no-location review:** the same way, by whom the approval screen names for it (default either); never the
+  person it is about. When that leaves nobody (the site's only project manager under review, the item set to
+  "Project manager"), the **HR Head** reviews it; the same for a supervisor review.
 - **HR Exec** of the project, or the **HR Head:** record the corrected day's attendance by hand when the worker did
   work (step 6); a project manager never records it, they link it. They see the exceptions of their projects.
 - **Admin:** sees every exception, reviews none.

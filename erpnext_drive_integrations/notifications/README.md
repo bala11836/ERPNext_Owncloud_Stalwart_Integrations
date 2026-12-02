@@ -19,7 +19,7 @@ need not guess: `needs` (`decide`, `work` or `inform`) and `sound` (`ring`, `nor
 
 | Kind | `needs` | `sound` | Reasons |
 |---|---|---|---|
-| A decision waits | `decide` | `ring` | `approval`, `verify`, `returned` |
+| A decision waits | `decide` | `ring` | `approval`, `verify`, `returned`, `hr_confirm` |
 | Work given to me, or overdue | `work` | `normal` | `given`, `overdue` |
 | A notice | `inform` | `silent` | none yet |
 
@@ -116,6 +116,9 @@ site restored with another key computes other marks; the phones then set their l
 - The phone channel (`mobile_push`) keeps the phone list and the sending; its own triggers moved here, so an
   event has one trigger and a phone rings once.
 - A returned attendance entry counts as `decide`: it waits for the person who made it.
+- A project manager's own day that waits for HR's confirmation (custom-hr's `hr_confirmations`) waits as `decide` with
+  reason `hr_confirm`, from the check-in or an approved day's check-out until HR decides (owner, 2 December 2026, 4.5
+  on #225); the record's state is `Waiting for HR` (`rules.attendance_state`), so it closes when HR decides.
 - Nothing sends `inform` or `work` yet. `notify` accepts them for the modules that will (admin alerts, document
   notices; team tasks for work given and overdue).
 - A person without a phone gets one mail when the decision starts to wait and no reminders. Where the document's

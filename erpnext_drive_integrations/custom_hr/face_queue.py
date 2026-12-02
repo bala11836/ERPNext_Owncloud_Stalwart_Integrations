@@ -219,7 +219,7 @@ def _rows(filters, limit):
         row.suggested_employee_name = (frappe.db.get_value('Employee', row.suggested_employee, 'employee_name')
                                        if row.suggested_employee else None)
         row.can_approve = bool(row.suggested_employee) and row.state == 'Needs review'
-    return rows
+    return service.with_names(rows)  # 3.5 (#225): `captured_by_name` beside `captured_by`
 
 
 def pending(site):

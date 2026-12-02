@@ -19,6 +19,7 @@
     "team_photo_required",
     "face_live_step_required",
     "own_checkin_face",
+    "poor_gps_site",
     "engineer_verification",
     "members",
     "assets"
@@ -121,6 +122,13 @@
       "options": "Not required\nRequired",
       "default": "Not required",
       "description": "Required: a person's own check-in selfie must match their own registered face on the server; a selfie is then always needed. Not required: as before."
+    },
+    {
+      "fieldname": "poor_gps_site",
+      "label": "Poor GPS site",
+      "fieldtype": "Check",
+      "default": "0",
+      "description": "Off (the default): a person checking in or out themselves must send a location; without one it is refused (location_needed). On (a tunnel, a deep basement): a check-in without a location is accepted, always with the site's selfie checked against the person's own registered face with the live check, whatever Face check at own check-in says, and always goes to an approver. Owner, 2 December 2026."
     },
     {
       "fieldname": "engineer_verification",

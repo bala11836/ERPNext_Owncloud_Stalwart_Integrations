@@ -13,11 +13,13 @@ def on_notification(doc, method=None):
     why (waiting for approval or verification, or returned)."""
     if doc.document_type != rules.ATTENDANCE or not doc.document_name or not doc.for_user:
         return
-    entry = frappe.db.get_value(rules.ATTENDANCE, doc.document_name, ['state', 'site'], as_dict=True)
-    reason = entry and rules.attendance_reason(entry.state)
+    entry = frappe.db.get_value(rules.ATTENDANCE, doc.document_name,
+                                ['state', 'site', 'hr_confirmation_required', 'hr_confirmed_at'], as_dict=True)
+    state = entry and rules.attendance_state(entry.state, entry.hr_confirmation_required, entry.hr_confirmed_at)
+    reason = entry and rules.attendance_reason(state)
     if reason:
         service.notify([doc.for_user], rules.DECIDE, rules.ATTENDANCE, doc.document_name, reason=reason,
-                       state=entry.state, site=entry.site)
+                       state=state, site=entry.site)
 
 
 def on_workflow_action(doc, method=None):
@@ -55,11 +57,12 @@ def on_document_update(doc, method=None):
     if _quiet() or doc.doctype == service.RECORD:
         return
     if doc.doctype == rules.ATTENDANCE:
-        field = 'state'
-    else:
-        from frappe.model.workflow import get_workflow_name  # cached by Frappe; no query for most saves
-        workflow = get_workflow_name(doc.doctype)
-        field = workflow and frappe.get_cached_value('Workflow', workflow, 'workflow_state_field')
+        service.resolve(doc.doctype, doc.name, rules.attendance_state(
+            doc.get('state') or '', doc.get('hr_confirmation_required'), doc.get('hr_confirmed_at')))
+        return
+    from frappe.model.workflow import get_workflow_name  # cached by Frappe; no query for most saves
+    workflow = get_workflow_name(doc.doctype)
+    field = workflow and frappe.get_cached_value('Workflow', workflow, 'workflow_state_field')
     if field:
         service.resolve(doc.doctype, doc.name, doc.get(field) or '')
 

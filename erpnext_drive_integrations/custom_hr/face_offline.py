@@ -52,6 +52,8 @@ CODES = (
     'no_suggestion', 'not_suggested',
     # P159 (owner, 1 December 2026): nobody removes a face by hand; it goes when the employee leaves.
     'no_manual_removal',
+    # Owner, 2 December 2026 (5.9 on #225): a re-registration is asked for within the worker's department only.
+    'other_department',
 )
 DELETION_REASONS = {'employment_ended': 'Employment ended', 'wrong_face': 'Wrong face found'}
 

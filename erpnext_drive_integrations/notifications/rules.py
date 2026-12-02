@@ -188,8 +188,22 @@ REMOVE, REMINDER = 'remove', 'reminder'
 ATTENDANCE = 'Field Attendance Entry'
 # Why an attendance entry waits for someone, by its state (owner, 26 November 2026): to approve, to verify, or it
 # was returned to the person who made it. Approved and draft entries wait for nobody.
+# A project manager's own check-in or check-out that waits for HR's confirmation (4.5 on #225; owner, 2 December 2026)
+# waits as `hr_confirm`, not as an approval: it is one item for the approver Field Approval Settings names, opened
+# with `custom_hr.api.hr_confirmations` (the day's details) and decided with `hr_confirm`; the site's `approvals` never
+# list it. It is told apart by this state, which the entry itself does not carry.
+WAITING_FOR_HR = 'Waiting for HR'
 ATTENDANCE_REASONS = {'Submitted': 'approval', 'Verified': 'approval', 'Pending Verification': 'verify',
-                      'Returned': 'returned'}
+                      'Returned': 'returned', WAITING_FOR_HR: 'hr_confirm'}
+
+
+def attendance_state(state, hr_confirmation_required=False, hr_confirmed_at=None):
+    """The state a waiting record of an attendance entry is made for and compared with: the entry's state, or
+    `Waiting for HR` while a project manager's own check-in (Submitted) or an approved day's check-out (Approved,
+    not yet confirmed) waits for HR, the same days `hr_confirmations` lists."""
+    if hr_confirmation_required and (state == 'Submitted' or (state == 'Approved' and not hr_confirmed_at)):
+        return WAITING_FOR_HR
+    return state
 
 
 def attendance_reason(state):

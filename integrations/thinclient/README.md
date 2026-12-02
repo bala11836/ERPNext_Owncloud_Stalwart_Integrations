@@ -67,6 +67,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, boot loaders, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
+| `install_boot_server.sh`, `remove_boot_server.sh` | Install or update the boot service on a boot server from a copied build folder (only `dnsmasq-base`, the two units and their files; records what it did), and the way back. |
 | `qemu_netboot_test.sh` | Tries a built image in a virtual machine that boots from a virtual office network (router, proxy-DHCP, TFTP, nginx, QEMU 4 GB). |
 | `profile.example.json` | Example profile, reserved names and addresses only. |
 | `templates/` | iPXE script, dnsmasq configuration and unit, nginx snippet, browser launcher. |

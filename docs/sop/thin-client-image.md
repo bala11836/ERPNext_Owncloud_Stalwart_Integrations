@@ -83,8 +83,12 @@ name, address and port are in the private companion. On that server:
 **Stop it, in one command** (every office PC then starts from its disk, or shows the firmware's "no boot" message if
 it has none): `systemctl disable --now thinclient-dnsmasq thinclient-http`. Start it again with `enable --now`.
 
-**Remove it completely:** stop it as above, then delete the files listed above, `systemctl daemon-reload`, and
-`apt purge dnsmasq-base` (and `libnftables1` if nothing else needs it). The private companion records exactly what
+**Install or update it:** copy the build's `tftp/`, `server/` and `<version>/` folders to the server and run
+`integrations/thinclient/install_boot_server.sh <folder> <version>` as root (it checks the checksums, installs only
+`dnsmasq-base`, switches the `boot.ipxe` link and restarts the two services).
+
+**Remove it completely:** `integrations/thinclient/remove_boot_server.sh` as root: it stops both services (their
+firewall chains go with them), deletes the files listed above and purges only the packages the install added. The private companion records exactly what
 was installed on the server and when.
 
 **A PC that should not become a thin client:** in its firmware's boot order, put its disk before the network. A PC

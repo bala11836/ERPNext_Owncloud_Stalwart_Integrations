@@ -263,6 +263,19 @@ class RenderedFiles(unittest.TestCase):
         _, folder = render({'bluetooth': False})
         self.assertNotRegex((folder / 'build.env').read_text(encoding='utf-8'), r'TC_PACKAGES=\S*(=|,)bluez(,|\n)')
 
+    def test_boot_server_scripts_stay_in_their_lane(self):
+        install = (MODULE / 'install_boot_server.sh').read_text(encoding='utf-8')
+        remove = (MODULE / 'remove_boot_server.sh').read_text(encoding='utf-8')
+        self.assertIn('install -y --no-install-recommends dnsmasq-base', install)
+        self.assertNotRegex(install, r'install[^
+]* dnsmasq(\s|$)', 'never the dnsmasq package with its own service')
+        for text in (install, remove):
+            self.assertNotIn('iptables -P', text)
+            self.assertNotIn('autoremove', text)
+            self.assertNotIn('netfilter-persistent', text)
+        self.assertIn('sha256sum -c', install)
+        self.assertIn('mv -T', install)
+
     def test_scripts_pin_the_build_container(self):
         for name in ('build_in_container.sh', 'qemu_netboot_test.sh'):
             text = (MODULE / name).read_text(encoding='utf-8')

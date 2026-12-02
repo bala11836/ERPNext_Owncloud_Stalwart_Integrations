@@ -104,7 +104,7 @@ mark() { echo "$1: $(( $(date +%s) - start ))s after power-on" >> $R/summary.txt
 seen_kiosk="" seen_fetch=""
 if [ "$ENTRY" = messages ]; then
   # The menu shows as soon as boot.ipxe is fetched; pick the second entry before its timeout.
-  until grep -q "GET /thinclient/boot.ipxe HTTP/1.1\" 200" $R/http.log 2>/dev/null || [ $(( $(date +%s) - start )) -ge 120 ]; do
+  until grep "GET /thinclient/boot.ipxe HTTP/1.1\" 200" $R/http.log 2>/dev/null | grep -q iPXE || [ $(( $(date +%s) - start )) -ge 120 ]; do
     sleep 0.3
   done
   sleep 0.5
@@ -126,7 +126,8 @@ mon "quit" >/dev/null || true
 sleep 2
 {
   echo "--- from the serial console:"
-  echo "gpu $GPU, entry $ENTRY; kernel command line: $(grep -m1 -o "Command line: .*" $R/serial.log | cut -c1-200)"
+  echo "gpu $GPU, entry $ENTRY"
+  if grep -q "systemd.show_status=1" $R/serial.log; then echo "the show-messages entry booted (its command line is in the log)"; fi
   grep -E "printer|thinclient report|Started thinclient|Failed|cage|chromium|resolvconf|network/interfaces" $R/serial.log | grep -v "^\s*$" | tail -40 || true
   echo "--- proxy-DHCP answers:"
   grep -cE "proxy|PXE|bootfile|tags: ipxe" $R/proxy-dhcp.log || true

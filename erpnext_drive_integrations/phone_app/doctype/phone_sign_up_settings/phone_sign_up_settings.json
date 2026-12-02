@@ -12,7 +12,7 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "description": "The limits of phone sign-up (P82): how long a request and its invitation wait, and the rate limits. Admin only; ranges checked on save; every change is kept in the versions (who, what, when).",
+ "description": "The limits of phone sign-up (P82): how long a request and its invitation wait, the rate limits, and the re-key's face check (P172). Admin only; ranges checked on save; every change is kept in the versions (who, what, when).",
  "field_order": [
   "request_expiry_hours",
   "invitation_valid_hours",
@@ -20,7 +20,15 @@
   "requests_per_install_day",
   "requests_per_person_day",
   "status_per_install_hour",
-  "check_code_tries"
+  "check_code_tries",
+  "rekey_section",
+  "rekey_match_percent",
+  "rekey_turn_percent",
+  "rekey_cue_seconds",
+  "rekey_column",
+  "rekey_face_tries_day",
+  "rekeys_before_hr_alert",
+  "rekey_window_days"
  ],
  "fields": [
   {
@@ -78,6 +86,63 @@
    "default": "5",
    "reqd": 1,
    "description": "3 to 10; default 5."
+  },
+  {
+   "fieldname": "rekey_section",
+   "fieldtype": "Section Break",
+   "label": "Re-key (P172)"
+  },
+  {
+   "fieldname": "rekey_match_percent",
+   "fieldtype": "Int",
+   "label": "Re-key: match line against the registered face (hundredths)",
+   "default": "55",
+   "reqd": 1,
+   "description": "50 to 95; default 55. Owner only. Never below the crowd search's line (Field Face Settings) plus 5."
+  },
+  {
+   "fieldname": "rekey_turn_percent",
+   "fieldtype": "Int",
+   "label": "Re-key: head turn needed (hundredths of the eye distance)",
+   "default": "15",
+   "reqd": 1,
+   "description": "8 to 40; default 15. Owner only."
+  },
+  {
+   "fieldname": "rekey_cue_seconds",
+   "fieldtype": "Int",
+   "label": "Re-key: seconds a cue may be answered",
+   "default": "120",
+   "reqd": 1,
+   "description": "30 to 600; default 120."
+  },
+  {
+   "fieldname": "rekey_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rekey_face_tries_day",
+   "fieldtype": "Int",
+   "label": "Re-key: face checks per person in a day",
+   "default": "5",
+   "reqd": 1,
+   "description": "3 to 10; default 5. Owner only."
+  },
+  {
+   "fieldname": "rekeys_before_hr_alert",
+   "fieldtype": "Int",
+   "label": "Re-key: re-keys of one person in the window that alert HR",
+   "default": "2",
+   "reqd": 1,
+   "description": "1 to 10; default 2."
+  },
+  {
+   "fieldname": "rekey_window_days",
+   "fieldtype": "Int",
+   "label": "Re-key: days counted for the HR alert",
+   "default": "90",
+   "reqd": 1,
+   "description": "7 to 365; default 90."
   }
  ],
  "permissions": [

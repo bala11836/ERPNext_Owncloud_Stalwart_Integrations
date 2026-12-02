@@ -664,6 +664,13 @@ def self_capture(data):
     if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):stop('This request identifier is already used.','request_id_used')
     if domain.flag(data.get('mock_location')):made_up_location(site,worker,user)
     from erpnext_drive_integrations.custom_hr import face_service
+    # P174 (owner, 2 December 2026): on a day of work from home approved with the leave application, the check-in is
+    # taken away from the site: the selfie checked against the registered face, the location recorded, not fenced.
+    # Never for a supervisor (wfh_not_for_supervisors).
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    wfh_leave=work_from_home.check_in(employee,user,day)
+    if wfh_leave:
+        return wfh_check_in(data,user,employee,worker,site,details,request_id,at,wfh_leave)
     # Owner, 2 December 2026 (1.10, 1.11): no location only at a "Poor GPS site", and there always with the selfie
     # checked against the person's own registered face with the live check. Checked before anything is kept.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -710,11 +717,46 @@ def self_capture(data):
     return self_answer(doc)
 
 
+def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave):
+    """An own check-in on an approved work-from-home day (P174): a real location, accurate enough, recorded and never
+    refused by the fence; the selfie always, checked against the person's own registered face with the live check;
+    marked `work_from_home` with its leave application. It goes to the site's approvers as any own check-in (approved
+    at once only where the site needs no approval), never to HR's away confirmation: the leave approver already
+    approved the day away."""
+    from erpnext_drive_integrations.custom_hr import face_service, wfh_rules
+    lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
+        data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
+        float(site.radius_m or 0))
+    fail_rule(wfh_rules.selfie_needed,bool(data.get('photo')))
+    photo=decode_photo(data['photo'])
+    own_score=face_service.check_own_face(employee,photo)
+    captured_at,gps_time=moment(data,with_gps=True)
+    remarks=str(data.get('remarks') or '').strip()
+    if len(remarks)>2000:stop('Keep remarks under 2,000 characters.','remarks_too_long')
+    day=details['attendance_date']
+    doc=frappe.get_doc(dict(doctype='Field Attendance Entry',entry_type='Self',attendance_key=key(employee,day,details['name']),
+        request_id=request_id,last_capture_id=request_id,employee=employee,employee_name=worker.employee_name,site=site.name,
+        project=site.project,company=worker.company,attendance_date=day,shift=details['name'],captured_by=user,
+        responsible_supervisor=user,captured_at=captured_at,revision=1,state='Submitted',attendance_status='Present',
+        work_mode='Not applicable',remarks=remarks,latitude=lat,longitude=lon,accuracy_m=accuracy,gps_captured_at=gps_time,
+        location_missing=0,outside_fence=cint(outside),hr_confirmation_required=0,face_score=own_score,
+        work_from_home=1,leave_application=leave,
+        check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime()))
+    mark_offline(doc,data);save(doc)
+    from frappe.utils.file_manager import save_file
+    doc.photo=save_file(f'field-{doc.name}-1.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
+    own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
+    if not approve_without_review(doc,own_site_approver):
+        notify_approvers(doc,user,'Work-from-home check-in ready for review')
+    return self_answer(doc)
+
+
 def self_answer(doc,repeated=False):
     """The answer to an own check-in (the same on a resend, P157)."""
     out={'name':doc.name,'state':doc.state,'check_in_time':str(doc.check_in_time),'captured_offline':doc.captured_offline,
          'shift':doc.shift,'attendance_date':str(doc.attendance_date),'location_missing':bool(doc.location_missing),
-         'outside_fence':bool(doc.get('outside_fence')),'hr_confirmation_required':bool(doc.get('hr_confirmation_required'))}
+         'outside_fence':bool(doc.get('outside_fence')),'hr_confirmation_required':bool(doc.get('hr_confirmation_required')),
+         'work_from_home':bool(doc.get('work_from_home'))}
     if repeated:out['repeated']=True
     return out
 
@@ -880,10 +922,12 @@ def self_checkout(data):
     # away from the site or without a location it is accepted, marked, and HR or the admin confirm it (hr_confirm).
     fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
-    rule=domain.approver_own_location if own_site_approver else domain.own_location
+    # P174: a work-from-home day's check-out is taken where the person is: located, recorded, not fenced.
+    wfh=bool(doc.get('work_from_home'))
+    rule=domain.approver_own_location if (own_site_approver or wfh) else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
         site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
-    missing=found[3];outside=bool(own_site_approver and found[4])
+    missing=found[3];outside=bool(own_site_approver and not wfh and found[4])
     out_at=moment(data) if missing else moment(data,with_gps=True)[0]
     doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
                                  get_datetime(doc.auto_checkout_at) if doc.auto_checkout_at else None)

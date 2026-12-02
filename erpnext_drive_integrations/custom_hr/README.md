@@ -398,6 +398,31 @@ DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has al
 the new module for this app, the patch merges the old module's links into that record. Records and
 tables are not touched. The scheduled checkout job moves to its new name during the same migrate.
 
+### Work from home with the leave application (P174, part of P172; owner, 2 December 2026)
+
+`work_from_home.py` (on a site) and `wfh_rules.py` (the rules, without Frappe). The calls, fields and refusal codes are
+in [`API.md`](API.md), "Work from home" and `self_check_in`.
+
+- **Asked and decided on Frappe HR's own Leave Application**, which gets a "Work from home" part at migrate (custom
+  fields: the tick, the first and last day within the leave, "Approve the leave only" for the approver, and the
+  server's state, decided by and at). Frappe HR's Attendance Request "Work From Home" is not used for it: Frappe HR
+  skips every day of approved leave there.
+- **The approver on record decides:** the Employee's Leave Approver, else their department's leave approvers, never
+  the person (any account of theirs). The state is written only by the server: Requested on a draft, Approved only
+  when that approver submits the leave as Approved without "leave only", Refused otherwise, Cancelled with the leave.
+  HR approving the leave with work from home still asked is refused (`wfh_approver_only`).
+- **Never for supervisors** (`wfh_not_for_supervisors`): on the leave application, on Frappe HR's Attendance Request
+  "Work From Home", and at check-in.
+- **On an approved day** the own check-in is taken away from the site: located, recorded, not fenced, the selfie
+  checked against the registered face, marked `work_from_home` on the entry; its check-out is not fenced either.
+  `bootstrap` says `check_in_sites[].work_from_home_today`.
+- **A supervisor's work on a day of approved leave** is flagged on each entry they record (`leave_day_flagged`) and
+  the project managers of the site are told once that day.
+- Document events in `hooks.py` (Leave Application `validate`, `before_submit`, `on_cancel`; Attendance Request
+  `validate`; Field Attendance Entry `before_insert`, `after_insert`); the custom fields are made by `setup.install`.
+  Register entry: `docs/upstream-customizations.md`, HRMS-7.
+- No settings: the decision names none and each rule is the owner's.
+
 ### Face attendance for field teams (P95, in progress)
 
 The supervisor photographs each worker without choosing them first; the server recognises the face among the
@@ -877,6 +902,8 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_custom_hr_roles_and_moves.py` (offline: who moves workers, the face queue's suggestion, a project
   manager's own check-in away from the site, the admin role, one person per place at a site)
 - `tests/test_own_check_in.py` (offline: the person's own check-in)
+- `tests/test_work_from_home.py` (offline, P174: the leave application's work-from-home rules, who decides, never a
+  supervisor, the away check-in, a supervisor's leave-day flag; the services run for real on a faked Frappe)
 - `tests/test_native_bootstrap.py` (offline, `bootstrap` run for real on a fake Frappe: one-shift sites, 403 for an
   account without access, `team_photo_required`, GET for the reading calls; P134)
 - `tests/test_custom_hr_exception.py` (offline, P156: Return refused, a rejection without a reason, one exception

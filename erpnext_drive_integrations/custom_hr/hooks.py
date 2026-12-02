@@ -18,6 +18,11 @@ doc_events = {
     "File": {"validate": "erpnext_drive_integrations.custom_hr.guards.protect_file", "on_trash": "erpnext_drive_integrations.custom_hr.guards.protect_file"},
     "Employee Checkin": {"validate": "erpnext_drive_integrations.custom_hr.guards.block_frappe_hr_checkin"},
     "Attendance": {"before_cancel": "erpnext_drive_integrations.custom_hr.guards.before_cancel_attendance", "validate": "erpnext_drive_integrations.custom_hr.guards.validate_attendance"},
+    # P174: work from home is asked and decided with Frappe HR's leave application; never for a supervisor; a
+    # supervisor's work on a day of approved leave is flagged and the project manager told.
+    "Leave Application": {"validate": "erpnext_drive_integrations.custom_hr.work_from_home.validate_leave", "before_submit": "erpnext_drive_integrations.custom_hr.work_from_home.before_submit_leave", "on_cancel": "erpnext_drive_integrations.custom_hr.work_from_home.on_cancel_leave"},
+    "Attendance Request": {"validate": "erpnext_drive_integrations.custom_hr.work_from_home.validate_attendance_request"},
+    "Field Attendance Entry": {"before_insert": "erpnext_drive_integrations.custom_hr.work_from_home.flag_entry", "after_insert": "erpnext_drive_integrations.custom_hr.work_from_home.tell_project_managers"},
 }
 permission_query_conditions = {
     "Field Attendance Entry": "erpnext_drive_integrations.custom_hr.permissions.entry_query",

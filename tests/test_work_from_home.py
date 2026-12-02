@@ -1,0 +1,266 @@
+"""custom-hr: work from home with the leave application (P174, part of P172; owner, 2 December 2026).
+
+- It is asked on Frappe HR's Leave Application, for days within the leave, and decided with it by the person's leave
+  approver on record (never the person, never anyone else approving around them); the state is the server's.
+- Supervisors never have it: not on the leave application, not through Frappe HR's Attendance Request "Work From
+  Home", not at check-in.
+- On an approved day the own check-in is taken away from the site: a real location recorded and never fenced, the
+  selfie checked against the registered face, the entry marked.
+- A supervisor's work on a day of approved leave is flagged and the project manager told, once a day.
+
+The services run for real with Frappe and the records faked (the harness of test_custom_hr_face_rules.py).
+"""
+import sys
+import unittest
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))
+from test_custom_hr_face_rules import Base, Doc, NOW, Row  # noqa: E402
+
+
+class WFH(Base):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from erpnext_drive_integrations.custom_hr import face_service, wfh_rules, work_from_home
+        cls.m.rules, cls.m.wfh, cls.m.face_service = wfh_rules, work_from_home, face_service
+
+    def leave(self, **more):
+        values = dict(doctype='Leave Application', name='HR-LAP-1', employee='EMP-1', from_date='2026-12-07',
+                      to_date='2026-12-11', status='Open', docstatus=0, leave_approver='pm@x',
+                      custom_work_from_home=1)
+        values.update(more)
+        return Doc(values)
+
+    def people(self, supervisor=False, approvers=('pm@x',), same=()):
+        w = self.m.wfh
+        self.patch(w, 'employee_is_supervisor', lambda employee: supervisor)
+        self.patch(w, 'approvers_on_record', lambda employee: list(approvers))
+        self.patch(w, 'same_human', lambda user, employee: user in same)
+
+
+class Rules(WFH):
+    def test_the_days_lie_within_the_leave_and_default_to_all_of_it(self):
+        r = self.m.rules
+        self.assertEqual(r.wfh_dates('2026-12-07', '2026-12-11', None, ''), (date(2026, 12, 7), date(2026, 12, 11)))
+        self.assertEqual(r.wfh_dates('2026-12-07', '2026-12-11', '2026-12-08', '2026-12-09'),
+                         (date(2026, 12, 8), date(2026, 12, 9)))
+        for first, last in (('2026-12-06', None), (None, '2026-12-12'), ('2026-12-10', '2026-12-08'), ('x', None)):
+            self.assertEqual(self.code(lambda: r.wfh_dates('2026-12-07', '2026-12-11', first, last)),
+                             'wfh_dates_invalid', (first, last))
+
+    def test_only_the_approver_on_record_and_never_the_person(self):
+        r = self.m.rules
+        self.assertEqual(self.code(lambda: r.approver_on_record('me@x', ['me@x'], True)), 'wfh_own_request')
+        self.assertEqual(self.code(lambda: r.approver_on_record('friend@x', ['pm@x'], False)),
+                         'wfh_approver_not_on_record')
+        self.assertIsNone(r.approver_on_record('pm@x', ['pm@x'], False))
+        self.assertEqual(r.decide('Approved', False, 'pm@x', ['pm@x'], False), r.APPROVED)
+        self.assertEqual(r.decide('Approved', True, 'hr@x', ['pm@x'], False), r.REFUSED, 'leave only')
+        self.assertEqual(r.decide('Rejected', False, 'pm@x', ['pm@x'], False), r.REFUSED)
+        self.assertEqual(self.code(lambda: r.decide('Approved', False, 'hr@x', ['pm@x'], False)), 'wfh_approver_only',
+                         'nobody approves it around the approver')
+        self.assertEqual(self.code(lambda: r.decide('Approved', False, 'pm@x', ['pm@x'], True)), 'wfh_own_request')
+
+    def test_a_supervisor_is_flagged_only_on_a_full_day_of_leave(self):
+        r = self.m.rules
+        self.assertTrue(r.leave_day_flag(True, True, False, False))
+        self.assertFalse(r.leave_day_flag(True, True, True, False), 'a half day: they work the other half')
+        self.assertFalse(r.leave_day_flag(False, True, False, False), 'not a supervisor')
+        self.assertFalse(r.leave_day_flag(True, False, False, False), 'not on leave')
+
+    def test_the_location_is_needed_and_never_fenced(self):
+        r = self.m.rules
+        self.assertEqual(self.code(lambda: r.check_in_location(True, None, None, None, 200, 17, 78, 500)),
+                         'location_needed')
+        lat, lon, acc, outside = r.check_in_location(False, 18.0, 79.0, 20, 200, 17, 78, 500)
+        self.assertTrue(outside, 'far from the site: recorded, not refused')
+        self.assertEqual(self.code(lambda: r.check_in_location(False, 18.0, 79.0, 900, 200, 17, 78, 500)),
+                         'location_inaccurate')
+
+
+class LeaveApplication(WFH):
+    def test_a_supervisor_cannot_ask_for_it(self):
+        self.people(supervisor=True)
+        self.assertEqual(self.code(lambda: self.m.wfh.validate_leave(self.leave())), 'wfh_not_for_supervisors')
+
+    def test_the_state_on_a_draft_is_the_servers(self):
+        self.people()
+        doc = self.leave(custom_wfh_status='Approved', custom_wfh_decided_by='me@x')
+        self.m.wfh.validate_leave(doc)
+        self.assertEqual((doc.custom_wfh_status, doc.custom_wfh_decided_by), ('Requested', None))
+        self.assertEqual((doc.custom_wfh_from_date, doc.custom_wfh_to_date), (date(2026, 12, 7), date(2026, 12, 11)))
+
+    def test_the_approver_must_be_on_record_and_not_the_person(self):
+        self.people(approvers=('pm@x',))
+        self.assertEqual(self.code(lambda: self.m.wfh.validate_leave(self.leave(leave_approver='friend@x'))),
+                         'wfh_approver_not_on_record', 'the applicant chooses a friend')
+        self.people(approvers=('pm@x',), same=('me2@x',))
+        self.assertEqual(self.code(lambda: self.m.wfh.validate_leave(self.leave(leave_approver='me2@x'))),
+                         'wfh_own_request', 'their own second account')
+
+    def test_without_the_tick_nothing_is_kept(self):
+        doc = self.leave(custom_work_from_home=0, custom_wfh_status='Approved', custom_wfh_from_date='2026-12-07')
+        self.m.wfh.validate_leave(doc)
+        self.assertEqual((doc.custom_wfh_status, doc.custom_wfh_from_date), ('', None))
+
+    def test_decided_at_the_submit_by_the_approver(self):
+        self.people()
+        f = self.frappe
+        doc = self.leave(status='Approved', docstatus=1)
+        f.session.user = 'pm@x'
+        self.m.wfh.before_submit_leave(doc)
+        self.assertEqual((doc.custom_wfh_status, doc.custom_wfh_decided_by), ('Approved', 'pm@x'))
+        f.session.user = 'hr@x'
+        self.assertEqual(self.code(lambda: self.m.wfh.before_submit_leave(self.leave(status='Approved', docstatus=1))),
+                         'wfh_approver_only', 'HR approving the leave does not approve work from home')
+        doc = self.leave(status='Approved', docstatus=1, custom_wfh_leave_only=1)
+        self.m.wfh.before_submit_leave(doc)
+        self.assertEqual(doc.custom_wfh_status, 'Refused', 'the leave only')
+        self.people(same=('emp@x',), approvers=('pm@x', 'emp@x'))
+        f.session.user = 'emp@x'
+        self.assertEqual(self.code(lambda: self.m.wfh.before_submit_leave(self.leave(status='Approved', docstatus=1))),
+                         'wfh_own_request')
+        self.people(supervisor=True)
+        f.session.user = 'pm@x'
+        self.assertEqual(self.code(lambda: self.m.wfh.before_submit_leave(self.leave(status='Approved', docstatus=1))),
+                         'wfh_not_for_supervisors', 'a person who became a supervisor meanwhile')
+
+    def test_an_attendance_request_work_from_home_is_never_for_a_supervisor(self):
+        self.people(supervisor=True)
+        request = Doc(doctype='Attendance Request', employee='EMP-1', reason='Work From Home')
+        self.assertEqual(self.code(lambda: self.m.wfh.validate_attendance_request(request)), 'wfh_not_for_supervisors')
+        self.assertIsNone(self.m.wfh.validate_attendance_request(Doc(employee='EMP-1', reason='On Duty')))
+        self.people(supervisor=False)
+        self.assertIsNone(self.m.wfh.validate_attendance_request(request))
+
+    def test_the_approvers_on_record_are_frappe_hrs_and_never_the_person(self):
+        w, f = self.m.wfh, self.frappe
+        employees = {'EMP-1': Row(user_id='emp@x', leave_approver=None, department='Ops', cell_number='9876543210',
+                                  company_email='emp@x')}
+        users = {'emp2@x': Row(email='emp2@x', mobile_no='+91 98765 43210'), 'pm@x': Row(email='pm@x')}
+
+        def get_value(doctype, filters, field=None, as_dict=False, **k):
+            if doctype == 'Employee' and isinstance(filters, str):
+                row = employees.get(filters)
+                return row if as_dict or isinstance(field, list) else (row or {}).get(field)
+            if doctype == 'User':
+                return users.get(filters)
+            return None
+        f.db.get_value = get_value
+        f.get_all = lambda doctype, filters=None, pluck=None, **k: (
+            ['pm@x', 'emp2@x', 'emp@x'] if doctype == 'Department Approver' else [])
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['pm@x'],
+                         'the department\'s approvers, without the person and their second account')
+        employees['EMP-1']['leave_approver'] = 'boss@x'
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'the employee\'s own approver first')
+
+
+class CheckIn(WFH):
+    """An own check-in on an approved work-from-home day, run for real."""
+
+    def check_in(self, leave='HR-LAP-1', supervisor=False, no_location=0, photo='data:image/jpeg;base64,AA',
+                 latitude=18.0):
+        s, f, w = self.m.service, self.frappe, self.m.wfh
+        self.patch(s, 'require_user', lambda: 'emp@x')
+        f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-1' if doctype == 'Employee' else None
+        f.db.exists = lambda doctype, filters=None, **k: False
+        self.patch(s, 'self_sites', lambda user: ['SITE-1'])
+        f.get_doc = lambda *a, **k: (Doc(a[0]) if a and isinstance(a[0], dict) else
+                                     Row(name='SITE-1', company='C', project='P', latitude=17, longitude=78,
+                                         radius_m=500, maximum_accuracy_m=200, self_photo_optional=1,
+                                         poor_gps_site=0))
+        self.patch(s, 'lock_employee', lambda e: Row(name=e, company='C', employee_name='Emp'))
+        self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-08'})
+        self.patch(s, 'shift_now', lambda site, at=None: 'Day Shift')
+        self.patch(s, 'mark_offline', lambda doc, data: None)
+        self.saved, self.face_checked, self.told = [], [], []
+        self.patch(s, 'save', lambda doc: doc.__setitem__('name', 'FAE-1') or self.saved.append(dict(doc)) or doc)
+        self.patch(s, 'has_membership', lambda site, user, role, user_role: False)
+        self.patch(s, 'approve_without_review', lambda doc, own=False: False)
+        self.patch(s, 'notify_approvers', lambda doc, user, title='': self.told.append(title))
+        self.patch(s, 'decode_photo', lambda data: b'')
+        self.patch(self.m.face_service, 'check_own_face',
+                   lambda employee, jpeg: self.face_checked.append(employee) or 0.8)
+        self.patch(w, 'approved_day', lambda employee, day: leave if day == '2026-12-08' else None)
+        self.patch(w, 'is_supervisor', lambda user: supervisor)
+        import frappe.utils
+        file_manager = type(sys)('frappe.utils.file_manager')
+        file_manager.save_file = lambda *a, **k: Row(file_url='/private/files/x.jpg')
+        sys.modules['frappe.utils.file_manager'] = file_manager
+        return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=photo, latitude=latitude, longitude=79,
+                                   accuracy_m=20, no_location=no_location, gps_captured_at=str(NOW)))
+
+    def test_away_from_the_site_it_is_taken_marked_and_face_checked(self):
+        out = self.check_in()
+        self.assertTrue(out['work_from_home'])
+        self.assertTrue(out['outside_fence'], 'recorded outside the fence, not refused')
+        self.assertFalse(out['hr_confirmation_required'])
+        entry = self.saved[0]
+        self.assertEqual((entry['work_from_home'], entry['leave_application'], entry['face_score']), (1, 'HR-LAP-1', 0.8))
+        self.assertEqual((entry['latitude'], entry['location_missing']), (18.0, 0))
+        self.assertEqual(self.face_checked, ['EMP-1'])
+        self.assertEqual(self.told, ['Work-from-home check-in ready for review'])
+
+    def test_without_a_location_or_a_selfie_it_is_refused_and_nothing_kept(self):
+        self.assertEqual(self.code(lambda: self.check_in(no_location=1)), 'location_needed')
+        self.assertEqual(self.code(lambda: self.check_in(photo=None)), 'photo_needed')
+        self.assertEqual(self.saved, [])
+
+    def test_a_supervisor_is_refused_even_with_an_approved_day(self):
+        self.assertEqual(self.code(lambda: self.check_in(supervisor=True)), 'wfh_not_for_supervisors')
+        self.assertEqual(self.saved, [])
+
+    def test_without_an_approved_day_the_fence_holds(self):
+        self.assertEqual(self.code(lambda: self.check_in(leave=None)), 'outside_fence')
+
+
+class LeaveDay(WFH):
+    def test_a_supervisors_entries_on_a_leave_day_are_flagged_and_the_project_manager_told_once(self):
+        w, f, fs = self.m.wfh, self.frappe, self.m.face_service
+        self.patch(w, 'is_supervisor', lambda user: user == 'sup@x')
+        f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-S' if doctype == 'Employee' else None
+        self.patch(w, 'on_leave', lambda employee, day: ('HR-LAP-9', False) if employee == 'EMP-S' else (None, False))
+        self.patch(w, 'approved_day', lambda employee, day: None)
+        told = []
+        self.patch(fs, 'site_approvers', lambda site: ['pm@x', 'sup@x'])
+        self.patch(fs, 'tell', lambda people, title, doctype=None, name=None, skip=None: told.append((people, name)))
+        entry = Doc(name='FAE-1', captured_by='sup@x', attendance_date='2026-12-08', site='SITE-1')
+        w.flag_entry(entry)
+        self.assertEqual((entry.leave_day_flagged, entry.leave_application), (1, 'HR-LAP-9'))
+        w.tell_project_managers(entry)
+        self.assertEqual(told, [(['pm@x'], 'FAE-1')], 'the project manager, not the supervisor')
+        f.get_all = lambda *a, **k: ['FAE-0']  # an earlier flagged entry that day
+        w.tell_project_managers(Doc(name='FAE-2', captured_by='sup@x', attendance_date='2026-12-08', site='SITE-1',
+                                    leave_day_flagged=1))
+        self.assertEqual(len(told), 1, 'once a day')
+        other = Doc(name='FAE-3', captured_by='emp@x', attendance_date='2026-12-08', site='SITE-1')
+        w.flag_entry(other)
+        self.assertIsNone(other.get('leave_day_flagged'), 'not a supervisor')
+        self.patch(w, 'on_leave', lambda employee, day: ('HR-LAP-9', True))
+        half = Doc(name='FAE-4', captured_by='sup@x', attendance_date='2026-12-08', site='SITE-1')
+        w.flag_entry(half)
+        self.assertIsNone(half.get('leave_day_flagged'), 'a half day of leave')
+
+    def test_the_hooks_are_registered(self):
+        hooks = (ROOT / 'erpnext_drive_integrations/custom_hr/hooks.py').read_text(encoding='utf-8')
+        for doctype, event, name in (('Leave Application', 'validate', 'validate_leave'),
+                                     ('Leave Application', 'before_submit', 'before_submit_leave'),
+                                     ('Leave Application', 'on_cancel', 'on_cancel_leave'),
+                                     ('Attendance Request', 'validate', 'validate_attendance_request'),
+                                     ('Field Attendance Entry', 'before_insert', 'flag_entry'),
+                                     ('Field Attendance Entry', 'after_insert', 'tell_project_managers')):
+            self.assertIn(f'"{event}": "erpnext_drive_integrations.custom_hr.work_from_home.{name}"', hooks, name)
+        setup = (ROOT / 'erpnext_drive_integrations/custom_hr/setup.py').read_text(encoding='utf-8')
+        self.assertIn('work_from_home.install()', setup)
+        fields = {f['fieldname']: f for f in self.m.wfh.FIELDS}
+        for name in ('custom_wfh_status', 'custom_wfh_decided_by', 'custom_wfh_decided_at'):
+            self.assertEqual((fields[name].get('read_only'), fields[name].get('no_copy')), (1, 1), name)
+
+
+if __name__ == '__main__':
+    unittest.main()

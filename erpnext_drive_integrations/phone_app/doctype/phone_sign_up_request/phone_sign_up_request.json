@@ -15,7 +15,7 @@
  "states": [],
  "title_field": "person_name",
  "show_title_field_in_link": 0,
- "description": "A request for ERP Mobile from the phone app (P82): the project manager confirms the identity in person, then an admin approves, which makes the single-use invitation the app enrols with. Changed only by its own calls (phone_app/mobile_signup.py); the admin may read it.",
+ "description": "A request for ERP Mobile from the phone app (P82): the project manager confirms the identity in person, then an admin approves, which makes the single-use invitation the app enrols with. A re-key (P172): the server's live face check against the registered face, then the project manager's confirmation. Changed only by its own calls (phone_app/mobile_signup.py); the admin may read it.",
  "field_order": [
   "state",
   "kind",
@@ -56,6 +56,18 @@
   "new_key",
   "old_keys_removed",
   "last_checked_at",
+  "rekey_section",
+  "rekey_reason",
+  "face_passed_at",
+  "face_cue",
+  "face_score",
+  "face_cue_score",
+  "rekey_column",
+  "face_live",
+  "face_turn",
+  "rekey_confirmed_by",
+  "rekey_confirmer_role",
+  "rekey_confirmed_at",
   "closed_section",
   "refused_by",
   "refused_at",
@@ -74,7 +86,7 @@
    "fieldname": "state",
    "fieldtype": "Select",
    "label": "State",
-   "options": "Pending identity\nIdentity confirmed\nApproved\nEnrolled\nRefused\nExpired",
+   "options": "Pending identity\nIdentity confirmed\nFace check\nFace matched\nApproved\nEnrolled\nRefused\nExpired",
    "default": "Pending identity",
    "read_only": 1,
    "in_list_view": 1,
@@ -84,7 +96,7 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "\nFirst phone\nReplacement",
+   "options": "\nFirst phone\nReplacement\nRe-key",
    "read_only": 1,
    "in_list_view": 1,
    "description": "Known at the approval: a replacement when the person already had a key of the app."
@@ -316,6 +328,80 @@
    "label": "Last looked at the sign-in service",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "rekey_section",
+   "fieldtype": "Section Break",
+   "label": "Re-key (P172)"
+  },
+  {
+   "fieldname": "rekey_reason",
+   "fieldtype": "Data",
+   "label": "Why a new key",
+   "read_only": 1
+  },
+  {
+   "fieldname": "face_passed_at",
+   "fieldtype": "Datetime",
+   "label": "Face check passed at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "face_cue",
+   "fieldtype": "Data",
+   "label": "Cue the server asked for",
+   "read_only": 1
+  },
+  {
+   "fieldname": "face_score",
+   "fieldtype": "Float",
+   "label": "Match against the registered face (straight photo)",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "face_cue_score",
+   "fieldtype": "Float",
+   "label": "Match against the registered face (cue photo)",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rekey_column",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "face_live",
+   "fieldtype": "Float",
+   "label": "Live-face chance (the lower of the two photos)",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "face_turn",
+   "fieldtype": "Float",
+   "label": "Head turn measured on the cue photo (eye distances)",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rekey_confirmed_by",
+   "fieldtype": "Link",
+   "label": "Re-key confirmed by",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rekey_confirmer_role",
+   "fieldtype": "Data",
+   "label": "Confirmed as",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rekey_confirmed_at",
+   "fieldtype": "Datetime",
+   "label": "Re-key confirmed at",
+   "read_only": 1
   },
   {
    "fieldname": "closed_section",

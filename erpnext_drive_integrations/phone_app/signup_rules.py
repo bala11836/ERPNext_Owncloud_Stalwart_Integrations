@@ -4,8 +4,15 @@ A person asks for access from the phone app ("Request access"): their work mail 
 photo and the app's install ID. Their project manager confirms the identity in person against an identity document,
 then an admin (System Manager) approves, and the approval makes a single-use, expiring invitation of the sign-in
 service for the ERP Mobile enrolment flow. The app fetches the invitation link once, for its own install ID only, and
-creates its key in the phone's secure hardware. A replacement phone goes through both approvals again; the old key is
-removed when the new one enrols.
+creates its key in the phone's secure hardware. The old key is removed when the new one enrols.
+
+A **re-key** (P172, owner, 2 December 2026; replaces "both approvals again" for a person who had a key): a fingerprint
+was added (which destroys the key), a new phone, or a lost key. Online only and decided by the server: the server
+issues a random cue (turn the head left or right) with a nonce, checks the live face and a strict match against the
+person's **registered** face (never the self-update templates) at a line stricter than the crowd search, and checks
+on its own reading of the photos that the head turned as asked. Then the person's project manager confirms it in the
+app (their line manager or the HR Head when the project manager is not available; never the person), and only then
+is the invitation made, with a re-key mark. Nothing of it is ever decided on the phone.
 
 This file holds what can be decided without a site: the settings with their defaults and ranges, the checks of what
 the app sends, the sign-up ID (`signup_id`) and the check code, who may decide what, and how the sign-in service's
@@ -29,18 +36,31 @@ INVITE_PATH = '/erp-mobile-invite'
 # ---------- the states ----------
 PENDING = 'Pending identity'
 CONFIRMED = 'Identity confirmed'
+FACE_NEEDED = 'Face check'           # a re-key waiting for the person's live face check (P172)
+FACE_MATCHED = 'Face matched'        # a re-key waiting for the project manager's confirmation (P172)
 APPROVED = 'Approved'
 ENROLLED = 'Enrolled'
 REFUSED = 'Refused'
 EXPIRED = 'Expired'
-STATES = (PENDING, CONFIRMED, APPROVED, ENROLLED, REFUSED, EXPIRED)
-OPEN = (PENDING, CONFIRMED)          # waiting for a person's decision
+STATES = (PENDING, CONFIRMED, FACE_NEEDED, FACE_MATCHED, APPROVED, ENROLLED, REFUSED, EXPIRED)
+OPEN = (PENDING, CONFIRMED, FACE_NEEDED, FACE_MATCHED)   # waiting for a person or a face
 CLOSED = (ENROLLED, REFUSED, EXPIRED)
 # What the app is told, in its own words (`status`).
-APP_STATE = {PENDING: 'pending_identity', CONFIRMED: 'identity_confirmed', APPROVED: 'approved',
-             ENROLLED: 'enrolled', REFUSED: 'refused', EXPIRED: 'expired'}
+APP_STATE = {PENDING: 'pending_identity', CONFIRMED: 'identity_confirmed', FACE_NEEDED: 'face_needed',
+             FACE_MATCHED: 'face_matched', APPROVED: 'approved', ENROLLED: 'enrolled', REFUSED: 'refused',
+             EXPIRED: 'expired'}
 
-FIRST, REPLACEMENT = 'First phone', 'Replacement'
+FIRST, REPLACEMENT, REKEY = 'First phone', 'Replacement', 'Re-key'
+
+# Why a person re-keys (P172; the SOP's three cases). The app sends the code; the request keeps the words.
+REKEY_REASONS = {'fingerprint_added': 'A fingerprint was added', 'new_phone': 'A new phone', 'lost_key': 'A lost key'}
+# The cues the server issues and checks on its own reading of the photos (P172: "a random cue (blink or turn)").
+# Only head turns: the server's face detector gives five points (eyes, nose, mouth corners), from which it can tell a
+# turned head but not closed eyes, and a cue the server cannot check is no cue. A blink joins when the server can
+# check it (an eye model, through "Choosing a tool").
+CUES = ('turn_left', 'turn_right')
+# Who confirms a re-key, recorded with it: the project manager; when not available, the line manager or the HR Head.
+CONFIRMER_ROLES = ('project_manager', 'line_manager', 'hr_head')
 
 # The identity documents a project manager may check (the type only is recorded, never the number).
 ID_DOCUMENTS = ('Aadhaar', 'PAN card', 'Driving licence', 'Voter ID', 'Passport', 'Company ID card')
@@ -80,9 +100,29 @@ SETTINGS = (
      'low': 60, 'high': 3600},
     {'key': 'check_code_tries', 'label': 'Wrong check codes before the request is refused', 'default': 5,
      'low': 3, 'high': 10, 'owner_only': True},
+    # P172, the re-key. rekey_match_percent: the registered-face match line in hundredths, stricter than the crowd
+    #   search (0.45 by default): 0.55 keeps most of the right person's front photos (0.42 to 0.86 in the phone trial)
+    #   and is far above other real people (at most 0.19); never at or below the crowd line + 0.05 (checked on save
+    #   and at use). rekey_turn_percent: how far the nose must move off the eyes' middle, in hundredths of the eye
+    #   distance, for a head turn (a straight photo must stay within half of it). rekey_cue_seconds: how long a cue
+    #   may be answered. rekey_face_tries_day: face checks per person (or per unknown request) in a day before the
+    #   project manager and HR register the face again in person. rekeys_before_hr_alert and rekey_window_days: the
+    #   re-keys of one person in the window that alert HR (the SOP's "several re-keys").
+    {'key': 'rekey_match_percent', 'label': 'Re-key: match line against the registered face (hundredths)',
+     'default': 55, 'low': 50, 'high': 95, 'owner_only': True},
+    {'key': 'rekey_turn_percent', 'label': 'Re-key: head turn needed (hundredths of the eye distance)',
+     'default': 15, 'low': 8, 'high': 40, 'owner_only': True},
+    {'key': 'rekey_cue_seconds', 'label': 'Re-key: seconds a cue may be answered', 'default': 120,
+     'low': 30, 'high': 600},
+    {'key': 'rekey_face_tries_day', 'label': 'Re-key: face checks per person in a day', 'default': 5,
+     'low': 3, 'high': 10, 'owner_only': True},
+    {'key': 'rekeys_before_hr_alert', 'label': 'Re-key: re-keys of one person in the window that alert HR',
+     'default': 2, 'low': 1, 'high': 10},
+    {'key': 'rekey_window_days', 'label': 'Re-key: days counted for the HR alert', 'default': 90,
+     'low': 7, 'high': 365},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
-# and how many check codes may be guessed.
+# how many check codes may be guessed, and the re-key's face line, head turn and face tries.
 SETTING = {s['key']: s for s in SETTINGS}
 DEFAULTS = {s['key']: s['default'] for s in SETTINGS}
 OWNER_ONLY = tuple(s['key'] for s in SETTINGS if s.get('owner_only'))
@@ -232,12 +272,20 @@ def _key(secret, purpose):
     return hmac.new(str(secret or '').encode(), purpose.encode(), hashlib.sha256).digest()
 
 
-def make_signup_id(secret, install_digest, expires_epoch, rand=None):
+REKEY_MARK = 0xA5  # the last random byte of a re-key's sign-up ID (under the MAC, so it cannot be changed)
+
+
+def make_signup_id(secret, install_digest, expires_epoch, rand=None, rekey=False):
     """48 characters: 16 random bytes, the expiry (5 bytes, epoch seconds) and a 15-byte MAC over both and the
-    install's hash."""
+    install's hash. A re-key's ID ends its random part with REKEY_MARK (any other ID never does), so `status` answers
+    an unknown re-key as a re-key without keeping anything for it."""
     if not secret:
         raise SignupError('Sign-up is not available at the moment.', 'not_available')
     rand = rand if rand is not None else secrets.token_bytes(16)
+    if rekey:
+        rand = rand[:15] + bytes([REKEY_MARK])
+    elif rand[15] == REKEY_MARK:
+        rand = rand[:15] + bytes([REKEY_MARK ^ 0xFF])
     body = rand + int(expires_epoch).to_bytes(5, 'big')
     mac = hmac.new(_key(secret, 'signup-id'), body + install_digest.encode(), hashlib.sha256).digest()[:15]
     return _b64(body + mac)
@@ -259,6 +307,14 @@ def read_signup_id(secret, signup_id, install_digest):
     if not hmac.compare_digest(mac, expected):
         return None
     return int.from_bytes(body[16:], 'big')
+
+
+def is_rekey_id(signup_id):
+    """Whether a sign-up ID (already read with read_signup_id) is a re-key's."""
+    try:
+        return _unb64(signup_id)[15] == REKEY_MARK
+    except (ValueError, TypeError, IndexError):
+        return False
 
 
 def signup_hash(signup_id):
@@ -465,7 +521,108 @@ def invitation_name(request_name, rand=None):
     return re.sub(r'[^a-z0-9_-]', '-', f'erp-mobile-{request_name}-{tail}'.lower())[:100]
 
 
-def fixed_data(username, mail, request_name):
+def fixed_data(username, mail, request_name, rekey=False):
     """What the invitation fixes for the enrolment flow (the interface with the sign-in service's half, fixed on
-    2 December 2026): the user name is the full mail address."""
-    return {'username': username, 'email': mail, 'erp_signup_request': request_name}
+    2 December 2026): the user name is the full mail address. A re-key (P172) is marked `rekey: true`, the one place
+    that says so: until the sign-in service's CONTRACT.md names its own re-key call and flow, the re-key uses the
+    enrolment flow `erp-mobile-enrollment` with this mark (`invitation_flow`)."""
+    data = {'username': username, 'email': mail, 'erp_signup_request': request_name}
+    if rekey:
+        data['rekey'] = True
+    return data
+
+
+def invitation_flow(configured, rekey=False):
+    """The sign-in service's flow an invitation opens: the configured enrolment flow, for a re-key too (P172: until
+    the sign-in service's half names a re-key flow; then only this function changes)."""
+    return configured or ENROLMENT_FLOW
+
+
+# ---------- the re-key (P172) ----------
+
+def rekey_reason(value):
+    if value not in REKEY_REASONS:
+        raise SignupError('Say why the phone needs a new key.', 'rekey_reason_needed')
+    return value
+
+
+def make_cue(rand_action=None, rand_nonce=None):
+    """A random cue: {'action', 'nonce'}. The nonce binds the answer to this cue; the action is one of CUES."""
+    action = rand_action if rand_action is not None else secrets.choice(CUES)
+    if action not in CUES:
+        raise ValueError(action)
+    return {'action': action, 'nonce': rand_nonce if rand_nonce is not None else secrets.token_urlsafe(18)}
+
+
+def cue_key(secret, signup_digest):
+    """The cache key of the cue issued for one re-key (by its sign-up ID's hash), without the hash itself."""
+    digest = hmac.new(_key(secret, 'rekey-cue'), str(signup_digest).encode(), hashlib.sha256).hexdigest()
+    return 'phone_app:rekey:cue:' + digest[:32]
+
+
+def same_nonce(sent, kept):
+    return isinstance(sent, str) and isinstance(kept, str) and bool(kept) and hmac.compare_digest(sent, kept)
+
+
+def turn(points):
+    """How far the head is turned, from the five points the server's detector found (the eye on the picture's left,
+    the other eye, the nose tip, the mouth corners): the nose's distance from the eyes' middle, along the line of
+    the eyes, in eye distances. Positive: the nose is towards the picture's right. None when the points are not
+    usable."""
+    try:
+        (lx, ly), (rx, ry), (nx, ny) = [(float(x), float(y)) for x, y in list(points)[:3]]
+    except (TypeError, ValueError):
+        return None
+    ex, ey = rx - lx, ry - ly
+    eyes = (ex * ex + ey * ey) ** 0.5
+    if eyes <= 0:
+        return None
+    mx, my = (lx + rx) / 2, (ly + ry) / 2
+    return ((nx - mx) * ex + (ny - my) * ey) / (eyes * eyes)
+
+
+def cue_followed(action, front_turn, cue_turn, needed_percent):
+    """Whether the photos show the cue: the front photo straight (within half the turn needed) and the cue photo
+    turned the asked way by at least the turn needed. The photos are as the camera took them, not mirrored: a person
+    who turns to their own left moves the nose towards the picture's right (positive)."""
+    needed = needed_percent / 100
+    if front_turn is None or cue_turn is None or abs(front_turn) > needed / 2:
+        return False
+    if action == 'turn_left':
+        return cue_turn >= needed
+    if action == 'turn_right':
+        return cue_turn <= -needed
+    return False
+
+
+def rekey_line(percent, crowd_line):
+    """The re-key's match line: the setting, and never at or below the crowd search's line + 0.05."""
+    return max(percent / 100, round(float(crowd_line) + 0.05, 4))
+
+
+def rekey_line_allowed(percent, crowd_line):
+    """For the settings' save: the re-key line must be stricter than the crowd search's line by at least 0.05."""
+    if percent / 100 < round(float(crowd_line) + 0.05, 4) - 1e-9:
+        raise ValueError(f'The re-key match line must be at least {round((float(crowd_line) + 0.05) * 100)} (the '
+                         'crowd search\'s line, Field Face Settings, plus 5).')
+
+
+def rekey_confirmers(project_managers, line_managers, hr_heads, person_users, person_marks, marks_of):
+    """Who may confirm a re-key, each with the role recorded: the project managers of the person's sites; their line
+    manager; the HR Head. Never the person under any account (`marks_of(user)` gives a user's marks). Answers
+    [(user, role)], the project managers first."""
+    people = {u for u in person_users if u}
+    out, seen = [], set()
+    for role, users in (('project_manager', project_managers), ('line_manager', line_managers),
+                        ('hr_head', hr_heads)):
+        for user in sorted({u for u in users if u}):
+            if user in seen or user in people or (marks_of(user) & set(person_marks)):
+                continue
+            seen.add(user)
+            out.append((user, role))
+    return out
+
+
+def rekeys_alert(count_in_window, threshold):
+    """Whether this re-key (counted in) reaches the number that alerts HR."""
+    return count_in_window >= threshold

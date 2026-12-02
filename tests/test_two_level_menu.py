@@ -1,6 +1,7 @@
-"""P170 (owner, 2 December 2026): the Frappe module switcher becomes one proper 2-level dropdown (a module header
-with its screens indented), an accordion (one group open at a time), replacing Frappe's cascading pop-up. A shared
-helper draws it so Insights and, later, Builder (P171) can reuse it.
+"""P170 (owner, 2 December 2026): a shared 2-level accordion dropdown helper (a header with its items indented, one
+group open at a time). The Desk's module header first used it; after the owner's review the same day the header
+became a flat module list (see test_desk_top_bar.ModuleHeaderRework), and the helper is kept for Insights and
+Builder (P171).
 """
 from pathlib import Path
 import unittest
@@ -30,16 +31,12 @@ class TwoLevelMenuTests(unittest.TestCase):
         for token in ("ArrowDown", "ArrowUp", "Escape", "Enter", 'onDown'):
             self.assertIn(token, MENU)
 
-    def test_header_uses_the_helper_with_two_levels(self):
-        self.assertIn('window.ufTwoLevelMenu(button', HEADER)
-        self.assertIn('function moduleGroups(', HEADER)
-        # level 2 is each module's own screens, and the current module opens by default
-        self.assertIn('items.push(', HEADER)
-        self.assertIn('expanded:key===sidebar.current_module', HEADER)
-
-    def test_module_switcher_no_longer_uses_frappe_dropdown_as_primary(self):
-        # the native frappe.ui.Dropdown remains only as a fallback when the helper is absent
-        self.assertIn('else new frappe.ui.Dropdown', HEADER)
+    def test_the_header_no_longer_uses_the_helper(self):
+        # P170 rework (owner, 2 December 2026): the module dropdown is a flat list of modules; the helper stays
+        # loaded and kept for Insights and Builder (P171), not for the Desk's module header.
+        self.assertNotIn('ufTwoLevelMenu', HEADER)
+        self.assertNotIn("name:'module-'+g.key", HEADER)
+        self.assertIn("menuEl.className='uf-module-menu'", HEADER)
 
 
 if __name__ == '__main__':

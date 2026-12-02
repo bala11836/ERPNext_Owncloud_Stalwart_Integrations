@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -170,6 +171,15 @@ class ServerInboxTest {
     /** The frame's count of removals told to the open app. */
     private var inboxGone by mutableStateOf(0)
 
+    /** An alert's line while the app is open (what MainActivity hands the frame). */
+    private var line by mutableStateOf<String?>(null)
+
+    /** The bar's Inbox number as it is spoken ("Inbox: 3"); none when the bar shows none. */
+    private fun badges() = compose.onAllNodes(
+        androidx.compose.ui.test.SemanticsMatcher("an Inbox number") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.any { d -> d.startsWith("Inbox:") } == true },
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() }
+
     private fun show(signedIn: Boolean = true, hr: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
@@ -184,7 +194,7 @@ class ServerInboxTest {
                     },
                     AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { alertMarks.also { marksAsked?.invoke() } }, noLongerWaiting = { gone += it }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
-                    inboxGone = inboxGone,
+                    inboxGone = inboxGone, line = line, onLine = { line = null },
                 )
             }
         }
@@ -527,10 +537,14 @@ class ServerInboxTest {
         waitFor("Check-ins waiting for HR could not be read.")
         shown("Attendance to verify")
         absent("No connection, or the server did not answer")
+        // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5).
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), badges())
         hrReply = null
         tap("Try again")
         waitFor("Check-out to confirm")
         absent("could not be read")
+        compose.waitUntil(WAIT_MS) { badges().isNotEmpty() }
     }
 
     /** P159: whom the approval screen does not name is refused (403 `not_allowed`): nothing waits, nothing failed. */
@@ -722,5 +736,33 @@ class ServerInboxTest {
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Attendance to approve", substring = true).fetchSemanticsNodes().isEmpty() }
         shown("Attendance to verify")
         compose.onNodeWithContentDescription("Inbox: 1", useUnmergedTree = true).assertExists()
+    }
+
+    /** Walk R2, review of e1bcfd5: the bar's number is the list's, and goes when a reading of the list fails. */
+    @Test
+    fun r2_theBarsNumberIsTheListsAndGoesWhenAReadingFails() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("Nothing could be read")
+        compose.waitUntil(WAIT_MS) { badges().isEmpty() }
+    }
+
+    /** Review of e1bcfd5: something to decide that arrives while the app is open brings the bar's number up to date. */
+    @Test
+    fun r2_anAlertWhileTheAppIsOpenReadsTheNumberAgain() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+        // The server has a new one from the next reading on; the alert's line says something arrived.
+        newOneFromRead = read.count { it.method == Approvals.WAITING } + 1
+        line = "Attendance to approve"
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 4") }
     }
 }

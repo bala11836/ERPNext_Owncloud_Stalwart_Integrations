@@ -1193,11 +1193,14 @@ class ScreensTest {
         show(Palettes.LIGHT, alerts = AlertsView(connected = true, onTop = false, noPage = Fix.ON_TOP))
         tool(Tool.ALERTS)
         compose.onAllNodesWithText("did not open a settings page", substring = true).assertCountEquals(1)
-        // It sits right under the part's own button, before the battery part.
-        val note = compose.onNodeWithText("did not open a settings page", substring = true).fetchSemanticsNode().boundsInRoot.top
-        val button = compose.onNode(hasText(Fix.ON_TOP.label) and hasClickAction()).fetchSemanticsNode().boundsInRoot.top
-        val battery = compose.onNode(hasText(Fix.BATTERY.label) and hasClickAction()).fetchSemanticsNode().boundsInRoot.top
-        assertTrue(note > button && note < battery)
+    }
+
+    /** The note belongs to its part: where that part is not shown, neither is the note. */
+    @Test
+    fun aSettingsPageNoteGoesWithItsPart() {
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, onTop = true, noPage = Fix.ON_TOP))
+        tool(Tool.ALERTS)
+        absent("did not open a settings page")
     }
 
     @Test
@@ -1852,6 +1855,15 @@ class ScreensTest {
         shown(MADE_UP)
         place(Place.CHAT).performClick()
         shown(MADE_UP)
+        tool(Tool.HR)
+        shown(MADE_UP)
+        tool(Tool.MAIL)
+        shown(MADE_UP)
+        tool(Tool.DELEGATION)
+        shown(MADE_UP)
+        // Inbox is the server's here, which has no made-up delegated item (walk R14).
+        shown("delegated one approval to you.")
+        absent("It is in Inbox.")
         // My sent records from the Cockpit card: the team's only, and Back returns to Cockpit (walk R8, R9).
         place(Place.COCKPIT).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("1 entry was rejected.").fetchSemanticsNodes().isNotEmpty() }

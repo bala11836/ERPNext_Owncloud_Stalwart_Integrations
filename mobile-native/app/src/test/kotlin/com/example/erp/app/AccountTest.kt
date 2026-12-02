@@ -1207,6 +1207,12 @@ class AccountTest {
         server.boot = """{"user": "a@example.com", "full_name": " ", "manager": false, "sites": [], "check_in_sites": [], "employee": null, "version": "0.2.0", "contract": null, "minimum_app_version": "0.0.1"}"""
         signIn(account, server)
         assertEquals("a@example.com", account.shownAs)
+        // A different person signs in: the earlier name goes with the rest (S24); the new one is theirs.
+        server.boot = null
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", account.user)
+        assertEquals("Person of b@example.com", account.shownAs)
         account.signOut(null)
         assertNull("wiped at sign-out", account.shownAs)
     }

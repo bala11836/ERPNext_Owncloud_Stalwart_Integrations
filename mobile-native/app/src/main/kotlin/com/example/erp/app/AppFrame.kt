@@ -55,7 +55,7 @@ import com.example.erp.core.Trace
  * so the real app never offers a place that leads nowhere.
  */
 enum class Place(val label: String, val title: String, val icon: Int, val testOnly: Boolean = false, val module: String? = null, val screen: Screen? = null) {
-    /** Cockpit against a stand-in with made-up days, until sign-in exists. Test builds only. */
+    /** Cockpit: signed in, the server's attendance cards (`ServerCockpitScreen`); otherwise the stand-in. Test builds only, until the real Cockpit (R1 piece 5). */
     COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, testOnly = true, module = "cockpit", screen = Screen.COCKPIT),
 
     /** The tasks against a stand-in (the owner's draft #169), until sign-in and the tasks server exist. Test builds only. */
@@ -317,16 +317,20 @@ fun AppFrame(
         if (!state.testBuild) mutableStateMapOf()
         else mutableStateMapOf<Place, Int>().apply { putAll(TestParts.counts(now, settings.tasksCount).filterKeys { it != Place.INBOX || state.inbox == null }) }
     }
-    // Walk R2: with the server's Inbox the number is its list's, read here and again whenever Inbox reads it; never the
-    // stand-in's. Not readable: no number.
-    LaunchedEffect(state.inbox, inboxGone) {
+    // Walk R2: with the server's Inbox the number is its list's, read here, again whenever Inbox reads it, again when
+    // something to decide arrives while the app is open ([line]) and when a `remove` took an Inbox alert away
+    // ([inboxGone], b11); never the stand-in's. Not all readable: no number.
+    fun inboxCount(n: Int?) { if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n }
+    var arrived by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.inbox, arrived, inboxGone) {
         val server = state.inbox
         if (server == null) {
             if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.INBOX]?.let { counts[Place.INBOX] = it }
             return@LaunchedEffect
         }
-        if (inboxGone == 0) counts.remove(Place.INBOX)
-        withContext(Dispatchers.IO) { server.list(state.hrConfirms).first }?.let { counts[Place.INBOX] = it.size }
+        if (arrived == 0 && inboxGone == 0) counts.remove(Place.INBOX)
+        val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }
+        inboxCount(items?.size?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
     LaunchedEffect(settings.tasksCount) { if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
@@ -346,6 +350,7 @@ fun AppFrame(
     }
     LaunchedEffect(line) {
         if (line != null) {
+            arrived++
             delay(LINE_MS)
             onLine(false)
         }
@@ -353,6 +358,8 @@ fun AppFrame(
     LaunchedEffect(goTo, goTool, goItem) {
         if (goTo != null) {
             if (goTo in places && (goTool == null || goTool in tools)) {
+                // An alert moves the frame: Back no longer leads to the Cockpit card it once came from.
+                fromCockpit = false
                 go(goTo)
                 open(goTool)
                 jump = goItem
@@ -422,7 +429,7 @@ fun AppFrame(
                 Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, onCount = { counts[Place.INBOX] = it }, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxGone)
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, onCount = ::inboxCount, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxGone)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }

@@ -137,8 +137,8 @@ fun ServerInboxScreen(
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
     /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
     hrConfirms: Boolean = false,
-    /** The number of what the list shows, each time it is read (the bar's Inbox number, walk R2). */
-    onCount: (Int) -> Unit = {},
+    /** The number of what the list shows, each time it is read (the bar's Inbox number, walk R2); null: not all read. */
+    onCount: (Int?) -> Unit = {},
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
     alertMarks: () -> Set<String> = { emptySet() },
     noLongerWaiting: (Set<String>) -> Unit = {},
@@ -172,7 +172,8 @@ fun ServerInboxScreen(
         }
         hrFailed = failed
         list = items
-        items?.let { onCount(it.size) }
+        // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
+        onCount(items?.size?.takeIf { !failed })
         loaded = true
         readFor = after
     }

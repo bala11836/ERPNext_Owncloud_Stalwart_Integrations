@@ -70,6 +70,8 @@ PC are not set up yet.*
   provably fails, and then the owner decides (owner, 2 December 2026).
 - The office's addresses, the Desk address and the printers are **private**: they are only in the private profile
   (working agreements, client identity).
+- **No extra font pack** (owner, 2 December 2026): Indian, Chinese and Japanese scripts show as boxes. If they are
+  needed later, `extra_packages` adds a font (for example `fonts-noto-core`, about 20 MB) without a code change.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 

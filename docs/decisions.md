@@ -23,6 +23,8 @@ discussion that led to a decision is not repeated here.
   clock waits, firmware, compression, boot paths, the PCs allowed to boot) is a profile setting with a default
   and a checked range (module README); the Desk address, the boot server and the printers' addresses are only in
   the private profile.
+- **No extra font pack (owner, 2 December 2026: "no"):** only DejaVu and Liberation; Indian, Chinese and Japanese
+  scripts show as boxes. `extra_packages` adds a font later if needed.
 - **Why live-boot, not mkosi:** live-boot downloads the squashfs and keeps it **compressed** in memory (332 MB);
   mkosi's in-memory form is one initrd that the kernel unpacks **uncompressed** (about 1.1 GB for this system),
   which matters on a 4 GB PC; live-boot is part of Debian and comes from the same snapshot.

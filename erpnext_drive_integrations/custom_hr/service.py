@@ -877,6 +877,14 @@ def self_correct(data):
     check_revision(doc,data.get('revision'))
     site=frappe.get_doc('Field Site',doc.site)
     if domain.flag(data.get('mock_location')):made_up_location(site,frappe.get_doc('Employee',doc.employee),user)
+    # P174: a work-from-home entry's correction follows the work-from-home check-in's rule (decided before the fence),
+    # while the day's work from home is still approved; otherwise the entry is an ordinary own check-in again.
+    if doc.get('work_from_home'):
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        leave=work_from_home.check_in(doc.employee,user,doc.attendance_date)
+        if leave:
+            return wfh_correct(doc,data,user,site,reason,leave)
+        doc.work_from_home=0;doc.leave_application=None
     # Owner, 2 December 2026 (1.10, 1.11): a correction to "no location" only at a "Poor GPS site", and then with a new
     # selfie checked against the person's own registered face, as a check-in without a location.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -903,6 +911,31 @@ def self_correct(data):
         from erpnext_drive_integrations.custom_hr import attendance_exception
         attendance_exception.no_location_check(doc,user)
     return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':bool(missing)}
+
+
+def wfh_correct(doc,data,user,site,reason,leave):
+    """A returned work-from-home check-in put right (P174), as the work-from-home check-in: a real location, recorded
+    and never fenced; a new selfie checked against the person's own registered face with the live check. It goes back
+    to the approvers."""
+    from erpnext_drive_integrations.custom_hr import face_service, wfh_rules
+    lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
+        data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
+        float(site.radius_m or 0))
+    fail_rule(wfh_rules.selfie_needed,bool(data.get('photo')))
+    photo=decode_photo(data['photo'])
+    doc.face_score=face_service.check_own_face(doc.employee,photo)
+    gps_time=moment(data,with_gps=True)[1]
+    place='no location' if doc.get('location_missing') else f'{doc.latitude}, {doc.longitude} (within {doc.accuracy_m} m)'
+    doc.add_comment('Info',f'Before the correction (revision {doc.revision}): place {place}; '
+                           f'returned with: {frappe.utils.escape_html(doc.review_remarks or "")}')
+    doc.latitude,doc.longitude,doc.accuracy_m,doc.gps_captured_at=lat,lon,accuracy,gps_time
+    doc.location_missing=0;doc.outside_fence=cint(outside);doc.leave_application=leave
+    doc.remarks=reason;doc.state='Submitted';doc.submitted_at=now_datetime()
+    doc.revision+=1;save(doc)
+    from frappe.utils.file_manager import save_file
+    doc.photo=save_file(f'field-{doc.name}-{doc.revision}.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
+    notify_approvers(doc,user,'Corrected work-from-home check-in ready for review')
+    return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':False,'work_from_home':True}
 
 
 def self_checkout(data):

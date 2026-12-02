@@ -161,7 +161,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   registered face, marked `work_from_home`; the check-out is not fenced either. **Never for supervisors**
   (`wfh_not_for_supervisors`: on the leave, on Frappe HR's Attendance Request "Work From Home", at check-in), because
   their work needs them on the project; **a supervisor's work on a day of approved leave is flagged**
-  (`leave_day_flagged` on each entry they record that day) and the project manager is told. No delegation is needed
+  (`leave_day_flagged` on each entry they record that day, and at the leave's approval on entries recorded before it;
+  a cancelled leave takes them back) and the project manager is told. A returned work-from-home entry is corrected
+  by the same rule as its check-in. The own check-in's face check refuses a photograph without a live reading. No delegation is needed
   for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
   approver, or who may edit their department's approvers, gets work from home only once someone else sets their
   leave approver on their Employee record). The approved check-in is linked to Frappe HR's "On Leave" attendance of

@@ -225,6 +225,35 @@ def before_submit_leave(doc, method=None):
 def on_cancel_leave(doc, method=None):
     if doc.get('custom_work_from_home') and doc.get('custom_wfh_status') == wfh_rules.APPROVED:
         doc.db_set('custom_wfh_status', wfh_rules.CANCELLED, update_modified=False)
+    # The leave is gone: its days are no longer days of leave, so the flags it set are taken back.
+    for name in frappe.get_all(ENTRY, filters={'leave_application': doc.name, 'leave_day_flagged': 1}, pluck='name'):
+        frappe.db.set_value(ENTRY, name, {'leave_day_flagged': 0, 'leave_application': None})
+
+
+def on_submit_leave(doc, method=None):
+    """Frappe HR's Leave Application, on submit: a supervisor's leave approved after they recorded entries on its days
+    flags those entries too (not on a half day of leave), and the project managers are told once a day, as for
+    entries recorded during the leave."""
+    if doc.get('status') != 'Approved':
+        return
+    user = employee_user(doc.employee)
+    if not user or not is_supervisor(user):
+        return
+    half = getdate(doc.half_day_date) if doc.get('half_day') and doc.get('half_day_date') else None
+    rows = frappe.get_all(ENTRY, filters={'captured_by': user,
+                                          'attendance_date': ['between', [doc.from_date, doc.to_date]]},
+                          fields=['name', 'attendance_date', 'site', 'leave_day_flagged'], order_by='creation asc')
+    told = {getdate(r.get('attendance_date')) for r in rows if r.get('leave_day_flagged')}
+    for row in rows:
+        day = getdate(row.get('attendance_date'))
+        if row.get('leave_day_flagged') or day == half or approved_day(doc.employee, day):
+            continue
+        frappe.db.set_value(ENTRY, row.get('name'), {'leave_day_flagged': 1, 'leave_application': doc.name})
+        if day not in told:
+            told.add(day)
+            tell_project_managers(frappe._dict(name=row.get('name'), captured_by=user,
+                                               attendance_date=row.get('attendance_date'), site=row.get('site'),
+                                               leave_day_flagged=1), first=True)
 
 
 def validate_attendance_request(doc, method=None):
@@ -292,13 +321,14 @@ def flag_entry(doc, method=None):
         doc.leave_application = leave
 
 
-def tell_project_managers(doc, method=None):
+def tell_project_managers(doc, method=None, first=False):
     """Field Attendance Entry, after insert: the first flagged entry of a supervisor on a day tells the project
-    managers of its site (bell and Inbox; no name in the text)."""
+    managers of its site (bell and Inbox; no name in the text). `first`: the caller knows it is the first."""
     if not doc.get('leave_day_flagged'):
         return
-    earlier = frappe.get_all(ENTRY, filters={'captured_by': doc.captured_by, 'attendance_date': doc.attendance_date,
-                                             'leave_day_flagged': 1, 'name': ['!=', doc.name]}, pluck='name', limit=1)
+    earlier = [] if first else frappe.get_all(ENTRY, filters={
+        'captured_by': doc.captured_by, 'attendance_date': doc.attendance_date, 'leave_day_flagged': 1,
+        'name': ['!=', doc.name]}, pluck='name', limit=1)
     if earlier:
         return
     from erpnext_drive_integrations.custom_hr import face_service

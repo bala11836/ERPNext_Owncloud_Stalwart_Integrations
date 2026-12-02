@@ -1094,8 +1094,9 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   2 December 2026). Custom fields on Leave Application after `description` (`custom_wfh_section`,
   `custom_work_from_home`, `custom_wfh_from_date`, `custom_wfh_to_date`, `custom_wfh_column`,
   `custom_wfh_leave_only`, `custom_wfh_status`, `custom_wfh_decided_by`, `custom_wfh_decided_at`); document events on
-  Leave Application (`validate`, `before_submit`, `on_cancel`) and on Attendance Request (`validate`: "Work From Home"
-  refused for supervisors).
+  Leave Application (`validate`, `before_submit`, `on_submit`: a supervisor's entries on the leave's days flagged,
+  `on_cancel`: those flags taken back) and on Attendance Request (`validate`: "Work From Home" refused for
+  supervisors).
 - **Relies on:** HRMS's approval being the submit with `status` Approved or Rejected (`on_submit` refuses Open and
   Cancelled); `leave_approver` on the application; the Employee's `leave_approver` and the Department's
   `leave_approvers` (Department Approver rows, `parentfield` `leave_approvers`) as the approvers on record; that

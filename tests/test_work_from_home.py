@@ -293,6 +293,108 @@ class CheckIn(WFH):
         self.assertEqual(self.code(lambda: self.check_out(wfh=0)), 'outside_fence', 'any other day keeps the fence')
 
 
+class Correction(WFH):
+    """A returned work-from-home check-in put right: the same rule as the check-in (review, 2 December 2026)."""
+
+    def correct(self, leave='HR-LAP-1', photo='data:image/jpeg;base64,AA', no_location=0, supervisor=False):
+        s, f, w = self.m.service, self.frappe, self.m.wfh
+        entry = Doc(name='FAE-1', entry_type='Self', captured_by='emp@x', state='Returned', site='SITE-1',
+                    employee='EMP-1', attendance_date='2026-12-08', revision=1, work_from_home=1,
+                    leave_application='HR-LAP-1', photo='/private/files/old.jpg', review_remarks='wrong place')
+        entry.add_comment = lambda *a, **k: None
+        self.entry = entry
+        self.patch(s, 'require_user', lambda: 'emp@x')
+        self.patch(s, 'lock_entry_for_submission', lambda name: entry)
+        self.patch(s, 'check_revision', lambda doc, revision: None)
+        f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
+                                        poor_gps_site=0)
+        self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'decode_photo', lambda data: b'')
+        self.saved, self.told, self.faces = [], [], []
+        self.patch(s, 'save', lambda doc: self.saved.append(dict(doc)) or doc)
+        self.patch(s, 'notify_approvers', lambda doc, user, title='': self.told.append(title))
+        self.patch(self.m.face_service, 'check_own_face', lambda e, jpeg: self.faces.append(e) or 0.7)
+        self.patch(w, 'approved_day', lambda employee, day: leave)
+        self.patch(w, 'is_supervisor', lambda user: supervisor)
+        f.utils = type(sys)('frappe.utils')
+        f.utils.escape_html = lambda text: text
+        file_manager = type(sys)('frappe.utils.file_manager')
+        file_manager.save_file = lambda *a, **k: Row(file_url='/private/files/new.jpg')
+        sys.modules['frappe.utils.file_manager'] = file_manager
+        return s.self_correct(dict(name='FAE-1', remarks='at home, the right place', photo=photo, latitude=18.0,
+                                   longitude=79.0, accuracy_m=20, no_location=no_location))
+
+    def test_it_follows_the_work_from_home_rule_not_the_fence(self):
+        out = self.correct()
+        self.assertEqual((out['state'], out['work_from_home']), ('Submitted', True))
+        self.assertEqual((self.entry.latitude, self.entry.outside_fence, self.entry.face_score), (18.0, 1, 0.7))
+        self.assertEqual(self.faces, ['EMP-1'], 'the new selfie is checked against the registered face')
+        self.assertEqual(self.told, ['Corrected work-from-home check-in ready for review'])
+
+    def test_it_needs_a_location_and_a_selfie(self):
+        self.assertEqual(self.code(lambda: self.correct(no_location=1)), 'location_needed')
+        self.assertEqual(self.code(lambda: self.correct(photo=None)), 'photo_needed')
+        self.assertEqual(self.saved, [])
+
+    def test_a_supervisor_is_refused(self):
+        self.assertEqual(self.code(lambda: self.correct(supervisor=True)), 'wfh_not_for_supervisors')
+
+    def test_without_the_approved_day_the_fence_holds_again(self):
+        self.assertEqual(self.code(lambda: self.correct(leave=None)), 'outside_fence')
+
+
+class OwnFaceLive(WFH):
+    def test_a_missing_live_reading_is_refused_never_passed(self):
+        fs = self.m.face_service
+        self.patch(fs, 'registered', lambda employee: True)
+        self.patch(fs, 'engine', lambda: Row(model_id='m'))
+        self.patch(fs, 'rules', lambda: {'match': 0.45, 'live_floor': 0.30, 'live_ok': 0.80})
+        self.patch(fs, 'own_face_score', lambda model, jpeg, employee: (0.9, None, [1.0]))
+        self.assertEqual(self.code(lambda: fs.check_own_face('EMP-1', b'')), 'not_live')
+        self.patch(fs, 'own_face_score', lambda model, jpeg, employee: (0.9, 0.95, [1.0]))
+        self.assertEqual(fs.check_own_face('EMP-1', b''), 0.9)
+
+
+class LeaveApprovedLater(WFH):
+    def test_a_leave_approved_after_the_entries_flags_them_and_tells_once_a_day(self):
+        w, f, fs = self.m.wfh, self.frappe, self.m.face_service
+        self.patch(w, 'is_supervisor', lambda user: user == 'sup@x')
+        self.patch(w, 'employee_user', lambda employee: 'sup@x')
+        self.patch(w, 'approved_day', lambda employee, day: None)
+        rows = [Row(name='FAE-1', attendance_date=date(2026, 12, 8), site='SITE-1', leave_day_flagged=0),
+                Row(name='FAE-2', attendance_date=date(2026, 12, 8), site='SITE-1', leave_day_flagged=0),
+                Row(name='FAE-3', attendance_date=date(2026, 12, 9), site='SITE-1', leave_day_flagged=1),
+                Row(name='FAE-4', attendance_date=date(2026, 12, 10), site='SITE-1', leave_day_flagged=0),
+                Row(name='FAE-5', attendance_date=date(2026, 12, 9), site='SITE-1', leave_day_flagged=0)]
+        asked = []
+        f.get_all = lambda doctype, filters=None, **k: asked.append(filters) or rows
+        set_values = []
+        f.db.set_value = lambda doctype, name, values, *a, **k: set_values.append((name, values))
+        told = []
+        self.patch(fs, 'site_approvers', lambda site: ['pm@x'])
+        self.patch(fs, 'tell', lambda people, title, doctype=None, name=None, skip=None: told.append(name))
+        leave = self.leave(status='Approved', docstatus=1, employee='EMP-S', half_day=1, half_day_date=date(2026, 12, 10))
+        w.on_submit_leave(leave)
+        self.assertEqual(asked[0]['captured_by'], 'sup@x')
+        self.assertEqual([n for n, _ in set_values], ['FAE-1', 'FAE-2', 'FAE-5'],
+                         'not the half day, not one already flagged')
+        self.assertEqual(set_values[0][1], {'leave_day_flagged': 1, 'leave_application': 'HR-LAP-1'})
+        self.assertEqual(told, ['FAE-1'], 'once for the 8th; the 9th was told when its first entry was flagged')
+        set_values.clear()
+        self.patch(w, 'is_supervisor', lambda user: False)
+        w.on_submit_leave(leave)
+        self.assertEqual(set_values, [], 'not a supervisor')
+
+    def test_a_cancelled_leave_takes_its_flags_back(self):
+        w, f = self.m.wfh, self.frappe
+        f.get_all = lambda doctype, filters=None, pluck=None, **k: (
+            ['FAE-1'] if filters == {'leave_application': 'HR-LAP-1', 'leave_day_flagged': 1} else [])
+        set_values = []
+        f.db.set_value = lambda doctype, name, values, *a, **k: set_values.append((name, values))
+        w.on_cancel_leave(self.leave(custom_work_from_home=0, docstatus=2))
+        self.assertEqual(set_values, [('FAE-1', {'leave_day_flagged': 0, 'leave_application': None})])
+
+
 class LeaveDay(WFH):
     def test_a_supervisors_entries_on_a_leave_day_are_flagged_and_the_project_manager_told_once(self):
         w, f, fs = self.m.wfh, self.frappe, self.m.face_service
@@ -324,6 +426,7 @@ class LeaveDay(WFH):
         hooks = (ROOT / 'erpnext_drive_integrations/custom_hr/hooks.py').read_text(encoding='utf-8')
         for doctype, event, name in (('Leave Application', 'validate', 'validate_leave'),
                                      ('Leave Application', 'before_submit', 'before_submit_leave'),
+                                     ('Leave Application', 'on_submit', 'on_submit_leave'),
                                      ('Leave Application', 'on_cancel', 'on_cancel_leave'),
                                      ('Attendance Request', 'validate', 'validate_attendance_request'),
                                      ('Field Attendance Entry', 'before_insert', 'flag_entry'),

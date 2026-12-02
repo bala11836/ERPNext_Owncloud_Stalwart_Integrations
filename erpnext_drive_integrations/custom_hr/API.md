@@ -411,8 +411,9 @@ check-in keeps the fence (`outside_fence`). Their own check-out works the same w
 
 Where `check_in_sites[].own_face_required` (P155: the site's "Face check at own check-in" is Required and face
 attendance is on), the selfie is always needed and checked against the person's own registered face on the server:
-refused with `face_not_registered` (no registered face), `own_face_not_matched` (below the match line), `not_live`,
-`no_clear_face`, `engine_off` or `engine_failed`. The entry keeps the score as `face_score`.
+refused with `face_not_registered` (no registered face), `own_face_not_matched` (below the match line), `not_live`
+(below the live line, or, since 2 December 2026, no live reading at all: never passed silently), `no_clear_face`,
+`engine_off` or `engine_failed`. The entry keeps the score as `face_score`.
 
 **On a day of approved work from home** (P174, part of P172; owner, 2 December 2026): when the shift's day lies within
 the work-from-home days of the person's approved leave application (Frappe HR's Leave Application, "Work from home",
@@ -442,6 +443,12 @@ then with a new `photo` checked against the person's own registered face, as a c
 
 Answers `name`, `state` (`Submitted`), `revision`, `location_missing`. The check-in time stays the first one; the
 entry goes to the site's approvers again and is never approved without one.
+
+**A work-from-home entry** (P174) is corrected by the work-from-home check-in's rule while the day's work from home is
+still approved: a real location, recorded and never fenced (`location_needed`, `location_inaccurate`), a new selfie
+(`photo_needed`) checked against the person's own registered face with the live check, never for a supervisor
+(`wfh_not_for_supervisors`); the answer carries `work_from_home: true`. When the day's work from home is no longer
+approved (the leave was cancelled), the entry loses its mark and is corrected as any own check-in, with the fence.
 
 ### `self_check_out` (POST)
 
@@ -511,7 +518,9 @@ person gets work from home only once someone else sets their leave approver on t
 **A supervisor's work on a day of approved leave** (they have no work from home): every Field Attendance Entry they
 record that day (`captured_by`, their own check-in included) is marked `leave_day_flagged` with the
 `leave_application`, and the site's project managers are told once a day (bell and Inbox: "A supervisor is working on
-a day of approved leave: their work today is flagged"). A half day of leave on that day is not flagged. Nothing is
+a day of approved leave: their work today is flagged"). A half day of leave on that day is not flagged. A leave
+approved **after** the supervisor recorded entries on its days flags those entries too, when it is submitted (and
+tells the project managers once for each day not told before); a cancelled leave takes its flags back. Nothing is
 refused: the project manager and HR decide.
 
 No settings: the decision names none, and each rule is the owner's.

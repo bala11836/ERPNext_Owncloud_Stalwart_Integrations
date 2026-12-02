@@ -421,8 +421,12 @@ in [`API.md`](API.md), "Work from home" and `self_check_in`.
   set themselves (Frappe's version log of their Employee record or department) does not count.
   `bootstrap` says `check_in_sites[].work_from_home_today`.
 - **A supervisor's work on a day of approved leave** is flagged on each entry they record (`leave_day_flagged`) and
-  the project managers of the site are told once that day.
-- Document events in `hooks.py` (Leave Application `validate`, `before_submit`, `on_cancel`; Attendance Request
+  the project managers of the site are told once that day; a leave approved after the entries exist flags them at its
+  submit, and a cancelled leave takes its flags back.
+- **A returned work-from-home entry** is corrected by the same rule as its check-in (`self_correct`), while the day is
+  still approved.
+- **The own check-in's face check** refuses a photograph without a live reading (`not_live`), never passes it.
+- Document events in `hooks.py` (Leave Application `validate`, `before_submit`, `on_submit`, `on_cancel`; Attendance Request
   `validate`; Field Attendance Entry `before_insert`, `after_insert`); the custom fields are made by `setup.install`.
   Register entry: `docs/upstream-customizations.md`, HRMS-7.
 - No settings: the decision names none and each rule is the owner's.

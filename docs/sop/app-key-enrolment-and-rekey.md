@@ -51,14 +51,14 @@ cannot submit, verify, approve or pay.
 
 - A check-in counts by the time it was taken, once it reaches the server. "Checked in, waiting to sync" (also a Poor
   GPS check-in waiting for the approver) counts as checked in for the grace window and the absent-day rule.
-- Online, the check-in photo is matched on the server. Offline, the phone matches it only against the person's own
-  face; an ordinary staff phone never holds anyone else's face (supervisors' phones keep their team's).
+- The check-in photo is matched on the server. Without signal, the phone keeps the photo, the time it was taken and
+  the cue, signed by the key, and sends them when it is back online; the server matches it then, or it goes to an
+  approver. An ordinary staff phone holds no face data at all; only the phones of people who mark or register teams
+  hold the team's face files.
 - Absent or on leave with activity that day: sessions end and the day is flagged at once; the key is suspended only
   after HR confirms.
 
-**Open questions for the owner (not decided yet):**
-- **Offline check-in** where the server cannot issue a cue: either accept it, signed by the key with the app's own
-  cue and always sent to an approver, or refuse offline check-in.
+**Open question for the owner (not decided yet):**
 - **Apple-group users without an app key:** whether they may approve from their iPhone's Apple sign-in until the
   Apple app exists.
 

@@ -35,8 +35,9 @@ discussion that led to a decision is not repeated here.
     allowed, always with the photo and the face match (owner, 2 December 2026);
   - the daily photo self check-in also carries a one-second random cue (blink, turn): online, the server issues a
     single-use cue (setting `check_in_cue_seconds`, default 30, range 10–120, owner-only) and the payload is signed
-    by the key. **Open (owner):** an offline check-in when no server cue is possible: accept it, key-signed with the
-    app's own cue (`cue_offline`) and always sent to an approver, or refuse offline check-in;
+    by the key. **Offline check-in is accepted** (owner, 2 December 2026): the phone keeps the photo, the capture
+    time and the app's own cue (`cue_offline`), signed by the key, and the server matches it on reconnect, or it goes
+    to an approver;
   - after a grace window from the shift start (admin setting, default 60 minutes, range 15–240), a person without a check-in today cannot
     submit, verify, approve or pay;
   - promoters are exempt from check-in, and from the two rules above and below, by an admin control (exempt by
@@ -46,8 +47,9 @@ discussion that led to a decision is not repeated here.
     2026; replaces "suspend at once");
   - an own check-in counts by its capture time once it arrives; "checked in, waiting to sync" (including a Poor GPS
     check-in waiting for the approver) counts as checked in for the grace cut-off and the absent-day rule;
-  - online own check-ins are matched on the server; offline, the phone matches only the person's own template.
-    Ordinary staff phones never download the site's faces; supervisors' phones keep the team gallery;
+  - own check-ins are matched **on the server** (online at once, offline on reconnect). **Ordinary staff phones hold
+    no face data at all**; the face files are only on the phones of people who mark or register teams (owner,
+    2 December 2026, replacing "the phone matches the person's own face offline");
   - **work from home** is requested and approved together with the leave application; on those days the check-in
     is taken away from the site (photo required, location recorded); supervisors cannot have it, and a
     supervisor's work while on leave without it is flagged;
@@ -77,8 +79,8 @@ discussion that led to a decision is not repeated here.
 - **Outside review (summarised):** it agreed with the phone binding and the attendance link, found the Bluetooth
   pulse unworkable, proposed confirming actions on the phone and a hard session cap, and pointed out that a face
   match at re-keying does not stop a friend's fingerprint added beforehand. Its engineering notes for the phone app
-  (load the face model only when the camera opens, a separate key for the face gallery, only the person's own face
-  on an ordinary phone) go to the app's developer.
+  (load the face model only when the camera opens, a separate key for the face gallery, no face data on an ordinary
+  staff phone) go to the app's developer.
 - **Where:** SOPs [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
   [second devices](sop/second-devices.md), [work from home](sop/work-from-home.md) and
   [promoters exempt from check-in](sop/promoters-check-in-exemption.md); the agreement

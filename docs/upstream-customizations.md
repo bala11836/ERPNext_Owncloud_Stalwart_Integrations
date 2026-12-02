@@ -1129,6 +1129,26 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   share or an assignment; the HR Head and the admin list all; the Employee form hides the pay fields from everyone but
   the HR Head and the admin.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
+### HRMS-7 Work from home on the Leave Application (P174)
+
+- **What and why:** work from home is asked and decided with the leave application (P174, part of P172; owner,
+  2 December 2026). Custom fields on Leave Application after `description` (`custom_wfh_section`,
+  `custom_work_from_home`, `custom_wfh_from_date`, `custom_wfh_to_date`, `custom_wfh_column`,
+  `custom_wfh_leave_only`, `custom_wfh_status`, `custom_wfh_decided_by`, `custom_wfh_decided_at`); document events on
+  Leave Application (`validate`, `before_submit`, `on_submit`: a supervisor's entries on the leave's days flagged,
+  `on_cancel`: those flags taken back) and on Attendance Request (`validate`: "Work From Home" refused for
+  supervisors).
+- **Relies on:** HRMS's approval being the submit with `status` Approved or Rejected (`on_submit` refuses Open and
+  Cancelled); `leave_approver` on the application; the Employee's `leave_approver` and the Department's
+  `leave_approvers` (Department Approver rows, `parentfield` `leave_approvers`) as the approvers on record; that
+  `validate` runs before `before_submit` at a submit, also through a workflow; Attendance Request's `reason` value
+  "Work From Home"; the Leave Application fields `half_day` and `half_day_date`.
+- **How:** `custom_hr/work_from_home.py` (fields made by `custom_hr/setup.py` on every migrate), `custom_hr/hooks.py`.
+- **Upgrade:** **re-check** on test: the anchor `description`, a leave application with work from home approved by the
+  leave approver and refused for HR, an Attendance Request "Work From Home" for a supervisor. **Loud** if HRMS adds a
+  way to approve a leave without a submit, or renames the approver fields.
+- **Tests:** `tests/test_work_from_home.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`).

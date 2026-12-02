@@ -4,13 +4,12 @@ The ERP calls the sign-in service (authentik) with the same issuing account as p
 config `cloud_signup_authentik` (url, token), filled from the private deployment profile, never from code. The calls
 are the sign-in service's `integrations/authentik/app-keys/CONTRACT.md` section 8 (P173, the sign-in half):
 
-* **Commands** through one policy, `app-keys-command`, and authentik's policy test API: found once
-  (`GET /api/v3/policies/all/?search=app-keys-command`, the exact name), then
-  `POST /api/v3/policies/all/<pk>/test/` with `{"user": <person pk>, "context": {"action", "reason"}}`. A success is
-  `passing` true with `APP_KEYS_OK {json}`; a refusal `passing` false with `APP_KEYS_REFUSED <code>` (`caller`,
-  `command`, `reason`, `user-not-allowed`, `user-protected`, `suspension-by-admin`).
-  * `suspend_key(user, reason)`, `lift_suspension(user, reason)`, `end_second_device_sessions(user, reason)`,
-    `status(user)`.
+* **Commands** through the access check of one application, `app-keys-commands` (its policy `app-keys-command`
+  does the work and checks the caller): `GET /api/v3/core/applications/app-keys-commands/check_access/?person=<pk>&
+  action=<action>&reason=<why>`. The answer is `{"passing": true|false}` and nothing more for the ERP's account; a
+  suspension is confirmed on the person (`attributes.app_keys_suspension`).
+  * `suspend_key(user, reason)`, `lift_suspension(user, reason)`, `end_second_device_sessions(user, reason)`;
+    `suspension(user)` reads the record.
 * **The phone key's public key** (8.3): `GET /api/v3/core/users/<pk>/`, `attributes.app_keys[<key pk>]` with
   `kind` `phone`: `public_key_spki` (DER, standard base64), kept in the cache for `KEY_CACHE_SECONDS` and forgotten
   on a suspension or a lift.
@@ -19,15 +18,14 @@ The person is found by user name (`GET /api/v3/core/users/?username=`), their ma
 `signup.username`). No token, key or link is ever put into an error or a log line.
 """
 import base64
-import json
 import urllib.parse
 
 import frappe
 
 CONFIG_KEY = 'cloud_signup_authentik'
 KEY_CACHE_SECONDS = 600
-POLICY = 'app-keys-command'
-ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions', 'status')
+APPLICATION = 'app-keys-commands'
+ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions')
 REASON_MAX = 280
 
 
@@ -70,27 +68,6 @@ def _client_call(method, path, data=None):
         raise Unavailable(str(error)) from None
 
 
-def policy_pk():
-    """The command policy's pk, found once and kept in the cache."""
-    key = 'p172:app-keys-command-pk'
-    try:
-        found = frappe.cache.get_value(key)
-    except Exception:  # noqa: BLE001
-        found = None
-    if found:
-        return found
-    rows = (_client_call('GET', 'policies/all/?' + urllib.parse.urlencode({'search': POLICY})) or {}).get(
-        'results') or []
-    exact = [row for row in rows if row.get('name') == POLICY and row.get('pk')]
-    if len(exact) != 1:
-        raise Unavailable('The sign-in service has no app-keys command yet.')
-    try:
-        frappe.cache.set_value(key, str(exact[0]['pk']), expires_in_sec=24 * 3600)
-    except Exception:  # noqa: BLE001
-        pass
-    return str(exact[0]['pk'])
-
-
 def person_pk(user):
     from erpnext_drive_integrations.phone_app import signup_authentik
     try:
@@ -108,24 +85,28 @@ def reason_text(reason):
     return text or 'ERP'
 
 
-def command(user, action, reason=None):
-    """One command; answers the APP_KEYS_OK object, or raises Refused (its code) or Unavailable."""
+def command(user, action, reason):
+    """One command: True when the sign-in service did it; Refused when it said no (it gives the ERP no code: the
+    reason is in its event log, `custom_app_keys`); Unavailable when it could not be asked."""
     if action not in ACTIONS:
         raise ValueError(action)
-    context = {'action': action}
-    if action != 'status':
-        context['reason'] = reason_text(reason)
-    answer = _client_call('POST', f'policies/all/{urllib.parse.quote(policy_pk(), safe="")}/test/',
-                          {'user': person_pk(user), 'context': context}) or {}
-    messages = [str(m) for m in answer.get('messages') or []]
-    if answer.get('passing') is True and messages and messages[0].startswith('APP_KEYS_OK'):
-        body = messages[0][len('APP_KEYS_OK'):].strip()
-        try:
-            return json.loads(body) if body else {}
-        except ValueError:
-            return {}
-    refused = next((m for m in messages if m.startswith('APP_KEYS_REFUSED')), '')
-    raise Refused(refused[len('APP_KEYS_REFUSED'):].strip() or 'unknown')
+    query = urllib.parse.urlencode({'person': person_pk(user), 'action': action, 'reason': reason_text(reason)})
+    answer = _client_call('GET', f'core/applications/{APPLICATION}/check_access/?{query}') or {}
+    if answer.get('passing') is True:
+        return True
+    raise Refused('refused')
+
+
+def person(user):
+    pk = person_pk(user)
+    return pk, _client_call('GET', f'core/users/{urllib.parse.quote(str(pk), safe="")}/') or {}
+
+
+def suspension(user):
+    """The suspension the sign-in service records on the person (`attributes.app_keys_suspension`), or None."""
+    _, found = person(user)
+    record = (found.get('attributes') or {}).get('app_keys_suspension')
+    return record or None
 
 
 def _key_cache(user):
@@ -140,21 +121,24 @@ def forget_key(user):
 
 
 def suspend_key(user, reason):
+    """Suspend, then confirm it on the person: a passing answer without the record is not taken as done."""
     forget_key(user)
-    return command(user, 'suspend', reason)
+    command(user, 'suspend', reason)
+    if not suspension(user):
+        raise Unavailable('The sign-in service did not record the suspension.')
+    return True
 
 
 def lift_suspension(user, reason):
     forget_key(user)
-    return command(user, 'lift_suspension', reason)
+    command(user, 'lift_suspension', reason)
+    if suspension(user):
+        raise Unavailable('The sign-in service still records the suspension.')
+    return True
 
 
 def end_second_device_sessions(user, reason='erp'):
     return command(user, 'end_second_device_sessions', reason)
-
-
-def status(user):
-    return command(user, 'status')
 
 
 def phone_public_key(user):
@@ -166,9 +150,8 @@ def phone_public_key(user):
         found = None
     if isinstance(found, dict):
         return found
-    pk = person_pk(user)
-    person = _client_call('GET', f'core/users/{urllib.parse.quote(str(pk), safe="")}/') or {}
-    records = ((person.get('attributes') or {}).get('app_keys') or {})
+    _, found = person(user)
+    records = ((found.get('attributes') or {}).get('app_keys') or {})
     phones = [r for r in (records.values() if isinstance(records, dict) else []) if isinstance(r, dict)
               and r.get('kind') == 'phone' and r.get('public_key_spki')]
     if len(phones) != 1:

@@ -2,10 +2,12 @@
 
 **State:** the business system's half (P173 "server rules" for P172) is built on branch `p173/erp-rules`, tested
 by the unit tests, **not deployed**. The sign-in service's half (the claim `unformat_device`, the `app-keys-command`
-policy with suspend, lift and end the second devices, the enrolled key's public key) is its `CONTRACT.md` section 8
-(branch `p173/signin-devices`), which `custom_hr/signin_service.py` follows. Until the app's signature-counter rule is
+access check of the application `app-keys-commands` for suspend, lift and end the second devices, the suspension
+read on the person, the enrolled key's public key) is its `CONTRACT.md` section 8 (branch `p173/signin-devices`,
+16f0edd), which `custom_hr/signin_service.py` follows. Until the app's signature-counter rule is
 confirmed there, every app sign-in is `qr`: nothing is the phone on the test site yet. Work from home (P174) is
-built by its own item: until it is on the site, nobody has approved work from home. Last checked against the code:
+joined in the test round: an approved day (`work_from_home.approved_day`) is not "away" for the absent-day rule, and a
+check-in from home follows every rule of an own check-in except the fence. Last checked against the code:
 2 December 2026.
 
 ## 1. What it is for, and who uses it
@@ -24,8 +26,8 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
 ## 2. Setting it up from scratch
 
 1. **The sign-in service** sends the claim `unformat_device` (`phone`, `tablet`, `qr`, `apple`) and `auth_time` in the
-   ERP's ID token, and `groups` (already mapped); the issuing account `erp-signup-issuer` may call the policy
-   `app-keys-command` (its CONTRACT.md 8.2).
+   ERP's ID token, and `groups` (already mapped); the issuing account `erp-signup-issuer` runs the access check of the
+   application `app-keys-commands` (its CONTRACT.md 8.2; no extra right).
 2. **Site config** (from the private profile): `cloud_signup_authentik` (the issuing account the business system
    already uses for phone sign-up) and `cloud_apple_exception_group` (the Apple exception group's name, from the
    private companion).
@@ -96,7 +98,8 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
   `custom_hr/presence_hooks.py`: the hooks, loaded always (root `hooks.py`, beside the pay privacy hooks);
 - `portal/sso.py` (`claim_device`, `session_device`, `apple_member`, `end_sessions`, the second-device slot) and
   `portal/mobile.py` (the device on the phone app's codes and tokens, `end_tokens`);
-- `custom_hr/signin_service.py`: the sign-in service's calls (its CONTRACT.md 8.2 and 8.3);
+- `custom_hr/signin_service.py`: the sign-in service's calls (its CONTRACT.md 8.2 and 8.3: `check_access` of
+  `app-keys-commands`, answered `passing` only; a suspension confirmed on the person);
 - `custom_hr/service.py` (`self_capture`, `self_correct`), `custom_hr/api.py` (`check_in_cue`, `phone_heartbeat`,
   `presence_incidents`, `presence_incident_decide`);
 - `notifications/entry_points.py`: the paying routes that may queue work (bulk submit, `run_doc_method`, REST

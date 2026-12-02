@@ -49,6 +49,9 @@
     "check_out_time",
     "checkout_method",
     "checkout_outside_fence",
+    "work_from_home",
+    "leave_application",
+    "leave_day_flagged",
     "captured_by_removed",
     "other_team_mark",
     "face_chosen_by",
@@ -459,6 +462,33 @@
       "read_only": 1,
       "no_copy": 1,
       "description": "A project manager's own check-out away from the site (official work; owner, 1 December 2026): accepted, and HR or the admin confirms it."
+    },
+    {
+      "fieldname": "work_from_home",
+      "label": "Work from home (approved with the leave)",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "P174 (owner, 2 December 2026): an own check-in on a day of approved work from home. Taken away from the site: the selfie checked against the registered face, the location recorded, not fenced."
+    },
+    {
+      "fieldname": "leave_application",
+      "label": "Leave application",
+      "fieldtype": "Link",
+      "options": "Leave Application",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "The leave application whose work from home this check-in used, or the approved leave of a flagged supervisor's day."
+    },
+    {
+      "fieldname": "leave_day_flagged",
+      "label": "A supervisor's work on a day of approved leave",
+      "fieldtype": "Check",
+      "default": "0",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "P174: recorded by a supervisor on a day of their approved leave (supervisors cannot work from home). The project manager is told."
     },
     {
       "fieldname": "captured_by_removed",

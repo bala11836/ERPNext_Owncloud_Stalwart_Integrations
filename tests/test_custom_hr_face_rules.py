@@ -46,6 +46,7 @@ def parse(value=None, *rest):
 def fake_frappe():
     frappe = types.ModuleType('frappe')
     frappe.conf, frappe._ = {}, (lambda text: text)
+    frappe.whitelist = lambda **kw: (lambda function: function)  # P177's site_boundary_service is imported by the services
     frappe.local = types.SimpleNamespace(response={})
     frappe.session = types.SimpleNamespace(user='sup@x')
     frappe.PermissionError, frappe.ValidationError, frappe.DoesNotExistError = PermissionError, Refused, LookupError
@@ -889,10 +890,12 @@ class OwnFace(Base):
     def test_self_capture_checks_it_at_every_site(self):
         source = (HR / 'service.py').read_text(encoding='utf-8')
         own = source.split('def self_capture(')[1].split('\ndef ')[0]
+        self.assertIn('photo,proof,own_score=own_photo_proof(data,employee)', own)
+        self.assertLess(own.index('own_photo_proof('), own.index('save(doc)'))
+        own = source.split('def own_photo_proof(')[1].split('\ndef ')[0]  # the selfie and the face, shared
         self.assertIn("fail_rule(domain.own_photo_needed,False,bool(data.get('photo')))", own, 'a selfie, always')
         self.assertIn('own_score=face_service.check_own_face(employee,photo)', own)
         self.assertNotIn('self_photo_optional', own)
-        self.assertLess(own.index('check_own_face('), own.index('save(doc)'))
 
 
 # ---------- 7. the codes and the papers ----------

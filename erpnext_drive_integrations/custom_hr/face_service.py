@@ -860,7 +860,12 @@ def check_own_face(employee, jpeg):
     if found is None:  # registered with an earlier face model
         refuse('Your face must be registered again for your check-in. Ask HR.', 'face_not_registered')
     score, live, _ = found
-    if live is not None and not (live >= limits['live_floor']):
+    # P172 review: a face engine that gives no live reading is refused, never passed silently (an own check-in is the
+    # day's proof of presence).
+    if live is None:
+        refuse('The live-face check is not available on this server, so this check-in cannot be taken. Tell HR.',
+               'not_live')
+    if not (live >= limits['live_floor']):
         refuse(face.PHOTO_OF_A_PHOTO, 'not_live')
     if score < limits['match']:
         refuse('This selfie does not look like your registered face. Take it again facing the camera, in good light.',

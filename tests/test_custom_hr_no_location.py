@@ -85,7 +85,8 @@ class Rule(More):
             self.assertIn('domain.no_location_rule', body, name)
             self.assertLess(body.index('domain.no_location_rule'), body.index(before), name)
         # P172: every own check-in's selfie is checked against the person's own face (no site switch).
-        self.assertIn("own_score=face_service.check_own_face(employee,photo)", source('service', 'self_capture'))
+        self.assertIn("photo,proof,own_score=own_photo_proof(data,employee)", source('service', 'self_capture'))
+        self.assertIn("own_score=face_service.check_own_face(employee,photo)", source('service', 'own_photo_proof'))
         self.assertIn('doc=lock_entry_for_submission(', source('service', 'self_checkout'),
                       'the employee before the entry, as every other writer')
         correct = source('service', 'self_correct')

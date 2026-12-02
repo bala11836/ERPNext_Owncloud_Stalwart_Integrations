@@ -680,6 +680,16 @@ def self_capture(data):
     if frappe.db.exists('Field Attendance Entry',{'request_id':request_id}):stop('This request identifier is already used.','request_id_used')
     if domain.flag(data.get('mock_location')):made_up_location(site,worker,user)
     from erpnext_drive_integrations.custom_hr import face_service
+    # P174 (owner, 2 December 2026): on a day of work from home approved with the leave application, the check-in is
+    # taken away from the site: the selfie checked against the registered face, the location recorded, not fenced.
+    # Never for a supervisor (wfh_not_for_supervisors).
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    wfh_leave=work_from_home.check_in(employee,user,day)
+    if wfh_leave:
+        # P172 with P174: work from home skips only the fence; the photo from the key phone, signed by its key, with
+        # the cue (online the server's, offline the app's own), and the face match are the same as at the site.
+        photo,proof,own_score=own_photo_proof(data,employee)
+        return wfh_check_in(data,user,employee,worker,site,details,request_id,at,wfh_leave,photo,proof,own_score)
     # Owner, 2 December 2026 (1.10, 1.11): no location only at a "Poor GPS site", and there always with the selfie
     # checked against the person's own registered face with the live check. Checked before anything is kept.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -690,21 +700,7 @@ def self_capture(data):
     # A site approver (project manager) checking in at their own site (owner, 1 December 2026): no fence, because
     # they go out on official work; away from the site or without a location, HR or the admin confirms it.
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
-    fail_rule(domain.own_photo_needed,False,bool(data.get('photo')))
-    photo=decode_photo(data['photo']) if data.get('photo') else None
-    from erpnext_drive_integrations.custom_hr import presence
-    proof=presence.check_in_proof(data,photo)
-    if proof.get('cue_offline'):
-        # Owner, 2 December 2026: a check-in taken without signal is kept and matched by the server when it arrives,
-        # counted by its capture time; one the server cannot match goes to an approver, with the reason.
-        try:
-            own_score=face_service.check_own_face(employee,photo);proof['own_face_problem']=None
-        except (frappe.ValidationError,frappe.PermissionError):
-            response=getattr(frappe.local,'response',{}) or {}
-            proof['own_face_problem']=str(response.pop('code',None) or 'own_face_not_matched')[:40]
-            own_score=None;frappe.clear_messages()
-    else:
-        own_score=face_service.check_own_face(employee,photo)
+    photo,proof,own_score=own_photo_proof(data,employee)
     outside=False
     if own_site_approver:
         lat,lon,accuracy,missing,outside=fail_rule(domain.approver_own_location,domain.flag(data.get('no_location')),
@@ -740,11 +736,64 @@ def self_capture(data):
     return self_answer(doc)
 
 
+def own_photo_proof(data,employee):
+    """An own check-in's selfie (always), its proof from the key phone (signed by its key, with the cue: presence.
+    check_in_proof) and the face match. Online the match must pass; a check-in taken without signal is kept and
+    matched when it arrives, counted by its capture time, and one the server cannot match goes to an approver with
+    the reason (owner, 2 December 2026). Answers (photo, proof fields for the entry, the face score)."""
+    from erpnext_drive_integrations.custom_hr import face_service, presence
+    fail_rule(domain.own_photo_needed,False,bool(data.get('photo')))
+    photo=decode_photo(data['photo']) if data.get('photo') else None
+    proof=presence.check_in_proof(data,photo)
+    if proof.get('cue_offline'):
+        try:
+            own_score=face_service.check_own_face(employee,photo);proof['own_face_problem']=None
+        except (frappe.ValidationError,frappe.PermissionError):
+            response=getattr(frappe.local,'response',{}) or {}
+            proof['own_face_problem']=str(response.pop('code',None) or 'own_face_not_matched')[:40]
+            own_score=None;frappe.clear_messages()
+    else:
+        own_score=face_service.check_own_face(employee,photo)
+    return photo,proof,own_score
+
+
+def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,photo,proof,own_score):
+    """An own check-in on an approved work-from-home day (P174): a real location, accurate enough, recorded and never
+    refused by the fence; the selfie always, checked against the person's own registered face with the live check;
+    marked `work_from_home` with its leave application. It goes to the site's approvers as any own check-in (approved
+    at once only where the site needs no approval), never to HR's away confirmation: the leave approver already
+    approved the day away."""
+    from erpnext_drive_integrations.custom_hr import wfh_rules
+    lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
+        data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
+        float(site.radius_m or 0))
+    captured_at,gps_time=moment(data,with_gps=True)
+    remarks=str(data.get('remarks') or '').strip()
+    if len(remarks)>2000:stop('Keep remarks under 2,000 characters.','remarks_too_long')
+    day=details['attendance_date']
+    doc=frappe.get_doc(dict(doctype='Field Attendance Entry',entry_type='Self',attendance_key=key(employee,day,details['name']),
+        request_id=request_id,last_capture_id=request_id,employee=employee,employee_name=worker.employee_name,site=site.name,
+        project=site.project,company=worker.company,attendance_date=day,shift=details['name'],captured_by=user,
+        responsible_supervisor=user,captured_at=captured_at,revision=1,state='Submitted',attendance_status='Present',
+        work_mode='Not applicable',remarks=remarks,latitude=lat,longitude=lon,accuracy_m=accuracy,gps_captured_at=gps_time,
+        location_missing=0,outside_fence=cint(outside),hr_confirmation_required=0,face_score=own_score,
+        work_from_home=1,leave_application=leave,
+        check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime(),**proof))
+    mark_offline(doc,data);save(doc)
+    from frappe.utils.file_manager import save_file
+    doc.photo=save_file(f'field-{doc.name}-1.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
+    own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
+    if not approve_without_review(doc,own_site_approver):
+        notify_approvers(doc,user,'Work-from-home check-in ready for review')
+    return self_answer(doc)
+
+
 def self_answer(doc,repeated=False):
     """The answer to an own check-in (the same on a resend, P157)."""
     out={'name':doc.name,'state':doc.state,'check_in_time':str(doc.check_in_time),'captured_offline':doc.captured_offline,
          'shift':doc.shift,'attendance_date':str(doc.attendance_date),'location_missing':bool(doc.location_missing),
-         'outside_fence':bool(doc.get('outside_fence')),'hr_confirmation_required':bool(doc.get('hr_confirmation_required'))}
+         'outside_fence':bool(doc.get('outside_fence')),'hr_confirmation_required':bool(doc.get('hr_confirmation_required')),
+         'work_from_home':bool(doc.get('work_from_home'))}
     if repeated:out['repeated']=True
     return out
 
@@ -872,6 +921,18 @@ def self_correct(data):
     check_revision(doc,data.get('revision'))
     site=frappe.get_doc('Field Site',doc.site)
     if domain.flag(data.get('mock_location')):made_up_location(site,frappe.get_doc('Employee',doc.employee),user)
+    # P174: a work-from-home entry's correction follows the work-from-home check-in's rule (decided before the fence),
+    # while the day's work from home is still approved; otherwise the entry is an ordinary own check-in again.
+    # P172: a correction is signed by the key phone's key with the cue, as a check-in (also one from home).
+    from erpnext_drive_integrations.custom_hr import presence
+    correction_photo=decode_photo(data['photo']) if data.get('photo') else None
+    doc.update(presence.check_in_proof(data,correction_photo))
+    if doc.get('work_from_home'):
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        leave=work_from_home.check_in(doc.employee,user,doc.attendance_date)
+        if leave:
+            return wfh_correct(doc,data,user,site,reason,leave)
+        doc.work_from_home=0;doc.leave_application=None;doc.outside_fence=0
     # Owner, 2 December 2026 (1.10, 1.11): a correction to "no location" only at a "Poor GPS site", and then with a new
     # selfie checked against the person's own registered face, as a check-in without a location.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -908,6 +969,32 @@ def _own_from_key_phone(sentence):
         stop(sentence,presence_rules.PHONE_ONLY,frappe.PermissionError)
 
 
+def wfh_correct(doc,data,user,site,reason,leave):
+    """A returned work-from-home check-in put right (P174), as the work-from-home check-in: a real location, recorded
+    and never fenced; a new selfie checked against the person's own registered face with the live check. It goes back
+    to the approvers. Defensive: nobody returns an entry since 1 December 2026 (`return_off`), so only an entry returned
+    before could reach it, and work from home began on 2 December; it keeps the rule whole if returns come back."""
+    from erpnext_drive_integrations.custom_hr import face_service, wfh_rules
+    lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
+        data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
+        float(site.radius_m or 0))
+    fail_rule(wfh_rules.selfie_needed,bool(data.get('photo')))
+    photo=decode_photo(data['photo'])
+    doc.face_score=face_service.check_own_face(doc.employee,photo)
+    gps_time=moment(data,with_gps=True)[1]
+    place='no location' if doc.get('location_missing') else f'{doc.latitude}, {doc.longitude} (within {doc.accuracy_m} m)'
+    doc.add_comment('Info',f'Before the correction (revision {doc.revision}): place {place}; '
+                           f'returned with: {frappe.utils.escape_html(doc.review_remarks or "")}')
+    doc.latitude,doc.longitude,doc.accuracy_m,doc.gps_captured_at=lat,lon,accuracy,gps_time
+    doc.location_missing=0;doc.outside_fence=cint(outside);doc.leave_application=leave
+    doc.remarks=reason;doc.state='Submitted';doc.submitted_at=now_datetime()
+    doc.revision+=1;save(doc)
+    from frappe.utils.file_manager import save_file
+    doc.photo=save_file(f'field-{doc.name}-{doc.revision}.jpg',photo,'Field Attendance Entry',doc.name,is_private=1).file_url;save(doc)
+    notify_approvers(doc,user,'Corrected work-from-home check-in ready for review')
+    return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':False,'work_from_home':True}
+
+
 def self_checkout(data):
     """The employee's own check-out: location inside the site's fence (or "no location", which is written on the
     check-out, only at a "Poor GPS site": owner, 2 December 2026, `location_needed` elsewhere) and the server's (or
@@ -925,6 +1012,8 @@ def self_checkout(data):
     # Q5 (owner, 1 December 2026): a project manager's own check-out at their own site is treated as their check-in:
     # away from the site or without a location it is accepted, marked, and HR or the admin confirm it (hr_confirm).
     fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
+    if doc.get('work_from_home'):
+        return wfh_check_out(doc,data,site)  # P174: decided before the fence, which it never meets
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
     rule=domain.approver_own_location if own_site_approver else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
@@ -953,6 +1042,22 @@ def self_checkout(data):
     # 4.6 (#225): whether this check-out waits for HR, not the entry's mark from a check-in HR already confirmed.
     return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method,
             'outside_fence':outside,'hr_confirmation_required':hr_needed}
+
+
+def wfh_check_out(doc,data,site):
+    """The check-out of a work-from-home day (P174): where the person is, located (`location_needed` without), accurate
+    enough, never refused by the fence and never waiting for HR; `checkout_method` says `, work from home`."""
+    from erpnext_drive_integrations.custom_hr import wfh_rules
+    _,_,_,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
+        data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
+        float(site.radius_m or 0))
+    out_at=moment(data,with_gps=True)[0]
+    doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
+                                 get_datetime(doc.auto_checkout_at) if doc.auto_checkout_at else None)
+    doc.checkout_method=('Self check-out (offline)' if data.get('offline') else 'Self check-out')+', work from home'
+    doc.revision+=1;save(doc)
+    return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method,
+            'outside_fence':bool(outside),'hr_confirmation_required':False}
 
 
 def review_many(names,decision,remarks=''):
@@ -989,6 +1094,27 @@ def existing_attendance(doc):
 
 def hr_attendance(doc):
     """Create and submit the HR Attendance for an entry and mark the entry approved (the caller saves it)."""
+    if doc.get('work_from_home'):
+        # P174: the entry was never fenced, so it is approved only while the day's work from home still is (a leave
+        # cancelled while the entry waits makes it unapprovable: rejected, the day is put right in its attendance
+        # exception). The leave that approves it now counts (an amended leave replaces the cancelled one).
+        from erpnext_drive_integrations.custom_hr import work_from_home
+        leave=work_from_home.approved_day(doc.employee,doc.attendance_date)
+        if not leave:
+            stop('This check-in was taken away from the site on a day of work from home that is no longer approved. '
+                 'Reject it; the day is put right in its attendance exception.','wfh_not_approved')
+        doc.leave_application=leave
+        # P174: Frappe HR made the day's attendance when the leave was approved ("On Leave", any shift). The approved
+        # work-from-home check-in is linked to it, never a second attendance beside it (Frappe HR refuses a second
+        # record on a date); whether the day stays leave is Frappe HR's leave record, unchanged here.
+        leave_day=frappe.db.get_value('Attendance',{'employee':doc.employee,'attendance_date':doc.attendance_date,
+            'docstatus':1,'status':'On Leave','leave_application':doc.get('leave_application')},'name')
+        if leave_day:
+            doc.attendance=leave_day;doc.state='Approved'
+            return
+        if frappe.db.exists('Attendance',{'employee':doc.employee,'attendance_date':doc.attendance_date,'docstatus':['<',2]}):
+            stop('HR attendance of another kind already exists for this day. HR puts the day right; nothing was '
+                 'overwritten.','attendance_exists')
     attendance=frappe.get_doc(dict(doctype='Attendance',employee=doc.employee,company=doc.company,
         attendance_date=doc.attendance_date,shift=doc.shift,status=doc.attendance_status,custom_field_entry=doc.name,custom_field_project=doc.project))
     if attendance.meta.has_field('project'):attendance.project=doc.project

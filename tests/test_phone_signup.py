@@ -109,6 +109,8 @@ def _match(row, filters):
                 return False
             if op == 'is' and (value == 'set') != bool(have):
                 return False
+            if op == '>=' and (have is None or have < value):
+                return False
         elif have != want:
             return False
     return True
@@ -624,18 +626,23 @@ class Request(unittest.TestCase):
         self.assertEqual(code_of(lambda: mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL))[0],
                          'rate_limited')
 
-    def test_only_the_two_open_calls_and_the_invitation_page_pass_the_sign_in_gateway(self):
+    def test_only_the_open_calls_and_the_invitation_page_pass_the_sign_in_gateway(self):
         import yaml
         root = Path(__file__).resolve().parents[1]
         http = yaml.safe_load((root / 'deployment/config/proxy/cloud-native-clients.yaml').read_text())['http']
         mine = {n: r for n, r in http['routers'].items() if 'signup' in n}
-        self.assertEqual(sorted(mine), ['cloud-native-signup-invite', 'cloud-native-signup-request',
-                                        'cloud-native-signup-status'])
-        expect = {'cloud-native-signup-request': ('/api/method/erpnext_drive_integrations.phone_app.mobile_signup.request',
-                                                  'POST'),
-                  'cloud-native-signup-status': ('/api/method/erpnext_drive_integrations.phone_app.mobile_signup.status',
-                                                 'POST'),
+        self.assertEqual(sorted(mine), ['cloud-native-signup-invite', 'cloud-native-signup-rekey-cue',
+                                        'cloud-native-signup-rekey-face', 'cloud-native-signup-rekey-request',
+                                        'cloud-native-signup-request', 'cloud-native-signup-status'])
+        call = '/api/method/erpnext_drive_integrations.phone_app.mobile_signup.'
+        expect = {'cloud-native-signup-request': (call + 'request', 'POST'),
+                  'cloud-native-signup-status': (call + 'status', 'POST'),
+                  'cloud-native-signup-rekey-request': (call + 'rekey_request', 'POST'),
+                  'cloud-native-signup-rekey-cue': (call + 'rekey_cue', 'POST'),
+                  'cloud-native-signup-rekey-face': (call + 'rekey_face', 'POST'),
                   'cloud-native-signup-invite': (rules.INVITE_PATH, 'GET')}
+        source = (root / 'erpnext_drive_integrations/phone_app/mobile_signup.py').read_text(encoding='utf-8')
+        self.assertEqual(source.count('allow_guest=True'), 5, 'every open call has its route, and no other is open')
         for name, (path, method) in expect.items():
             rule = ' '.join(mine[name]['rule'].split())
             self.assertIn(f'Path(`{path}`)', rule)
@@ -678,6 +685,45 @@ class Decisions(unittest.TestCase):
         fake.session.user = 'Guest'
         return mobile_signup.status(signup_id=self.answer['signup_id'], install_id=install)
 
+    def test_p1_one_more_fetch_by_the_same_install_within_the_window_logged(self):
+        self.confirm()
+        self.approve()
+        first = self.status()['invitation_url']
+        self.assertEqual(code_of(lambda: self.status(OTHER_INSTALL))[0], 'not_found', 'never another install')
+        NOW[0] += timedelta(minutes=10)
+        self.assertEqual(self.status()['invitation_url'], first, 'within 10 minutes: the same link again')
+        row = TABLES['Phone Sign-up Request'][self.name]
+        self.assertTrue(row['link_refetched_at'])
+        self.assertNotIn('inv-', json.dumps(row, default=str), 'the token is still never stored')
+        notes = [c['content'] for c in TABLES.get('Comment', {}).values() if c.get('reference_name') == self.name]
+        self.assertEqual(len(notes), 2, 'both fetches are logged on the request')
+        self.assertNotIn('inv-', ' '.join(notes), 'the log holds no link')
+        self.assertNotIn('invitation_url', self.status(), 'once only')
+
+    def test_p1_no_fetch_after_the_window_or_once_the_invitation_was_used(self):
+        self.confirm()
+        self.approve()
+        self.status()
+        NOW[0] += timedelta(minutes=10, seconds=1)
+        self.assertNotIn('invitation_url', self.status(), 'after 10 minutes: none')
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+        self.confirm()
+        self.approve()
+        self.status()
+        SERVICE[0].invitations.clear()  # used: the sign-in service removes a single-use invitation
+        self.assertNotIn('invitation_url', self.status(), 'used or gone: nothing to hand again')
+        self.assertFalse(TABLES['Phone Sign-up Request'][self.name].get('link_refetched_at'))
+
+    def test_p1_the_window_is_a_setting_with_a_range_owner_only(self):
+        spec = rules.SETTING['link_refetch_minutes']
+        self.assertEqual((spec['default'], spec['low'], spec['high'], spec.get('owner_only')), (10, 1, 30, True))
+        self.assertTrue(rules.may_fetch_again(NOW[0], None, NOW[0] + timedelta(minutes=10), 10))
+        self.assertFalse(rules.may_fetch_again(NOW[0], None, NOW[0] + timedelta(minutes=11), 10))
+        self.assertFalse(rules.may_fetch_again(NOW[0], NOW[0], NOW[0], 10), 'only once')
+        self.assertFalse(rules.may_fetch_again(None, None, NOW[0], 10))
+
     def test_the_whole_way_first_phone(self):
         as_user('pm@example.com')
         listed = signup.pending()['items']
@@ -713,7 +759,10 @@ class Decisions(unittest.TestCase):
         self.assertRegex(first['invitation_url'],
                          r'^https://erp\.example\.com/erp-mobile-invite#itoken=inv-[0-9a-f-]+&flow=erp-mobile-enrollment$')
         again = self.status()
-        self.assertNotIn('invitation_url', again, 'a replayed status call gets no link')
+        self.assertEqual(again['invitation_url'], first['invitation_url'],
+                         'P1: the same install fetches the lost answer once more, the same invitation')
+        self.assertNotIn('invitation_url', self.status(), 'and never a third time')
+        self.assertEqual(len(SERVICE[0].invitations), 1, 'no second invitation was made')
         # A key of the app the sign-in service's rule did not accept (an unfinished step) is no enrolment.
         SERVICE[0].key('k-half', 7, accepted=False)
         NOW[0] += timedelta(minutes=1)
@@ -974,6 +1023,370 @@ class Decisions(unittest.TestCase):
     def test_a_decision_is_refused_without_sign_in(self):
         as_user('Guest')
         self.assertEqual(code_of(lambda: signup.pending())[0], 'not_signed_in')
+
+
+# ---------- the re-key (P172) ----------
+
+def face_photo(person=100, turn=0, live=200):
+    """A photo the fake engine reads: red names the person (100 the registered one), green the head turn (100
+    straight, 160 turned to the person's left, 40 to their right), blue the live chance (200 live, 20 a print)."""
+    from PIL import Image
+    out = io.BytesIO()
+    Image.new('RGB', (200, 240), (person, 100 + turn, live)).save(out, format='JPEG', quality=95)
+    return 'data:image/jpeg;base64,' + base64.b64encode(out.getvalue()).decode()
+
+
+class FakeEngine:
+    model_id = 'fake-model-1'
+
+    def examine_points(self, jpeg):
+        from PIL import Image
+        r, g, b = Image.open(io.BytesIO(jpeg)).convert('RGB').getpixel((100, 120))
+        if r < 30:
+            raise ValueError('no single clear face')
+        vector = [1.0, 0.0, 0.0] if abs(r - 100) < 20 else [0.0, 1.0, 0.0]
+        nose = 55 + (g - 100) / 2   # green 160: the nose 30 px towards the picture's right (eyes 30 px apart)
+        return vector, (0.95 if b > 100 else 0.10), [(40, 50), (70, 50), (nose, 70), (45, 90), (65, 90)]
+
+
+class FakeFaces:
+    """custom_hr.face_service as the re-key uses it: who has a registered face, the engine, the thresholds and the
+    templates (the registration's and the self-update ones apart)."""
+
+    def __init__(self):
+        self.registered_people = {'EMP-1'}
+        self.templates = {'EMP-1': {'registration': [[1.0, 0.0, 0.0]], 'adaptive': []}}
+        self.model = FakeEngine()
+
+    def registered(self, employee):
+        return employee in self.registered_people
+
+    def engine(self):
+        return self.model
+
+    def rules(self):
+        return {'match': 0.45, 'live_ok': 0.80, 'live_floor': 0.30}
+
+    def active_templates(self, model_id, employees):
+        return {e: self.templates[e] for e in employees if e in self.templates}
+
+
+class Rekey(unittest.TestCase):
+    def setUp(self):
+        reset()
+        self.faces = FakeFaces()
+        self._faces = signup._face_service
+        signup._face_service = lambda: self.faces
+        SERVICE[0].key('old-key', 7)
+        TABLES['Notification Log'] = {}
+        # Ravi had a key: his first sign-up enrolled (a re-key is only for a person who had one).
+        TABLES['Phone Sign-up Request']['PSU-FIRST'] = {
+            'name': 'PSU-FIRST', 'state': rules.ENROLLED, 'kind': rules.FIRST, 'account': 'ravi@example.com',
+            'user': 'ravi@example.com', 'employee': 'EMP-1', 'signup_hash': 'first', 'modified': NOW[0]}
+
+    def tearDown(self):
+        signup._face_service = self._faces
+
+    def rekeys(self):
+        return [r for r in TABLES['Phone Sign-up Request'].values() if r.get('kind') == rules.REKEY]
+
+    def ask(self, email='ravi@example.com', mobile='9876543210', install=INSTALL, reason='fingerprint_added',
+            request_id=None):
+        fake.session.user = 'Guest'
+        return mobile_signup.rekey_request(email=email, mobile=mobile, install_id=install, reason=reason,
+                                           confirmation_version='1',
+                                           request_id=request_id or ('rk-' + str(time.time_ns()) + 'x' * 8))
+
+    def cue(self, answer, install=INSTALL):
+        fake.session.user = 'Guest'
+        return mobile_signup.rekey_cue(signup_id=answer['signup_id'], install_id=install)
+
+    def face(self, answer, cue=None, front=None, turned=None, nonce=None, install=INSTALL):
+        cue = cue or self.cue(answer, install)
+        if turned is None:
+            turned = face_photo(turn=60 if cue['action'] == 'turn_left' else -60)
+        fake.session.user = 'Guest'
+        fake.local.form_dict = {'photo': 'x', 'cue_photo': 'y'}
+        return mobile_signup.rekey_face(signup_id=answer['signup_id'], install_id=install,
+                                        nonce=nonce or cue['nonce'], photo=front or face_photo(), cue_photo=turned,
+                                        request_id='rf-' + str(time.time_ns()) + 'x' * 8)
+
+    def request(self):
+        rows = self.rekeys()
+        self.assertEqual(len(rows), 1, rows)
+        return rows[0]
+
+    def passed(self, install=INSTALL, reason='fingerprint_added'):
+        answer = self.ask(install=install, reason=reason)
+        self.assertEqual(self.face(answer, install=install)['state'], 'face_matched')
+        rows = [r for r in TABLES['Phone Sign-up Request'].values()
+                if r['signup_hash'] == rules.signup_hash(answer['signup_id'])]
+        return answer, rows[0]['name']
+
+    def confirm(self, name, user='pm@example.com'):
+        as_user(user)
+        return signup.confirm_rekey(name, version(name))
+
+    def test_answers_alike_for_anyone_and_makes_a_request_only_for_a_person_with_a_registered_face(self):
+        found = self.ask()
+        self.assertEqual(sorted(found), ['expires_at', 'signup_id', 'state'])
+        self.assertEqual(found['state'], 'face_needed')
+        self.assertEqual(self.request()['kind'], rules.REKEY)
+        self.assertEqual(self.request()['state'], rules.FACE_NEEDED)
+        self.assertEqual(self.request()['rekey_reason'], 'A fingerprint was added')
+        self.assertTrue(SENT, 'the person is told at their own address')
+        nobody = self.ask(email='nobody@example.com', mobile='9000000999', install=OTHER_INSTALL)
+        self.assertEqual(sorted(nobody), sorted(found))
+        self.assertEqual(len(self.rekeys()), 1, 'nothing for nobody')
+        self.faces.registered_people.clear()
+        before = dict(TABLES['Phone Sign-up Request'])
+        self.ask(install='install-' + 'd' * 40)
+        self.assertEqual(TABLES['Phone Sign-up Request'], before, 'no registered face: nothing made')
+        self.faces.registered_people.add('EMP-1')
+        TABLES['Phone Sign-up Request'].pop('PSU-FIRST')
+        before = dict(TABLES['Phone Sign-up Request'])
+        self.assertEqual(sorted(self.ask(install='install-' + 'e' * 40)), sorted(found))
+        self.assertEqual(TABLES['Phone Sign-up Request'], before,
+                         'never had a key: nothing made (the first key goes through the full sign-up)')
+        fake.session.user = 'Guest'
+        for answer, install in ((found, INSTALL), (nobody, OTHER_INSTALL)):
+            shown = mobile_signup.status(signup_id=answer['signup_id'], install_id=install)
+            self.assertEqual(shown['state'], 'face_needed', 'a person and nobody alike')
+            self.assertNotIn('check_code', shown)
+        self.assertEqual(code_of(lambda: self.ask(reason='because'))[0], 'rekey_reason_needed')
+
+    def test_the_whole_flow_face_then_project_manager_then_the_invitation_with_the_rekey_mark(self):
+        answer, name = self.passed()
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual(row['state'], rules.FACE_MATCHED)
+        self.assertIn(row['face_cue'], rules.CUES)
+        self.assertGreaterEqual(row['face_score'], 0.55)
+        self.assertIn((['pm@example.com'], name, rules.FACE_MATCHED), TOLD, 'the project manager is told first')
+        fake.session.user = 'Guest'
+        self.assertNotIn('invitation_url', mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL),
+                         'no invitation before the project manager confirms')
+        out = self.confirm(name)
+        self.assertEqual((out['state'], out['confirmer_role']), (rules.APPROVED, 'project_manager'))
+        self.assertEqual(json.loads(TABLES['Phone Sign-up Request'][name]['keys_before']), ['old-key'])
+        fake.session.user = 'Guest'
+        shown = mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertIn('invitation_url', shown)
+        invitation = list(SERVICE[0].invitations.values())[0]
+        self.assertEqual(invitation['fixed_data'], {'username': 'ravi@example.com', 'email': 'ravi@example.com',
+                                                    'erp_signup_request': name, 'rekey': True})
+        SERVICE[0].key('new-key', 7)
+        NOW[0] += timedelta(minutes=1)
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual((row['state'], row['new_key']), (rules.ENROLLED, 'new-key'))
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['new-key'], 'the old key is removed')
+
+    def test_the_face_check_is_the_servers_live_turned_and_matched(self):
+        answer = self.ask()
+        self.assertEqual(code_of(lambda: self.face(answer, front=face_photo(live=20)))[0], 'not_live')
+        self.assertEqual(code_of(lambda: self.face(answer, turned=face_photo()))[0], 'cue_not_followed',
+                         'a straight photo for the cue')
+        cue = self.cue(answer)
+        wrong = face_photo(turn=-60 if cue['action'] == 'turn_left' else 60)
+        self.assertEqual(code_of(lambda: self.face(answer, cue=cue, turned=wrong))[0], 'cue_not_followed',
+                         'the other way')
+        self.assertEqual(code_of(lambda: self.face(answer, front=face_photo(turn=60)))[0], 'cue_not_followed',
+                         'the front photo must be straight')
+        self.assertEqual(code_of(lambda: self.face(answer, front=face_photo(person=200)))[0], 'face_not_matched')
+        self.assertEqual(self.request()['state'], rules.FACE_NEEDED)
+
+    def test_without_the_servers_own_reading_there_is_no_rekey(self):
+        self.faces.model = types.SimpleNamespace(model_id='old', embed=lambda jpeg: [1.0, 0.0, 0.0])
+        self.assertEqual(code_of(lambda: self.face(self.ask()))[0], 'rekey_not_available')
+
+    def test_the_match_is_against_the_registration_only_never_the_self_update_templates(self):
+        self.faces.templates['EMP-1'] = {'registration': [[0.0, 0.0, 1.0]], 'adaptive': [[1.0, 0.0, 0.0]]}
+        self.assertEqual(code_of(lambda: self.face(self.ask()))[0], 'face_not_matched')
+
+    def test_nobody_gets_the_same_refusals_as_a_wrong_face(self):
+        nobody = self.ask(email='nobody@example.com', mobile='9000000999')
+        self.assertEqual(code_of(lambda: self.face(nobody))[0], 'face_not_matched')
+        self.assertEqual(code_of(lambda: self.face(nobody, front=face_photo(live=20)))[0], 'not_live')
+
+    def test_a_cue_is_used_once_in_time_with_its_nonce(self):
+        answer = self.ask()
+        cue = self.cue(answer)
+        self.assertEqual(code_of(lambda: self.face(answer, cue=cue, nonce='x' * 24))[0], 'cue_invalid')
+        self.assertEqual(code_of(lambda: self.face(answer, cue=cue))[0], 'cue_expired', 'the cue was spent')
+        cue = self.cue(answer)
+        key = rules.cue_key(signup.secret(), rules.signup_hash(answer['signup_id']))
+        kept = json.loads(fake.cache.store[key])
+        fake.cache.store[key] = json.dumps(dict(kept, until=time.time() - 1))
+        self.assertEqual(code_of(lambda: self.face(answer, cue=cue))[0], 'cue_expired', 'too late')
+
+    def test_face_tries_per_day(self):
+        answer = self.ask()
+        for _ in range(5):
+            self.assertEqual(code_of(lambda: self.face(answer, front=face_photo(person=200)))[0], 'face_not_matched')
+        self.assertEqual(code_of(lambda: self.face(answer))[0], 'rekey_tries_exceeded')
+
+    def test_who_confirms_never_the_person_and_only_after_the_face(self):
+        answer = self.ask()
+        name = self.request()['name']
+        self.assertEqual(code_of(lambda: self.confirm(name))[0], 'decided', 'not before the face check')
+        self.face(answer)
+        self.assertEqual(code_of(lambda: self.confirm(name, 'ravi@example.com'))[0], 'own_request')
+        self.assertEqual(code_of(lambda: self.confirm(name, 'sup@example.com'))[0], 'not_allowed')
+        as_user('admin@example.com')
+        self.assertEqual(code_of(lambda: signup.approve(name, version(name)))[0], 'not_allowed',
+                         'the admin never approves a re-key around the project manager')
+        self.assertEqual(code_of(lambda: self.confirm(name, 'hrhead@example.com'))[0], 'not_allowed',
+                         'the HR Head only when the project manager is not available')
+        TOLD.clear()
+        NOW[0] += timedelta(hours=25)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual([t[0] for t in TOLD], [['hrhead@example.com']], 'told once the wait is over')
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(len(TOLD), 1, 'once')
+        self.assertEqual(self.confirm(name, 'hrhead@example.com')['confirmer_role'], 'hr_head')
+
+    def test_a_first_key_never_goes_through_a_rekey(self):
+        _, name = self.passed()
+        TABLES['Phone Sign-up Request']['PSU-FIRST']['state'] = rules.REFUSED
+        self.assertEqual(code_of(lambda: self.confirm(name))[0], 'not_allowed')
+
+    def test_the_line_manager_confirms_when_named(self):
+        TABLES['Employee']['EMP-1']['reports_to'] = 'EMP-BOSS'
+        TABLES['Employee']['EMP-BOSS'] = {'name': 'EMP-BOSS', 'user_id': 'boss@example.com', 'status': 'Active'}
+        TABLES['User']['boss@example.com'] = {'name': 'boss@example.com', 'email': 'boss@example.com', 'enabled': 1,
+                                              'user_type': 'System User'}
+        _, name = self.passed()
+        self.assertEqual(code_of(lambda: self.confirm(name, 'boss@example.com'))[0], 'not_allowed')
+        NOW[0] += timedelta(hours=25)
+        self.assertEqual(self.confirm(name, 'boss@example.com')['confirmer_role'], 'line_manager')
+
+    def test_without_a_project_manager_the_fallback_confirms_at_once(self):
+        TABLES['Field Site Member'].pop('m1')
+        _, name = self.passed()
+        self.assertEqual(self.confirm(name, 'hrhead@example.com')['confirmer_role'], 'hr_head')
+
+    def test_the_confirmer_sees_the_straight_photo_until_the_decision(self):
+        _, name = self.passed()
+        as_user('pm@example.com')
+        self.assertTrue(signup.detail(name)['photo'].startswith('data:image/jpeg;base64,'))
+        self.confirm(name)
+        self.assertEqual([f for f in TABLES['File'].values() if f.get('attached_to_name') == name], [],
+                         'deleted at the confirmation')
+
+    def test_the_live_line_cannot_be_lowered_by_the_site_config(self):
+        self.faces.rules = lambda: {'match': 0.45, 'live_ok': 0.0, 'live_floor': 0.0}
+        self.assertEqual(code_of(lambda: self.face(self.ask(), front=face_photo(live=20)))[0], 'not_live')
+
+    def test_the_person_limit_is_silent_and_the_same_for_nobody(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_person_day': 10}}
+        for n in range(5):
+            answer = self.ask(install=f'install-{n:02d}' + 'f' * 40)
+            self.assertEqual(code_of(lambda: self.face(answer, install=f'install-{n:02d}' + 'f' * 40,
+                                                       front=face_photo(person=200)))[0], 'face_not_matched')
+        answer = self.ask(install='install-77' + 'f' * 40)
+        self.assertEqual(code_of(lambda: self.face(answer, install='install-77' + 'f' * 40))[0], 'face_not_matched',
+                         'over the person\'s limit: answered as a face that does not match, never a count')
+        self.assertEqual(len(self.rekeys()), 6, 'a real request each time')
+        nobody = self.ask(email='nobody@example.com', mobile='9000000999', install='install-78' + 'f' * 40)
+        self.assertEqual(code_of(lambda: self.face(nobody, install='install-78' + 'f' * 40))[0], 'face_not_matched')
+
+    def test_photos_that_fail_the_live_or_cue_check_never_use_up_the_persons_day(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_person_day': 10}}
+        for n in range(6):
+            install = f'install-{n:02d}' + 'g' * 40
+            answer = self.ask(install=install)
+            self.assertEqual(code_of(lambda: self.face(answer, install=install, front=face_photo(live=20)))[0],
+                             'not_live', 'someone sends prints to the person\'s request')
+        answer = self.ask(install='install-88' + 'g' * 40)
+        self.assertEqual(self.face(answer, install='install-88' + 'g' * 40)['state'], 'face_matched')
+
+    def test_the_person_is_told_when_their_face_checks_run_out(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_person_day': 10}}
+        for n in range(6):
+            install = f'install-{n:02d}' + 'h' * 40
+            answer = self.ask(install=install)
+            code_of(lambda: self.face(answer, install=install, front=face_photo(person=200)))
+        self.assertIn('The face check for a new phone key stopped for today', [subject for _, subject in SENT])
+
+    def test_tries_are_counted_only_with_a_valid_cue(self):
+        answer = self.ask()
+        for _ in range(8):
+            fake.session.user = 'Guest'
+            self.assertEqual(code_of(lambda: mobile_signup.rekey_face(
+                signup_id=answer['signup_id'], install_id=INSTALL, nonce='n' * 24, photo=None, cue_photo=None,
+                request_id='rf-' + str(time.time_ns()) + 'x' * 8))[0], 'cue_expired')
+        self.assertEqual(self.face(answer)['state'], 'face_matched', 'answers without a cue spent no tries')
+
+    def test_a_project_manager_never_confirms_their_own_rekey(self):
+        TABLES['Field Site Member']['m3'] = {'name': 'm3', 'parent': 'SITE-1', 'parenttype': 'Field Site',
+                                             'user': 'ravi@example.com', 'team_role': 'Approver', 'enabled': 1}
+        ROLES['ravi@example.com'] = ['Field Attendance Approver']
+        _, name = self.passed()
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertNotIn('ravi@example.com', row['identity_checkers'].split('\n'))
+        self.assertEqual(code_of(lambda: self.confirm(name, 'ravi@example.com'))[0], 'own_request')
+        # the same human under a second account (the same mobile number on record)
+        TABLES['User']['ravi2@example.com'] = {'name': 'ravi2@example.com', 'email': 'ravi2@example.com',
+                                               'enabled': 1, 'user_type': 'System User', 'mobile_no': '9876543210'}
+        ROLES['ravi2@example.com'] = ['HR Manager']
+        TABLES['Has Role']['ravi2-hr'] = {'name': 'ravi2-hr', 'parent': 'ravi2@example.com', 'role': 'HR Manager',
+                                          'parenttype': 'User'}
+        self.assertEqual(code_of(lambda: self.confirm(name, 'ravi2@example.com'))[0], 'own_request')
+
+    def test_several_rekeys_alert_hr(self):
+        _, first = self.passed()
+        self.confirm(first)
+        self.assertEqual(TABLES['Notification Log'], {}, 'one re-key: no alert')
+        self.passed(install=OTHER_INSTALL, reason='new_phone')
+        logs = list(TABLES['Notification Log'].values())
+        self.assertEqual([(l['for_user'], l['document_type']) for l in logs],
+                         [('hrhead@example.com', 'Phone Sign-up Request')])
+
+    def test_a_resent_face_check_answers_the_first_answer(self):
+        answer = self.ask()
+        cue = self.cue(answer)
+        fake.session.user = 'Guest'
+        fake.local.form_dict = {}
+        args = dict(signup_id=answer['signup_id'], install_id=INSTALL, nonce=cue['nonce'], photo=face_photo(),
+                    cue_photo=face_photo(turn=60 if cue['action'] == 'turn_left' else -60),
+                    request_id='same-face-request-01')
+        self.assertEqual(mobile_signup.rekey_face(**args)['state'], 'face_matched')
+        self.assertTrue(mobile_signup.rekey_face(**args)['repeated'])
+
+    def test_refused_before_the_face_reads_as_waiting(self):
+        answer = self.ask()
+        name = self.request()['name']
+        as_user('admin@example.com')
+        signup.refuse_request(name, 'not them', version(name))
+        fake.session.user = 'Guest'
+        self.assertEqual(mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)['state'],
+                         'face_needed')
+        self.assertEqual(code_of(lambda: self.face(answer))[0], 'face_not_matched', 'answered as for nobody')
+
+    def test_the_rules(self):
+        self.assertEqual(rules.turn([(40, 50), (70, 50), (55, 70)]), 0)
+        self.assertAlmostEqual(rules.turn([(40, 50), (70, 50), (61, 70)]), 0.2)
+        self.assertIsNone(rules.turn([(40, 50), (40, 50), (61, 70)]))
+        self.assertTrue(rules.cue_followed('turn_left', 0.0, 0.2, 15))
+        self.assertFalse(rules.cue_followed('turn_left', 0.0, -0.2, 15))
+        self.assertTrue(rules.cue_followed('turn_right', 0.05, -0.16, 15))
+        self.assertFalse(rules.cue_followed('turn_right', 0.1, -0.3, 15), 'the front photo was not straight')
+        self.assertFalse(rules.cue_followed('blink', 0.0, 0.0, 15), 'a cue the server cannot check is no cue')
+        self.assertEqual(rules.rekey_line(50, 0.45), 0.5)
+        self.assertEqual(rules.rekey_line(50, 0.60), 0.65, 'never at or below the crowd line + 0.05')
+        with self.assertRaises(ValueError):
+            rules.rekey_line_allowed(50, 0.60)
+        rules.rekey_line_allowed(65, 0.60)
+        install = rules.install_hash(INSTALL)
+        rekey_id = rules.make_signup_id('k', install, 2_000_000_000, rekey=True)
+        self.assertTrue(rules.is_rekey_id(rekey_id))
+        self.assertFalse(rules.is_rekey_id(rules.make_signup_id('k', install, 2_000_000_000,
+                                                                rand=bytes(15) + bytes([rules.REKEY_MARK]))))
+        self.assertEqual(rules.fixed_data('a@x', 'a@x', 'PSU-1'), {'username': 'a@x', 'email': 'a@x',
+                                                                   'erp_signup_request': 'PSU-1'})
+        self.assertTrue(rules.fixed_data('a@x', 'a@x', 'PSU-1', rekey=True)['rekey'])
+        self.assertEqual(set(rules.CUES), {'turn_left', 'turn_right'})
 
 
 class Settings(unittest.TestCase):

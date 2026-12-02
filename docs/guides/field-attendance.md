@@ -153,6 +153,25 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody
   (4.6). Each day that waits for HR is one Inbox item (`hr_confirm`, 4.5); the migrate of 2 December 2026 made the
   missing ones for days recorded before (S4), so none waits only in HR's list.
+- **Work from home, with the leave application** (owner, 2 December 2026, P172; built as P174): the person ticks
+  "Work from home" on Frappe HR's Leave Application for days within the leave; their leave approver on record
+  (the Employee's, else the department's; never the person) approves both or the leave only when submitting it.
+  HR approving the leave with work from home still asked is refused (`wfh_approver_only`). On those days the own
+  check-in is taken away from the site: a real location recorded and never fenced, the selfie checked against the
+  registered face, marked `work_from_home`; the check-out is not fenced either. **Never for supervisors**
+  (`wfh_not_for_supervisors`: on the leave, on Frappe HR's Attendance Request "Work From Home", at check-in), because
+  their work needs them on the project; **a supervisor's work on a day of approved leave is flagged**
+  (`leave_day_flagged` on each entry they record that day, and at the leave's approval on entries recorded before it;
+  a cancelled leave takes them back, each with a note on the entry) and the project manager is told. A returned
+  work-from-home entry is corrected by the same rule as its check-in; one whose day is no longer approved cannot be
+  approved (`wfh_not_approved`; rejected, the day is put right in its attendance exception). Every own-face check (a site that requires it, without a location, from home)
+  refuses a photograph without a live reading. No delegation is needed
+  for it. An approver the person set themselves does not count (fail closed: an HR Manager who set their own
+  approver, or who may edit their department's approvers, gets work from home only once someone else sets their
+  leave approver on their Employee record). The approved check-in is linked to Frappe HR's "On Leave" attendance of
+  the day, so the day stays leave (an open point for the owner and HR). Why: legitimate work away from the site,
+  while nobody works in the system on a day they are absent. The
+  work-from-home SOP is P172's (`docs/sop/work-from-home.md`, in the records pull request).
 
 - **The live-check model files are built by us** (owner, 1 December 2026, decision 14): our own rebuild of
   MiniFASNet V2 and V1SE, with our checksums, listed in the phone add-on as "built by us"; a rebuild follows
@@ -178,6 +197,10 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `attendance_exception_review`; faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
   `face_registration_decide`, `face_agreement`, `face_capture`, `face_queue_pending`, `face_queue_resolve`,
   `face_queue_reject`; phones in [the phone app guide](phone-app.md).
+- **Work from home (P174):** `work_from_home.py` and `wfh_rules.py`, Frappe HR's Leave Application and Attendance
+  Request document events (register HRMS-7); refusal codes `wfh_not_for_supervisors`, `wfh_approver_not_on_record`,
+  `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` and `wfh_not_approved` (its approval), and at a work-from-home check-in `location_needed`,
+  `location_inaccurate`, `photo_needed` and the own-face codes. No settings.
 - **Refusal codes** (the full tables are API.md's "How a call refuses" and "Face refusal codes"): `not_allowed`,
   `own_record`, `own_request`, `no_team`, `other_department`, `already_marked`, `shift_moves_off`, `pm_also_marks`,
   `self_added`, `face_not_registered`, `face_needed`, `mark_by_hand_not_open`, `match_not_confirmed`,

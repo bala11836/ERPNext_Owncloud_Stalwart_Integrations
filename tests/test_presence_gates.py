@@ -797,7 +797,8 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/face_queue.py': {'resolve': 'verify', 'reject': 'verify'},
         'custom_hr/teams.py': {'decide': 'approve'},
         'notifications/approvals.py': {'decide': 'approve'},
-        'phone_app/signup.py': {'confirm_identity': 'verify', 'approve': 'approve', 'refuse_request': 'approve'},
+        'phone_app/signup.py': {'confirm_identity': 'verify', 'approve': 'approve', 'refuse_request': 'approve',
+                                'confirm_rekey': 'approve'},  # P174's re-key: the project manager's confirmation
         # the independent review (H1): vendor onboarding, KYC and bank changes, profile requests, face phone rights
         'onboarding/vendor.py': {'approve': 'approve', 'reject': 'approve'},
         'onboarding/amendment.py': {'approve': 'approve'},
@@ -809,7 +810,7 @@ class WhereItIsChecked(unittest.TestCase):
         'verify', 'review', 'hr_confirm', 'review_many', 'attendance_exception_review', 'team_request_decide',
         'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide')} | {
         ('notifications/api.py', 'approval_decide')} | {
-        ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse')}
+        ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
     def test_no_whitelisted_decision_is_left_out(self):
         # A call named like a decision is either guarded itself or one of the delegates above: a new one fails here.
@@ -866,6 +867,21 @@ class WhereItIsChecked(unittest.TestCase):
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/presence.py').read_text(encoding='utf-8')
         self.assertIn('for doctype, doc_method in entry_points._rest_methods(request.method, request.path):',
                       source.split('def check_request(')[1].split('\ndef ')[0], 'REST methods, whatever the feature')
+
+    def test_work_from_home_skips_only_the_fence(self):
+        # P174 joined with P172: the check-in and its correction from home carry the same photo, key signature and cue.
+        text = (ROOT / 'erpnext_drive_integrations/custom_hr/service.py').read_text(encoding='utf-8')
+        body = lambda name: text.split(f'def {name}(')[1].split(chr(10) + 'def ')[0]  # noqa: E731
+        capture = body('self_capture')
+        self.assertLess(capture.index('photo,proof,own_score=own_photo_proof(data,employee)'),
+                        capture.index('return wfh_check_in('))
+        self.assertIn('submitted_at=now_datetime(),**proof))', body('wfh_check_in'))
+        correct = body('self_correct')
+        self.assertLess(correct.index('presence.check_in_proof(data,correction_photo)'), correct.index('wfh_correct('))
+        self.assertIn("_own_from_key_phone('Check out with the phone that holds your key.')", body('self_checkout'))
+        self.assertLess(body('self_checkout').index('_own_from_key_phone('), body('self_checkout').index('wfh_check_out('))
+        source = (ROOT / 'erpnext_drive_integrations/custom_hr/presence.py').read_text(encoding='utf-8')
+        self.assertIn('return bool(wfh.approved_day(employee, day))', source)
 
     def test_the_payment_apps_paying_calls_and_the_stand_ins(self):
         from erpnext_drive_integrations.custom_hr import presence_hooks as h
@@ -1008,11 +1024,12 @@ class ReviewFixes(Site):
 
 
 class SigninService(unittest.TestCase):
-    """The adapter to the sign-in service's CONTRACT.md section 8 (p173/signin-devices), against a fake API."""
+    """The adapter to the sign-in service's CONTRACT.md section 8 (p173/signin-devices 16f0edd: the access check of the
+    application app-keys-commands), against a fake API."""
 
     def setUp(self):
         fake.cache = Cache()
-        self.sent = []
+        self.sent, self.suspended, self.passing = [], None, True
         test = self
 
         class Client:
@@ -1021,40 +1038,49 @@ class SigninService(unittest.TestCase):
 
             def call(self, method, path, data=None, ok=(200,)):
                 test.sent.append((method, path, data))
-                if path.startswith('policies/all/?'):
-                    return {'results': [{'name': 'app-keys-command-old', 'pk': 'x'}, {'name': 'app-keys-command',
-                                                                                         'pk': 'P1'}]}
-                if path == 'policies/all/P1/test/':
-                    if data['context']['action'] == 'lift_suspension':
-                        return {'passing': False, 'messages': ['APP_KEYS_REFUSED suspension-by-admin']}
-                    return {'passing': True, 'messages': ['APP_KEYS_OK {"suspended": true}']}
+                if path.startswith('core/applications/app-keys-commands/check_access/?'):
+                    from urllib.parse import parse_qs, urlsplit
+                    query = {k: v[0] for k, v in parse_qs(urlsplit(path).query).items()}
+                    if test.passing and query['action'] == 'suspend':
+                        test.suspended = {'since': 'now', 'reason': query['reason']}
+                    if test.passing and query['action'] == 'lift_suspension':
+                        test.suspended = None
+                    return {'passing': test.passing}
                 if path == 'core/users/42/':
                     from cryptography.hazmat.primitives import serialization
                     from cryptography.hazmat.primitives.asymmetric import ec
                     der = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(
                         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-                    return {'attributes': {'app_keys': {'7': {'kind': 'phone', 'credential_id': 'c',
-                                                              'public_key_spki': base64.b64encode(der).decode()},
-                                                        '8': {'kind': 'tablet', 'public_key_spki': 'AA=='}}}}
+                    return {'attributes': {'app_keys_suspension': test.suspended, 'app_keys': {
+                        '7': {'kind': 'phone', 'credential_id': 'c', 'public_key_spki': base64.b64encode(der).decode()},
+                        '8': {'kind': 'tablet', 'public_key_spki': 'AA=='}}}}
                 raise AssertionError(path)
         patch = mock.patch.object(signin_service, 'client', return_value=Client())
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_a_command_finds_the_policy_once_and_names_the_person(self):
-        self.assertEqual(signin_service.suspend_key('PM@x', '  away  today '), {'suspended': True})
-        method, path, data = self.sent[-1]
-        self.assertEqual((method, path), ('POST', 'policies/all/P1/test/'))
-        self.assertEqual(data, {'user': 42, 'context': {'action': 'suspend', 'reason': 'away today'}})
-        signin_service.end_second_device_sessions('pm@x', 'network-mismatch')
-        self.assertEqual(sum(1 for m, p, d in self.sent if p.startswith('policies/all/?')), 1, 'found once')
+    def test_a_command_is_an_access_check_and_the_suspension_is_confirmed_on_the_person(self):
+        self.assertTrue(signin_service.suspend_key('PM@x', '  away  today '))
+        method, path, _ = next(row for row in self.sent if 'check_access' in row[1])
+        self.assertEqual(method, 'GET')
+        self.assertIn('person=42', path)
+        self.assertIn('action=suspend', path)
+        self.assertIn('reason=away+today', path)
+        self.assertEqual(signin_service.suspension('pm@x')['reason'], 'away today')
+        self.assertTrue(signin_service.lift_suspension('pm@x', 'restored'))
+        self.assertIsNone(signin_service.suspension('pm@x'))
+        self.assertTrue(signin_service.end_second_device_sessions('pm@x', 'network-mismatch'))
 
-    def test_a_refusal_carries_its_code(self):
-        with self.assertRaises(signin_service.Refused) as caught:
-            signin_service.lift_suspension('pm@x', 'restored')
-        self.assertEqual(caught.exception.code, 'suspension-by-admin')
+    def test_a_refusal_or_an_unconfirmed_suspension_is_not_done(self):
+        self.passing = False
+        with self.assertRaises(signin_service.Refused):
+            signin_service.end_second_device_sessions('pm@x', 'idle')
+        self.passing = True
+        with mock.patch.object(signin_service, 'suspension', return_value=None):
+            with self.assertRaises(signin_service.Unavailable):
+                signin_service.suspend_key('pm@x', 'away')  # passing, but nothing recorded on the person
         with self.assertRaises(signin_service.Unavailable):
-            signin_service.status('nobody@x')
+            signin_service.end_second_device_sessions('nobody@x')
 
     def test_the_phone_keys_public_key_verifies(self):
         key = signin_service.phone_public_key('pm@x')

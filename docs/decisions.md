@@ -73,8 +73,8 @@ discussion that led to a decision is not repeated here.
   seconds (10–120, owner), network check 15 minutes (15–30), idle 30 minutes (15–60, owner), cap 4 hours (1–4,
   owner), the day's start 9 for a person without a shift (0–23).
 - **The sign-in service's interface** (its CONTRACT.md section 8, branch `p173/signin-devices`): the claim and
-  `auth_time`; the policy `app-keys-command` (suspend, lift, end the second devices, status) through authentik's
-  policy test API with the issuing account; the phone key's public key (`public_key_spki`). The heartbeat is not
+  `auth_time`; the access check of the application `app-keys-commands` (suspend, lift, end the second devices;
+  answered `passing` only, a suspension confirmed on the person's `app_keys_suspension`) with the issuing account; the phone key's public key (`public_key_spki`). The heartbeat is not
   signed by the key (a fingerprint at every signature): the phone's own sign-in authenticates it, and the server
   compares the addresses its own proxy sees.
 - **Limits:** a present and willing person can still lend their phone with their own fingerprint; an Apple Passwords
@@ -85,6 +85,98 @@ discussion that led to a decision is not repeated here.
   the agreement [version 4](sop/face-attendance-agreement.md); the guide
   [device and presence](guides/device-and-presence.md); `custom_hr/presence.py`, `presence_rules.py`,
   `presence_hooks.py`, `signin_service.py`; `custom_hr/API.md`. AI-assisted by Claude Code.
+
+### A lost sign-up answer: the same install fetches the link once more within 10 minutes (P1 of 2 December)
+
+- **Owner (2 December 2026), P1:** the same install may fetch a lost sign-up answer again within 10 minutes, once.
+- **What:** `phone_app.mobile_signup.status` hands the invitation link a second time to the same install ID, once,
+  within `link_refetch_minutes` (default 10, 1 to 30, owner only: how long a link may be shown again) of the first
+  fetch. Both fetches are logged on the request (a timeline line each, and `link_handed_at`, `link_refetched_at`),
+  never the link.
+- **How, and why that way:** the **same** single-use invitation is handed again, read back from the sign-in service
+  by its name. The sign-in service's CONTRACT.md 5.4 lets the ERP find an invitation by name (view rights), and 5.5
+  says the issuing account may lack delete rights, so "a fresh invitation and remove the first" could leave two usable
+  invitations. Either way no link is stored in the business system. A used or expired invitation is not handed again.
+- *Where:* `custom_hr/API.md` ("Phone sign-up", `status`), `phone_app/README.md`, `docs/guides/sign-in.md`, the SOP
+  `docs/sop/onboarding-identity-and-biometrics.md` ("When it goes wrong").
+
+### Re-key by the registered face and the project manager; work from home with the leave application (P172, P174)
+
+The owner's decision of 2 December 2026 on device and presence security (P172, its records in the pull request of
+P172) and the owner's go of the same day for the server build on the test site. This builds two of its parts in the
+business system: P82's re-key, and P174, work from home.
+
+- **Re-key (replaces "both approvals again" for a person who had a key):** a fingerprint added (it destroys the key),
+  a new phone or a lost key. Online only, decided by the server, never on the phone alone:
+  `phone_app.mobile_signup.rekey_request` (open; the same answer for everyone; a request only for a person with an
+  ERP user, a registered face and an enrolled sign-up before: a first key always takes the full sign-up), `rekey_cue` (a random cue with a nonce, kept by the server for one answer and
+  120 seconds), `rekey_face` (a straight photo and one following the cue), then the project manager's
+  `confirm_rekey` in the app, and the app's `status` gets the invitation with the mark `rekey: true` in its fixed
+  data. The server checks on **its own reading** of the photos (the face engine's new `examine_points`, never the
+  phone's points or scores): both live at the engine's `live_ok` line; the head turned as asked; the straight photo
+  matched against the **registered** face only (never the self-update templates) at `rekey_match_percent` (0.55,
+  never at or below the crowd line + 0.05), the turned one at the crowd line. Who confirms: the project manager; when
+  not available (none, or no decision within `rekey_fallback_hours`), the line manager or the HR Head (the SOP's
+  rule); never the person under any account; the role is recorded. The confirmer sees the straight photo until the
+  decision. The admin never approves a re-key (`approve` refuses it). Several re-keys of one person within 90 days
+  tell HR. The full sign-up stays open as the stricter way.
+- **Agent design, chosen with the build:**
+  - **Only head turns as cues.** The decision says "a random cue (blink or turn)"; the server's face detector gives
+    five points (eyes, nose, mouth corners), from which it can measure a head turn but not closed eyes, and a cue the
+    server cannot check is no cue. A blink joins when an eye model is chosen ("Choosing a tool"). **For the owner.**
+  - **The re-key's open calls answer alike for a person and for nobody** (the same answers, the same refusals in the
+    same order, the same minimum time; a re-key refused before its face check reads as waiting), as the sign-up does.
+    A re-key's sign-up ID carries a mark under its MAC, so `status` answers an unknown re-key as a re-key without
+    keeping anything for it.
+  - **The sign-in service's half:** its CONTRACT.md names no re-key call yet and allows no other fixed data. Until it
+    does, the invitation uses `erp-mobile-enrollment` with `rekey: true`, in one place (`signup_rules.fixed_data`
+    with `invitation_flow`).
+  - **A new phone** re-keys like an added fingerprint, as the decision's SOP lists it under re-keying.
+  - **After the independent review:** a re-key only for an account whose earlier sign-up enrolled (a first key always
+    takes the full sign-up); face tries counted only with a valid cue, per request in the answer and per person
+    silently, and per person only for live photos that followed the cue, with a mail to the person (so the count
+    tells nobody who exists, and nobody else can use up their day); a live line of at least 0.80 fixed in code; the line manager and
+    the HR Head only after the project manager's wait or when there is none; the confirmer sees the straight photo.
+    **The honest limit:** three prepared still photos of a person (straight, left, right) can answer a two-way cue;
+    only the passive live check and the project manager stand against that. A cue of several steps checked on a short
+    burst of frames would close it, with the app's developer (P176). **For the owner.**
+- **Work from home (P174):** asked and decided on **Frappe HR's own Leave Application** (custom fields made at migrate:
+  the tick, the first and last day within the leave, "Approve the leave only" for the approver, and the server's
+  state). Frappe HR's Attendance Request "Work From Home" cannot serve: Frappe HR skips every day of approved leave
+  there, and it is an after-the-fact correction. The approver is the person's **leave approver on record** (the
+  Employee's Leave Approver, else the department's leave approvers; never the person under any account), and it is
+  approved only when that approver submits the leave as Approved without "leave only"; HR approving the leave with
+  work from home still asked is refused, so nobody approves it around the approver. On those days the own check-in is
+  taken away from the site: a real location recorded and never fenced, the selfie checked against the registered
+  face, marked `work_from_home`; the check-out is not fenced either. **Never for supervisors** (on the leave
+  application, on Frappe HR's Attendance Request "Work From Home", at check-in). **A supervisor's work on a day of
+  approved leave** (not a half day) is flagged on each attendance entry they record that day, and the site's project
+  managers are told once that day. "Supervisor" also covers an engineer who leads a team (P159), and an approver
+  on record the person set themselves does not count (the Employee's version log; the department, which keeps no
+  versions, does not count for a person who may edit it: fail closed). The approved check-in links only the leave's
+  own "On Leave" attendance; any other attendance that day is refused (`attendance_exists`). A leave approved after
+  a supervisor's entries exist flags them at its submit (a cancelled leave takes the flags back); a returned
+  work-from-home entry is corrected by the check-in's rule (defensive: nobody returns entries now), and one whose day
+  is no longer approved cannot be approved (`wfh_not_approved`; rejected, its day is put right in the attendance
+  exception); every own-face check (a site that requires it,
+  without a location, from home) refuses a photograph without a live reading (`not_live`) instead of passing it (the
+  re-key already refused it, `rekey_not_available`). **An open point for the owner and HR:**
+  Frappe HR makes "On Leave" attendance for every day of an approved leave, so a work-from-home day stays counted as
+  leave; the approved check-in is linked to that attendance (Frappe HR allows one a date).
+- **Settings:** the re-key's, in Phone Sign-up Settings (ranges checked on save, changes in the versions):
+  `rekey_match_percent` 55 (50 to 95, owner only), `rekey_turn_percent` 15 (8 to 40, owner only),
+  `rekey_cue_seconds` 120 (30 to 600), `rekey_face_tries_day` 5 (3 to 10, owner only), `rekeys_before_hr_alert` 2
+  (1 to 10), `rekey_window_days` 90 (7 to 365), `rekey_fallback_hours` 24 (1 to 72, owner only). Work from home has none: the decision names none and each rule is the
+  owner's.
+- **Not built here:** the key suspension for a person absent or on leave who acts in the system, the check-in before
+  work, the phone-only approvals and the second-device rules (P173, in parallel); the agreement's version 4 (P175);
+  the app's screens (P176).
+
+*Where:* `docs/sop/onboarding-identity-and-biometrics.md` ("Re-key"), `docs/guides/sign-in.md` (section 3, step 6;
+section 4), `docs/guides/field-attendance.md` ("Own check-in", "In the code"); `custom_hr/API.md` ("Phone sign-up",
+"The re-key"; `self_check_in`, "Work from home"); `phone_app/README.md`; `custom_hr/README.md` ("Work from home");
+`docs/upstream-customizations.md` (HRMS-7); P172's SOPs `docs/sop/app-key-enrolment-and-rekey.md` and
+`docs/sop/work-from-home.md` (in P172's records pull request).
 
 ### Phone sign-up: the project manager confirms the identity, an admin approves, the app gets a single-use invitation (P82)
 
@@ -142,6 +234,9 @@ half; the sign-in service's enrolment flow (`erp-mobile-enrollment`) and the app
 - **Left for the owner (from the independent review):** a project manager who asks in a worker's name from their own
   phone and then confirms it themselves is stopped only by the worker's mail and by the admin; a waiting time before a
   replacement's link is released, or a confirmation on the old phone, would close it. A business decision.
+- ~~**A new or replacement phone goes through both approvals again.**~~ **Replaced on 2 December 2026** (P172): a
+  person who had a key re-keys by the server's live face check and the project manager's confirmation (the entry
+  above); the full sign-up stays open to them.
 
 *Where:* `docs/sop/onboarding-identity-and-biometrics.md`, `docs/guides/sign-in.md` (section 3, "Signing up a
 phone"); `custom_hr/API.md` ("Phone sign-up"); `phone_app/README.md`; `docs/upstream-customizations.md`

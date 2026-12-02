@@ -313,14 +313,10 @@ def pending_check_in(day):
 
 
 def work_from_home(employee, day):
-    """Approved work from home that day (P174, asked and approved with the leave application). Until P174's module is
-    on this site, nobody has it."""
-    try:
-        from erpnext_drive_integrations.custom_hr import work_from_home as wfh
-    except ImportError:
-        return False
-    approved = getattr(wfh, 'approved_on', None)
-    return bool(approved and approved(employee, day))
+    """Approved work from home that day (P174, asked and approved with the leave application: its leave application,
+    `work_from_home.approved_day`)."""
+    from erpnext_drive_integrations.custom_hr import work_from_home as wfh
+    return bool(wfh.approved_day(employee, day))
 
 
 def away_today(employee, day):

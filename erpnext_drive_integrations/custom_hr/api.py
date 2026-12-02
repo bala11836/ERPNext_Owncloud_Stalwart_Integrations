@@ -57,6 +57,10 @@ def bootstrap():
             assets=[dict(name=r.asset,label=frappe.db.get_value('Asset',r.asset,'asset_name') or r.asset) for r in doc.assets]))
     # Sites for the person's own check-in, with the fence so the app can warn before sending (the server decides).
     check_in_sites=[]
+    # P174: an approved work-from-home day (with the leave application): the fence does not apply today. A hint for
+    # the app; the server decides at the check-in from the shift's day.
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    wfh_today=bool(own_names and work_from_home.approved_day(employee,nowdate()))
     for name in own_names:
         doc=frappe.get_doc('Field Site',name)
         check_in_sites.append(dict(name=name,label=doc.site_name,project=doc.project,latitude=doc.latitude,longitude=doc.longitude,
@@ -68,6 +72,7 @@ def bootstrap():
             # site"), and that it then always needs the selfie checked against the person's own face.
             no_location_allowed=bool(doc.get('poor_gps_site')),
             no_location_face_required=bool(doc.get('poor_gps_site')),
+            work_from_home_today=wfh_today,
             shifts=service.site_shifts(doc)))
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         hr_head=teams.is_hr_head(user),

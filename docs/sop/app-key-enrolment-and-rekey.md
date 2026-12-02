@@ -58,9 +58,9 @@ cannot submit, verify, approve or pay.
 - Absent or on leave with activity that day: sessions end and the day is flagged at once; the key is suspended only
   after HR confirms.
 
-**Open question for the owner (not decided yet):**
-- **Apple-group users without an app key:** whether they may approve from their iPhone's Apple sign-in until the
-  Apple app exists.
+**Apple group (temporary):** members of the Apple group, who have no app key yet, may verify, approve and pay from their iPhone's Apple
+sign-in until the ERP Mobile iPhone app exists (owner, 2 December 2026). This is temporary and ends when the iPhone
+app ships; each such approval is recorded as "apple-signin".
 
 **Accountability:** everything done with a person's key is that person's. The agreement says so.
 

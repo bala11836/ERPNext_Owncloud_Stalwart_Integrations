@@ -22,8 +22,9 @@ discussion that led to a decision is not repeated here.
     the same network), checked every 15–30 minutes (default 15);
   - a second device's idle timeout is 15–60 minutes (default 30, owner-only), with a hard cap of 4 hours that the
     ERP enforces;
-  - **open (owner):** whether people in the Apple group, who have no app key yet, may approve from their iPhone's
-    Apple sign-in until the Apple app exists.
+  - **Apple group (temporary):** members of the Apple group, who have no app key yet, may verify, approve and pay from their iPhone's Apple
+    sign-in until the ERP Mobile iPhone app exists (owner, 2 December 2026). This is temporary and ends when the iPhone
+    app ships; each such approval is recorded as "apple-signin".;
 - **Fingerprints and re-keying:**
   - a fingerprint added to the phone destroys the key (`android-key` with invalidation on biometric enrolment);
   - a new key is made only online, decided by the server, after a live face match against the registered photo

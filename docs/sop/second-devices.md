@@ -18,8 +18,9 @@ the person's own phone (P172, decision of 2 December 2026).
   same network (a phone hotspot counts), checked every 15–30 minutes (default 15). Outside it, the second device
   locks until they are together again.
 
-**Open question for the owner:** whether people in the Apple group, who have no app key yet, may approve from their
-iPhone's Apple sign-in until the Apple app exists.
+**Apple group (temporary):** members of the Apple group, who have no app key yet, may verify, approve and pay from their iPhone's Apple
+sign-in until the ERP Mobile iPhone app exists (owner, 2 December 2026). This is temporary and ends when the iPhone
+app ships; each such approval is recorded as "apple-signin".
 
 ## How the admin allows a tablet
 1. A top executive asks; the admin checks the role and the reason.

@@ -1744,6 +1744,15 @@ class ScreensTest {
         shown(MADE_UP)
         place(Place.CHAT).performClick()
         shown(MADE_UP)
+        tool(Tool.HR)
+        shown(MADE_UP)
+        tool(Tool.MAIL)
+        shown(MADE_UP)
+        tool(Tool.DELEGATION)
+        shown(MADE_UP)
+        // Inbox is the server's here, which has no made-up delegated item (walk R14).
+        shown("delegated one approval to you.")
+        absent("It is in Inbox.")
         // My sent records from the Cockpit card: the team's only, and Back returns to Cockpit (walk R8, R9).
         place(Place.COCKPIT).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("1 entry was rejected.").fetchSemanticsNodes().isNotEmpty() }

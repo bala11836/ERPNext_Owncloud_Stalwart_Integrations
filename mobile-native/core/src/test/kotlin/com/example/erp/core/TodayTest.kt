@@ -165,6 +165,15 @@ class TodayTest {
         val failed = Today.fromServer(own.copy(days = null), team.copy(records = null))
         assertEquals(listOf(Source.ATTENDANCE), failed.failed)
         assertEquals(listOf(CardKind.MY_TEAM), Today.cards(failed, now).map { it.kind })
+        // Every entry sent and one rejected: said as such, not "Sent for approval." (review of e1bcfd5).
+        val rejected = TeamSheet(listOf(w(1, "Rejected"), w(2, "Approved")), 2, false, day, 0)
+        assertEquals("Marked 2 of 2. Sent. Some entries were rejected.", Today.cards(Today.fromServer(own, team.copy(teams = mapOf("S1" to rejected))), now)[1].line)
+        // A site with no shift running now has no sheet to read: no team card, and nothing failed.
+        val noShift = Today.fromServer(own, team.copy(sites = listOf(site.copy(shiftNow = null)), teams = mapOf("S1" to null)))
+        assertEquals(emptyList<Source>(), noShift.failed)
+        assertNull(noShift.team)
+        // A shift running and its sheet unreadable: failed.
+        assertEquals(listOf(Source.ATTENDANCE), Today.fromServer(own, team.copy(teams = mapOf("S1" to null))).failed)
         // A project manager (approver only) has no team card.
         assertNull(Today.fromServer(own, team.copy(sites = listOf(site.copy(supervisor = false, approver = true)), marks = false)).team)
         // No connection: said as such.

@@ -15,8 +15,11 @@ enum class AttendanceState { NOT_IN, IN, OUT }
 
 data class OwnAttendance(val state: AttendanceState, val at: LocalTime? = null, val outsideSite: Boolean = false)
 
-/** [SENT]: every entry is sent and not all are approved yet, wherever the server sent them (engineer or approver). */
-enum class TeamState { NOT_SENT, WITH_ENGINEER, SENT, APPROVED }
+/**
+ * [SENT]: every entry is sent and not all are approved yet, wherever the server sent them (engineer or approver).
+ * [SOME_REJECTED]: every entry is sent and at least one was rejected.
+ */
+enum class TeamState { NOT_SENT, WITH_ENGINEER, SENT, SOME_REJECTED, APPROVED }
 
 data class TeamDay(val marked: Int, val total: Int, val state: TeamState)
 
@@ -117,6 +120,7 @@ object Today {
                 TeamState.NOT_SENT -> Triple("Not sent yet.", Tone.CARE, "Not sent")
                 TeamState.WITH_ENGINEER -> Triple("Sent, with the engineer.", Tone.WAITING, "Sent")
                 TeamState.SENT -> Triple("Sent for approval.", Tone.WAITING, "Sent")
+                TeamState.SOME_REJECTED -> Triple("Sent. Some entries were rejected.", Tone.WRONG, "Rejected")
                 TeamState.APPROVED -> Triple("Approved.", Tone.GOOD, "Approved")
             }
             cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word, Lead.MY_TEAM)
@@ -184,13 +188,14 @@ object Today {
             val counts = Attendance.counts(s)
             val state = when {
                 counts.sent < counts.total -> TeamState.NOT_SENT
+                s.workers.any { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED } -> TeamState.SOME_REJECTED
                 s.workers.all { EntryState.of(it.state) == EntryState.APPROVED } -> TeamState.APPROVED
                 else -> TeamState.SENT
             }
             TeamDay(counts.marked, counts.total, state)
         }
         val records = Attendance.sentRecords(team?.records, team?.employee)
-        val failed = own == null || own.sites == null || own.days == null || team == null || team.records == null || (marks != null && sheet == null)
+        val failed = own == null || own.sites == null || own.days == null || team == null || team.records == null || (marks?.shiftNow != null && sheet == null)
         return TodayFacts(
             attendance = attendance, team = teamDay,
             returned = records.orEmpty().count { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED },

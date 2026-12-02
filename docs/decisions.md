@@ -24,8 +24,9 @@ discussion that led to a decision is not repeated here.
   - Nothing boot-related runs on the internet-facing server (VPS).
   - The image is built from this repository, tried on a test thin client at home (a TrueNAS app) before branches get
     it, and each router keeps the previous image for rollback.
-  - IP desk phones get their provisioning address from the same DHCP, on their own network; their settings come over
-    HTTPS with a password, because they hold line passwords; TFTP serves phones only firmware.
+  - IP desk phones (the office phone system, P167) get their provisioning address from the same DHCP, on their own
+    network; their settings come over HTTPS with a password, because they hold line passwords; TFTP serves phones
+    only firmware.
 - **Still to decide:** the thin-client system (P166 compares Debian, Alpine, LTSP, ThinStation and Porteus Kiosk).
 
 *Where:* no manual step: nothing is built yet; the SOPs for setting up a branch boot server and a thin client are

@@ -540,7 +540,7 @@ box per site (P166). The router box serves, on the branch network only:
   (the `os-nginx` plugin); the third-party `os-netboot` plugin does all three but is a one-person project with no
   release history (fails "actively maintained" today). Each one goes through "Choosing a tool" and our changes to
   OPNsense go in the register.
-- **Desk phones (planned office phone system):** the same DHCP answers point IP desk phones to their provisioning
+- **Desk phones (the office phone system, P167):** the same DHCP answers point IP desk phones to their provisioning
   address, on a separate voice network. Phones that can fetch their settings over HTTPS take them from the phone
   system itself, with a password; their settings hold the line's passwords, so they never go over TFTP. TFTP serves
   phones only for firmware, or for a model that can do nothing else, with an encrypted settings file.

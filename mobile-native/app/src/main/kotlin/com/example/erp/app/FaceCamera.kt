@@ -252,8 +252,8 @@ private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
     }
 }
 
-/** The longest side of a photo that is sent (plan of 30 November, 4.1: at most 1280 px). */
-private const val PHOTO_SIDE = 1280
+/** The longest side of a photo that is sent: the setting `photo_max_side_px` (S2; 1280 by default, 640 to 1920). */
+private val PHOTO_SIDE: Int get() = SettingsInUse.now.photoMaxSidePx
 
 /** A camera picture turned upright. */
 private fun upright(image: ImageProxy): Bitmap {
@@ -265,8 +265,8 @@ private fun upright(image: ImageProxy): Bitmap {
 
 /** The photo at most [PHOTO_SIDE] px as `data:image/jpeg;base64,...`. */
 private fun dataUrl(photo: Bitmap): String {
-    val scale = minOf(1f, PHOTO_SIDE.toFloat() / maxOf(photo.width, photo.height))
-    val sized = if (scale < 1f) photo.scale((photo.width * scale).toInt(), (photo.height * scale).toInt()) else photo
+    val (w, h) = com.example.erp.core.PhotoCheck.fit(photo.width, photo.height, PHOTO_SIDE)
+    val sized = if (w < photo.width) photo.scale(w, h) else photo
     val out = ByteArrayOutputStream()
     sized.compress(Bitmap.CompressFormat.JPEG, 85, out)
     if (sized !== photo) sized.recycle()

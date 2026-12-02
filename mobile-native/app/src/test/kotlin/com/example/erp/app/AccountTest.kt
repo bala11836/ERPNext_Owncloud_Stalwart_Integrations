@@ -297,7 +297,8 @@ class AccountTest {
         assertTrue(stored(Account.START).orEmpty().contains("a@example.com"))
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
-        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours"), plain(Account.FILE).keys)
+        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
+        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -1332,5 +1333,24 @@ class AccountTest {
         assertEquals("Person of b@example.com", account.shownAs)
         account.signOut(null)
         assertNull("wiped at sign-out", account.shownAs)
+    }
+
+    /** S34 (`key_unused_days`): not opened for longer than the server's days: signed out; within them: in. */
+    @Test
+    fun s34TheAppUnusedForTooLongSignsInAgain() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertEquals(3, prefs.getInt(Account.UNUSED_DAYS, 0))
+        assertEquals("the opening is remembered", wall, prefs.getLong(Account.LAST_USED, -1))
+        Session.lock()
+        wall += 3 * 86_400_000L
+        assertTrue("within the days: in", open(account))
+        Session.lock()
+        wall += 3 * 86_400_000L + 1
+        assertFalse("unused for longer: signed out", open(account))
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        assertNull("the tokens go", stored(Account.TOKENS))
     }
 }

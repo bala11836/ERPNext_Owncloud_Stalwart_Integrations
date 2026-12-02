@@ -179,4 +179,11 @@ class FaceRegistrationTest {
         // Another department: refused, the server's own words or the app's.
         assertTrue(FaceRegistration.answered(Reply.Answer(417, "This worker belongs to another department.", mapOf("code" to "other_department"))) is Enrolled.Refused)
     }
+
+    /** S3: a re-registration of a worker without a registered face has its own sentence. */
+    @Test
+    fun reregistration_notRegistered_isSaidPlainly() {
+        val refused = FaceRegistration.answered(Reply.Answer(417, "x", mapOf("code" to "not_registered"))) as Enrolled.Refused
+        assertTrue(refused.sentence.startsWith("This worker has no registered face"))
+    }
 }

@@ -47,6 +47,7 @@ import com.example.erp.core.PlaceLine
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Tone
+import java.time.LocalDateTime
 import java.util.UUID
 
 /**
@@ -136,6 +137,8 @@ class AttendanceActions(
     val phoneSettings: (() -> Unit)?,
     /** The server's face check of the team (P155); null where it is not wired (a stand-in). */
     val identify: FaceIdentifier? = null,
+    /** The phone's clock, for how old a place is (O28); a test holds it. */
+    val now: () -> LocalDateTime = LocalDateTime::now,
 )
 
 /** One request as it was sent: a retry sends exactly this again, under the same ID. [what] says it in words. */
@@ -348,7 +351,16 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         )
     }
 
+    /** O28: a place too old for `location_max_age_minutes` is read again first; nothing is sent. */
+    fun tooOld(at: PlaceRead): Boolean {
+        if (!Attendance.placeTooOld(at, actions.now(), settings.locationMaxAgeMinutes)) return false
+        trouble = Attendance.PLACE_TOO_OLD
+        readPlace()
+        return true
+    }
+
     fun checkIn(target: CheckInSite, at: PlaceRead) {
+        if (tooOld(at)) return
         val begin = { photo: String? ->
             val key = "in|${target.name}|${target.shiftNow}|${Attendance.attendanceDate(target.shifts, target.shiftNow)}"
             val id = draft.id(key)
@@ -380,6 +392,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     }
 
     fun checkOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead) {
+        if (tooOld(at)) return
         val key = "out|${entry.name}"
         val id = draft.id(key)
         val fields = Attendance.checkOutFields(entry.name, at, id, facts.clockOffsetS)

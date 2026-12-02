@@ -666,11 +666,11 @@ class AttendanceTest {
         val row = TeamWorker("W1", "Worker One", supervisor = "sup@example.com", department = "Civil")
         assertTrue("the own supervisor, or the engineer who leads the team", Attendance.mayAskReregistration(row, "sup@example.com", supervises))
         val engineer = supervises.copy(supervisor = false, verifier = true)
-        assertTrue("the engineer at the site: the row is an assigned supervisor's worker", Attendance.mayAskReregistration(row, "eng@example.com", engineer))
-        // Whom `team` shows every worker of the site (an HR Exec there, the HR Head, the admin: `may_request_team`): the
-        // engineer case says nothing about whose team it is, so it is not offered (second review of 04187cb).
-        assertFalse(Attendance.mayAskReregistration(row, "eng@example.com", engineer.copy(mayRequestTeam = true)))
-        assertTrue("their own team's worker still", Attendance.mayAskReregistration(row, "sup@example.com", supervises.copy(mayRequestTeam = true)))
+        // S3 (3da0443): the engineer case is the server's `may_ask_reregistration`; without it the row cannot tell: no.
+        assertFalse("without the server's flag", Attendance.mayAskReregistration(row, "eng@example.com", engineer))
+        assertTrue("the server's flag", Attendance.mayAskReregistration(row.copy(mayAskReregistration = true), "eng@example.com", engineer))
+        assertFalse("the server's no wins over the row", Attendance.mayAskReregistration(row.copy(mayAskReregistration = false), "sup@example.com", supervises))
+        assertTrue("their own team's worker, also for whom team lists everyone", Attendance.mayAskReregistration(row, "sup@example.com", supervises.copy(mayRequestTeam = true)))
         assertTrue("another team of the worker's department, flagged by the server", Attendance.mayAskReregistration(row.copy(otherTeam = true, supervisor = "other@example.com"), "sup@example.com", supervises))
         assertFalse("another team of another department", Attendance.mayAskReregistration(row.copy(otherTeam = true, department = "Electrical", supervisor = "other@example.com"), "sup@example.com", supervises))
         assertFalse("a plain supervisor and someone else's worker", Attendance.mayAskReregistration(row.copy(supervisor = "other@example.com"), "sup@example.com", supervises))
@@ -716,5 +716,31 @@ class AttendanceTest {
         for (state in listOf("Submitted", "Verified", "Approved")) assertEquals(EntryState.of(state).word, Attendance.ownWord(state, unapprovedWaiting = true).second)
         assertEquals("Waiting for approval", EntryState.SUBMITTED.word)
         assertEquals("Approved", EntryState.APPROVED.word)
+    }
+
+    /** S3: `team` rows' `may_ask_reregistration` as the server sends it; a row without it: null (the app's fallback). */
+    @Test
+    fun s3_teamRowsCarryTheServersReregistrationFlag() {
+        fun row(extra: Map<String, Any?>) = mapOf("employee" to "W1", "employee_name" to "Worker One", "state" to "Not recorded", "can_capture" to true) + extra
+        val sheet = Attendance.teamSheet(mapOf(
+            "workers" to listOf(row(mapOf("may_ask_reregistration" to true)), row(mapOf("employee" to "W2", "may_ask_reregistration" to "false")), row(mapOf("employee" to "W3"))),
+            "total" to 3, "truncated" to false, "attendance_date" to "2026-12-02", "missing" to 0,
+        ))!!
+        assertEquals(listOf(true, false, null), sheet.workers.sortedBy { it.employee }.map { it.mayAskReregistration })
+    }
+
+    /** O28 (S1, S2): a place older than `location_max_age_minutes` is read again; `location_old` says the same. */
+    @Test
+    fun o28_aPlaceTooOldIsReadAgain() {
+        val now = java.time.LocalDateTime.of(2026, 12, 2, 9, 0)
+        val fix = { minutes: Long -> PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(minutes)) }
+        assertFalse(Attendance.placeTooOld(fix(5), now, 5))
+        assertTrue(Attendance.placeTooOld(fix(6), now, 5))
+        assertFalse("a longer setting", Attendance.placeTooOld(fix(6), now, 10))
+        assertTrue("a place from the future", Attendance.placeTooOld(fix(-2), now, 5))
+        assertFalse("no place is not old", Attendance.placeTooOld(PlaceRead.Missing(NoPlace.NO_FIX), now, 5))
+        assertEquals(AttendanceRefusal(Attendance.PLACE_TOO_OLD, After.READ_PLACE), Attendance.refusal("location_old", "x"))
+        assertEquals("The place is too old. Read the place again.", Attendance.PLACE_TOO_OLD)
+        assertTrue(Attendance.refusal("closed_automatically", "x").sentence.contains("checked out automatically"))
     }
 }

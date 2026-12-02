@@ -34,6 +34,9 @@ import java.util.Locale
  * | O27 | sent without a location, refused         | "Turn on location to check in." (or out), no "without a location",   |
  * |     | `location_needed` (the Poor GPS flag the  | and the site data is read again (second review of 04187cb)            |
  * |     | phone had is out of date)                 |                                                                       |
+ * | O28 | a place older than `location_max_age_   | not sent: "The place is too old. Read the place again." and it is     |
+ * |     | minutes` (S1, 5 by default), or `location_| read again; `location_old` says the same (own check-in, check-out and |
+ * |     | old` from the server                      | team marks)                                                           |
  * | O26 | `hr_confirmation_required` on check-out  | only when this check-out waits for HR (4.6): "Waiting for HR to       |
  * |     |                                          | confirm."; false after a confirmed away check-in: no line             |
  * | O4  | a made-up (mock) location                | said plainly; sent with `mock_location`; the server refuses           |
@@ -215,6 +218,8 @@ data class TeamWorker(
     val teamRequestPending: Boolean = false,
     /** The worker's own supervisor (`supervisor`, a user ID). */
     val supervisor: String? = null,
+    /** S3 (3da0443): the server's own word on whether this person may ask to re-register this worker; null: not sent. */
+    val mayAskReregistration: Boolean? = null,
 )
 
 /** The answer of `team` for one site and shift. */
@@ -427,7 +432,6 @@ object Attendance {
     const val MAX_REMARKS = 2000
 
     private val SERVER_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH)
-    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
     // ---- Reading the server's answers. A row without what it must have makes the whole list unreadable (null):
     // ---- a damaged answer never turns into "no entries" or "nobody on the team".
@@ -522,6 +526,7 @@ object Attendance {
                 it.text("employee") ?: return null, it.text("employee_name") ?: return null, it.text("designation"), it.yes("machine_required"),
                 it.text("entry"), it.text("state") ?: return null, it.whole("revision"), it.yes("can_capture"), it.yes("can_edit"),
                 it.text("department"), it.yes("other_team"), it.yes("team_request_pending"), it.text("supervisor"),
+                mayAskReregistration = if ("may_ask_reregistration" in it) it.yes("may_ask_reregistration") else null,
             )
         } ?: return null
         // Natural order (walk R13): fake-staff2 before fake-staff10; the server sends text order.
@@ -627,7 +632,7 @@ object Attendance {
 
     // ---- The person's own attendance.
 
-    fun clock(moment: LocalDateTime): String = CLOCK.format(moment)
+    fun clock(moment: LocalDateTime): String = Format.time(moment)
 
     private fun shiftOf(shifts: List<SiteShift>, name: String?): SiteShift? = shifts.firstOrNull { it.name == name }
 
@@ -719,7 +724,7 @@ object Attendance {
             After.READ_PLACE,
         )
         "location_inaccurate" -> AttendanceRefusal("The location is not exact enough. Step outside or wait a moment, then read the place again.", After.READ_PLACE)
-        "location_old" -> AttendanceRefusal("The location was read too long ago. Read the place again.", After.READ_PLACE)
+        "location_old" -> AttendanceRefusal(PLACE_TOO_OLD, After.READ_PLACE)
         "mock_location" -> AttendanceRefusal("Your phone says the location is made up. Switch off any app that changes the location, then read the place again. The attempt was recorded.", After.PHONE_SETTINGS)
         "photo_needed" -> AttendanceRefusal("This site needs a selfie.", After.SELFIE)
         "already_checked_in" -> AttendanceRefusal("You are already checked in for this shift.", After.REFRESH)
@@ -727,7 +732,8 @@ object Attendance {
         "offline_too_old" -> AttendanceRefusal("This was saved too long ago and is no longer accepted. Ask your approver to record the day.", After.REFRESH)
         "time_future", "time_needed", "clock_invalid" -> AttendanceRefusal("The phone's clock is wrong. Set it to automatic time, connect once and try again.", After.PHONE_SETTINGS)
         "checkout_before_check_in" -> AttendanceRefusal("A check-out cannot be before the check-in. Check the phone's clock.", After.REFRESH)
-        "closed_automatically" -> AttendanceRefusal("This shift was already closed by the system. Nothing more is needed.", After.REFRESH)
+        // S2: the automatic check-out was fixed at the check-in (`auto_checkout_at`); a later check-out is refused.
+        "closed_automatically" -> AttendanceRefusal("This shift was already checked out automatically at its set time. Nothing more is needed.", After.REFRESH)
         "no_open_check_in" -> AttendanceRefusal("There is no open check-in to close.", After.REFRESH)
         "not_yours" -> AttendanceRefusal("This is not your check-in.", After.REFRESH)
         "not_returned" -> AttendanceRefusal("This check-in can no longer be changed here.", After.REFRESH)
@@ -948,20 +954,29 @@ object Attendance {
      * without a supervisor or department, a project manager, or no site: no.
      */
     fun mayAskReregistration(worker: TeamWorker, user: String?, site: TeamSite?): Boolean {
+        // S3 (3da0443): the server's own flag on the row decides; the rule below only for a row without it.
+        worker.mayAskReregistration?.let { return it }
         val me = user?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         if (site == null || site.approver) return false
         // Another team's row names that team's supervisor: it is asked only as the department case, never as "own".
         val own = !worker.otherTeam && worker.supervisor?.trim()?.equals(me, ignoreCase = true) == true
         val sameDepartment = worker.otherTeam && worker.department?.let { it in site.departments } == true
-        // The engineer case only where `team` lists the engineer's own supervisors' workers: not for whom it lists every
-        // worker of the site (an HR Exec there, the HR Head, the admin; a PM is out above). ponytail: sir is asked for a
-        // per-row flag; until then such a person asks only for their own team's and their departments' workers.
-        val seesEveryWorker = site.mayRequestTeam
-        return own || sameDepartment || (!seesEveryWorker && !worker.otherTeam && site.verifier && worker.supervisor != null)
+        // Without the server's flag the engineer case cannot be told from the row (fail-closed: no button).
+        return own || sameDepartment
     }
 
     /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
     const val OTHER_TEAM = "Marked from another team: waits for the PM."
+
+    /** O28 (S1, S2): what a place too old for `location_max_age_minutes` says, here and for `location_old`. */
+    const val PLACE_TOO_OLD = "The place is too old. Read the place again."
+
+    /**
+     * O28: a place read more than [maxMinutes] before [now] (both on the phone's clock), or in the future, is too old
+     * for a capture: it is read again before anything is sent. No place at all is not "old".
+     */
+    fun placeTooOld(place: PlaceRead?, now: LocalDateTime, maxMinutes: Int): Boolean =
+        place is PlaceRead.Fix && (place.at.isBefore(now.minusMinutes(maxMinutes.toLong())) || place.at.isAfter(now.plusMinutes(1)))
 
     /** O24: what a site that is not a Poor GPS site says without a location. */
     fun turnOnLocation(doing: Doing): String = "Turn on location to ${doing.words}."

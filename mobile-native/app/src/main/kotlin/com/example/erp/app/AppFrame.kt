@@ -156,8 +156,13 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
  * copy with the bootstrap once it exists.
  */
 object SettingsInUse {
+    /** The settings in use; every change sets `Format`'s date and time formats too (S2: `date_format`, `time_format`). */
     @Volatile
     var now: AppSettings = AppSettings.DEFAULTS
+        set(value) {
+            field = value
+            com.example.erp.core.Format.use(value.dateFormat, value.timeFormat)
+        }
     private var started = false
 
     /** Once per process: the server's settings. A recreated screen keeps what a test build changed. */

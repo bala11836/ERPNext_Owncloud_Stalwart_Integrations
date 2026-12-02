@@ -68,6 +68,8 @@ import java.util.Base64
  * | S32 | `latest_app_version` newer than the app                    | one line "A newer version of the app is ready", the download page's | SignInTest s32; AccountTest s31 |
  * |     |                                                            | address as text, only on the app's own server (https); never opened;| |
  * |     |                                                            | equal, older, longer than 40 or not a version: no line              | |
+ * | S34 | the app not opened for `key_unused_days` (owner-only, 1 to  | signed out: the tokens go (as S13), "This app was not opened for    | SignInTest s34; AccountTest s34 |
+ * |     | 90, 7 by default; S2 on #225)                              | too long ..."; within the days, or a clock set back: nothing        | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -99,6 +101,7 @@ enum class SignInFailure(val sentence: String) {
     ENDED("The server ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
+    UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -245,6 +248,10 @@ object SignIn {
     // Poor GPS sites (not additive: no location only there), `captured_by_name`, HR confirmations once in `waiting`.
     val KNOWN_CONTRACTS = setOf(
         "c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b", "64089e43b406", "812c91d84a95", "301c914b7eed",
+        // 3a83b2c49787 (3da0443): settings by their types, `may_ask_reregistration` on `team`, `seq` on alerts (additive).
+        // test/p82-signup (2 Dec 2026, all additive): 27366772fbf6 and 3fd8eddd9530 (the P82 sign-up before and after its
+        // alignment), 4fc7b8f3ddfa and 92d4d1534890 (S1-S6 joined with P82; the test site should report 92d4d1534890).
+        "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -378,6 +385,13 @@ object SignIn {
         return "A newer version of the app is ready ($latest)." +
             (address?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
     }
+
+    /**
+     * S34: the app was last opened at [lastUsedMs] and not since for more than [days] days. Never opened yet, or a
+     * clock that went back: false (the age cannot be told; the fingerprint and the server's own checks still hold).
+     */
+    fun unusedTooLong(lastUsedMs: Long?, nowMs: Long, days: Int): Boolean =
+        lastUsedMs != null && nowMs >= lastUsedMs && nowMs - lastUsedMs > days * 86_400_000L
 
     /** `number.number.number` as three numbers; null for anything else. */
     private fun version(text: String?): List<Int>? {

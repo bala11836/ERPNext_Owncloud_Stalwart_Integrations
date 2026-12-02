@@ -304,7 +304,7 @@ class Account(
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
-    private fun ended(of: Int) {
+    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED) {
         if (of != generation) return
         generation++
         fresh = null
@@ -313,7 +313,7 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
-        show(Door.Out(SignInFailure.ENDED.sentence))
+        show(Door.Out(why.sentence))
     }
 
     /**
@@ -404,6 +404,7 @@ class Account(
                     putInt(AWAY, start.lock.awayMinutes)
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
+                    putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
                 }
                 SettingsInUse.now = start.settings.settings
                 val facts = Access.facts(answer)
@@ -442,6 +443,13 @@ class Account(
             if (door !is Door.Out) show(Door.Out())
             return false
         }
+        // S34 (`key_unused_days`, owner-only): not opened for longer than the server's number: signed out, as S13.
+        val days = prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default)
+        if (SignIn.unusedTooLong(prefs.getLong(LAST_USED, -1L).takeIf { it >= 0 }, wall(), days)) {
+            ended(generation, SignInFailure.UNUSED)
+            return false
+        }
+        prefs.edit(commit = true) { putLong(LAST_USED, wall()) }
         if (door !is Door.In && door !is Door.Update) {
             val kept = freshStart ?: safe.get(START)
             // Signed in, but nothing says as whom yet (the first start never came): the server is asked now.
@@ -532,6 +540,10 @@ class Account(
         private const val MISSES = "lock-misses"
         private const val OFFLINE = "lock-offline-hours"
         private const val ALERTS_TOLD = "alerts-registered"
+
+        /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
+        internal const val UNUSED_DAYS = "key-unused-days"
+        internal const val LAST_USED = "last-used"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

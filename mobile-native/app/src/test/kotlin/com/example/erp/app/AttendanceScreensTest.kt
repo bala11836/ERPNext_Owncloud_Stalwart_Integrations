@@ -165,6 +165,7 @@ class AttendanceScreensTest {
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
+            now = { now },
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
         val photoEntries = mutableSetOf<String>()
@@ -499,6 +500,22 @@ class AttendanceScreensTest {
         assertEquals("EMP-ME", script.faceOf)
         assertTrue(payload.has("photo"))
         assertFalse("no invented numbers", payload.has("latitude") || payload.has("longitude") || payload.has("accuracy_m") || payload.has("gps_captured_at"))
+    }
+
+    /** O28 (S2): a place older than `location_max_age_minutes` is read again before a check-in; nothing is sent. */
+    @Test
+    fun o28_aPlaceTooOld_isReadAgainAndNothingIsSent() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showOwn(script)
+        tap("Check in")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+        // Read again (a fresh place): sent.
+        script.place = inside
+        tap("Read the place again")
+        tap("Check in")
+        shown("Checked in at 08:57.")
+        assertEquals(1, script.sent.size)
     }
 
     /** O24: a check-out without a location at a site that is not a Poor GPS site: nothing offered, the location asked for. */
@@ -1047,7 +1064,7 @@ class AttendanceScreensTest {
     @Test
     fun p155_withoutTheServersFaceCheck_nobodyIsMarkedPresentAndItIsSaid() {
         val script = Script()
-        val actions = AttendanceActions(script.actions.sign, script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null)
+        val actions = AttendanceActions(script.actions.sign, script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null, now = script.actions.now)
         compose.setContent { ErpTheme(Palettes.LIGHT) { TeamScreen(team(one, site = faceSite), actions, script.entryPages, onLeave = {}, faces = faces()) } }
         shown("Face marking is not connected to the server yet. Ask your admin.")
         absent("Mark by face")

@@ -158,4 +158,34 @@ class ReadBackTest {
         assertEquals("differs in site (different value)", note)
         assertFalse(note.contains("SITE-0002"))
     }
+
+    /** S2: `date_format` and `time_format` set how the app writes dates and times; anything else is the default. */
+    @Test
+    fun formatFollowsTheServersDateAndTimeFormats() {
+        val day = java.time.LocalDate.of(2026, 12, 3)
+        val evening = java.time.LocalDateTime.of(2026, 12, 3, 18, 4)
+        val now = java.time.LocalDateTime.of(2026, 12, 20, 9, 0)
+        try {
+            assertEquals("3 Dec 2026", Format.date(day))
+            assertEquals("18:04", Format.time(evening))
+            Format.use("dd/MM/yyyy", "12h")
+            assertEquals("03/12/2026", Format.date(day))
+            assertEquals("6:04 pm", Format.time(evening))
+            assertEquals("03/12, 6:04 pm", Format.dateTime(evening, now))
+            assertEquals("6:04 pm", Attendance.clock(evening))
+            Format.use("yyyy-MM-dd", "24h")
+            assertEquals("2026-12-03", Format.date(day))
+            assertEquals("12-03, 18:04", Format.dateTime(evening, now))
+            Format.use("dd-MM-yyyy", "24h")
+            assertEquals("03-12-2026", Format.date(day))
+            // Not one of the server's: the defaults, never a crash.
+            Format.use("MM/dd/yyyy", "12h")
+            assertEquals("3 Dec 2026", Format.date(day))
+            assertEquals("18:04", Format.time(evening))
+            Format.use("d MMM yyyy", "13h")
+            assertEquals("18:04", Format.time(evening))
+        } finally {
+            Format.use("d MMM yyyy", "24h")
+        }
+    }
 }

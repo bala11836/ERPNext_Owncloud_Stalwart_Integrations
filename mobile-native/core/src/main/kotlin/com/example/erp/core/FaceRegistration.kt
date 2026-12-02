@@ -180,6 +180,8 @@ object FaceRegistration {
         "employee_inactive" -> "This worker is no longer active."
         // R12 (P159): nobody removes a face; it goes when the employee leaves.
         "no_manual_removal" -> "A face cannot be removed by hand. It goes when the worker leaves the company."
+        // S3 (3da0443): a re-registration needs a registered face.
+        "not_registered" -> "This worker has no registered face, so there is nothing to register again. HR registers the face first."
         // P157: the request ID itself (Requests, Q2 to Q5). A refusal is final here, so the next try has a new ID.
         else -> Requests.sentence(code) ?: readable(server) ?: "The server did not accept this."
     }

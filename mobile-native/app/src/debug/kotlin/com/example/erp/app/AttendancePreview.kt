@@ -118,6 +118,7 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
         // In the screen tests the stand-in's face check above answers directly, so a stand-in for the server's check
         // is enough; on a phone (`camera`) there is none, and My team says face marking is not connected (cleanup 2.51).
         identify = if (camera) null else FaceIdentifier { _, _, _, _, _, done -> done(com.example.erp.core.Identified.NoMatch) },
+        now = server.now,
     )
     Column(Modifier.fillMaxSize()) {
         OutlineButton(if (online) "Signal: on (stand-in)" else "Signal: off (stand-in)", { online = !online; server.signal = online }, Modifier.padding(horizontal = Look.Gap, vertical = 4.dp))
@@ -133,7 +134,7 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
  * the reading calls with the real server's field names, states and refusal codes, so the screens and the rules read
  * exactly what they will read later. It is a stand-in, not a copy of the server's rules: the real server decides.
  */
-class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::now) : Transport {
+class PretendAttendance(val now: () -> LocalDateTime = LocalDateTime::now) : Transport {
     var signal = true
     var where = PretendPlace.INSIDE
 

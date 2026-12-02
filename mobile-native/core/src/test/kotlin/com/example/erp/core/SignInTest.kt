@@ -182,7 +182,8 @@ class SignInTest {
         // #218 1dd261c8 (P141-P143, P150, P157, the return path `/signed-in`), 1 Dec 2026.
         assertFalse((SignIn.start(answer + ("contract" to "64089e43b406"), "0.1.0", null) as Start.Go).newerServer)
         // cf8dc20 and ead47fb (the test site since 2 Dec 2026: Poor GPS sites, `captured_by_name`, HR once in `waiting`).
-        for (known in listOf("812c91d84a95", "301c914b7eed")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // 3da0443 (S1-S6) and test/p82-signup (the P82 sign-up, and the joined test build the test site runs).
+        for (known in listOf("812c91d84a95", "301c914b7eed", "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)
@@ -389,5 +390,16 @@ class SignInTest {
             assertTrue(failure.name, failure.sentence.length in 20..260 && failure.sentence.endsWith("."))
             assertFalse(failure.name, Regex("\\d{3}|state|token|OAuth|PKCE", RegexOption.IGNORE_CASE).containsMatchIn(failure.sentence))
         }
+    }
+
+    /** S34 (`key_unused_days`): signed out only after more than the days without an opening; a clock set back: not. */
+    @Test
+    fun s34TheAppUnusedForTooLongSignsInAgain() {
+        val day = 86_400_000L
+        assertFalse("never opened yet", SignIn.unusedTooLong(null, 100 * day, 7))
+        assertFalse(SignIn.unusedTooLong(0, 7 * day, 7))
+        assertTrue(SignIn.unusedTooLong(0, 7 * day + 1, 7))
+        assertFalse("a clock set back", SignIn.unusedTooLong(10 * day, 0, 7))
+        assertTrue(SignInFailure.UNUSED.sentence.endsWith("Sign in again."))
     }
 }

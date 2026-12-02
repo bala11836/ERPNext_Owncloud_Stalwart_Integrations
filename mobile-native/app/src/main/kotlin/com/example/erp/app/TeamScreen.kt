@@ -210,6 +210,8 @@ fun TeamScreen(
 
     fun saveMark(at: TeamSite, shift: String, team: TeamSheet, target: TeamWorker) {
         val fix = place as? PlaceRead.Fix ?: return
+        // O28 (S2): a place older than `location_max_age_minutes` is read again before the mark is saved.
+        if (Attendance.placeTooOld(fix, actions.now(), settings.locationMaxAgeMinutes)) { trouble = Attendance.PLACE_TOO_OLD; readPlace(); return }
         // T26: never past the sync limit, also for a mark opened before; said, never a silent tap.
         if (stopped) { trouble = FacePicks.stopWords(settings.daysWithoutSyncStop); return }
         val key = "mark|${at.name}|$shift|${team.attendanceDate}|${target.employee}"

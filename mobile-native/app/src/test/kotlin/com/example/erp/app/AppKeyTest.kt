@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
@@ -25,7 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * One test per app row of the path table in `AppKey.kt` (PK15-PK24, PK28-PK31), against a software chip: the computer has no
+ * One test per app row of the path table in `AppKey.kt` (PK15-PK24, PK28-PK33), against a software chip: the computer has no
  * key store. Only a real phone shows the attestation chain, StrongBox, the fingerprint question and the chip
  * destroying a key when a fingerprint is added.
  */
@@ -39,7 +40,8 @@ class AppKeyTest {
     private val web = "https://$rp"
     private val scope = KeyScope.of(rp)!!
     private var scopeInUse: KeyScope? = scope
-    private val key = AppKey(app, chip, lockReady = { lockKey }, scope = { scopeInUse })
+    private var clock = 7L
+    private val key = AppKey(app, chip, lockReady = { lockKey }, scope = { scopeInUse }, now = { clock })
     private var asked = 0
     private val titles = mutableListOf<String>()
 
@@ -95,7 +97,7 @@ class AppKeyTest {
         assertArrayEquals(WebAuthn.registrationData(rp, create().aaguid, made.credentialId, chip.keys[alias]!!.public as ECPublicKey), made.authenticatorData)
         assertTrue(verify(chip.keys[alias]!!, made.authenticatorData + WebAuthn.sha256(made.clientDataJson!!), made.signature))
         assertEquals(listOf("leaf", "root"), made.chain.map { String(it) })
-        assertEquals("kept as new until the server takes it", mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ new"), records())
+        assertEquals("kept as new until the server takes it", mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ new 7"), records())
         assertTrue(key.confirmed(made.credentialId))
         assertEquals(mapOf(WebAuthn.b64url(made.credentialId) to "$rp AQ"), records())
         assertEquals(listOf(AppKey.MAKE), titles)
@@ -194,11 +196,12 @@ class AppKeyTest {
         // Only the new key named: it signs, nothing is deleted.
         assertArrayEquals(b.credentialId, (signIn(get(b.credentialId)) as KeyOutcome.Done).value.credentialId)
         assertEquals(both, chip.keys.keys)
-        assertEquals("$rp AQ new", records()[WebAuthn.b64url(b.credentialId)])
-        // Excluded at making: AlreadyRegistered, and still nothing confirmed or deleted.
-        assertEquals(KeyOutcome.AlreadyRegistered, make(request = create(excluded = listOf(b.credentialId))))
+        assertEquals("$rp AQ new 7", records()[WebAuthn.b64url(b.credentialId)])
+        // Excluded at making through the QR route: AlreadyRegistered, and still nothing confirmed or deleted.
+        assertEquals(KeyOutcome.AlreadyRegistered,
+            make(request = CreateRequest.fromHybrid(scope, rp, ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(b.credentialId))!!))
         assertEquals(both, chip.keys.keys)
-        assertEquals("$rp AQ new", records()[WebAuthn.b64url(b.credentialId)])
+        assertEquals("$rp AQ new 7", records()[WebAuthn.b64url(b.credentialId)])
         // The route's word that the server accepted B: only now A goes.
         assertTrue(key.confirmed(b.credentialId))
         assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
@@ -213,7 +216,7 @@ class AppKeyTest {
         // The spec refuses when any listed key is held here, whoever's it is, and nothing is confirmed or deleted.
         assertEquals(KeyOutcome.AlreadyRegistered, make(request = create(byteArrayOf(1), excluded = listOf(other.credentialId))))
         assertEquals(before, chip.keys.keys)
-        assertEquals("$rp Ag new", records()[WebAuthn.b64url(other.credentialId)])
+        assertEquals("$rp Ag new 7", records()[WebAuthn.b64url(other.credentialId)])
         assertTrue(AppKey.PREFIX + WebAuthn.b64url(a.credentialId) in chip.keys)
     }
 
@@ -228,7 +231,7 @@ class AppKeyTest {
             seen += "the new key: " + prefs.getString(WebAuthn.b64url(b.credentialId), null)
         }
         assertTrue(key.confirmed(b.credentialId))
-        assertEquals(listOf("record of the deleted key: null", "the new key: $rp AQ new"), seen)
+        assertEquals(listOf("record of the deleted key: null", "the new key: $rp AQ new 7"), seen)
         assertEquals("$rp AQ", prefs.getString(WebAuthn.b64url(b.credentialId), null))
         assertTrue(AppKey.PREFIX + WebAuthn.b64url(a.credentialId) !in chip.keys)
     }
@@ -263,6 +266,72 @@ class AppKeyTest {
         assertEquals("the confirmed key and the other person's key stay",
             setOf(a, other).map { AppKey.PREFIX + WebAuthn.b64url(it.credentialId) }.toSet(), chip.keys.keys)
         assertEquals(2, records().size)
+    }
+
+    @Test
+    fun pk32TheAppsOwnEnrolmentReplacesThePersonsKeyTheServerHolds() {
+        val a = registered()
+        val b = (make(request = create(excluded = listOf(a.credentialId))) as KeyOutcome.Done).value
+        assertEquals("A kept until the server took B", 2, chip.keys.size)
+        assertArrayEquals(a.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
+        assertTrue(key.confirmed(b.credentialId))
+        assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
+        // The QR route keeps the spec's refusal.
+        assertEquals(KeyOutcome.AlreadyRegistered,
+            make(request = CreateRequest.fromHybrid(scope, rp, ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(b.credentialId))!!))
+    }
+
+    @Test
+    fun pk33SeveralNewKeysOfOnePersonTheNewestSigns() {
+        clock = 10
+        val first = (make() as KeyOutcome.Done).value
+        clock = 20
+        val second = (make() as KeyOutcome.Done).value
+        assertArrayEquals(second.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
+        assertArrayEquals(second.credentialId, (signIn(get(first.credentialId, second.credentialId)) as KeyOutcome.Done).value.credentialId)
+        assertArrayEquals("named alone, the older one signs", first.credentialId, (signIn(get(first.credentialId)) as KeyOutcome.Done).value.credentialId)
+        assertEquals(2, chip.keys.size)
+        // New keys of two people: still MANY.
+        make(byteArrayOf(2))
+        assertEquals(AppKey.MANY, (signIn(get()) as KeyOutcome.Trouble).sentence)
+    }
+
+    @Test
+    fun confirmingAKeyAlreadyConfirmedDeletesNothing() {
+        val a = registered()
+        val b = (make() as KeyOutcome.Done).value
+        assertTrue(key.confirmed(a.credentialId))
+        assertEquals("B kept", 2, chip.keys.size)
+        assertEquals("$rp AQ new 7", records()[WebAuthn.b64url(b.credentialId)])
+    }
+
+    @Test
+    fun aRecordThatCannotBeRemovedKeepsItsKeyAndStopsTheConfirmation() {
+        val flaky = FlakyPrefs(app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE))
+        val shaky = AppKey(app, chip, lockReady = { true }, scope = { scope }, now = { clock }, records = flaky)
+        var made: KeyOutcome<Created>? = null
+        shaky.makeCredential(create(), touch) { made = it }
+        val a = (made as KeyOutcome.Done).value
+        assertTrue(shaky.confirmed(a.credentialId))
+        shaky.makeCredential(create(), touch) { made = it }
+        val b = (made as KeyOutcome.Done).value
+        flaky.failRemove = true
+        assertTrue("stopped", !shaky.confirmed(b.credentialId))
+        assertTrue("A's key kept", AppKey.PREFIX + WebAuthn.b64url(a.credentialId) in chip.keys)
+        assertEquals("$rp AQ", records()[WebAuthn.b64url(a.credentialId)])
+        assertEquals("B still new", "$rp AQ new 7", records()[WebAuthn.b64url(b.credentialId)])
+        assertTrue(!shaky.discard(b.credentialId))
+        assertTrue(AppKey.PREFIX + WebAuthn.b64url(b.credentialId) in chip.keys)
+    }
+
+    @Test
+    fun aWipeClearsTheRecordsBeforeDeletingTheKeys() {
+        registered()
+        make(byteArrayOf(2))
+        val seen = mutableListOf<Int>()
+        chip.onDelete = { seen += records().size }
+        key.forget()
+        assertEquals("no record left at any key's deletion", listOf(0, 0), seen)
     }
 
     @Test
@@ -348,6 +417,24 @@ class AppKeyRequestTest {
         key.makeCredential(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), emptyList())!!, ask) {}
         key.getAssertion(GetRequest.fromHybrid(scope, "example.com", ByteArray(32), emptyList())!!, ask, AppKey.SIGN_ON_COMPUTER) {}
         assertEquals(listOf(AppKey.MAKE, "Sign in on the computer"), titles)
+    }
+}
+
+/** The phone's preferences, with a switch that makes every removal fail to write (a full or broken storage). */
+private class FlakyPrefs(private val real: SharedPreferences) : SharedPreferences by real {
+    var failRemove = false
+
+    override fun edit(): SharedPreferences.Editor = Editor(real.edit())
+
+    private inner class Editor(private val e: SharedPreferences.Editor) : SharedPreferences.Editor by e {
+        private var removing = false
+
+        override fun remove(key: String?): SharedPreferences.Editor = apply {
+            removing = true
+            e.remove(key)
+        }
+
+        override fun commit(): Boolean = if (failRemove && removing) false else e.commit()
     }
 }
 

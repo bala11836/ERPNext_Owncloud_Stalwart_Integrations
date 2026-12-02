@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
@@ -98,6 +99,8 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK28 | the server names a key held here as registered, or takes no ES256 (an empty list means ES256 is taken) | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
  * | PK29 | the server names a new key (a key it holds is not yet enrolled: contract 5.8) | nothing is confirmed or deleted here: a confirmed key named with it signs; only the new key named: it signs, and the old key stays until the route calls [confirmed] |
  * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
+ * | PK32 | the app's own enrolment (contract 2) while the person's confirmed key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and another person's excluded key, still AlreadyRegistered |
+ * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (the record keeps when it was made); keys of different people: Trouble MANY |
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -110,11 +113,13 @@ class AppKey internal constructor(
     private val chip: KeyChip,
     private val lockReady: () -> Boolean,
     private val scope: () -> KeyScope? = { AppKey.scope() },
+    private val now: () -> Long = System::currentTimeMillis,
+    records: SharedPreferences? = null,
 ) {
     constructor(context: Context) : this(context, KeystoreChip(context), { PhoneLock.hasKey(context) })
 
     private val app = context.applicationContext
-    private val records = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val records = records ?: app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     /** One fingerprint makes the key and signs its attestation. The route calls [confirmed] once the server took it. */
     fun makeCredential(activity: FragmentActivity, request: CreateRequest, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) =
@@ -135,11 +140,13 @@ class AppKey internal constructor(
         // PK16: the sign-in key's misses count in the lock's row, so it is made only beside a lock key.
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
         if (!request.takesEs256) return done(KeyOutcome.NotSupported)
-        // PK28, PK29: a key held here that the server names as registered (the spec refuses whoever it belongs to);
-        // nothing is confirmed or deleted on that word alone.
-        if (stored().any { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }) {
-            return done(KeyOutcome.AlreadyRegistered)
-        }
+        // PK28, PK29: a key held here that the server names as registered refuses (the spec), and nothing is confirmed
+        // or deleted on that word alone. PK32: the app's own enrolment (contract 2) for the same person goes ahead,
+        // because the server removes that person's old key when it accepts the new one (5.7) and confirmed() then
+        // removes it here; every other route keeps the spec's refusal.
+        val excludedHere = stored().filter { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }
+        val ownReKey = request.clientData.json != null && excludedHere.all { it.userHandle.contentEquals(request.userHandle) }
+        if (excludedHere.isNotEmpty() && !ownReKey) return done(KeyOutcome.AlreadyRegistered)
         val hash = request.clientData.hash
         val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
         val alias = PREFIX + WebAuthn.b64url(credentialId)
@@ -166,7 +173,7 @@ class AppKey internal constructor(
             matched.update(WebAuthn.signedBytes(authData, hash))
             val created = Created(credentialId, request.clientData.json, authData, matched.sign(), chain)
             // Kept beside any older key, marked new, until the route reports the server took it ([confirmed]).
-            if (!records.edit().putString(WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW).commit()) {
+            if (!records.edit().putString(WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + now()).commit()) {
                 return@ask LockResult.Trouble(NOT_KEPT)
             }
             made = created
@@ -179,10 +186,12 @@ class AppKey internal constructor(
      * `xak-flow-redirect`, or after the server accepted a sign-in made with it. Never on the server merely naming the
      * key (contract 5.8: a key can be held there without being enrolled). The older keys of the same relying party and
      * user, and damaged records, go; the key is no longer new. False when no such key is here, or a removal failed.
+     * A key already confirmed: nothing is done (true), so a newer new key is never deleted by it.
      */
     fun confirmed(credentialId: ByteArray): Boolean {
         val held = stored()
         val key = held.firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
+        if (!key.fresh) return true
         // The older keys first (each record before its chip key), the new key marked confirmed last: a stop half-way
         // leaves the new key still new, and the next confirmation finishes the job.
         val older = held.filter { it.damaged || (it !== key && it.rpId == key.rpId && it.userHandle.contentEquals(key.userHandle)) }
@@ -206,7 +215,15 @@ class AppKey internal constructor(
         // PK29: a confirmed key the server takes signs; a new key signs only when no confirmed one is taken. Nothing is
         // confirmed or deleted here: that is the route's call once the server accepted the sign-in.
         val named = held.filter { !it.damaged && it.rpId == request.rpId && request.allows(it.credentialId) }
-        val mine = named.filter { !it.fresh }.ifEmpty { named }
+        val confirmedOnes = named.filter { !it.fresh }
+        // PK33: several new keys of one person and no confirmed one (attempts whose end never came): the newest one.
+        val newest = named.maxByOrNull { it.madeAt }
+        val onePerson = newest != null && named.all { it.userHandle.contentEquals(newest.userHandle) }
+        val mine = when {
+            confirmedOnes.isNotEmpty() -> confirmedOnes
+            onePerson -> listOfNotNull(newest)
+            else -> named
+        }
         val record = when {
             mine.size > 1 -> return done(KeyOutcome.Trouble(MANY))
             mine.isEmpty() && held.any { it.damaged } -> return done(KeyOutcome.Trouble(DAMAGED))
@@ -286,21 +303,24 @@ class AppKey internal constructor(
     }
 
     /** One record: `<credential ID>` -> `<relying party> <user handle>`, both public details, read strictly. */
-    private class Stored(val name: String, val credentialId: ByteArray, val rpId: String, val userHandle: ByteArray, val fresh: Boolean, val damaged: Boolean)
+    private class Stored(
+        val name: String, val credentialId: ByteArray, val rpId: String, val userHandle: ByteArray, val fresh: Boolean, val madeAt: Long, val damaged: Boolean,
+    )
 
-    /** `<credential ID>` -> `<relying party> <user handle>`, and ` new` until [confirmed]. */
+    /** `<credential ID>` -> `<relying party> <user handle>`, and ` new <made at, ms>` until [confirmed]. */
     private fun stored(): List<Stored> = records.all.map { (name, value) ->
         val parts = (value as? String)?.split(' ')
         val id = decode(name)
         val handle = parts?.getOrNull(1)?.let(::decode)
         val fresh = parts?.getOrNull(2) == NEW
-        if (parts == null || parts.size !in 2..3 || (parts.size == 3 && !fresh) || id == null || id.size != ID_BYTES || handle == null ||
-            handle.size !in 1..64 || !WebAuthn.rpIdOk(parts[0])
+        val madeAt = parts?.getOrNull(3)?.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toLongOrNull()
+        if (parts == null || (parts.size != 2 && !(parts.size == 4 && fresh && madeAt != null)) || id == null || id.size != ID_BYTES ||
+            handle == null || handle.size !in 1..64 || !WebAuthn.rpIdOk(parts[0])
         ) {
             Log.e(TAG, "a damaged sign-in key record")
-            Stored(name, ByteArray(0), "", ByteArray(0), fresh = false, damaged = true)
+            Stored(name, ByteArray(0), "", ByteArray(0), fresh = false, madeAt = 0, damaged = true)
         } else {
-            Stored(name, id, parts[0], handle, fresh, damaged = false)
+            Stored(name, id, parts[0], handle, fresh, madeAt ?: 0, damaged = false)
         }
     }
 

@@ -184,7 +184,8 @@ First tried build, 2 December 2026 (QEMU with KVM on the test VM, 4 GB, 2 proces
 | Start-up image / kernel | 32 MB / 12 MB |
 | Power-on to kiosk, legacy BIOS / UEFI | 38 s / 47 s (each with a 15 s clock wait that ran out in the test network) |
 | Memory available two minutes after start | 2.9 to 3.0 GB of 3.9 GB (the image takes 317 MB) |
-| Build time | about 7 minutes |
+| With Bluetooth firmware for every common chip (`a7ac083`) | 355 MB system image (1.13 GB unpacked), 34 MB start-up image; kiosk 49 s (BIOS) / 46 s (UEFI) after power-on, 2.9 GB available |
+| Build time | about 7 to 11 minutes |
 
 Later builds record theirs in the release record.
 

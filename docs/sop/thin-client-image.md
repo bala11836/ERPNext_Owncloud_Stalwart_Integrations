@@ -1,7 +1,7 @@
 # Thin clients: build, try and roll out an image, and when a PC will not start
 
-**Status:** in use for the trial (P166: the office boot server runs since 2 December 2026; no real PC has started
-from it yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
+**Status:** *draft, applies when built* (P166 trial: the office boot server is being set up on the phone system's
+server; no real PC has started from it yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
 
 ## Purpose
 
@@ -69,7 +69,7 @@ Switch the link back to the previous version (step 3.2 with the old version) and
 
 ### The office boot server
 
-Since 2 December 2026 the office's boot server is the phone system's server (P167): it answers **every office PC**
+The office's boot server is the phone system's server (P167; set up from 2 December 2026): it answers **every office PC**
 that starts from the network (owner: "dont limit to 1 trial pc"), and the PCs open the **test** Desk for now. Its
 name, address and port are in the private companion. On that server:
 

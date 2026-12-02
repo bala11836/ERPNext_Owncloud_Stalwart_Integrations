@@ -1,0 +1,70 @@
+#!/bin/bash
+# Called by build.sh through mmdebstrap's customize hook (P166): turns the freshly installed Debian into the
+# kiosk. $1 is the new system's root folder, $2 build.sh's work folder (with render/ and build.env).
+set -euo pipefail
+root=$1 work=$2
+# shellcheck disable=SC1091
+. "$work/render/build.env"
+in_root() { chroot "$root" "$@"; }
+
+echo "== our files"
+cp -a "$work/render/rootfs/." "$root/"
+chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
+  "$root/usr/local/sbin/thinclient-report"
+chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
+
+echo "== the kiosk user (no password, no shell) and a locked root"
+groups=video,render,input
+if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
+in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
+in_root usermod --lock --shell /usr/sbin/nologin root
+
+echo "== time zone"
+ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
+echo "$TC_TIMEZONE" > "$root/etc/timezone"
+printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
+
+echo "== services"
+in_root systemctl enable thinclient-kiosk.service thinclient-printers.service thinclient-printers.timer \
+  thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-time-wait-sync.service \
+  cups.service
+if [ "$TC_BLUETOOTH" = yes ]; then
+  in_root systemctl enable bluetooth.service
+fi
+in_root systemctl set-default graphical.target
+# No login prompt anywhere: no consoles, no serial login, no debug shell, no Ctrl+Alt+Del reboot.
+in_root systemctl mask getty@.service serial-getty@.service autovt@.service console-getty.service \
+  container-getty@.service debug-shell.service ctrl-alt-del.target
+
+echo "== the boot loaders for the boot server (Debian's ipxe package, same snapshot)"
+in_root sh -c 'cd /tmp && apt-get download -q ipxe >/dev/null'
+mkdir -p "$work/ipxe"
+dpkg-deb -x "$root"/tmp/ipxe_*.deb "$work/ipxe"
+rm -f "$root"/tmp/ipxe_*.deb
+
+echo "== kernel modules the thin client never uses"
+for kernel_dir in "$root"/usr/lib/modules/*; do
+  for d in $TC_DROP_MODULE_DIRS; do
+    rm -rf "${kernel_dir:?}/$d"
+  done
+  in_root depmod -a "$(basename "$kernel_dir")"
+done
+
+echo "== start-up image (live-boot)"
+in_root update-initramfs -u -k all
+
+echo "== package list"
+in_root dpkg-query -W -f '${Package}\t${Version}\n' | sort > "$work/packages.txt"
+
+echo "== trim"
+# Chromium's interface languages: keep only the profile's language and English.
+lang_pak="$root/usr/lib/chromium/locales"
+if [ -d "$lang_pak" ]; then
+  find "$lang_pak" -name '*.pak' ! -name 'en-US.pak' ! -name "$TC_LANGUAGE.pak" -delete
+fi
+rm -f "$root/etc/apt/sources.list" "$root"/etc/apt/sources.list.d/*
+rm -rf "$root"/var/lib/apt/lists/* "$root"/var/cache/apt/* "$root"/var/cache/debconf/*-old "$root"/tmp/* \
+  "$root"/var/tmp/*
+find "$root/var/log" -type f -delete
+: > "$root/etc/machine-id"
+rm -f "$root/var/lib/dbus/machine-id"

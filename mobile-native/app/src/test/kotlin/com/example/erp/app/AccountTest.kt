@@ -739,6 +739,53 @@ class AccountTest {
 
     private fun registrations(server: Pretend) = server.asked.count { it == SignIn.REGISTER_PHONE }
 
+    /** Second review of b87ff11: "This phone gets your alerts." only for the address this run has. */
+    @Test
+    fun alertsRegisteredIsForThisRunsAddressOnly() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertFalse("Google gave no address yet", account.alertsRegistered)
+        account.alertsAt("delivery-address-1")
+        assertTrue(account.alertsRegistered)
+        // Google replaced the address and the server could not be told: not registered for this one.
+        server.valid.clear()
+        server.renewStatus = 503
+        account.alertsAt("delivery-address-2")
+        assertFalse(account.alertsRegistered)
+        server.renewStatus = 200
+        server.valid += "access-1"
+        account.alertsAt("delivery-address-2")
+        assertTrue(account.alertsRegistered)
+    }
+
+    @Test
+    fun alertsRegisteredInALaterRunOnlyWhenTheAddressIsTheOneRegistered() = Pretend().use { server ->
+        signedInAndOpen(server).alertsAt("delivery-address-1")
+        // The app was closed and opened again, and the server cannot be reached now.
+        val later = account(server)
+        assertTrue(open(later))
+        server.valid.clear()
+        server.renewStatus = 503
+        assertFalse("this run has no address yet", later.alertsRegistered)
+        later.alertsAt("delivery-address-1")
+        assertTrue("the same address was registered in the earlier run", later.alertsRegistered)
+        val other = account(server)
+        assertTrue(open(other))
+        other.alertsAt("delivery-address-9")
+        assertFalse("a different address was never registered", other.alertsRegistered)
+        // What is kept is a fingerprint, never the address.
+        assertFalse(plain(Account.FILE).values.any { it.toString().contains("delivery-address") })
+    }
+
+    @Test
+    fun alertsRegisteredIsFalseOnceSignedOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        account.alertsAt("delivery-address-1")
+        assertTrue(account.alertsRegistered)
+        account.signOut()()
+        assertFalse(account.alertsRegistered)
+        assertFalse(plain(Account.FILE).containsKey("alerts-registered-for"))
+    }
+
     /** `bootstrap` as api.py answers it at 39177a27 (P159: `hr` and `hr_head` yes/no fields, no `roles`), with the given [sites]. */
     private fun serverBoot(user: String, hr: Boolean, sites: String, checkIn: String = "[]") = """{"user": "$user", "full_name": "Person A", "manager": false, "hr": $hr, "hr_head": $hr,
         "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "employee": "EMP-1", "version": "0.2.0+39177a27aaaa",

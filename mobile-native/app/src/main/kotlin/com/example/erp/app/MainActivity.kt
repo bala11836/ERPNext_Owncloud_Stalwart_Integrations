@@ -39,7 +39,6 @@ import com.example.erp.core.Door
 import com.example.erp.core.Format
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
-import com.example.erp.core.Lead
 import com.example.erp.core.LockRules
 import com.example.erp.core.Maker
 import com.example.erp.core.OutdoorSwitch
@@ -181,38 +180,35 @@ class MainActivity : FragmentActivity() {
         // The delivery address goes to the server for the signed-in person (the account says when). Test builds
         // also show it on the Alerts screen, for one test signal from the owner.
         if (connected && alerts.address == null) AlertCenter.address { address ->
-            if (address != null) {
-                alerts = alerts.copy(address = address)
-                work { account.alertsAt(address) }
-            }
+            // None: Google gave this phone no address (no Google Play services, or it failed); the screen says so.
+            alerts = alerts.copy(address = address, noAddress = address == null)
+            if (address != null) work { account.alertsAt(address) }
         }
     }
 
-    /** Some phones lack one of the detailed settings pages; the app's own alert settings are always there. */
-    private fun openSetting(page: Intent) {
-        val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        if (!openFirst(page, appSetting)) alerts = alerts.copy(noPage = true)
+    /** "Try again" on the Alerts screen: Google is asked again when it gave no address; the server is told again. */
+    private fun registerAgain() {
+        alerts = alerts.copy(noPage = null, noAddress = false)
+        val address = alerts.address
+        if (address == null) readAlerts() else work { account.alertsAt(address) }
     }
 
     /**
-     * Opens the first of these settings pages the phone has. A maker may leave a page out or refuse it to other apps:
-     * that is written to the log (its kind only) and the next one is tried. False when none opened.
+     * Some phones lack one of the detailed settings pages; the app's own alert settings are always there. When none
+     * opens, the screen says so under [part], the part whose button it was.
      */
-    private fun openFirst(vararg pages: Intent): Boolean {
-        for (page in pages) {
-            try {
-                startActivity(page)
-                return true
-            } catch (e: ActivityNotFoundException) {
-                android.util.Log.w("Alerts", "no such settings page: ${page.action}")
-            } catch (e: SecurityException) {
-                android.util.Log.w("Alerts", "settings page refused: ${page.action}")
-            }
-        }
-        return false
+    private fun openSetting(page: Intent, part: Fix) {
+        val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        opened(listOf(page, appSetting), part)
+    }
+
+    /** The first page that opens; none: the screen's note under [part]. Any later button clears an earlier note. */
+    private fun opened(pages: List<Intent>, part: Fix) {
+        alerts = alerts.copy(noPage = if (AlertCenter.openFirst(pages, ::startActivity)) null else part)
     }
 
     private fun fixAlerts(fix: Fix) {
+        alerts = alerts.copy(noPage = null)
         val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         when {
             // The phone shows its own question once or twice; after that only its settings can switch alerts on.
@@ -222,23 +218,13 @@ class MainActivity : FragmentActivity() {
                 // would work too; this one is kept because it works and is tested.
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
             }
-            // b11: the app's own page holds Battery (Unrestricted) and, on Xiaomi, Autostart; the battery list and Settings
-            // are the next closest. The standard battery question (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not used:
-            // Google Play allows it only for a few kinds of app, and alerts come through Google's messaging.
-            fix == Fix.BATTERY -> {
-                val pages = arrayOf(
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
-                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
-                    Intent(Settings.ACTION_SETTINGS),
-                )
-                alerts = alerts.copy(noPage = !openFirst(*pages))
-            }
-            fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))
-            fix == Fix.FULL_PAGE -> if (Build.VERSION.SDK_INT >= 34) openSetting(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()))
+            fix == Fix.BATTERY -> opened(batteryPages(packageName), Fix.BATTERY)
+            fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()), fix)
+            fix == Fix.FULL_PAGE -> if (Build.VERSION.SDK_INT >= 34) openSetting(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()), fix)
             fix == Fix.KIND_SETTING -> openSetting(
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, AlertKind.APPROVALS.id),
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, AlertKind.APPROVALS.id), fix,
             )
-            else -> openSetting(appSetting)
+            else -> opened(listOf(appSetting), fix)
         }
     }
 
@@ -252,8 +238,8 @@ class MainActivity : FragmentActivity() {
             intent.dataString?.let { link -> work { account.returned(link) } }
             return
         }
-        // The place of the alert's slot; the frame opens it, or says why it cannot (a real build without it: the web).
-        Lead.entries.find { it.name == intent.getStringExtra(AlertCenter.OPEN_PLACE) }?.let { lead ->
+        // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
+        AlertCenter.placeAsked(this, intent)?.let { lead ->
             val (place, tool) = alertPlace(lead)
             goTo = place
             goTool = tool
@@ -424,11 +410,13 @@ class MainActivity : FragmentActivity() {
                     alertActions = AlertActions(
                         fix = ::fixAlerts,
                         openKind = { kind ->
-                            openSetting(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id))
+                            alerts = alerts.copy(noPage = null)
+                            openSetting(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id), Fix.KIND_SETTING)
                         },
                         // A test arrives after a short wait and through the phone's alarm service, so the phone can be
                         // locked or the app closed first, as with a real signal.
-                        signal = { data -> AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
+                        signal = { data -> alerts = alerts.copy(noPage = null); AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
+                        registerAgain = ::registerAgain,
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
@@ -503,3 +491,15 @@ class MainActivity : FragmentActivity() {
 
 private const val TEST_NOTE = "test-note"
 private const val ASK_ALERTS = 7
+
+/**
+ * The closest pages to a closed app's battery and autostart switches, in order (b11): the app's own page (Battery,
+ * and Autostart on Xiaomi), the battery optimisation list, Settings. The standard battery question
+ * (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not used: Google Play allows it only for a few kinds of app, and alerts
+ * come through Google's messaging.
+ */
+internal fun batteryPages(packageName: String): List<Intent> = listOf(
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
+    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+    Intent(Settings.ACTION_SETTINGS),
+)

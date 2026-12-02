@@ -360,25 +360,30 @@ class Account(
             if (result.outcome == Outcome.SAVED && generation == mine) {
                 alertsTold = mine to address
                 // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
-                prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true) }
+                prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true); putString(ALERTS_FOR, told(address)) }
             }
         }
         onChange() // the Alerts screen says whether this phone is registered
     }
 
     /**
-     * Whether the server took this phone for the signed-in person's alerts: told in this run for the address Google
-     * gave now, or, before this run has told it, in an earlier run of this sign-in (the server keeps it until
-     * sign-out). False when nobody is signed in.
-     * ponytail: a new address from Google while the app was closed shows as registered until the next start answer
-     * tells the server; keep a fingerprint of the told address if that ever matters.
+     * Whether the server took this phone for the signed-in person's alerts, for the address Google gave this run:
+     * told in this run, or in an earlier run of this sign-in for the same address (the server keeps it until
+     * sign-out; the phone keeps only a fingerprint of that address, never the address). False when nobody is signed
+     * in, when Google has given no address yet, or when the address changed and the server was not told yet.
      */
     val alertsRegistered: Boolean
         get() {
             if (door !is Door.In) return false
-            val told = alertsTold ?: return prefs.getBoolean(ALERTS_TOLD, false)
-            return told.first == generation && told.second == (alertAddress ?: told.second)
+            val address = alertAddress ?: return false
+            val told = alertsTold
+            if (told != null && told.first == generation && told.second == address) return true
+            return prefs.getString(ALERTS_FOR, null) == told(address)
         }
+
+    /** A fingerprint of an alert address: says whether it is the one told, never what it is. */
+    private fun told(address: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("alerts-told\n$address".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     /** "Try again" on a sign-in that got stuck. */
     fun retry() {
@@ -540,6 +545,7 @@ class Account(
         private const val MISSES = "lock-misses"
         private const val OFFLINE = "lock-offline-hours"
         private const val ALERTS_TOLD = "alerts-registered"
+        private const val ALERTS_FOR = "alerts-registered-for"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

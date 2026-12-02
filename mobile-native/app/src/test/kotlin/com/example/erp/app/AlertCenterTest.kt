@@ -334,4 +334,65 @@ class AlertCenterTest {
         assertEquals(2, gone)
         assertEquals(emptyMap<Int, String?>(), shown())
     }
+
+    /** Second review of b87ff11: a real build keeps no reminder, also one an older build left behind. */
+    @Test
+    fun aRealBuildDropsAReminderLeftByAnOlderBuildAndSetsNoneItself() {
+        AlertCenter.receive(app, payment)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true) // an older (test) build set one
+        assertEquals(1, reminders())
+        try {
+            AlertCenter.offerRemind = false
+            // The app starts: it is dropped, with its time.
+            AlertCenter.prepare(app)
+            assertEquals(0, reminders())
+            assertEquals(0L, app.getSharedPreferences("alerts", Context.MODE_PRIVATE).getLong("remind-at", 0L))
+            // Its alarm came anyway, or the phone restarted: nothing rings and nothing is set again.
+            AlertCenter.stopRing(app, Slot.DECIDE)
+            AlertCenter.remindDue(app)
+            assertEquals(mapOf(1 to "Payment waiting"), shown())
+            AlertCenter.afterRestart(app)
+            assertEquals(0, reminders())
+            // And asking for one sets none: the ringing only stops.
+            AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
+            AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+            assertEquals(0, reminders())
+            assertEquals(mapOf(1 to "2 approvals waiting"), shown())
+        } finally {
+            AlertCenter.offerRemind = true
+        }
+    }
+
+    /** The settings pages are tried in order; a missing or refused page is skipped; none: false. */
+    @Test
+    fun theFirstSettingsPageThatOpensIsUsedAndNoneSaysSo() {
+        val pages = batteryPages(app.packageName)
+        assertEquals(listOf(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, android.provider.Settings.ACTION_SETTINGS), pages.map { it.action })
+        assertEquals("package:${app.packageName}", pages[0].dataString)
+        val tried = mutableListOf<String?>()
+        val opened = AlertCenter.openFirst(pages) { page ->
+            tried += page.action
+            when (page.action) {
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS -> throw android.content.ActivityNotFoundException()
+                android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS -> throw SecurityException()
+                else -> Unit
+            }
+        }
+        assertEquals(true, opened)
+        assertEquals(pages.map { it.action }, tried)
+        assertEquals(true, AlertCenter.openFirst(pages) {})
+        assertEquals(false, AlertCenter.openFirst(pages) { throw android.content.ActivityNotFoundException() })
+    }
+
+    /** A place counts only from this app's own alert, like a shortcut (second review of b87ff11). */
+    @Test
+    fun onlyThisAppsOwnAlertCanAskForAPlace() {
+        val own = AlertCenter.openApp(app, Slot.WORK)
+        assertEquals(com.example.erp.core.Lead.TASKS, AlertCenter.placeAsked(app, own))
+        assertNull(AlertCenter.placeAsked(app, Intent().putExtra(AlertCenter.OPEN_PLACE, "INBOX")))
+        assertNull(AlertCenter.placeAsked(app, Intent(own).putExtra("open-token", "guess")))
+        assertNull(AlertCenter.placeAsked(app, Intent(own).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+        assertNull(AlertCenter.placeAsked(app, Intent(own).putExtra(AlertCenter.OPEN_PLACE, "NOWHERE")))
+        assertNull(AlertCenter.placeAsked(app, null))
+    }
 }

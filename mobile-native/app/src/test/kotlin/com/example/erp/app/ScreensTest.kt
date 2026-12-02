@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
@@ -92,6 +93,7 @@ class ScreensTest {
                         removeAll = { alertCalls += "remove all" },
                         remind = { alertCalls += "remind" },
                         seen = { seenCalls += it },
+                        registerAgain = { alertCalls += "register again" },
                     ),
                     goTo = goTo,
                     goTool = goTool,
@@ -1165,6 +1167,40 @@ class ScreensTest {
     }
 
     @Test
+    fun notRegisteredYetOffersTryAgain() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, address = "delivery-address-for-tests", registered = false))
+        tool(Tool.ALERTS)
+        tap("Try again")
+        assertEquals(listOf("register again"), alertCalls)
+    }
+
+    /** Second review of b87ff11: Google gave no address at all: its own words, and "Try again" asks once more. */
+    @Test
+    fun aPhoneThatGetsNoAlertAddressFromGoogleSaysSoAndOffersTryAgain() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, registered = false, noAddress = true))
+        tool(Tool.ALERTS)
+        shown(NO_ADDRESS)
+        absent(NOT_REGISTERED)
+        absent(REGISTERED)
+        tap("Try again")
+        assertEquals(listOf("register again"), alertCalls)
+        checkLayout("alerts, no address from Google")
+    }
+
+    /** A settings page that did not open is said under the part whose button it was, nowhere else. */
+    @Test
+    fun aSettingsPageThatDidNotOpenIsSaidUnderItsOwnPart() {
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, onTop = false, noPage = Fix.ON_TOP))
+        tool(Tool.ALERTS)
+        compose.onAllNodesWithText("did not open a settings page", substring = true).assertCountEquals(1)
+        // It sits right under the part's own button, before the battery part.
+        val note = compose.onNodeWithText("did not open a settings page", substring = true).fetchSemanticsNode().boundsInRoot.top
+        val button = compose.onNode(hasText(Fix.ON_TOP.label) and hasClickAction()).fetchSemanticsNode().boundsInRoot.top
+        val battery = compose.onNode(hasText(Fix.BATTERY.label) and hasClickAction()).fetchSemanticsNode().boundsInRoot.top
+        assertTrue(note > button && note < battery)
+    }
+
+    @Test
     fun theAlertsScreenSaysThisPhoneGetsTheAlertsOnceRegistered() {
         show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, registered = true))
         tool(Tool.ALERTS)
@@ -1200,7 +1236,7 @@ class ScreensTest {
 
     @Test
     fun theAlertsScreenGivesAXiaomiItsStepsAndSaysWhenNoSettingsPageOpened() {
-        show(Palettes.LIGHT, alerts = AlertsView(connected = true, maker = com.example.erp.core.Maker.XIAOMI, batteryFree = true, noPage = true))
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, maker = com.example.erp.core.Maker.XIAOMI, batteryFree = true, noPage = Fix.BATTERY))
         tool(Tool.ALERTS)
         shown("switch Autostart on")
         shown("Battery: Android's battery optimisation is off for this app.")

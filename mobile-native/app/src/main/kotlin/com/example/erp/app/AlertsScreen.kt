@@ -34,6 +34,8 @@ class AlertActions(
     val waitingMarks: () -> Set<String> = { emptySet() },
     /** Those Inbox's reading showed are no longer waiting: their alerts go ([AlertCenter.noLongerWaiting]). Blocks. */
     val noLongerWaiting: (Set<String>) -> Unit = {},
+    /** "Try again": Google is asked for the address again if it gave none, and the server is told again. */
+    val registerAgain: () -> Unit = {},
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */
@@ -53,22 +55,35 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Alerts", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val fix = view.fix
-            if (view.blocked != null && fix != null) ActionMessage(StatusKind.BAD, "Alerts are blocked: ${view.blocked}", fix.label, { actions.fix(fix) })
-            else Notice(StatusKind.OK, "Alerts can show on this phone.")
+            if (view.blocked != null && fix != null) {
+                ActionMessage(StatusKind.BAD, "Alerts are blocked: ${view.blocked}", fix.label, { actions.fix(fix) })
+                NoPage(view, fix)
+            } else Notice(StatusKind.OK, "Alerts can show on this phone.")
             if (view.blocked == null && !view.fullPage) {
                 ActionMessage(StatusKind.WARN, "The full page over a locked screen is not allowed on this phone yet. Approvals still ring, as a banner.", Fix.FULL_PAGE.label, { actions.fix(Fix.FULL_PAGE) })
+                NoPage(view, Fix.FULL_PAGE)
             }
             // While the phone is in use the phone itself shows only a banner; the full page there is the person's choice.
             if (view.blocked == null) when (view.onTop) {
-                false -> ActionMessage(StatusKind.NONE, "While you use the phone, an approval comes as a banner at the top. To get the full page then too, allow this app to show over other apps: find this app in the list that opens and switch it on.", Fix.ON_TOP.label, { actions.fix(Fix.ON_TOP) })
+                false -> {
+                    ActionMessage(StatusKind.NONE, "While you use the phone, an approval comes as a banner at the top. To get the full page then too, allow this app to show over other apps: find this app in the list that opens and switch it on.", Fix.ON_TOP.label, { actions.fix(Fix.ON_TOP) })
+                    NoPage(view, Fix.ON_TOP)
+                }
                 null -> Notice(StatusKind.NONE, "While you use this phone, an approval comes as a banner at the top. This phone cannot show the full page then.")
                 true -> Notice(StatusKind.OK, "Allowed: the full page can also show while you use the phone. Not during a call.")
             }
             if (!view.connected) Notice(StatusKind.NONE, "This build is not connected to the alert service, so nothing arrives by itself. The test below still works.")
             // b11: whether the server took this phone for the person's alerts (never the address); only while signed in.
-            else when (view.registered) {
+            // Google gave no address at all: its own words, whoever is signed in. Either way "Try again" asks once more.
+            else if (view.noAddress) {
+                Notice(StatusKind.BAD, NO_ADDRESS)
+                OutlineButton("Try again", actions.registerAgain)
+            } else when (view.registered) {
                 true -> Notice(StatusKind.OK, REGISTERED)
-                false -> Notice(StatusKind.NONE, NOT_REGISTERED)
+                false -> {
+                    Notice(StatusKind.NONE, NOT_REGISTERED)
+                    OutlineButton("Try again", actions.registerAgain)
+                }
                 null -> Unit
             }
             ClosedApp(view, actions)
@@ -84,6 +99,7 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
 
             Eyebrow("The kinds")
             for (kind in AlertKind.entries) RowCard(R.drawable.ic_bell, kind.title, kind.text + " Tap for the phone's own switch.", onClick = { actions.openKind(kind) })
+            if (view.fix != Fix.KIND_SETTING) NoPage(view, Fix.KIND_SETTING)
 
             if (testBuild) {
                 TestParts.AlertSignals(actions, remind, remindHours)
@@ -108,6 +124,15 @@ const val REGISTERED = "This phone gets your alerts."
 /** ... and when it has not yet: the start answer registers it while connected. */
 const val NOT_REGISTERED = "Not registered yet: open the app while connected."
 
+/** ... and when Google gave this phone no address to deliver to (second review of b87ff11). */
+const val NO_ADDRESS = "This phone gets no alert address from Google. Alerts cannot reach it; check Google Play services."
+
+/** Under the part whose button opened no settings page ([AlertsView.noPage]); any later button clears it. */
+@Composable
+private fun NoPage(view: AlertsView, part: Fix) {
+    if (view.noPage == part) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
+}
+
 /**
  * b11: what the phone's maker may do to the alerts of a closed app, the steps for this maker, whether Android's battery
  * optimisation is on for the app, and a button to the closest settings page. It says what to set, never that alerts
@@ -124,5 +149,5 @@ private fun ClosedApp(view: AlertsView, actions: AlertActions) {
     if (view.batteryFree) Notice(StatusKind.OK, "Battery: Android's battery optimisation is off for this app.")
     else Notice(StatusKind.WARN, "Battery: Android's battery optimisation is on for this app. It may hold back alerts while the app is closed.")
     OutlineButton(Fix.BATTERY.label, { actions.fix(Fix.BATTERY) })
-    if (view.noPage) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
+    NoPage(view, Fix.BATTERY)
 }

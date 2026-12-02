@@ -142,6 +142,8 @@ fun ServerInboxScreen(
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
     alertMarks: () -> Set<String> = { emptySet() },
     noLongerWaiting: (Set<String>) -> Unit = {},
+    /** Changes when a `remove` took an Inbox alert away while the app is open: the list is read again (b11). */
+    refresh: Int = 0,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -163,6 +165,8 @@ fun ServerInboxScreen(
         val (items, failed) = withContext(Dispatchers.IO) {
             // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
             // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept: it may be newer.
+            // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
+            // of things that still wait on another page.
             val known = alertMarks()
             server.list(hrConfirms).also { (read, _) -> read?.let { listed -> noLongerWaiting(known - listed.map { it.mark }.toSet()) } }
         }
@@ -172,6 +176,8 @@ fun ServerInboxScreen(
         loaded = true
         readFor = after
     }
+    // Something in Inbox was decided elsewhere while it is on screen: the list is read again, not only the bar's number.
+    LaunchedEffect(refresh) { if (refresh != 0) version++ }
     // A new tap: the list is read again, unless the reading under way already began after it.
     LaunchedEffect(jump) {
         if (jump != null && startedFor !== jump) {

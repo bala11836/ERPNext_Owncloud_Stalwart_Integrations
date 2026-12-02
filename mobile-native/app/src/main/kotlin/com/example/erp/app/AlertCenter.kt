@@ -85,8 +85,10 @@ data class AlertsView(
     val maker: Maker = Maker.OTHER,
     /** Whether Android's battery optimisation leaves this app alone (`isIgnoringBatteryOptimizations`). */
     val batteryFree: Boolean = false,
-    /** The phone has none of the settings pages the battery button tries: the screen says where to go by hand. */
-    val noPage: Boolean = false,
+    /** The part whose button opened none of its settings pages: the screen says, under it, where to go by hand. */
+    val noPage: Fix? = null,
+    /** Google gave this phone no delivery address: alerts cannot reach it (no Google Play services, or it failed). */
+    val noAddress: Boolean = false,
 )
 
 /**
@@ -165,6 +167,7 @@ object AlertCenter {
             }
             manager.createNotificationChannel(channel)
         }
+        noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
     private fun allowed(context: Context) =
@@ -174,8 +177,10 @@ object AlertCenter {
     fun openApp(context: Context, slot: Slot, item: String? = null, start: InboxJump.Start = InboxJump.Start.ITEM, about: About? = null): Intent = Intent(context, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra(OPEN_PLACE, slot.lead.name)
+        // The place counts only with this app's own word (second review of b87ff11), like a shortcut.
+        .putExtra(OPEN_TOKEN, token(context))
         // A shortcut names one thing, its sort and, at most, the screen to start on. It decides nothing by itself.
-        .apply { if (item != null) putExtra(OPEN_ITEM, item).putExtra(OPEN_START, start.name).putExtra(OPEN_TOKEN, token(context)).putExtra(OPEN_ABOUT, about?.code) }
+        .apply { if (item != null) putExtra(OPEN_ITEM, item).putExtra(OPEN_START, start.name).putExtra(OPEN_ABOUT, about?.code) }
 
     /** A random word only this app knows, kept with its alerts. It goes when they are cleared, with every old alert. */
     @Synchronized
@@ -194,6 +199,17 @@ object AlertCenter {
         val item = intent.getStringExtra(OPEN_ITEM)?.takeIf { it.isNotEmpty() && it.length <= 200 } ?: return null
         if (intent.getStringExtra(OPEN_TOKEN) != token(context)) return null
         return InboxJump(item, InboxJump.Start.entries.find { it.name == intent.getStringExtra(OPEN_START) } ?: InboxJump.Start.ITEM, About.of(intent.getStringExtra(OPEN_ABOUT)))
+    }
+
+    /**
+     * The place an alert of this app asked to open; null for anything else. The app's first screen can be started by
+     * any app, so the place counts only with this app's own word in it, and not again from the list of recent apps.
+     */
+    fun placeAsked(context: Context, intent: Intent?): Lead? {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val place = intent.getStringExtra(OPEN_PLACE) ?: return null
+        if (intent.getStringExtra(OPEN_TOKEN) != token(context)) return null
+        return Lead.entries.find { it.name == place }
     }
 
     /** A waiting approval's mark as the server sends it (signal shape v 2). */
@@ -364,7 +380,39 @@ object AlertCenter {
      * rings again (handbook 4.13; cleanup 2.27a, 2.33c). A lost removal would otherwise ring on for ever. A real build
      * offers "Stop" instead, and the server's own reminders come while something waits.
      */
-    fun remindOffered(): Boolean = BuildConfig.DEBUG
+    fun remindOffered(): Boolean = offerRemind
+
+    /** [remindOffered]'s value; a test sets it to play a real build. */
+    @Volatile
+    internal var offerRemind = BuildConfig.DEBUG
+
+    /**
+     * A real build sets no reminder and keeps none: one an older build left behind would ring every 2 hours with no
+     * button to stop it (second review of b87ff11). True when reminders are not offered (and any was dropped).
+     */
+    private fun noReminders(context: Context): Boolean {
+        if (remindOffered()) return false
+        stopReminding(context)
+        return true
+    }
+
+    /**
+     * Opens the first of [pages] that [start] can open. A maker may leave a page out or refuse it to other apps: that
+     * is written to the log (its kind only) and the next one is tried. False when none opened.
+     */
+    fun openFirst(pages: List<Intent>, start: (Intent) -> Unit): Boolean {
+        for (page in pages) {
+            try {
+                start(page)
+                return true
+            } catch (e: android.content.ActivityNotFoundException) {
+                android.util.Log.w("Alerts", "no such settings page: ${page.action}")
+            } catch (e: SecurityException) {
+                android.util.Log.w("Alerts", "settings page refused: ${page.action}")
+            }
+        }
+        return false
+    }
 
     /** The marks of what this phone has an alert for that "what waits for me" lists: decisions and what came back. */
     fun waitingMarks(context: Context): Set<String> = state(context).let { it.deciding + it.rejected }
@@ -409,6 +457,7 @@ object AlertCenter {
     @Synchronized
     fun remindLater(context: Context, slot: Slot, asked: Boolean = false) {
         stopRing(context, slot)
+        if (noReminders(context)) return
         if (asked) context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { putBoolean(REMIND_ASKED, true) }
         setReminder(context, System.currentTimeMillis() + remindMs())
     }
@@ -416,6 +465,7 @@ object AlertCenter {
     /** The reminder's time has come: ring again and set the next one, or end when nothing waits any more. */
     @Synchronized
     fun remindDue(context: Context) {
+        if (noReminders(context)) return
         val waiting = state(context)
         val alert = Alerts.remind(waiting, asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(REMIND_ASKED, false))
         if (!PhoneLock.hasKey(context) || alert !is AlertAction.Show) return stopReminding(context)
@@ -428,6 +478,7 @@ object AlertCenter {
     /** The phone forgets its alarms when it restarts: a reminder that was running is set again. */
     @Synchronized
     fun afterRestart(context: Context) {
+        if (noReminders(context)) return
         val at = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(REMIND_AT, 0L)
         if (at > 0L) setReminder(context, maxOf(at, System.currentTimeMillis() + 60_000L))
     }

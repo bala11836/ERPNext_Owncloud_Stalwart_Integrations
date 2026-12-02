@@ -463,7 +463,11 @@ class MobileNativeTests(unittest.TestCase):
         account = kotlin['Account.kt']
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
         # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
-        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE'])
+        # And a fingerprint of the registered address (never the address), so the Alerts screen can say whether this
+        # run's address is the one registered (second review of b87ff11).
+        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE'])
+        self.assertIn('putString(ALERTS_FOR, told(address))', account)
+        self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
@@ -686,7 +690,8 @@ class MobileNativeTests(unittest.TestCase):
                           ('"Open"', 'open'), ('"Stop"', 'tap')])
         self.assertEqual(center.count('.addAction('), 9)
         # A real build offers no reminder yet (handbook 4.13; cleanup 2.27a, 2.33c): its banner and page say "Stop".
-        self.assertIn('fun remindOffered(): Boolean = BuildConfig.DEBUG', center)
+        self.assertIn('fun remindOffered(): Boolean = offerRemind', center)
+        self.assertIn('internal var offerRemind = BuildConfig.DEBUG', center)
         self.assertIn('remindOffered() -> builder.addAction(0, "Open"', center)
         # The reminder's button is the rules' own sentence with the set hours: "Remind in 2 hours" by default.
         self.assertIn('fun remindShort(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind in ${hours(hours)}"', rules)

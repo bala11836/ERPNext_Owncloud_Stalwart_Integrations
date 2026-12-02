@@ -118,7 +118,7 @@ class ServerInboxTest {
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
-            Approvals.WAITING -> listReply ?: Reply.Answer(200, fields = mapOf("items" to items(newOneFromRead?.let { n -> read.count { it.method == Approvals.WAITING } >= n } == true), "count" to "3"))
+            Approvals.WAITING -> run { duringWaiting?.invoke(); listReply } ?: Reply.Answer(200, fields = mapOf("items" to items(newOneFromRead?.let { n -> read.count { it.method == Approvals.WAITING } >= n } == true), "count" to "3"))
             Approvals.ENTRY -> when (args["name"]) {
                 "FAE-2" -> entry("FAE-2", "Worker Two", review = true, verifies = false, revision = revision)
                 "FAE-3" -> entry("FAE-3", "Worker Three", review = false, verifies = true, revision = 5)
@@ -159,6 +159,17 @@ class ServerInboxTest {
     private var alertMarks = emptySet<String>()
     private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
 
+    /** Runs while the server reads `waiting`: something that happens during the reading. */
+    @Volatile
+    private var duringWaiting: (() -> Unit)? = null
+
+    /** Runs when Inbox asks for the phone's alert marks, just before its reading. */
+    @Volatile
+    private var marksAsked: (() -> Unit)? = null
+
+    /** The frame's count of removals told to the open app. */
+    private var inboxGone by mutableStateOf(0)
+
     private fun show(signedIn: Boolean = true, hr: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
@@ -171,8 +182,9 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { alertMarks }, noLongerWaiting = { gone += it }), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { alertMarks.also { marksAsked?.invoke() } }, noLongerWaiting = { gone += it }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
+                    inboxGone = inboxGone,
                 )
             }
         }
@@ -671,4 +683,44 @@ class ServerInboxTest {
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
 
     private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
+
+    /** Second review of b87ff11: an alert that arrives while the list is being read is kept, whatever the list says. */
+    @Test
+    fun anAlertThatArrivesDuringTheReadingIsKept() {
+        val stale = "77777777777777777777777777777777"
+        val arriving = "88888888888888888888888888888888"
+        alertMarks = setOf(approve, stale)
+        // The new alert lands after Inbox asked for the phone's marks, while the list is read: the list does not have it.
+        // (The bar's own reading of the number asks for no marks: armed only by Inbox's question.)
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        marksAsked = { armed.set(true) }
+        duringWaiting = { if (armed.getAndSet(false)) alertMarks = alertMarks + arriving }
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { gone.any { it.isNotEmpty() } }
+        assertTrue(gone.none { arriving in it })
+        assertEquals(setOf(stale), gone.first { it.isNotEmpty() })
+    }
+
+    /** A removal told to the open app reads the bar's number and, with Inbox on screen, the list again. */
+    @Test
+    fun aRemovalWhileInboxIsOpenReadsTheNumberAndTheListAgain() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        // Read by the list and once for the bar's number (walk R2).
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } == 2 }
+        // The approval was decided elsewhere: the server's list no longer has it.
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        inboxGone++
+        compose.waitForIdle()
+        // The bar's number and the list on screen are both read again.
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 4 }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Attendance to approve", substring = true).fetchSemanticsNodes().isEmpty() }
+        shown("Attendance to verify")
+        compose.onNodeWithContentDescription("Inbox: 1", useUnmergedTree = true).assertExists()
+    }
 }

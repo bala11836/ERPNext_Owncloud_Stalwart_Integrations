@@ -11,6 +11,8 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
@@ -27,11 +29,13 @@ import javax.net.ssl.SSLSocketFactory
  */
 internal class RelaySocket private constructor(private val socket: Socket, private val input: InputStream, private val output: OutputStream, val headers: Map<String, String>) {
     private val random = SecureRandom()
-    private var closeSent = false // under this object's lock
 
-    /** One binary message to the relay. Locked: two writers must never mix their frames. */
-    @Synchronized
-    fun send(message: ByteArray) = frame(OP_BINARY, message)
+    /** One writer at a time: two writers must never mix their frames. */
+    private val writing = ReentrantLock()
+    private var closeSent = false // under [writing]
+
+    /** One binary message to the relay. */
+    fun send(message: ByteArray) = writing.withLock { frame(OP_BINARY, message) }
 
     /** The next whole binary message; null when the relay closed the tunnel. Blocks: run it on its own thread. */
     fun receive(): ByteArray? {
@@ -64,20 +68,29 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
                     joined = all
                 }
                 OP_CLOSE -> {
-                    synchronized(this) { sendClose() }
+                    writing.withLock { sendClose() }
                     return null
                 }
-                OP_PING -> synchronized(this) { frame(OP_PONG, payload) }
+                OP_PING -> writing.withLock { frame(OP_PONG, payload) }
                 OP_PONG -> Unit
                 else -> throw IOException("the relay sent a text or unknown frame ($opcode)")
             }
         }
     }
 
-    /** Ends the tunnel; a blocked [receive] then ends with an [IOException]. The socket is closed even when the close frame cannot go. */
+    /**
+     * Ends the tunnel; a blocked [receive] then ends with an [IOException]. The close frame goes only when no other write
+     * holds the line (a stalled write never holds up the end); the socket is closed in any case.
+     */
     fun close() {
         try {
-            synchronized(this) { sendClose() }
+            if (writing.tryLock()) {
+                try {
+                    sendClose()
+                } finally {
+                    writing.unlock()
+                }
+            }
         } finally {
             socket.close()
         }
@@ -122,9 +135,11 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
         private const val GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val MAX_HEADERS = 8192
 
-        /** The real connection: TLS to the relay, its certificate checked by the phone and its name checked here. */
-        fun tls(timeoutMs: Int): Socket {
-            val raw = Socket()
+        /**
+         * The real connection: [raw] connected to the relay, then TLS over it, its certificate checked by the phone and its
+         * name checked here. Closing [raw] from another thread ends any of these steps at once.
+         */
+        fun tls(raw: Socket, timeoutMs: Int): Socket {
             try {
                 raw.connect(InetSocketAddress(Hybrid.RELAY_HOST, 443), timeoutMs)
                 raw.soTimeout = timeoutMs

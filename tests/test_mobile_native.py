@@ -1058,7 +1058,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(sorted(app), ['ComputerSignInScreen.kt', 'HybridRun.kt', 'RelaySocket.kt'])
         self.assertEqual(sorted(rules), ['Hybrid.kt', 'Session.kt'])
         # The network is opened in the relay's file only, and only to the standard's relay.
-        self.assertEqual(sorted(n for n, t in app.items() if re.search(r'openConnection|HttpURLConnection\(|java\.net\.Socket|Socket\(|OkHttp', t)), ['RelaySocket.kt'])
+        self.assertEqual(sorted(n for n, t in app.items() if re.search(r'openConnection|HttpURLConnection\(|java\.net\.Socket|Socket\(|OkHttp', t)), ['HybridRun.kt', 'RelaySocket.kt'])
+        # HybridRun only makes the unconnected socket it can close from outside (Back, the time limits); RelaySocket connects it.
+        self.assertNotRegex(app['HybridRun.kt'], r'InetSocketAddress|\.connect\(|openConnection')
         self.assertIn('const val RELAY = 0', rules['Hybrid.kt'])
         self.assertIn('const val RELAY_HOST = "cable.ua5v.com"', rules['Hybrid.kt'])
         self.assertIn('InetSocketAddress(Hybrid.RELAY_HOST, 443)', app['RelaySocket.kt'])

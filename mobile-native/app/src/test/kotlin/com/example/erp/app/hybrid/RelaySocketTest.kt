@@ -28,6 +28,7 @@ class RelaySocketTest {
             Thread {
                 try {
                     server.accept().use { socket ->
+                        socket.soTimeout = 10_000
                         val input = DataInputStream(socket.getInputStream())
                         val lines = mutableListOf<String>()
                         val line = StringBuilder()
@@ -49,10 +50,10 @@ class RelaySocketTest {
                     request.completeExceptionally(e)
                     done.completeExceptionally(e)
                 }
-            }.start()
+            }.apply { isDaemon = true }.start()
         }
 
-        fun connect(): Socket = Socket(InetAddress.getLoopbackAddress(), server.localPort)
+        fun connect(): Socket = Socket(InetAddress.getLoopbackAddress(), server.localPort).apply { soTimeout = 10_000 }
 
         override fun close() = server.close()
     }
@@ -84,7 +85,7 @@ class RelaySocketTest {
         return (first and 0x0f) to ByteArray(length) { (payload[it].toInt() xor mask[it % 4].toInt()).toByte() }
     }
 
-    @Test
+    @Test(timeout = 30_000) // never longer: a stuck socket fails the test instead of holding the build
     fun theUpgradeIsTheStandardsAndMessagesGoBothWays() {
         val got = CompletableFuture<List<Pair<Int, ByteArray>>>()
         Relay({ upgraded(it) }) { input, output ->
@@ -126,7 +127,7 @@ class RelaySocketTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000) // never longer: a stuck socket fails the test instead of holding the build
     fun anythingButTheExactUpgradeIsRefused() {
         val answers = listOf<(String) -> String>(
             { "HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\n\r\n" }, // no redirect is followed
@@ -142,7 +143,7 @@ class RelaySocketTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000) // never longer: a stuck socket fails the test instead of holding the build
     fun aMaskedTextOrOversizedFrameFromTheRelayIsRefused() {
         val bad = listOf(
             byteArrayOf(0x82.toByte(), 0x81.toByte(), 1, 2, 3, 4, 5), // masked by the relay

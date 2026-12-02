@@ -32,6 +32,7 @@ import com.example.erp.core.hybrid.HybridWords
 import com.example.erp.core.hybrid.Out
 import com.example.erp.core.hybrid.Session
 import java.io.IOException
+import java.net.Socket
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
@@ -58,6 +59,16 @@ object HybridRoute {
     /** Shown under More only with the switch on, a reader, and this build's sign-in host ([AppKey.scope]). */
     fun shown(): Boolean = ON && reader != null && AppKey.scope() != null
 }
+
+/**
+ * SEAM, not wired yet (sir's contract p173, `integrations/authentik/app-keys/CONTRACT.md`, the counter): the signature
+ * counter grows at every sign-in and its parity names the route, odd for the app's own sign-in, **even for a computer
+ * signed in through the phone (this route)**; a tablet key is always odd and is never used here. AppKey has no counter
+ * yet (builder b19 brings `nextOdd()` / `nextEven()`): until it is merged this route signs with counter 0 and cannot
+ * tell a tablet key (cleanup 2.66 (i)). Wiring: [RunParts.sign] takes `nextEven()`, a tablet key answers CTAP "no
+ * credentials", this becomes true, and `HybridRunTest.aComputerSignInUsesAnEvenCounterAndNeverATabletKey` runs.
+ */
+internal const val EVEN_COUNTER_WIRED = false
 
 /** Where one sign-in on a computer stands, for the screen. */
 sealed interface RunState {
@@ -96,30 +107,50 @@ internal fun requestOf(scope: KeyScope, ask: Ask): Any? = when (ask) {
     is Ask.Sign -> GetRequest.fromHybrid(scope, ask.rpId, ask.clientDataHash, ask.allowed)
 }
 
+/** What a sign-in needs from the phone: the real ones by [HybridRun.start], pretend ones in the tests. */
+internal class RunParts(
+    /** The app's own key: one fingerprint question each; [discard] removes a made key that never reached anyone. */
+    val make: (CreateRequest, (KeyOutcome<Created>) -> Unit) -> Unit,
+    val sign: (GetRequest, (KeyOutcome<Asserted>) -> Unit) -> Unit,
+    val discard: (ByteArray) -> Boolean,
+    /** Connects [raw] and opens the tunnel at the path; [raw] is closed from outside to stop it at any moment. */
+    val relay: (raw: Socket, path: String) -> RelaySocket,
+    /** Starts the Bluetooth advert; gives back how to stop it. */
+    val announce: (data: ByteArray, failed: (String) -> Unit) -> (() -> Unit),
+    val now: () -> Long = SystemClock::elapsedRealtime,
+)
+
 /**
  * One sign-in on a computer on this phone: moves the [Session]'s bytes between the relay ([RelaySocket]) and the
- * Bluetooth advert, and asks the fingerprint through [AppKey]. All of the session, and every decision about a made key,
- * runs on one thread ([worker]); the relay is read on another; Bluetooth and the fingerprint question on the main
- * thread. The log gets the session's notes only (types and numbers; never a key, a site or a name) and exception class
- * names.
+ * Bluetooth advert, and asks the fingerprint through [AppKey]. The session, and every decision about a made key, runs
+ * on one thread ([worker]); the relay is opened and read on their own threads; Bluetooth and the fingerprint question
+ * on the main thread. The log gets the session's notes only (types and numbers; never a key, a site or a name) and
+ * exception class names.
+ *
+ * Time and Back never wait behind the network: the relay's socket ([raw]) is closed from outside when the sign-in
+ * ends, when Back is not taken up within a second, and at the sign-in's hard end, which unblocks a connect, a TLS
+ * handshake, a header read or a stalled write at once.
  *
  * A key made for the computer: never confirmed here (the server's acceptance is not visible on this route; AppKey
- * confirms it when the server first names it, PK29); discarded when the answer never reached the computer.
+ * confirms it when the server first names it); discarded when the answer never reached the computer.
  */
-class HybridRun private constructor(private val activity: FragmentActivity, private val scope: KeyScope, private val session: Session, private val onState: (RunState) -> Unit) {
+class HybridRun internal constructor(private val session: Session, private val scope: KeyScope, private val parts: RunParts, private val onState: (RunState) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "hybrid") }
-    private val key = AppKey(activity)
+    // Daemon threads: a sign-in never keeps the process alive.
+    private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "hybrid").apply { isDaemon = true } }
+    private val raw = Socket()
 
     // On the worker only.
     private var relay: RelaySocket? = null
     private var made: ByteArray? = null
-    private var ended = false
+
+    @Volatile
+    private var ended = false // written on the worker only
 
     // On the main thread only.
-    private var announcer: Announcer? = null
+    private var stopAdvert: (() -> Unit)? = null
 
-    private fun now() = SystemClock.elapsedRealtime()
+    private fun now() = parts.now()
 
     /** Runs [step] on the worker; a fault in it ends the sign-in. [rejected] runs here when the sign-in already ended. */
     private fun later(rejected: () -> Unit = {}, step: () -> Unit) {
@@ -143,32 +174,56 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
         }
     }
 
-    private fun begin() {
-        worker.scheduleWithFixedDelay({ guarded { apply(session.check(now())) } }, 1, 1, TimeUnit.SECONDS)
-        later(step = ::connect)
+    /** Closes the relay's socket from any thread: whatever waits on it ends with an [IOException] at once. */
+    private fun cut() {
+        try {
+            raw.close()
+        } catch (e: IOException) {
+            Log.w(TAG, "the relay socket did not close: ${e.javaClass.simpleName}")
+        }
     }
 
+    internal fun begin() {
+        worker.scheduleWithFixedDelay({ guarded { apply(session.check(now())) } }, 1, 1, TimeUnit.SECONDS)
+        // The hard end: whatever the worker is doing then (a stalled write), the socket goes.
+        main.postDelayed({ if (!ended) cut() }, Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS)
+        Thread(::connect, "hybrid-connect").apply { isDaemon = true }.start()
+    }
+
+    /** On its own thread: TCP, TLS and the upgrade; [Hybrid.CONNECT_MS] in total, because the session's check cuts [raw]. */
     private fun connect() {
         val opened = try {
-            RelaySocket.open(RelaySocket.tls(Hybrid.CONNECT_MS.toInt()), Hybrid.RELAY_HOST, session.tunnelPath)
+            parts.relay(raw, session.tunnelPath)
         } catch (e: IOException) {
             Log.w(TAG, "the relay did not open a tunnel: ${e.javaClass.simpleName}")
-            return apply(session.closed())
+            return later { apply(session.closed()) }
         }
-        relay = opened
-        apply(session.opened(Hybrid.routingId(opened.headers["x-cable-routing-id"]), now()))
-        if (ended) return
-        Thread({
-            try {
-                while (true) {
-                    val message = opened.receive() ?: break
-                    later { apply(session.received(message, now())) }
-                }
-            } catch (e: IOException) {
-                Log.i(TAG, "the relay connection ended: ${e.javaClass.simpleName}")
+        later(rejected = { closeQuietly(opened) }) {
+            if (ended) return@later closeQuietly(opened)
+            relay = opened
+            apply(session.opened(Hybrid.routingId(opened.headers["x-cable-routing-id"]), now()))
+            if (!ended) Thread({ read(opened) }, "hybrid-relay").apply { isDaemon = true }.start()
+        }
+    }
+
+    private fun read(opened: RelaySocket) {
+        try {
+            while (true) {
+                val message = opened.receive() ?: break
+                later { apply(session.received(message, now())) }
             }
-            later { apply(session.closed()) }
-        }, "hybrid-relay").start()
+        } catch (e: IOException) {
+            Log.i(TAG, "the relay connection ended: ${e.javaClass.simpleName}")
+        }
+        later { apply(session.closed()) }
+    }
+
+    private fun closeQuietly(opened: RelaySocket) {
+        try {
+            opened.close()
+        } catch (e: IOException) {
+            Log.w(TAG, "the relay connection did not close cleanly: ${e.javaClass.simpleName}")
+        }
     }
 
     /** On [worker] only. */
@@ -194,19 +249,25 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
             Session.Phase.ANSWERED -> RunState.Answered
             Session.Phase.ENDED -> return
         }
-        if (session.phase != Session.Phase.ANNOUNCING) main.post { announcer?.stop() } // the computer found the phone
+        if (session.phase != Session.Phase.ANNOUNCING) main.post { stopAdvert() } // the computer found the phone
         main.post { onState(state) }
     }
 
     private fun announce(data: ByteArray) {
-        val failed: (String) -> Unit = { sentence -> later { apply(session.failed(sentence, "Bluetooth advert failed")) } }
-        announcer = Announcer(activity).also { it.start(data, failed) }
+        if (ended) return
+        stopAdvert = parts.announce(data) { sentence -> later { apply(session.failed(sentence, "Bluetooth advert failed")) } }
+    }
+
+    /** On the main thread. */
+    private fun stopAdvert() {
+        stopAdvert?.invoke()
+        stopAdvert = null
     }
 
     /** On the main thread: the fingerprint question; its outcome is handed to the worker. */
     private fun askKey(ask: Ask) {
         when (val request = requestOf(scope, ask)) {
-            is CreateRequest -> key.makeCredential(activity, request, AppKey.MAKE) { outcome ->
+            is CreateRequest -> parts.make(request) { outcome ->
                 // The sign-in ended before this could run: the new key never reaches anyone.
                 later(rejected = { if (outcome is KeyOutcome.Done) discard(outcome.value.credentialId) }) {
                     if (outcome is KeyOutcome.Done) {
@@ -215,15 +276,13 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
                     apply(session.answered(answerOf(outcome), now()))
                 }
             }
-            is GetRequest -> key.getAssertion(activity, request, AppKey.SIGN_ON_COMPUTER) { outcome ->
-                later { apply(session.answered(answerOf(outcome), now())) }
-            }
+            is GetRequest -> parts.sign(request) { outcome -> later { apply(session.answered(answerOf(outcome), now())) } }
             else -> later { apply(session.answered(Answer.Refused(Hybrid.STATUS_INVALID_CBOR, HybridWords.BAD_REQUEST), now())) }
         }
     }
 
     private fun discard(id: ByteArray) {
-        if (!key.discard(id)) Log.w(TAG, "the made key was not discarded")
+        if (!parts.discard(id)) Log.w(TAG, "the made key was not discarded")
     }
 
     /** On [worker] only. Whatever the relay does, the gate opens, the advert stops and the screen is told. */
@@ -235,9 +294,10 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
         } catch (e: IOException) {
             Log.w(TAG, "the relay connection did not close cleanly: ${e.javaClass.simpleName}")
         } finally {
+            cut() // also a connect still under way
             if (!end.done) made?.let(::discard)
             main.post {
-                announcer?.stop()
+                stopAdvert()
                 onState(RunState.Ended(end.sentence, end.done))
             }
             Gate.leave()
@@ -245,8 +305,11 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
         }
     }
 
-    /** The person left the screen: the sign-in ends, nothing more is sent. */
-    fun stop() = later { apply(session.stop()) }
+    /** The person left the screen: the sign-in ends, nothing more is sent; a worker held up by the network is cut free. */
+    fun stop() {
+        later { apply(session.stop()) }
+        main.postDelayed({ if (!ended) cut() }, 1_000)
+    }
 
     companion object {
         private const val TAG = "Hybrid"
@@ -256,6 +319,18 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
          * and null comes back). Bluetooth and its permission are the screen's to check first.
          */
         fun start(activity: FragmentActivity, scope: KeyScope, text: String, onState: (RunState) -> Unit): HybridRun? {
+            val key = AppKey(activity)
+            val parts = RunParts(
+                make = { request, done -> key.makeCredential(activity, request, AppKey.MAKE, done) },
+                sign = { request, done -> key.getAssertion(activity, request, AppKey.SIGN_ON_COMPUTER, done) },
+                discard = key::discard,
+                relay = { raw, path -> RelaySocket.open(RelaySocket.tls(raw, Hybrid.CONNECT_MS.toInt()), Hybrid.RELAY_HOST, path) },
+                announce = { data, failed -> Announcer(activity).let { it.start(data, failed); it::stop } },
+            )
+            return start(scope, text, parts, onState)
+        }
+
+        internal fun start(scope: KeyScope, text: String, parts: RunParts, onState: (RunState) -> Unit): HybridRun? {
             val qr = try {
                 Hybrid.parseQr(text)
             } catch (e: IllegalArgumentException) {
@@ -268,7 +343,7 @@ class HybridRun private constructor(private val activity: FragmentActivity, priv
                 return null
             }
             onState(RunState.Connecting)
-            return HybridRun(activity, scope, Session(qr, scope, SystemClock.elapsedRealtime()), onState).also { it.begin() }
+            return HybridRun(Session(qr, scope, parts.now()), scope, parts, onState).also { it.begin() }
         }
 
         /** Why this phone cannot announce itself now, or null when it can (the screen asks the permission itself). */

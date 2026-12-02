@@ -139,7 +139,11 @@ object Hybrid {
         val key = map[0L] as? ByteArray ?: throw IllegalArgumentException("QR has no key")
         val secret = map[1L] as? ByteArray ?: throw IllegalArgumentException("QR has no secret")
         require(secret.size == 16) { "QR secret has the wrong size" }
-        return Qr(decompress(key), secret, map[5L] as? String)
+        // As Chromium's parser (`qr::Parse`, its KnownQRs cases): the known optional fields must have their type.
+        require(map[2L] == null || map[2L] is Long) { "QR domain count is not a number" }
+        require(map[4L] == null || map[4L] is Boolean) { "QR linking flag is not true or false" }
+        require(map[5L] == null || map[5L] is String) { "QR request type is not text" }
+        return Qr(decompress(key), secret, map[5L] as String?)
     }
 
     // ---- points --------------------------------------------------------------------------------------------------
@@ -238,8 +242,8 @@ object Hybrid {
         return sealed + hmac(eidKey.copyOfRange(32, 64), sealed).copyOf(4)
     }
 
-    /** What the computer does with an advert it hears (the tests' computer): null when it is not for this QR code. */
-    internal fun readAdvert(eidKey: ByteArray, advert: ByteArray): ByteArray? {
+    /** What the computer does with an advert it hears (the computer's side, for the tests): null when it is not for this QR code. */
+    fun readAdvert(eidKey: ByteArray, advert: ByteArray): ByteArray? {
         if (advert.size != 20) return null
         val sealed = advert.copyOf(16)
         if (!MessageDigest.isEqual(hmac(eidKey.copyOfRange(32, 64), sealed).copyOf(4), advert.copyOfRange(16, 20))) return null
@@ -360,8 +364,8 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
         return (mine + answer) to Channel(read = keys[0], write = keys[1])
     }
 
-    /** The computer's side, for the tests' computer only. */
-    internal fun start(computer: KeyPair): ByteArray {
+    /** The computer's side (the initiator), for the tests' simulated computer only; the phone never starts a handshake. */
+    fun start(computer: KeyPair): ByteArray {
         val mine = Hybrid.uncompressed(computer.public as ECPublicKey)
         mixHash(mine)
         mixKey(mine)
@@ -370,7 +374,7 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
         return mine + sealed
     }
 
-    internal fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey): Channel {
+    fun finish(answer: ByteArray, computer: KeyPair, computerStatic: PrivateKey): Channel {
         val theirs = answer.copyOf(65)
         mixHash(theirs)
         mixKey(theirs)

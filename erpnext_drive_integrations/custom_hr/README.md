@@ -170,7 +170,11 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   without a location reached `no_location_review_count` in a rolling seven days
   (`attendance_exception.no_location_check`, called after every own check-in or correction without a location; at
   most one per person in seven days; reviewed by whom `no_location_review_approver` names, never the person; the
-  exception keeps the count as `no_location_check_ins` and the window). `attendance_exception.open_supervisor_review(supervisor, site, hand_marks,
+  exception keeps the count as `no_location_check_ins` and the window). When the screen's choice leaves nobody but
+  the person it is about (the site's only project manager under review, the item set to "Project manager"), the HR
+  Head reviews it (`attendance_exception.screen_reviewers`), for a supervisor review too.
+- **Inbox items made before 4.5** (a day waiting for HR as `approval`) are relabelled `hr_confirm` at the migrate for
+  the people who confirm it (`custom_hr.patches.hr_confirm_waiting`), so they are not closed and lost. `attendance_exception.open_supervisor_review(supervisor, site, hand_marks,
   team_marks, percent, window_from, window_to)` opens one, with no entry: the supervisor, the site, the window and
   the counts; at most one per supervisor in seven days (it returns the one already open in that time); values that
   cannot be right are refused (`supervisor_review_invalid`). P155's rolling hand-mark review calls it once both

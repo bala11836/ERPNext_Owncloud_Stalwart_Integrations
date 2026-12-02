@@ -278,6 +278,95 @@ class Review(More):
         self.assertEqual(x.people_to_tell(doc), ['hr@x'], "a project manager's own check-ins go to the others")
 
 
+class ReviewerFallback(More):
+    """Review of 2 December 2026: a review the screen gives only to the person it is about goes to the HR Head."""
+
+    def setUp(self):
+        super().setUp()
+        x, t = self.m.exception, self.m.teams
+        self.frappe.db.get_value = lambda doctype, name, field=None, **k: 'pm@x' if doctype == 'Employee' else None
+        self.patch(t, 'hr_heads', lambda: ['hr@x'])
+        self.patch(t, 'is_project_manager', lambda site, user: user == 'pm@x')
+        self.doc = Row(kind='No-location review', site='SITE-1', employee='EMP-PM', captured_by='pm@x', state='Open')
+
+    def screen(self, names):
+        t = self.m.teams
+        self.patch(t, 'approvers_for', lambda item, site: list(names))
+        self.patch(t, 'may_approve', lambda item, site, user: user in names)
+
+    def test_the_only_project_manager_under_review_goes_to_the_hr_head(self):
+        x = self.m.exception
+        self.screen(['pm@x'])  # the screen says "Project manager" and the site has one, the person themselves
+        self.assertEqual(x.people_to_tell(self.doc), ['hr@x'])
+        self.assertTrue(x.may_review(self.doc, 'hr@x'))
+        self.assertFalse(x.may_review(self.doc, 'pm@x'), 'never their own')
+        self.assertFalse(x.may_review(self.doc, 'clerk@x'))
+
+    def test_otherwise_whom_the_screen_names(self):
+        x = self.m.exception
+        self.screen(['pm@x', 'pm2@x'])
+        self.assertEqual(x.people_to_tell(self.doc), ['pm2@x'])
+        self.assertFalse(x.may_review(self.doc, 'hr@x'), 'the HR Head only when nobody else is left')
+        self.assertTrue(x.may_review(self.doc, 'pm2@x'))
+
+
+class OwnCorrection(More):
+    """A returned own check-in corrected to "no location", run for real."""
+
+    def correct(self, poor_gps, photo=None):
+        s, f = self.m.service, self.frappe
+        self.doc = Doc(name='FAE-1', entry_type='Self', captured_by='emp@x', employee='EMP-1', site='SITE-1',
+                       state='Returned', revision=2, photo='/private/files/old.jpg', location_missing=0,
+                       check_in_time=NOW - timedelta(hours=2), review_remarks='where were you')
+        self.doc.add_comment = lambda *a, **k: None
+        self.patch(s, 'require_user', lambda: 'emp@x')
+        self.patch(s, 'lock_entry_for_submission', lambda name: self.doc)
+        self.patch(s, 'check_revision', lambda doc, revision: None)
+        f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
+                                        self_photo_optional=0, poor_gps_site=poor_gps)
+        self.patch(s, 'decode_photo', lambda data: '')
+        self.patch(s, 'save', lambda doc: doc)
+        self.patch(s, 'notify_approvers', lambda *a, **k: None)
+        self.patch(s, 'lock_employee', lambda e: Row(name=e))
+        self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
+        if not hasattr(f.utils, 'escape_html'):
+            f.utils.escape_html = lambda text: text
+        self.checked, self.counted = [], []
+        self.patch(self.m.face_service, 'check_own_face', lambda e, jpeg: self.checked.append(e) or 0.8)
+        self.patch(self.m.exception, 'no_location_check', lambda doc, user: self.counted.append(doc['name']))
+        return s.self_correct(dict(name='FAE-1', remarks='no fix in the tunnel', no_location=1, photo=photo))
+
+    def test_refused_outside_a_poor_gps_site(self):
+        self.assertEqual(self.code(lambda: self.correct(0, photo='data:image/jpeg;base64,AA')), 'location_needed')
+        self.assertEqual((self.doc.state, self.checked, self.counted), ('Returned', [], []))
+
+    def test_at_a_poor_gps_site_a_new_selfie_checked_by_face_and_counted(self):
+        self.assertEqual(self.code(lambda: self.correct(1)), 'photo_needed', 'the old selfie does not do')
+        out = self.correct(1, photo='data:image/jpeg;base64,AA')
+        self.assertTrue(out['location_missing'])
+        self.assertEqual((self.checked, self.counted, self.doc.face_score), (['EMP-1'], ['FAE-1'], 0.8))
+
+
+class OldInboxItems(More):
+    """The migrate patch: items made before 4.5 for the people who confirm become `hr_confirm`, not lost."""
+
+    def test_relabelled_for_hr_and_left_for_the_others(self):
+        from erpnext_drive_integrations.custom_hr.patches import hr_confirm_waiting
+        f, s = self.frappe, self.m.service
+        written = []
+        f.db.table_exists = lambda name: True
+        f.db.set_value = lambda doctype, name, values, **k: written.append((name, values))
+        f.get_all = lambda doctype, filters=None, fields=None, **k: [
+            Row(name='R1', user='hr@x', reference_name='FAE-1'), Row(name='R2', user='pm2@x', reference_name='FAE-1'),
+            Row(name='R3', user='hr@x', reference_name='FAE-2')]
+        entries = {'FAE-1': Row(state='Submitted', site='SITE-1', hr_confirmation_required=1, hr_confirmed_at=None),
+                   'FAE-2': Row(state='Submitted', site='SITE-1', hr_confirmation_required=0, hr_confirmed_at=None)}
+        f.db.get_value = lambda doctype, name, fields=None, as_dict=False, **k: entries.get(name)
+        self.patch(s, 'may_confirm_away', lambda site, user: user == 'hr@x')
+        hr_confirm_waiting.execute()
+        self.assertEqual(written, [('R1', {'reason': 'hr_confirm', 'state': 'Waiting for HR'})])
+
+
 # ---------- 3.5: names, never IDs ----------
 
 class Names(More):

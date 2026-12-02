@@ -801,7 +801,8 @@ Three kinds (`kind`): a **Rejection** opens one **Field Attendance Exception** f
 (at most one per supervisor in seven days; no entry); since 2 December 2026 a **No-location review** is opened by the
 server when a person's own check-ins without a location reach `no_location_review_count` in a rolling seven days (at
 most one per person in seven days; no entry; reviewed by whom the approval screen names,
-`no_location_review_approver`, never by the person). A **rejected face capture** (`face_queue_reject`; owner,
+`no_location_review_approver`, never by the person; when the screen's choice leaves nobody but the person, for
+example the site's only project manager, the HR Head reviews it, and the same holds for a supervisor review). A **rejected face capture** (`face_queue_reject`; owner,
 1 December 2026) opens a Rejection too: a capture is no entry, so it names the capture (`face_capture`) and, as
 `employee`, the worker the server suggested (or none). Since P159 (owner, 1 December 2026) a **rejection's**
 exception is reviewed by the **project manager of the site** (attendance is theirs alone; the one who rejected

@@ -224,10 +224,27 @@ def run():
         check('the app is told which shift the server would take',
               api.bootstrap()['check_in_sites'][0]['shift_now'] in (day.name,night.name))
         denied('a made-up location is refused',lambda:service.self_capture(self_payload(shift=night.name,mock_location=1)))
-        nl=service.self_capture(self_payload(shift=night.name,no_location=1,latitude=None,longitude=None,accuracy_m=None,gps_captured_at=None))
+        # Owner, 2 December 2026 (1.10, 1.11): without a location only at a "Poor GPS site", and there with the selfie
+        # checked against the person's own registered face (this staff user has none).
+        nowhere=dict(shift=night.name,no_location=1,latitude=None,longitude=None,accuracy_m=None,gps_captured_at=None)
+        check('bootstrap says no location is not taken here',not api.bootstrap()['check_in_sites'][0]['no_location_allowed'])
+        denied('a check-in without a location is refused at a site that is not a Poor GPS site',
+               lambda:service.self_capture(self_payload(**nowhere)))
+        check('its code is location_needed',frappe.local.response.get('code')=='location_needed')
+        frappe.set_user('Administrator');frappe.db.set_value('Field Site',site.name,'poor_gps_site',1);frappe.set_user(staff)
+        check('bootstrap says no location is taken here, with the face check',
+              api.bootstrap()['check_in_sites'][0]['no_location_allowed'] and api.bootstrap()['check_in_sites'][0]['no_location_face_required'])
+        denied('at a Poor GPS site it needs the selfie',lambda:service.self_capture(self_payload(photo=None,**nowhere)))
+        denied('at a Poor GPS site the selfie is checked against the own registered face',
+               lambda:service.self_capture(self_payload(**nowhere)))
+        check('a person without a registered face is told so',frappe.local.response.get('code') in ('face_not_registered','engine_off'))
+        frappe.set_user('Administrator');frappe.db.set_value('Field Site',site.name,'poor_gps_site',0);frappe.set_user(staff)
+        # A check-in kept without a location before 2 December 2026: made with a place here, then marked as such.
+        nl=service.self_capture(self_payload(shift=night.name))
+        frappe.db.set_value('Field Attendance Entry',nl['name'],{'location_missing':1,'latitude':None,'longitude':None,'accuracy_m':None})
         ndoc=frappe.get_doc('Field Attendance Entry',nl['name']);files.append(ndoc.photo)
-        check('a check-in without a location is kept with its mark and waits for an approver',
-              nl['location_missing'] and ndoc.location_missing==1 and ndoc.latitude in (None,0) and ndoc.state=='Submitted')
+        check('a check-in without a location keeps its mark and waits for an approver',
+              ndoc.location_missing==1 and ndoc.latitude in (None,0) and ndoc.state=='Submitted')
         frappe.set_user(boss)
         check('the approver sees the mark',any(r.name==ndoc.name and r.location_missing for r in api.approvals(site.name)))
         denied('nobody sends an own check-in back to correct any more',lambda:service.review_entry(ndoc.name,'Return','Send your place from the site gate'))

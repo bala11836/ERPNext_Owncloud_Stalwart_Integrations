@@ -23,7 +23,9 @@ managing director's own check-in without a location from far away was accepted):
   a third kind of attendance exception, opened and reviewed the same way as the supervisor review of hand marks, for
   whom the approval screen names (new item `no_location_review_approver`, default either the project manager or the
   HR Head), never the person, at most one per person in 7 days. Three: one or two days a week without a fix pass
-  quietly; a third is a pattern.
+  quietly; a third is a pattern. When the screen's choice leaves nobody but the person (the site's only project
+  manager under review, the item set to "Project manager"), the HR Head reviews it (found in the independent review;
+  it holds for a supervisor review too).
 - `bootstrap` tells the app per check-in site: `no_location_allowed` and `no_location_face_required`.
 - **Why:** anyone can switch location off or deny it to the app, so with "no location" accepted everywhere the fence
   rested on the phone, and only the approver's judgement remained, one day at a time. Sites that really get no fix

@@ -106,8 +106,27 @@ def may_review(doc, user):
     kind = doc.get('kind') or rules.REJECTION
     site = doc.get('site')
     item = rules.SCREEN_ITEM.get(kind)
-    return rules.may_review(user, kind, teams.is_project_manager(site, user),
-                            bool(item) and teams.may_approve(item, site, user), *concerned(doc))
+    named = bool(item) and (teams.may_approve(item, site, user)
+                            or (user in screen_fallback(doc) and user in screen_reviewers(doc)))
+    return rules.may_review(user, kind, teams.is_project_manager(site, user), named, *concerned(doc))
+
+
+def screen_fallback(doc):
+    """The HR Heads, when the approval screen's choice for this kind leaves nobody but the people it is about (for
+    example a no-location review of the site's only project manager with the item set to "Project manager"): the
+    review then goes to the HR Head rather than to nobody (review of 2 December 2026)."""
+    from erpnext_drive_integrations.custom_hr import teams
+    return set(teams.hr_heads())
+
+
+def screen_reviewers(doc):
+    """Who reviews a kind the approval screen names (supervisor review, no-location review): whom it names, never
+    the people it is about; when that leaves nobody, the HR Heads (screen_fallback), never the people it is about."""
+    from erpnext_drive_integrations.custom_hr import teams
+    about = set(concerned(doc)) | {'Administrator', 'Guest', None, ''}
+    item = rules.SCREEN_ITEM.get(doc.get('kind') or rules.REJECTION)
+    people = set(teams.approvers_for(item, doc.get('site'))) - about if item else set()
+    return sorted(people or (screen_fallback(doc) - about))
 
 
 def may_see_entry(entry, user):
@@ -144,9 +163,8 @@ def people_to_tell(doc):
     about."""
     from erpnext_drive_integrations.custom_hr import teams
     site = doc.get('site')
-    item = rules.SCREEN_ITEM.get(doc.get('kind') or rules.REJECTION)
-    if item:
-        people = set(teams.approvers_for(item, site))
+    if rules.SCREEN_ITEM.get(doc.get('kind') or rules.REJECTION):
+        people = set(screen_reviewers(doc))
     else:
         people = set(teams.site_project_managers(site))
         people |= set(frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',

@@ -29,7 +29,8 @@ really gets no fix, a phone setting, or a person avoiding the fence. It is revie
 - **A supervisor review:** whom the approval screen (Field Approval Settings) names; by default **either** the
   project manager or the **HR Head** (HR Manager).
 - **A no-location review:** the same way, by whom the approval screen names for it (default either); never the
-  person it is about.
+  person it is about. When that leaves nobody (the site's only project manager under review, the item set to
+  "Project manager"), the **HR Head** reviews it; the same for a supervisor review.
 - **HR Exec** of the project, or the **HR Head:** record the corrected day's attendance by hand when the worker did
   work (step 6); a project manager never records it, they link it. They see the exceptions of their projects.
 - **Admin:** sees every exception, reviews none.

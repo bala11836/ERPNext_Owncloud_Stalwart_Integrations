@@ -65,6 +65,11 @@ keys after the development").
   real memberships per site.
 - **Alerts** carry a sort and a mark, never the document or the site (owner, 28 November 2026); the rules are in the
   notifications guide on the documentation branch.
+- **A late removal never takes a newer alert away** (2 December 2026, S5 on #225): every alert and removal for a
+  mark carries `seq`, the order of its waiting record; the phone ignores a removal lower than the alert it shows.
+  Why: a removal goes at normal priority and an alert at high, so a removal can arrive after the thing waited again.
+- **Settings have fixed types** (2 December 2026, S1): yes/no settings are the words `"yes"` and `"no"`, numbers
+  are JSON numbers; the table is in `custom_hr/API.md`, held to the code by a test.
 - **Offline and on a lost phone** (owner, 23 to 29 November 2026): an offline entry goes to the approvers and nothing
   is kept longer than a day; deciding waits for a connection; payslips and leave are never kept on the phone, and are
   not shown in screenshots or the app switcher; attachments open inside the app, and "Save to phone" is a setting,

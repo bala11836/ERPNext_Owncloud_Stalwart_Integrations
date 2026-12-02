@@ -108,7 +108,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   registers the worker there once they arrive, and the worker starts after the confirmation.
 - **Who asks for a re-registration** (owner, 2 December 2026, 5.9): the worker's own team (supervisor, assigned
   engineer, an engineer who leads the team) and, flagged for the project manager, a supervisor or engineer of another
-  team of the worker's department at the site; never across departments. ~~The worker's own supervisor or engineer registers~~ (27 November 2026), ~~an HR manager
+  team of the worker's department at the site; never across departments. The team screen offers the request only on
+  the rows where the server takes it from that person (`may_ask_reregistration`, S3 on #225, the same rule). ~~The worker's own supervisor or engineer registers~~ (27 November 2026), ~~an HR manager
   confirms second registrations~~ (30 November 2026): replaced.
 - **No face is removed by hand** (owner, 1 December 2026: "It happens only upon resignation or termination"): it goes
   by itself when the employee is set to Left; re-registration replaces the old face. ~~Removal for "wrong face" by HR
@@ -150,7 +151,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
   fence, or without a location (at a Poor GPS site only), it is accepted and the HR Head confirms it (owner,
   1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody
-  (4.6). Each day that waits for HR is one Inbox item (`hr_confirm`, 4.5).
+  (4.6). Each day that waits for HR is one Inbox item (`hr_confirm`, 4.5); the migrate of 2 December 2026 made the
+  missing ones for days recorded before (S4), so none waits only in HR's list.
 
 - **The live-check model files are built by us** (owner, 1 December 2026, decision 14): our own rebuild of
   MiniFASNet V2 and V1SE, with our checksums, listed in the phone add-on as "built by us"; a rebuild follows

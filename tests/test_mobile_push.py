@@ -55,6 +55,18 @@ class Rules(unittest.TestCase):
         # `read` (P149, #226) refreshes the mail count and shows nothing either
         self.assertEqual(rules.QUIET_KINDS, ('remove', 'read'), 'a reminder rings again on the phone: it stays high')
 
+    def test_a_message_for_a_mark_carries_its_sequence(self):
+        # S5 on #225: the phone compares a removal's `seq` with the alert's and ignores a late, older removal.
+        data = rules.message(TOKEN, 'approval', 'payment', MARK, seq=1795600000000001)['message']['data']
+        self.assertEqual(data['seq'], '1795600000000001', 'digits: FCM data values are texts')
+        self.assertEqual(rules.message(TOKEN, 'remove', mark=MARK, seq=7)['message']['data'],
+                         {'v': '2', 'kind': 'remove', 'mark': MARK, 'seq': '7'})
+        self.assertNotIn('seq', rules.message(TOKEN, 'reminder', seq=7)['message']['data'], 'only beside a mark')
+        for bad in (None, -1, True, '7', 7.5):
+            self.assertNotIn('seq', rules.message(TOKEN, 'remove', mark=MARK, seq=bad)['message']['data'], bad)
+        self.assertNotIn('seq', rules.message(TOKEN, 'approval', mark=MARK, extra={'seq': '9'})['message']['data'],
+                         'never through the extra fields')
+
     def test_no_document_and_no_site_can_reach_google(self):
         sent = json.dumps(rules.message(TOKEN, 'verify', 'attendance', MARK, extra={
             'needs': 'decide', 'doctype': 'Field Attendance Entry', 'docname': 'FAE-1', 'site': 'S1',

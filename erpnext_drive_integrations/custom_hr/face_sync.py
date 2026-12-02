@@ -949,6 +949,14 @@ def may_request(user, site, supervisor, worker_department):
     return None, scope == approval_rules.OTHER_TEAM
 
 
+def may_ask_reregistration(user, site, supervisor, worker_department):
+    """Whether `face_reregistration_request` takes this worker from this person, on who they are: never a project
+    manager anywhere (G1, `_request`'s first check), then `may_request`. `team` answers it per row (S3 on #225), so
+    the app offers the button only where the server takes it; the worker's standing (`reregistration_not_open`), a
+    registered face and the reason are still checked when it is asked."""
+    return not project_manager_anywhere(user) and may_request(user, site, supervisor, worker_department)[0] is None
+
+
 def _request(employee, reason):
     user = require_user()
     refuse_project_manager(user)  # G1 (owner, 1 December 2026): a project manager anywhere registers nothing

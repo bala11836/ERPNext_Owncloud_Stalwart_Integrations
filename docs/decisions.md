@@ -83,6 +83,32 @@ phone"); `custom_hr/API.md` ("Phone sign-up"); `phone_app/README.md`; `docs/upst
 - **Not covered by this rule:** the mail protocols themselves (SMTP on port 25 has no sign-in; the senders' port
   465 is bound to private addresses only, `docs/mail-smtp.md`).
 
+### The developer's server points S1 to S6: no item lost from the Inbox, and a late removal never takes a new alert away (P135, P158)
+
+Under the owner's go of 2 December 2026 to finish the server side for the trials, on the developer's S1 to S6 on #225:
+- **S4: every day that waits for HR has its Inbox item.** An approved day whose away check-out was recorded before
+  4.5 never had one (its state made none then), and the hourly heal only closes items. The migrate patch
+  `hr_confirm_waiting` now also makes an `hr_confirm` item, through the notification service, for each person who
+  confirms such a day and has none (never the person whose day it is); its line in `patches.txt` carries a date, so
+  a site that ran the first part runs it again, and a second run changes nothing. Why: a day must not wait in HR's
+  list but never in their Inbox.
+- **S5: every phone message for a mark carries `seq`**, the order of its waiting record (the moment it was made, in
+  microseconds); a removal carries the highest of the records it closes. The phone ignores a removal lower than the
+  alert it shows. Why: a removal goes at normal priority and an alert at high (P158), so a removal can arrive after
+  the same thing waited again and would take the new alert away. A record of the server's own, not a time from the
+  phone: a decision (or work) waits for a person again only after their earlier one about the same thing is closed,
+  so the order holds without any counter. The phone does not hide a new alert because of an earlier removal
+  (`waiting` corrects the list; the independent review: a decision and work about one thing would share a mark).
+- **S3:** `team` rows carry `may_ask_reregistration`, computed by the same rule as `face_reregistration_request`
+  (`face_sync.may_ask_reregistration`), so the button is offered only where the server takes it.
+- **S1:** API.md gives the type of every `bootstrap.settings` value (yes/no as the words `"yes"`/`"no"`), and a test
+  holds the table to what the code sends. S2 and S6 are answers on #225, with no change.
+- Contract fingerprint `3a83b2c49787` (additive: the row flag and `seq`).
+
+*Where:* `docs/guides/phone-app.md` (alerts, settings types), `docs/guides/field-attendance.md` (who asks for a
+re-registration, one Inbox item per day waiting for HR); `custom_hr/API.md` ("Phone alerts", `team`, the settings
+table), `notifications/README.md`, `mobile_push/README.md`.
+
 ### One's own check-in without a location: only at a "Poor GPS site", with the face check, and watched over a week (P135, P155)
 
 The owner, 2 December 2026, "go, all as recommended", on the developer's 1.10 to 1.12 on #225 (raised after the

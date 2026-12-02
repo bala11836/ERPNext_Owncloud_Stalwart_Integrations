@@ -397,6 +397,68 @@ class OldInboxItems(More):
         hr_confirm_waiting.execute()
         self.assertEqual(written, [('R1', {'reason': 'hr_confirm', 'state': 'Waiting for HR'})])
 
+    def test_a_day_without_an_item_gets_one_for_each_confirmer(self):
+        # S4 on #225: an approved day whose away check-out was recorded before 4.5 had no item at all (its state made
+        # none), and the hourly heal only closes items. The patch makes them, through the real notification service:
+        # once per confirmer, never for the person whose day it is, never a second one where an item is open.
+        from erpnext_drive_integrations.custom_hr.patches import hr_confirm_waiting
+        f, s = self.frappe, self.m.service
+        if not hasattr(f, '_'):
+            f._ = lambda text: text
+        f.session = types.SimpleNamespace(user='Administrator')
+        f.UniqueValidationError = type('UniqueValidationError', (Exception,), {})
+        # The notification service is loaded on this test's fake Frappe (another test may have loaded it on its
+        # own) and put back as it was afterwards.
+        from erpnext_drive_integrations import notifications as package
+        name = 'erpnext_drive_integrations.notifications.service'
+        self.addCleanup(lambda saved=(sys.modules.get(name), getattr(package, 'service', None)): (
+            sys.modules.__setitem__(name, saved[0]) if saved[0] else sys.modules.pop(name, None),
+            setattr(package, 'service', saved[1]) if saved[1] else None))
+        sys.modules.pop(name, None)
+        if hasattr(package, 'service'):
+            delattr(package, 'service')
+        from erpnext_drive_integrations.notifications import service as notifications  # noqa: F401
+        records, jobs = {'R9': Row(name='R9', open_key='decide|Field Attendance Entry|FAE-2|hrh@x')}, []
+        entries = [
+            Row(name='FAE-1', state='Approved', site='SITE-1', captured_by='pm@x', hr_confirmation_required=1,
+                hr_confirmed_at=None),   # its check-out away from the site, recorded before 4.5: no item
+            Row(name='FAE-2', state='Submitted', site='SITE-1', captured_by='pm@x', hr_confirmation_required=1,
+                hr_confirmed_at=None),   # its check-in item was relabelled: hrh@x has one already
+            Row(name='FAE-3', state='Approved', site='SITE-1', captured_by='pm@x', hr_confirmation_required=1,
+                hr_confirmed_at=NOW)]    # HR confirmed it: nothing waits
+        f.db.table_exists = lambda name: True
+        f.db.exists = lambda doctype, filters: any(r.get('open_key') == filters.get('open_key')
+                                                   for r in records.values())
+
+        def get_all(doctype, filters=None, fields=None, **k):
+            if doctype == 'Notification Record':
+                return []
+            self.assertEqual(filters, {'hr_confirmation_required': 1, 'state': ['in', ['Submitted', 'Approved']]})
+            return entries
+
+        class Insert:
+            def __init__(self, values):
+                self.values = values
+
+            def insert(self, ignore_permissions=False):
+                self.name = f'R{len(records) + 1}'
+                records[self.name] = Row(self.values, name=self.name)
+                return self
+        f.get_all, f.get_doc = get_all, lambda values: Insert(values)
+        f.enqueue = lambda method, **job: jobs.append(job)
+        self.patch(s, 'hr_confirmers', lambda site, skip=None: [u for u in ('hrh@x', 'hr2@x', 'pm@x') if u != skip])
+        hr_confirm_waiting.execute()
+        made = sorted((r.reference_name, r.user, r.reason, r.state) for r in records.values() if r.name != 'R9')
+        self.assertEqual(made, [('FAE-1', 'hr2@x', 'hr_confirm', 'Waiting for HR'),
+                                ('FAE-1', 'hrh@x', 'hr_confirm', 'Waiting for HR'),
+                                ('FAE-2', 'hr2@x', 'hr_confirm', 'Waiting for HR')])
+        self.assertEqual(len(jobs), 2, 'each sent like any new item (alert or mail), after the commit')
+        before = dict(records)
+        hr_confirm_waiting.execute()
+        self.assertEqual(records, before, 'run again: nothing more')
+        self.assertIn('hr_confirm_waiting #2026-12-02', (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(
+            encoding='utf-8'), 'the line carries a date, so a site that ran the first part runs it again')
+
 
 # ---------- 3.5: names, never IDs ----------
 
@@ -447,6 +509,65 @@ class Reregistration(More):
         self.assertEqual(self.ask('sup2@x', supervising=True, departments={'Civil'}), (None, True))
         self.assertEqual(self.ask('sup2@x', supervising=True, departments={'Electrical'}), ('other_department', False))
         self.assertEqual(self.ask('nobody@x'), ('not_your_worker', False))
+
+    def test_a_team_row_offers_the_request_only_where_the_server_takes_it(self):
+        # S3 on #225 (2 December 2026): someone who sees every worker (here an approver of another site who is also an
+        # engineer) was offered the button on rows the server then refused. `team` now answers it per row, from
+        # face_sync.may_ask_reregistration, run for real here on the worker's team supervisor.
+        y, t, f = self.m.sync, self.m.teams, self.frappe
+        if not hasattr(f, 'whitelist'):
+            f.whitelist = lambda **k: (lambda fn: fn)
+        if 'frappe.rate_limiter' not in sys.modules:
+            limiter = types.ModuleType('frappe.rate_limiter')
+            limiter.rate_limit = lambda **k: (lambda fn: fn)
+            sys.modules['frappe.rate_limiter'] = f.rate_limiter = limiter
+            self.addCleanup(sys.modules.pop, 'frappe.rate_limiter', None)
+        from erpnext_drive_integrations.custom_hr import api
+        self.patch(api, 'require_user', lambda: 'eng@x')
+        self.patch(t, 'may_request', lambda site, user: True)  # sees the whole site's team
+        self.patch(api, 'site_access', lambda site, role, user: role == 'Verifier')
+        self.patch(api, 'supervised_users', lambda site, user: ['sup@x'])
+        self.patch(y, 'supervised_users', lambda site, user: ['sup@x'])
+        self.patch(y, 'site_access', lambda site, role, user: False)
+        self.patch(t, 'marking_departments', lambda site, user: {'Civil'})
+        self.patch(t, 'led_sites', lambda user: set())
+        pm = {'anywhere': False}
+        self.patch(t, 'project_manager_anywhere', lambda user: pm['anywhere'])
+        self.patch(y, 'project_manager_anywhere', lambda user: pm['anywhere'])
+        self.patch(api.service, 'shift_details', lambda site, shift: {'attendance_date': '2026-12-02'})
+        f.get_doc = lambda *a, **k: Row(name='SITE-1')
+        asked = []
+        real = y.may_request
+        self.patch(y, 'may_request', lambda *a: asked.append(a) or real(*a))
+
+        def rows():
+            return [Row(employee=e, supervisor=s, team_supervisor=team, department=d, locked_by=None, captured_by=None,
+                        responsible_supervisor=None, state=None, entry=None)
+                    for e, s, team, d in (('E1', 'sup@x', 'sup@x', 'Civil'), ('E2', 'sup2@x', 'sup2@x', 'Civil'),
+                                          ('E3', 'sup2@x', 'sup2@x', 'Electrical'), ('E4', 'sup@x', 'sup2@x', 'Civil'),
+                                          ('E5', 'sup@x', 'sup@x', 'Civil'))]
+        f.db.sql = lambda query, values=None, as_dict=False: (
+            [Row(total=5, missing=5)] if 'COUNT(*)' in query else rows())
+        answer = api.team('SITE-1', 'Day')
+        self.assertEqual({w.employee: w.may_ask_reregistration for w in answer['workers']},
+                         {'E1': True, 'E2': True, 'E3': False, 'E4': True, 'E5': True},
+                         'own team, another team of the department (flagged when asked), never another department')
+        self.assertTrue(all('team_supervisor' not in w for w in answer['workers']))
+        self.assertEqual(len(asked), 3, 'once per team supervisor and department, not once per row')
+        self.assertEqual([a[2] for a in asked], ['sup@x', 'sup2@x', 'sup2@x'],
+                         "the worker's team supervisor, as the request reads it (face_service.worker_supervisor)")
+        pm['anywhere'] = True
+        self.assertFalse(any(w.may_ask_reregistration for w in api.team('SITE-1', 'Day')['workers']),
+                         'G1: never a project manager anywhere')
+
+    def test_the_row_and_the_request_share_one_rule(self):
+        self.assertIn('face_sync.may_ask_reregistration(user,site,*ask)', source('api', 'team'))
+        self.assertIn('may_request(user, site, supervisor, worker_department)',
+                      source('face_sync', 'may_ask_reregistration'))
+        self.assertIn('may_request(user, site, supervisor, teams.department_of(employee))',
+                      source('face_sync', '_request'))
+        self.assertIn("frappe.db.get_value('Field Worker Assignment', {'employee': employee}, 'supervisor')",
+                      source('face_service', 'worker_supervisor'), 'the request reads the team supervisor')
 
     def test_the_request_keeps_the_flag_and_tells_the_project_manager(self):
         body = source('face_sync', '_request')

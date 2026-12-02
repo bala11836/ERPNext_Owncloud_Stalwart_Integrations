@@ -107,14 +107,23 @@ def team(site,shift,search='',offset=0):
             join += " AND COALESCE(x.supervisor,a.supervisor) IN %(supervisors)s"
     counts=frappe.db.sql("SELECT COUNT(*) AS total,SUM(CASE WHEN f.state IS NULL OR f.state IN ('Draft','Returned') THEN 1 ELSE 0 END) AS missing "+join,values,as_dict=True)[0]
     rows=frappe.db.sql("""SELECT a.employee,a.machine_required,e.employee_name,e.designation,e.department,
-        COALESCE(x.supervisor,a.supervisor) AS supervisor,
+        COALESCE(x.supervisor,a.supervisor) AS supervisor,a.supervisor AS team_supervisor,
         COALESCE(NULLIF(a.locked_by,''),NULLIF(x.locked_by,'')) AS locked_by,
         f.name AS entry,f.state,f.captured_by,f.responsible_supervisor,f.revision """+join+' ORDER BY e.employee_name LIMIT 500',values,as_dict=True)
     can_capture=site_access(site,'Supervisor',user)
     marks_here=(can_capture or site_access(site,'Verifier',user)) and not teams.project_manager_anywhere(user)
     waiting=set(frappe.get_all('Field Team Request',filters={'employee':['in',[r.employee for r in rows] or ['']],
                                                               'state':'Pending'},pluck='employee')) if rows else set()
+    # S3 (#225): whether face_reregistration_request would take this worker from this person, by the server's own
+    # rule (face_sync.may_ask_reregistration, on the worker's team supervisor as the request reads it), once per
+    # team and department.
+    from erpnext_drive_integrations.custom_hr import face_sync
+    asks={}
     for row in rows:
+        ask=(row.team_supervisor,row.department)
+        if ask not in asks:asks[ask]=face_sync.may_ask_reregistration(user,site,*ask)
+        row.may_ask_reregistration=asks[ask]
+        row.pop('team_supervisor',None)
         own=row.supervisor==user
         row.locked=bool(row.pop('locked_by',None));row.assignment_source='Approver' if row.locked else 'Supervisor'
         if (row.captured_by != user and not can_approve

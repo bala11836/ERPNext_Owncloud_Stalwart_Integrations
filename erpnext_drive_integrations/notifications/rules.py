@@ -236,6 +236,24 @@ def mark(secret, user, doctype, name):
     return hmac.new(key, text.encode(), hashlib.sha256).hexdigest()[:32]
 
 
+EPOCH = datetime.datetime(1970, 1, 1)
+
+
+def sequence(waiting_since):
+    """The order of a waiting record among all records of the same mark (S5 on #225, 2 December 2026): the moment it
+    was made, in whole microseconds on the server's clock, as a whole number. A record of one kind is made only once
+    the person's earlier one of that kind about the same thing is closed (`record_key` allows one open record per
+    kind), so a newer alert has a higher number than the earlier alert of its kind and that alert's removal. (A
+    decision and work about the same thing would share a mark; nothing asks for both today.) An alert carries its record's number; a removal
+    carries the highest number among the records it closes, so the phone can tell a late removal (lower than the alert
+    it shows) from the one meant for that alert. None without a time (nothing is sent then)."""
+    if waiting_since is None:
+        return None
+    if not isinstance(waiting_since, datetime.datetime):
+        waiting_since = datetime.datetime.fromisoformat(str(waiting_since))
+    return (waiting_since.replace(tzinfo=None) - EPOCH) // datetime.timedelta(microseconds=1)
+
+
 def waiting_items(rows, mark_of):
     """The things themselves behind "what waits for me", oldest first, each with the mark its alert carried, so the
     phone can open the right one and set its own list right when a removal was lost."""

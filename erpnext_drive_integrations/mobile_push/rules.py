@@ -34,7 +34,7 @@ def priority(kind):
     return 'NORMAL' if kind in QUIET_KINDS else 'HIGH'
 
 
-def message(token, kind, about=None, mark=None, extra=None):
+def message(token, kind, about=None, mark=None, extra=None, seq=None):
     """One FCM v1 data message, high priority so a sleeping phone wakes (normal for one that shows nothing,
     `priority`). Data only: the phone writes the visible
     text from the kind and from `about` (a short code for the sort of thing: `payment`, `leave`), so no person's
@@ -42,11 +42,15 @@ def message(token, kind, about=None, mark=None, extra=None):
     one phone without saying what it is: the phone asks the server what it stands for, as the signed-in person.
     A newer alert of the same kind and sort replaces an older one that is still queued (not a removal). `extra` is for the
     notification service's own short fields (what the message needs, a count); it can never replace the fields
-    above or bring in a document or a site."""
+    above or bring in a document or a site. `seq` (S5 on #225), sent only beside a mark, is the order of this
+    message among the messages for that mark, as digits: the phone ignores a `remove` whose `seq` is lower than the
+    alert it shows for the mark (a late removal of an earlier alert)."""
     data = {'v': '2', 'kind': kind}
     for field, value in (('about', about), ('mark', mark)):
         if value:
             data[field] = str(value)
+    if mark and isinstance(seq, int) and not isinstance(seq, bool) and seq >= 0:
+        data['seq'] = str(seq)
     for field, value in (extra or {}).items():
         if str(field) in EXTRA and str(field) not in NEVER:
             data.setdefault(str(field), str(value)[:EXTRA_LENGTH])

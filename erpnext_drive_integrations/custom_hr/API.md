@@ -198,8 +198,8 @@ stores a JPEG of at most 1280 pixels.
 **A place** is `latitude`, `longitude` and `accuracy_m` (numbers). `accuracy_m` must not exceed the site's
 `maximum_accuracy_m` (200 when not set). When the site has a radius, the place must lie inside it.
 
-**A time.** Every capture sends `gps_captured_at`, the time the location was fetched. It must lie within 5 minutes of
-the capture time.
+**A time.** Every capture sends `gps_captured_at`, the time the location was fetched. It must lie within
+`location_max_age_minutes` (a setting, 5 by default; refused with `location_old`) of the capture time.
 
 - Online, the capture time is the server's clock at arrival; the phone's clock is not used.
 - Offline, the capture also sends `offline: true`, `device_captured_at` (the phone's clock when it was taken) and
@@ -279,6 +279,75 @@ server decides.
 Each of `shifts[]` (only the shifts the site has: a site with only a day shift has one; P134): `name`, `label`
 (`Day` or `Night`), `start`, `end` (`HH:MM`), `attendance_date` (the date an
 entry made now would belong to; a night shift belongs to the date it starts).
+
+#### Each value of `settings` and its type
+
+Exactly what the server sends (`app_settings.phone_values`; Field Face Settings for the face numbers), so the app reads
+each key by its type and never falls back to its own default for a value it merely failed to read:
+
+- **A whole number** is a JSON integer (`12`, never `"12"` or `12.0`); **a decimal number** is a JSON number with a
+  fraction (`0.45`).
+- **A yes or no** is the text `"yes"` or `"no"`, never `true`/`false` or `1`/`0` (whatever an admin or a script
+  stored, the server answers one of these two words).
+- **A choice** is one of the texts listed, exactly as written (case included).
+- **A list** is a JSON array of texts, in the order the admin set them. `modules` is already the person's own list:
+  when one of their roles has a row in "Modules by role", the modules of all their rows in the app's order
+  (`cockpit`, `tasks`, `inbox`, `chat`, `mail`, `hr`, `drive`), else the company-wide list as set.
+- Every key below is always sent, with a value of its type (never `null`), except `mail_company_domains`, which is
+  left out while it is empty. A key not in this table is not sent; `latest_app_version` is `bootstrap`'s own field.
+
+| Key | Type | Values | Default |
+|---|---|---|---|
+| `modules` | list of texts | each one of `"cockpit"`, `"tasks"`, `"inbox"`, `"chat"`, `"mail"`, `"hr"`, `"drive"`; never empty | `["cockpit", "tasks", "inbox", "chat", "mail", "hr"]` |
+| `lock_away_minutes` | whole number | 1 to 30 | `3` |
+| `lock_misses` | whole number | 3 to 10 | `5` |
+| `offline_lock_hours` | whole number | 1 to 24 | `12` |
+| `remind_hours` | whole number | 1 to 24 | `2` |
+| `language` | text | `"en"` | `"en"` |
+| `attendance_unapproved_shown_as` | text | `"waiting"`, `"present"` | `"waiting"` |
+| `own_request_fingerprint` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `leave_apply` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
+| `payslips` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
+| `tasks_small_step_fingerprint` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `tasks_count` | list of texts | each one of `"overdue"`, `"today"`, `"to_confirm"`; never empty | `["overdue", "today", "to_confirm"]` |
+| `chat_one_to_one` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `chat_announcement_posters` | list of texts | role names that exist on the site; may be empty | `["HR User"]` |
+| `chat_pin_announcements` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
+| `chat_pinned_rooms` | list of texts | room addresses (`#room:server`); may be empty | `[]` |
+| `chat_own_site_first` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
+| `chat_archive_hours` | whole number | 1 to 720 | `72` |
+| `chat_keep_days` | whole number | 1 to 30 | `7` |
+| `chat_make_task` | text | `"nobody"`, `"managers"` | `"managers"` |
+| `mail_save_attachments` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `mail_company_domains` | list of texts | domain names in lower case; **left out** when empty | `[]` |
+| `auto_check_out_hours` | whole number | 1 to 24 | `12` |
+| `location_max_age_minutes` | whole number | 1 to 30 | `5` |
+| `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
+| `key_unused_days` | whole number | 1 to 90 | `7` |
+| `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
+| `date_format` | text | `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` | `"d MMM yyyy"` |
+| `time_format` | text | `"24h"`, `"12h"` | `"24h"` |
+| `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
+| `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
+| `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
+| `reregistration_attempts` | whole number | 2 to 10 | `3` |
+| `reregistration_days` | whole number | 1 to 30 | `7` |
+| `reregistration_min_hours` | whole number | 0 to 48 | `1` |
+| `attempt_window_minutes` | whole number | 1 to 120 | `10` |
+| `picks_before_block` | whole number | 1 to 20 | `5` |
+| `failed_checks_mark_by_hand` | whole number | 1 to 5 | `5` |
+| `hand_marks_before_reregistration` | whole number | 3 to 5 | `3` |
+| `hand_mark_review_percent` | whole number | 5 to 15 | `10` |
+| `days_without_sync_stop` | whole number | 1 to 3 | `2` |
+| `days_without_contact_wipe` | whole number | 1 to 30 | `7` |
+| `attestation_list_max_days` | whole number | 1 to 14 | `3` |
+| `adaptive_templates` | whole number | 0 to 10 | `3` |
+| `identify_per_hour` | whole number | 10 to 600 | `120` |
+| `capture_per_hour` | whole number | 10 to 600 | `120` |
+| `enrol_per_hour` | whole number | 5 to 200 | `40` |
+| `request_keep_days` | whole number | 90 to 365 | `90` |
+| `recheck_tries` | whole number | 1 to 5 | `3` |
+| `recheck_stale_minutes` | whole number | 2 to 30 | `5` |
 
 ### The download page (P143; no call, two public addresses)
 
@@ -408,7 +477,11 @@ open it), `state`, `revision`, and what the person may do: `can_capture`, `can_e
 project's HR Exec, the HR Head and the admin may **ask** for a team change; nobody moves a worker directly). Since
 P159 also `department`, `other_team` (true for another team's worker of a department the person marks for: they may
 mark them, and the entry is flagged for the project manager) and `team_request_pending` (a team request for the worker
-waits for approval).
+waits for approval). Since 2 December 2026 (S3 on #225) also `may_ask_reregistration`: true where
+`face_reregistration_request` takes this worker from this person by who they are (the same rule on the server:
+never a project manager anywhere; the worker's own team, or another team of the worker's department at the site,
+flagged; never another department). Show the button only where it is true. The request can still be refused for the
+worker's standing (`reregistration_not_open`), a face that is not registered (`not_registered`) or the reason.
 
 ### `save_capture` (POST)
 
@@ -1670,6 +1743,27 @@ new key enrols; any left are removed by the ERP, and an admin alert says so if t
 the sign-in service because it needs no new open address on the ERP and no shared secret for a webhook, and because
 the key list is the truth either way (an event can be lost; the list cannot). A link that was handed but led to no
 key found before it expired raises an admin alert (for example a key enrolled with another AAGUID).
+
+## Phone alerts: the order of the messages for one mark (S5 on #225; 2 December 2026)
+
+A phone alert is a data-only FCM message (`mobile_push/rules.py`, `message`; what it carries and why: the
+notification service's README). Every message that names a thing by its `mark` (a decision, work, a returned entry,
+and `remove`) also carries `seq`: a whole number written as digits (FCM data values are texts; read it as a 64-bit
+number and compare numbers, never texts). It is the order of the waiting record behind the message (the moment the
+record was made, in microseconds on the server's clock; do not show it as a time). A decision (or a piece of work)
+waits for a person again only after their earlier one about the same thing was closed, so the newer alert has a
+higher `seq` than the earlier alert and its `remove`. A `remove` carries the highest `seq` among the records it closed for the person. A `reminder` has no mark
+and no `seq`.
+
+What the app does with it:
+- Keep, for each alert it shows, its mark and its `seq`.
+- A `remove` whose `seq` is **lower** than the `seq` of the alert shown for that mark is a late removal of an earlier
+  alert (a removal goes at normal priority and an alert at high, so it can arrive after the thing waited again):
+  ignore it. Equal or higher: take the alert away. A `remove` without `seq` (queued before this release) applies as
+  before, and so does any `remove` for an alert shown without `seq` (one that arrived before this release).
+- Do not hide a new alert because of a removal it came after: an alert is shown as it comes, and `waiting` corrects
+  the list.
+- `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
 
 ## Not on this page
 

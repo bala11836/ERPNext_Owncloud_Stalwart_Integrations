@@ -148,6 +148,16 @@ class Sending(unittest.TestCase):
     def test_an_accepted_message_counts(self):
         self.assertEqual(self.deliver(Answer(200, {})), 1)
 
+    def test_each_phone_gets_its_persons_sequence(self):
+        # S5 on #225: the person's `seq` goes into their message beside their mark; a job queued before it had none.
+        post = mock.Mock(return_value=Answer(200, {}))
+        with mock.patch.object(sender, '_key', return_value=KEY), mock.patch.object(sender.requests, 'post', post):
+            sender.deliver(['asha@example.com'], 'remove', marks={'asha@example.com': 'm' * 32},
+                           seqs={'asha@example.com': 42})
+            sender.deliver(['asha@example.com'], 'remove', marks={'asha@example.com': 'm' * 32})
+        sent = [call.kwargs['json']['message']['data'] for call in post.call_args_list]
+        self.assertEqual([d.get('seq') for d in sent], ['42', None])
+
     def test_googles_trouble_never_stops_the_caller(self):
         self.assertEqual(self.deliver(error=sender.requests.ConnectionError('down')), 0)
         self.assertEqual(site.logged[-1][0], 'Mobile push not delivered')

@@ -26,8 +26,10 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhos
 
 echo "== services"
 in_root systemctl enable thinclient-kiosk.service thinclient-printers.service thinclient-printers.timer \
-  thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service systemd-time-wait-sync.service \
-  cups.service
+  thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
+if [ "$TC_TIME_WAIT" -gt 0 ]; then
+  in_root systemctl enable systemd-time-wait-sync.service
+fi
 if [ "$TC_BLUETOOTH" = yes ]; then
   in_root systemctl enable bluetooth.service
 fi

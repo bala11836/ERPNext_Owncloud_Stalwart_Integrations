@@ -53,6 +53,7 @@ private companion.
 | B2 | Photo-store Drive account and its token renewal | operator | set-up, renewal failure | in use | — | yes |
 | B3 | Per-person storage quota and camera viewers | admin | joiner, request | designed | — | yes |
 | B4 | Lost or stolen phone (remote wipe, key removal, sessions ended) | employee, admin | loss or theft | **gap** | — | no |
+| B6 | Diskless thin clients: build, try and roll out an image; roll back; a PC that will not start (P166) | operator, owner go | security fix, profile change, monthly | designed | [thin-client image](thin-client-image.md) (draft) | yes |
 | B5 | Camera access on the Desk (admins only for now) and the ERP's account on the recorder, its password and token (P87) | owner decides; admin, operator | access change, set-up, rotation | designed | [cameras](cameras.md) | yes |
 
 ### C. Attendance and HR

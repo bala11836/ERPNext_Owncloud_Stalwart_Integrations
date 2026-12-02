@@ -33,7 +33,7 @@ mkdir -p "$out/$results"
 
 docker run --rm --privileged --device /dev/kvm -e VERSION="$version" -e FIRMWARE="$firmware" \
   -e SECONDS_MAX="$seconds" -e RESULTS="/out/$results" -v "$out:/out" "$IMAGE" bash -euo pipefail -c '
-apt-get -q update >/dev/null
+apt-get -q update >/dev/null 2>&1
 apt-get -q install -y --no-install-recommends qemu-system-x86 ipxe-qemu seabios ovmf dnsmasq-base nginx-light \
   iproute2 iptables curl python3 >/dev/null 2>&1 || apt-get -q install -y --no-install-recommends qemu-system-x86 \
   ipxe-qemu seabios ovmf dnsmasq-base nginx iproute2 iptables curl python3 >/dev/null
@@ -49,7 +49,7 @@ ip netns exec router dnsmasq --conf-file=/dev/null --port=0 --dhcp-authoritative
   --dhcp-range=192.0.2.100,192.0.2.150,255.255.255.0,1h --dhcp-option=3,192.0.2.10 --dhcp-option=6,1.1.1.1 \
   --dhcp-leasefile=/run/router.leases --pid-file=/run/router.pid --log-facility=$R/router-dhcp.log
 # The thin clients reach the internet through the boot server, as they would through the office router.
-sysctl -qw net.ipv4.ip_forward=1
+echo 1 > /proc/sys/net/ipv4/ip_forward
 iptables -t nat -A POSTROUTING -s 192.0.2.0/24 ! -o br0 -j MASQUERADE
 # The boot server: the rendered dnsmasq (proxy-DHCP and TFTP) and nginx snippet, unchanged.
 mkdir -p /srv/thinclient/http /srv/thinclient/tftp /etc/thinclient
@@ -65,7 +65,10 @@ nginx -c /etc/nginx/thinclient-test.conf
 for f in undionly.kpxe ipxe.efi; do
   curl -s -o /tmp/$f tftp://192.0.2.10/$f && cmp -s /tmp/$f /srv/thinclient/tftp/$f && echo "tftp $f: ok" >> $R/summary.txt
 done
-curl -s -o /dev/null -w "http boot.ipxe from the office network: %{http_code}\n" http://192.0.2.10/thinclient/boot.ipxe >> $R/summary.txt
+curl -s -o /dev/null --interface 192.0.2.10 -w "http boot.ipxe from the office network: %{http_code} (expect 200)\n" \
+  http://192.0.2.10/thinclient/boot.ipxe >> $R/summary.txt
+curl -s -o /dev/null -w "http boot.ipxe from outside the office network: %{http_code} (expect 403)\n" \
+  http://192.0.2.10/thinclient/boot.ipxe >> $R/summary.txt
 ip tuntap add tap0 mode tap && ip link set tap0 master br0 && ip link set tap0 up
 if [ "$FIRMWARE" = uefi ]; then
   cp /usr/share/OVMF/OVMF_VARS_4M.fd /run/vars.fd

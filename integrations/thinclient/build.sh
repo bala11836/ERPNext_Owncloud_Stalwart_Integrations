@@ -82,7 +82,7 @@ cp "$work/render/server/dnsmasq-thinclient.conf" "$work/render/server/nginx-thin
 echo "== squashfs ($TC_SQUASHFS_OPTIONS)"
 # shellcheck disable=SC2086
 mksquashfs "$root" "$dest/filesystem.squashfs" -noappend -no-progress -quiet $TC_SQUASHFS_OPTIONS \
-  -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
+  -xattrs-exclude '^system[.]posix_acl' -wildcards -e 'boot/*' 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*'
 
 (cd "$dest" && sha256sum vmlinuz initrd.img filesystem.squashfs boot.ipxe > SHA256SUMS)
 python3 - "$dest" "$version" "$TC_SUITE" "$started" "$root" <<'PY'

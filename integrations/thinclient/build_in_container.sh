@@ -35,8 +35,9 @@ docker run --rm --privileged --network host \
   -v "$here:/module:ro" -v "$profile:/profile.json:ro" -v "$out:/out" \
   "$IMAGE" bash -euo pipefail -c '
     rm -f /etc/apt/sources.list.d/debian.sources
-    echo "deb [check-valid-until=no] $TC_TOOLS_MIRROR trixie main" > /etc/apt/sources.list
+    # Plain HTTP for this first step only: the slim image has no CA certificates yet; apt checks the signatures.
+    echo "deb [check-valid-until=no] ${TC_TOOLS_MIRROR/#https:/http:} trixie main" > /etc/apt/sources.list
     apt-get -q update >/dev/null
     apt-get -q install -y --no-install-recommends mmdebstrap squashfs-tools python3 ca-certificates \
-      debian-archive-keyring dpkg-dev >/dev/null
+      debian-archive-keyring gpg >/dev/null
     /module/build.sh --profile /profile.json --out /out --version "'"$version"'"'

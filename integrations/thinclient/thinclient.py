@@ -40,6 +40,7 @@ DEFAULTS = {
     'printers': [],
     'default_printer': '',          # empty: the first printer
     'printer_retry_seconds': 60,
+    'time_wait_seconds': 15,        # how long the kiosk waits for the network clock (0: not at all)
     'debian': {
         'suite': 'trixie',
         'snapshot': '20261201T000000Z',
@@ -71,7 +72,7 @@ CORE_PACKAGES = [
     'systemd-sysv', 'systemd-resolved', 'systemd-timesyncd', 'udev', 'dbus', 'libpam-systemd',
     'ca-certificates', 'cage', 'chromium', 'libegl-mesa0', 'libgl1-mesa-dri', 'xkb-data',
     'fonts-dejavu-core', 'fonts-liberation',
-    'cups', 'cups-client', 'cups-filters',
+    'cups', 'cups-client', 'cups-filters', 'zstd',
 ]
 BLUETOOTH_PACKAGES = ['bluez']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
@@ -83,7 +84,7 @@ COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompressi
 
 LIMITS = {
     'allowed_hosts': (0, 50), 'ntp_servers': (0, 4), 'printers': (0, 8), 'printer_retry_seconds': (15, 3600),
-    'display_scale': (0.5, 3.0), 'firmware_packages': (0, 11), 'extra_packages': (0, 20),
+    'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 11), 'extra_packages': (0, 20),
     'allowed_macs': (0, 500), 'retry_seconds': (5, 600), 'drop_module_dirs': (0, 20),
 }
 
@@ -212,6 +213,10 @@ def check_profile(profile):
     if isinstance(retry, bool) or not isinstance(retry, int) or not \
             LIMITS['printer_retry_seconds'][0] <= retry <= LIMITS['printer_retry_seconds'][1]:
         errors.append('printer_retry_seconds: 15 to 3600')
+    wait = s['time_wait_seconds']
+    if isinstance(wait, bool) or not isinstance(wait, int) or not \
+            LIMITS['time_wait_seconds'][0] <= wait <= LIMITS['time_wait_seconds'][1]:
+        errors.append('time_wait_seconds: 0 to 120')
 
     deb = s['debian']
     if deb['suite'] not in SUITES:
@@ -440,6 +445,7 @@ def build_env(s, version):
         'TC_TIMEZONE': s['timezone'],
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_LANGUAGE': s['language'],
+        'TC_TIME_WAIT': s['time_wait_seconds'],
     }
     return ''.join(f'{k}={shlex.quote(str(v))}\n' for k, v in values.items())
 
@@ -458,6 +464,9 @@ def rootfs_files(s):
         'etc/thinclient/printers.conf': printers_conf(s),
         'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
             f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n",
+        # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.
+        'etc/systemd/system/systemd-time-wait-sync.service.d/thinclient.conf':
+            f"[Service]\nTimeoutStartSec={max(s['time_wait_seconds'], 1)}s\n",
         'etc/thinclient/kiosk.env': f"XKB_DEFAULT_LAYOUT={s['keyboard_layout'].split('(')[0]}\n" + (
             f"XKB_DEFAULT_VARIANT={s['keyboard_layout'].split('(')[1].rstrip(')')}\n"
             if '(' in s['keyboard_layout'] else ''),

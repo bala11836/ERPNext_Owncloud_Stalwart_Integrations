@@ -31,7 +31,7 @@
 | [Gotenberg](https://github.com/gotenberg/gotenberg) | MIT | document-worker | daily watch: `gotenberg/gotenberg` |  |
 | [Coolify](https://github.com/coollabsio/coolify) | Apache-2.0 | deployment | daily watch: `coolify` |  |
 | [Traefik](https://github.com/traefik/traefik) | MIT | deployment | daily watch: `traefik` |  |
-| [nginx](https://nginx.org) | BSD-2-Clause | deployment, website | daily watch: `nginx` |  |
+| [nginx](https://nginx.org) | BSD-2-Clause | deployment, website, thinclient | daily watch: `nginx` |  |
 | [Docker Engine (Moby)](https://github.com/moby/moby) | Apache-2.0 | hosts | daily watch: `docker` |  |
 | [MariaDB](https://github.com/MariaDB/server) | GPL-2.0 | erp | daily watch: `mariadb` |  |
 | [PostgreSQL](https://www.postgresql.org) | PostgreSQL License | dms, identity | daily watch: `postgres` |  |
@@ -101,6 +101,14 @@
 | [Ltt.rs](https://codeberg.org/iNPUTmice/lttrs-android) | Apache-2.0 | P109 | — | Android JMAP client; its JMAP library code may be borrowed for the light mail client. Little upkeep (library last changed April 2025), so we maintain our copy |
 | [Vikunja](https://github.com/go-vikunja/vikunja) | AGPL-3.0 | P121 | — | considered for team tasks and set aside for now (owner, 28 November 2026): tasks are built inside ERPNext. The alternative on record: sign-in through authentik in the free edition, v2.8.0 of 5 November 2026; one main developer and 131 advisories in 12 months. Not installed |
 | [Frappe Gameplan](https://github.com/frappe/gameplan) | AGPL-3.0 | P121 | — | considered for team tasks and set aside for now (owner, 28 November 2026): young (v0.1.38), mostly one developer, built around discussions. Not installed |
+| [live-boot](https://salsa.debian.org/live-team/live-boot) | GPL-3.0-or-later (to verify from the copyright file at the pinned version) | thinclient, P166 | — | thin clients (P166): Debian's in-memory boot; its start-up image fetches the system image over HTTP (fetch=) and keeps it compressed in memory. Built into the trial image, from the pinned Debian snapshot |
+| [mmdebstrap](https://gitlab.mister-muffin.de/josch/mmdebstrap) | MIT (to verify) | thinclient, P166 | — | thin clients (P166): builds the Debian system for the image from the pinned snapshot (build tool, not shipped) |
+| [squashfs-tools](https://github.com/plougher/squashfs-tools) | GPL-2.0-or-later (to verify) | thinclient, P166 | — | thin clients (P166): packs the system into the compressed image (build tool, not shipped) |
+| [dnsmasq](https://thekelleys.org.uk/dnsmasq) | GPL-2.0-only OR GPL-3.0-only (to verify) | thinclient, P166 | — | thin clients (P166): proxy-DHCP and TFTP on the boot server for the network boot; never a normal DHCP server. Tried in the virtual office network on the test VM; not yet on the boot server |
+| [CUPS](https://github.com/OpenPrinting/cups) | Apache-2.0 (to verify) | thinclient, P166 | — | thin clients (P166): printing on the thin client, two office printers by fixed address, driverless IPP Everywhere |
+| [cups-filters](https://github.com/OpenPrinting/cups-filters) | Apache-2.0 and others (to verify) | thinclient, P166 | — | thin clients (P166): turns the browser's PDF into what a driverless printer accepts |
+| [BlueZ](https://github.com/bluez/bluez) | GPL-2.0-or-later (to verify) | thinclient, P166 | — | thin clients (P166): Bluetooth for Chromium's phone sign-in (QR code and nearness); to be measured on the trial PC |
+| [QEMU](https://gitlab.com/qemu-project/qemu) | GPL-2.0-only (to verify) | thinclient, P166 | — | thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped) |
 
 ## Used before
 

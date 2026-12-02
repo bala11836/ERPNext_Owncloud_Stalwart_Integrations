@@ -18,6 +18,20 @@ import frappe
 from erpnext_drive_integrations.phone_app import signup
 
 
+def _decided_once(method, request_id, action, name, content):
+    """A decision, once per request ID. When the database refuses it because another call changed the same records
+    a moment before (MariaDB's snapshot isolation; found on the test site when an Inbox delivery ran at the same
+    time), the whole call is undone and answered `busy` (409): the app sends it again with the same request ID."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    try:
+        return request_log.once(method, request_id, action, reference=name, reference_doctype=signup.DOCTYPE,
+                                content=content)
+    except request_log._busy():
+        frappe.db.rollback()
+        request_log.refuse('Someone else is working on this request right now. Send it again in a moment.', 'busy',
+                           frappe.DuplicateEntryError)
+
+
 @frappe.whitelist(allow_guest=True, methods=['POST'])
 def request(email=None, mobile=None, first_name=None, surname=None, photo=None, install_id=None,
             confirmation_version=None, request_id=None):
@@ -53,32 +67,28 @@ def detail(name=None):
 def confirm_identity(name=None, check_code=None, id_document=None, phone_list_seen=None, version=None,
                      request_id=None):
     """Refusals: not_found, version_needed, decided, changed, own_request, not_allowed, expired, person_inactive,
-    id_document_needed, phone_list_needed, check_code_wrong, request_id_needed, request_id_mismatch."""
+    id_document_needed, phone_list_needed, check_code_wrong, request_id_needed, request_id_mismatch, busy."""
     signup.crash.require_feature()
-    from erpnext_drive_integrations.custom_hr import request_log
-    return request_log.once('signup_confirm_identity', request_id, lambda: signup.confirm_identity(
-        name, check_code, id_document, phone_list_seen, version), reference=name, reference_doctype=signup.DOCTYPE,
-        content={'name': name, 'check_code': check_code, 'id_document': id_document,
-                 'phone_list_seen': phone_list_seen, 'version': version})
+    return _decided_once('signup_confirm_identity', request_id, lambda: signup.confirm_identity(
+        name, check_code, id_document, phone_list_seen, version), name,
+        {'name': name, 'check_code': check_code, 'id_document': id_document, 'phone_list_seen': phone_list_seen,
+         'version': version})
 
 
 @frappe.whitelist(methods=['POST'])
 def approve(name=None, version=None, request_id=None):
     """Refusals: not_found, version_needed, decided, changed, not_allowed, own_request, second_approver_needed,
     expired, person_inactive, no_erp_user, account_changed, no_signin_account, signin_admin_account,
-    signin_service_not_configured, signin_service_error, request_id_needed, request_id_mismatch."""
+    signin_service_not_configured, signin_service_error, request_id_needed, request_id_mismatch, busy."""
     signup.crash.require_feature()
-    from erpnext_drive_integrations.custom_hr import request_log
-    return request_log.once('signup_approve', request_id, lambda: signup.approve(name, version), reference=name,
-                            reference_doctype=signup.DOCTYPE, content={'name': name, 'version': version})
+    return _decided_once('signup_approve', request_id, lambda: signup.approve(name, version), name,
+                         {'name': name, 'version': version})
 
 
 @frappe.whitelist(methods=['POST'])
 def refuse(name=None, reason=None, version=None, request_id=None):
     """Refusals: not_found, version_needed, decided, changed, own_request, not_allowed, reason_needed,
-    request_id_needed, request_id_mismatch."""
+    request_id_needed, request_id_mismatch, busy."""
     signup.crash.require_feature()
-    from erpnext_drive_integrations.custom_hr import request_log
-    return request_log.once('signup_refuse', request_id, lambda: signup.refuse_request(name, reason, version),
-                            reference=name, reference_doctype=signup.DOCTYPE,
-                            content={'name': name, 'reason': reason, 'version': version})
+    return _decided_once('signup_refuse', request_id, lambda: signup.refuse_request(name, reason, version), name,
+                         {'name': name, 'reason': reason, 'version': version})

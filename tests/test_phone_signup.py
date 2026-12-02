@@ -957,6 +957,20 @@ class Decisions(unittest.TestCase):
         with self.assertRaises(fake.PermissionError):
             dt.PhoneSignupRequest.on_trash(doc)
 
+    def test_a_database_race_on_a_decision_answers_busy(self):
+        fake.QueryDeadlockError = type('QueryDeadlockError', (Exception,), {})
+        _approve = signup.approve
+
+        def raced(name, version):
+            raise fake.QueryDeadlockError('Record has changed since last read')
+        signup.approve = raced
+        try:
+            as_user('admin@example.com')
+            self.assertEqual(code_of(lambda: mobile_signup.approve(name=self.name, version='v'))[0], 'busy')
+        finally:
+            signup.approve = _approve
+            del fake.QueryDeadlockError
+
     def test_a_decision_is_refused_without_sign_in(self):
         as_user('Guest')
         self.assertEqual(code_of(lambda: signup.pending())[0], 'not_signed_in')

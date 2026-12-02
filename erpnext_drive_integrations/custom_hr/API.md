@@ -1737,6 +1737,10 @@ sign-in service first). The photo is deleted. Answers `{code: "done", name, stat
 issuing account may add and view invitations, not delete them) stays until its end (single use, at most a day): the
 refusal still holds, and the admin is alerted to remove it in the sign-in service.
 
+**`busy` (409), for `confirm_identity`, `approve` and `refuse`:** the database refused the decision because another
+call changed the same records a moment before (for example the Inbox delivering the previous step). Nothing was
+done; send the same call again with the same request ID.
+
 ### How the ERP learns that the phone enrolled
 
 By asking the sign-in service, not by being told: on the app's `status` (at most every 30 seconds once the link was

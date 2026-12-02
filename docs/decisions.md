@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-02
+
+### Thin clients boot from a boot server on each branch's router (P48, P166)
+
+- **Owner (2 December 2026):** "we'll go with the option of having a tftp server at branch level. we already have a
+  p item for opensense router. include this in that item"; and for the thin clients themselves, "make it a P item …
+  compare all choices and lets decide on a light weight build".
+- **What:** diskless thin clients (P166) start from the network: the branch router (OPNsense, P48) gives the boot
+  answer in its DHCP, serves only the small iPXE boot loader over TFTP, and serves the signed system image over HTTP
+  from its own local copy. The system runs in memory and opens one full-screen browser on the Desk. This replaces the
+  earlier proposal of a separate always-on helper box at each site.
+- **Why:** a network boot starts with a local broadcast, so the answer must come from the branch network; the router
+  is already there, always on and on the tailnet, so no second box per branch. The local copy keeps the morning's
+  boots off the branch's internet line.
+- **Rules:**
+  - TFTP has no password and no encryption: it is reachable only on the branch network, never from the internet or
+    the tailnet, and never carries a file that holds a password.
+  - Nothing boot-related runs on the internet-facing server (VPS).
+  - The image is built from this repository, tried on a test thin client at home (a TrueNAS app) before branches get
+    it, and each router keeps the previous image for rollback.
+  - IP desk phones get their provisioning address from the same DHCP, on their own network; their settings come over
+    HTTPS with a password, because they hold line passwords; TFTP serves phones only firmware.
+- **Still to decide:** the thin-client system (P166 compares Debian, Alpine, LTSP, ThinStation and Porteus Kiosk).
+
+*Where:* no manual step: nothing is built yet; the SOPs for setting up a branch boot server and a thin client are
+written with P48 and P166.
+
 ## 2026-12-01
 
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)

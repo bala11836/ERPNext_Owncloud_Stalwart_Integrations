@@ -249,8 +249,10 @@ internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, acti
     val line = place?.let { Attendance.placeLine(fence, siteLabel, it) }
     Eyebrow("Where you are")
     if (line == null) Status(StatusKind.WAIT, "Looking for your location.") else Status(placeKind(line.kind), line.words)
-    OutlineButton("Read the place again", onRead)
-    if (place is PlaceRead.Missing && place.why != NoPlace.CHOSEN && actions.phoneSettings != null) OutlineButton("Phone settings for location", actions.phoneSettings)
+    // Walk R7: no fix in time with everything allowed is "try again", not a fault in the settings; the phone's
+    // settings are offered only when the permission or the location itself is off.
+    OutlineButton(if (place is PlaceRead.Missing && place.why == NoPlace.NO_FIX) "Try again" else "Read the place again", onRead)
+    if (place is PlaceRead.Missing && place.why in setOf(NoPlace.PERMISSION_REFUSED, NoPlace.LOCATION_OFF) && actions.phoneSettings != null) OutlineButton("Phone settings for location", actions.phoneSettings)
 }
 
 /** After a send without an answer: the request as it was sent, unchangeable, with only "Try again" and "Discard". */

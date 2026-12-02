@@ -90,4 +90,11 @@ class FacePhotoTest {
         assertFalse(frame.isRecycled) // the analyser recycles its own frame
         assertEquals(1600, frame.width)
     }
+
+    /** MD hand test, 1 Dec: one count on the camera screen; "Step 1 of 1" never stands beside "Hold still (1 of 4)". */
+    @Test
+    fun theCameraScreenShowsOneCountOnly() {
+        assertEquals("Attendance check · Photo", stepLine(1, 1, "Attendance check · Photo"))
+        assertEquals("Step 3 of 8 · Registration of Worker A", stepLine(3, 8, "Registration of Worker A"))
+    }
 }

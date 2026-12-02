@@ -218,7 +218,7 @@ fun FaceCapture(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (dark) Color(0xE60E1512) else Color.White).padding(20.dp)) {
             Text(if (card != null && ui.result != null) outcomeText ?: "Checking" else ui.text, color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Step ${ui.step} of ${ui.steps} · " + (if (s.register) "Registration of ${s.label}" else "Attendance check · ${s.tag}") +
+                stepLine(ui.step, ui.steps, if (s.register) "Registration of ${s.label}" else "Attendance check · ${s.tag}") +
                     if (lit) lightNote(s.light) else "",
                 color = if (dark) Color(0xFFDDDDDD) else Color.DarkGray, fontSize = 16.sp,
             )
@@ -354,6 +354,13 @@ private fun intrinsics(hold: CameraHold, w: Int, h: Int, rot: Int): DoubleArray?
  *  (plan of 1 Dec, fix 1). Empty when none failed in the last 7 days. */
 internal fun failedNote(label: String, failures: List<Failure>, now: Long): String =
     Rules.attempts(Rules.recentFailures(label, failures, now)).size.let { n -> if (n > 0) " · failed checks $n of $FAILS_NEEDED" else "" }
+
+/**
+ * The panel's second line. A step count only where there is more than one step: an attendance check has one, and its
+ * "Hold still (1 of 4)" already counts the frames, so "Step 1 of 1" beside it read as a second, contradicting count
+ * (MD hand test, 1 Dec).
+ */
+internal fun stepLine(step: Int, steps: Int, what: String): String = (if (steps > 1) "Step $step of $steps · " else "") + what
 
 /** The panel's light note from the light the session really added, so a phone without a torch never says
  *  "torch on" (plan of 1 Dec, fix 2). */

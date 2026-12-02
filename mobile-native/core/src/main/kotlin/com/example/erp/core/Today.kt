@@ -15,7 +15,8 @@ enum class AttendanceState { NOT_IN, IN, OUT }
 
 data class OwnAttendance(val state: AttendanceState, val at: LocalTime? = null, val outsideSite: Boolean = false)
 
-enum class TeamState { NOT_SENT, WITH_ENGINEER, APPROVED }
+/** [SENT]: every entry is sent and not all are approved yet, wherever the server sent them (engineer or approver). */
+enum class TeamState { NOT_SENT, WITH_ENGINEER, SENT, APPROVED }
 
 data class TeamDay(val marked: Int, val total: Int, val state: TeamState)
 
@@ -115,6 +116,7 @@ object Today {
             val (state, tone, word) = when (team.state) {
                 TeamState.NOT_SENT -> Triple("Not sent yet.", Tone.CARE, "Not sent")
                 TeamState.WITH_ENGINEER -> Triple("Sent, with the engineer.", Tone.WAITING, "Sent")
+                TeamState.SENT -> Triple("Sent for approval.", Tone.WAITING, "Sent")
                 TeamState.APPROVED -> Triple("Approved.", Tone.GOOD, "Approved")
             }
             cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word, Lead.MY_TEAM)
@@ -153,6 +155,48 @@ object Today {
         // on a later day, keeps the order above.
         fun urgent(card: Card) = card.deadline != null && !card.deadline.toLocalDate().isAfter(now.toLocalDate())
         return cards.sortedWith(compareBy<Card> { !urgent(it) }.thenBy { if (urgent(it)) it.deadline else null })
+    }
+
+    /**
+     * Cockpit while someone is signed in (walk R3): only the attendance cards, from what My attendance and My team
+     * read from the server ([own], [team]), so Cockpit never says other numbers than the screens behind it. Nothing
+     * made up is added; a part that could not be read is named as failed, never shown as zero.
+     * - My attendance: today's entry at the first check-in site (`Attendance.ownNow`); a rejected or unknown one has
+     *   no card (My attendance says it).
+     * - My team today: the first site the person supervises or checks (never a PM's), with the counts My team shows.
+     * - Rejected: the team's rejected entries of My sent records (the person's own are not in it, walk R9).
+     */
+    fun fromServer(own: OwnFacts?, team: TeamFacts?): TodayFacts {
+        val site = own?.sites?.firstOrNull()
+        val days = own?.days
+        val now = if (site != null && days != null) Attendance.ownNow(site, days) else null
+        val entry = now?.entry
+        val attendance = when {
+            now == null -> null
+            entry == null -> OwnAttendance(AttendanceState.NOT_IN).takeIf { now.action == OwnAction.CHECK_IN }
+            EntryState.of(entry.state) !in setOf(EntryState.SUBMITTED, EntryState.APPROVED) -> null
+            entry.checkOutTime != null -> OwnAttendance(AttendanceState.OUT, entry.checkOutTime.toLocalTime())
+            else -> OwnAttendance(AttendanceState.IN, entry.checkInTime?.toLocalTime())
+        }
+        val marks = team?.sites?.firstOrNull { it.supervisor || it.verifier }?.takeIf { team.marks }
+        val sheet = marks?.let { team.teams[it.name] }
+        val teamDay = sheet?.let { s ->
+            val counts = Attendance.counts(s)
+            val state = when {
+                counts.sent < counts.total -> TeamState.NOT_SENT
+                s.workers.all { EntryState.of(it.state) == EntryState.APPROVED } -> TeamState.APPROVED
+                else -> TeamState.SENT
+            }
+            TeamDay(counts.marked, counts.total, state)
+        }
+        val records = Attendance.sentRecords(team?.records, team?.employee)
+        val failed = own == null || own.sites == null || own.days == null || team == null || team.records == null || (marks != null && sheet == null)
+        return TodayFacts(
+            attendance = attendance, team = teamDay,
+            returned = records.orEmpty().count { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED },
+            failed = if (failed) listOf(Source.ATTENDANCE) else emptyList(),
+            online = own?.online != false && team?.online != false,
+        )
     }
 
     /** The one status line under the date. */

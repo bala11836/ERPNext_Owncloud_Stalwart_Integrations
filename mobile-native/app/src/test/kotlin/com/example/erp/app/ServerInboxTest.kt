@@ -243,13 +243,14 @@ class ServerInboxTest {
         goTo = Place.INBOX
         compose.waitForIdle()
         waitFor("Attendance to verify")
-        assertEquals(1, read.count { it.method == Approvals.WAITING })
+        // Read by the list and once more for the bar's number (walk R2).
+        compose.waitUntil(5_000) { read.count { it.method == Approvals.WAITING } == 2 }
         // Now an approval rings that only the next reading has.
-        newOneFromRead = 2
+        newOneFromRead = 3
         tapAlert(fresh)
         waitFor("Worker Four")
         absent("already decided")
-        assertEquals(2, read.count { it.method == Approvals.WAITING })
+        assertEquals(3, read.count { it.method == Approvals.WAITING })
     }
 
     @Test
@@ -424,8 +425,9 @@ class ServerInboxTest {
         show()
         tapAlert(payment, About.PAYMENT)
         waitFor("Payment to approve")
-        shown("Reference: ACC-PAY-0001")
-        shown("cannot be opened in the app yet")
+        // Walk R1: what it is in plain words; never the bare record name.
+        shown("The app cannot open a payment approval yet. Open it on the web.")
+        absent("ACC-PAY-0001")
         absent("with your fingerprint")
         tap("Open it on the web")
         // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).

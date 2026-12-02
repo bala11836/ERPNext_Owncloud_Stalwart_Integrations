@@ -135,4 +135,39 @@ class TodayTest {
         assertEquals(listOf("You have not opened the app for 9 days. Open it with a connection today, or you will have to set it up again."), Today.warnings(TodayFacts(keyUnusedDays = 9)))
         assertEquals(listOf("Without a connection the app will not open again. Connect before you close it."), Today.warnings(TodayFacts(online = false, offlineHoursLeft = 0)))
     }
+
+    /** Walk R3: a signed-in Cockpit has only the attendance cards, with the numbers the real screens show. */
+    @Test
+    fun signedInCockpitReadsTheServersAttendanceOnly() {
+        val day = java.time.LocalDate.of(2026, 12, 1)
+        val shift = SiteShift("NIGHT", "Night", "19:00", "07:00", day)
+        val own = OwnFacts("ME", listOf(CheckInSite("S1", "Mobile Attendance QA", Fence(null, null, null, null), listOf(shift), "NIGHT", false)), emptyList())
+        fun w(n: Int, state: String = Attendance.NOT_RECORDED) = TeamWorker("W$n", "fake-staff$n", state = state)
+        val site = TeamSite("S1", "Mobile Attendance QA", supervisor = true, approver = false, verifier = false, shifts = listOf(shift), shiftNow = "NIGHT", assets = emptyList())
+        val sheet = TeamSheet((1..10).map { w(it) }, 10, false, day, 10)
+        fun record(name: String, employee: String, state: String) = SentRecord(name, employee, employee, "S1", "NIGHT", day.minusDays(3), state)
+        val team = TeamFacts("ME", listOf(site), mapOf("S1" to sheet), listOf(record("A", "W3", "Rejected"), record("B", "ME", "Rejected"), record("C", "W1", "Approved")))
+        val facts = Today.fromServer(own, team)
+        val cards = Today.cards(facts, now)
+        assertEquals(listOf(CardKind.MY_ATTENDANCE, CardKind.MY_TEAM, CardKind.RETURNED), cards.map { it.kind })
+        assertEquals("Not checked in yet.", cards[0].line)
+        assertEquals("Marked 0 of 10. Not sent yet.", cards[1].line)
+        // The person's own rejected check-in is in My attendance, not in the team's records.
+        assertEquals("1 entry was rejected.", cards[2].line)
+        assertEquals(Tone.GOOD to "Up to date.", Today.status(facts, now))
+        // Nothing made up: no chat, mail, faces or approvals card.
+        assertEquals(0, facts.chatUnread)
+        assertEquals(0, facts.facesMissing)
+        // Every entry sent, not all approved: "Sent for approval." (wherever the server sent them).
+        val sent = TeamSheet(listOf(w(1, "Submitted"), w(2, "Approved")), 2, false, day, 0)
+        assertEquals("Marked 2 of 2. Sent for approval.", Today.cards(Today.fromServer(own, team.copy(teams = mapOf("S1" to sent))), now)[1].line)
+        // A part that could not be read is said, never a zero.
+        val failed = Today.fromServer(own.copy(days = null), team.copy(records = null))
+        assertEquals(listOf(Source.ATTENDANCE), failed.failed)
+        assertEquals(listOf(CardKind.MY_TEAM), Today.cards(failed, now).map { it.kind })
+        // A project manager (approver only) has no team card.
+        assertNull(Today.fromServer(own, team.copy(sites = listOf(site.copy(supervisor = false, approver = true)), marks = false)).team)
+        // No connection: said as such.
+        assertFalse(Today.fromServer(own.copy(online = false), team).online)
+    }
 }

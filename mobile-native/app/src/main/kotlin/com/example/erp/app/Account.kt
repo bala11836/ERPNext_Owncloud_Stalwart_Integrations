@@ -133,6 +133,12 @@ class Account(
     /** The ID of the person whose data this phone holds; null when it holds nobody's. Not a secret. */
     val user: String? get() = prefs.getString(USER, null)
 
+    /**
+     * Whose key this phone holds, as the lock screen says it before unlocking (MD hand test, 1 Dec): the person's name
+     * from the start answer (`full_name`), else the sign-in address. Wiped with the rest at sign-out.
+     */
+    val shownAs: String? get() = prefs.getString(NAME, null) ?: user
+
     /** The lock numbers kept for the door (S23); null before the first start answer. */
     val keptLock: LockNumbers?
         get() = if (prefs.contains(AWAY)) LockNumbers(prefs.getInt(AWAY, 0), prefs.getInt(MISSES, 0), prefs.getInt(OFFLINE, 0)) else null
@@ -377,7 +383,10 @@ class Account(
                 wipe()
                 fresh = mine
             }
-            prefs.edit(commit = true) { putString(USER, who) }
+            prefs.edit(commit = true) {
+                putString(USER, who)
+                (answer["full_name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }.let { if (it == null) remove(NAME) else putString(NAME, it) }
+            }
             freshOwner = who
             freshStart = text
         }
@@ -511,6 +520,7 @@ class Account(
     companion object {
         const val FILE = "account"
         private const val USER = "user"
+        private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"
         private const val MISSES = "lock-misses"
         private const val OFFLINE = "lock-offline-hours"

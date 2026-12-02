@@ -52,7 +52,7 @@ class WelcomeActions(
 
 /** What the Welcome screens show besides the situation itself. */
 data class WelcomeFacts(
-    /** The mail address the request or key belongs to. */
+    /** Who the request or key belongs to: the person's name, else the sign-in address (MD hand test, 1 Dec). */
     val account: String,
     val mobile: String,
     val now: LocalDateTime,
@@ -224,7 +224,6 @@ private fun RequestAccess(actions: WelcomeActions, onHelp: () -> Unit) {
             Title("ERP Mobile", centre = true)
             Lead("Your phone becomes your key.", centre = true)
             RowCard(R.drawable.ic_fingerprint, "Opens with your fingerprint", "No password to remember or share.")
-            RowCard(R.drawable.ic_offline, "Works at site without signal", "What you record is kept safe and sent later.")
             RowCard(R.drawable.ic_computer, "Opens your computer too", "Scan a code on the screen with this phone.")
             Notice(StatusKind.INFO, "To start you need: this phone, your ID, and a meeting with your project manager.")
         },

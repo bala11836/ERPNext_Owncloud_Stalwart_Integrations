@@ -50,7 +50,7 @@ package com.example.erp.core
  * | #   | Setting (server name)            | Default            | Valid       | Edge            | Out of range  | Wrong type |
  * |-----|----------------------------------|--------------------|-------------|-----------------|---------------|------------|
  * | B30 | attendance_unapproved_shown_as   | waiting            | present     | " waiting "     | approved      | 1          |
- * | B32 | leave_apply                      | yes                | no          | 0               | 2             | "no"       |
+ * | B32 | leave_apply                      | no (R2, P145)      | yes         | 1               | 2             | "yes"      |
  * | B33 | own_request_fingerprint          | no                 | yes         | 1               | 2             | "yes"      |
  * | B35 | payslips                         | yes                | no          | 0               | 2             | "no"       |
  * | B36 | chat_one_to_one                  | no                 | yes         | 1               | 2             | "yes"      |
@@ -249,7 +249,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
                 text.split('.').all { part -> part.isNotEmpty() && !part.startsWith('-') && !part.endsWith('-') }
 
         val ATTENDANCE_UNAPPROVED = OneOf("attendance_unapproved_shown_as", "B30", "A check-in not yet approved is shown as", "waiting", listOf("waiting", "present"))
-        val LEAVE_APPLY = YesNo("leave_apply", "B32", "Apply for leave from the app", true)
+        // Off until Release 2 (P145, walk R14): applying goes through HRMS's own Leave Application, not built yet.
+        val LEAVE_APPLY = YesNo("leave_apply", "B32", "Apply for leave from the app", false)
         val OWN_REQUEST_FINGERPRINT = YesNo("own_request_fingerprint", "B33", "Fingerprint to send or cancel one's own request", false)
         val PAYSLIPS = YesNo("payslips", "B35", "Payslips in the app", true)
         val CHAT_ONE_TO_ONE = YesNo("chat_one_to_one", "B36", "One-to-one chats", false)

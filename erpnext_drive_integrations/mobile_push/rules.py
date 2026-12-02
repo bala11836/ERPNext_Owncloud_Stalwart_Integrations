@@ -25,7 +25,8 @@ EXTRA_LENGTH = 32
 # count. They go at normal priority. Android lets an app wake the phone with high priority only for messages that
 # show something, and lowers an app that sends high priority without showing anything; a decision, work, a returned
 # entry and a reminder (which rings again) stay high.
-QUIET_KINDS = ('remove',)
+# `read` (P149) quietly refreshes the mail count.
+QUIET_KINDS = ('remove', 'read')
 
 
 def priority(kind):

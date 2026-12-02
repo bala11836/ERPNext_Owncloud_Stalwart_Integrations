@@ -6,6 +6,75 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-01
 
+### Mail in the phone app: its return link, and content-free alerts from a signed mail-server webhook (P148, P149)
+
+- **Owner (1 December 2026, "go as recommended", on the developer's M1 to M10):** the app signs in to mail through
+  `office-mail` (below) and gets "New mail" alerts in the first release, without content.
+- **Return link:** `https://<ERP host>/mail-signed-in` (strict) on `office-mail`. **Why the ERP's host:** the App
+  Link needs `/.well-known/assetlinks.json` on its host, and the ERP already serves it (P134). **Why not under
+  `/app`:** Frappe 16 redirects `/app/*` to `/desk/*` with the query, so a browser would carry the sign-in answer
+  into the Desk and through the sign-in gate. A static page there needs no sign-in and removes the answer from the
+  address bar. PKCE rests on the app: the pinned sign-in service cannot require it for a public client.
+- **Alerts:** the mail server posts a signed webhook (Stalwart's telemetry webhook, HMAC-SHA256) to the ERP with two
+  events only: new mail from outside, and changed mail (`Email/set`). The ERP sends `mail` or `read`, the mailbox's
+  JMAP account ID and the sound through the existing phone path (P123): no sender, subject or text, and nothing to
+  Google but those. **Why a webhook and not JMAP push subscriptions:** a push subscription is made by each person's
+  own session, so the server could not alert a phone whose app had not run, and it would need every person's token
+  on the server. The webhook needs one shared key and one login that may only list accounts.
+- **Checked on the real mail server first** (test, 1 December 2026; register MAIL-8): the header, the body's keys and
+  types, the ID conversion, the list-only login, and that a change names the **caller's** account. So a `read`
+  refreshes every mailbox the caller reaches, and the app refreshes every account on any alert.
+- **Safe against misuse:** an event older than its window (360 s, above the mail server's 300-second retry) or seen
+  before is dropped; two keys are accepted while a key is changed; wrong signatures open an admin inbox alert;
+  anything after the signature check that fails is logged as a fixed text with the error's type only, because
+  Frappe's error snapshot would keep local values; the method is served on the private entry point only.
+- **No manual step on the mail server:** the set-up makes the list-only login and keeps exactly one webhook, removing
+  copies (a test refresh brings production's). The login is checked by signing in with it; it is limited to the
+  ERP's addresses on production, because it can read the stored records of every account's app passwords (seen on
+  test; not the plain passwords). **Accepted by the owner** (1 December 2026, "accept"; P149), with these limits:
+  the login works only from the ERP's addresses (`reader_networks`, required on production), its file is readable
+  by its owner only (0600), the ERP asks for five properties only, and its app password is rotated as the SOP says.
+  The alternative not taken: a list of accounts written on the mail host and copied to the ERP, with no login on the
+  mail server. *Where:* `docs/sop/mail-in-the-phone-app.md` (sections B, C and "Risks").
+- **PKCE at the proxy:** the pinned sign-in service accepts a mail sign-in without PKCE, with `plain`, with S256 but
+  no challenge, by POST, and keeps the last of two copies of a parameter (checked read-only on test). The proxy now
+  refuses, for the mail client, anything but one S256 method and a valid challenge, and refuses form POSTs to the
+  authorize address for every client (none of ours posts there). Built by `tools/signin_pkce.py`, the same rule on
+  both tiers (AUTHENTIK-15), as chat does for its own sign-in (CHAT-13).
+- **Refusals do not raise:** Frappe rolls back a request's writes when a method raises, so the refused-signature
+  alert and the log would vanish; the method answers 403 instead.
+- **Shared mailboxes** (owner, 26 November 2026): mail to a group mailbox alerts every person who reaches it; a
+  person's mail login is their own address unless the private `cloud_mail_logins` says otherwise (the same table as
+  the sign-in service's mail scope; only enabled system users).
+- **Settings (admin, Notification Service Settings):** two switches and four numbers with limits (mail README).
+  `read` is always silent; after a sounding alert further mail in the same mailbox is silent for a minute.
+- **Limits and Trash:** attachments follow the mail server's own limits from the JMAP session (50 000 000 bytes on
+  the test server, Stalwart's defaults); delete moves to Trash (P69).
+- **Where:** `erpnext_drive_integrations/notifications/mail.py` and `mail_rules.py`, the settings page,
+  `integrations/mail/stalwart_bootstrap.py` (`alerts_setup`), `integrations/authentik/configuration.json` and
+  `configure_test_clients.py`, `erpnext_drive_integrations/www/mail_signed_in.*`, the routes in
+  `deployment/config/proxy/` and `tools/prepare_ingress.py`, `tests/test_mail_alerts.py`,
+  `tests/test_signin_clients.py`; register MAIL-8 and AUTHENTIK-15; SOP `docs/sop/mail-in-the-phone-app.md`.
+  AI-assisted by Claude Code.
+
+### Sign-in clients offer only the authorization code; the phone app joins the mail client (P148)
+
+- **Owner (1 December 2026, "go as recommended"):** the phone app signs in to mail through the existing `office-mail`
+  client, with a verified https return link. A second client would have an issuer of its own (`per_provider`),
+  and the mail server accepts one issuer (`lenientIssuerMatch: False`).
+- **Cleaned up first:** `office-mail` in `integrations/authentik/configuration.json` listed its grant types twice,
+  `password` among them, and its return address twice. It now offers `authorization_code` and `refresh_token`
+  only, so mail is reached with a passkey sign-in and nothing else; `tests/test_signin_clients.py` keeps it so.
+  The test site's own mail client (made by its private setup) already had only these two.
+- **Every client, not only mail (owner, 1 December 2026: "yes"):** the Drive web client, the documents client and
+  the ownCloud desktop and iOS clients listed `password` too; it is removed from all of them, with their
+  duplicates. No client offers it now; `tests/test_signin_clients.py` checks every client.
+- **The gateways (proxy providers) keep authentik's own grant set**, `password` included. authentik resets it on
+  every start and save (`ProxyProvider.set_oauth_defaults`, called by its `proxy_set_defaults` reconcile), because
+  its outpost uses it for header sign-in. A change would not last, so none is made (owner asked, 1 December 2026;
+  checked on the test sign-in service, 2026.8.7). For a proxy provider, the `password` grant needs an app password or
+  a service account's token, and people cannot make app passwords (P18), so it gives no way in with a password.
+
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
 ### Three field answers of the owner (P162, P24, P155)
 
@@ -4474,3 +4543,33 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/stacks/processing.compose.json`, `deployment/stacks/dms.compose.json`,
   `tools/prepare_runtime.py`, `tests/test_gotenberg_isolation.py`, register GOTENBERG-1 and -2. AI-assisted by
   Claude Code.
+
+### Stalwart 1.2.2, with the Exchange protocols kept off (P163, reopens P75's question)
+
+- **Decision (owner, 2 December 2026: "stalwart go"):** move the mail server from Stalwart 1.1.1 to 1.2.2 by digest,
+  with three upgrade steps:
+  - **Exchange stays off.** 1.2 adds Exchange Web Services, MAPI over HTTP, ActiveSync and Autodiscover (off by
+    default). The mail set-up (`stalwart_bootstrap.py`, `exchange_off`) sets `x:Exchange` `enable` to false on every
+    run, so a changed default or a hand-made switch cannot open them. They are other mail apps (P18), and mail
+    retention (P69) has not been proved on them.
+  - **The permission step:** one start with `STALWART_UPDATE_ROLE_PERMISSIONS=true`, then a start without it.
+    Upstream then adds to the built-in roles only the permissions that came after its first stable release (mail
+    rules, junk-mail lists, calendar settings, the administrators' Exchange settings). A permission in a role's
+    `disabledPermissions` is never added, so the denials of P18 and P69 stay.
+  - **The spam-rule update** (`SpamFilterMaintenance`, `updateRules`) after the upgrade, so 1.2.2's new QR-code tags
+    are scored.
+- **Why:** 1.2.1 hardens app passwords (an app password can no longer change the account password or remove its
+  two-factor login), which concerns our sender accounts (MAIL-2); 1.2.0 to 1.2.2 also fix IMAP and JMAP permission
+  checks, stop logging presented credentials on failed sign-ins, and refuse control characters in mailbox names. No
+  advisory is open for 1.1.1 or 1.2.2. P75 set 1.2.0 aside for the permission step and the Exchange protocols; both
+  are handled above.
+- **Image provenance:** `stalwartlabs/stalwart:v1.2.2` = `sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2`,
+  verified with `gh attestation verify`: built by upstream's `.github/workflows/ci.yml` at tag `v1.2.2`. Licence
+  files unchanged from 1.1.1 (AGPL-3.0 or the commercial SEL).
+- **Set aside:** turning Exchange on for Outlook or phone mail apps. That would need the owner's decision against
+  P18 and a retention proof on each Exchange protocol.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tests/test_mail_clients_only.py`, register MAIL-1, MAIL-6 and MAIL-7.
+  Release notes: [1.2.0](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.0),
+  [1.2.1](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.1),
+  [1.2.2](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.2). AI-assisted by Claude Code.

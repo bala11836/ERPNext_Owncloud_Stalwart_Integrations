@@ -310,7 +310,8 @@ class Account(
     }
 
     /**
-     * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again.
+     * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again, except
+     * the workers' faces (P135): a phone without a sign-in keeps no one's face numbers, its face key or registration.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
@@ -323,6 +324,7 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
+        com.example.erp.face.FaceKit.withdraw(app)
         show(Door.Out(SignInFailure.ENDED.sentence))
     }
 

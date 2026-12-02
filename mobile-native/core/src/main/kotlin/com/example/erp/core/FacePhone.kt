@@ -22,8 +22,12 @@ import javax.crypto.spec.SecretKeySpec
  * | P1  | `phone_state` and `limits` with every field right             | kept; the limits are the server's, never the app's own     |
  * | P2  | either one missing a field or with a wrong type or range      | unreadable: nothing is kept, nothing is wiped              |
  * | P3  | `wipe: true`, or `face_part: false`                           | the faces, the key and the registration go now             |
- * | P4  | no answer for `wipe_after_days` days (the phone's clock)      | the faces go, without a connection                         |
- * | P5  | the phone's clock earlier than the last answer                | no marking until an answer comes (the clock was set back)  |
+ * | P4  | no answer for `wipe_after_days` days: by the time since start | the faces go, without a connection and without the key     |
+ * |     | within one start of the phone, by its clock after a restart   |                                                            |
+ * | P5  | a clock that says less time passed than the phone has run     | no marking until an answer comes (the clock was set back)  |
+ * |     | (after a restart; within one start the running time decides)  |                                                            |
+ * | P2a | a state whose `wipe` is true or `face_part` false, the rest   | wiped all the same: a damaged rest never keeps faces       |
+ * |     | damaged                                                       |                                                            |
  * | P6  | a challenge that is not 32 bytes of Base64                    | unreadable: no key is made                                 |
  * | P7  | `face_phone_register`'s answer with the phone's record        | registered; the record's name is kept                      |
  * | P8  | `phone_revoked` (from any call)                               | the faces, the key and the registration go; "ask HR"       |
@@ -169,17 +173,21 @@ object FacePhone {
 
     fun state(value: Any?): PhoneState? {
         val m = value as? Map<*, *> ?: return null
-        val optional = listOf("server_now", "last_contact", "server_now_utc", "time_zone", "data_epoch")
+        // As sir's `answer_state` sends them (ead47fb): `server_now` and `last_contact` as str(datetime) (the latter null
+        // before a first contact), `server_now_utc` ISO 8601, `time_zone` text or null, `data_epoch` and
+        // `settings_version` whole numbers (handshake.data_epoch, app_settings.settings_version). Kept as text.
+        val optional = listOf("server_now", "last_contact", "server_now_utc", "time_zone")
         if (!optional.all { textOrNull(m, it) }) return null
-        // `settings_version` is a number or a text on the server; kept as text, compared as text.
-        val settings = m["settings_version"]?.let { v -> if (v is String) v else FaceAddon.whole(v)?.toString() ?: return null }
+        fun number(key: String): String? = m[key]?.let { v -> if (v is String) v else FaceAddon.whole(v)?.toString() }
+        if ((m["settings_version"] != null && number("settings_version") == null) || (m["data_epoch"] != null && number("data_epoch") == null)) return null
+        val settings = number("settings_version")
         return PhoneState(
             facePart = m["face_part"] as? Boolean ?: return null,
             wipe = m["wipe"] as? Boolean ?: return null,
             stopMarkingAfterDays = int(m["stop_marking_after_days"], 1) ?: return null,
             wipeAfterDays = int(m["wipe_after_days"], 1) ?: return null,
             serverNow = text(m, "server_now"), lastContact = text(m, "last_contact"), serverNowUtc = text(m, "server_now_utc"),
-            timeZone = text(m, "time_zone"), dataEpoch = text(m, "data_epoch"), settingsVersion = settings,
+            timeZone = text(m, "time_zone"), dataEpoch = number("data_epoch"), settingsVersion = settings,
         )
     }
 
@@ -216,10 +224,29 @@ object FacePhone {
     }
 
     /** P4: no answer from the server for [days] days by the phone's clock: the faces go. */
-    fun selfWipeDue(lastAnswerMs: Long, nowMs: Long, days: Int): Boolean = nowMs - lastAnswerMs >= days * 86_400_000L
+    fun selfWipeDue(sinceMs: Long?, days: Int): Boolean = sinceMs != null && sinceMs >= days * 86_400_000L
+
+    /**
+     * P4, P5: how long since the last answer, by what the phone can trust; null when its clock was set back. Within one
+     * start of the phone ([bootThen] equals [bootNow], or either is unknown and the running time went on) the time
+     * since start decides, whatever the clock says. After a restart the phone has run at least [upNow] since the
+     * answer, so a clock that says less was set back (a minute of slack).
+     */
+    fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int): Long? {
+        val sameStart = bootThen == bootNow || bootThen < 0 || bootNow < 0
+        if (sameStart && upNow >= upThen) return upNow - upThen
+        val wall = wallNow - wallThen
+        return if (wall < upNow - 60_000L) null else wall
+    }
 
     /** P5: the phone's clock reads earlier than the last answer (a minute of slack): it was set back. */
-    fun clockSetBack(lastAnswerMs: Long, nowMs: Long): Boolean = nowMs < lastAnswerMs - 60_000L
+    fun clockSetBack(sinceMs: Long?): Boolean = sinceMs == null
+
+    /** P2a: the state says wipe, whatever else of the answer is damaged. */
+    fun saysWipe(fields: Map<String, String?>, json: (String) -> Any?): Boolean {
+        val m = fields["phone_state"]?.let(json) as? Map<*, *> ?: return false
+        return m["wipe"] == true || m["face_part"] == false
+    }
 
     // ---------- registration (P6 to P10) ----------
 
@@ -430,8 +457,12 @@ object FacePhone {
         )
     }
 
-    /** P12: a next page is asked only after the one before (the server's order), so a `next` that does not move on stops. */
-    fun movesOn(after: String?, next: String): Boolean = after == null || next > after
+    /**
+     * P12: a next page is asked only after the one before (the server's order), so a `next` that does not move on
+     * stops. Compared without case until sir says how the database orders employee IDs (MariaDB's default order
+     * ignores case; asked 2 Dec): two IDs that differ only in case stop the download, never loop it.
+     */
+    fun movesOn(after: String?, next: String): Boolean = after == null || next.compareTo(after, ignoreCase = true) > 0
 
     /**
      * P12: [page] (opened) fits its answer [answer], the page asked ([after]) and the first page of the download

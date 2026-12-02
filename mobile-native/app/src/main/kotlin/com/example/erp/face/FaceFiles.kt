@@ -7,6 +7,7 @@ import android.os.StatFs
 import android.util.AtomicFile
 import android.util.Log
 import com.example.erp.app.Account
+import com.example.erp.core.Transport
 import com.example.erp.app.Fetched
 import com.example.erp.app.settingsMap
 import com.example.erp.core.AddonPlan
@@ -73,6 +74,9 @@ object FaceFiles {
         "MiniFASNetV1SE_float32.tflite" to "4978ad69a0e55ef037fab6f7dac70e4e58dc94bc6647202dd50ce751357450a2",
     )
 
+    /** The pins in use: [PINS]; the tests put their own here (their files are not the publisher's). */
+    internal var pins: Map<String, String> = PINS
+
     /** Never downloaded: the face finder's model is in every APK (the camera's good-photo check uses it). */
     val IN_EVERY_APK = setOf(LANDMARKER)
 
@@ -86,12 +90,18 @@ object FaceFiles {
 
     fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
+    /** The downloaded files, apart from the record (N1). */
+    private fun files(context: Context) = File(dir(context), "files")
+
+    /** The part files, each named by the sum it must reach (N3): a part of an older file is never continued into a newer one. */
+    private fun parts(context: Context) = File(dir(context), "parts")
+
     /** The field build: the models are inside the APK. */
     fun inApp(context: Context): Boolean = context.applicationContext.assets.list("")?.contains(AURA_FILE) == true
 
     /** Every file the engine needs is here: in the APK, or downloaded and kept at its size (its sum is checked at load). */
     fun ready(context: Context): Boolean = inApp(context) || kept(context).let { k ->
-        FaceAddon.ENGINE.all { name -> k[name]?.let { File(dir(context), name).length() == it.size } == true }
+        FaceAddon.ENGINE.all { name -> k[name]?.let { File(files(context), name).length() == it.size } == true }
     }
 
     @Synchronized
@@ -132,7 +142,7 @@ object FaceFiles {
 
     @Synchronized
     private fun forget(context: Context, name: String) {
-        File(dir(context), name).delete()
+        File(files(context), name).delete()
         val now = kept(context)
         if (name in now) keep(context, now - name)
     }
@@ -149,10 +159,10 @@ object FaceFiles {
             return bytes
         }
         val k = kept(context)[name] ?: throw IOException("$name is not on this phone")
-        val f = File(dir(context), name)
+        val f = File(files(context), name)
         val bytes = f.readBytes()
         val got = sha256Hex(bytes.inputStream())
-        if (got != k.sha256 || PINS[name]?.let { it != got } == true) {
+        if (got != k.sha256 || pins[name]?.let { it != got } == true) {
             forget(context, name)
             error("$name: checksum $got is not the checked one; deleted")
         }
@@ -171,16 +181,16 @@ object FaceFiles {
     fun file(context: Context, name: String): File {
         if (inApp(context)) return copyAsset(context, name, assetSum(name))
         val k = kept(context)[name] ?: throw IOException("$name is not on this phone")
-        val f = File(dir(context), name)
+        val f = File(files(context), name)
         val got = f.inputStream().use { sha256Hex(it) }
-        if (got != k.sha256 || PINS[name]?.let { it != got } == true) {
+        if (got != k.sha256 || pins[name]?.let { it != got } == true) {
             forget(context, name)
             error("$name: checksum $got is not the checked one; deleted")
         }
         return f
     }
 
-    private fun assetSum(name: String) = PINS[name] ?: FIELD_BUILD[name] ?: error("$name has no checksum in this build")
+    private fun assetSum(name: String) = pins[name] ?: FIELD_BUILD[name] ?: error("$name has no checksum in this build")
 
     /** Every downloaded face file goes (the person's role does not need them: FaceAddon A3). */
     @Synchronized
@@ -193,7 +203,7 @@ object FaceFiles {
      * Checks the list and downloads what is missing, once at a time, off the main thread. [mobileData]: the person
      * tapped "Download on mobile data"; otherwise nothing is downloaded on a metered connection.
      */
-    fun start(context: Context, account: Account, mobileData: Boolean = false) {
+    fun start(context: Context, line: FaceLine, mobileData: Boolean = false) {
         val app = context.applicationContext
         synchronized(this) {
             if (running) return
@@ -201,19 +211,25 @@ object FaceFiles {
         }
         worker.execute {
             try {
-                now.value = run(app, account, mobileData)
-            } catch (e: IOException) {
-                Log.e(TAG, "face files not written", e)
-                now.value = FilesNow(FilesNow.Kind.STOPPED, "The face files could not be written on this phone. Free some space, then tap Try again.")
-            } catch (e: RuntimeException) {
-                // Never a crash of the whole app for the download: said, logged, and Try again.
-                Log.e(TAG, "face files not checked", e)
-                now.value = FilesNow(FilesNow.Kind.STOPPED, "The face files could not be checked. Tap Try again; if it stays, ask your admin.")
+                now.value = runNow(app, line, mobileData)
             } finally {
                 running = false
             }
         }
     }
+
+    /** The download's steps on the calling thread, never throwing (the tests call it directly with their [env]). */
+    internal fun runNow(app: Context, line: FaceLine, mobileData: Boolean, env: FilesEnv = PhoneEnv): FilesNow =
+        try {
+            run(app, line, mobileData, env)
+        } catch (e: IOException) {
+            Log.e(TAG, "face files not written", e)
+            FilesNow(FilesNow.Kind.STOPPED, "The face files could not be written on this phone. Free some space, then tap Try again.")
+        } catch (e: RuntimeException) {
+            // Never a crash of the whole app for the download: said, logged, and Try again.
+            Log.e(TAG, "face files not checked", e)
+            FilesNow(FilesNow.Kind.STOPPED, "The face files could not be checked. Tap Try again; if it stays, ask your admin.")
+        }
 
     private fun stopped(words: String) = FilesNow(FilesNow.Kind.STOPPED, words)
 
@@ -221,17 +237,20 @@ object FaceFiles {
     private fun said(status: Int, code: String?) =
         if (status == 401 && !com.example.erp.app.Session.isOpen) FaceAddon.LOCKED else FaceAddon.refusal(status, code)
 
-    private fun run(app: Context, account: Account, mobileData: Boolean): FilesNow {
+    private fun run(app: Context, line: FaceLine, mobileData: Boolean, env: FilesEnv): FilesNow {
         if (inApp(app)) return FilesNow(FilesNow.Kind.READY, FaceAddon.IN_APP)
         now.value = FilesNow(FilesNow.Kind.WORKING, "Checking the face files")
-        val reply = account.reader.call(FaceAddon.MANIFEST, emptyMap(), UUID.randomUUID().toString())
+        val reply = line.reader.call(FaceAddon.MANIFEST, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return stopped("No connection. The face files are checked again at the next start with signal, or tap Try again.")
         reply as Reply.Answer
         if (reply.status !in 200..299) return stopped(said(reply.status, reply.fields["code"]))
-        val d = dir(app).apply { mkdirs() }
-        fun part(name: String) = File(d, "$name.part")
+        val d = files(app).apply { mkdirs() }
+        val partDir = parts(app).apply { mkdirs() }
+        val manifest = FaceAddon.manifest(reply.fields, ::jsonOf)
+        val sums = manifest?.files.orEmpty().associate { it.name to it.sha256 }
+        fun part(name: String) = File(partDir, "${sums[name]}.part")
         val k = kept(app)
-        val plan = FaceAddon.plan(FaceAddon.manifest(reply.fields, ::jsonOf), k.mapValues { it.value.sha256 }, { part(it).length() }, PINS, IN_EVERY_APK)
+        val plan = FaceAddon.plan(manifest, k.mapValues { it.value.sha256 }, { part(it).length() }, pins, IN_EVERY_APK)
         val fetch = when (plan) {
             AddonPlan.Unreadable -> return stopped(FaceAddon.UNREADABLE)
             AddonPlan.NotForYou -> {
@@ -246,12 +265,16 @@ object FaceFiles {
             is AddonPlan.Fetch -> plan
         }
         for (name in fetch.stale) forget(app, name)
-        if (!FaceAddon.enoughSpace(StatFs(d.path).availableBytes, fetch.left)) return stopped(FaceAddon.noSpace(fetch.left, StatFs(d.path).availableBytes))
-        val net = app.getSystemService(ConnectivityManager::class.java)
-        if (net.activeNetwork == null) return stopped("No connection. The face files download at the next start with signal, or tap Try again.")
-        if (net.isActiveNetworkMetered && !mobileData) return FilesNow(FilesNow.Kind.ASK_DATA, FaceAddon.mobileData(fetch.left), fetch.total - fetch.left, fetch.total)
+        // Part files of sums no longer asked for go (an older version of a file, a file no longer listed).
+        val wanted = fetch.fetch.map { "${it.sha256}.part" }.toSet()
+        partDir.listFiles()?.filter { it.name !in wanted }?.forEach { it.delete() }
+        val free = env.free(d)
+        if (!FaceAddon.enoughSpace(free, fetch.left)) return stopped(FaceAddon.noSpace(fetch.left, free))
         var done = fetch.total - fetch.left
         for (f in fetch.fetch) {
+            // S4: before every file, so a phone that moved from Wi-Fi to mobile data stops and asks.
+            if (!env.online(app)) return stopped("No connection. The face files download at the next start with signal, or tap Try again.").copy(done = done, total = fetch.total)
+            if (env.metered(app) && !mobileData) return FilesNow(FilesNow.Kind.ASK_DATA, FaceAddon.mobileData(fetch.total - done), done, fetch.total)
             val p = part(f.name)
             when (FaceAddon.part(p.length(), f.size)) {
                 PartFile.DELETE_FIRST -> p.delete()
@@ -261,11 +284,12 @@ object FaceFiles {
             var tries = 0
             while (p.length() < f.size) {
                 val base = done - p.length()
-                val got = account.fetch(FaceAddon.FILE, mapOf("name" to f.name), p, f.size) { have ->
+                val got = line.fetch(FaceAddon.FILE, mapOf("name" to f.name), p, f.size) { have ->
                     now.value = FilesNow(FilesNow.Kind.WORKING, FaceAddon.progress(base + have, fetch.total), base + have, fetch.total)
                 }
                 when (got) {
-                    Fetched.Whole -> Unit
+                    // Whole is the manifest's size, never less (a short file would be asked for again and again).
+                    Fetched.Whole -> if (p.length() != f.size) { p.delete(); return stopped(FaceAddon.DAMAGED) }
                     is Fetched.Lost -> return stopped(FaceAddon.LOST).copy(done = base + p.length(), total = fetch.total)
                     Fetched.Damaged -> return stopped(FaceAddon.DAMAGED)
                     // The server's file is not what the part file began: once from the start, then stop.
@@ -301,4 +325,28 @@ internal fun jsonOf(text: String): Any? = try {
     }
 } catch (e: JSONException) {
     null
+}
+
+/** What the face part talks to the server with (a seam: the signed-in [Account] in the app, a pretend server in tests). */
+class FaceLine(
+    val reader: Transport,
+    val transport: Transport,
+    val fetch: (method: String, args: Map<String, String?>, part: File, size: Long, progress: (Long) -> Unit) -> Fetched,
+) {
+    companion object {
+        fun of(account: Account) = FaceLine(account.reader, account.transport) { m, a, p, s, progress -> account.fetch(m, a, p, s, progress) }
+    }
+}
+
+/** The phone's free space and connection (a seam for the tests). */
+interface FilesEnv {
+    fun free(dir: File): Long
+    fun online(context: Context): Boolean
+    fun metered(context: Context): Boolean
+}
+
+internal object PhoneEnv : FilesEnv {
+    override fun free(dir: File) = StatFs(dir.path).availableBytes
+    override fun online(context: Context) = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+    override fun metered(context: Context) = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 }

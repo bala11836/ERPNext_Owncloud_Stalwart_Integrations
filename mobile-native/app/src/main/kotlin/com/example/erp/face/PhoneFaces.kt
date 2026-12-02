@@ -2,8 +2,12 @@ package com.example.erp.face
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
@@ -17,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -30,6 +35,7 @@ import com.example.erp.app.Panel
 import com.example.erp.app.Session
 import com.example.erp.app.Status
 import com.example.erp.app.StatusKind
+import com.example.erp.core.FaceAddon
 import com.example.erp.core.FacePage
 import com.example.erp.core.FacePhone
 import com.example.erp.core.FaceSet
@@ -44,6 +50,7 @@ import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.ProviderException
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.MGF1ParameterSpec
 import java.security.spec.X509EncodedKeySpec
@@ -60,6 +67,26 @@ import org.json.JSONObject
 /** This phone as the server last answered it: its record, its state and the server's limits, and when (phone's clock). */
 class HeldPhone(val phone: String, val answer: PhoneAnswer, val answeredAtMs: Long)
 
+/** The phone's face key (a seam: the secure chip in the app, a software key in the tests). */
+interface FaceKey {
+    /** A new key pair with [challenge] as its attestation challenge; its certificate chain, leaf first. [rsa]: never EC. */
+    fun make(context: Context, challenge: ByteArray, rsa: Boolean): List<ByteArray>
+    fun exists(): Boolean
+    /** ECDH's shared secret with the server's one-time key (an EC key). */
+    fun agree(ephemeral: ByteArray): ByteArray
+    /** The content key, unwrapped with RSA-OAEP (an RSA key). */
+    fun unwrap(wrapped: ByteArray): ByteArray
+    fun delete()
+}
+
+/** The phone's clocks (a seam for the tests): the wall clock, the time since start, and which start this is. */
+interface FaceClock {
+    fun wall(context: Context): Long
+    fun up(context: Context): Long
+    /** The phone's start count (`Settings.Global.BOOT_COUNT`), or -1 when unknown. */
+    fun boot(context: Context): Int
+}
+
 /**
  * This phone's part of on-phone face attendance (P135; `core` FacePhone has the rules and their path table): the key
  * in the phone's secure hardware, the registration with its attestation, the state at every contact, and the faces of
@@ -69,26 +96,37 @@ class HeldPhone(val phone: String, val answer: PhoneAnswer, val answeredAtMs: Lo
  * **For the offline marking (the next piece):** [faces] (the workers and their templates), [held] (the server's
  * `limits` and `phone_state`, never the app's own numbers), [markable] (no marking with nothing held, after a wipe, a
  * clock set back, or past `wipe_after_days`), [deviceId] (every `face_sync` sends it), [standing] (`face_standing`),
- * [wipe] (also deletes what the next piece registers in [onWipe]: its waiting photos and entries).
+ * [wipe] (also deletes what the next piece registers in [onWipe]: its waiting photos and entries), and
+ * [beforeRoleWipe] (G4: when the role ended, `face_part: false`, the outbox may send its last sync before the wipe).
  */
 // Holds only the application's context, which lives as long as the process.
 @SuppressLint("StaticFieldLeak")
 object PhoneFaces {
     private const val TAG = "PhoneFaces"
-    private const val ALIAS = "face-phone"
     private const val DIR = "face-phone"
     private const val PHONE = "phone.sealed"
     private const val FACES = "faces.sealed"
     // Plain, because they are needed while the app is locked and say nothing about a person: the install's own ID
-    // (API.md: the same for the life of the installation), the time of the last answer and the days to the self-wipe.
+    // (API.md: the same for the life of the installation), when the last answer came (the clock, the time since start
+    // and which start), the days to the self-wipe, and whether this phone's chip must use RSA.
     private const val PREFS = "face-phone"
     private const val DEVICE = "device_id"
     private const val ANSWERED = "answered_at"
+    private const val ANSWERED_UP = "answered_up"
+    private const val ANSWERED_BOOT = "answered_boot"
     private const val WIPE_DAYS = "wipe_after_days"
+    private const val RSA_ONLY = "rsa_only"
+
+    /** ponytail: 200 workers a page; 500 pages is 100,000 workers. A server that pages on beyond it is not trusted. */
+    private const val MOST_PAGES = 500
 
     val now = MutableStateFlow(FilesNow(FilesNow.Kind.NONE, ""))
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
+
+    /** The key and the clocks: the phone's own; the tests put theirs here. */
+    internal var key: FaceKey = ChipKey
+    internal var clock: FaceClock = PhoneClock
 
     /**
      * Counts the wipes. A contact writes only while no wipe came since it began ([write], under the same lock as
@@ -99,6 +137,14 @@ object PhoneFaces {
 
     /** What else goes when this phone wipes its faces (the offline marking's outbox registers here). */
     val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
+
+    /**
+     * G4 (owner, 1 Dec): the server's answer says wipe (`wipe: true` / `face_part: false`): run on the contact's thread
+     * just before the wipe, while the server answers, so the outbox can send its last `face_sync` (a removed
+     * supervisor's captures taken before the removal are still accepted and go to the project manager; a removed
+     * phone's sync is refused by the server). Not run for a refusal code, a sign-out or the self-wipe.
+     */
+    val beforeRoleWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
@@ -114,8 +160,8 @@ object PhoneFaces {
     @Synchronized
     private fun write(context: Context, name: String, text: String) {
         if (contactOf != wipes) throw IOException("wiped while the contact ran")
-        val key = Session.withKey { it.copyOf() } ?: throw IOException("the app is locked")
-        val sealed = try { Seal.seal(key, name, text.toByteArray()) } finally { key.fill(0) }
+        val dataKey = Session.withKey { it.copyOf() } ?: throw IOException("the app is locked")
+        val sealed = try { Seal.seal(dataKey, name, text.toByteArray()) } finally { dataKey.fill(0) }
         val f = AtomicFile(File(dir(context).apply { mkdirs() }, name))
         val out = f.startWrite()
         try {
@@ -132,7 +178,7 @@ object PhoneFaces {
         val f = AtomicFile(File(dir(context), name))
         if (!f.baseFile.exists()) return null
         val bytes = try { f.readFully() } catch (e: IOException) { Log.e(TAG, "$name unreadable", e); f.delete(); return null }
-        val open = Session.withKey { key -> Seal.open(key, name, bytes) ?: ByteArray(0) } ?: return null
+        val open = Session.withKey { k -> Seal.open(k, name, bytes) ?: ByteArray(0) } ?: return null
         if (open.isEmpty()) {
             Log.e(TAG, "$name not sealed with this key; deleted")
             f.delete()
@@ -153,7 +199,9 @@ object PhoneFaces {
     private fun keep(context: Context, phone: String, fields: Map<String, String?>, answer: PhoneAnswer) {
         write(context, PHONE, JSONObject().put("phone", phone).put("phone_state", fields["phone_state"]).put("limits", fields["limits"]).toString())
         prefs(context).edit(commit = true) {
-            putLong(ANSWERED, System.currentTimeMillis())
+            putLong(ANSWERED, clock.wall(context))
+            putLong(ANSWERED_UP, clock.up(context))
+            putInt(ANSWERED_BOOT, clock.boot(context))
             putInt(WIPE_DAYS, answer.state.wipeAfterDays)
         }
     }
@@ -196,20 +244,26 @@ object PhoneFaces {
                 .put("hand_marks_limit", s.handMarksLimit).put("reregistration_by_hand_marks", s.reregistrationByHandMarks)
                 .put("reregistration_requested", s.reregistrationRequested),
         )
-        // ponytail: one JSON text in memory; a phone of every site (the HR Head) holds thousands of templates. Split
-        // the file by worker if that phone runs short of memory.
+        // ponytail: one JSON text in memory (cleanup 2.65 c); a phone of every site (the HR Head) holds thousands of
+        // templates. Split the file by worker if that phone runs short of memory.
         write(context, FACES, JSONObject().put("version", set.version).put("since", JSONObject.NULL).put("full", true).put("model_id", set.modelId)
             .put("deletions", JSONArray()).put("workers", workers).put("standing", standing).put("after", JSONObject.NULL).put("next", JSONObject.NULL).toString())
+    }
+
+    /** P4, P5: the time since the last answer by what the phone can trust; null when none came or the clock was set back. */
+    private fun sinceAnswer(context: Context): Long? {
+        val p = prefs(context)
+        if (!p.contains(ANSWERED)) return null
+        return FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), p.getLong(ANSWERED_UP, Long.MAX_VALUE), p.getInt(ANSWERED_BOOT, -1), clock.wall(context), clock.up(context), clock.boot(context))
     }
 
     /**
      * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the clock was not set
      * back (P5), and the last answer is younger than `wipe_after_days` (P4). The sync limit is the next piece's.
      */
-    fun markable(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val p = prefs(context)
-        val at = p.getLong(ANSWERED, 0)
-        if (at == 0L || FacePhone.clockSetBack(at, nowMs) || FacePhone.selfWipeDue(at, nowMs, p.getInt(WIPE_DAYS, 1))) return false
+    fun markable(context: Context): Boolean {
+        val since = sinceAnswer(context) ?: return false
+        if (FacePhone.selfWipeDue(since, prefs(context).getInt(WIPE_DAYS, 1))) return false
         val h = held(context) ?: return false
         return !h.answer.state.mustWipe && faces(context) != null
     }
@@ -223,9 +277,9 @@ object PhoneFaces {
         val app = context.applicationContext
         wipes++
         dir(app).deleteRecursively()
-        prefs(app).edit(commit = true) { remove(ANSWERED); remove(WIPE_DAYS) }
+        prefs(app).edit(commit = true) { remove(ANSWERED); remove(ANSWERED_UP); remove(ANSWERED_BOOT); remove(WIPE_DAYS) }
         try {
-            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS)
+            key.delete()
         } catch (e: GeneralSecurityException) {
             Log.e(TAG, "the face key could not be deleted", e)
         } catch (e: IOException) {
@@ -234,91 +288,86 @@ object PhoneFaces {
         for (more in onWipe) more(app)
     }
 
-    /** P4: past `wipe_after_days` without an answer, by the phone's clock: wiped without a connection. */
-    fun wipeIfTooOld(context: Context, nowMs: Long = System.currentTimeMillis(), wipeAll: (Context) -> Unit = ::wipe): Boolean {
+    /** A wipe inside a contact that goes on (registering again): the guard is re-armed under the same lock (N4). */
+    @Synchronized
+    private fun wipeAndGoOn(context: Context) {
+        wipe(context)
+        contactOf = wipes
+    }
+
+    /**
+     * P4: past `wipe_after_days` without an answer: the faces go, without a connection and without the key. Called at
+     * every start of the app's screen (MainActivity), whatever the sign-in, and before each contact.
+     */
+    fun wipeIfTooOld(context: Context, wipeAll: (Context) -> Unit = { FaceKit.withdraw(it) }): Boolean {
         val p = prefs(context)
-        val at = p.getLong(ANSWERED, 0)
-        if (at == 0L || !FacePhone.selfWipeDue(at, nowMs, p.getInt(WIPE_DAYS, 1))) return false
+        if (!p.contains(ANSWERED)) return false
+        val since = sinceAnswer(context)
+        if (!FacePhone.selfWipeDue(since, p.getInt(WIPE_DAYS, 1))) return false
         wipeAll(context)
         return true
     }
 
-    // ---------- the key ----------
-
-    /** A new key pair for this challenge: EC P-256 for key agreement on Android 12 and newer, else RSA 2048 for OAEP. */
-    private fun newKey(challenge: ByteArray): List<ByteArray> {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        store.deleteEntry(ALIAS)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
-                initialize(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_AGREE_KEY).setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")).setAttestationChallenge(challenge).build())
-            }.generateKeyPair()
-        } else {
-            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore").apply {
-                initialize(
-                    KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT).setKeySize(2048)
-                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP).setDigests(KeyProperties.DIGEST_SHA256)
-                        .setAttestationChallenge(challenge).build(),
-                )
-            }.generateKeyPair()
+    /** [wipeIfTooOld] off the main thread (it may delete files and the key). */
+    fun checkAge(context: Context) {
+        val app = context.applicationContext
+        worker.execute {
+            if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
         }
-        return store.getCertificateChain(ALIAS).map { it.encoded }
     }
 
-    private fun key(): PrivateKey = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(ALIAS, null) as? PrivateKey
-        ?: throw GeneralSecurityException("the face key is gone")
-
-    private fun agree(ephemeral: ByteArray): ByteArray = KeyAgreement.getInstance("ECDH", "AndroidKeyStore").apply {
-        init(key())
-        doPhase(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(ephemeral)), true)
-    }.generateSecret()
-
-    private fun unwrap(wrapped: ByteArray): ByteArray = Cipher.getInstance("RSA/ECB/OAEPPadding").apply {
-        init(Cipher.DECRYPT_MODE, key(), OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT))
-    }.doFinal(wrapped)
+    private const val OLD = "No answer from the server for too long: the faces on this phone were deleted. Connect to get them again."
+    private const val LOCKED = "The app locked, so the phone check stopped. Open the app with your fingerprint: it continues then."
 
     // ---------- the contact ----------
 
     private fun said(kind: FilesNow.Kind, words: String) = FilesNow(kind, words).also { now.value = it }
 
     /**
-     * At every start with a person whose role does face work: the self-wipe first (no connection needed), then the
+     * At every start with a person whose role does face work, once the app is open: the self-wipe first, then the
      * phone's state (or its registration), then the faces, then the face files. Off the main thread; once at a time.
+     * While locked nothing is registered or kept: the start after the fingerprint runs it (Account.start).
      */
     fun contact(context: Context, account: Account) {
         val app = context.applicationContext
-        // P4 needs no key and no signal: at every start, also before the fingerprint.
-        if (wipeIfTooOld(app) { FaceKit.withdraw(it) }) said(FilesNow.Kind.STOPPED, "No answer from the server for too long: the faces on this phone were deleted. Connect to get them again.")
-        // Nothing is registered or kept before the safe is open: the start after the fingerprint runs it (second review).
-        if (!Session.isOpen) return
+        val line = FaceLine.of(account)
         synchronized(this) {
             if (running) return
             running = true
-            contactOf = wipes
         }
         worker.execute {
             try {
-                if (phoneStep(app, account)) facesStep(app, account)
-            } catch (e: OutOfMemoryError) {
-                // ponytail: the held faces are one JSON text (cleanup 2.65 c); said, never a crash of the app.
-                Log.e(TAG, "contact", e)
-                said(FilesNow.Kind.STOPPED, "The faces of your sites are too many for this phone's memory. Ask your admin.")
-            } catch (e: org.json.JSONException) {
-                Log.e(TAG, "contact", e)
-                said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
-            } catch (e: IOException) {
-                Log.e(TAG, "contact", e)
-                said(FilesNow.Kind.STOPPED, "This phone could not keep the faces (locked, or no space). Open the app and try again.")
-            } catch (e: GeneralSecurityException) {
-                Log.e(TAG, "contact", e)
-                said(FilesNow.Kind.STOPPED, "This phone's secure chip could not be used for the faces. Ask your admin.")
-            } catch (e: RuntimeException) {
-                Log.e(TAG, "contact", e)
-                said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
+                contactNow(app, line)
             } finally {
                 running = false
             }
-            FaceFiles.start(app, account)
+            FaceFiles.start(app, line)
+        }
+    }
+
+    /** The contact's steps on the calling thread (the tests call it directly). */
+    internal fun contactNow(app: Context, line: FaceLine) {
+        try {
+            if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
+            if (!Session.isOpen) return
+            synchronized(this) { contactOf = wipes }
+            if (phoneStep(app, line)) facesStep(app, line)
+        } catch (e: OutOfMemoryError) {
+            // ponytail: the held faces are one JSON text (cleanup 2.65 c); said, never a crash of the app.
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "The faces of your sites are too many for this phone's memory. Ask your admin.")
+        } catch (e: org.json.JSONException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
+        } catch (e: IOException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, if (!Session.isOpen) LOCKED else "This phone could not keep the faces (no space, or a wipe came meanwhile). It runs again at the next start.")
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "This phone's secure chip could not be used for the faces. Ask your admin.")
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
         }
     }
 
@@ -330,30 +379,33 @@ object PhoneFaces {
     }
 
     /** True when the phone may download faces after this step. */
-    private fun phoneStep(app: Context, account: Account): Boolean {
+    private fun phoneStep(app: Context, line: FaceLine): Boolean {
         val device = deviceId(app)
         val held = held(app)
-        if (held == null) return register(app, account, device)
+        if (held == null) return register(app, line, device)
         said(FilesNow.Kind.WORKING, "Checking this phone")
-        val reply = account.reader.call(FacePhone.STATUS, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
+        val reply = line.reader.call(FacePhone.STATUS, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
         reply as Reply.Answer
         if (reply.status !in 200..299) {
             // The server forgot this phone: register again now.
             if (reply.fields["code"] == "phone_not_registered") {
-                wipe(app)
-                contactOf = wipes
-                return register(app, account, device)
+                wipeAndGoOn(app)
+                return register(app, line, device)
             }
             return false.also { refused(app, reply) }
         }
         return taken(app, held.phone, reply.fields)
     }
 
-    /** A phone answer that may say wipe (P3): kept, or wiped. True when faces may come. */
+    /** A phone answer that may say wipe (P3, P2a): kept, or wiped. True when faces may come. */
     private fun taken(app: Context, phone: String, fields: Map<String, String?>): Boolean {
-        val answer = FacePhone.answer(fields, ::jsonOf) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
-        if (answer.state.mustWipe) {
+        val answer = FacePhone.answer(fields, ::jsonOf)
+        if (answer == null || answer.state.mustWipe) {
+            if (answer == null && !FacePhone.saysWipe(fields, ::jsonOf)) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
+            // G4: the outbox may send its last sync first (the state does not tell a removed phone from an ended role;
+            // the server refuses the sync of a removed phone, and accepts a removed supervisor's earlier captures).
+            for (last in beforeRoleWipe) last(app)
             FaceKit.withdraw(app)
             return false.also { said(FilesNow.Kind.STOPPED, "Face work was removed from this phone. Its faces were deleted. Ask HR if this is wrong.") }
         }
@@ -361,23 +413,37 @@ object PhoneFaces {
         return true
     }
 
-    private fun register(app: Context, account: Account, device: String): Boolean {
+    private fun register(app: Context, line: FaceLine, device: String, retried: Boolean = false): Boolean {
         said(FilesNow.Kind.WORKING, "Registering this phone for face work")
-        val challenge = account.transport.call(FacePhone.CHALLENGE, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
+        val challenge = line.transport.call(FacePhone.CHALLENGE, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (challenge is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
         challenge as Reply.Answer
         if (challenge.status !in 200..299) return false.also { refused(app, challenge) }
         val bytes = FacePhone.challenge(challenge.fields) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
+        // N5: the app locked meanwhile: no new key is made; the next opening goes on.
+        if (!Session.isOpen) return false.also { said(FilesNow.Kind.STOPPED, LOCKED) }
         val request = UUID.randomUUID().toString()
-        val args = FacePhone.registerArgs(device, newKey(bytes), request) ?: return false.also { said(FilesNow.Kind.STOPPED, "This phone's secure chip gave no usable key. It cannot do face work. Ask your admin.") }
+        val chain = key.make(app, bytes, rsa = prefs(app).getBoolean(RSA_ONLY, false))
+        val args = FacePhone.registerArgs(device, chain, request) ?: return false.also { said(FilesNow.Kind.STOPPED, "This phone's secure chip gave no usable key. It cannot do face work. Ask your admin.") }
         // One request ID for this registration; a lost answer is sent once more with the same ID and content (P157).
-        var reply = account.transport.call(FacePhone.REGISTER, args, request)
-        if (reply is Reply.NoConnection && reply.sent) reply = account.transport.call(FacePhone.REGISTER, args, request)
+        var reply = line.transport.call(FacePhone.REGISTER, args, request)
+        if (reply is Reply.NoConnection && reply.sent) reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
         reply as Reply.Answer
-        if (reply.status !in 200..299) return false.also { refused(app, reply) }
+        if (reply.status !in 200..299) {
+            // S3: the EC key cannot receive faces on this chip: once more with RSA.
+            if (reply.fields["code"] == "phone_key_unsupported" && !retried && rsaFromNowOn(app)) return register(app, line, device, retried = true)
+            return false.also { refused(app, reply) }
+        }
         val (phone, _) = FacePhone.registered(reply.fields, ::jsonOf) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
         return taken(app, phone, reply.fields)
+    }
+
+    /** True when this phone was not yet on RSA only: from now on it is. */
+    private fun rsaFromNowOn(app: Context): Boolean {
+        if (prefs(app).getBoolean(RSA_ONLY, false)) return false
+        prefs(app).edit(commit = true) { putBoolean(RSA_ONLY, true) }
+        return true
     }
 
     /**
@@ -386,13 +452,13 @@ object PhoneFaces {
      * and the next download is a full one (`since` 0): a phone never keeps faces of a site the person left (second
      * review). A lost connection before the last page keeps what the phone held (the server delivered nothing).
      */
-    private fun facesStep(app: Context, account: Account) {
+    private fun facesStep(app: Context, line: FaceLine, again: Boolean = false) {
         val phone = held(app)?.phone ?: return
-        if (!hasKey()) {
+        if (!key.exists()) {
             // The key is gone (a wipe raced, the chip was reset): register again with a new one.
-            wipe(app)
-            contactOf = wipes
-            if (register(app, account, deviceId(app))) facesStep(app, account)
+            if (again) return
+            wipeAndGoOn(app)
+            if (register(app, line, deviceId(app))) facesStep(app, line, again = true)
             return
         }
         val device = deviceId(app)
@@ -406,28 +472,31 @@ object PhoneFaces {
         var kept = false
         try {
             while (true) {
-                val reply = account.transport.call(FacePhone.DOWNLOAD, FacePhone.downloadArgs(device, before?.version ?: 0, after, version), UUID.randomUUID().toString())
+                // N5: the app locked meanwhile: nothing more is asked; the next opening goes on.
+                if (!Session.isOpen) { said(FilesNow.Kind.STOPPED, LOCKED); return }
+                val reply = line.transport.call(FacePhone.DOWNLOAD, FacePhone.downloadArgs(device, before?.version ?: 0, after, version), UUID.randomUUID().toString())
                 if (reply is Reply.NoConnection) { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION); return }
                 reply as Reply.Answer
                 if (reply.status !in 200..299) {
-                    // "Register the phone again" (the server's sentence): the key cannot receive faces.
-                    if (reply.fields["code"] == "phone_key_unsupported") wipe(app)
+                    // "Register the phone again" (the server's sentence): the key cannot receive faces; RSA from now on.
+                    if (reply.fields["code"] == "phone_key_unsupported" && !again && rsaFromNowOn(app)) {
+                        wipeAndGoOn(app)
+                        if (register(app, line, device)) facesStep(app, line, again = true)
+                        return
+                    }
                     return refused(app, reply)
                 }
                 // P13: the phone state first: the short answer of a phone that must wipe has no page in it.
                 if (!taken(app, phone, reply.fields)) { kept = true; return }
                 val page = FacePhone.page(reply.fields, ::jsonOf) ?: run { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
                 val envelope = page.envelope ?: run { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
-                val opened = FacePhone.open(envelope, FacePhone.aad(phone, page.version, after), ::agree, ::unwrap)
+                if (page.next == null) served = true
+                val opened = FacePhone.open(envelope, FacePhone.aad(phone, page.version, after), key::agree, key::unwrap)
                 @Suppress("UNCHECKED_CAST")
                 val content = opened?.let { jsonOf(String(it, Charsets.UTF_8)) as? Map<String, Any?> }?.let(FacePhone::content)
                 if (content == null || !FacePhone.fits(content, page, after, pages.firstOrNull())) { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
                 pages += content
-                val next = page.next
-                if (next == null) {
-                    served = true
-                    break
-                }
+                val next = page.next ?: break
                 if (!FacePhone.movesOn(after, next) || pages.size >= MOST_PAGES) { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
                 after = next
                 version = page.version
@@ -446,16 +515,79 @@ object PhoneFaces {
         }
     }
 
-    private fun hasKey(): Boolean = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(ALIAS)
-
-    /** ponytail: 200 workers a page; 500 pages is 100,000 workers. A server that pages on beyond it is not trusted. */
-    private const val MOST_PAGES = 500
-
     /** P18: `face_standing` for one worker (off the main thread); null when there is no readable answer. */
     fun standing(account: Account, employee: String): Standing? {
         val reply = account.reader.call(FacePhone.STANDING, mapOf("employee" to employee), UUID.randomUUID().toString())
         return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { FacePhone.standingAnswer(it.fields) }
     }
+}
+
+/** The phone's own clocks. */
+internal object PhoneClock : FaceClock {
+    override fun wall(context: Context) = System.currentTimeMillis()
+    override fun up(context: Context) = SystemClock.elapsedRealtime()
+    override fun boot(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+}
+
+/** The face key in the phone's secure chip (Android keystore). */
+internal object ChipKey : FaceKey {
+    private const val ALIAS = "face-phone"
+    private const val TAG = "PhoneFaces"
+
+    private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    /**
+     * S3: EC P-256 for key agreement only on Android 12 and newer with KeyMint (`FEATURE_HARDWARE_KEYSTORE` 100) or a key
+     * that is really in the chip (KeyInfo: trusted environment or StrongBox); otherwise RSA 2048 for OAEP with SHA-256.
+     */
+    override fun make(context: Context, challenge: ByteArray, rsa: Boolean): List<ByteArray> {
+        val store = store()
+        store.deleteEntry(ALIAS)
+        if (!rsa && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ec(context, challenge)) return store.getCertificateChain(ALIAS).map { it.encoded }
+        store.deleteEntry(ALIAS)
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore").apply {
+            initialize(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT).setKeySize(2048)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP).setDigests(KeyProperties.DIGEST_SHA256)
+                    .setAttestationChallenge(challenge).build(),
+            )
+        }.generateKeyPair()
+        return store.getCertificateChain(ALIAS).map { it.encoded }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+    private fun ec(context: Context, challenge: ByteArray): Boolean {
+        val pair = try {
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
+                initialize(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_AGREE_KEY).setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")).setAttestationChallenge(challenge).build())
+            }.generateKeyPair()
+        } catch (e: ProviderException) {
+            // An older chip without key agreement: RSA instead.
+            Log.i(TAG, "no EC key agreement on this chip", e)
+            return false
+        } catch (e: GeneralSecurityException) {
+            Log.i(TAG, "no EC key agreement on this chip", e)
+            return false
+        }
+        if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_HARDWARE_KEYSTORE, 100)) return true
+        val info = KeyFactory.getInstance(pair.private.algorithm, "AndroidKeyStore").getKeySpec(pair.private, KeyInfo::class.java)
+        return info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
+    }
+
+    override fun exists() = store().containsAlias(ALIAS)
+
+    private fun key(): PrivateKey = store().getKey(ALIAS, null) as? PrivateKey ?: throw GeneralSecurityException("the face key is gone")
+
+    override fun agree(ephemeral: ByteArray): ByteArray = KeyAgreement.getInstance("ECDH", "AndroidKeyStore").apply {
+        init(key())
+        doPhase(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(ephemeral)), true)
+    }.generateSecret()
+
+    override fun unwrap(wrapped: ByteArray): ByteArray = Cipher.getInstance("RSA/ECB/OAEPPadding").apply {
+        init(Cipher.DECRYPT_MODE, key(), OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT))
+    }.doFinal(wrapped)
+
+    override fun delete() = store().deleteEntry(ALIAS)
 }
 
 /**
@@ -471,17 +603,17 @@ fun FaceWorkCard() {
     Panel {
         Text("Face work on this phone", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         if (phone.words.isNotEmpty()) Status(kindOf(phone.kind), phone.words)
-        val ready = androidx.compose.runtime.remember(files.kind) { FaceFiles.ready(context) }
-        val words = files.words.ifEmpty { if (ready) com.example.erp.core.FaceAddon.READY else "The face files are not on this phone yet." }
+        val ready = remember(files.kind) { FaceFiles.ready(context) }
+        val words = files.words.ifEmpty { if (ready) FaceAddon.READY else "The face files are not on this phone yet." }
         Status(kindOf(files.kind), words)
         if (files.total > 0 && files.kind != FilesNow.Kind.READY) {
             LinearProgressIndicator(progress = { (files.done.toFloat() / files.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         }
-        if (!androidx.compose.runtime.remember { FaceFiles.inApp(context) }) Notice(StatusKind.INFO, com.example.erp.core.FaceAddon.WIFI_NOTE)
+        if (!remember { FaceFiles.inApp(context) }) Notice(StatusKind.INFO, FaceAddon.WIFI_NOTE)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (files.kind) {
                 FilesNow.Kind.ASK_DATA -> {
-                    MainButton("Download on mobile data", { FaceFiles.start(context, account, mobileData = true) })
+                    MainButton("Download on mobile data", { FaceFiles.start(context, FaceLine.of(account), mobileData = true) })
                     OutlineButton("Wait for Wi-Fi", { FaceFiles.now.value = files.copy(kind = FilesNow.Kind.NONE, words = "Waiting for Wi-Fi: the face files download at the next start on Wi-Fi.") })
                 }
                 FilesNow.Kind.STOPPED -> MainButton("Try again", { PhoneFaces.contact(context, account) })

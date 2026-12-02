@@ -126,18 +126,19 @@ class FaceFilesTest {
     fun aDownloadedFileWithAnotherSumIsDeletedNeverLoaded() {
         val app = RuntimeEnvironment.getApplication()
         FaceFiles.deleteAll(app)
-        val dir = FaceFiles.dir(app).apply { mkdirs() }
+        val root = FaceFiles.dir(app)
+        val dir = File(root, "files").apply { mkdirs() }
         val abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         File(dir, "MiniFASNetV2_float32.tflite").writeBytes("abd".toByteArray())
-        File(dir, "kept.json").writeText("""{"MiniFASNetV2_float32.tflite": {"sha256": "$abc", "size": 3}}""")
+        File(root, "kept.json").writeText("""{"MiniFASNetV2_float32.tflite": {"sha256": "$abc", "size": 3}}""")
         assertThrows(IllegalStateException::class.java) { FaceFiles.bytes(app, "MiniFASNetV2_float32.tflite") }
         assertFalse(File(dir, "MiniFASNetV2_float32.tflite").exists())
         assertFalse(FaceFiles.kept(app).containsKey("MiniFASNetV2_float32.tflite"))
         // The right bytes are used.
         FaceFiles.deleteAll(app)
-        FaceFiles.dir(app).mkdirs()
+        dir.mkdirs()
         File(dir, "MiniFASNetV2_float32.tflite").writeBytes("abc".toByteArray())
-        File(dir, "kept.json").writeText("""{"MiniFASNetV2_float32.tflite": {"sha256": "$abc", "size": 3}}""")
+        File(root, "kept.json").writeText("""{"MiniFASNetV2_float32.tflite": {"sha256": "$abc", "size": 3}}""")
         assertEquals(3, FaceFiles.bytes(app, "MiniFASNetV2_float32.tflite").remaining())
         assertFalse("the engine's other files are missing: not ready", FaceFiles.ready(app))
         FaceFiles.deleteAll(app)

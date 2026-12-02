@@ -1285,4 +1285,26 @@ class AccountTest {
         account.signOut()()
         assertTrue(ServerFaceUnanswered.isEmpty())
     }
+
+    /** P135: a person whose role does no face work keeps no face files on the phone (they are hundreds of MB). */
+    @Test
+    fun p135_aPersonWithoutFaceWorkKeepsNoFaceFiles() = Pretend().use { server ->
+        val files = java.io.File(com.example.erp.face.FaceFiles.dir(app), "files").apply { mkdirs() }
+        java.io.File(files, "strangers.bin").writeText("x")
+        val account = signedInAndOpen(server)
+        account.start()
+        assertTrue(account.door is Door.In)
+        assertFalse(files.exists())
+    }
+
+    /** P135: when the server ends the sign-in, no worker's face numbers, face key or registration stay on the phone. */
+    @Test
+    fun p135_theEndOfASignInTakesTheFaces() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        java.io.File(held, "faces.sealed").writeText("x")
+        serverEndsIt(server, account)
+        assertTrue(account.door is Door.Out)
+        assertFalse(held.exists())
+    }
 }

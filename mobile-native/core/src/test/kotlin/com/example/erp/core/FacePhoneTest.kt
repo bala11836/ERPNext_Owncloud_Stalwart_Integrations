@@ -33,10 +33,12 @@ class FacePhoneTest {
     private val b64 = Base64.getEncoder()
     private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
+    /** Exactly as sir's `face_phone.answer_state` sends it at ead47fb (face_offline.phone_state, handshake.clock and
+     *  data_epoch, app_settings.settings_version): the types of every field as the JSON reader gives them. */
     private val state = mapOf<String, Any?>(
         "face_part" to true, "wipe" to false, "stop_marking_after_days" to 2, "wipe_after_days" to 7,
-        "server_now" to "2026-12-02 10:00:00", "last_contact" to null, "server_now_utc" to "2026-12-02T04:30:00Z",
-        "time_zone" to "Asia/Kolkata", "data_epoch" to "e1", "settings_version" to 4,
+        "server_now" to "2026-12-02 10:00:00.123456", "last_contact" to null, "server_now_utc" to "2026-12-02T04:30:00+00:00",
+        "time_zone" to "Asia/Kolkata", "data_epoch" to 0, "settings_version" to 4,
     )
     private val limits = mapOf<String, Any?>(
         "match_line" to 0.45, "match_margin" to 0.05, "resembles_floor" to 0.3, "live_ok" to 0.8, "live_floor" to 0.3,
@@ -62,6 +64,10 @@ class FacePhoneTest {
         assertTrue(a.state.facePart)
         assertFalse(a.state.mustWipe)
         assertEquals("4", a.state.settingsVersion)
+        assertEquals("the restore marker is a whole number on the server", "0", a.state.dataEpoch)
+        assertEquals("1796200000", FacePhone.state(state + ("data_epoch" to 1796200000L))!!.dataEpoch)
+        assertEquals("a last contact as the server writes it", "2026-12-02 09:58:01.5", FacePhone.state(state + ("last_contact" to "2026-12-02 09:58:01.5"))!!.lastContact)
+        assertEquals("no time zone set", null, FacePhone.state(state + ("time_zone" to null))!!.timeZone)
         assertEquals(0.45, a.limits.matchLine, 0.0)
         assertEquals(5, a.limits.failedChecksMarkByHand)
         assertEquals("a whole number written as a double", 7, FacePhone.limits(limits + ("reregistration_days" to 7.0))!!.reregistrationDays)
@@ -74,6 +80,8 @@ class FacePhoneTest {
             assertNull(key, FacePhone.answer(phoneFields, json(s = state + (key to "x"))))
         }
         assertNull(FacePhone.answer(phoneFields, json(s = state + ("server_now" to 5))))
+        assertNull("a restore marker that is not a whole number", FacePhone.answer(phoneFields, json(s = state + ("data_epoch" to 1.5))))
+        assertNull(FacePhone.answer(phoneFields, json(s = state + ("settings_version" to true))))
         for (key in limits.keys) {
             assertNull(key, FacePhone.answer(phoneFields, json(l = limits - key)))
             assertNull(key, FacePhone.answer(phoneFields, json(l = limits + (key to "1"))))
@@ -85,6 +93,14 @@ class FacePhoneTest {
     }
 
     @Test
+    fun p2a_aWipeIsReadEvenWhenTheRestIsDamaged() {
+        assertTrue(FacePhone.saysWipe(phoneFields, json(s = mapOf("wipe" to true))))
+        assertTrue(FacePhone.saysWipe(phoneFields, json(s = mapOf("face_part" to false, "wipe_after_days" to "x"))))
+        assertFalse(FacePhone.saysWipe(phoneFields, json()))
+        assertFalse("no state at all", FacePhone.saysWipe(emptyMap(), json()))
+    }
+
+    @Test
     fun p3_wipeOrNoFacePartWipes() {
         assertTrue(FacePhone.answer(phoneFields, json(s = state + ("wipe" to true)))!!.state.mustWipe)
         assertTrue(FacePhone.answer(phoneFields, json(s = state + ("face_part" to false)))!!.state.mustWipe)
@@ -93,14 +109,23 @@ class FacePhoneTest {
     @Test
     fun p4_noAnswerForTheDaysWipesWithoutAConnection() {
         val day = 86_400_000L
-        assertFalse(FacePhone.selfWipeDue(0, 7 * day - 1, 7))
-        assertTrue(FacePhone.selfWipeDue(0, 7 * day, 7))
+        assertFalse(FacePhone.selfWipeDue(7 * day - 1, 7))
+        assertTrue(FacePhone.selfWipeDue(7 * day, 7))
+        assertFalse("a clock set back never counts as time passed", FacePhone.selfWipeDue(null, 7))
+        // Within one start the running time decides: a clock moved back changes nothing.
+        assertEquals(8 * day, FacePhone.sinceAnswer(10 * day, 1_000, 5, 0, 8 * day + 1_000, 5))
+        // After a restart the clock decides, as long as it is not behind the phone's running time.
+        assertEquals(8 * day, FacePhone.sinceAnswer(day, 9 * day, 5, 9 * day, 60_000, 6))
     }
 
     @Test
     fun p5_aClockSetBackStopsMarking() {
-        assertTrue(FacePhone.clockSetBack(1_000_000, 1_000_000 - 60_001))
-        assertFalse(FacePhone.clockSetBack(1_000_000, 1_000_000 - 60_000))
+        val day = 86_400_000L
+        // Restarted, running for 3 days, but the clock says only 1 day since the answer: set back.
+        val back = FacePhone.sinceAnswer(10 * day, 5 * day, 5, 11 * day, 3 * day, 6)
+        assertTrue(FacePhone.clockSetBack(back))
+        assertTrue("a clock before the answer", FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 9 * day, 1_000, 6)))
+        assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 13 * day, 3 * day - 60_000, 6)))
     }
 
     @Test
@@ -165,7 +190,8 @@ class FacePhoneTest {
     )
 
     private fun content(version: Long = 9, full: Boolean = true, workers: List<Map<String, Any?>> = listOf(worker("E1")), deletions: List<String> = emptyList(), standing: List<Any?>? = listOf(this.standing), after: String? = null, next: String? = null, model: String = "aura-1") =
-        mapOf("version" to version, "since" to null, "full" to full, "model_id" to model, "deletions" to deletions, "workers" to workers, "standing" to standing, "after" to after, "next" to next)
+        // The JSON reader gives small whole numbers as Int, as the server's JSON (face_phone.download) holds them.
+        mapOf("version" to version.toInt(), "since" to null, "full" to full, "model_id" to model, "deletions" to deletions, "workers" to workers, "standing" to standing, "after" to after, "next" to next)
 
     /** The server's side (face_crypto.seal) for an EC phone key. */
     private fun sealEc(plain: ByteArray, phonePublic: ByteArray, aad: ByteArray): Map<String, Any?> {
@@ -189,7 +215,7 @@ class FacePhoneTest {
     private val noRsa = { _: ByteArray -> error("not an RSA phone") }
 
     /** A page's answer as the connection hands it on, with its opened content as JSON text keyed "CONTENT". */
-    private fun pageFields(c: Map<String, Any?>, after: String? = null, aad: ByteArray = FacePhone.aad(phone, c["version"] as Long, after)): Pair<Map<String, String?>, Json> {
+    private fun pageFields(c: Map<String, Any?>, after: String? = null, aad: ByteArray = FacePhone.aad(phone, (c["version"] as Number).toLong(), after)): Pair<Map<String, String?>, Json> {
         val plain = "CONTENT".toByteArray()
         val env = sealEc(plain, ecPhone.public.encoded, aad)
         val fields = phoneFields + mapOf(
@@ -280,6 +306,8 @@ class FacePhoneTest {
         assertTrue(FacePhone.movesOn(null, "E1"))
         assertTrue(FacePhone.movesOn("E1", "E2"))
         assertFalse("a next that does not move on", FacePhone.movesOn("E2", "E2"))
+        assertFalse("case is not order until sir answers", FacePhone.movesOn("emp-2", "EMP-2"))
+        assertTrue(FacePhone.movesOn("emp-2", "EMP-3"))
     }
 
     @Test

@@ -280,6 +280,9 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
+        // P135 P4: the phone's faces go after `wipe_after_days` without an answer, whoever is signed in or not, locked
+        // or open (it needs no key and no signal).
+        com.example.erp.face.PhoneFaces.checkAge(this)
         AlertCenter.inApp = { alert -> runOnUiThread { line = alert } }
         if (!asking) readLock()
         readSafeNote()

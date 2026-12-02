@@ -198,9 +198,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(".filterKeys { it != Place.INBOX || state.inbox == null }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }\n        inboxCount(items?.size?.takeIf { !failed })', frame)
+        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }\n        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
-        self.assertIn('fun inboxCount(n: Int?) { if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n }', frame)
+        self.assertIn('val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }', frame)
+        # An older answer never overwrites a newer one (review of 460c9ba).
+        self.assertIn('        if (ticket <= used) return\n        used = ticket\n        use(n)', frame)
         # A real build's TestParts has no numbers at all.
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
         # Any other number comes from a screen that only a test build shows.
@@ -209,7 +211,7 @@ class MobileNativeTests(unittest.TestCase):
             self.assertEqual(len(lines), 1, place)
             self.assertIn(owner, lines[0])
         # Inbox's other number is the server's own list (walk R2).
-        self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'onCount = ::inboxCount' in line]), 1)
+        self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'count = inboxOrder' in line]), 1)
         self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 7)
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):

@@ -97,6 +97,27 @@ private fun MadeUp(on: Boolean, content: @Composable () -> Unit) {
 }
 
 /**
+ * Several readings of one number (the bar's Inbox number: the frame's and the Inbox screen's), each answering when it
+ * answers: an answer is used only when no reading that began later has answered already, so an older number never
+ * overwrites a newer one; a reading that never answers (its screen went) blocks nothing (review of 460c9ba). Main
+ * thread only.
+ */
+class ReadOrder(private val use: (Int?) -> Unit) {
+    private var started = 0
+    private var used = 0
+
+    /** A reading begins: its ticket. */
+    fun start(): Int = ++started
+
+    /** A reading's answer; null: not all of it could be read (no number). */
+    fun answer(ticket: Int, n: Int?) {
+        if (ticket <= used) return
+        used = ticket
+        use(n)
+    }
+}
+
+/**
  * Walk R12 (F2): while the keyboard is open on a phone, the bottom bar goes, so the screen above the keyboard keeps its
  * room (the bar sits under the keyboard and only took room from the messages). A side rail stays.
  */
@@ -246,6 +267,11 @@ fun AppFrame(
     goItem: InboxJump? = null,
     line: String? = null,
     onLine: (open: Boolean) -> Unit = {},
+    /**
+     * Goes up by one each time Inbox may have changed while the app is open: something arrived ([line]'s alert, by
+     * each arrival, never by its words) or the app came back to the front. The bar's Inbox number is read again.
+     */
+    inboxChanged: Int = 0,
     onSettings: (AppSettings) -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
@@ -302,18 +328,21 @@ fun AppFrame(
         else mutableStateMapOf<Place, Int>().apply { putAll(TestParts.counts(now, settings.tasksCount).filterKeys { it != Place.INBOX || state.inbox == null }) }
     }
     // Walk R2: with the server's Inbox the number is its list's, read here, again whenever Inbox reads it, and again when
-    // something to decide arrives while the app is open ([line]); never the stand-in's. Not all readable: no number.
-    fun inboxCount(n: Int?) { if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n }
-    var arrived by remember { mutableIntStateOf(0) }
-    LaunchedEffect(state.inbox, arrived) {
+    // Inbox may have changed while the app is open ([inboxChanged]); never the stand-in's. Not all readable: no number.
+    // The frame's readings and Inbox's share one order, so an older answer never overwrites a newer one.
+    val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }
+    var firstRead by remember { mutableStateOf(true) }
+    LaunchedEffect(state.inbox, inboxChanged) {
         val server = state.inbox
         if (server == null) {
             if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.INBOX]?.let { counts[Place.INBOX] = it }
             return@LaunchedEffect
         }
-        if (arrived == 0) counts.remove(Place.INBOX)
+        if (firstRead) counts.remove(Place.INBOX)
+        firstRead = false
+        val ticket = inboxOrder.start()
         val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }
-        inboxCount(items?.size?.takeIf { !failed })
+        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
     LaunchedEffect(settings.tasksCount) { if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
@@ -333,7 +362,6 @@ fun AppFrame(
     }
     LaunchedEffect(line) {
         if (line != null) {
-            arrived++
             delay(LINE_MS)
             onLine(false)
         }
@@ -411,7 +439,7 @@ fun AppFrame(
                 Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, onCount = ::inboxCount)
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, count = inboxOrder)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }

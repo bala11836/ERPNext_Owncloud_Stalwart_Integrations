@@ -151,8 +151,17 @@ class ServerInboxTest {
     private var goTo by mutableStateOf<Place?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
-    /** An alert's line while the app is open (what MainActivity hands the frame). */
+    /** An alert's line while the app is open, and the count of arrivals (what MainActivity hands the frame). */
     private var line by mutableStateOf<String?>(null)
+    private var changed by mutableStateOf(0)
+
+    /** One arrival while the app is open, as MainActivity hands it: the line and one more arrival. */
+    private fun arrives(words: String) {
+        line = words
+        changed += 1
+    }
+
+    private fun waitingReads() = read.count { it.method == Approvals.WAITING }
 
     /** The bar's Inbox number as it is spoken ("Inbox: 3"); none when the bar shows none. */
     private fun badges() = compose.onAllNodes(
@@ -173,7 +182,7 @@ class ServerInboxTest {
                     },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
-                    line = line, onLine = { line = null },
+                    line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
         }
@@ -516,14 +525,17 @@ class ServerInboxTest {
         waitFor("Check-ins waiting for HR could not be read.")
         shown("Attendance to verify")
         absent("No connection, or the server did not answer")
-        // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5).
+        // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
+        // frame's reading and the screen's were made.
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.HR_CONFIRMATIONS } >= 2 }
         compose.waitForIdle()
         assertEquals(emptyList<String>(), badges())
         hrReply = null
         tap("Try again")
         waitFor("Check-out to confirm")
         absent("could not be read")
-        compose.waitUntil(WAIT_MS) { badges().isNotEmpty() }
+        // Three waiting rows and HR's two that this person may confirm (their own day is not counted).
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 5") }
     }
 
     /** P159: whom the approval screen does not name is refused (403 `not_allowed`): nothing waits, nothing failed. */
@@ -623,9 +635,55 @@ class ServerInboxTest {
         compose.waitForIdle()
         waitFor("Attendance to verify")
         compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
-        // The server has a new one from the next reading on; the alert's line says something arrived.
-        newOneFromRead = read.count { it.method == Approvals.WAITING } + 1
-        line = "Attendance to approve"
+        // The server has a new one from the next reading on; an arrival reads the number again.
+        val before = waitingReads()
+        newOneFromRead = before + 1
+        arrives("Attendance to approve")
         compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 4") }
+        assertEquals(before + 1, waitingReads())
+        // The same words again, by a second arrival (review of 460c9ba): each arrival reads, not each new text.
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { waitingReads() == before + 2 }
+        // As on the phone: the line goes by itself after its time, then the same words arrive once more.
+        compose.waitUntil(WAIT_MS) { line == null }
+        arrives("Attendance to approve")
+        runCatching { compose.waitUntil(WAIT_MS) { waitingReads() >= before + 3 } }
+        assertEquals("reads before=$before changed=$changed line=$line", before + 3, waitingReads())
+    }
+
+    /** Review of 460c9ba: a reading made for an arrival that fails takes the number away. */
+    @Test
+    fun r2_aFailedReadingAfterAnArrivalTakesTheNumberAway() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+        listReply = Reply.NoConnection("no signal")
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { badges().isEmpty() }
+        // The list on screen stays as it was read; only the number, which could not be checked, goes.
+        shown("Attendance to verify")
+    }
+
+    /** Review of 460c9ba: of two readings, an older answer never overwrites a newer one; a reading that never answers blocks nothing. */
+    @Test
+    fun r2_anOlderAnswerNeverOverwritesANewerOne() {
+        val used = mutableListOf<Int?>()
+        val order = ReadOrder { used += it }
+        val first = order.start()
+        val second = order.start()
+        order.answer(second, 4)
+        order.answer(first, 3)
+        assertEquals(listOf<Int?>(4), used)
+        // In order, both are used; a lost reading (never answered) leaves the next one free.
+        val lost = order.start()
+        val next = order.start()
+        order.answer(next, null)
+        assertEquals(listOf<Int?>(4, null), used)
+        order.answer(lost, 9)
+        assertEquals(listOf<Int?>(4, null), used)
+        order.answer(order.start(), 6)
+        assertEquals(listOf<Int?>(4, null, 6), used)
     }
 }

@@ -680,20 +680,24 @@ def close(doc, state, why=None):
 
 
 def remove_invitation(doc, strict=False):
-    """Remove the request's invitation from the sign-in service (found by its name). Only when that worked is the
-    name forgotten; otherwise `strict` raises, and the lenient form alerts and leaves it for the sweep."""
+    """Remove the request's invitation from the sign-in service (found by its name). One past its end is only
+    forgotten: it can no longer be used. When removing fails (the issuing account may view and add invitations but
+    not delete them, CONTRACT.md 5.5), the name is kept, the admin is alerted, and the sweep tries again until the
+    invitation's end; it is single-use and lasts at most a day. `strict` is kept for the callers' reading and has the
+    same effect."""
     if not doc.get('invitation_name'):
+        return True
+    if doc.get('invitation_expires_at') and now_datetime() > get_datetime(doc.invitation_expires_at):
+        doc.invitation_name = None
         return True
     try:
         client(config()).delete_invitation_named(doc.invitation_name)
     except (authentik.SigninServiceError, frappe.ValidationError):
-        if strict:
-            raise
         quiet()
         log('Phone sign-up: an invitation could not be removed')
         alert(doc.name + '-invitation', 'A phone sign-up invitation could not be removed yet',
-              f'The invitation of sign-up request {doc.name} could not be removed from the sign-in service. It is '
-              'tried again every 5 minutes; remove it there if this stays.')
+              f'The invitation of sign-up request {doc.name} could not be removed from the sign-in service. Remove it '
+              'there (Flows and Stages, Invitations); it is single-use and ends by itself at its expiry.')
         return False
     doc.invitation_name = None
     return True
@@ -737,13 +741,14 @@ def check_enrolment(doc):
         account = service.user(username(doc))
         if not account:
             return False
-        current = rules.mobile_keys(service.keys(account['pk']), account['pk'], cfg['aaguid'])
+        current = rules.mobile_keys(service.keys(account['pk']), cfg['aaguid'])
+        accepted = service.app_keys(account['pk']) if set(current) - set(json.loads(doc.get('keys_before') or '[]'))             else set()
     except (authentik.SigninServiceError, SignupError, frappe.ValidationError):
         quiet()
         log('Phone sign-up: the enrolment could not be checked')
         return False
     before = json.loads(doc.get('keys_before') or '[]')
-    new = rules.new_keys(current, before)
+    new = rules.new_keys(current, before, accepted)
     if not new:
         return False
     left, failed = [k for k in before if k in current], []
@@ -987,7 +992,13 @@ def approve(name, version):
             before = json.loads(doc.get('keys_before') or '[]')  # the keys at the first approval stay the old keys
         else:
             existing = service.user(account.lower())
-            before = rules.mobile_keys(service.keys(existing['pk']), existing['pk'], cfg['aaguid']) if existing else []
+            if not existing or existing.get('is_active') is False:
+                refuse('This person has no active account in the sign-in service yet. Add them there (their user '
+                       'name is their full mail address, in an approved group), then approve.', 'no_signin_account')
+            if existing.get('is_superuser'):
+                refuse("An administrator's phone key is issued by a sign-in administrator, not here.",
+                       'signin_admin_account', frappe.PermissionError)
+            before = rules.mobile_keys(service.keys(existing['pk']), cfg['aaguid'])
     except authentik.SigninServiceError as error:
         refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
     except SignupError as error:
@@ -1039,11 +1050,7 @@ def refuse_request(name, reason, version):
     except SignupError as error:
         refuse_error(error)
     if doc.state == rules.APPROVED:
-        try:
-            remove_invitation(doc, strict=True)
-        except authentik.SigninServiceError as error:
-            refuse(f'The invitation could not be removed from the sign-in service, so nothing was refused: {error}',
-                   'signin_service_error')
+        remove_invitation(doc)  # when the sign-in service cannot remove it, the admin is alerted to remove it there
     doc.refused_in_state = doc.state
     doc.state, doc.refused_by, doc.refused_at, doc.refusal_reason = rules.REFUSED, user, now_datetime(), why
     drop_photo(doc)

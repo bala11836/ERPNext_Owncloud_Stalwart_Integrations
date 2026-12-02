@@ -1572,9 +1572,12 @@ every authentik upgrade.**
   `GET flows/instances/?slug=`, `POST`, `GET ?name=` and `DELETE stages/invitation/invitations/`,
   `GET core/users/?username=`, and the app runs the flow through the flow API with the token the ERP's App Link
   carries (`/erp-mobile-invite#itoken=<pk>&flow=<slug>`),
-  `GET` and `DELETE authenticators/admin/webauthn/` (paged with `pagination.next` as a page number). Relies on: an
+  `GET authenticators/admin/all/?user=`, `GET authenticators/admin/webauthn/<pk>/` (the AAGUID), `GET
+  core/users/<pk>/` (`attributes.app_keys`, the sign-in service's record of accepted keys), and `DELETE` of an
+  invitation or a webauthn key only where the account may (the issuing account of CONTRACT.md 5.5 may not; the admin
+  is alerted). Relies on: an
   invitation's `pk` being the link token (`/if/flow/<slug>/?itoken=<pk>`); `single_use` and `expires` being honoured;
-  each listed passkey carrying `user` (with its `pk`) and its AAGUID (`aaguid`, or `device_type.aaguid`). A passkey
+  each webauthn key record carrying its AAGUID (`aaguid`, or `device_type.aaguid`). A passkey
   listed without an AAGUID stops the approval (`signin_service_error`) instead of guessing which key is old. Made
   against 2026.8.7, from the API the invitation companion already uses (`test_native.py`).
 - **Upgrade:** **re-check** on the test site: approve a test person's sign-up, see the invitation in the admin

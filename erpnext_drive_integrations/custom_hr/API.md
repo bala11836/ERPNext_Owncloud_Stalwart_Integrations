@@ -1717,7 +1717,10 @@ the identity, under any of their accounts (the same employee record, mail addres
 `own_request`, `second_approver_needed` (the caller confirmed this identity), `expired`, `person_inactive`,
 `no_erp_user` (the person has no enabled ERP user yet: make it, with the full mail address, then approve),
 `account_changed` (the account linked to the person is not the one fixed at the identity check, or a user made
-afterwards does not carry the person's mail address on record),
+afterwards does not carry the person's mail address on record), `no_signin_account` (the person has no active account
+in the sign-in service under that user name: the enrolment flow never creates people, so the admin adds them there
+first), `signin_admin_account` (the person is a sign-in administrator: their key is issued by a sign-in
+administrator, not through this sign-up),
 `signin_service_not_configured` (the site config `cloud_signup_authentik` is missing or wrong),
 `signin_service_error` (the sign-in service refused or could not be reached, or listed a key without saying which app
 made it; nothing was approved), `request_id_needed`, `request_id_mismatch`. `expired` also stops a new link for an
@@ -1730,14 +1733,18 @@ identity check; the admin at any step until the phone enrolled (an approved requ
 sign-in service first). The photo is deleted. Answers `{code: "done", name, state: "Refused", version}`.
 
 **Refusals:** `not_found`, `version_needed`, `decided`, `changed`, `own_request`, `not_allowed`, `reason_needed`,
-`signin_service_error` (an approved invitation could not be removed; nothing was refused), `request_id_needed`,
-`request_id_mismatch`.
+`request_id_needed`, `request_id_mismatch`. A handed invitation the sign-in service does not let the ERP remove (its
+issuing account may add and view invitations, not delete them) stays until its end (single use, at most a day): the
+refusal still holds, and the admin is alerted to remove it in the sign-in service.
 
 ### How the ERP learns that the phone enrolled
 
 By asking the sign-in service, not by being told: on the app's `status` (at most every 30 seconds once the link was
-handed) and every 5 minutes, the ERP lists the person's passkeys and looks for a key of ERP Mobile (its AAGUID) that
-was not there at the approval. Then the request is `Enrolled`, its invitation is removed, and for a replacement the
+handed) and every 5 minutes, the ERP reads the person's keys as the sign-in service's contract says
+(`integrations/authentik/app-keys/CONTRACT.md`, 5.8: `authenticators/admin/all/?user=`, each WebAuthn key's own record
+for its AAGUID, and the person's `attributes.app_keys`) and looks for a key of ERP Mobile (AAGUID
+`3afe8bda-553a-4a9d-bf07-f7a98be90bd6`) that was not there at the approval **and** that the sign-in service's rule
+accepted (its entry in `app_keys`; a key without one is from an unfinished step and does not count). Then the request is `Enrolled`, its invitation is removed, and for a replacement the
 keys of ERP Mobile the person had at the approval (the old keys) are checked: the enrolment flow removes them when the
 new key enrols; any left are removed by the ERP, and an admin alert says so if that fails. Chosen over an event from
 the sign-in service because it needs no new open address on the ERP and no shared secret for a webhook, and because

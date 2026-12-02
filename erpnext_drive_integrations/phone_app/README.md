@@ -200,7 +200,8 @@ short:
    system keeps only the invitation's name, never the link, so nobody can read a usable link out of it (an admin's
    `frappe.client.get_password` included). A lost link: the admin approves again, until the request's expiry.
 5. **Enrolment** is found by reading the person's keys in the sign-in service: a key of ERP Mobile (by its AAGUID)
-   that was not there at the approval. Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
+   that was not there at the approval and that the sign-in service's rule accepted (its entry in the person's
+   `attributes.app_keys`; CONTRACT.md 5.8). Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
 6. **Replacement phone:** the same steps. The app's keys the person had at the approval are recorded as the old
    keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert if
    it cannot).
@@ -219,8 +220,9 @@ check code only as a keyed hash; the sign-up ID and install ID only as hashes; o
 never deleted (it is the record of who approved a phone).
 
 **Sign-in service settings** (site config `cloud_signup_authentik`, from the private deployment profile, never Git):
-`url` (the sign-in service, https), `token` (an API token of a service account that may view flows and users, make
-and delete invitations, and list and delete passkeys), `erp_mobile_aaguid` (ERP Mobile's AAGUID) and, optionally,
+`url` (the sign-in service, https), `token` (an API token of a service account in the group "App Key Invitation
+Issuers" that may add and view invitations and view flows, users and WebAuthn devices, as the sign-in service's
+CONTRACT.md 5.5 lists; without delete rights, an invitation or old key the ERP cannot remove raises an admin alert), `erp_mobile_aaguid` (ERP Mobile's AAGUID) and, optionally,
 `flow` (default `erp-mobile-enrollment`). On the test site `tools/prepare_test_profiles.py` fills it from the
 profile's `signup_authentik` (`token_file`, a root-only file; `erp_mobile_aaguid`; the address is the test sign-in
 origin). Without it, approving is refused with `signin_service_not_configured`.
@@ -230,7 +232,7 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | Setting | Default | Range | Why the default |
 |:--|:--|:--|:--|
 | `request_expiry_hours`: hours a request waits for both approvals | 72 | 1 to 336 | a weekend and a project manager on another site |
-| `invitation_valid_hours`: hours the approved invitation stays valid (**owner only**) | 24 | 1 to 72 | the person opens the app within a day; single-use, one install |
+| `invitation_valid_hours`: hours the approved invitation stays valid (**owner only**) | 24 | 1 to 24 (the most the sign-in service accepts) | the person opens the app within a day; single-use, one install |
 | `requests_per_address_hour`: requests from one network address in an hour | 20 | 5 to 200 | field teams share one mobile network address |
 | `requests_per_install_day`: requests from one app install in a day | 5 | 1 to 20 | an app that keeps asking is stopped |
 | `requests_per_person_day`: requests for one person in a day | 3 | 1 to 10 | more are answered as usual and make nothing |

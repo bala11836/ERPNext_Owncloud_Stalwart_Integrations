@@ -37,7 +37,7 @@
    "label": "Hours the approved invitation stays valid",
    "default": "24",
    "reqd": 1,
-   "description": "1 to 72; default 24."
+   "description": "1 to 24; default 24."
   },
   {
    "fieldname": "requests_per_address_hour",

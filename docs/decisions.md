@@ -43,7 +43,10 @@ discussion that led to a decision is not repeated here.
   - memory two minutes after start, Chromium on one page: 2.9 to 3.0 GB of 3.9 GB available; the system image takes
     317 MB of it. Memory with the Desk, mail, Drive and chat open is still to be measured on the trial PC.
   - both printer queues listed (as placeholders: the test addresses do not exist), the screen shows only the
-    browser; building takes about 7 minutes.
+    browser; building takes about 7 to 9 minutes.
+  - the branch's final commit (`22c4b5a`, after merging main) was built and booted again the same way: the same
+    sizes, kiosk 50 s after power-on in both modes while the test VM was busier, 2.9 GB available; the boot
+    server's files answered the office network (200) and refused anything else (403).
 - **Not tried in the virtual machine:** a legacy BIOS PC's own PXE loading `undionly.kpxe` (QEMU's network card
   already carries iPXE, so it went straight to the HTTP step; the file itself was fetched over TFTP and checked),
   and the browser refusing a host outside the allow list (the policy is checked by the unit tests).

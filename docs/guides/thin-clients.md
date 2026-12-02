@@ -4,7 +4,7 @@
 
 Office desks that need only the Desk get a PC **without a disk**. At every start it loads a small Debian system
 from the office network into memory and shows one full-screen browser on the Desk. Nothing is kept on the PC; a
-restart gives a clean machine. People sign in with their passkey (phone by QR code, or a USB security key) and
+restart gives a clean machine. People sign in with the passkey on their own phone (QR code, Bluetooth nearness) and
 print to the office printers.
 
 | Role | Uses it for |
@@ -13,8 +13,9 @@ print to the office printers.
 | Operator | building, trying and rolling out images; the boot server |
 | Owner | the go for a new image on the office's PCs; printers, browser rules and packages |
 
-*Status: trial (P166). Built and booted in a virtual machine on the test VM; the office's boot server and the trial
-PC are not set up yet.*
+*Status: trial (P166). The office's boot server runs on the phone system's server (2 December 2026) and answers
+every office PC that starts from the network; the PCs open the **test** Desk for now. No real PC has started from it
+yet.*
 
 ## 2. Setting it up from scratch
 
@@ -25,27 +26,35 @@ PC are not set up yet.*
      `default_printer`;
    - `boot.server` (the boot server's office address), `boot.subnet` (the office network);
    - `boot.dnsmasq_tftp` `false` if the boot server already runs a TFTP server (the phones') for that folder;
-   - `boot.allowed_macs` if only listed PCs may start this way.
+   - `boot.allowed_macs` if only listed PCs may start this way (the office leaves it empty: every office PC);
+   - on a server that already runs other services: `boot.interface`, `boot.http_port` (a free port) and
+     `boot.firewall` `iptables` if its firewall drops by default.
 2. **Build** on a Linux host with Docker: `sudo integrations/thinclient/build_in_container.sh --profile <profile>
    --out <folder>` (about 7 minutes, 4 GB of disk).
 3. **Try** the same commit with the test profile in the virtual machine (`qemu_netboot_test.sh`, BIOS and UEFI),
    as in the SOP.
-4. **Boot server** (a Linux server on the office network; the office router is not changed):
+4. **Boot server** (a Linux server on the office network; the office router is not changed): install Debian's
+   `dnsmasq-base` (the program only; never the `dnsmasq` package, whose own service would answer DNS) and `nginx`,
+   then:
    1. `<folder>/tftp/undionly.kpxe` and `ipxe.efi` into `boot.tftp_root` (default `/srv/thinclient/tftp`);
    2. `<folder>/<version>/` into `boot.http_root/<version>/` (default `/srv/thinclient/http`), and the link
       `boot.http_root/boot.ipxe` to `<version>/boot.ipxe`;
-   3. `server/nginx-thinclient.conf` included in the nginx server on port 80 of the office address;
-   4. `server/dnsmasq-thinclient.conf` to `/etc/thinclient/`, `server/thinclient-dnsmasq.service` to
-      `/etc/systemd/system/`, then `systemctl enable --now thinclient-dnsmasq`.
-5. **The PC:** in the firmware, network boot first (legacy PXE, or UEFI with Secure Boot off); a wired cable; a USB
-   Bluetooth adapter if people sign in with their phone.
-6. **Check:** the PC shows the Desk full-screen, a passkey sign-in works, a test page prints on each printer, and
+   3. `server/dnsmasq-thinclient.conf`, `thinclient-http.conf` and (with `boot.firewall`) `thinclient-firewall` into
+      `/etc/thinclient/`; `server/thinclient-dnsmasq.service` and `thinclient-http.service` into
+      `/etc/systemd/system/`;
+   4. `systemctl daemon-reload && systemctl enable --now thinclient-dnsmasq thinclient-http`.
+   The images get an nginx of their own on their own port; a web server already on the host is not touched.
+5. **The PC:** in the firmware, network boot first (legacy PXE, or UEFI with Secure Boot off); a wired cable; a
+   Bluetooth adapter (built in or USB) for the phone sign-in. A PC that should keep starting its own system puts its
+   disk before the network in the firmware's boot order.
+6. **Check:** the PC shows the Desk full-screen, a passkey sign-in from a phone works, a test page prints on each printer, and
    after a restart the browser is empty again.
 
 ## 3. The workflow
 
 - **Every morning:** a person switches the PC on. In under a minute (plus the download: about 4 s on a 1 Gbit/s
-  network, 35 s on 100 Mbit/s) the Desk is on the screen. They sign in with their passkey.
+  network, 35 s on 100 Mbit/s) the Desk is on the screen. They sign in with the passkey on their phone: the PC shows a QR code, the phone scans it and must be near
+  (Bluetooth).
 - **During the day:** only the browser exists. Closing it (Alt+F4) opens a fresh, empty one. Pages outside the
   allowed hosts show "blocked by administrator".
 - **Printing:** the browser's print dialog lists the office printers. A printer that was asleep when the PC
@@ -64,8 +73,19 @@ PC are not set up yet.*
   prompt, an unprivileged user without a password, the browser's profile wiped at every start.
 - At the office the PCs start from the **phone system's server**; a **proxy-DHCP** answers only the boot request and
   the **ISP's router stays untouched** (owner, 2 December 2026). Branches use their router's boot server (P48).
-- **Passkeys** by the phone's QR code (Bluetooth on the PC) or a USB security key; nothing else to build (owner,
-  2 December 2026).
+- ~~Passkeys by the phone's QR code or a USB security key~~ (2 December 2026), replaced the same day:
+- **Sign-in by the person's phone only** (owner, 2 December 2026): a USB security key "is not an option. it can be
+  exchanged more easily than a personal phone". Chromium's phone sign-in (QR code, then Bluetooth nearness).
+  Enforcing "phone only" belongs to the **sign-in service**, not the thin client: the thin client cannot tell a key
+  from a phone. A separate item for the owner: restrict the passkeys the sign-in service accepts (for example
+  authentik's WebAuthn settings for allowed authenticator types). Not changed here.
+- **Bluetooth firmware for all common chips** (owner, 2 December 2026: "add firmware for all common chips, intel
+  mediatek broadcom"): Realtek, Intel, MediaTek, Qualcomm/Atheros and the Broadcom chips Debian ships; nothing from
+  outside Debian.
+- **Every office PC** that starts from the network gets the thin client, not only one trial PC (owner, 2 December
+  2026: "dont limit to 1 trial pc"). A PC opts out by starting from its disk first.
+- **The test site for now** (owner, 2 December 2026): the thin clients open the test Desk; production follows when
+  the owner says so.
 - **Printers by fixed address, driverless** (IPP Everywhere), not by discovery; HP's own drivers only if driverless
   provably fails, and then the owner decides (owner, 2 December 2026).
 - The office's addresses, the Desk address and the printers are **private**: they are only in the private profile

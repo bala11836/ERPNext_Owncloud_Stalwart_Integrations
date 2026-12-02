@@ -1,7 +1,7 @@
 # Thin clients: build, try and roll out an image, and when a PC will not start
 
-**Status:** *draft, applies when built* (P166 trial: the image is built and tried in a virtual machine; the office
-boot server is not set up yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
+**Status:** in use for the trial (P166: the office boot server runs since 2 December 2026; no real PC has started
+from it yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
 
 ## Purpose
 
@@ -59,13 +59,37 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
    if they changed. Check `sha256sum -c SHA256SUMS` there.
 2. Switch the link in one step (the PCs that start meanwhile get either the old or the new version, never a mix):
    `ln -s <version>/boot.ipxe boot.ipxe.new && mv -T boot.ipxe.new boot.ipxe` in `boot.http_root`.
-3. Restart one PC and check: the Desk opens, sign-in with a passkey works, a test page prints on each printer.
+3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on each printer.
 4. The other PCs get the new version at their next start (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
 
 ### Roll back
 
 Switch the link back to the previous version (step 3.2 with the old version) and restart the PCs. Record it.
+
+### The office boot server
+
+Since 2 December 2026 the office's boot server is the phone system's server (P167): it answers **every office PC**
+that starts from the network (owner: "dont limit to 1 trial pc"), and the PCs open the **test** Desk for now. Its
+name, address and port are in the private companion. On that server:
+
+- Debian's `dnsmasq-base` (the program only) runs as `thinclient-dnsmasq` (proxy-DHCP and TFTP; it never hands out
+  addresses), and an nginx instance of its own runs as `thinclient-http` on its own port; the phone system's web
+  server and configuration are not touched.
+- Each of the two services opens its own ports in the firewall (a chain of its own) while it runs, and removes it
+  when it stops (`boot.firewall` `iptables`).
+- Files: `/etc/thinclient/`, `/srv/thinclient/`, `/var/log/thinclient/`, the two units in `/etc/systemd/system/`.
+
+**Stop it, in one command** (every office PC then starts from its disk, or shows the firmware's "no boot" message if
+it has none): `systemctl disable --now thinclient-dnsmasq thinclient-http`. Start it again with `enable --now`.
+
+**Remove it completely:** stop it as above, then delete the files listed above, `systemctl daemon-reload`, and
+`apt purge dnsmasq-base` (and `libnftables1` if nothing else needs it). The private companion records exactly what
+was installed on the server and when.
+
+**A PC that should not become a thin client:** in its firmware's boot order, put its disk before the network. A PC
+whose disk starts first never asks for the network boot. (`boot.allowed_macs` can limit the boot answer to listed
+PCs instead; the office does not use it.)
 
 ## Checks
 

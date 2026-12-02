@@ -253,8 +253,12 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('debian-security/20261201T000000Z trixie-security', env)
         self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*chromium[a-z0-9,.+-]*cage|cage[a-z0-9,.+-]*chromium")
         self.assertIn('bluez', env)
+        for firmware in ('firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
+                         'firmware-misc-nonfree', 'bluez-firmware'):
+            self.assertIn(firmware, env, 'Bluetooth firmware for every common chip (owner, 2 December 2026)')
+        self.assertIn('TC_DROP_WIFI_FIRMWARE=yes', env)
         _, folder = render({'bluetooth': False})
-        self.assertNotIn('bluez', (folder / 'build.env').read_text(encoding='utf-8'))
+        self.assertNotRegex((folder / 'build.env').read_text(encoding='utf-8'), r'TC_PACKAGES=\S*(=|,)bluez(,|\n)')
 
     def test_scripts_pin_the_build_container(self):
         for name in ('build_in_container.sh', 'qemu_netboot_test.sh'):

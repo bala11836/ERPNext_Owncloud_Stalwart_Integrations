@@ -52,6 +52,18 @@ for kernel_dir in "$root"/usr/lib/modules/*; do
   in_root depmod -a "$(basename "$kernel_dir")"
 done
 
+if [ "$TC_DROP_WIFI_FIRMWARE" = yes ]; then
+  echo "== Wi-Fi firmware (no Wi-Fi drivers in the image; Bluetooth and network-card firmware stay)"
+  fw="$root/usr/lib/firmware"
+  find "$fw" \( -name 'iwlwifi-*' -o -path '*/intel/iwlwifi/*' -o -path '*/ath9k_htc/*' -o -path '*/ath10k/*' \
+    -o -path '*/ath11k/*' -o -path '*/ath12k/*' -o -path '*/ath6k/*' -o -path '*/rtlwifi/*' -o -path '*/rtw88/*' \
+    -o -path '*/rtw89/*' -o -path '*/mediatek/WIFI_*' -o -path '*/mediatek/mt7996/*' -o -name 'mt7601u.bin*' \
+    -o -path '*/brcm/brcmfmac*' -o -name 'htc_*.fw*' -o -name 'ar9271.fw*' -o -name 'ar7010*.fw*' \
+    -o -name 'ar5523.bin*' \) \( -type f -o -type l \) -delete
+  find "$fw" -xtype l -delete
+  find "$fw" -type d -empty -delete
+fi
+
 echo "== start-up image (live-boot)"
 in_root update-initramfs -u -k all
 

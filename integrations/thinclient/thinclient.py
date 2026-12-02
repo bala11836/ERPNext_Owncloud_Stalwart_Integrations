@@ -46,7 +46,10 @@ DEFAULTS = {
         'snapshot': '20261201T000000Z',
         'mirror_base': 'https://snapshot.debian.org/archive',
     },
-    'firmware_packages': ['firmware-realtek'],
+    # Bluetooth for phone sign-in on USB and built-in adapters (owner, 2 December 2026: "add firmware for all common
+    # chips, intel mediatek broadcom"): Realtek, Intel, MediaTek, Qualcomm/Atheros and the Broadcom chips Debian has.
+    'firmware_packages': ['firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
+                          'firmware-misc-nonfree', 'bluez-firmware'],
     'extra_packages': [],
     'compression': 'xz',
     'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media', 'kernel/drivers/infiniband',
@@ -77,7 +80,7 @@ CORE_PACKAGES = [
     'cups', 'cups-client', 'cups-filters', 'zstd',
 ]
 BLUETOOTH_PACKAGES = ['bluez']
-FIRMWARE_ALLOWED = {'firmware-realtek', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
+FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
 SUITES = {'trixie': {'security': 'trixie-security', 'updates': 'trixie-updates'}}
@@ -86,7 +89,7 @@ COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompressi
 
 LIMITS = {
     'allowed_hosts': (0, 50), 'ntp_servers': (0, 4), 'printers': (0, 8), 'printer_retry_seconds': (15, 3600),
-    'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 11), 'extra_packages': (0, 20),
+    'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 12), 'extra_packages': (0, 20),
     'allowed_macs': (0, 500), 'retry_seconds': (5, 600), 'drop_module_dirs': (0, 20),
 }
 
@@ -483,6 +486,8 @@ def build_env(s, version):
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
+        # Wi-Fi drivers left out: their firmware is dead weight (the network comes over the cable).
+        'TC_DROP_WIFI_FIRMWARE': 'yes' if 'kernel/drivers/net/wireless' in s['drop_module_dirs'] else 'no',
     }
     return ''.join(f'{k}={shlex.quote(str(v))}\n' for k, v in values.items())
 

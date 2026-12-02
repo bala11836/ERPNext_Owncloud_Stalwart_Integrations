@@ -9,7 +9,7 @@ discussion that led to a decision is not repeated here.
 ### Thin clients: the first image, Debian live-boot with cage and Chromium, tried in a virtual machine (P166)
 
 - **Owner (2 December 2026):** "all is go" for the trial: the office PCs start from the phone system's server, kiosk
-  only, passkey by QR code or USB key, the two office printers by fixed address.
+  only, passkey by the phone's QR code, the two office printers by fixed address.
 - **What:** `integrations/thinclient/` builds the image with `mmdebstrap` from a pinned Debian 13 snapshot
   (`snapshot.debian.org`, `20261201T000000Z`), so one profile and one commit give the same package versions. A PC's
   network boot gets iPXE (Debian's `undionly.kpxe` or `ipxe.efi`, same snapshot) over TFTP from a **proxy-DHCP**
@@ -18,8 +18,8 @@ discussion that led to a decision is not repeated here.
   full-screen Chromium for an unprivileged user without a password or shell; no console, no login prompt, no
   debug shell; the browser profile is wiped at every start; a managed policy allows only the Desk's domain (and
   hosts the profile adds). CUPS sets up each printer by address as driverless IPP Everywhere; a printer that does
-  not answer gets a placeholder queue that refuses jobs with a reason, and is tried again. BlueZ for phone sign-in;
-  systemd's own udev rules for USB security keys. Every operational choice (allowed hosts, printers, retry and
+  not answer gets a placeholder queue that refuses jobs with a reason, and is tried again. BlueZ for phone sign-in (sign-in by phone
+  only: next entry). Every operational choice (allowed hosts, printers, retry and
   clock waits, firmware, compression, boot paths, the PCs allowed to boot) is a profile setting with a default
   and a checked range (module README); the Desk address, the boot server and the printers' addresses are only in
   the private profile.
@@ -52,8 +52,8 @@ discussion that led to a decision is not repeated here.
 - **Not tried in the virtual machine:** a legacy BIOS PC's own PXE loading `undionly.kpxe` (QEMU's network card
   already carries iPXE, so it went straight to the HTTP step; the file itself was fetched over TFTP and checked),
   and the browser refusing a host outside the allow list (the policy is checked by the unit tests).
-- **Not done yet:** the boot server on the phone system's server (P167), the trial PC, Bluetooth phone sign-in and
-  USB keys on real hardware, the two real printers, image signing, and our own copy of the Debian snapshot.
+- **Not done yet:** the boot server on the phone system's server (P167), the trial PC, Bluetooth phone sign-in on
+  real hardware, the two real printers, image signing, and our own copy of the Debian snapshot.
 
 *Where:* guide [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md) (build,
 try, roll out, roll back, a PC that will not start); `integrations/thinclient/README.md`; register THINCLIENT-1 and

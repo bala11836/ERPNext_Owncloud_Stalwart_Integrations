@@ -42,12 +42,13 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   Managed policy (`/etc/chromium/policies/managed/thinclient.json`): only the allowed hosts open
   (`URLBlocklist *`, `URLAllowlist`), no developer tools, extensions, password manager, sign-in to Chromium, guest
   or extra profiles. Print preview and the PDF viewer stay allowed (printing needs them).
-- **Sign-in:** passkeys through single sign-on, as on any computer. Two ways, nothing to build:
-  - **Phone (QR code):** Chromium's own "use a phone" sign-in needs Bluetooth: `bluez` is installed and the
-    `bluetooth` service enabled (setting `bluetooth`), and the kiosk user is in the `bluetooth` group.
-    Many Bluetooth USB adapters need firmware (`firmware_packages`).
-  - **USB security key (FIDO2):** systemd's own udev rules (`60-fido-id.rules`, `70-uaccess.rules`) give the
-    signed-in kiosk session access to the key; the kiosk runs as a logind session for that reason.
+- **Sign-in: by the person's phone only** (owner, 2 December 2026: a USB security key "is not an option. it can
+  be exchanged more easily than a personal phone"). The passkey stays on the phone; Chromium's own "use a phone"
+  sign-in shows a QR code and checks that the phone is near over Bluetooth: `bluez` is installed and the
+  `bluetooth` service enabled (setting `bluetooth`), and the kiosk user is in the `bluetooth` group. USB Bluetooth
+  adapters need firmware: by default the image carries Debian's Bluetooth firmware for Realtek, Intel, MediaTek,
+  Qualcomm/Atheros and the Broadcom chips Debian ships (`firmware_packages`, below). Allowing only phones is a rule
+  of the sign-in service, not of the thin client (see the guide).
 - **Printing:** CUPS, no discovery (no Avahi, no cups-browsed). `thinclient-printers` creates each queue from the
   profile with `lpadmin -m everywhere` (driverless IPP Everywhere at `ipp://<address>/ipp/print`). A printer that
   does not answer yet (asleep, off) gets a placeholder queue that is listed but **refuses jobs with a clear reason**;
@@ -89,7 +90,7 @@ The version is `<UTC date>-<commit>` unless `--version` is given.
 - **Boot server:** a Linux server on the same network as the PCs with dnsmasq and nginx (or another TFTP server
   for the two boot loaders); the office router is not changed.
 - **Thin client:** x86-64, 4 GB memory (8 GB recommended), network boot in the firmware (legacy PXE or UEFI with
-  Secure Boot off), a wired network card; a USB Bluetooth adapter for phone sign-in, or USB security keys.
+  Secure Boot off), a wired network card; a Bluetooth adapter (built in or USB) for phone sign-in.
 - **Virtual-machine test:** Docker and `/dev/kvm` on the build host.
 
 ## Reuse
@@ -123,7 +124,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `debian.suite` | `trixie` | Only `trixie` for now. |
 | `debian.snapshot` | `20261201T000000Z` | The snapshot.debian.org time the packages are taken from (`YYYYMMDDTHHMMSSZ`); `""` uses the live mirror (not reproducible). Move it forward for security updates. |
 | `debian.mirror_base` | `https://snapshot.debian.org/archive` | Where the snapshot is read from (for our own copy later). |
-| `firmware_packages` | `["firmware-realtek"]` | 0 to 11 of Debian's firmware packages (network cards and Bluetooth adapters): `firmware-realtek`, `firmware-atheros`, `firmware-iwlwifi`, `firmware-misc-nonfree`, `firmware-intel-misc`, `firmware-mediatek`, `firmware-brcm80211`, `firmware-amd-graphics`, `firmware-intel-graphics`, `firmware-bnx2`, `firmware-netxen`. |
+| `firmware_packages` | `["firmware-realtek", "firmware-iwlwifi", "firmware-mediatek", "firmware-atheros", "firmware-misc-nonfree", "bluez-firmware"]` | 0 to 12 of Debian's firmware packages (network cards and Bluetooth adapters): those six, `firmware-intel-misc`, `firmware-brcm80211`, `firmware-amd-graphics`, `firmware-intel-graphics`, `firmware-bnx2`, `firmware-netxen`. The default covers Bluetooth for Realtek (`rtl_bt`), Intel (`ibt-*`), MediaTek (`BT_RAM_CODE_*`), Qualcomm/Atheros (`qca/`, `ar3k/`) and the Broadcom chips Debian ships (old BCM203x, BCM43430/4345 and one USB chip, 0a5c:6410). Debian has no firmware for most USB Broadcom dongles (BCM20702, BCM20703): they work on their built-in firmware or not at all. When `kernel/drivers/net/wireless` is dropped (default), the Wi-Fi firmware in these packages is removed again. |
 | `extra_packages` | `[]` | 0 to 20 more Debian packages (for example `fonts-noto-core` for more scripts). Remote-access tools and terminals are refused. |
 | `compression` | `xz` | `xz` (smallest), `zstd` (faster to unpack) or `gzip`. |
 | `drop_module_dirs` | sound, media, InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB and Bluetooth drivers cannot be dropped. |
@@ -193,7 +194,7 @@ Later builds record theirs in the release record.
   signing (iPXE `imgverify`) is a later step.
 - **Someone at the keyboard during start-up** can interrupt iPXE (Ctrl+B) and change the start command, as they
   could boot their own USB stick on any PC. The thin client holds no data and no saved sign-in; the protection is
-  the passkey, which stays on the person's phone or security key.
+  the passkey, which stays on the person's phone.
 - **Debian's `ipxe.efi` is not signed for Secure Boot:** switch Secure Boot off on UEFI PCs (old PCs usually boot
   in legacy mode anyway).
 - **Fonts:** DejaVu and Liberation cover Latin, Greek, Cyrillic, Arabic and Hebrew; Chinese, Japanese, Korean and
@@ -204,7 +205,7 @@ Later builds record theirs in the release record.
 ## What is not done yet
 
 - Setting up the boot server on the phone system's server (P167) and the office's first PC (P166 trial).
-- Bluetooth phone sign-in and USB security keys on real hardware; the two real printers (driverless printing is
+- Bluetooth phone sign-in on real hardware and real adapters; the two real printers (driverless printing is
   expected to work but not checked against these models).
 - Image signing; our own copy of the Debian snapshot and the ipxe package (rule "Our own copy of every upstream").
 - Branch routers as boot servers (P48).

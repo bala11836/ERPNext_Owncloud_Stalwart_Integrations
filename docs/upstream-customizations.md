@@ -1931,8 +1931,8 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `boot=live fetch=<http address>` downloading the squashfs in the start-up image (its initramfs hook bringing the
   network up and a `wget`); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
   `URLAllowlist`, `DeveloperToolsAvailability`, `ExtensionInstallBlocklist` and the rest in `thinclient.py`); cage
-  not allowing a switch to a text console unless started with `-s`; systemd's `60-fido-id.rules` and uaccess giving
-  the logind session access to USB security keys; `lpadmin -m everywhere` creating a driverless queue.
+  not allowing a switch to a text console unless started with `-s`; Chromium's phone sign-in (caBLE) over BlueZ;
+  `lpadmin -m everywhere` creating a driverless queue.
 - **How:** `integrations/thinclient/` (`thinclient.py`, `customize.sh`, `rootfs/`, `templates/`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot` to a new Debian release, and at every image build:
   `qemu_netboot_test.sh` (BIOS and UEFI) must show the image fetched, the kiosk started and both printer queues;

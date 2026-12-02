@@ -105,22 +105,8 @@ check "$SRC/sofia-sip" "$(pin .sofia_sip.commit)"
 check "$SRC/spandsp" "$(pin .spandsp.commit)"
 freeswitch -version | head -1
 
-#    SNMP is not used; the installer starts it with a read community of "public".
-systemctl disable --now snmpd 2>/dev/null || true
-apt-get purge -y -q snmpd >/dev/null
+# 5. Close what the installer leaves open, and check FreeSWITCH runs both SIP profiles.
+sh "$HERE/harden.sh"
 
-#    Our firewall instead of the installer's, which accepts SIP, RTP and the admin page from anywhere.
-sh "$HERE/pbx-firewall.sh"
-
-systemctl is-active --quiet fail2ban || { echo "fail2ban is not running" >&2; exit 1; }
-
-#    The installer asks for a reboot; a restart of FreeSWITCH is what it needs. It must then run both SIP profiles.
-systemctl restart freeswitch
-for i in $(seq 1 30); do
-    running=$(fs_cli -x 'sofia status' 2>/dev/null | grep -c -E '^[[:space:]]*(internal|external)[[:space:]].*RUNNING' || true)
-    [ "$running" -ge 2 ] && break
-    sleep 2
-done
-[ "${running:-0}" -ge 2 ] || { echo "FreeSWITCH did not start its internal and external SIP profiles" >&2; exit 1; }
 echo "installed: FusionPBX $(pin .fusionpbx.commit | cut -c1-12), FreeSWITCH $(pin .freeswitch.version)"
 echo "administrator password: $SECRETS/admin-password (root only); install log: $LOG"

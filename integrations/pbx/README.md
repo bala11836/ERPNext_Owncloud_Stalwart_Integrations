@@ -33,6 +33,7 @@ router.
 - `user-data.template.yaml`: the VM's first boot (cloud-init): SSH key sign-in only, no root login, the guest
   agent, automatic security updates. `../../tools/pbx_seed.py` fills it in and writes the seed ISO.
 - `install.sh`: the install on the VM, from the lock file (below).
+- `harden.sh`: closes what the installer leaves open (run by `install.sh`; run it alone to apply a newer version).
 - `pbx-firewall.sh`: the firewall that replaces the installer's.
 - `enable_sso.sh`: sign-in through our sign-in service with FusionPBX's OpenID Connect app (below).
 - `authentik_test_client.py`: the phone system's client on the test sign-in service (`ak shell`).
@@ -84,9 +85,12 @@ Sources: the projects' GitHub security advisories and OSV.dev (GIT ranges). Fusi
   checkout of our pinned commit; the script stops if a clone line differs from the one reviewed, and checks
   after the install that every tree is at its pin;
 - the administrator's password is made by us (below) instead of printed by the installer;
-- after the install: SNMP is removed (the installer starts it with the read community "public"), and the
-  installer's firewall, which accepts SIP, call audio and the admin page from anywhere, is replaced by
-  `pbx-firewall.sh`.
+- after the install (`harden.sh`): SNMP is removed (the installer starts it with the read community "public");
+  FreeSWITCH's control port (event socket, loopback only) gets a new random password instead of the well-known
+  default "ClueCon" (FreeSWITCH, FusionPBX's settings and a root-only `/etc/fs_cli.conf`); FusionPBX's settings
+  file, which holds the database password, becomes readable by root and the web server only (the installer leaves
+  it readable by every local user); and the installer's firewall, which accepts SIP, call audio and the admin page
+  from anywhere, is replaced by `pbx-firewall.sh`. FreeSWITCH is restarted and must run both SIP profiles.
 
 ## Sign-in
 

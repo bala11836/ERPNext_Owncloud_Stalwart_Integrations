@@ -12,6 +12,7 @@ import pbx_seed  # noqa: E402
 MODULE = ROOT / 'integrations' / 'pbx'
 LOCK = json.loads((MODULE / 'pbx-lock.json').read_text())
 INSTALL = (MODULE / 'install.sh').read_text()
+HARDEN = (MODULE / 'harden.sh').read_text()
 FIREWALL = (MODULE / 'pbx-firewall.sh').read_text()
 TEMPLATE = (MODULE / 'user-data.template.yaml').read_text()
 README = (MODULE / 'README.md').read_text()
@@ -71,11 +72,21 @@ class InstallTests(unittest.TestCase):
         self.assertNotRegex(head, r'(?m)^umask 077')
 
     def test_install_ends_with_both_sip_profiles_running(self):
-        self.assertIn("sofia status", INSTALL)
-        self.assertIn('(internal|external)', INSTALL)
+        self.assertIn('sh "$HERE/harden.sh"', INSTALL)
+        self.assertIn("sofia status", HARDEN)
+        self.assertIn('(internal|external)', HARDEN)
 
     def test_snmp_is_removed(self):
-        self.assertIn('apt-get purge -y -q snmpd', INSTALL)
+        self.assertIn('apt-get purge -y -q snmpd', HARDEN)
+
+    def test_event_socket_default_password_is_replaced_off_the_command_line(self):
+        self.assertIn('$ENV{ESL_PASSWORD}', HARDEN)
+        self.assertIn('export ESL_PASSWORD', HARDEN)
+        self.assertIn("grep -q 'ClueCon'", HARDEN)
+        self.assertNotRegex(HARDEN, r'sed[^\n]*ESL_PASSWORD')
+
+    def test_settings_file_with_the_database_password_is_not_world_readable(self):
+        self.assertIn('chown root:www-data "$CONF"; chmod 640 "$CONF"', HARDEN)
 
 
 class SignInTests(unittest.TestCase):

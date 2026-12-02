@@ -156,7 +156,7 @@
       "name": "Office phone system (FusionPBX on its own TrueNAS VM, P167)",
       "paths": ["integrations/pbx/**", "tools/pbx_seed.py"],
       "stacks": ["host"],
-      "steps": ["on the phone system's VM, from a checkout of main at the promoted commit: a changed pbx-lock.json or install.sh means a new install on a fresh VM (the script refuses an installed one) with FusionPBX's backup taken first; a changed pbx-firewall.sh is applied with sudo sh integrations/pbx/pbx-firewall.sh", "check that the admin page asks for a login over the tailnet, that the trial extension registers and reaches the echo test, and that nothing answers from outside the allowed networks"]
+      "steps": ["on the phone system's VM, from a checkout of main at the promoted commit: a changed pbx-lock.json or install.sh means a new install on a fresh VM (the script refuses an installed one) with FusionPBX's backup taken first; a changed harden.sh or pbx-firewall.sh is applied with sudo sh integrations/pbx/harden.sh", "check that the admin page asks for a login over the tailnet, that the trial extension registers and reaches the echo test, and that nothing answers from outside the allowed networks"]
     },
     {
       "name": "No running stack (documents, tests, checks, operator tools)",

@@ -11,16 +11,17 @@ from pathlib import Path
 import re
 import yaml
 
-# P168: a request that carries a password (HTTP Basic) in any letter case. The same rule guards the production mail
-# routes (deployment/production/mail.traefik.yaml); tests/test_rebuild_templates.py checks the two agree.
-MAIL_PASSWORD_HEADER = 'HeaderRegexp(`Authorization`, `(?i)^[ \\t]*basic`)'
-
 
 def test_identity_origin(profile):
     origin = profile.get('erp_test_identity_origin')
     if origin and (profile.get('tier') != 'test' or not re.fullmatch(r'https://test[.-][a-z0-9.-]+', origin)):
         raise ValueError('An isolated ERP identity origin must use a test HTTPS hostname')
     return origin
+
+
+# P168: a request that carries a password (HTTP Basic) in any letter case. The same rule guards the production mail
+# routes (deployment/production/mail.traefik.yaml); tests/test_rebuild_templates.py checks the two agree.
+MAIL_PASSWORD_HEADER = 'HeaderRegexp(`Authorization`, `(?i)^[ \\t]*basic`)'
 
 
 def prepare(source, profile):

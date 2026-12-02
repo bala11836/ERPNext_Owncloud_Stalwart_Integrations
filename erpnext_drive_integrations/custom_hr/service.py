@@ -243,6 +243,14 @@ def transfer(employees,site,destination,scope,shift,remarks=''):
             'pending':True}
 
 
+def sent_photo_bytes(data):
+    """The photo's bytes exactly as the phone sent them: base64-decoded, before our re-encoding. This is what the key
+    phone signs as `photo_sha256` (P172); `decode_photo` re-encodes, so its bytes can never match what was signed."""
+    if not isinstance(data,str) or ',' not in data:return None
+    try:return base64.b64decode(data.split(',',1)[1],validate=True)
+    except (ValueError,binascii.Error):return None
+
+
 def decode_photo(data):
     if not isinstance(data,str) or len(data)>4_000_000:frappe.throw('Capture a photograph smaller than 3 MB.')
     try:
@@ -744,7 +752,7 @@ def own_photo_proof(data,employee):
     from erpnext_drive_integrations.custom_hr import face_service, presence
     fail_rule(domain.own_photo_needed,False,bool(data.get('photo')))
     photo=decode_photo(data['photo']) if data.get('photo') else None
-    proof=presence.check_in_proof(data,photo)
+    proof=presence.check_in_proof(data,sent_photo_bytes(data.get('photo')))
     if proof.get('cue_offline'):
         try:
             own_score=face_service.check_own_face(employee,photo);proof['own_face_problem']=None
@@ -925,8 +933,8 @@ def self_correct(data):
     # while the day's work from home is still approved; otherwise the entry is an ordinary own check-in again.
     # P172: a correction is signed by the key phone's key with the cue, as a check-in (also one from home).
     from erpnext_drive_integrations.custom_hr import presence
-    correction_photo=decode_photo(data['photo']) if data.get('photo') else None
-    doc.update(presence.check_in_proof(data,correction_photo))
+    if data.get('photo'):decode_photo(data['photo'])  # refuses an unusable photo before the proof is checked
+    doc.update(presence.check_in_proof(data,sent_photo_bytes(data.get('photo'))))
     if doc.get('work_from_home'):
         from erpnext_drive_integrations.custom_hr import work_from_home
         leave=work_from_home.check_in(doc.employee,user,doc.attendance_date)

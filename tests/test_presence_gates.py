@@ -901,7 +901,7 @@ class WhereItIsChecked(unittest.TestCase):
                         capture.index('return wfh_check_in('))
         self.assertIn('submitted_at=now_datetime(),**proof))', body('wfh_check_in'))
         correct = body('self_correct')
-        self.assertLess(correct.index('presence.check_in_proof(data,correction_photo)'), correct.index('wfh_correct('))
+        self.assertLess(correct.index("presence.check_in_proof(data,sent_photo_bytes(data.get('photo')))"), correct.index('wfh_correct('))
         self.assertIn("_own_from_key_phone('Check out with the phone that holds your key.')", body('self_checkout'))
         self.assertLess(body('self_checkout').index('_own_from_key_phone('), body('self_checkout').index('wfh_check_out('))
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/presence.py').read_text(encoding='utf-8')

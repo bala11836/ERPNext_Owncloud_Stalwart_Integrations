@@ -62,8 +62,10 @@ for line in open(os.path.join(kernel_dir, 'modules.dep')):
     mod, _, rest = line.partition(':')
     deps[mod.strip()] = rest.split()
 # The drivers the thin client cannot do without: screen, network, keyboard and mouse, USB, Bluetooth.
-needed = re.compile(r'^kernel/(drivers/(gpu|net/ethernet|bluetooth|input|usb/(host|core)|video|acpi|platform)/'
-                    r'|drivers/hid/(hid\.ko|hid-generic\.ko|usbhid/)|net/bluetooth/)')
+# Their own dependencies (acpi video, wmi, cec, i2c and the rest) are checked through modules.dep's full chains.
+needed = re.compile(r'^kernel/(drivers/(gpu|net/ethernet|bluetooth|usb/(host|core))/'
+                    r'|drivers/hid/(hid\.ko|hid-generic\.ko|usbhid/)'
+                    r'|drivers/input/(evdev|mousedev|serio/|keyboard/atkbd|mouse/psmouse)|net/bluetooth/)')
 dropped = lambda m: any(m == d or m.startswith(d + '/') for d in drops)
 broken, orphans = set(), set()
 for mod, chain in deps.items():

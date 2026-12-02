@@ -152,6 +152,48 @@ sofia-sip and spandsp LGPL 2.1, libks MIT; they are downloaded and built on the 
 none of their files; the installer's files are changed only on the VM (PBX-1). The design and code of this
 module were written with AI assistance.
 
+## Trial results (2 December 2026)
+
+On a Debian 13 VM on the TrueNAS host (2 vCPU, 2 GiB, 20 GiB), installed from this branch (`bd3f90f`, hardening
+from `0fc10f6`):
+- **Install:** about 20 minutes. Every source tree at its pinned commit; FreeSWITCH reports
+  `1.11.4-release ... git 795228a`. FreeSWITCH runs its internal and external SIP profiles (IPv4 and IPv6).
+- **First attempt failed, fixed in the repository:** the whole installer ran under `umask 077`, so
+  `/etc/fusionpbx` became root-only and FreeSWITCH started no SIP profile. The VM was rebuilt from a fresh image
+  with the fix.
+- **Softphone:** a SIP client on the office network registered as extension 1001 (digest sign-in, UDP) and
+  called the echo test (`*9196`) three times for 20 seconds each. It sent a 1 kHz tone and got it back at the same
+  level (RMS 0.353 of 0.354 sent, measured 975 Hz), so call audio flows both ways. Codec G.711.
+- **Load:** idle about 3.5% CPU on average; during a call 2.2% average, 4.2% peak. FreeSWITCH uses 84 MiB; the
+  VM uses about 620 MiB of 2 GiB.
+- **Sign-in through the test sign-in service:**
+  - the login page offers the single sign-on button, and the Google and Okta buttons are off;
+  - a made-up account with a FusionPBX user of the same e-mail address (admin group) lands signed in on the
+    dashboard;
+  - a made-up account that can sign in to the sign-in service but has no FusionPBX user is not let in;
+  - signing out of FusionPBX ends its own session, but the sign-in service's session stays: the button signs
+    the same person in again without a password (known limit of the app);
+  - the button reads "Sign in with Microsoft" (the app's default for its generic plugin); our own label needs
+    an image set in `microsoft_image`.
+- **Backup door:** the local administrator signs in with its own password over the office network; a wrong
+  password is refused.
+- **Exposure:**
+  - from the office network, the open TCP ports are 22, 80, 443, 5060 and 5080, as designed;
+  - from a source outside the allowed networks, the VM's public IPv6 address (the office router hands out global
+    IPv6 addresses) answers on no TCP port;
+  - not checked: UDP from outside, and the office router's IPv4 port forwards (no router access).
+- **Defaults closed:**
+  - the administrator's password is ours (root-only file);
+  - no sample extensions or users;
+  - SNMP removed;
+  - the event socket's default password replaced;
+  - the settings file is 640;
+  - fail2ban runs six jails (FusionPBX, nginx, SSH).
+- **Left as is:** FreeSWITCH's CDR posting password (random, made by the installer) is in a file readable by
+  local users; the VM has no local users besides the administrator.
+- **Not done:** joining the tailnet (needs an auth key from the tailnet's owner); backups and monitoring; a
+  fixed office-network address.
+
 ## Not yet
 
 - The landline (step 2: the analog-to-SIP gateway, once bought), the Matrix bridge (step 4).

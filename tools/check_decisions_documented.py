@@ -127,7 +127,10 @@ def open_points(path, text):
 
 
 def git(*args, root=ROOT):
-    return subprocess.run(('git',) + args, cwd=root, check=True, capture_output=True, text=True).stdout
+    # UTF-8 always: on Windows the default text encoding is not UTF-8, so the base file would read differently
+    # from the working file and unchanged entries would count as changed.
+    return subprocess.run(('git',) + args, cwd=root, check=True, capture_output=True, text=True,
+                          encoding='utf-8').stdout
 
 
 def changed_files(base, root=ROOT):

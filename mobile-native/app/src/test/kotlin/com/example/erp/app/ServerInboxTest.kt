@@ -126,6 +126,8 @@ class ServerInboxTest {
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            // P118: the payment's details (ServerApprovalsTest covers them).
+            com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
             Approvals.HR_CONFIRMATIONS -> hrReply ?: Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "FAE-8", "employee": "E8", "employee_name": "PM Eight", "site": "SITE-A", "state": "Approved", "check_in_time": "2026-12-01 08:00:00",
                 "check_out_time": "2026-12-01 18:00:00", "checkout_outside_fence": 1, "checkout_only": true, "can_confirm": true, "revision": 6},
@@ -421,18 +423,20 @@ class ServerInboxTest {
 
     @Test
     fun w3_o1_aKindTheServerCannotOpenShowsWhatIsKnownAndOpensItselfOnTheWeb() {
+        // A task (a payment opens on the phone since P118: ServerApprovalsTest).
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(payment, "approval", "Team Task", "TASK-0001", "task") + "]"))
         show()
-        tapAlert(payment, About.PAYMENT)
-        waitFor("Payment to approve")
-        shown("Reference: ACC-PAY-0001")
+        tapAlert(payment, About.TASK)
+        waitFor("Task to approve")
+        shown("Reference: TASK-0001")
         shown("cannot be opened in the app yet")
         absent("with your fingerprint")
         tap("Open it on the web")
         // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
-        assertEquals(listOf("ACC-PAY-0001"), opened.map { it.name })
+        assertEquals(listOf("TASK-0001"), opened.map { it.name })
         assertEquals(0, webOpened)
-        // Nothing of a payment was read on the phone, so no amount can show.
-        assertTrue(read.none { it.method == Approvals.ENTRY })
+        // Nothing of it was read on the phone.
+        assertTrue(read.none { it.method == Approvals.ENTRY || it.method == com.example.erp.core.OtherApprovals.ONE })
     }
 
     @Test

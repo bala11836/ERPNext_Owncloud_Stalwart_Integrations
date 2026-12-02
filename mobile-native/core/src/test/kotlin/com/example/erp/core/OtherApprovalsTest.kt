@@ -1,0 +1,295 @@
+package com.example.erp.core
+
+import java.math.BigDecimal
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One test per row of the path table in OtherApprovals.kt (P rows). Items shaped from API.md `approvals` (P118). */
+class OtherApprovalsTest {
+    private val now = LocalDateTime.of(2026, 12, 2, 10, 0)
+    private val id = "0123456789abcdef-req"
+
+    private fun raw(vararg changes: Pair<String, Any?>): Map<String, Any?> = linkedMapOf<String, Any?>(
+        "doctype" to "Payment Entry", "name" to "ACC-PAY-0001", "path" to "/desk/payment-entry/ACC-PAY-0001", "about" to "payment",
+        "title" to "Cement supplier", "state" to "Pending", "version" to "2026-12-01 08:00:00.123456",
+        "sent_by" to mapOf("user" to "eng@example.com", "name" to "A. Example"), "since" to "2026-12-02 08:00:00.000001",
+        "amount" to "150000.00", "currency" to "INR", "actions" to listOf("Approve", "Reject"), "own" to false,
+        "others" to listOf(mapOf("user" to "pm@example.com", "name" to "B. Example")), "mark" to "0123456789abcdef0123456789abcdef",
+    ).apply { putAll(changes) }
+
+    private fun item(vararg changes: Pair<String, Any?>) = OtherApprovals.item(raw(*changes))!!
+
+    private fun result(outcome: Outcome, sentence: String = "x", vararg fields: Pair<String, String?>) = SaveResult(outcome, sentence, Trace("t", "a", 0L, emptyList()), mapOf(*fields))
+
+    @Test
+    fun p1_aPageIsReadStrictlyAndOneDamagedItemMakesItUnreadable() {
+        val page = OtherApprovals.page(mapOf("items" to listOf(raw(), raw("name" to "ACC-PAY-0002")), "more" to "false", "next" to null))!!
+        assertEquals(listOf("ACC-PAY-0001", "ACC-PAY-0002"), page.items.map { it.name })
+        assertFalse(page.more)
+        val one = page.items[0]
+        assertEquals(About.PAYMENT, one.about)
+        assertEquals("A. Example", one.sentBy?.shown)
+        assertEquals(LocalDateTime.of(2026, 12, 2, 8, 0), one.since)
+        assertEquals(listOf("Approve", "Reject"), one.actions)
+        // Never shorter: one damaged item, a missing field, a wrong type, a damaged mark or time.
+        for (bad in listOf(raw("version" to null), raw("title" to ""), raw("actions" to "Approve"), raw("actions" to listOf(1)), raw("own" to "maybe"), raw("own" to null),
+            raw("mark" to "XYZ"), raw("since" to "yesterday"), raw("sent_by" to "eng"), raw("others" to "B"), raw("name" to 7))) {
+            assertNull(bad.toString(), OtherApprovals.page(mapOf("items" to listOf(raw(), bad), "more" to false, "next" to null)))
+        }
+        assertNull(OtherApprovals.page(mapOf("more" to false)))
+        assertNull(OtherApprovals.page(mapOf("items" to "[]", "more" to false)))
+        assertNull(OtherApprovals.page(mapOf("items" to emptyList<Any>(), "more" to "yes")))
+        // Damaged = unreadable, never an empty list.
+        assertEquals(emptyList<OtherItem>(), OtherApprovals.page(mapOf("items" to emptyList<Any>(), "more" to false, "next" to null))!!.items)
+    }
+
+    @Test
+    fun p2_morePagesAreReadWithTheNextMarker() {
+        val page = OtherApprovals.page(mapOf("items" to listOf(raw()), "more" to true, "next" to "2026-12-02 08:00:00.000001|NR-1"))!!
+        assertTrue(page.more)
+        assertEquals(mapOf("after" to "2026-12-02 08:00:00.000001|NR-1"), OtherApprovals.listArgs(page.next))
+        assertEquals(emptyMap<String, String?>(), OtherApprovals.listArgs(null))
+        // "More" without where it goes on: unreadable.
+        assertNull(OtherApprovals.page(mapOf("items" to listOf(raw()), "more" to true, "next" to null)))
+        assertEquals(10, OtherApprovals.MOST_PAGES)
+    }
+
+    private fun waiting(about: About?, doctype: String = "Payment Entry", reason: String = "approval") =
+        WaitingItem("0123456789abcdef0123456789abcdef", reason, about, doctype, "X-1", null, null)
+
+    @Test
+    fun p3_everyKnownKindOpensOnThePhone() {
+        for ((about, doctype) in listOf(About.PAYMENT to "Payment Entry", About.PURCHASE to "Purchase Order", About.LEAVE to "Leave Application",
+            About.PETTY_CASH to "Expense Claim", About.STORE to "Stock Entry")) {
+            assertTrue(doctype, OtherApprovals.opensHere(waiting(about, doctype)))
+            val shown = item("about" to about.code, "doctype" to doctype)
+            assertTrue(OtherApprovals.known(shown))
+            assertTrue(OtherApprovals.question("Approve", shown).startsWith("Approve ${about.noun.lowercase()}"))
+        }
+        // Attendance, its exceptions and tasks are not these approvals.
+        assertFalse(OtherApprovals.opensHere(waiting(About.ATTENDANCE, Approvals.ATTENDANCE)))
+        assertFalse(OtherApprovals.opensHere(waiting(About.ATTENDANCE, Approvals.EXCEPTION, "verify")))
+        assertFalse(OtherApprovals.opensHere(waiting(About.TASK, "Team Task")))
+    }
+
+    @Test
+    fun p4_anUnknownKindIsTheWebsNeverAGuess() {
+        assertFalse(OtherApprovals.opensHere(waiting(null, "Journal Entry")))
+        for (code in listOf(null, "loan", "attendance")) {
+            val shown = item("about" to code, "doctype" to "Journal Entry", "amount" to null)
+            assertFalse(OtherApprovals.known(shown))
+            assertEquals("Open this on the web for now.", OtherApprovals.notHere(shown))
+            assertEquals(code, shown.aboutCode)
+        }
+    }
+
+    @Test
+    fun p5_moneyIsExactAndIndian() {
+        assertEquals("₹1,50,000.00", OtherApprovals.amount(item()))
+        assertEquals("₹1,25,00,000.50", OtherApprovals.amount(item("amount" to "12500000.5")))
+        assertEquals(BigDecimal("12500.50"), item("amount" to "12500.50").amount)
+        assertEquals("₹0.10", OtherApprovals.amount(item("amount" to "0.10")))
+        assertEquals("₹1,50,000.00", OtherApprovals.amount(item("currency" to null)))
+        assertEquals("USD 1,250.00", OtherApprovals.amount(item("amount" to "1250", "currency" to "USD")))
+        assertEquals("From A. Example · waiting 2 h · ₹1,50,000.00", OtherApprovals.rowLine(item(), now))
+    }
+
+    @Test
+    fun p6_aHiddenAmountSaysSoNeverZeroAndIsNotDecidedHere() {
+        for (doctype in listOf("Payment Entry", "Purchase Order", "Purchase Invoice", "Expense Claim")) {
+            val hidden = item("doctype" to doctype, "amount" to null)
+            assertTrue(OtherApprovals.amountHidden(hidden))
+            assertNull(OtherApprovals.amount(hidden))
+            assertEquals("Amount hidden from you", OtherApprovals.amountLine(hidden))
+            assertFalse(OtherApprovals.rowLine(hidden, now).contains("₹"))
+            assertEquals("The amount is hidden from you, so it cannot be decided in the app. Open this on the web for now.", OtherApprovals.notHere(hidden))
+        }
+        // A type without an amount (leave, a material request) shows none, and says nothing is hidden.
+        val leave = item("doctype" to "Leave Application", "about" to "leave", "amount" to null, "currency" to null)
+        assertFalse(OtherApprovals.amountHidden(leave))
+        assertNull(OtherApprovals.amountLine(leave))
+        assertNull(OtherApprovals.notHere(leave))
+        assertEquals("Approve leave: Cement supplier", OtherApprovals.question("Approve", leave))
+    }
+
+    @Test
+    fun p7_anAmountThatIsNotADecimalMakesTheItemUnreadable() {
+        for (bad in listOf("12x", "1,50,000", "₹100", "1e5", "")) {
+            if (bad.isEmpty()) continue // empty is no amount (`null`), as the server's null
+            assertNull(bad, OtherApprovals.item(raw("amount" to bad)))
+        }
+        assertNull(OtherApprovals.item(raw("amount" to 150000.0)))
+    }
+
+    @Test
+    fun p8_ownOrNoActionsGivesNoButton() {
+        assertEquals("You sent this. Someone else must decide it.", OtherApprovals.notHere(item("own" to true, "actions" to emptyList<String>())))
+        assertEquals("You cannot decide this one now. Open it on the web if you think you should.", OtherApprovals.notHere(item("actions" to emptyList<String>())))
+        assertNull(OtherApprovals.notHere(item()))
+        assertTrue(item("own" to "true").own)
+    }
+
+    @Test
+    fun p9_theButtonsAreExactlyTheServersActionsInOrder() {
+        assertEquals(listOf("Send back", "Approve", "Reject"), item("actions" to listOf("Send back", "Approve", "Reject", " ")).actions)
+    }
+
+    @Test
+    fun p10_theFingerprintQuestionNamesActionKindAmountAndTitle() {
+        assertEquals("Approve payment ₹1,50,000.00: Cement supplier", OtherApprovals.question("Approve", item()))
+        assertEquals("Reject purchase ₹1,50,000.00: Cement supplier", OtherApprovals.question("Reject", item("about" to "purchase")))
+        // The title is the sender's: one short line, no invisible characters, after the amount.
+        assertEquals("Approve payment ₹1,50,000.00: Tea 00.005", OtherApprovals.question("Approve", item("title" to "Tea\n‮00.005")))
+        assertEquals("Approve payment ₹1,50,000.00: " + "T".repeat(80), OtherApprovals.question("Approve", item("title" to "T".repeat(300))))
+    }
+
+    @Test
+    fun p11_theFieldsSent() {
+        assertEquals(
+            mapOf("doctype" to "Payment Entry", "name" to "ACC-PAY-0001", "action" to "Approve", "version" to "2026-12-01 08:00:00.123456", "request_id" to id, "state" to "Pending"),
+            OtherApprovals.args(item(), "Approve", id),
+        )
+        assertFalse(OtherApprovals.args(item("state" to null), "Approve", id).containsKey("state"))
+        // One ID per document, version and action.
+        assertEquals(OtherApprovals.idKey(item(), "Approve"), OtherApprovals.idKey(item(), "Approve"))
+        assertTrue(OtherApprovals.idKey(item(), "Approve") != OtherApprovals.idKey(item(), "Reject"))
+        assertTrue(OtherApprovals.idKey(item(), "Approve") != OtherApprovals.idKey(item("version" to "2026-12-01 09:00:00"), "Approve"))
+    }
+
+    @Test
+    fun p12_doneSaysTheNewStateAndSpendsTheId() {
+        val said = OtherApprovals.said("Approve", result(Outcome.SAVED, "Saved.", "code" to "done", "state" to "Approved", "version" to "v2"), null, null, now)
+        assertEquals("Done: Approve. It is now “Approved”.", said.sentence)
+        assertTrue(said.done)
+        assertFalse(said.keepId)
+        assertTrue(said.reread)
+        // A repeat is the first answer.
+        assertEquals(said, OtherApprovals.said("Approve", result(Outcome.SAVED, SAVED_BEFORE, "code" to "done", "state" to "Approved", "repeated" to "true"), null, null, now))
+    }
+
+    @Test
+    fun p13_queuedSaysWhatHappensNext() {
+        val said = OtherApprovals.said("Approve", result(Outcome.SAVED, "Saved.", "code" to "queued", "state" to "Pending", "next_state" to "Approved"), null, null, now)
+        assertEquals("Done: Approve. ERPNext finishes it in the background, and then it becomes “Approved”. This takes a few minutes; read the list again later.", said.sentence)
+        assertTrue(said.done)
+    }
+
+    @Test
+    fun p14_decidedSaysWhoAndWhenAndTheListIsReadAgain() {
+        val now0 = mapOf("state" to "Approved", "version" to "v9", "decided_by" to mapOf("user" to "md@example.com", "name" to "C. Example"), "decided_at" to "2026-12-02 09:30:00.000000")
+        val said = OtherApprovals.said("Approve", result(Outcome.REFUSED), "decided", now0, now)
+        assertEquals("Someone else decided this first (C. Example, today, 09:30). It is now “Approved”. Nothing was decided by you.", said.sentence)
+        assertTrue(said.reread)
+        assertFalse(said.keepId)
+        // Without a readable `now`, only what is sure; never the user ID.
+        assertEquals("Someone else decided this first. Nothing was decided by you.", OtherApprovals.said("Approve", result(Outcome.REFUSED), "decided", null, now).sentence)
+        assertEquals("Someone else decided this first. Nothing was decided by you.", OtherApprovals.decidedLine(mapOf("decided_by" to mapOf("user" to "x@example.com", "name" to "x@example.com"), "state" to 5), now))
+    }
+
+    @Test
+    fun p15_changedIsReadAgainAndAskedAgain() {
+        val said = OtherApprovals.said("Approve", result(Outcome.REFUSED), "changed", mapOf("state" to "Pending"), now)
+        assertTrue(said.lookAgain)
+        assertFalse(said.keepId)
+        assertEquals("This changed after you opened it. Nothing was decided. It has been read again: look at it, then decide.", said.sentence)
+    }
+
+    @Test
+    fun p16_busyAndStillRunningKeepTheSameId() {
+        for (code in listOf("busy", "in_progress")) {
+            val said = OtherApprovals.said("Approve", result(Outcome.REFUSED), code, null, now)
+            assertTrue(code, said.keepId)
+            assertFalse(said.done)
+        }
+        assertEquals("Someone else is deciding this right now. Nothing was decided by you yet. Try again in a moment: it is the same request, so it happens once.",
+            OtherApprovals.said("Approve", result(Outcome.REFUSED), "busy", null, now).sentence)
+    }
+
+    @Test
+    fun p17_everyRefusalCodeHasItsPlainSentenceAndSpendsTheId() {
+        val expected = mapOf(
+            "own_document" to "This is your own document. Someone else must decide it. Nothing was decided.",
+            "not_allowed" to "You may not take this action on it now. Nothing was decided.",
+            "not_through_workflow" to "This can only be moved through its approval steps. Nothing was decided. Open this on the web for now.",
+            "own_screen" to "This is decided in its own screen. Nothing was decided. Open this on the web for now.",
+            "no_workflow" to "This has no approval steps any more. Nothing was decided.",
+            "not_found" to "This could not be found. It may be gone. Nothing was decided.",
+            "action_missing" to "This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.",
+            "version_needed" to "This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.",
+            "request_id_needed" to Requests.sentence("request_id_needed"),
+            "request_id_mismatch" to Requests.sentence("request_id_mismatch"),
+            "request_id_used" to Requests.sentence("request_id_used"),
+            "request_id_invalid" to Requests.sentence("request_id_invalid"),
+            "refused" to "The budget for this month is used up. Nothing was decided.",
+        )
+        for ((code, sentence) in expected) {
+            val said = OtherApprovals.said("Approve", result(if (code.startsWith("own_d") || code == "not_allowed") Outcome.NOT_ALLOWED else Outcome.REFUSED, "The budget for this month is used up."), code, null, now)
+            assertEquals(code, sentence, said.sentence)
+            assertFalse(code, said.keepId)
+            assertFalse(code, said.done)
+        }
+        // A 403 without a code is "not allowed"; a refusal without a code is the server's readable sentence.
+        assertEquals(expected["not_allowed"], OtherApprovals.said("Approve", result(Outcome.NOT_ALLOWED), null, null, now).sentence)
+        assertEquals("The server did not accept this, and gave no reason. Nothing was decided.", OtherApprovals.said("Approve", result(Outcome.REFUSED, "The server did not accept this, and gave no reason."), null, null, now).sentence)
+    }
+
+    @Test
+    fun p18_aLostOrDamagedAnswerKeepsTheId() {
+        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED, Outcome.NOT_SIGNED_IN)) {
+            val said = OtherApprovals.said("Approve", result(outcome, NO_ANSWER), null, null, now)
+            assertTrue(said.keepId)
+            assertEquals(NO_ANSWER, said.sentence)
+        }
+        // A 200 that is neither `done` nor `queued` is damaged: it may have been done.
+        for (fields in listOf(arrayOf("state" to "Approved"), arrayOf("code" to "ok"))) {
+            val said = OtherApprovals.said("Approve", result(Outcome.SAVED, "Saved.", *fields), null, null, now)
+            assertEquals(OtherApprovals.NO_ANSWER_READ, said.sentence)
+            assertTrue(said.keepId)
+            assertFalse(said.done)
+        }
+    }
+
+    private val done = RequestStatus(true, RequestProgress.DONE, 90)
+
+    @Test
+    fun p19_requestStatusDoneGivesTheFirstAnswer() {
+        val found = listOf(mapOf("what" to "call", "method" to "approval_decide", "answer" to mapOf("code" to "done", "state" to "Approved", "request_id" to id)))
+        val first = OtherApprovals.firstAnswer(done, found)
+        assertNotNull(first)
+        assertEquals("Done: Approve. It is now “Approved”.", OtherApprovals.accepted("Approve", first!!)!!.sentence)
+    }
+
+    @Test
+    fun p20_anythingElseSendsTheSameCallAgain() {
+        val found = listOf(mapOf("what" to "call", "method" to "approval_decide", "answer" to mapOf("code" to "done")))
+        assertNull(OtherApprovals.firstAnswer(RequestStatus(false, RequestProgress.NOT_RECEIVED, 90), emptyList<Any>()))
+        assertNull(OtherApprovals.firstAnswer(RequestStatus(true, RequestProgress.IN_PROGRESS, 90), found))
+        assertNull(OtherApprovals.firstAnswer(null, found))
+        assertNull(OtherApprovals.firstAnswer(done, "[]"))
+        assertNull(OtherApprovals.firstAnswer(done, listOf(mapOf("what" to "call", "method" to "review", "answer" to mapOf("code" to "done")))))
+        // A first answer that is not one of ours is not taken for done.
+        assertNull(OtherApprovals.accepted("Approve", mapOf("code" to "busy")))
+    }
+
+    @Test
+    fun p21_anItemTheServerWillNotShow() {
+        assertEquals(OtherOpen.Refused("This is decided in its own screen. Open this on the web for now.", web = true), OtherApprovals.refusal(417, "own_screen"))
+        assertEquals(OtherOpen.Refused("This has no approval steps now. Open this on the web for now.", web = true), OtherApprovals.refusal(417, "no_workflow"))
+        for ((status, code) in listOf(403 to "not_allowed", 417 to "not_found", 403 to null, 404 to null)) {
+            assertEquals(OtherOpen.Refused("You may not open this, or it no longer waits. It may be decided already.", web = false), OtherApprovals.refusal(status, code))
+        }
+        assertEquals(OtherOpen.Unreadable(OtherApprovals.UNREADABLE), OtherApprovals.refusal(500, null))
+    }
+
+    @Test
+    fun p22_whoElseItWaitsForByNameOnly() {
+        assertEquals("Also waiting for: B. Example", OtherApprovals.othersLine(item()))
+        assertNull(OtherApprovals.othersLine(item("others" to listOf(mapOf("user" to "x@example.com", "name" to null)))))
+        assertNull(OtherApprovals.othersLine(item("others" to null)))
+    }
+}

@@ -85,7 +85,9 @@ discussion that led to a decision is not repeated here.
 - **Where:** SOPs [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
   [second devices](sop/second-devices.md), [work from home](sop/work-from-home.md) and
   [promoters exempt from check-in](sop/promoters-check-in-exemption.md); the agreement
-  [version 4](sop/face-attendance-agreement.md), approved by the owner and in force from 2 December 2026; the guide [roles and access](guides/roles-and-access.md).
+  [version 4](sop/face-attendance-agreement.md), approved by the owner and in force from 2 December 2026 (its
+  check-in sentence corrected the same day by the owner: the photo is compared on the server, since ordinary staff
+  phones hold no face data); the guide [roles and access](guides/roles-and-access.md).
   The server rules are still to be built (P172). AI-assisted by Claude Code.
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)

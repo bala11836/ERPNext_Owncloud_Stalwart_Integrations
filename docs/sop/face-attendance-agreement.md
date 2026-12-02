@@ -39,7 +39,7 @@ employment contract and a condition of working at these sites. It ends when your
 
 **Your own check-in and your app key (new in version 4).**
 - You check in each working day with your own phone, by taking a photo of your face in the app. The photo is
-  compared with your registered face, here and again on the server.
+  compared with your registered face on the server.
 - Your phone holds your personal sign-in key for the company's app, used with your fingerprint. If a new
   fingerprint is added to your phone, the key stops working, and a new key is made only after a live check of
   your face against your registered face and your project manager's confirmation.
@@ -78,6 +78,9 @@ supervisor or engineer; recorded by the system)  ·  Identity document checked (
   (the employment purposes in section 7 of the DPDP Act). The worker is still told in full and accepts the text at
   registration, and the acceptance is recorded. There is no withdrawal by the worker: a face is deleted only when
   the employment ends ("Employment ended") or a wrong face is found ("Wrong face found").
+- Corrected 2 December 2026, the day of approval, by the owner (D3: ordinary staff phones hold no face data): "is
+  compared with your registered face, here and again on the server" became "is compared with your registered face on
+  the server". The version (2026-12-4) and its approval are unchanged.
 - Version 4 (approved by the owner and in force from 2 December 2026, P172; version 3 superseded that day): adds the face for self check-in and re-keying, and accountability for
   the key. A person who accepted version 3 accepts version 4 at their next re-key, re-registration, or when HR asks.
 - Earlier versions: draft 1 (26 November) and draft 2 (27 November) asked for consent that could be withdrawn and

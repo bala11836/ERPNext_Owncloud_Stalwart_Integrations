@@ -47,8 +47,11 @@ import com.example.erp.core.Trace
  * so the real app never offers a place that leads nowhere.
  */
 enum class Place(val label: String, val title: String, val icon: Int, val testOnly: Boolean = false, val module: String? = null, val screen: Screen? = null) {
-    /** Cockpit against a stand-in with made-up days, until sign-in exists. Test builds only. */
-    COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, testOnly = true, module = "cockpit", screen = Screen.COCKPIT),
+    /**
+     * Cockpit: signed in, the server's own figures (`cockpit_cards`, P150), every card real and leading to its page;
+     * a real build shows it only then. A test build without sign-in shows the stand-in.
+     */
+    COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, module = "cockpit", screen = Screen.COCKPIT),
 
     /** The tasks against a stand-in (the owner's draft #169), until sign-in and the tasks server exist. Test builds only. */
     TASKS("Tasks", "Tasks", R.drawable.ic_tasks, testOnly = true, module = "tasks", screen = Screen.TASKS),
@@ -95,8 +98,8 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
     MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
-    /** Leave, attendance, payslips and holidays against a stand-in, until sign-in exists. Test builds only. */
-    HR("HR", "Leave, your attendance, payslips, holidays. Stand-in. Test builds.", R.drawable.ic_person, Group.WORK, testOnly = true, module = "hr", screen = Screen.MY_HR),
+    /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
+    HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.MY_HR),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
     DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
@@ -170,6 +173,10 @@ class FrameState(
     val screens: Set<Screen>? = null,
     /** Inbox against the server, while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val inbox: ServerInbox? = null,
+    /** My HR against the server, while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val hr: ServerHr? = null,
+    /** Cockpit's figures against the server, while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val cockpit: ServerCockpit? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
     /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
@@ -232,11 +239,12 @@ fun AppFrame(
     // A module the server switched off is not shown (B43); More and its own screens always stay.
     // The person's roles decide too (piece 2): a place or tool whose screen they may not use is not shown.
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
-    // A real build has Inbox only with the server's: nobody signed in, nothing to show (never the stand-in).
-    val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }
+    // A real build has Inbox and Cockpit only with the server's: nobody signed in, nothing to show (never the stand-in).
+    val serverOnly = { place: Place -> !state.testBuild && (place == Place.INBOX && state.inbox == null || place == Place.COCKPIT && state.cockpit == null) }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
-        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
+        (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
+            (it != Tool.HR || state.testBuild || state.hr != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -329,17 +337,21 @@ fun AppFrame(
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             when (place) {
-                Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {
-                    when (it) {
-                        Lead.INBOX -> go(Place.INBOX)
-                        Lead.CHAT -> go(Place.CHAT)
-                        Lead.MAIL -> { go(Place.MORE); open(Tool.MAIL) }
-                        Lead.MY_ATTENDANCE -> { go(Place.MORE); open(Tool.ATTENDANCE) }
-                        Lead.MY_TEAM -> { go(Place.MORE); open(Tool.TEAM) }
-                        Lead.TEAM_RECORDS -> { go(Place.MORE); open(Tool.TEAM, records = true) }
-                        Lead.FACES -> { go(Place.MORE); open(Tool.FACES) }
-                    }
-                })
+                Place.COCKPIT -> {
+                    val server = state.cockpit
+                    if (server != null) CockpitCardsScreen(server)
+                    else TestParts.Today(open = leads, onOpen = {
+                        when (it) {
+                            Lead.INBOX -> go(Place.INBOX)
+                            Lead.CHAT -> go(Place.CHAT)
+                            Lead.MAIL -> { go(Place.MORE); open(Tool.MAIL) }
+                            Lead.MY_ATTENDANCE -> { go(Place.MORE); open(Tool.ATTENDANCE) }
+                            Lead.MY_TEAM -> { go(Place.MORE); open(Tool.TEAM) }
+                            Lead.TEAM_RECORDS -> { go(Place.MORE); open(Tool.TEAM, records = true) }
+                            Lead.FACES -> { go(Place.MORE); open(Tool.FACES) }
+                        }
+                    })
+                }
                 Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
                 Place.INBOX -> {
                     val server = state.inbox
@@ -418,7 +430,9 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.HR) {
-        TestParts.Hr(sign, onLeave = { onTool(null) }, settings = settings)
+        val server = state.hr
+        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)
+        else TestParts.Hr(sign, onLeave = { onTool(null) }, settings = settings)
         return
     }
     if (tool == Tool.ATTENDANCE) {

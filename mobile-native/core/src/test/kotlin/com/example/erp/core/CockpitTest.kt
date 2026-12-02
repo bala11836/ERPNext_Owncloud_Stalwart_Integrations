@@ -1,0 +1,89 @@
+package com.example.erp.core
+
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One test per row of the path table in Cockpit.kt, named by the row. Cards are shaped as `cockpit_rules.describe` makes them. */
+class CockpitTest {
+    private fun card(name: String, doctype: String = "Leave Application", filters: List<Any?> = listOf(listOf("Leave Application", "status", "=", "Open", false)), currency: String = "", call: String = Cockpit.GET_RESULT, type: String = "Document Type") = mapOf(
+        "name" to name, "label" to name, "type" to type, "function" to "Count", "currency" to currency, "money" to currency.isNotEmpty(),
+        "color" to "", "show_percentage_stats" to false, "call" to call,
+        "args" to mapOf("doc" to mapOf("name" to name, "document_type" to doctype, "function" to "Count", "aggregate_function_based_on" to null, "parent_document_type" to null), "filters" to filters),
+    )
+
+    private fun one(vararg cards: Map<String, Any?>, skipped: List<Any?> = emptyList()) = Cockpit.list(mapOf("cards" to cards.toList(), "skipped" to skipped))
+
+    @Test
+    fun k1TheCardList() {
+        val read = one(card("Leave applications waiting"), card("Active employees", "Employee"), skipped = listOf(mapOf("name" to "x", "reason" to "report_card")))!!
+        assertEquals(listOf("Leave applications waiting", "Active employees"), read.cards.map { it.label })
+        assertEquals(1, read.notShown)
+        assertEquals("Employee", read.cards[1].doctype)
+        assertEquals(Cockpit.MOST, one(*Array(14) { card("c$it") })!!.cards.size)
+        assertEquals(2, one(*Array(14) { card("c$it") })!!.notShown)
+        assertEquals(CockpitList(emptyList(), 0), one())
+        // Damaged: unreadable.
+        assertNull(Cockpit.list(mapOf("cards" to emptyList<Any>())))
+        assertNull(Cockpit.list(mapOf("cards" to "[]", "skipped" to emptyList<Any>())))
+        assertNull(one(card("a") - "label"))
+        assertNull(one(card("a") - "call"))
+        assertNull(one(card("a") + ("args" to "{}")))
+        assertNull(one(card("a") - "name"))
+    }
+
+    @Test
+    fun k2WhatIsCalled() {
+        assertTrue(Cockpit.callable("Document Type", Cockpit.GET_RESULT))
+        assertTrue(Cockpit.callable("Custom", "example_app.cards.open_orders"))
+        assertFalse(Cockpit.callable("Custom", "frappe.client.get_list"))
+        assertFalse(Cockpit.callable("Custom", "frappe.client.get_count"))
+        assertFalse(Cockpit.callable("Custom", "not a method"))
+        assertFalse(Cockpit.callable("Custom", "single"))
+        assertFalse(Cockpit.callable("Document Type", "example_app.cards.open_orders"))
+        assertFalse(Cockpit.callable("Report", Cockpit.GET_RESULT))
+        val read = one(card("ok"), card("bad", call = "frappe.client.get_list", type = "Custom"))!!
+        assertEquals(listOf("ok"), read.cards.map { it.name })
+        assertEquals(1, read.notShown)
+    }
+
+    @Test
+    fun k3TheFigure() {
+        assertEquals(0, BigDecimal("12").compareTo(Cockpit.figure(mapOf("value" to "12"))))
+        assertEquals(0, BigDecimal("1234.5").compareTo(Cockpit.figure(mapOf("value" to "1234.5", "fieldtype" to "Currency"))))
+        assertNull(Cockpit.figure(emptyMap()))
+        assertNull(Cockpit.figure(mapOf("value" to null)))
+        assertNull(Cockpit.figure(mapOf("value" to "many")))
+        assertNull(Cockpit.figure(mapOf("value" to "true")))
+    }
+
+    @Test
+    fun k4HowItIsWritten() {
+        val count = one(card("n"))!!.cards.single()
+        val paid = one(card("paid", "Payment Entry", currency = "INR"))!!.cards.single()
+        val dollars = one(card("usd", "Payment Entry", currency = "USD"))!!.cards.single()
+        assertEquals("1,234", Cockpit.shown(count, BigDecimal("1234")))
+        assertEquals("1,234", Cockpit.shown(count, BigDecimal("1234.0")))
+        assertEquals("4.50", Cockpit.shown(count, BigDecimal("4.5")))
+        assertEquals("₹12,34,567.89", Cockpit.shown(paid, BigDecimal("1234567.89")))
+        assertEquals("USD 1,000.00", Cockpit.shown(dollars, BigDecimal("1000")))
+    }
+
+    @Test
+    fun k5WhereItLeads() {
+        assertEquals("/desk/leave-application?status=Open", Cockpit.webPath(one(card("a"))!!.cards.single()))
+        val two = card("b", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Pending Verification", false), listOf("Field Attendance Entry", "docstatus", "=", 1, false)))
+        assertEquals("/desk/field-attendance-entry?state=Pending%20Verification&docstatus=1", Cockpit.webPath(one(two)!!.cards.single()))
+        val timespan = card("c", "Payment Entry", listOf(listOf("Payment Entry", "posting_date", "Timespan", "this month", false)))
+        assertEquals("/desk/payment-entry", Cockpit.webPath(one(timespan)!!.cards.single()))
+        val odd = card("d", "Employee", listOf(listOf("Employee", "status", "=", "Active&x=1", false)))
+        assertEquals("/desk/employee", Cockpit.webPath(one(odd)!!.cards.single()))
+        assertEquals("/desk/employee", Cockpit.webPath(one(card("e", "Employee", emptyList()))!!.cards.single()))
+        assertEquals(Cockpit.DESK, Cockpit.webPath(one(card("f", "Bad/Type"))!!.cards.single()))
+        val custom = mapOf("name" to "g", "label" to "g", "type" to "Custom", "call" to "example_app.cards.open_orders", "args" to mapOf("filters" to emptyList<Any>()))
+        assertEquals(Cockpit.DESK, Cockpit.webPath(one(custom)!!.cards.single()))
+    }
+}

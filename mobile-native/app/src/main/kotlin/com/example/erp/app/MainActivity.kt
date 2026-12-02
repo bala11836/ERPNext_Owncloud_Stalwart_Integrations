@@ -68,6 +68,10 @@ class MainActivity : FragmentActivity() {
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
+
+    /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
+    private val serverHr by lazy { ServerHr(account.reader) }
+    private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val tracer by lazy { account.tracer }
     private var door by mutableStateOf<Door>(Door.Out())
 
@@ -372,6 +376,8 @@ class MainActivity : FragmentActivity() {
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
                         inbox = if (now is Door.In) serverInbox else null,
+                        hr = if (now is Door.In) serverHr else null,
+                        cockpit = if (now is Door.In) serverCockpit else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         // P159: whom the approval screen names confirms (the HR Head by default, or the PM); the server
                         // refuses anyone else, and that list is then empty (ServerInbox.hrConfirmations).

@@ -56,8 +56,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
   owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
-  while someone is signed in, Inbox are finished (a real build then opens on Inbox), the others are in test builds
-  only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (Mail and HR, test builds only; More shows the unread mail in words),
+  while someone is signed in, Inbox and Cockpit are finished (a real build then opens on Cockpit), the others are in test builds
+  only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
@@ -186,7 +186,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Show", forgotten when the page is left), holidays. The unsent form and its request ID survive leaving HR; a new
   ID only after the server accepted. Nothing to sign without a connection. **Not live:** the stand-in
   (`HrPreview.kt`, test builds only) sends through the real `Saver` to a pretend server. Missing on the server: a
-  call to apply for and cancel leave; the HRMS calls are those of the Expo app, not yet confirmed against HRMS 16.
+  call to apply for and cancel leave.
+
+- **HR, real** (`core` `HrRead`, `app` `ServerHr.kt`; Release 1, read only), under More while someone is signed in:
+  my leave balances (`hrms.api.get_leave_balance_map`), my requests and their states (`hrms.api.get_leave_applications`),
+  my attendance by month (`my_attendance`, the months it reaches, by state; "maybe incomplete" in the oldest month
+  when 100 came back), holidays (`hrms.api.get_holidays_for_employee`; weekly days off are not in it), payslips
+  (`frappe.client.get_list` on Salary Slip, only rows of my own Employee ID, P144) and pay and bank details
+  (`custom_hr.pay_privacy.my_pay_details`). Payslips and pay are read only when their page opens, hidden until "Show",
+  the account number masked to its last 4, and forgotten when the page is left. Each part that cannot be read says
+  why (no connection, signed out, not allowed, not offered, server failed, unreadable) and never shows as empty or
+  zero. Nothing is asked for or cancelled, whatever `leave_apply` says. The HRMS calls were read in Frappe HR's own
+  source (branch version-16), not yet tried against the test site.
 
 - **Mail screens** (`core` `Mail`, `app` `MailScreen.kt`): the received mail as conversations (the list is called
   "Received", because "Inbox" is the approvals place), folders, reading, reply, reply to all, forward and a new
@@ -208,6 +219,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "nothing is waiting" is never said when a check failed (the failed check is named) or without a connection. A card is a button only when
   its screen exists. **Not live:** it runs against a stand-in (`TodayPreview.kt`) with made-up days for seven
   roles and six situations, in test builds only; nothing is asked from a server.
+- **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
+  person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
+  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
+  list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
+  into `frappe.client` is never made. A real build has Cockpit only while someone is signed in.
 
 - **Inbox** (`core` `Inbox`, `app` `InboxScreen.kt`): what waits for the person's decision, what they decided, and
   where what they sent is now (three views). Waiting: what was rejected back to me first, then what is due today,

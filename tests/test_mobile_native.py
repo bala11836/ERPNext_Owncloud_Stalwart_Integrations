@@ -115,8 +115,10 @@ class MobileNativeTests(unittest.TestCase):
         # The owner's bar of 29 November 2026, in the owner's order.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\("(\w+)"', block, re.M),
                          [('COCKPIT', 'Cockpit'), ('TASKS', 'Tasks'), ('INBOX', 'Inbox'), ('CHAT', 'Chat'), ('MORE', 'More')])
-        # More and Inbox (with the server's, MD 1 Dec) are finished; the others exist in test builds only until their real screens do.
-        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'TASKS', 'CHAT'])
+        # More, Inbox and Cockpit (with the server's: MD 1 Dec, P150) are finished; the others exist in test builds only until their real screens do.
+        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['TASKS', 'CHAT'])
+        # A real build has Inbox and Cockpit only with the server's, never a stand-in.
+        self.assertIn('val serverOnly = { place: Place -> !state.testBuild && (place == Place.INBOX && state.inbox == null || place == Place.COCKPIT && state.cockpit == null) }', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -130,9 +132,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
         self.assertIn('if (server != null) ServerTeamScreen(server, sign', frame)
-        # What runs against a stand-in is in test builds only: Mail, HR, Delegation, Welcome and the Settings preview.
+        # What runs against a stand-in is in test builds only: Mail, Delegation, Welcome and the Settings preview. HR is
+        # real (read only, Release 1): a real build shows it only with the server's.
         test_tools = re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', tool_block, re.M)
-        self.assertEqual(test_tools, ['MAIL', 'HR', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertEqual(test_tools, ['MAIL', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertIn('(it != Tool.HR || state.testBuild || state.hr != null)', frame)
         # More's three groups; the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
@@ -144,7 +148,7 @@ class MobileNativeTests(unittest.TestCase):
         # Mail and HR bring their own way back, so they are drawn before the others; every other tool has its branch.
         self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
         self.assertIn('mail = { leave -> TestParts.Mail(', frame)
-        self.assertIn('if (tool == Tool.HR) {\n        TestParts.Hr(', frame)
+        self.assertIn('if (tool == Tool.HR) {\n        val server = state.hr\n        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)\n        else TestParts.Hr(', frame)
         self.assertIn('if (tool == Tool.ATTENDANCE) {', frame)
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
@@ -189,7 +193,7 @@ class MobileNativeTests(unittest.TestCase):
     def test_tasks_hr_and_the_settings_preview_are_stand_ins_for_test_builds_only(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, testOnly = true, module = "tasks"(, screen = Screen\.\w+)?\)')
-        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, testOnly = true, module = "hr"(, screen = Screen\.\w+)?\)')
+        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, module = "hr"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'SETTINGS\("Settings preview", "[^"]+", R\.drawable\.ic_display, Group\.TEST, testOnly = true\)')
         # The stand-ins keep everything in memory: no storage, no network, no safe.
         for name in ('TasksPreview.kt', 'SettingsPreview.kt'):
@@ -357,7 +361,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertRegex(frame, r'WELCOME\("Welcome preview", "[^"]+", R\.drawable\.ic_key, Group\.TEST, testOnly = true\)')
         # A test-only place or tool needs a test build; the modules setting can only take away, never add.
         self.assertIn('Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }', frame)
-        self.assertIn('(!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null)', frame)
+        self.assertIn('(!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&\n            (it != Tool.HR || state.testBuild || state.hr != null)', frame)
         self.assertEqual(frame.count('.entries.filter {'), 2)
         # The first screen is decided in the rules module, never by the person, and a key on the phone wins.
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8')
@@ -583,8 +587,8 @@ class MobileNativeTests(unittest.TestCase):
         preview = (TEST_ONLY / 'TodayPreview.kt').read_text(encoding='utf-8')
         self.assertNotRegex(preview, r'Safe|SharedPreferences|HttpTransport|Saver|File\(')
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        # Today's stand-in is what Cockpit shows until sign-in exists.
-        self.assertRegex(frame, r'COCKPIT\("Cockpit", "Cockpit", R\.drawable\.ic_cockpit, testOnly = true, module = "cockpit"(, screen = Screen\.\w+)?\)')
+        # Signed in, Cockpit shows the server's figures (P150); Today's stand-in only in a test build without sign-in.
+        self.assertRegex(frame, r'COCKPIT\("Cockpit", "Cockpit", R\.drawable\.ic_cockpit, module = "cockpit"(, screen = Screen\.\w+)?\)')
         screen = (KOTLIN / 'TodayScreen.kt').read_text(encoding='utf-8')
         # A card is a button only when it has somewhere to lead.
         self.assertIn('onClick = if (lead != null) ({ onOpen(lead) }) else null', screen)
@@ -595,14 +599,14 @@ class MobileNativeTests(unittest.TestCase):
         # Every card opens its place (walk F5), and only a place this person is shown.
         self.assertIn('Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools }', leads)
         self.assertIn('Lead.FACES.takeIf { Tool.FACES in tools }', leads)
-        self.assertIn('Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {', frame)
+        self.assertIn('if (server != null) CockpitCardsScreen(server)\n                    else TestParts.Today(open = leads, onOpen = {', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Inbox is in a real build (MD, 1 Dec), but only with the server's: never the stand-in, never without a sign-in.
         self.assertIn('INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX)', frame)
-        self.assertIn('val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }', frame)
+        self.assertIn('val serverOnly = { place: Place -> !state.testBuild && (place == Place.INBOX && state.inbox == null || place == Place.COCKPIT && state.cockpit == null) }', frame)
         self.assertIn('if (server != null) ServerInboxScreen(server, sign, jump = jump', frame)
         # The frame cannot be built without the fingerprint question: it has no default.
         self.assertIn('    sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,', frame)

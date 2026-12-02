@@ -2055,6 +2055,10 @@ Made against: 3.4.2.
   opened under it; the list is laid out as a column (`display:flex`) and the Attributes row (`li.uf-keep`) is drawn
   last in it (`order:99`), so it reads as a header of its own between Manage and Administration. **Upgrade:
   re-check** with Manage open. Test: `tests/test_narrow_layout.py`.
+  Owner, 2 December 2026 (P153): the version line is not shown at all; `li.uf-version` stays hidden and
+  `#uf-dms-version` is no longer written. The Desk's About lists Paperless-ngx with its version
+  (`portal/components.json`). **Upgrade: re-check** that no version line or (i) appears in the pane. Test:
+  `tests/test_desk_top_bar.py` (static).
 
 ### DMS-2 Set-up through the Django shell
 

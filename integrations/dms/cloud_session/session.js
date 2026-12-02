@@ -21,8 +21,7 @@ pngx-app-frame main{padding-top:14px!important}
 @media(max-width:767.98px){#uf-dms-menu{display:grid;place-items:center}pngx-app-frame main{padding-top:52px!important}
 pngx-app-frame #sidebarMenu.show,pngx-app-frame #sidebarMenu.collapsing{position:fixed!important;top:50px!important;left:8px!important;right:auto!important;bottom:auto!important;width:max-content!important;min-width:220px!important;max-width:calc(100vw - 16px)!important;max-height:calc(100dvh - 58px)!important;overflow-y:auto!important;z-index:1035!important;padding:0!important;border:1px solid var(--bs-border-color,#dee2e6);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 pngx-app-frame #sidebarMenu.show{height:auto!important}
-pngx-app-frame #sidebarMenu .sidebar-sticky{height:auto!important;min-height:0!important;padding-top:.5rem!important}
-#uf-dms-version{margin-top:.25rem}}
+pngx-app-frame #sidebarMenu .sidebar-sticky{height:auto!important;min-height:0!important;padding-top:.5rem!important}}
 `;document.head.append(css);
 const go=path=>{history.pushState({},'',path);dispatchEvent(new PopStateEvent('popstate',{state:{}}));};
 const reply=(type,extra)=>window.parent.postMessage(Object.assign({source:'cloud-session',type},extra),DESK);
@@ -47,7 +46,8 @@ if(document.body)add();else document.addEventListener('DOMContentLoaded',add);
 /* Owner, 28 November 2026 (P114): the DMS's left pane inside the Desk. No fold button and a narrower pane;
    Dashboard and Documents stay as they are; "Manage" and "Administration" are drop-downs like the business
    system's menu (their entries open beneath them), and "Attributes" is a drop-down of its own, as Paperless
-   already draws it; the last line names Paperless-ngx and its version without a link. */
+   already draws it. The Paperless-ngx version line is not shown (owner, 2 December 2026); the Desk's About
+   lists Paperless-ngx with its version. */
 (()=>{'use strict';if(window.self===window.top||window.__cloudDmsMenu)return;window.__cloudDmsMenu=true;
 const css=document.createElement('style');css.id='cloud-dms-menu';css.textContent=`
 @media(min-width:768px){
@@ -71,7 +71,7 @@ pngx-app-frame main.col-sidebar-expanded{flex:0 0 calc(100% - 204px)!important;m
 #sidebarMenu .uf-plain-link{pointer-events:none!important;cursor:default!important;text-decoration:none!important;color:inherit!important}
 #sidebarMenu .uf-plain-hide{display:none!important}
 /* Owner, 29 November 2026: Manage, Attributes and Administration are one group of three drop-downs with the same
-   indent, spacing and arrow; no icons in Attributes; the name and version are the last line of the pane. */
+   indent, spacing and arrow; no icons in Attributes. Owner, 2 December 2026: no version line in the pane. */
 #sidebarMenu .nav-group:has(>h6.uf-group){margin-top:0!important;margin-bottom:0!important}
 #sidebarMenu .nav-group:has(>h6.uf-group):not(.nav-group:has(>h6.uf-group)~.nav-group){margin-top:.75rem!important}
 #sidebarMenu ul.uf-group-items{margin-bottom:0!important}
@@ -87,7 +87,6 @@ pngx-app-frame main.col-sidebar-expanded{flex:0 0 calc(100% - 204px)!important;m
 #sidebarMenu .attributes-submenu{margin-left:.6rem!important}
 #sidebarMenu li.uf-version{display:none!important}
 #sidebarMenu .sidebar-sticky{display:flex!important;flex-direction:column;min-height:100%}
-#uf-dms-version{margin-top:auto;padding:1rem 1rem .75rem;font-size:.75rem;color:var(--bs-secondary-color,#6c757d);user-select:text}
 `;document.head.append(css);
 const KEY='cloud-dms-menu-open';let open={};try{open=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch(_){}
 const arrange=()=>{const side=document.getElementById('sidebarMenu');if(!side)return;
@@ -104,8 +103,6 @@ list.classList.toggle('uf-closed',!shown);heading.setAttribute('aria-expanded',S
 /* Attributes: the whole row opens and closes its list, like the two headings; the arrow shows which. */
 const row=side.querySelector('.attributes-row');if(row){const head=side.querySelector('h6.uf-group');if(head)side.style.setProperty('--uf-dms-head',getComputedStyle(head).color);const sub=row.parentElement?.querySelector('.attributes-submenu'),isOpen=!!sub&&sub.classList.contains('show');row.classList.toggle('uf-open',isOpen);row.setAttribute('aria-expanded',String(isOpen));
 if(!row.dataset.ufToggle){row.dataset.ufToggle='1';row.setAttribute('role','button');row.tabIndex=0;const flip=e=>{if(e.target.closest&&e.target.closest('.attributes-expand-btn'))return;e.preventDefault();e.stopPropagation();row.querySelector('.attributes-expand-btn')?.click();setTimeout(arrange,250);};row.addEventListener('click',flip,true);row.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')flip(e);});}}
-/* The last line: the name and version as plain text at the foot of the pane (no links, no update check). */
-const sticky=side.querySelector('.sidebar-sticky'),label=[...side.querySelectorAll('li.uf-version a,li.uf-version div')].map(e=>e.textContent.trim()).find(t=>/^paperless-ngx v[\w.\-]+$/i.test(t));
-if(sticky&&label){let foot=document.getElementById('uf-dms-version');if(!foot||foot.parentElement!==sticky){foot?.remove();foot=document.createElement('div');foot.id='uf-dms-version';sticky.append(foot);}else if(foot!==sticky.lastElementChild)sticky.append(foot);if(foot.textContent!==label)foot.textContent=label;}};
+};
 let queued=false;new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;arrange();});}}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['class']});arrange();
 })();

@@ -19,7 +19,9 @@ Under the owner's go of 2 December 2026 to finish the server side for the trials
   microseconds); a removal carries the highest of the records it closes. The phone ignores a removal lower than the
   alert it shows. Why: a removal goes at normal priority and an alert at high (P158), so a removal can arrive after
   the same thing waited again and would take the new alert away. A record of the server's own, not a time from the
-  phone: a thing waits again only after its earlier record is closed, so the order holds without any counter.
+  phone: a decision (or work) waits for a person again only after their earlier one about the same thing is closed,
+  so the order holds without any counter. The phone does not hide a new alert because of an earlier removal
+  (`waiting` corrects the list; the independent review: a decision and work about one thing would share a mark).
 - **S3:** `team` rows carry `may_ask_reregistration`, computed by the same rule as `face_reregistration_request`
   (`face_sync.may_ask_reregistration`), so the button is offered only where the server takes it.
 - **S1:** API.md gives the type of every `bootstrap.settings` value (yes/no as the words `"yes"`/`"no"`), and a test

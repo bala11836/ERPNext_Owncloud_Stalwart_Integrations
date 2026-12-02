@@ -1556,9 +1556,9 @@ A phone alert is a data-only FCM message (`mobile_push/rules.py`, `message`; wha
 notification service's README). Every message that names a thing by its `mark` (a decision, work, a returned entry,
 and `remove`) also carries `seq`: a whole number written as digits (FCM data values are texts; read it as a 64-bit
 number and compare numbers, never texts). It is the order of the waiting record behind the message (the moment the
-record was made, in microseconds on the server's clock; do not show it as a time). A thing waits again only after
-its earlier record was closed, so a newer alert always has a higher `seq` than every earlier alert and `remove` of
-that mark. A `remove` carries the highest `seq` among the records it closed for the person. A `reminder` has no mark
+record was made, in microseconds on the server's clock; do not show it as a time). A decision (or a piece of work)
+waits for a person again only after their earlier one about the same thing was closed, so the newer alert has a
+higher `seq` than the earlier alert and its `remove`. A `remove` carries the highest `seq` among the records it closed for the person. A `reminder` has no mark
 and no `seq`.
 
 What the app does with it:
@@ -1566,9 +1566,9 @@ What the app does with it:
 - A `remove` whose `seq` is **lower** than the `seq` of the alert shown for that mark is a late removal of an earlier
   alert (a removal goes at normal priority and an alert at high, so it can arrive after the thing waited again):
   ignore it. Equal or higher: take the alert away. A `remove` without `seq` (queued before this release) applies as
-  before.
-- Optionally, remember the highest `seq` removed per mark for a day, and do not show an alert whose `seq` is not
-  higher than it (an alert delayed past its own removal).
+  before, and so does any `remove` for an alert shown without `seq` (one that arrived before this release).
+- Do not hide a new alert because of a removal it came after: an alert is shown as it comes, and `waiting` corrects
+  the list.
 - `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
 
 ## Not on this page

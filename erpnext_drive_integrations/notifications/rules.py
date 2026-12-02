@@ -239,9 +239,10 @@ EPOCH = datetime.datetime(1970, 1, 1)
 
 def sequence(waiting_since):
     """The order of a waiting record among all records of the same mark (S5 on #225, 2 December 2026): the moment it
-    was made, in whole microseconds on the server's clock, as a whole number. A record is made only once the earlier
-    one for the same person and thing is closed (`record_key` allows one open record), so a newer alert always has a
-    higher number than every earlier alert and removal of that mark. An alert carries its record's number; a removal
+    was made, in whole microseconds on the server's clock, as a whole number. A record of one kind is made only once
+    the person's earlier one of that kind about the same thing is closed (`record_key` allows one open record per
+    kind), so a newer alert has a higher number than the earlier alert of its kind and that alert's removal. (A
+    decision and work about the same thing would share a mark; nothing asks for both today.) An alert carries its record's number; a removal
     carries the highest number among the records it closes, so the phone can tell a late removal (lower than the alert
     it shows) from the one meant for that alert. None without a time (nothing is sent then)."""
     if waiting_since is None:

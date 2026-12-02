@@ -42,6 +42,11 @@ language, the identity document checked, who confirmed and who approved, and whe
 - **Suspected sharing** (several re-keys, a fingerprint added again and again): HR reviews the record with the
   person; sharing a phone or fingerprint is a disciplinary matter.
 
+## Daily check-in from the key phone
+Every working day the person checks in with a photo from the phone that holds their key; the face is compared with
+the registered face. At a Poor GPS site a check-in without a location is still allowed, always with the photo and
+the face match. Without a check-in, after the grace window, the person cannot submit, verify, approve or pay.
+
 **Accountability:** everything done with a person's key is that person's. The agreement says so.
 
 Related: [second devices](second-devices.md), [face enrolment and consent](field-face-enrolment-and-consent.md),

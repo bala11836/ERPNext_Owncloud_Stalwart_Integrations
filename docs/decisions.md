@@ -28,7 +28,8 @@ discussion that led to a decision is not repeated here.
   - at enrolment the witness has other people's fingerprints removed from the phone and records that it was done.
 - **Presence:**
   - photo self check-in for everyone, from the key phone, signed by its key; the option of a check-in without a
-    photo, and the site face switch for it, are removed;
+    photo, and the site face switch for it, are removed; at a Poor GPS site a check-in without a location stays
+    allowed, always with the photo and the face match (owner, 2 December 2026);
   - after a grace window from the shift start (an admin setting), a person without a check-in today cannot
     submit, verify, approve or pay;
   - promoters are exempt from check-in, and from the two rules above and below, by an admin control (exempt by

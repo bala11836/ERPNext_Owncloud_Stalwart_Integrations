@@ -23,9 +23,10 @@ import javax.crypto.spec.SecretKeySpec
  * | P2  | either one missing a field or with a wrong type or range      | unreadable: nothing is kept, nothing is wiped              |
  * | P3  | `wipe: true`, or `face_part: false`                           | the faces, the key and the registration go now             |
  * | P4  | no answer for `wipe_after_days` days: by the time since start | the faces go, without a connection and without the key     |
- * |     | within one start of the phone, by its clock after a restart   |                                                            |
- * | P5  | a clock that says less time passed than the phone has run     | no marking until an answer comes (the clock was set back)  |
- * |     | (after a restart; within one start the running time decides)  |                                                            |
+ * |     | within one start of the phone, by its clock after a restart;  |                                                            |
+ * |     | with the start count unknown, the larger of the two           |                                                            |
+ * | P5  | a clock that cannot be trusted: after a restart it says less  | the faces go too (it only ever wipes early; the faces come |
+ * |     | than the time already seen plus the running time since start | back with the next download)                               |
  * | P2a | a state whose `wipe` is true or `face_part` false, the rest   | wiped all the same: a damaged rest never keeps faces       |
  * |     | damaged                                                       |                                                            |
  * | P6  | a challenge that is not 32 bytes of Base64                    | unreadable: no key is made                                 |
@@ -224,19 +225,23 @@ object FacePhone {
     }
 
     /** P4: no answer from the server for [days] days by the phone's clock: the faces go. */
-    fun selfWipeDue(sinceMs: Long?, days: Int): Boolean = sinceMs != null && sinceMs >= days * 86_400_000L
+    /** P4, P5: an answer too old, or a clock that cannot be trusted ([sinceMs] null): the faces go. */
+    fun selfWipeDue(sinceMs: Long?, days: Int): Boolean = sinceMs == null || sinceMs >= days * 86_400_000L
 
     /**
-     * P4, P5: how long since the last answer, by what the phone can trust; null when its clock was set back. Within one
-     * start of the phone ([bootThen] equals [bootNow], or either is unknown and the running time went on) the time
-     * since start decides, whatever the clock says. After a restart the phone has run at least [upNow] since the
-     * answer, so a clock that says less was set back (a minute of slack).
+     * P4, P5: how long since the last answer, by what the phone can trust; null when it cannot be trusted.
+     * - Within one start of the phone ([bootThen] equals [bootNow]) the time since start decides, whatever the clock.
+     * - With either start count unknown (-1): the larger of the running time (when it went on) and the clock, so it only
+     *   ever wipes early.
+     * - After a restart the phone has run at least [seenMs] (the time already seen since the answer, kept at every
+     *   check) plus [upNow] since it: a clock that says less (a minute of slack) was set back.
      */
-    fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int): Long? {
-        val sameStart = bootThen == bootNow || bootThen < 0 || bootNow < 0
-        if (sameStart && upNow >= upThen) return upNow - upThen
+    fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int, seenMs: Long = 0): Long? {
         val wall = wallNow - wallThen
-        return if (wall < upNow - 60_000L) null else wall
+        val up = (upNow - upThen).takeIf { it >= 0 }
+        if (bootThen < 0 || bootNow < 0) return maxOf(up ?: Long.MIN_VALUE, wall).takeIf { it >= 0 }?.let { maxOf(it, seenMs) }
+        if (bootThen == bootNow && up != null) return up
+        return if (wall < seenMs + upNow - 60_000L) null else wall
     }
 
     /** P5: the phone's clock reads earlier than the last answer (a minute of slack): it was set back. */

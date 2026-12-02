@@ -243,6 +243,8 @@ class PhoneFacesTest {
     @Test
     fun aKeyThatCannotReceiveFacesRegistersAgainWithRsa() {
         registeredWithFaces()
+        var outbox = false
+        PhoneFaces.onWipe += { outbox = true }
         val s = Server()
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
         s.on(FacePhone.DOWNLOAD, no(417, "phone_key_unsupported"), { Reply.Answer(200, null, page(listOf("E1"), version = 10)) })
@@ -251,11 +253,14 @@ class PhoneFacesTest {
         PhoneFaces.contactNow(app, s.line)
         assertEquals(listOf(false, true), key.madeRsa)
         assertEquals(setOf("E1"), PhoneFaces.faces(app)!!.workers.keys)
+        assertFalse("the waiting captures survive registering again", outbox)
     }
 
     @Test
     fun aPhoneTheServerForgotOrWhoseKeyIsGoneRegistersAgain() {
         registeredWithFaces()
+        var outbox = false
+        PhoneFaces.onWipe += { outbox = true }
         val s = Server()
         s.on(FacePhone.STATUS, no(417, "phone_not_registered"))
         s.on(FacePhone.CHALLENGE, challenge, challenge)
@@ -269,6 +274,7 @@ class PhoneFacesTest {
         PhoneFaces.contactNow(app, s.line)
         assertEquals(setOf("E6"), PhoneFaces.faces(app)!!.workers.keys)
         assertEquals(3, key.madeRsa.size)
+        assertFalse("the waiting captures survive registering again", outbox)
     }
 
     @Test
@@ -293,13 +299,82 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun aClockSetBackAfterARestartStopsMarking() {
+    fun aClockSetBackAfterARestartWipes() {
         registeredWithFaces()
         clock.boot = 4
         clock.up = 3 * day
         clock.wall += day // one day by the clock, but the phone has run three
         assertFalse(PhoneFaces.markable(app))
-        assertFalse("not wiped: an answer clears it", PhoneFaces.wipeIfTooOld(app))
+        assertTrue("a clock that cannot be trusted wipes (the faces come back with the next download)", PhoneFaces.wipeIfTooOld(app))
+        assertNull(PhoneFaces.faces(app))
+    }
+
+    @Test
+    fun theTimeAlreadySeenCatchesAClockSetBackAfterARestart() {
+        registeredWithFaces()
+        clock.up += 4 * day
+        PhoneFaces.checkAgeNow(app) // four days seen, not yet seven
+        assertNotNull(PhoneFaces.faces(app))
+        // Restarted: running for one day, and the clock says only two days since the answer (it must be five or more).
+        clock.boot = 4
+        clock.up = day
+        clock.wall += 2 * day
+        PhoneFaces.checkAgeNow(app)
+        assertNull(PhoneFaces.faces(app))
+        assertEquals("No answer from the server for too long: the faces on this phone were deleted. Connect to get them again.", PhoneFaces.now.value.words)
+    }
+
+    @Test
+    fun noWipeRightAfterInstall() {
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(PhoneFaces.wipeIfTooOld(app))
+        assertFalse(PhoneFaces.markable(app))
+    }
+
+    @Test
+    fun aThrowingHookNeverStopsTheWipeAndTheLastSyncComesFirst() {
+        registeredWithFaces()
+        val order = mutableListOf<String>()
+        PhoneFaces.beforeRoleWipe += { order += "last sync"; error("the outbox failed") }
+        PhoneFaces.onWipe += { order += "outbox wiped"; error("this one failed too") }
+        PhoneFaces.onWipe += { order += "second wipe hook" }
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer(facePart = false, wipe = true)))
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(listOf("last sync", "outbox wiped", "second wipe hook"), order)
+        assertNull(PhoneFaces.faces(app))
+        assertFalse(PhoneFaces.markable(app))
+    }
+
+    @Test
+    fun aLockBetweenPagesStopsTheContact() {
+        registeredWithFaces()
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        s.on(FacePhone.DOWNLOAD, { Reply.Answer(200, null, page(listOf("E3"), version = 10, next = "E3")) }, { Reply.Answer(200, null, page(listOf("E4"), version = 10, after = "E3")) })
+        s.onCall = { m -> if (m == FacePhone.DOWNLOAD) Session.lock() }
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals("one page asked, then the lock stopped it", 1, s.calls.count { it == FacePhone.DOWNLOAD })
+        Session.open(ByteArray(32) { 7 })
+        assertEquals(setOf("E1", "E2"), PhoneFaces.faces(app)!!.workers.keys)
+    }
+
+    @Test
+    fun registeringAgainWithRsaAfterTheRegisterRefusesTheKey() {
+        val s = Server()
+        s.on(FacePhone.CHALLENGE, challenge, challenge)
+        s.on(FacePhone.REGISTER, no(417, "phone_key_unsupported"), registered)
+        s.on(FacePhone.DOWNLOAD, { Reply.Answer(200, null, page(listOf("E1"))) })
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(listOf(false, true), key.madeRsa)
+        assertNotNull(PhoneFaces.faces(app))
+        // A full wipe (sign-out, another person) asks the chip anew; registering again keeps RSA.
+        PhoneFaces.wipe(app)
+        s.on(FacePhone.CHALLENGE, challenge)
+        s.on(FacePhone.REGISTER, registered)
+        s.on(FacePhone.DOWNLOAD, { Reply.Answer(200, null, page(listOf("E1"))) })
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(listOf(false, true, false), key.madeRsa)
     }
 
     @Test
@@ -372,6 +447,36 @@ class PhoneFacesTest {
         assertEquals(FilesNow.Kind.READY, FaceFiles.runNow(app, files(once), false, Env()).kind)
         FaceFiles.deleteAll(app)
         assertEquals(FaceAddon.DAMAGED, FaceFiles.runNow(app, files({ _, _, _ -> Fetched.RangeRefused }), false, Env()).words)
+    }
+
+    @Test
+    fun aMoveToMobileDataAfterTheFirstFileStopsAndAsks() {
+        FaceFiles.pins = emptyMap()
+        val env = Env()
+        var asked = 0
+        val switching = { name: String, part: File, size: Long -> asked++; env.metered = true; whole(name, part, size) }
+        val now = FaceFiles.runNow(app, files(switching), false, env)
+        assertEquals(FilesNow.Kind.ASK_DATA, now.kind)
+        assertEquals(1, asked)
+        assertTrue(now.done > 0)
+    }
+
+    @Test
+    fun aWholeThatIsShortIsDamaged() {
+        FaceFiles.pins = emptyMap()
+        val now = FaceFiles.runNow(app, files({ _, part, _ -> part.writeBytes("x".toByteArray()); Fetched.Whole }), false, Env())
+        assertEquals(FaceAddon.DAMAGED, now.words)
+    }
+
+    @Test
+    fun aPartOfAnOlderFileIsNeverContinued() {
+        FaceFiles.pins = emptyMap()
+        val parts = File(FaceFiles.dir(app), "parts").apply { mkdirs() }
+        val old = File(parts, "${"0".repeat(64)}.part").apply { writeText("older file") }
+        val started = mutableListOf<Long>()
+        FaceFiles.runNow(app, files({ name, part, size -> started += part.length(); whole(name, part, size) }), false, Env())
+        assertFalse(old.exists())
+        assertTrue("every file asked from its own start", started.all { it == 0L })
     }
 
     @Test

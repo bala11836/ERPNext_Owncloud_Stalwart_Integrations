@@ -116,6 +116,11 @@ object PhoneFaces {
     private const val ANSWERED_BOOT = "answered_boot"
     private const val WIPE_DAYS = "wipe_after_days"
     private const val RSA_ONLY = "rsa_only"
+    private const val SEEN = "seen_since_answer"
+
+    /** A hook before a wipe may take at most this long (S-3); then the wipe goes on. */
+    private const val HOOK_SECONDS = 30L
+    private val hooks = Executors.newCachedThreadPool()
 
     /** ponytail: 200 workers a page; 500 pages is 100,000 workers. A server that pages on beyond it is not trusted. */
     private const val MOST_PAGES = 500
@@ -139,10 +144,15 @@ object PhoneFaces {
     val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
     /**
-     * G4 (owner, 1 Dec): the server's answer says wipe (`wipe: true` / `face_part: false`): run on the contact's thread
-     * just before the wipe, while the server answers, so the outbox can send its last `face_sync` (a removed
-     * supervisor's captures taken before the removal are still accepted and go to the project manager; a removed
-     * phone's sync is refused by the server). Not run for a refusal code, a sign-out or the self-wipe.
+     * G4 (owner, 1 Dec): the server's answer says wipe (`wipe: true` / `face_part: false`): each hook runs just before
+     * the wipe, while the server answers, so the outbox can send its last `face_sync` (a removed supervisor's captures
+     * taken before the removal are still accepted and go to the project manager). Each gets at most 30 seconds and its
+     * own error handling; then the wipe goes on whatever it did. Not run for a refusal code, a sign-out or the self-wipe.
+     *
+     * **For the outbox piece:** the state alone does not tell a removed phone (`face_phone_revoke`) from an ended role
+     * (both answer `face_part: false`, `wipe: true`; a field that tells them apart is asked of sir, 2 Dec). So the hook
+     * first sends an empty `face_sync` batch (no captures, no attempts) and uploads the waiting captures only when that
+     * is not refused `phone_revoked`; a removed phone uploads nothing.
      */
     val beforeRoleWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
@@ -203,6 +213,7 @@ object PhoneFaces {
             putLong(ANSWERED_UP, clock.up(context))
             putInt(ANSWERED_BOOT, clock.boot(context))
             putInt(WIPE_DAYS, answer.state.wipeAfterDays)
+            putLong(SEEN, 0)
         }
     }
 
@@ -254,7 +265,7 @@ object PhoneFaces {
     private fun sinceAnswer(context: Context): Long? {
         val p = prefs(context)
         if (!p.contains(ANSWERED)) return null
-        return FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), p.getLong(ANSWERED_UP, Long.MAX_VALUE), p.getInt(ANSWERED_BOOT, -1), clock.wall(context), clock.up(context), clock.boot(context))
+        return FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), p.getLong(ANSWERED_UP, Long.MAX_VALUE), p.getInt(ANSWERED_BOOT, -1), clock.wall(context), clock.up(context), clock.boot(context), p.getLong(SEEN, 0))
     }
 
     /**
@@ -262,22 +273,37 @@ object PhoneFaces {
      * back (P5), and the last answer is younger than `wipe_after_days` (P4). The sync limit is the next piece's.
      */
     fun markable(context: Context): Boolean {
-        val since = sinceAnswer(context) ?: return false
+        val since = sinceAnswer(context)
         if (FacePhone.selfWipeDue(since, prefs(context).getInt(WIPE_DAYS, 1))) return false
         val h = held(context) ?: return false
         return !h.answer.state.mustWipe && faces(context) != null
     }
 
     /**
-     * P3, P4, P8: the faces, the registration, the key and what the next piece registered go. Works while locked.
-     * The downloaded face files stay: they are public models and are deleted only when the role needs none (FaceFiles).
+     * P3, P4, P8, sign-out: everything face of this phone goes: the faces, the registration, the key, what the next
+     * piece registered in [onWipe] (its waiting captures), and the choice of RSA (the next person's chip is asked
+     * anew). Works while locked. What starts the self-wipe (the answer's time) is removed last, so a wipe cut short is
+     * done again at the next start. The downloaded face files stay: public models, deleted only when the role needs
+     * none (FaceFiles).
      */
     @Synchronized
     fun wipe(context: Context) {
         val app = context.applicationContext
         wipes++
         dir(app).deleteRecursively()
-        prefs(app).edit(commit = true) { remove(ANSWERED); remove(ANSWERED_UP); remove(ANSWERED_BOOT); remove(WIPE_DAYS) }
+        deleteKey()
+        for (more in onWipe) {
+            // Each on its own: one failing hook never keeps the rest (or the wipe) from happening.
+            try {
+                more(app)
+            } catch (e: Exception) {
+                Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
+            }
+        }
+        prefs(app).edit(commit = true) { remove(RSA_ONLY); remove(SEEN); remove(WIPE_DAYS); remove(ANSWERED_UP); remove(ANSWERED_BOOT); remove(ANSWERED) }
+    }
+
+    private fun deleteKey() {
         try {
             key.delete()
         } catch (e: GeneralSecurityException) {
@@ -285,14 +311,19 @@ object PhoneFaces {
         } catch (e: IOException) {
             Log.e(TAG, "the face key could not be deleted", e)
         }
-        for (more in onWipe) more(app)
     }
 
-    /** A wipe inside a contact that goes on (registering again): the guard is re-armed under the same lock (N4). */
+    /**
+     * S-4: registering again (`phone_not_registered`, a lost key, the switch to RSA): only the faces, the registration
+     * and the key go. The outbox's waiting captures ([onWipe]) stay, so do the choice of RSA and the self-wipe's clock.
+     * Refused when a wipe came since the contact began (N4); under the same lock as [wipe].
+     */
     @Synchronized
-    private fun wipeAndGoOn(context: Context) {
-        wipe(context)
-        contactOf = wipes
+    private fun dropRegistration(context: Context) {
+        if (contactOf != wipes) throw IOException("wiped while the contact ran")
+        File(dir(context), PHONE).delete()
+        File(dir(context), FACES).delete()
+        deleteKey()
     }
 
     /**
@@ -301,9 +332,14 @@ object PhoneFaces {
      */
     fun wipeIfTooOld(context: Context, wipeAll: (Context) -> Unit = { FaceKit.withdraw(it) }): Boolean {
         val p = prefs(context)
+        // Nothing answered yet (a new install, after a wipe): nothing to wipe.
         if (!p.contains(ANSWERED)) return false
         val since = sinceAnswer(context)
-        if (!FacePhone.selfWipeDue(since, p.getInt(WIPE_DAYS, 1))) return false
+        if (!FacePhone.selfWipeDue(since, p.getInt(WIPE_DAYS, 1))) {
+            // S-2: the time seen so far is kept, so a clock set back after a restart is caught.
+            if (since != null && since > p.getLong(SEEN, 0)) p.edit(commit = true) { putLong(SEEN, since) }
+            return false
+        }
         wipeAll(context)
         return true
     }
@@ -311,8 +347,16 @@ object PhoneFaces {
     /** [wipeIfTooOld] off the main thread (it may delete files and the key). */
     fun checkAge(context: Context) {
         val app = context.applicationContext
-        worker.execute {
+        worker.execute { checkAgeNow(app) }
+    }
+
+    /** [checkAge]'s step on the calling thread, never throwing (the tests call it directly). */
+    internal fun checkAgeNow(app: Context) {
+        try {
             if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "the self-wipe check", e)
+            said(FilesNow.Kind.STOPPED, "The phone could not check how old its faces are. It checks again at the next start.")
         }
     }
 
@@ -390,7 +434,7 @@ object PhoneFaces {
         if (reply.status !in 200..299) {
             // The server forgot this phone: register again now.
             if (reply.fields["code"] == "phone_not_registered") {
-                wipeAndGoOn(app)
+                dropRegistration(app)
                 return register(app, line, device)
             }
             return false.also { refused(app, reply) }
@@ -403,14 +447,33 @@ object PhoneFaces {
         val answer = FacePhone.answer(fields, ::jsonOf)
         if (answer == null || answer.state.mustWipe) {
             if (answer == null && !FacePhone.saysWipe(fields, ::jsonOf)) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
-            // G4: the outbox may send its last sync first (the state does not tell a removed phone from an ended role;
-            // the server refuses the sync of a removed phone, and accepts a removed supervisor's earlier captures).
-            for (last in beforeRoleWipe) last(app)
-            FaceKit.withdraw(app)
+            // G4: the outbox may send its last sync first ([beforeRoleWipe]); the wipe follows whatever the hooks do.
+            try {
+                for (last in beforeRoleWipe) lastSync(app, last)
+            } finally {
+                FaceKit.withdraw(app)
+            }
             return false.also { said(FilesNow.Kind.STOPPED, "Face work was removed from this phone. Its faces were deleted. Ask HR if this is wrong.") }
         }
         keep(app, phone, fields, answer)
         return true
+    }
+
+    /** One [beforeRoleWipe] hook, on its own thread, for at most [HOOK_SECONDS]; its failure is logged, never kept. */
+    private fun lastSync(app: Context, hook: (Context) -> Unit) {
+        val job = hooks.submit { hook(app) }
+        try {
+            job.get(HOOK_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            job.cancel(true)
+            Log.e(TAG, "a last-sync hook took too long; the wipe goes on", e)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            Log.e(TAG, "a last-sync hook failed; the wipe goes on", e)
+        } catch (e: InterruptedException) {
+            job.cancel(true)
+            Thread.currentThread().interrupt()
+            Log.e(TAG, "interrupted while the last sync ran; the wipe goes on", e)
+        }
     }
 
     private fun register(app: Context, line: FaceLine, device: String, retried: Boolean = false): Boolean {
@@ -435,6 +498,8 @@ object PhoneFaces {
             if (reply.fields["code"] == "phone_key_unsupported" && !retried && rsaFromNowOn(app)) return register(app, line, device, retried = true)
             return false.also { refused(app, reply) }
         }
+        // A wipe in the answer counts first, even when the record's name is missing or damaged.
+        if (FacePhone.saysWipe(reply.fields, ::jsonOf)) return taken(app, reply.fields["phone"].orEmpty(), reply.fields)
         val (phone, _) = FacePhone.registered(reply.fields, ::jsonOf) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
         return taken(app, phone, reply.fields)
     }
@@ -457,7 +522,7 @@ object PhoneFaces {
         if (!key.exists()) {
             // The key is gone (a wipe raced, the chip was reset): register again with a new one.
             if (again) return
-            wipeAndGoOn(app)
+            dropRegistration(app)
             if (register(app, line, deviceId(app))) facesStep(app, line, again = true)
             return
         }
@@ -480,7 +545,7 @@ object PhoneFaces {
                 if (reply.status !in 200..299) {
                     // "Register the phone again" (the server's sentence): the key cannot receive faces; RSA from now on.
                     if (reply.fields["code"] == "phone_key_unsupported" && !again && rsaFromNowOn(app)) {
-                        wipeAndGoOn(app)
+                        dropRegistration(app)
                         if (register(app, line, device)) facesStep(app, line, again = true)
                         return
                     }

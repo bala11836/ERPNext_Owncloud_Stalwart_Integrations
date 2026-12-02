@@ -111,7 +111,7 @@ class FacePhoneTest {
         val day = 86_400_000L
         assertFalse(FacePhone.selfWipeDue(7 * day - 1, 7))
         assertTrue(FacePhone.selfWipeDue(7 * day, 7))
-        assertFalse("a clock set back never counts as time passed", FacePhone.selfWipeDue(null, 7))
+        assertTrue("a clock that cannot be trusted wipes (only ever early)", FacePhone.selfWipeDue(null, 7))
         // Within one start the running time decides: a clock moved back changes nothing.
         assertEquals(8 * day, FacePhone.sinceAnswer(10 * day, 1_000, 5, 0, 8 * day + 1_000, 5))
         // After a restart the clock decides, as long as it is not behind the phone's running time.
@@ -124,6 +124,15 @@ class FacePhoneTest {
         // Restarted, running for 3 days, but the clock says only 1 day since the answer: set back.
         val back = FacePhone.sinceAnswer(10 * day, 5 * day, 5, 11 * day, 3 * day, 6)
         assertTrue(FacePhone.clockSetBack(back))
+        assertTrue("and it wipes", FacePhone.selfWipeDue(back, 7))
+        // Two days were already seen before the restart; the clock says three, the phone ran two since: set back.
+        assertTrue(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 13 * day, 2 * day, 6, seenMs = 2 * day)))
+        assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 14 * day + 60_000, 2 * day, 6, seenMs = 2 * day)))
+        // The start count unknown, and a restart: the larger of the running time and the clock.
+        assertEquals("the clock is larger", 8 * day, FacePhone.sinceAnswer(day, 9 * day, -1, 9 * day, 60_000, -1))
+        assertEquals("the running time is larger", 3 * day, FacePhone.sinceAnswer(10 * day, 1_000, -1, 9 * day, 3 * day + 1_000, 6))
+        assertEquals("the time already seen", 4 * day, FacePhone.sinceAnswer(10 * day, 5 * day, -1, 10 * day, 1_000, 6, seenMs = 4 * day))
+        assertTrue("nothing usable at all", FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, -1, 9 * day, 1_000, 6)))
         assertTrue("a clock before the answer", FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 9 * day, 1_000, 6)))
         assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 13 * day, 3 * day - 60_000, 6)))
     }

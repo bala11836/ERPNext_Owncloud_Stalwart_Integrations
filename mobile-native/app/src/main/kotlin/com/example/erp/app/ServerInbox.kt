@@ -101,6 +101,10 @@ internal object InboxIds {
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
 
+    /** Whether a decision under [key] is still unanswered for good (a lost answer, busy, still running). */
+    @Synchronized
+    fun has(key: String): Boolean = key in ids
+
     @Synchronized
     fun forget(key: String) {
         ids.remove(key)

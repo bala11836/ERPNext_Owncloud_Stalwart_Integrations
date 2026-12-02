@@ -50,6 +50,10 @@ class ServerApprovalsTest {
 
     private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
     private val signed = mutableListOf<String>()
+
+    /** Set: the fingerprint question stays open until the test answers it. */
+    private var holdFingerprint = false
+    private var held: ((Boolean, String?) -> Unit)? = null
     private val opened = mutableListOf<WaitingItem>()
 
     private class Call(val method: String, val args: Map<String, String?>)
@@ -119,7 +123,7 @@ class ServerApprovalsTest {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = server),
-                    { what, done -> signed += what; done(true, null) },
+                    { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = {}, onOpenItem = { opened += it },
                 )
@@ -273,6 +277,90 @@ class ServerApprovalsTest {
         shown("Payment to approve")
         assertEquals(0, sent.size)
         assertEquals(emptyList<String>(), signed)
+    }
+
+    @Test
+    fun aTitleCannotPoseAsTheAmount() {
+        oneReply = Reply.Answer(200, fields = fields("Payment Entry", "payment") + ("title" to "Cement 50 bags\n\n\n\n\n\u202E₹4,500.00"))
+        show()
+        jump()
+        waitFor("Cement 50 bags")
+        // One short line, the hidden character gone: it reads as the title it is, under it the real amount.
+        shown("Cement 50 bags ₹4,500.00")
+        assertEquals(1, compose.onAllNodesWithText("Cement 50 bags ₹4,500.00").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("\n", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("\u202E", substring = true).fetchSemanticsNodes().size)
+        shown("₹1,50,000.00")
+        look()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        assertEquals(listOf("Approve payment ₹1,50,000.00: Cement 50 bags ₹4,500.00"), signed)
+    }
+
+    @Test
+    fun aLateFingerprintForAPageNoLongerShownSendsNothing() {
+        holdFingerprint = true
+        openItem()
+        approve()
+        compose.waitUntil(WAIT_MS) { held != null }
+        // An alert for another approval is tapped while the question is open: its page takes the place.
+        jump(kinds[1].first, About.PURCHASE)
+        waitFor("Title of purchase")
+        absent("Title of payment")
+        // The fingerprint answers afterwards, for the page that is gone.
+        held!!(true, null)
+        compose.waitForIdle()
+        assertEquals("nothing is sent for a page no longer shown", 0, sent.size)
+        shown("Title of purchase")
+    }
+
+    @Test
+    fun p18b_signedOutSaysSignInAgainAndOffersNoTryAgain() {
+        answers += Reply.Answer(401, "Please sign in again.")
+        openItem()
+        approve()
+        waitFor("You are signed out. Sign in again")
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        // Reading an item while signed out says the same, without a Try again that could only fail again.
+        tap("Back to the list")
+        oneReply = Reply.Answer(401)
+        tap("Payment to approve")
+        waitFor(OtherApprovals.SIGNED_OUT)
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun p18_aReopenedDocumentWithALostAnswerAsksFirstAndTheDoneOneIsNotSentAgain() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved"}}]"""))
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        waitFor("Waiting for me")
+        tap("Payment to approve")
+        waitFor("Done: Approve. It is now “Approved”.")
+        assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
+        assertEquals("nothing is sent again", 1, sent.size)
+        absent("with your fingerprint")
+    }
+
+    @Test
+    fun p18_aReopenedDocumentWithALostAnswerNotDoneIsDecidedAgainWithTheSameId() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        waitFor("Waiting for me")
+        tap("Payment to approve")
+        waitFor("Your earlier decision (Approve) did not reach the server, or its answer was lost.")
+        assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
+        approve()
+        waitSent(2)
+        waitFor("Done: Approve.")
+        assertEquals(sent[0].args, sent[1].args)
     }
 
     @Test

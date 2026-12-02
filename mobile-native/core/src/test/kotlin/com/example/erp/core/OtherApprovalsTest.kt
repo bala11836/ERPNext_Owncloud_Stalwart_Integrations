@@ -109,6 +109,15 @@ class OtherApprovalsTest {
             assertFalse(OtherApprovals.rowLine(hidden, now).contains("₹"))
             assertEquals("The amount is hidden from you, so it cannot be decided in the app. Open this on the web for now.", OtherApprovals.notHere(hidden))
         }
+        // Payment and petty cash are money whatever the document type (fail closed): an unknown type too.
+        for (about in listOf("payment", "petty_cash")) {
+            val other = item("doctype" to "Some New Voucher", "about" to about, "amount" to null)
+            assertTrue(about, OtherApprovals.amountHidden(other))
+            assertEquals("Amount hidden from you", OtherApprovals.amountLine(other))
+            assertTrue(OtherApprovals.notHere(other)!!.startsWith("The amount is hidden from you"))
+        }
+        // A purchase may be a Material Request, which has no amount: nothing is said hidden.
+        assertFalse(OtherApprovals.amountHidden(item("doctype" to "Material Request", "about" to "purchase", "amount" to null)))
         // A type without an amount (leave, a material request) shows none, and says nothing is hidden.
         val leave = item("doctype" to "Leave Application", "about" to "leave", "amount" to null, "currency" to null)
         assertFalse(OtherApprovals.amountHidden(leave))
@@ -132,6 +141,14 @@ class OtherApprovalsTest {
         assertEquals("You cannot decide this one now. Open it on the web if you think you should.", OtherApprovals.notHere(item("actions" to emptyList<String>())))
         assertNull(OtherApprovals.notHere(item()))
         assertTrue(item("own" to "true").own)
+    }
+
+    @Test
+    fun p8b_twoActionsThatReadTheSameMakeTheItemUnreadable() {
+        for (pair in listOf(listOf("Approve", "Approve\u202E"), listOf("Approve", "Approve\n"), listOf("Approve", "Approve"), listOf("Pay", " Pay "))) {
+            assertNull(pair.toString(), OtherApprovals.item(raw("actions" to pair)))
+        }
+        assertNotNull(OtherApprovals.item(raw("actions" to listOf("Approve", "Approve partly"))))
     }
 
     @Test
@@ -240,11 +257,14 @@ class OtherApprovalsTest {
 
     @Test
     fun p18_aLostOrDamagedAnswerKeepsTheId() {
-        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED, Outcome.NOT_SIGNED_IN)) {
+        for (outcome in listOf(Outcome.NO_CONNECTION, Outcome.SERVER_FAILED)) {
             val said = OtherApprovals.said("Approve", result(outcome, NO_ANSWER), null, null, now)
             assertTrue(said.keepId)
             assertEquals(NO_ANSWER, said.sentence)
         }
+        // The same document reopened: the line before the buttons are offered again.
+        assertEquals("Your earlier decision (Approve) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once.",
+            OtherApprovals.resumed("Approve\n"))
         // A 200 that is neither `done` nor `queued` is damaged: it may have been done.
         for (fields in listOf(arrayOf("state" to "Approved"), arrayOf("code" to "ok"))) {
             val said = OtherApprovals.said("Approve", result(Outcome.SAVED, "Saved.", *fields), null, null, now)
@@ -252,6 +272,16 @@ class OtherApprovalsTest {
             assertTrue(said.keepId)
             assertFalse(said.done)
         }
+    }
+
+    @Test
+    fun p18b_signedOutSaysSignInAgainWithoutTryAgain() {
+        val words = "You are signed out. Sign in again; nothing was saved."
+        val said = OtherApprovals.said("Approve", result(Outcome.NOT_SIGNED_IN, words), null, null, now)
+        assertEquals(words, said.sentence)
+        assertFalse(said.keepId)
+        assertFalse(said.done)
+        for (status in listOf(401, 302, 303)) assertEquals(OtherOpen.Refused(OtherApprovals.SIGNED_OUT, web = false), OtherApprovals.refusal(status, null))
     }
 
     private val done = RequestStatus(true, RequestProgress.DONE, 90)

@@ -29,6 +29,8 @@ import com.example.erp.core.OtherApprovals
 import com.example.erp.core.OtherItem
 import com.example.erp.core.OtherOpen
 import com.example.erp.core.Reply
+import com.example.erp.core.RequestProgress
+import com.example.erp.core.RequestStatus
 import com.example.erp.core.Requests
 import com.example.erp.core.Said
 import com.example.erp.core.SaveResult
@@ -109,11 +111,14 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
         return OtherAnswer(result, refused?.get("code"), ServerAttendance.nested(refused?.get("now")) as? Map<*, *>)
     }
 
-    /** P19, P20: the first answer of the decision sent with [id], when the server has one. */
-    fun firstAnswer(id: String): Map<*, *>? {
+    /** P19, P20: `request_status` of [id], and the first answer of the decision sent with it when the server has one. */
+    fun status(id: String): Pair<RequestStatus?, Map<*, *>?> {
         val reply = get(Requests.STATUS, Requests.statusArgs(id))
-        return OtherApprovals.firstAnswer(Requests.status(reply), ServerAttendance.nested((reply as? Reply.Answer)?.fields?.get("found")))
+        val status = Requests.status(reply)
+        return status to OtherApprovals.firstAnswer(status, ServerAttendance.nested((reply as? Reply.Answer)?.fields?.get("found")))
     }
+
+    fun firstAnswer(id: String): Map<*, *>? = status(id).second
 
     private companion object {
         /** `approval`'s fields that are a list or an object; every other field is read as the text it came as. */
@@ -151,6 +156,8 @@ internal fun ApprovalPage(
     val busy = asking || sending
     var trouble by remember(row.mark) { mutableStateOf<String?>(null) }
     var said by remember(row.mark) { mutableStateOf<Pair<String, Said>?>(null) }
+    // P18: an earlier decision of this version whose answer was lost, and was not found done.
+    var resumed by remember(row.mark) { mutableStateOf<String?>(null) }
     // A fingerprint answer that comes after the page went sends nothing.
     val shown = remember(row.mark) { AtomicBoolean(true) }
     DisposableEffect(row.mark) { onDispose { shown.set(false) } }
@@ -158,7 +165,26 @@ internal fun ApprovalPage(
     BackHandler(onBack = back)
     LaunchedEffect(row.mark, readCount) {
         open = null
-        open = withContext(Dispatchers.IO) { server.open(row.doctype, row.name) }
+        val got = withContext(Dispatchers.IO) { server.open(row.doctype, row.name) }
+        // P18: a decision on this version whose answer was lost (its request ID is still kept): what became of it is
+        // asked first, with that same ID, before any button is offered again.
+        val doc = (got as? OtherOpen.Shown)?.item
+        val earlier = doc?.actions?.firstOrNull { InboxIds.has(OtherApprovals.idKey(doc, it)) }
+        if (doc != null && earlier != null) {
+            val key = OtherApprovals.idKey(doc, earlier)
+            val (status, first) = withContext(Dispatchers.IO) { server.status(InboxIds.of(key)) }
+            val accepted = first?.let { OtherApprovals.accepted(earlier, it) }
+            when {
+                accepted != null -> {
+                    InboxIds.forget(key)
+                    said = earlier to accepted
+                    onDecided()
+                }
+                status?.state == RequestProgress.IN_PROGRESS -> said = earlier to Said(Requests.sentence("in_progress")!!, false, keepId = true)
+                else -> resumed = OtherApprovals.resumed(earlier)
+            }
+        }
+        open = got
     }
     val item = (open as? OtherOpen.Shown)?.item
     // "I have looked" belongs to one version of one document.
@@ -226,7 +252,7 @@ internal fun ApprovalPage(
                     if (got.web) web()
                     OutlineButton("Back to the list", back)
                 }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence, sending, trouble, seen, { seen = it }, { decide(it, again = false) }, web, back)
+                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, sending, trouble, seen, { seen = it }, { decide(it, again = false) }, web, back)
             }
         }
     }
@@ -238,7 +264,8 @@ private fun Shown(
     onAction: (String) -> Unit, web: @Composable () -> Unit, back: () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
-    Text(item.title, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
+    // The sender wrote the title: one short line, no hidden characters, so it cannot pose as the amount below it.
+    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleLarge, color = Look.Ink)
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
     else OtherApprovals.amount(item)?.let { Text(it, style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
     Panel {

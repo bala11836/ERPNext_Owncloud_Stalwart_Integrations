@@ -19,9 +19,10 @@ import java.time.LocalDateTime
  * | P3  | a `waiting` row about payment, purchase, leave, petty cash, store | opens on the phone: `approval` read live ([opensHere])         |
  * | P4  | `about` null or a code this app does not know (also in `approval`'s answer) | "Open this on the web for now.", never a guess    |
  * | P5  | `amount` decimal text with `currency`                        | through Money: ₹1,50,000.00; another currency by its code; exact   |
- * | P6  | `amount` null on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim) | "Amount hidden from you", never 0; no decision in the app |
+ * | P6  | `amount` null on a type that has one (Payment Entry, Purchase Order, Purchase Invoice, Expense Claim), or on any payment or petty cash | "Amount hidden from you", never 0; no decision in the app (a purchase may be a Material Request, which has none) |
  * | P7  | `amount` that is not a decimal                               | the item is unreadable                                             |
  * | P8  | `own` true, or no `actions`                                  | no button; the sentence says why                                   |
+ * | P8b | two `actions` that read the same once made one short line    | the item is unreadable: a button must name one action only         |
  * | P9  | the buttons                                                  | exactly `actions`, in their order, only after "I have looked at everything above" |
  * | P10 | the fingerprint question                                     | the action, the kind, the amount, the title (one short line, no hidden characters) |
  * | P11 | the fields sent                                              | `doctype`, `name`, `action`, `version`, `state` (when known), `request_id` |
@@ -31,10 +32,11 @@ import java.time.LocalDateTime
  * | P15 | 417 `changed` with `now`                                     | read again and asked again ("I have looked" anew); the ID is spent |
  * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; Try again with the SAME request ID            |
  * | P17 | `own_document`, `not_allowed`, `not_through_workflow`, `refused`, `own_screen`, `no_workflow`, `not_found`, `action_missing`, `version_needed`, `request_id_needed`, `request_id_mismatch`, `request_id_used`, `request_id_invalid` | each its plain sentence; nothing decided; the ID is spent |
- * | P18 | no connection, a lost answer, a server failure, a damaged 200 | it may have been done: the ID is kept; Try again asks `request_status` first |
+ * | P18 | no connection, a lost answer, a server failure, a damaged 200 | it may have been done: the ID is kept; Try again asks `request_status` first; the same document reopened at the same version asks it before any button |
+ * | P18b| signed out (401, a redirect to the sign-in page)              | "Sign in again"; no Try again (the request was not carried out)    |
  * | P19 | `request_status` `done` with the first answer                | that answer stands (P12, P13); nothing is sent again               |
  * | P20 | `request_status` anything else, or unreadable                | the same call again with the same ID: the server carries it out once |
- * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: the web; unreadable: Try again |
+ * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: the web; signed out: sign in again; unreadable: Try again |
  * | P22 | `others`                                                     | "Also waiting for: <names>" (names only, never a user ID)          |
  */
 data class Actor(val user: String?, val name: String?) {
@@ -88,6 +90,7 @@ object OtherApprovals {
 
     const val WEB = "Open this on the web for now."
     const val NO_ANSWER_READ = "The server's answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
+    const val SIGNED_OUT = "You are signed out. Sign in again; nothing was decided."
     const val UNREADABLE = "This could not be read: no connection, or the server's answer was damaged. Nothing was decided."
 
     /** P3: the kinds this app opens and decides; everything else is the web's (P4). */
@@ -95,6 +98,9 @@ object OtherApprovals {
 
     /** P6: the types whose amount the server reads (API.md `approvals`): a null amount on these is hidden from the person. */
     private val WITH_AMOUNT = setOf("Payment Entry", "Purchase Order", "Purchase Invoice", "Expense Claim")
+
+    /** P6: kinds that are always about money, whatever the document type (fail closed); a purchase may have none. */
+    private val MONEY = setOf(About.PAYMENT, About.PETTY_CASH)
 
     private val MARK = Regex("[0-9a-f]{32}")
 
@@ -125,6 +131,8 @@ object OtherApprovals {
         val map = row as? Map<*, *> ?: throw Damaged()
         val code = map.text("about")
         val actions = (map["actions"] as? List<*> ?: throw Damaged()).map { it as? String ?: throw Damaged() }.filter { it.isNotBlank() }
+        // P8b: what a button says is the short line; two the same could not be told apart.
+        if (actions.map(Inbox::short).toSet().size != actions.size) throw Damaged()
         val others = when (val list = map["others"]) {
             null -> emptyList()
             is List<*> -> list.map { person(it) ?: throw Damaged() }
@@ -169,7 +177,7 @@ object OtherApprovals {
     fun amount(item: OtherItem): String? = item.amount?.let { if (item.currency == null || item.currency == "INR") Money.rupees(it) else "${Inbox.short(item.currency)} ${Money.indian(it)}" }
 
     /** P6. */
-    fun amountHidden(item: OtherItem): Boolean = item.amount == null && item.doctype in WITH_AMOUNT
+    fun amountHidden(item: OtherItem): Boolean = item.amount == null && (item.doctype in WITH_AMOUNT || item.about in MONEY)
 
     /** P5, P6: the amount's line on the page and in the row. */
     fun amountLine(item: OtherItem): String? = if (amountHidden(item)) "Amount hidden from you" else amount(item)
@@ -247,12 +255,19 @@ object OtherApprovals {
         code == "not_allowed" || result.outcome == Outcome.NOT_ALLOWED -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
         // ERPNext's own sentence (a budget check, a missing field), as the Saver let a person read it.
         code == "refused" || result.outcome == Outcome.REFUSED -> Said(result.sentence + " Nothing was decided.", false, web = true)
-        // No connection, a lost answer, signed out, a server failure: it may have been done; the same request again.
+        // P18b: the sign-in ended; nothing was carried out, and Try again could not help.
+        result.outcome == Outcome.NOT_SIGNED_IN -> Said(result.sentence, false)
+        // No connection, a lost answer, a server failure: it may have been done; the same request again.
         else -> Said(result.sentence, false, keepId = true)
     }
 
+    /** P18: the reopened page's line when an earlier decision's answer was lost and the server has not done it. */
+    fun resumed(action: String): String =
+        "Your earlier decision (${Inbox.short(action)}) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once."
+
     /** P21: `approval`'s refusal, by its code. */
     fun refusal(status: Int, code: String?): OtherOpen = when {
+        status == 401 || status in 300..399 -> OtherOpen.Refused(SIGNED_OUT, web = false)
         code == "own_screen" -> OtherOpen.Refused("This is decided in its own screen. $WEB", web = true)
         code == "no_workflow" -> OtherOpen.Refused("This has no approval steps now. $WEB", web = true)
         code == "not_allowed" || code == "not_found" || status == 403 || status == 404 ->

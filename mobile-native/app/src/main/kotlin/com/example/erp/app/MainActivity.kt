@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,6 +41,7 @@ import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.Lead
 import com.example.erp.core.LockRules
+import com.example.erp.core.Maker
 import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
 import com.example.erp.core.Point
@@ -105,8 +107,12 @@ class MainActivity : FragmentActivity() {
             door = account.door
             traces = tracer.all()
             if (!asking) readLock()
+            alerts = alerts.copy(registered = registered())
         }
     }
+
+    /** Whether the server took this phone for the signed-in person's alerts; null when nobody is signed in. */
+    private fun registered(): Boolean? = if (account.door is Door.In) account.alertsRegistered else null
 
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
@@ -158,6 +164,9 @@ class MainActivity : FragmentActivity() {
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
+    /** Counts the removals of Inbox alerts that came while the app is open: the frame reads Inbox's number again. */
+    private var inboxGone by mutableIntStateOf(0)
+
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
     private var line by mutableStateOf<AlertAction.Show?>(null)
     private var askedForAlerts = false
@@ -165,7 +174,10 @@ class MainActivity : FragmentActivity() {
     private fun readAlerts() {
         val blocked = AlertCenter.blocked(this)
         val connected = AlertCenter.connect(this)
-        alerts = alerts.copy(blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected)
+        alerts = alerts.copy(
+            blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected,
+            registered = registered(), maker = Maker.of(Build.MANUFACTURER, Build.BRAND), batteryFree = AlertCenter.batteryFree(this),
+        )
         // The delivery address goes to the server for the signed-in person (the account says when). Test builds
         // also show it on the Alerts screen, for one test signal from the owner.
         if (connected && alerts.address == null) AlertCenter.address { address ->
@@ -179,7 +191,25 @@ class MainActivity : FragmentActivity() {
     /** Some phones lack one of the detailed settings pages; the app's own alert settings are always there. */
     private fun openSetting(page: Intent) {
         val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        runCatching { startActivity(page) }.onFailure { runCatching { startActivity(appSetting) } }
+        if (!openFirst(page, appSetting)) alerts = alerts.copy(noPage = true)
+    }
+
+    /**
+     * Opens the first of these settings pages the phone has. A maker may leave a page out or refuse it to other apps:
+     * that is written to the log (its kind only) and the next one is tried. False when none opened.
+     */
+    private fun openFirst(vararg pages: Intent): Boolean {
+        for (page in pages) {
+            try {
+                startActivity(page)
+                return true
+            } catch (e: ActivityNotFoundException) {
+                android.util.Log.w("Alerts", "no such settings page: ${page.action}")
+            } catch (e: SecurityException) {
+                android.util.Log.w("Alerts", "settings page refused: ${page.action}")
+            }
+        }
+        return false
     }
 
     private fun fixAlerts(fix: Fix) {
@@ -191,6 +221,17 @@ class MainActivity : FragmentActivity() {
                 // The phone's own question, asked the older way. Since fragment 1.8.9 (1 Dec 2026) the newer way
                 // would work too; this one is kept because it works and is tested.
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
+            }
+            // b11: the app's own page holds Battery (Unrestricted) and, on Xiaomi, Autostart; the battery list and Settings
+            // are the next closest. The standard battery question (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not used:
+            // Google Play allows it only for a few kinds of app, and alerts come through Google's messaging.
+            fix == Fix.BATTERY -> {
+                val pages = arrayOf(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                    Intent(Settings.ACTION_SETTINGS),
+                )
+                alerts = alerts.copy(noPage = !openFirst(*pages))
             }
             fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))
             fix == Fix.FULL_PAGE -> if (Build.VERSION.SDK_INT >= 34) openSetting(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()))
@@ -211,11 +252,11 @@ class MainActivity : FragmentActivity() {
             intent.dataString?.let { link -> work { account.returned(link) } }
             return
         }
-        when (intent?.getStringExtra(AlertCenter.OPEN_PLACE)) {
-            Lead.INBOX.name -> { goTo = Place.INBOX; goTool = null }
-            Lead.CHAT.name -> { goTo = Place.CHAT; goTool = null }
-            Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL } // mail lives under More (owner, 29 Nov)
-            else -> Unit
+        // The place of the alert's slot; the frame opens it, or says why it cannot (a real build without it: the web).
+        Lead.entries.find { it.name == intent.getStringExtra(AlertCenter.OPEN_PLACE) }?.let { lead ->
+            val (place, tool) = alertPlace(lead)
+            goTo = place
+            goTool = tool
         }
         // A shortcut of an alert: one thing to open. It only chooses the screen; the lock and the signing stay as they are.
         AlertCenter.asked(this, intent)?.let { goItem = it }
@@ -281,6 +322,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         AlertCenter.inApp = { alert -> runOnUiThread { line = alert } }
+        AlertCenter.inAppGone = { runOnUiThread { inboxGone++ } }
         if (!asking) readLock()
         readSafeNote()
         readAlerts()
@@ -295,6 +337,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         AlertCenter.inApp = null
+        AlertCenter.inAppGone = null
         line = null
         Session.left()
     }
@@ -389,12 +432,15 @@ class MainActivity : FragmentActivity() {
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
+                        waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
+                        noLongerWaiting = { marks -> AlertCenter.noLongerWaiting(applicationContext, marks) },
                     ),
                     goTo = goTo,
                     goTool = goTool,
                     goItem = goItem,
                     onWent = { goTo = null; goTool = null; goItem = null },
                     line = line?.words,
+                    inboxGone = inboxGone,
                     onLine = { open ->
                         val alert = line
                         line = null

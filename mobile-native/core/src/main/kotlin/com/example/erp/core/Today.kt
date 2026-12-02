@@ -75,9 +75,10 @@ enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERI
 
 /**
  * Where a card leads (walk F5: every card opens its place). Null on a card: its screen is not built yet, so the card
- * is not a button. [TEAM_RECORDS]: My team at "My sent records".
+ * is not a button. [TEAM_RECORDS]: My team at "My sent records". [TASKS]: the Tasks place (an alert of work given or
+ * overdue; a real build has no Tasks yet, so the web).
  */
-enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES }
+enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS }
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 

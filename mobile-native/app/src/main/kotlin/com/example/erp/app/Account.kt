@@ -363,7 +363,22 @@ class Account(
                 prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true) }
             }
         }
+        onChange() // the Alerts screen says whether this phone is registered
     }
+
+    /**
+     * Whether the server took this phone for the signed-in person's alerts: told in this run for the address Google
+     * gave now, or, before this run has told it, in an earlier run of this sign-in (the server keeps it until
+     * sign-out). False when nobody is signed in.
+     * ponytail: a new address from Google while the app was closed shows as registered until the next start answer
+     * tells the server; keep a fingerprint of the told address if that ever matters.
+     */
+    val alertsRegistered: Boolean
+        get() {
+            if (door !is Door.In) return false
+            val told = alertsTold ?: return prefs.getBoolean(ALERTS_TOLD, false)
+            return told.first == generation && told.second == (alertAddress ?: told.second)
+        }
 
     /** "Try again" on a sign-in that got stuck. */
     fun retry() {

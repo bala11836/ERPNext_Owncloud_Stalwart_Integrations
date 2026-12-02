@@ -139,6 +139,9 @@ fun ServerInboxScreen(
     hrConfirms: Boolean = false,
     /** The number of what the list shows, each time it is read (the bar's Inbox number, walk R2). */
     onCount: (Int) -> Unit = {},
+    /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
+    alertMarks: () -> Set<String> = { emptySet() },
+    noLongerWaiting: (Set<String>) -> Unit = {},
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -157,7 +160,12 @@ fun ServerInboxScreen(
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
-        val (items, failed) = withContext(Dispatchers.IO) { server.list(hrConfirms) }
+        val (items, failed) = withContext(Dispatchers.IO) {
+            // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
+            // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept: it may be newer.
+            val known = alertMarks()
+            server.list(hrConfirms).also { (read, _) -> read?.let { listed -> noLongerWaiting(known - listed.map { it.mark }.toSet()) } }
+        }
         hrFailed = failed
         list = items
         items?.let { onCount(it.size) }

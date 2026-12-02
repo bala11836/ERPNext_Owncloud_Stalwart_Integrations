@@ -17,6 +17,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.About
+import com.example.erp.core.AlertAction
+import com.example.erp.core.AlertState
+import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
 import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.Palettes
@@ -148,12 +151,19 @@ class ServerInboxTest {
     }
 
     private var goTo by mutableStateOf<Place?>(null)
+    private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
+
+    /** The marks the phone has alerts for, as Inbox asks before each reading; and what it said no longer waits. */
+    @Volatile
+    private var alertMarks = emptySet<String>()
+    private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
 
     private fun show(signedIn: Boolean = true, hr: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
+            backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null, hrConfirms = hr),
@@ -161,8 +171,8 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { alertMarks }, noLongerWaiting = { gone += it }), {}, {}, {},
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
                 )
             }
         }
@@ -585,4 +595,80 @@ class ServerInboxTest {
         assertEquals(InboxJump(approve, about = About.ATTENDANCE), AlertCenter.asked(app, ring.openIntent(InboxJump.Start.ITEM)))
         ring.finish()
     }
+
+    /** b11: a tap on the phone's entry for this signal, as the app makes it: the rule's slot, its place, its one thing. */
+    private fun tapSignal(data: Map<String, String>) {
+        val show = Alerts.handle(data, AlertState()).second as AlertAction.Show
+        val (place, tool) = alertPlace(show.slot.lead)
+        goTo = place
+        goTool = tool
+        goItem = show.item?.let { InboxJump(it, about = show.about) }
+        compose.waitForIdle()
+    }
+
+    /**
+     * b11: every kind of sir's signal shape `v: 2` lands somewhere real in a real build, signed in: a decision or what
+     * came back opens that item in Inbox, a reminder the list, and work, mail and chat, which a real build has no
+     * screen for yet, say "Open this on the web for now." with the way there. A removal or a "read" opens nothing.
+     */
+    @Test
+    fun everyKindOfAlertLandsOnItsItemTheListOrTheWebInARealBuild() {
+        val back = "55555555555555555555555555555555"
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + listOf(
+            row(approve, "approval", Approvals.ATTENDANCE, "FAE-2", "attendance"),
+            row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance"),
+            row(back, "returned", Approvals.ATTENDANCE, "FAE-5", "attendance"),
+        ).joinToString(",") + "]"))
+        show()
+        fun signal(kind: String, mark: String? = null, vararg more: Pair<String, String>) = listOfNotNull("v" to "2", "kind" to kind, mark?.let { "mark" to it }).toMap() + more
+        tapSignal(signal("approval", approve, "needs" to "decide", "about" to "attendance"))
+        waitFor("Worker Two")
+        shown("Attendance to approve")
+        tapSignal(signal("verify", verify, "needs" to "decide", "about" to "attendance"))
+        waitFor("Worker Three")
+        shown("Attendance to verify")
+        tapSignal(signal("returned", back, "needs" to "decide", "about" to "attendance"))
+        waitFor(Approvals.RETURNED_HEADING)
+        shown("correct it on the web")
+        shown("Open it on the web")
+        phoneBack()
+        tapSignal(signal("reminder", null, "count" to "3", "oldest_hours" to "8"))
+        waitFor("Waiting for me")
+        absent(WEB_FOR_NOW)
+        for (kind in listOf(signal("given", "66666666666666666666666666666666", "needs" to "work", "about" to "task"), signal("overdue", "66666666666666666666666666666666", "about" to "task"), signal("mail", null, "count" to "2"), signal("message", null, "room" to "!r1"))) {
+            tapSignal(kind)
+            shown(WEB_FOR_NOW)
+            tap("Open the web")
+            absent(WEB_FOR_NOW)
+            shown("Waiting for me") // Inbox stays where it was
+        }
+        assertEquals(4, webOpened)
+        for (quiet in listOf(signal("remove", approve), signal("read", null, "what" to "mail"), signal("remove", null), signal("pay-now", approve))) {
+            assertTrue(quiet.toString(), Alerts.handle(quiet, AlertState()).second !is AlertAction.Show)
+        }
+    }
+
+    /** b11, cleanup 2.33c: an alert for something the list no longer has goes; one that came during the reading stays. */
+    @Test
+    fun aReadingOfTheListTakesAwayTheAlertsOfWhatNoLongerWaits() {
+        val stale = "77777777777777777777777777777777"
+        alertMarks = setOf(approve, stale)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { gone.any { it.isNotEmpty() } }
+        assertEquals(listOf(setOf(stale)), gone.filter { it.isNotEmpty() })
+        // A list that could not be read takes nothing away.
+        gone.clear()
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("Nothing could be read")
+        assertEquals(emptyList<Set<String>>(), gone.toList())
+    }
+
+    // The phone's own Back, as the frame hears it.
+    private var backs: androidx.activity.OnBackPressedDispatcher? = null
+
+    private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
 }

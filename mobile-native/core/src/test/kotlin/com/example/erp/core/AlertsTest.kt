@@ -51,10 +51,54 @@ class AlertsTest {
     fun whatCameBackToMeIsItsOwnQuieterAlert() {
         val back = signal("returned", "v" to "2", "needs" to "decide", "mark" to mark(7), "about" to "attendance")
         val (state, actions) = run(back, approval(1), remove(7))
-        assertEquals(AlertAction.Show(Slot.REJECTED, "Rejected", Strength.ALERT), actions[0])
+        // The only one: its tap opens it in Inbox by its mark, with its sort for the words there (b11).
+        assertEquals(AlertAction.Show(Slot.REJECTED, "Rejected", Strength.ALERT, item = mark(7), about = About.ATTENDANCE), actions[0])
         assertEquals(AlertAction.Remove(Slot.REJECTED), actions[2])
         assertEquals(1, state.deciding.size) // the approval is untouched
         assertEquals("3 rejected", Alerts.rejectedWords(3))
+        // Two came back: the tap leads to the list, and one removed leaves the other counted quietly.
+        val two = run(back, signal("returned", "v" to "2", "mark" to mark(8), "about" to "attendance"), remove(8))
+        assertEquals(AlertAction.Show(Slot.REJECTED, "2 rejected", Strength.ALERT), two.second[1])
+        assertEquals(AlertAction.Show(Slot.REJECTED, "Rejected", Strength.QUIET), two.second[2])
+    }
+
+    @Test
+    fun workGivenOrOverdueIsATasksAlertWithANormalSoundAndGoesWithItsRemoval() {
+        val given = signal("given", "v" to "2", "needs" to "work", "sound" to "normal", "mark" to mark(20), "about" to "task")
+        val overdue = signal("overdue", "v" to "2", "needs" to "work", "sound" to "normal", "mark" to mark(21), "about" to "task")
+        val (state, actions) = run(given, given, overdue, remove(20), remove(21))
+        assertEquals(AlertAction.Show(Slot.WORK, "New task for you", Strength.ALERT), actions[0])
+        assertEquals(actions[0], actions[1]) // the same task again is still one
+        assertEquals(AlertAction.Show(Slot.WORK, "2 tasks for you", Strength.ALERT), actions[2])
+        assertEquals(AlertAction.Show(Slot.WORK, "A task for you", Strength.QUIET), actions[3])
+        assertEquals(AlertAction.Remove(Slot.WORK), actions[4])
+        assertEquals(AlertState(), state)
+        assertEquals(AlertAction.Show(Slot.WORK, "Task overdue", Strength.ALERT), run(overdue).second.single())
+        // Work never rings and never leads to Inbox; it does not touch what waits for a decision.
+        assertEquals(Lead.TASKS, Slot.WORK.lead)
+        assertEquals(setOf(mark(1)), run(approval(1), given).first.deciding)
+        // Without a usable mark it still shows, and is counted once.
+        assertEquals(AlertAction.Show(Slot.WORK, "New task for you", Strength.ALERT), run(signal("given")).second.single())
+    }
+
+    @Test
+    fun eachPhoneMakerGetsItsOwnStepsFromItsNameOrItsBrand() {
+        assertEquals(Maker.SAMSUNG, Maker.of("samsung", "samsung"))
+        assertEquals(Maker.SAMSUNG, Maker.of("Samsung", null))
+        for ((maker, brand) in listOf("Xiaomi" to "Redmi", "Xiaomi" to "POCO", "Xiaomi" to "Xiaomi")) assertEquals(Maker.XIAOMI, Maker.of(maker, brand))
+        for (maker in listOf("OPPO", "realme", "OnePlus")) assertEquals(maker, Maker.OPPO, Maker.of(maker, maker))
+        for (maker in listOf("vivo", "iQOO")) assertEquals(maker, Maker.VIVO, Maker.of(maker, null))
+        for (maker in listOf("Google", "motorola", "", null, "samsungs")) assertEquals("$maker", Maker.OTHER, Maker.of(maker, maker))
+        // Samsung's own words for the two lists that stop a closed app.
+        assertTrue(Maker.SAMSUNG.steps.joinToString().contains("\"Deep sleeping apps\""))
+        assertTrue(Maker.XIAOMI.steps.joinToString().contains("Autostart"))
+        assertTrue(Maker.OPPO.steps.joinToString().contains("Auto launch"))
+        assertTrue(Maker.VIVO.steps.joinToString().contains("Background power consumption"))
+        // Every maker has steps, and none promises that alerts will then arrive.
+        for (maker in Maker.entries) {
+            assertTrue(maker.name, maker.steps.isNotEmpty())
+            assertFalse(maker.name, maker.steps.joinToString().contains("will work") || maker.steps.joinToString().contains("guarantee"))
+        }
     }
 
     @Test
@@ -89,7 +133,7 @@ class AlertsTest {
         assertEquals(AlertState(), Alerts.handle(loaded + ("mark" to mark(171).uppercase()), AlertState()).first) // capitals are not the server's form
         // The opened thing is named by the mark, never by anything else the signal carries.
         assertEquals(mark(5), action.item)
-        for (kind in listOf("approval", "verify", "returned", "reminder", "message", "mail", "notice", "test")) {
+        for (kind in listOf("approval", "verify", "returned", "given", "overdue", "reminder", "message", "mail", "notice", "test")) {
             val words = (Alerts.handle(loaded + ("kind" to kind) + ("count" to "2"), AlertState()).second as AlertAction.Show).words
             assertFalse("$kind: $words", words.contains("Example") || words.contains("150000") || words.contains("1,50,000"))
         }
@@ -200,7 +244,7 @@ class AlertsTest {
         assertEquals(AlertAction.Show(Slot.MAIL, "New mail", Strength.QUIET), Alerts.handle(signal("mail"), AlertState()).second)
         assertEquals(AlertAction.Show(Slot.NOTICE, "Notice", Strength.QUIET), Alerts.handle(signal("notice"), AlertState()).second)
         assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.TEST_WORDS, Strength.RING, test = true), Alerts.handle(signal("test"), AlertState()).second)
-        assertEquals(listOf(Lead.INBOX, Lead.INBOX, Lead.CHAT, Lead.MAIL, Lead.CHAT), Slot.entries.map { it.lead })
+        assertEquals(listOf(Lead.INBOX, Lead.INBOX, Lead.CHAT, Lead.MAIL, Lead.CHAT, Lead.TASKS), Slot.entries.map { it.lead })
         assertEquals(Slot.entries.size, Slot.entries.map { it.id }.toSet().size)
     }
 }

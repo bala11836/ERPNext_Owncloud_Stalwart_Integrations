@@ -29,6 +29,7 @@ import com.example.erp.core.AlertAction
 import com.example.erp.core.AlertState
 import com.example.erp.core.Alerts
 import com.example.erp.core.Lead
+import com.example.erp.core.Maker
 import com.example.erp.core.Slot
 import com.example.erp.core.Strength
 import com.google.firebase.FirebaseApp
@@ -42,6 +43,7 @@ enum class AlertKind(val id: String, val title: String, val text: String, val im
     APPROVALS("approvals", "Approvals: ringing", "Something waits for your decision. Rings and shows a full page.", NotificationManager.IMPORTANCE_HIGH, rings = true),
     APPROVALS_LIST("approvals-list", "Approvals: in the list", "Stays in the list after the ringing stops. No sound.", NotificationManager.IMPORTANCE_LOW),
     REJECTED("rejected", "Rejected", "Something you sent was rejected. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
+    WORK("work", "Tasks", "Work given to you, or overdue. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     CHAT("chat", "Chat", "A message for you. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     MAIL("mail", "Mail", "New mail. No sound.", NotificationManager.IMPORTANCE_LOW),
     NOTICES("notices", "Notices", "Information. No sound.", NotificationManager.IMPORTANCE_LOW),
@@ -54,6 +56,9 @@ enum class Fix(val label: String) {
     KIND_SETTING("Open the phone's setting"),
     FULL_PAGE("Allow the full page"),
     ON_TOP("Allow it over other apps"),
+
+    /** The phone's own page for this app (battery, autostart), else the battery list, else Settings (b11). */
+    BATTERY("Open this app's settings"),
 }
 
 /** Whether alerts can show on this phone. [blocked] says why not in plain words, with the one thing that fixes it. */
@@ -71,6 +76,17 @@ data class AlertsView(
     val connected: Boolean = false,
     /** The address Google delivers this phone's alerts to. Shown in test builds only, for one test signal from the owner. */
     val address: String? = null,
+    /**
+     * Whether the server took this phone for the signed-in person's alerts (`register_device`, Account); null when
+     * nobody is signed in. Never the address itself.
+     */
+    val registered: Boolean? = null,
+    /** The phone's maker, for the steps that keep its battery rules from stopping alerts of a closed app. */
+    val maker: Maker = Maker.OTHER,
+    /** Whether Android's battery optimisation leaves this app alone (`isIgnoringBatteryOptimizations`). */
+    val batteryFree: Boolean = false,
+    /** The phone has none of the settings pages the battery button tries: the screen says where to go by hand. */
+    val noPage: Boolean = false,
 )
 
 /**
@@ -127,6 +143,7 @@ object AlertCenter {
         Slot.MESSAGE -> AlertKind.CHAT
         Slot.MAIL -> AlertKind.MAIL
         Slot.NOTICE -> AlertKind.NOTICES
+        Slot.WORK -> AlertKind.WORK
     }
 
     /** The phone's number for the ringing entry of a slot; the quiet entry uses the slot's own number. */
@@ -188,7 +205,7 @@ object AlertCenter {
         // Approvals are known by the server's 32-character mark since signal shape v 2; an older 16-character one can
         // never be removed by a signal, so it is dropped instead of ringing for ever (review, 30 Nov).
         fun serverMarks(name: String) = marks(name).filter { MARK.matches(it) }.toSet()
-        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0))
+        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"))
     }
 
     /**
@@ -197,6 +214,13 @@ object AlertCenter {
      */
     @Volatile
     var inApp: ((AlertAction.Show) -> Unit)? = null
+
+    /**
+     * Also set while the app is open and unlocked: told, with no words and no sound, that a `remove` took away an
+     * Inbox alert (decided elsewhere), so the frame reads Inbox's number again (b11, with b9's re-read).
+     */
+    @Volatile
+    var inAppGone: (() -> Unit)? = null
 
     @SuppressLint("MissingPermission") // checked by allowed(), which the check tool does not follow
     /**
@@ -229,7 +253,7 @@ object AlertCenter {
 
     /** One signal: from Google while the app is closed, or a test made on the phone. */
     @Synchronized
-    fun receive(context: Context, data: Map<String, String>) {
+    fun receive(context: Context, data: Map<String, String>, tell: Boolean = true) {
         // A phone without its key (never made, or erased after five misses) shows nothing: there is nobody to show it to.
         if (!PhoneLock.hasKey(context)) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -237,7 +261,7 @@ object AlertCenter {
         val (after, action) = Alerts.handle(data, before)
         if (after != before) prefs.edit(commit = true) {
             putStringSet("deciding", after.deciding); putStringSet("rejected", after.rejected); putStringSet("chats", after.chats)
-            putInt("mails", after.mails); putInt("notices", after.notices)
+            putInt("mails", after.mails); putInt("notices", after.notices); putStringSet("work", after.work)
         }
         val manager = NotificationManagerCompat.from(context)
         when (action) {
@@ -251,6 +275,9 @@ object AlertCenter {
             is AlertAction.Show -> show(context, action, page = action.test || after.deciding.size > before.deciding.size)
             AlertAction.Ignore -> Unit
         }
+        // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
+        val slot = (action as? AlertAction.Remove)?.slot ?: (action as? AlertAction.Show)?.slot
+        if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()
     }
 
     /** The entry that stays in the list. Only the rule's fixed words: no second line, no name, no amount. */
@@ -327,9 +354,32 @@ object AlertCenter {
             // Only the test build's stand-in has these shortcuts. The real Inbox opens the thing at its detail view,
             // where its own buttons (Approve and Reject, or Verify and Flag) are: here "Approve" would promise too much.
             alert.item != null && standInShortcuts() -> builder.addAction(0, "Approve", open(context, alert)).addAction(0, "Reject", open(context, alert, InboxJump.Start.REJECT)).addAction(0, remindShort(), tap(ACTION_REMIND))
-            else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, remindShort(), tap(ACTION_REMIND))
+            remindOffered() -> builder.addAction(0, "Open", open(context, alert)).addAction(0, remindShort(), tap(ACTION_REMIND))
+            else -> builder.addAction(0, "Open", open(context, alert)).addAction(0, "Stop", tap(ACTION_STOP))
         }
     }
+
+    /**
+     * Whether "Remind me later" is offered: test builds only, until the phone can ask "what waits for me" before it
+     * rings again (handbook 4.13; cleanup 2.27a, 2.33c). A lost removal would otherwise ring on for ever. A real build
+     * offers "Stop" instead, and the server's own reminders come while something waits.
+     */
+    fun remindOffered(): Boolean = BuildConfig.DEBUG
+
+    /** The marks of what this phone has an alert for that "what waits for me" lists: decisions and what came back. */
+    fun waitingMarks(context: Context): Set<String> = state(context).let { it.deciding + it.rejected }
+
+    /**
+     * Inbox read "what waits for me" and these marks, which the phone had alerts for before that reading began, were
+     * not in it: decided elsewhere, and their removal was lost. Each goes as its removal would (the owner's answer to
+     * a lost removal, cleanup 2.33c), so counts and taps stay right.
+     */
+    fun noLongerWaiting(context: Context, marks: Set<String>) {
+        for (mark in marks) receive(context, mapOf("kind" to "remove", "mark" to mark), tell = false)
+    }
+
+    /** Whether Android's battery optimisation leaves this app alone, so a closed app can be woken for an alert. */
+    fun batteryFree(context: Context): Boolean = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
 
     /**
      * Whether the ring page and the banner offer Approve, Reject and Delegate: only in a test build without a server,

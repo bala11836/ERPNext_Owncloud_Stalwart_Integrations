@@ -77,6 +77,20 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
 /** Whether a build of this kind has the place at all (modules and roles aside). */
 fun Place.shownIn(testBuild: Boolean) = !testOnly || testBuild
 
+/**
+ * Where a tapped alert leads ([Lead] of its slot): the place and, for a screen behind More, that screen. Mail lives
+ * under More (owner, 29 Nov). The frame then opens it, or says why it cannot ([WEB_FOR_NOW], [NOT_FOR_YOU]).
+ */
+fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
+    Lead.INBOX -> Place.INBOX to null
+    Lead.CHAT -> Place.CHAT to null
+    Lead.TASKS -> Place.TASKS to null
+    Lead.MAIL -> Place.MORE to Tool.MAIL
+    Lead.MY_ATTENDANCE -> Place.MORE to Tool.ATTENDANCE
+    Lead.MY_TEAM, Lead.TEAM_RECORDS -> Place.MORE to Tool.TEAM
+    Lead.FACES -> Place.MORE to Tool.FACES
+}
+
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
 const val WEB_FOR_NOW = "Open this on the web for now."
 
@@ -246,6 +260,8 @@ fun AppFrame(
     goItem: InboxJump? = null,
     line: String? = null,
     onLine: (open: Boolean) -> Unit = {},
+    /** Changes when a `remove` took an Inbox alert away while the app is open: Inbox's number is read again (b11). */
+    inboxGone: Int = 0,
     onSettings: (AppSettings) -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
@@ -281,7 +297,7 @@ fun AppFrame(
     val leads = setOfNotNull(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
-        Lead.FACES.takeIf { Tool.FACES in tools },
+        Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -303,13 +319,13 @@ fun AppFrame(
     }
     // Walk R2: with the server's Inbox the number is its list's, read here and again whenever Inbox reads it; never the
     // stand-in's. Not readable: no number.
-    LaunchedEffect(state.inbox) {
+    LaunchedEffect(state.inbox, inboxGone) {
         val server = state.inbox
         if (server == null) {
             if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.INBOX]?.let { counts[Place.INBOX] = it }
             return@LaunchedEffect
         }
-        counts.remove(Place.INBOX)
+        if (inboxGone == 0) counts.remove(Place.INBOX)
         withContext(Dispatchers.IO) { server.list(state.hrConfirms).first }?.let { counts[Place.INBOX] = it.size }
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
@@ -392,6 +408,7 @@ fun AppFrame(
                     Lead.MY_TEAM -> open(Tool.TEAM)
                     Lead.TEAM_RECORDS -> open(Tool.TEAM, records = true)
                     Lead.FACES -> open(Tool.FACES)
+                    Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
                 }
             }
             when (place) {
@@ -405,7 +422,7 @@ fun AppFrame(
                 Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, onCount = { counts[Place.INBOX] = it })
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, onCount = { counts[Place.INBOX] = it }, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }

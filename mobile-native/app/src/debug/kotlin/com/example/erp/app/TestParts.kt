@@ -101,6 +101,8 @@ object TestParts {
         OutlineButton("Signal: the second approval was decided", { actions.signal(remove(STAND_IN_LEAVE)) })
         OutlineButton("Signal: the first approval was decided", { actions.signal(remove(STAND_IN_PAYMENT)) })
         OutlineButton("Signal: rejected", { actions.signal(mapOf("v" to "2", "kind" to "returned", "needs" to "decide", "mark" to "000000000000000000000000000000c3")) })
+        OutlineButton("Signal: a task given to me", { actions.signal(mapOf("v" to "2", "kind" to "given", "needs" to "work", "sound" to "normal", "mark" to "000000000000000000000000000000e5", "about" to "task")) })
+        OutlineButton("Signal: the task was done", { actions.signal(remove("000000000000000000000000000000e5")) })
         OutlineButton("Signal: a chat message to me", { actions.signal(mapOf("kind" to "message", "room" to "direct-Project manager")) })
         OutlineButton("Signal: a message in a team room", { actions.signal(mapOf("kind" to "message", "room" to "site-a-engineers", "prio" to "normal")) })
         OutlineButton("Signal: the chats were read elsewhere", { actions.signal(mapOf("kind" to "read", "what" to "chat")) })

@@ -29,6 +29,9 @@ enum class Slot(val id: Int, val lead: Lead) {
     MESSAGE(3, Lead.CHAT),
     MAIL(4, Lead.MAIL),
     NOTICE(5, Lead.CHAT),
+
+    /** Work given to the person, or overdue (the owner's `given` and `overdue`, 29 Nov): Tasks, normal sound, no ring. */
+    WORK(6, Lead.TASKS),
 }
 
 /**
@@ -80,6 +83,8 @@ data class AlertState(
     val chats: Set<String> = emptySet(),
     val mails: Int = 0,
     val notices: Int = 0,
+    /** Work given or overdue, by the server's mark, so its `remove` clears it. */
+    val work: Set<String> = emptySet(),
 )
 
 object Alerts {
@@ -148,6 +153,17 @@ object Alerts {
 
     fun rejectedWords(count: Int): String = if (count <= 1) "Rejected" else "$count rejected"
 
+    /**
+     * Work: "New task for you" (`given`), "Task overdue" (`overdue`), "A task for you" (one left after a removal),
+     * "3 tasks for you". The server sends work for Tasks only (`notifications/rules.py`).
+     */
+    fun workWords(count: Int, kind: String? = null): String = when {
+        count > 1 -> "$count tasks for you"
+        kind == "given" -> "New task for you"
+        kind == "overdue" -> "Task overdue"
+        else -> "A task for you"
+    }
+
     fun reminderWords(count: Int, hours: Int?): String {
         val since = hours?.takeIf { it > 0 }?.let { if (it == 1) "1 hour" else "$it hours" }
         return when {
@@ -163,7 +179,7 @@ object Alerts {
      * One signal in, the new state and what to do out. The server's kinds (the owner's shapes of 28 November 2026,
      * `v: 2`: a kind, `mark`, and `about` when the server has a code):
      * `approval`, `verify` (something waits for a decision), `returned` (something came back to its sender, shown
-     * as "rejected"), `reminder`, `remove`. `message` and `mail` are for the chat and mail senders. `notice` is
+     * as "rejected"), `given` and `overdue` (work for the person, under Tasks), `reminder`, `remove`. `message` and `mail` are for the chat and mail senders. `notice` is
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
      * as a chat alert for the Notices room.
      * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere.
@@ -189,7 +205,16 @@ object Alerts {
             "returned" -> {
                 val mark = mark(data)
                 val rejected = if (mark == null || state.rejected.size >= MAX_MARKS) state.rejected else state.rejected + mark
-                return state.copy(rejected = rejected) to AlertAction.Show(Slot.REJECTED, rejectedWords(rejected.size), Strength.ALERT)
+                // The only one: a tap opens it in Inbox, where "what waits for me" lists it by the same mark (b11).
+                val only = mark != null && rejected == setOf(mark)
+                return state.copy(rejected = rejected) to AlertAction.Show(Slot.REJECTED, rejectedWords(rejected.size), Strength.ALERT, item = mark.takeIf { only }, about = about(data).takeIf { only })
+            }
+            // Work for the person (the owner, 29 Nov: Tasks, normal sound, never a ring). "What waits for me" does not
+            // list work, so the tap leads to Tasks, not to one task.
+            "given", "overdue" -> {
+                val mark = mark(data)
+                val work = if (mark == null || state.work.size >= MAX_MARKS) state.work else state.work + mark
+                return state.copy(work = work) to AlertAction.Show(Slot.WORK, workWords(work.size, kind), Strength.ALERT)
             }
             "reminder" -> {
                 val count = number(data["count"], MAX_COUNT) ?: return state to AlertAction.Ignore
@@ -206,6 +231,10 @@ object Alerts {
                     in state.rejected -> {
                         val left = state.rejected - mark
                         state.copy(rejected = left) to if (left.isEmpty()) AlertAction.Remove(Slot.REJECTED) else AlertAction.Show(Slot.REJECTED, rejectedWords(left.size), Strength.QUIET)
+                    }
+                    in state.work -> {
+                        val left = state.work - mark
+                        state.copy(work = left) to if (left.isEmpty()) AlertAction.Remove(Slot.WORK) else AlertAction.Show(Slot.WORK, workWords(left.size), Strength.QUIET)
                     }
                     else -> state to AlertAction.Ignore
                 }
@@ -243,6 +272,54 @@ object Alerts {
             }
             "test" -> return state to AlertAction.Show(Slot.DECIDE, TEST_WORDS, Strength.RING, test = true)
             else -> return state to AlertAction.Ignore
+        }
+    }
+}
+
+/**
+ * Phone makers whose own battery rules can stop alerts while the app is closed (b11, 2 Dec 2026). The steps are the
+ * app's own words for where the switches are on each maker's phones; the names of the switches differ between
+ * versions, so each step names what to look for. Never a promise that alerts will then arrive.
+ */
+enum class Maker(val steps: List<String>) {
+    SAMSUNG(
+        listOf(
+            "Settings, Apps, this app, Battery: choose Unrestricted.",
+            "Settings, Battery (or Battery and device care), Background usage limits: this app must not be in \"Sleeping apps\" or \"Deep sleeping apps\". Remove it there if it is.",
+        ),
+    ),
+    XIAOMI(
+        listOf(
+            "Settings, Apps, Manage apps, this app: switch Autostart on.",
+            "On the same page, Battery saver (or Battery): choose No restrictions.",
+        ),
+    ),
+    OPPO(
+        listOf(
+            "Settings, Apps, App management, this app: switch Auto launch on (on some phones it is under Battery usage, \"Allow auto launch\").",
+            "On the same page, Battery usage: allow background activity.",
+        ),
+    ),
+    VIVO(
+        listOf(
+            "Settings, Battery, Background power consumption management: choose Allow for this app.",
+            "Settings, Apps (or i Manager), Autostart: switch this app on.",
+        ),
+    ),
+    OTHER(listOf("Settings, Apps, this app, Battery: choose Unrestricted or Not optimised.")),
+    ;
+
+    companion object {
+        /** From the phone's `Build.MANUFACTURER` and `Build.BRAND`: POCO and Redmi phones name Xiaomi as their maker. */
+        fun of(manufacturer: String?, brand: String?): Maker {
+            val names = listOfNotNull(manufacturer, brand).map { it.trim().lowercase() }
+            return when {
+                names.any { it == "samsung" } -> SAMSUNG
+                names.any { it in setOf("xiaomi", "redmi", "poco") } -> XIAOMI
+                names.any { it in setOf("oppo", "realme", "oneplus") } -> OPPO
+                names.any { it in setOf("vivo", "iqoo") } -> VIVO
+                else -> OTHER
+            }
         }
     }
 }

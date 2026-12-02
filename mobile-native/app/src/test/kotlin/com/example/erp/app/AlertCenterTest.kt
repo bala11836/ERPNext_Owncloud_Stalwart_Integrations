@@ -50,6 +50,7 @@ class AlertCenterTest {
     @After
     fun tearDown() {
         AlertCenter.inApp = null
+        AlertCenter.inAppGone = null
         Session.lock()
         AlertCenter.clear(app)
         key(false)
@@ -240,5 +241,97 @@ class AlertCenterTest {
         } finally {
             SettingsInUse.now = before
         }
+    }
+
+    /** b11: the place and the one thing a shown alert's tap asks for, as the app reads it from the phone's entry. */
+    private fun tapOf(id: Int): Pair<String?, InboxJump?> {
+        val entry = app.getSystemService(NotificationManager::class.java).activeNotifications.single { it.id == id }.notification
+        val intent = shadowOf(entry.contentIntent).savedIntent
+        return intent.getStringExtra(AlertCenter.OPEN_PLACE) to AlertCenter.asked(app, intent)
+    }
+
+    @Test
+    fun whatCameBackToMeOpensThatOneInInboxAndWorkIsATasksAlertThatNeverRings() {
+        val back = "000000000000000000000000000000c3"
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "returned", "needs" to "decide", "mark" to back, "about" to "attendance"))
+        assertEquals(mapOf(2 to "Rejected"), shown())
+        assertEquals(com.example.erp.core.Lead.INBOX.name to InboxJump(back, about = com.example.erp.core.About.ATTENDANCE), tapOf(2))
+        val task = "000000000000000000000000000000e5"
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "needs" to "work", "sound" to "normal", "mark" to task, "about" to "task"))
+        assertEquals(mapOf(2 to "Rejected", 6 to "New task for you"), shown())
+        // Its own kind in the phone's settings, with a normal sound; it leads to Tasks.
+        val entry = app.getSystemService(NotificationManager::class.java).activeNotifications.single { it.id == 6 }.notification
+        assertEquals(AlertKind.WORK.id, entry.channelId)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, app.getSystemService(NotificationManager::class.java).getNotificationChannel(AlertKind.WORK.id).importance)
+        assertEquals(com.example.erp.core.Lead.TASKS.name to null, tapOf(6))
+        // The server's removals take each away.
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to task))
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to back))
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    @Test
+    fun whatInboxNoLongerListsGoesAsIfItsRemovalHadCome() {
+        val leave = approval(STAND_IN_LEAVE, "leave")
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, leave)
+        assertEquals(setOf(STAND_IN_PAYMENT, STAND_IN_LEAVE), AlertCenter.waitingMarks(app))
+        assertEquals("2 approvals waiting", shown()[1])
+        // Inbox read the list: the payment was decided elsewhere and its removal was lost.
+        AlertCenter.noLongerWaiting(app, setOf(STAND_IN_PAYMENT))
+        assertEquals(setOf(STAND_IN_LEAVE), AlertCenter.waitingMarks(app))
+        assertEquals("Approval waiting", shown()[1])
+        AlertCenter.noLongerWaiting(app, setOf(STAND_IN_LEAVE))
+        assertEquals(emptyMap<Int, String?>(), shown())
+        // Work is not in "what waits for me", so Inbox never takes it away.
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "mark" to "000000000000000000000000000000e5"))
+        assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app))
+    }
+
+    @Test
+    fun signOutsWipeTakesEveryAlertAndWhatTheyRemembered() {
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "returned", "mark" to "000000000000000000000000000000c3"))
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "mark" to "000000000000000000000000000000e5"))
+        AlertCenter.receive(app, mapOf("kind" to "mail", "count" to "2"))
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        assertEquals(setOf(1, 2, 4, 6), shown().keys)
+        // Account.signOut wipes the key through PhoneLock.forget, which clears the alerts.
+        PhoneLock(app).forget()
+        assertEquals(emptyMap<Int, String?>(), shown())
+        assertEquals(0, reminders())
+        assertEquals(emptyMap<String, Any?>(), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).all)
+        // And a signal that still comes shows nothing: there is no key.
+        AlertCenter.receive(app, payment)
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** b11: a removal reaches the open app with no words and no sound, so its Inbox number is read again. */
+    @Test
+    fun aRemovalWhileTheAppIsOpenIsToldQuietlySoTheNumberIsReadAgain() {
+        var gone = 0
+        val told = mutableListOf<AlertAction.Show>()
+        AlertCenter.inApp = { told += it }
+        AlertCenter.inAppGone = { gone++ }
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, decided)
+        assertEquals("locked: not told", 0, gone)
+        Session.open(ByteArray(32))
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
+        val toldBefore = told.size
+        AlertCenter.receive(app, decided) // one of two goes: the count goes down
+        assertEquals(1, gone)
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to STAND_IN_LEAVE)) // the last goes
+        assertEquals(2, gone)
+        assertEquals("no line, no words", toldBefore, told.size)
+        // A removal of something the phone had no alert for, work, or Inbox's own reading: not told.
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to STAND_IN_LEAVE))
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "mark" to "000000000000000000000000000000e5"))
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to "000000000000000000000000000000e5"))
+        AlertCenter.receive(app, payment)
+        AlertCenter.noLongerWaiting(app, setOf(STAND_IN_PAYMENT))
+        assertEquals(2, gone)
+        assertEquals(emptyMap<Int, String?>(), shown())
     }
 }

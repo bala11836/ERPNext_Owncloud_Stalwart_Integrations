@@ -30,6 +30,10 @@ class AlertActions(
     val remind: () -> Unit,
     /** The person is looking at a place ("chat", "notice", "mail"): its alert has done its work and goes. */
     val seen: (what: String) -> Unit,
+    /** The marks this phone has alerts for that Inbox lists ([AlertCenter.waitingMarks]). Blocks: off the main thread. */
+    val waitingMarks: () -> Set<String> = { emptySet() },
+    /** Those Inbox's reading showed are no longer waiting: their alerts go ([AlertCenter.noLongerWaiting]). Blocks. */
+    val noLongerWaiting: (Set<String>) -> Unit = {},
 )
 
 /** How long a test waits before it shows, so the person can lock the phone or close the app first. */
@@ -61,12 +65,22 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
                 true -> Notice(StatusKind.OK, "Allowed: the full page can also show while you use the phone. Not during a call.")
             }
             if (!view.connected) Notice(StatusKind.NONE, "This build is not connected to the alert service, so nothing arrives by itself. The test below still works.")
+            // b11: whether the server took this phone for the person's alerts (never the address); only while signed in.
+            else when (view.registered) {
+                true -> Notice(StatusKind.OK, REGISTERED)
+                false -> Notice(StatusKind.NONE, NOT_REGISTERED)
+                null -> Unit
+            }
+            ClosedApp(view, actions)
+            // "Remind me" is in test builds only until the phone can ask what still waits before ringing again (4.13).
+            val reminders = if (testBuild) "Reminders come $every, at any hour, while something waits." else "While something waits, you are reminded of it."
             Text(
-                "Approvals ring at any time, unless your phone is on silent or on Do not disturb. Reminders come $every, at any hour, while something waits. An alert never shows a name or an amount; you see those after your fingerprint.",
+                "Approvals ring at any time, unless your phone is on silent or on Do not disturb. $reminders An alert never shows a name or an amount; you see those after your fingerprint.",
                 style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
             )
             MainButton("Test my alerts", { actions.signal(mapOf("kind" to "test")) })
-            Text("It rings in about $TEST_WAIT_SECONDS seconds; the phone may take up to a minute. Lock the phone now, or close the app, to see the full page a real approval shows. \"$remind\" on a real approval brings it back $every, at any hour, until nothing waits.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            val again = if (testBuild) " \"$remind\" on a real approval brings it back $every, at any hour, until nothing waits." else ""
+            Text("It rings in about $TEST_WAIT_SECONDS seconds; the phone may take up to a minute. Lock the phone now, or close the app, to see the full page a real approval shows.$again", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
             Eyebrow("The kinds")
             for (kind in AlertKind.entries) RowCard(R.drawable.ic_bell, kind.title, kind.text + " Tap for the phone's own switch.", onClick = { actions.openKind(kind) })
@@ -86,4 +100,29 @@ fun AlertsScreen(view: AlertsView, testBuild: Boolean, actions: AlertActions, re
             }
         }
     }
+}
+
+/** The Alerts screen's line when the server took this phone for the person's alerts. */
+const val REGISTERED = "This phone gets your alerts."
+
+/** ... and when it has not yet: the start answer registers it while connected. */
+const val NOT_REGISTERED = "Not registered yet: open the app while connected."
+
+/**
+ * b11: what the phone's maker may do to the alerts of a closed app, the steps for this maker, whether Android's battery
+ * optimisation is on for the app, and a button to the closest settings page. It says what to set, never that alerts
+ * will then arrive.
+ */
+@Composable
+private fun ClosedApp(view: AlertsView, actions: AlertActions) {
+    Eyebrow("When the app is closed")
+    Text(
+        "Some phones stop a closed app to save battery, and its alerts then come late or not at all. Set these on this phone:",
+        style = MaterialTheme.typography.bodyLarge, color = Look.Muted,
+    )
+    view.maker.steps.forEachIndexed { n, step -> Text("${n + 1}. $step", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+    if (view.batteryFree) Notice(StatusKind.OK, "Battery: Android's battery optimisation is off for this app.")
+    else Notice(StatusKind.WARN, "Battery: Android's battery optimisation is on for this app. It may hold back alerts while the app is closed.")
+    OutlineButton(Fix.BATTERY.label, { actions.fix(Fix.BATTERY) })
+    if (view.noPage) Notice(StatusKind.NONE, "This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
 }

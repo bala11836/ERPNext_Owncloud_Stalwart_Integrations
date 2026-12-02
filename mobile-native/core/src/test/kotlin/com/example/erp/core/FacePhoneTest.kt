@@ -128,6 +128,12 @@ class FacePhoneTest {
         // Two days were already seen before the restart; the clock says three, the phone ran two since: set back.
         assertTrue(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 13 * day, 2 * day, 6, seenMs = 2 * day)))
         assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 14 * day + 60_000, 2 * day, 6, seenMs = 2 * day)))
+        // B-1: seen earlier in THIS start (after the restart, 10 minutes in): only the running time since then counts.
+        val min = 60_000L
+        assertEquals(2 * day, FacePhone.sinceAnswer(10 * day, 5 * day, 5, 12 * day, 12 * min, 6, seenMs = 2 * day, seenBoot = 6, seenUp = 10 * min))
+        // S-a: a network correction of the clock by 20 minutes never wipes.
+        assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 10 * day + 10 * min, 30 * min, 6)))
+        assertTrue(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 10 * day, 31 * min, 6)))
         // The start count unknown, and a restart: the larger of the running time and the clock.
         assertEquals("the clock is larger", 8 * day, FacePhone.sinceAnswer(day, 9 * day, -1, 9 * day, 60_000, -1))
         assertEquals("the running time is larger", 3 * day, FacePhone.sinceAnswer(10 * day, 1_000, -1, 9 * day, 3 * day + 1_000, 6))

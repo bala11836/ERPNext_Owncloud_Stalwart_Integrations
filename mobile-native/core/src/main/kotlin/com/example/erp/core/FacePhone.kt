@@ -224,7 +224,6 @@ object FacePhone {
         return PhoneAnswer(state, limits)
     }
 
-    /** P4: no answer from the server for [days] days by the phone's clock: the faces go. */
     /** P4, P5: an answer too old, or a clock that cannot be trusted ([sinceMs] null): the faces go. */
     fun selfWipeDue(sinceMs: Long?, days: Int): Boolean = sinceMs == null || sinceMs >= days * 86_400_000L
 
@@ -234,17 +233,23 @@ object FacePhone {
      * - With either start count unknown (-1): the larger of the running time (when it went on) and the clock, so it only
      *   ever wipes early.
      * - After a restart the phone has run at least [seenMs] (the time already seen since the answer, kept at every
-     *   check) plus [upNow] since it: a clock that says less (a minute of slack) was set back.
+     *   check, at the start [seenBoot] and the running time [seenUp]) plus the running time since then: [upNow] when
+     *   it was seen in an earlier start, `upNow - seenUp` when in this one. A clock that says less was set back; the
+     *   slack ([RESTART_SLACK_MS], 30 minutes) is wide, so a network correction of the clock never wipes.
      */
-    fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int, seenMs: Long = 0): Long? {
+    fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int, seenMs: Long = 0, seenBoot: Int = -1, seenUp: Long = 0): Long? {
         val wall = wallNow - wallThen
         val up = (upNow - upThen).takeIf { it >= 0 }
         if (bootThen < 0 || bootNow < 0) return maxOf(up ?: Long.MIN_VALUE, wall).takeIf { it >= 0 }?.let { maxOf(it, seenMs) }
         if (bootThen == bootNow && up != null) return up
-        return if (wall < seenMs + upNow - 60_000L) null else wall
+        val ranSince = if (seenBoot == bootNow && upNow >= seenUp) upNow - seenUp else upNow
+        return if (wall < seenMs + ranSince - RESTART_SLACK_MS) null else wall
     }
 
-    /** P5: the phone's clock reads earlier than the last answer (a minute of slack): it was set back. */
+    /** How far a clock may lag the running time after a restart before it counts as set back (S-a). */
+    const val RESTART_SLACK_MS = 30 * 60_000L
+
+    /** P5: the time since the answer cannot be trusted (the clock was set back). */
     fun clockSetBack(sinceMs: Long?): Boolean = sinceMs == null
 
     /** P2a: the state says wipe, whatever else of the answer is damaged. */

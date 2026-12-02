@@ -97,7 +97,8 @@ interface FaceClock {
  * `limits` and `phone_state`, never the app's own numbers), [markable] (no marking with nothing held, after a wipe, a
  * clock set back, or past `wipe_after_days`), [deviceId] (every `face_sync` sends it), [standing] (`face_standing`),
  * [wipe] (also deletes what the next piece registers in [onWipe]: its waiting photos and entries), and
- * [beforeRoleWipe] (G4: when the role ended, `face_part: false`, the outbox may send its last sync before the wipe).
+ * [beforeRoleWipe] (G4: when the server says wipe, the outbox may send its last sync first), [wipeToken] and
+ * [unlessWiped] (every write the outbox makes, so none lands after a wipe).
  */
 // Holds only the application's context, which lives as long as the process.
 @SuppressLint("StaticFieldLeak")
@@ -117,9 +118,18 @@ object PhoneFaces {
     private const val WIPE_DAYS = "wipe_after_days"
     private const val RSA_ONLY = "rsa_only"
     private const val SEEN = "seen_since_answer"
+    private const val SEEN_BOOT = "seen_boot"
+    private const val SEEN_UP = "seen_up"
+    /** Committed first and cleared last by [wipe]: a wipe cut short (the app killed) is done again (N-1). */
+    private const val WIPE_PENDING = "wipe_pending"
 
-    /** A hook before a wipe may take at most this long (S-3); then the wipe goes on. */
-    private const val HOOK_SECONDS = 30L
+    /**
+     * S-c: a last-sync hook goes on while it reports progress at least every [hookQuietMs] (60 s), at most [hookCapMs]
+     * (10 minutes) in all, so a slow site network does not lose a supervisor's waiting captures; then the wipe goes on.
+     * Variables only for the tests.
+     */
+    internal var hookQuietMs = 60_000L
+    internal var hookCapMs = 600_000L
     private val hooks = Executors.newCachedThreadPool()
 
     /** ponytail: 200 workers a page; 500 pages is 100,000 workers. A server that pages on beyond it is not trusted. */
@@ -143,18 +153,34 @@ object PhoneFaces {
     /** What else goes when this phone wipes its faces (the offline marking's outbox registers here). */
     val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
+    /** A last-sync hook (G4): [token] is [wipeToken] when it began; [progress] says it is still getting on. */
+    fun interface LastSync {
+        fun run(context: Context, token: Int, progress: () -> Unit)
+    }
+
     /**
      * G4 (owner, 1 Dec): the server's answer says wipe (`wipe: true` / `face_part: false`): each hook runs just before
      * the wipe, while the server answers, so the outbox can send its last `face_sync` (a removed supervisor's captures
-     * taken before the removal are still accepted and go to the project manager). Each gets at most 30 seconds and its
-     * own error handling; then the wipe goes on whatever it did. Not run for a refusal code, a sign-out or the self-wipe.
+     * taken before the removal are still accepted and go to the project manager). Each runs on its own thread with its
+     * own error handling, as long as it reports progress at least every 60 s and at most 10 minutes in all (S-c); then
+     * the wipe goes on whatever it did. Not run for a refusal code, a sign-out or the self-wipe.
+     *
+     * **A hook may outlive the wipe** (it was stopped waiting, not stopped): every write it makes on the phone (the
+     * outbox's file, a state) goes through [unlessWiped] with its token, so nothing it writes lands after the wipe.
      *
      * **For the outbox piece:** the state alone does not tell a removed phone (`face_phone_revoke`) from an ended role
      * (both answer `face_part: false`, `wipe: true`; a field that tells them apart is asked of sir, 2 Dec). So the hook
      * first sends an empty `face_sync` batch (no captures, no attempts) and uploads the waiting captures only when that
      * is not refused `phone_revoked`; a removed phone uploads nothing.
      */
-    val beforeRoleWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
+    val beforeRoleWipe: MutableList<LastSync> = java.util.concurrent.CopyOnWriteArrayList()
+
+    /** S-b: the wipe count now; a writer that took it may write only while no wipe came since ([unlessWiped]). */
+    fun wipeToken(): Int = wipes
+
+    /** S-b: [write] under the same lock as [wipe], only when no wipe came since [token] was taken; null otherwise. */
+    @Synchronized
+    fun <T> unlessWiped(token: Int, write: () -> T): T? = if (token == wipes) write() else null
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
@@ -208,12 +234,14 @@ object PhoneFaces {
     @Synchronized
     private fun keep(context: Context, phone: String, fields: Map<String, String?>, answer: PhoneAnswer) {
         write(context, PHONE, JSONObject().put("phone", phone).put("phone_state", fields["phone_state"]).put("limits", fields["limits"]).toString())
-        prefs(context).edit(commit = true) {
-            putLong(ANSWERED, clock.wall(context))
-            putLong(ANSWERED_UP, clock.up(context))
-            putInt(ANSWERED_BOOT, clock.boot(context))
-            putInt(WIPE_DAYS, answer.state.wipeAfterDays)
-            putLong(SEEN, 0)
+        val timed = prefs(context).edit()
+            .putLong(ANSWERED, clock.wall(context)).putLong(ANSWERED_UP, clock.up(context)).putInt(ANSWERED_BOOT, clock.boot(context))
+            .putInt(WIPE_DAYS, answer.state.wipeAfterDays).putLong(SEEN, 0).remove(SEEN_BOOT).remove(SEEN_UP)
+            .commit()
+        // N-3: faces are never held without the self-wipe's clock.
+        if (!timed) {
+            wipe(context)
+            throw IOException("the answer's time could not be kept")
         }
     }
 
@@ -265,7 +293,7 @@ object PhoneFaces {
     private fun sinceAnswer(context: Context): Long? {
         val p = prefs(context)
         if (!p.contains(ANSWERED)) return null
-        return FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), p.getLong(ANSWERED_UP, Long.MAX_VALUE), p.getInt(ANSWERED_BOOT, -1), clock.wall(context), clock.up(context), clock.boot(context), p.getLong(SEEN, 0))
+        return FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), p.getLong(ANSWERED_UP, Long.MAX_VALUE), p.getInt(ANSWERED_BOOT, -1), clock.wall(context), clock.up(context), clock.boot(context), p.getLong(SEEN, 0), p.getInt(SEEN_BOOT, -1), p.getLong(SEEN_UP, 0))
     }
 
     /**
@@ -282,13 +310,15 @@ object PhoneFaces {
     /**
      * P3, P4, P8, sign-out: everything face of this phone goes: the faces, the registration, the key, what the next
      * piece registered in [onWipe] (its waiting captures), and the choice of RSA (the next person's chip is asked
-     * anew). Works while locked. What starts the self-wipe (the answer's time) is removed last, so a wipe cut short is
-     * done again at the next start. The downloaded face files stay: public models, deleted only when the role needs
-     * none (FaceFiles).
+     * anew). Works while locked. A mark that a wipe is on its way is committed first and, with what starts the
+     * self-wipe (the answer's time), removed last, so a wipe cut short is done again (N-1). The downloaded face files
+     * are not this: a sign-out or another person deletes them too (FaceKit.forget; MD, 2 Dec), the self-wipe and a
+     * withdrawal keep them.
      */
     @Synchronized
     fun wipe(context: Context) {
         val app = context.applicationContext
+        if (!prefs(app).edit().putBoolean(WIPE_PENDING, true).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
         wipes++
         dir(app).deleteRecursively()
         deleteKey()
@@ -300,7 +330,14 @@ object PhoneFaces {
                 Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
             }
         }
-        prefs(app).edit(commit = true) { remove(RSA_ONLY); remove(SEEN); remove(WIPE_DAYS); remove(ANSWERED_UP); remove(ANSWERED_BOOT); remove(ANSWERED) }
+        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANSWERED).remove(WIPE_PENDING).commit()
+        if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
+    }
+
+    /** N-1: a wipe that was cut short is done again. */
+    private fun redoWipe(app: Context) {
+        if (prefs(app).getBoolean(WIPE_PENDING, false)) wipe(app)
     }
 
     private fun deleteKey() {
@@ -337,7 +374,13 @@ object PhoneFaces {
         val since = sinceAnswer(context)
         if (!FacePhone.selfWipeDue(since, p.getInt(WIPE_DAYS, 1))) {
             // S-2: the time seen so far is kept, so a clock set back after a restart is caught.
-            if (since != null && since > p.getLong(SEEN, 0)) p.edit(commit = true) { putLong(SEEN, since) }
+            if (since != null && since > p.getLong(SEEN, 0)) {
+                // With the start and the running time it was seen at (B-1), so a later check in this start counts only
+                // the running time since then.
+                // Its result is checked: a time not kept only makes the next check less strict, never a wipe missed.
+                val kept = p.edit().putLong(SEEN, since).putInt(SEEN_BOOT, clock.boot(context)).putLong(SEEN_UP, clock.up(context)).commit()
+                if (!kept) Log.w(TAG, "the time seen could not be kept")
+            }
             return false
         }
         wipeAll(context)
@@ -353,6 +396,7 @@ object PhoneFaces {
     /** [checkAge]'s step on the calling thread, never throwing (the tests call it directly). */
     internal fun checkAgeNow(app: Context) {
         try {
+            redoWipe(app)
             if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
         } catch (e: RuntimeException) {
             Log.e(TAG, "the self-wipe check", e)
@@ -392,6 +436,7 @@ object PhoneFaces {
     /** The contact's steps on the calling thread (the tests call it directly). */
     internal fun contactNow(app: Context, line: FaceLine) {
         try {
+            redoWipe(app)
             if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
             if (!Session.isOpen) return
             synchronized(this) { contactOf = wipes }
@@ -459,16 +504,36 @@ object PhoneFaces {
         return true
     }
 
-    /** One [beforeRoleWipe] hook, on its own thread, for at most [HOOK_SECONDS]; its failure is logged, never kept. */
-    private fun lastSync(app: Context, hook: (Context) -> Unit) {
-        val job = hooks.submit { hook(app) }
+    /**
+     * One [beforeRoleWipe] hook on its own thread, waited for while it reports progress (S-c); its failure is logged,
+     * never kept. A hook stopped waiting for may still run: its writes go through [unlessWiped].
+     */
+    private fun lastSync(app: Context, hook: LastSync) {
+        val token = wipeToken()
+        val began = System.nanoTime()
+        val heard = java.util.concurrent.atomic.AtomicLong(began)
+        val job = hooks.submit { hook.run(app, token) { heard.set(System.nanoTime()) } }
         try {
-            job.get(HOOK_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
-        } catch (e: java.util.concurrent.TimeoutException) {
-            job.cancel(true)
-            Log.e(TAG, "a last-sync hook took too long; the wipe goes on", e)
+            while (true) {
+                val now = System.nanoTime()
+                val quiet = hookQuietMs - (now - heard.get()) / 1_000_000
+                val left = hookCapMs - (now - began) / 1_000_000
+                if (quiet <= 0 || left <= 0) {
+                    job.cancel(true)
+                    Log.e(TAG, "a last-sync hook made no progress or took too long; the wipe goes on")
+                    return
+                }
+                try {
+                    job.get(minOf(quiet, left), java.util.concurrent.TimeUnit.MILLISECONDS)
+                    return
+                } catch (e: java.util.concurrent.TimeoutException) {
+                    // Look again: it may have reported progress meanwhile.
+                }
+            }
         } catch (e: java.util.concurrent.ExecutionException) {
             Log.e(TAG, "a last-sync hook failed; the wipe goes on", e)
+        } catch (e: java.util.concurrent.CancellationException) {
+            Log.e(TAG, "a last-sync hook was cancelled; the wipe goes on", e)
         } catch (e: InterruptedException) {
             job.cancel(true)
             Thread.currentThread().interrupt()

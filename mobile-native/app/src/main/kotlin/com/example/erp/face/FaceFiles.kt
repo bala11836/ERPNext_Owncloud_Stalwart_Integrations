@@ -195,9 +195,13 @@ object FaceFiles {
     /** Every downloaded face file goes (the person's role does not need them: FaceAddon A3). */
     @Synchronized
     fun deleteAll(context: Context) {
+        deletes++
         dir(context).deleteRecursively()
         kept = null
     }
+
+    /** Counts [deleteAll]: a download on its way keeps no file after one (a sign-out while it ran). */
+    @Volatile private var deletes = 0
 
     /**
      * Checks the list and downloads what is missing, once at a time, off the main thread. [mobileData]: the person
@@ -239,6 +243,7 @@ object FaceFiles {
 
     private fun run(app: Context, line: FaceLine, mobileData: Boolean, env: FilesEnv): FilesNow {
         if (inApp(app)) return FilesNow(FilesNow.Kind.READY, FaceAddon.IN_APP)
+        val mine = deletes
         now.value = FilesNow(FilesNow.Kind.WORKING, "Checking the face files")
         val reply = line.reader.call(FaceAddon.MANIFEST, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return stopped("No connection. The face files are checked again at the next start with signal, or tap Try again.")
@@ -303,10 +308,17 @@ object FaceFiles {
                 p.delete()
                 return stopped(FaceAddon.DAMAGED)
             }
-            val target = File(d, f.name)
-            target.delete()
-            if (!p.renameTo(target)) throw IOException("could not keep ${f.name}")
-            keep(app, kept(app) + (f.name to Kept(f.sha256, f.size)))
+            synchronized(this) {
+                // Deleted meanwhile (sign-out, another person): nothing of this download is kept.
+                if (mine != deletes) {
+                    p.delete()
+                    return FilesNow(FilesNow.Kind.NONE, "")
+                }
+                val target = File(d, f.name)
+                target.delete()
+                if (!p.renameTo(target)) throw IOException("could not keep ${f.name}")
+                keep(app, kept(app) + (f.name to Kept(f.sha256, f.size)))
+            }
             done += f.size - start
         }
         return FilesNow(FilesNow.Kind.READY, FaceAddon.READY)

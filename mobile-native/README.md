@@ -128,7 +128,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   load: a file that fails is deleted and never loaded. The MiniFASNet sums are the manifest's (cleanup 2.60); the
   field build keeps its APK copies and their pins until it goes (2.43). `phone_revoked`, `face_part_not_granted`,
   `wipe` or `face_part: false` (read even when the rest of the answer is damaged), and the server ending the
-  sign-in, delete the faces, the key and the registration; the self-wipe after `wipe_after_days` runs at every start
+  sign-in, delete the faces, the key and the registration (a sign-out, another person or a lost key also delete
+  the downloaded face files: MD, 2 Dec); the self-wipe after `wipe_after_days` runs at every start
   of the screen, signed in or not (within one start of the phone by its running time). EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.

@@ -121,13 +121,16 @@ object FaceKit {
     }
 
     /**
-     * Everything face on this phone goes (at sign-out and when the phone's key is lost or made anew; plan of 1 Dec):
-     * the people, requests, marks, failed checks, attempts and the names' made-up sounds. Works while locked.
+     * Everything face on this phone goes (at sign-out, another person, and when the phone's key is lost or made anew;
+     * plan of 1 Dec): the people, requests, marks, failed checks, attempts, the names' made-up sounds, the phone's
+     * downloaded faces, key and registration, and the downloaded face files (MD, 2 Dec). Works while locked.
      */
     @Synchronized
     fun forget(context: Context) {
         Store.wipe(context.applicationContext)
         PhoneFaces.wipe(context) // the server's faces of the person's sites, the phone's face key and registration (P135)
+        // The downloaded face files too (MD, 2 Dec): the next person downloads them only if the server gives them face work.
+        FaceFiles.deleteAll(context)
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
         if (started) {
             store.forgetInMemory()

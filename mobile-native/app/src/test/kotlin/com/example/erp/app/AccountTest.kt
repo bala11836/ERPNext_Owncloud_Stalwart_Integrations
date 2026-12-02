@@ -1307,4 +1307,14 @@ class AccountTest {
         assertTrue(account.door is Door.Out)
         assertFalse(held.exists())
     }
+
+    /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */
+    @Test
+    fun p135_signOutDeletesTheFaceFiles() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val files = java.io.File(com.example.erp.face.FaceFiles.dir(app), "files").apply { mkdirs() }
+        java.io.File(files, "strangers.bin").writeText("x")
+        account.signOut()
+        assertFalse(files.exists())
+    }
 }

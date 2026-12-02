@@ -58,6 +58,9 @@ class CockpitCardsTest {
     private val figures = ConcurrentHashMap<String, Reply>()
 
     @Volatile
+    private var browser = true
+
+    @Volatile
     private var list: Reply = Reply.Answer(
         200,
         fields = mapOf(
@@ -72,7 +75,7 @@ class CockpitCardsTest {
             if (method == Cockpit.CARDS) list
             else figures[JSONObject(args["doc"]!!).getString("name")] ?: Reply.Answer(500)
         },
-        openWeb = { opened += it },
+        openWeb = { opened += it; browser },
     )
 
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent { ErpTheme(palette) { CockpitCardsScreen(server) } }
@@ -128,6 +131,23 @@ class CockpitCardsTest {
     }
 
     @Test
+    fun aCardWhoseFiltersCannotGoToTheWebSaysItOpensTheFullListAndNoBrowserIsSaid() {
+        val timespan = """{"name": "Paid this month", "label": "Paid this month", "type": "Document Type", "function": "Sum", "currency": "INR", "money": true,
+            "call": "${Cockpit.GET_RESULT}", "args": {"doc": {"name": "Paid this month", "document_type": "Payment Entry", "function": "Sum"},
+            "filters": [["Payment Entry", "posting_date", "Timespan", "this month", false]]}}"""
+        list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Leave applications waiting", "Leave Application", "Open")}, $timespan]", "skipped" to "[]"))
+        healthy()
+        show()
+        shown("Paid this month. $WEB_FOR_NOW Opens the full list.")
+        shown("Leave applications waiting. $WEB_FOR_NOW")
+        assertEquals(1, compose.onAllNodesWithText("Opens the full list", substring = true).fetchSemanticsNodes().size)
+        browser = false
+        reach(compose.onNode(hasText("₹12,34,567.89") and hasClickAction())).performClick()
+        assertEquals(listOf("/desk/payment-entry"), opened.toList())
+        shown(NO_BROWSER)
+    }
+
+    @Test
     fun oneFigureThatCannotBeReadNeverBlanksTheOthersAndIsNeverZero() {
         figures["Leave applications waiting"] = Reply.Answer(200, fields = mapOf("value" to "many"))
         figures["Paid this month"] = Reply.Answer(200, fields = mapOf("value" to "1000"))
@@ -171,7 +191,7 @@ class CockpitCardsTest {
     fun aRealBuildShowsCockpitAndHrOnlyWithTheServers() {
         healthy()
         val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
-        val hr = ServerHr { _, _, _ -> Reply.Answer(404) }
+        val hr = ServerHr({ _, _, _ -> Reply.Answer(404) }, openWeb = { false })
         var signedIn by mutableStateOf(false)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {

@@ -15,16 +15,17 @@ import java.math.BigDecimal
  * |-----|------------------|----------------------------------------------------|------------------------------------------------------|
  * | K1  | the card list    | cards in the server's order, at most 12; skipped   | `cards` or `skipped` not a list, a card without name,|
  * |     |                  | ones only counted                                  | label or call, `args` no object: unreadable          |
- * | K2  | what is called   | `get_result` for a Document Type card; a Custom    | a call into `frappe.client`, a name that is no method|
- * |     |                  | card's own method                                  | path, a Document Type card naming another call: not  |
- * |     |                  |                                                    | called, counted as not shown                         |
+ * | K2  | what is called   | `get_result` for a Document Type card, nothing     | a Custom card (refused until one is needed: second   |
+ * |     |                  | else                                               | review, 2 Dec), any other call (`frappe.client`,     |
+ * |     |                  |                                                    | `frappe.handler`, `apply_workflow`...): not called,  |
+ * |     |                  |                                                    | counted as not shown on the phone                    |
  * | K3  | the figure       | a number as the server wrote it ("12", "1234.5"),  | no value, a text, true/false: unreadable, never 0    |
  * |     |                  | also inside a Custom card's {value}                |                                                      |
  * | K4  | how it is written| money with ₹ and the Indian grouping; a count      | a currency other than INR: its code before the       |
  * |     |                  | without decimals; another number with two          | figure                                               |
  * | K5  | where it leads   | the list of its document type on the web, with its | other operators, odd field names or values: the list |
- * |     |                  | "=" filters; a Custom card: the web's start page   | without filters; a document type that is no name:    |
- * |     |                  |                                                    | the web's start page                                 |
+ * |     |                  | "=" filters                                        | without filters, and the card says it opens the full |
+ * |     |                  |                                                    | list; a document type that is no name: the start page|
  */
 
 /** One Number Card the server lists for the person. [args] are sent as they came, each as JSON. */
@@ -53,7 +54,6 @@ object Cockpit {
     /** The web's start page: Frappe 16's desk. */
     const val DESK = "/desk"
 
-    private val METHOD = Regex("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+")
     private val DOCTYPE = Regex("[A-Za-z][A-Za-z ]{0,60}")
     private val FIELD = Regex("[a-z_][a-z0-9_]{0,63}")
     private val VALUE = Regex("[A-Za-z0-9 ._-]{1,80}")
@@ -62,12 +62,11 @@ object Cockpit {
 
     private fun Map<String, Any?>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** K2: whether the phone may call [call] for a card of [type]. Never Frappe's general calls (README, P150). */
-    fun callable(type: String, call: String): Boolean = METHOD.matches(call) && !call.startsWith("frappe.client.") && when (type) {
-        "Document Type" -> call == GET_RESULT
-        "Custom" -> call != GET_RESULT
-        else -> false
-    }
+    /**
+     * K2: whether the phone may call [call] for a card of [type]: only ERPNext's own `get_result` for a Document Type
+     * card. A Custom card names a method of its own; the phone calls none of them until one is really needed.
+     */
+    fun callable(type: String, call: String): Boolean = type == "Document Type" && call == GET_RESULT
 
     /** K1: `cockpit_cards`' answer; null when it cannot be read. */
     fun list(fields: Map<String, Any?>): CockpitList? {
@@ -126,4 +125,7 @@ object Cockpit {
         }
         return if (pairs.isEmpty()) list else list + "?" + pairs.joinToString("&")
     }
+
+    /** K5: the web page shows exactly what the card counts (no filters, or all of them carried). */
+    fun exact(card: NumberCard): Boolean = card.filters.isEmpty() || '?' in webPath(card)
 }

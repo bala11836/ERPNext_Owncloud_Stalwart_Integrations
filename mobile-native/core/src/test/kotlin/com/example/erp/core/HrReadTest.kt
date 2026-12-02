@@ -19,7 +19,7 @@ class HrReadTest {
     ) + more
 
     private fun slip(employee: String = me, net: Any? = 45000.5, start: String = "2026-11-01") =
-        mapOf("name" to "SS-$start", "employee" to employee, "start_date" to start, "end_date" to "2026-11-30", "net_pay" to net, "currency" to "INR")
+        mapOf("name" to "SS-$start", "employee" to employee, "docstatus" to 1, "start_date" to start, "end_date" to "2026-11-30", "net_pay" to net, "currency" to "INR")
 
     private fun entry(day: String, state: String) = OwnEntry("FAE-$day-$state", "Site A", "Day", LocalDate.parse(day), state)
 
@@ -128,6 +128,11 @@ class HrReadTest {
         assertEquals("Holiday", read[0].name)
         assertNull(HrRead.holidays(listOf(mapOf("name" to "h1", "description" to "Festival"))))
         assertNull(HrRead.holidays(mapOf("x" to 1)))
+        // HTML from the desk's editor becomes plain words.
+        val html = HrRead.holidays(listOf(mapOf("holiday_date" to "2026-12-31", "description" to "<p><b>Year&nbsp;end</b> &amp; New&#39;s &#x2013; eve</p>")))!!
+        assertEquals("Year end & New's – eve", html.single().name)
+        assertEquals("Holiday", HrRead.holidays(listOf(mapOf("holiday_date" to "2026-12-31", "description" to "<br>")))!!.single().name)
+        assertEquals("a &bogus; b", HrRead.plain("a &bogus; b"))
     }
 
     @Test
@@ -142,6 +147,9 @@ class HrReadTest {
         // P144: someone else's slip makes the list unreadable.
         assertNull(HrRead.slips(listOf(slip(), slip("EMP-B")), me))
         assertNull(HrRead.slips(listOf(slip().minus("start_date")), me))
+        // Only submitted slips: a draft, a cancelled one or no docstatus at all makes the list unreadable.
+        assertEquals(1, HrRead.slips(listOf(slip() + ("docstatus" to 1.0)), me)!!.size)
+        for (state in listOf(0, 2, "1", null)) assertNull("docstatus $state", HrRead.slips(listOf(slip() + ("docstatus" to state)), me))
     }
 
     @Test
@@ -166,8 +174,10 @@ class HrReadTest {
     fun p3Masking() {
         assertEquals("•••• 7890", HrRead.mask("001234567890"))
         assertEquals("•••• 7890", HrRead.mask("0012 3456 7890"))
-        assertEquals("••••", HrRead.mask("7890"))
-        assertEquals("••••", HrRead.mask(""))
+        assertEquals("•••• 5678", HrRead.mask("12345678"))
+        for (short in listOf("12345", "123456", "1234567", "7890", "")) assertEquals(short, "••••", HrRead.mask(short))
+        // An IBAN the same way.
+        assertEquals("•••• 3000", HrRead.mask("GB33 BUKB 2020 1555 5555 3000"))
     }
 
     @Test

@@ -38,12 +38,14 @@ import java.time.YearMonth
  * |     |                      | words a not-yet-approved one "waiting" or "present"| "maybe incomplete"; an unknown state is counted apart |
  * | M2  | months offered       | the months that have check-ins, and this month,    | none: this month only                                 |
  * |     |                      | newest first                                       |                                                       |
- * | H1  | holidays             | dated rows; an empty description is "Holiday"      | a row without a date: unreadable                      |
- * | P1  | payslips             | my submitted slips, newest first, net pay exact    | a row of another Employee ID: unreadable (P144); a    |
- * |     |                      |                                                    | net pay that is no number: that slip says so, no zero |
+ * | H1  | holidays             | dated rows; an empty description is "Holiday";     | a row without a date: unreadable                      |
+ * |     |                      | HTML in it becomes plain text (tags out, entities) |                                                       |
+ * | P1  | payslips             | my submitted slips, newest first, net pay exact    | a row of another Employee ID, or a `docstatus` that   |
+ * |     |                      |                                                    | is not 1: unreadable (P144); a net pay that is no     |
+ * |     |                      |                                                    | number: that slip says so, no zero                    |
  * | P2  | pay and bank details | each of my Employee records; empty fields are "not | a record without `employee`, a CTC that is no number: |
  * |     |                      | set"                                               | unreadable                                            |
- * | P3  | masking              | an account number shows only its last 4            | 4 characters or fewer: nothing shown; spaces ignored  |
+ * | P3  | masking              | 8 characters or more: only the last 4 shown        | 7 or fewer: nothing of it shown; spaces ignored       |
  * | P4  | money                | INR or no currency: ₹1,50,000.00; another currency | an amount is never shown as floating point            |
  * |     |                      | its code before the Indian grouping                |                                                       |
  */
@@ -178,12 +180,12 @@ object HrRead {
     fun holidays(value: Any?): List<Holiday>? = rows(value)?.map {
         val (fine, words) = it.optional("description")
         if (!fine) return null
-        Holiday(Attendance.day(it.text("holiday_date")) ?: return null, words ?: "Holiday")
+        Holiday(Attendance.day(it.text("holiday_date")) ?: return null, words?.let(::plain)?.takeIf { text -> text.isNotEmpty() } ?: "Holiday")
     }?.sortedBy { it.date }
 
-    /** P1: the Salary Slip rows, only [me]'s (P144: one of anyone else makes the list unreadable), newest first. */
+    /** P1: the Salary Slip rows, only [me]'s and only submitted ones (P144: anything else makes the list unreadable), newest first. */
     fun slips(value: Any?, me: String): List<Slip>? = rows(value)?.map {
-        if (it.text("employee") != me) return null
+        if (it.text("employee") != me || (it["docstatus"] as? Number)?.let(::decimal)?.compareTo(BigDecimal.ONE) != 0) return null
         val (fine, currency) = it.optional("currency")
         if (!fine) return null
         Slip(
@@ -211,11 +213,30 @@ object HrRead {
         )
     }
 
-    /** P3: an account number with only its last 4 characters shown; 4 or fewer: nothing of it. */
+    /** P3: an account number with only its last 4 characters shown, and only when it has at least 8; shorter: nothing of it. */
     fun mask(number: String): String {
         val plain = number.filterNot { it.isWhitespace() }
-        return if (plain.length <= 4) "••••" else "•••• " + plain.takeLast(4)
+        return if (plain.length < 8) "••••" else "•••• " + plain.takeLast(4)
     }
+
+    private val TAG = Regex("<[^>]*>")
+    private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,6});")
+    private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+
+    /** H1: text that may hold HTML, as plain words: tags removed, entities decoded, spaces made one. */
+    fun plain(html: String): String = ENTITY.replace(TAG.replace(html, " ")) { match ->
+        val name = match.groupValues[1]
+        val code = when {
+            name.startsWith("#x") || name.startsWith("#X") -> name.drop(2).toIntOrNull(16)
+            name.startsWith("#") -> name.drop(1).toIntOrNull()
+            else -> null
+        }
+        when {
+            code != null && Character.isValidCodePoint(code) && code >= 32 -> String(Character.toChars(code))
+            code != null -> " "
+            else -> NAMED[name.lowercase()] ?: match.value
+        }
+    }.replace(Regex("\\s+"), " ").trim()
 
     /** P4: an amount as the person reads it, exactly, the Indian way. */
     fun money(amount: BigDecimal, currency: String?): String =

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.HrRead
@@ -76,20 +77,25 @@ class ServerHrTest {
                 {"name": "FAE-1", "site": "Site A", "shift": "Day", "attendance_date": "2026-11-28", "state": "Approved", "check_in_time": "2026-11-28 08:55:00", "check_out_time": "2026-11-28 18:02:00"}]""",
         ),
         HrRead.HOLIDAYS to ok("value" to """[{"name": "h1", "holiday_date": "2026-12-25", "description": "Christmas"}, {"name": "h0", "holiday_date": "2026-10-02", "description": "Past"}]"""),
-        HrRead.LIST to ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "start_date": "2026-11-01", "end_date": "2026-11-30", "net_pay": 45000.5, "currency": "INR"}]"""),
+        HrRead.LIST to ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "docstatus": 1, "start_date": "2026-11-01", "end_date": "2026-11-30", "net_pay": 45000.5, "currency": "INR"}]"""),
         HrRead.PAY to ok(
             "employees" to """[{"employee": "EMP-A", "employee_name": "A. Example", "salary_currency": "INR", "ctc": 600000.0, "salary_mode": "Bank",
                 "bank_name": "Example Bank", "bank_ac_no": "001234567890", "iban": null}]""",
         ),
     )
 
-    private val server = ServerHr(Transport { method, _, _ -> calls += method; replies[method] ?: healthy[method] ?: Reply.Answer(404) })
+    private val opened = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    private var browser = true
+    private val server = ServerHr(Transport { method, _, _ -> calls += method; replies[method] ?: healthy[method] ?: Reply.Answer(404) }, openWeb = { opened += it; browser })
+    private var view: android.view.View? = null
     private var settingsNow by mutableStateOf(AppSettings.DEFAULTS)
     private var left = 0
 
     private fun show(palette: Palette = Palettes.LIGHT, settings: AppSettings = AppSettings.DEFAULTS) {
         settingsNow = settings
-        compose.setContent { ErpTheme(palette) { ServerHrScreen(server, onLeave = { left++ }, settings = settingsNow, today = today) } }
+        compose.setContent { ErpTheme(palette) { view = LocalView.current; ServerHrScreen(server, onLeave = { left++ }, settings = settingsNow, today = today) } }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -180,6 +186,39 @@ class ServerHrTest {
         assertEquals(2, calls.count { it == HrRead.LIST })
     }
 
+    /** S1: the window is secure while real pay is on screen, in a test build too, and only then. */
+    private fun secure(): Boolean = (view!!.context as android.app.Activity).window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+
+    @Test
+    fun payPagesKeepTheScreenOffScreenshotsAndRecents() {
+        show()
+        shown("4.5 days left of 12 days.")
+        assertEquals(false, secure())
+        tap("Payslips")
+        shown("Net pay hidden")
+        assertEquals(true, secure())
+        back()
+        shown("4.5 days left of 12 days.")
+        assertEquals(false, secure())
+        tap("Pay and bank details")
+        shown("•••• 7890")
+        assertEquals(true, secure())
+        back()
+        shown("4.5 days left of 12 days.")
+        assertEquals(false, secure())
+    }
+
+    @Test
+    fun theLinesThatNameTheWebOpenItAndSayWhenNoBrowserCan() {
+        show()
+        tap("Open the web")
+        assertEquals(listOf(LEAVE_ON_WEB), opened.toList())
+        absent(NO_BROWSER)
+        browser = false
+        tap("Open the web")
+        shown(NO_BROWSER)
+    }
+
     @Test
     fun bankDetailsAreMaskedUntilShow() {
         show()
@@ -233,7 +272,7 @@ class ServerHrTest {
 
     @Test
     fun someoneElsesPayslipMakesTheListUnreadable() {
-        replies[HrRead.LIST] = ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "start_date": "2026-11-01", "net_pay": 1},{"name": "SS-2", "employee": "EMP-B", "start_date": "2026-11-01", "net_pay": 2}]""")
+        replies[HrRead.LIST] = ok("value" to """[{"name": "SS-1", "employee": "EMP-A", "docstatus": 1, "start_date": "2026-11-01", "net_pay": 1},{"name": "SS-2", "employee": "EMP-B", "docstatus": 1, "start_date": "2026-11-01", "net_pay": 2}]""")
         show()
         tap("Payslips")
         shown(Why.UNREADABLE.sentence)

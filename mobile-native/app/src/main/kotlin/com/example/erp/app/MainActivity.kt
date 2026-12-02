@@ -70,7 +70,7 @@ class MainActivity : FragmentActivity() {
     private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
 
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
-    private val serverHr by lazy { ServerHr(account.reader) }
+    private val serverHr by lazy { ServerHr(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val tracer by lazy { account.tracer }
     private var door by mutableStateOf<Door>(Door.Out())
@@ -144,9 +144,13 @@ class MainActivity : FragmentActivity() {
     /**
      * The server's own pages, in the phone's browser: for what this app cannot open yet. [address]: one page of the
      * server ([com.example.erp.core.Approvals.webAddress]: https and the app's own server only); without one, its home page.
+     * False: no browser on this phone takes it, so the caller says so ([NO_BROWSER]); nothing else is caught.
      */
-    private fun openWeb(address: String? = null) {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    private fun openWeb(address: String? = null): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
     }
 
     /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */

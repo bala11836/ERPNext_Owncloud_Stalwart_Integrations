@@ -38,16 +38,18 @@ class CockpitTest {
     @Test
     fun k2WhatIsCalled() {
         assertTrue(Cockpit.callable("Document Type", Cockpit.GET_RESULT))
-        assertTrue(Cockpit.callable("Custom", "example_app.cards.open_orders"))
-        assertFalse(Cockpit.callable("Custom", "frappe.client.get_list"))
-        assertFalse(Cockpit.callable("Custom", "frappe.client.get_count"))
-        assertFalse(Cockpit.callable("Custom", "not a method"))
-        assertFalse(Cockpit.callable("Custom", "single"))
-        assertFalse(Cockpit.callable("Document Type", "example_app.cards.open_orders"))
+        // Custom cards are refused on the phone until one is really needed (second review, 2 Dec), whatever they name.
+        for (call in listOf("example_app.cards.open_orders", Cockpit.GET_RESULT)) assertFalse(call, Cockpit.callable("Custom", call))
+        for (call in listOf(
+            "frappe.client.get_list", "frappe.client.get_count", "frappe.handler.upload_file", "frappe.model.workflow.apply_workflow",
+            "frappe.model.delete_doc.delete_doc", "frappe.desk.form.save.savedocs", "frappe.desk.form.load.getdoc", "apply_workflow",
+            "example_app.cards.open_orders", "not a method", "",
+        )) assertFalse(call, Cockpit.callable("Document Type", call))
         assertFalse(Cockpit.callable("Report", Cockpit.GET_RESULT))
-        val read = one(card("ok"), card("bad", call = "frappe.client.get_list", type = "Custom"))!!
+        val custom = mapOf("name" to "c", "label" to "c", "type" to "Custom", "call" to "example_app.cards.open_orders", "args" to mapOf("filters" to emptyList<Any>()))
+        val read = one(card("ok"), card("bad", call = "frappe.client.get_list"), custom)!!
         assertEquals(listOf("ok"), read.cards.map { it.name })
-        assertEquals(1, read.notShown)
+        assertEquals(2, read.notShown)
     }
 
     @Test
@@ -75,15 +77,17 @@ class CockpitTest {
     @Test
     fun k5WhereItLeads() {
         assertEquals("/desk/leave-application?status=Open", Cockpit.webPath(one(card("a"))!!.cards.single()))
+        assertTrue(Cockpit.exact(one(card("a"))!!.cards.single()))
         val two = card("b", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Pending Verification", false), listOf("Field Attendance Entry", "docstatus", "=", 1, false)))
         assertEquals("/desk/field-attendance-entry?state=Pending%20Verification&docstatus=1", Cockpit.webPath(one(two)!!.cards.single()))
         val timespan = card("c", "Payment Entry", listOf(listOf("Payment Entry", "posting_date", "Timespan", "this month", false)))
         assertEquals("/desk/payment-entry", Cockpit.webPath(one(timespan)!!.cards.single()))
+        // Its filters cannot be carried: the card says it opens the full list.
+        assertFalse(Cockpit.exact(one(timespan)!!.cards.single()))
         val odd = card("d", "Employee", listOf(listOf("Employee", "status", "=", "Active&x=1", false)))
         assertEquals("/desk/employee", Cockpit.webPath(one(odd)!!.cards.single()))
         assertEquals("/desk/employee", Cockpit.webPath(one(card("e", "Employee", emptyList()))!!.cards.single()))
+        assertTrue(Cockpit.exact(one(card("e", "Employee", emptyList()))!!.cards.single()))
         assertEquals(Cockpit.DESK, Cockpit.webPath(one(card("f", "Bad/Type"))!!.cards.single()))
-        val custom = mapOf("name" to "g", "label" to "g", "type" to "Custom", "call" to "example_app.cards.open_orders", "args" to mapOf("filters" to emptyList<Any>()))
-        assertEquals(Cockpit.DESK, Cockpit.webPath(one(custom)!!.cards.single()))
     }
 }

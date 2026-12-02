@@ -1,5 +1,9 @@
 package com.example.erp.app
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
@@ -63,7 +69,11 @@ class HrHome(
  * GET as the signed-in person through [reader]. Nothing is kept: each call's answer lives only in the screen that shows
  * it. Every function blocks: call it off the main thread.
  */
-class ServerHr(private val reader: Transport) {
+class ServerHr(
+    private val reader: Transport,
+    /** Opens a path of the server in the phone's browser; false when no browser takes it. */
+    val openWeb: (String) -> Boolean,
+) {
     private fun <T> read(method: String, args: Map<String, String?> = emptyMap(), parse: (Map<String, String?>) -> T?): Part<T> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         HrRead.why(reply)?.let { return Part.Missing(it) }
@@ -117,6 +127,31 @@ private fun toneKind(tone: Tone) = when (tone) {
 
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
+/** The web desk's own lists for what HR here only shows: leave applications, and the person's check-ins. */
+internal const val LEAVE_ON_WEB = "/desk/leave-application"
+internal const val ATTENDANCE_ON_WEB = "/desk/field-attendance-entry"
+
+/**
+ * S1 (second review, 2 Dec): while real pay is on screen the window is secure in every build: no screenshot, no
+ * picture in the recent apps. A window that was secure already (a real build) stays so when the page goes.
+ */
+@Composable
+internal fun KeepOffScreenshots() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.activity()?.window
+        val already = window != null && window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+        if (window != null && !already) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (window != null && !already) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
 /** Every page of the real HR is one scrolling column, so nothing is squeezed at any size. */
 @Composable
 private fun Page(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {
@@ -159,22 +194,22 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
         shown == null -> Page(onLeave, "HR") { Status(StatusKind.WAIT, "Reading your HR from the server.") }
         page == HrPage.SLIPS && settings.payslips && me != null -> SlipsPage(server, me, back)
         page == HrPage.PAY && me != null -> PayPage(server, back)
-        else -> HomePage(shown, settings, today, onLeave, onSlips = { page = HrPage.SLIPS }, onPay = { page = HrPage.PAY }, onAgain = { home = null; version++ })
+        else -> HomePage(server, shown, settings, today, onLeave, onSlips = { page = HrPage.SLIPS }, onPay = { page = HrPage.PAY }, onAgain = { home = null; version++ })
     }
 }
 
 @Composable
-private fun HomePage(home: HrHome, settings: AppSettings, today: LocalDate, onLeave: () -> Unit, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit) = Page(onLeave, "HR") {
+private fun HomePage(server: ServerHr, home: HrHome, settings: AppSettings, today: LocalDate, onLeave: () -> Unit, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit) = Page(onLeave, "HR") {
     val boot = home.boot
     when {
         boot is Part.Missing -> ActionMessage(if (boot.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, boot.why.sentence, "Try again", onAgain)
         home.me == null -> Notice(StatusKind.INFO, "Your account has no employee record, so there is nothing of your own here. Ask HR if this is wrong.")
-        else -> HomeParts(home, settings, today, onSlips, onPay, onAgain)
+        else -> HomeParts(server, home, settings, today, onSlips, onPay, onAgain)
     }
 }
 
 @Composable
-private fun HomeParts(home: HrHome, settings: AppSettings, today: LocalDate, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit) {
+private fun HomeParts(server: ServerHr, home: HrHome, settings: AppSettings, today: LocalDate, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit) {
     if (home.parts.any { it is Part.Missing }) ActionMessage(StatusKind.WARN, "Some parts could not be read. Each says why.", "Try again", onAgain)
 
     Eyebrow("My leave")
@@ -186,6 +221,7 @@ private fun HomeParts(home: HrHome, settings: AppSettings, today: LocalDate, onS
         }
     }
     Muted("Leave is asked for on the web desk, not in this app.")
+    OpenWebButton(server.openWeb, LEAVE_ON_WEB)
 
     Eyebrow("My requests")
     Shown(home.requests) { requests ->
@@ -197,7 +233,7 @@ private fun HomeParts(home: HrHome, settings: AppSettings, today: LocalDate, onS
     }
 
     Eyebrow("My attendance")
-    Shown(home.checkIns) { entries -> MonthPart(entries, today, settings) }
+    Shown(home.checkIns) { entries -> MonthPart(entries, today, settings, server.openWeb) }
 
     Eyebrow("Holidays")
     Shown(home.holidays) { holidays ->
@@ -214,7 +250,7 @@ private fun HomeParts(home: HrHome, settings: AppSettings, today: LocalDate, onS
 
 /** M1: my attendance by month, the months the server's list has and this month, one at a time. */
 @Composable
-private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSettings) {
+private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSettings, openWeb: (String) -> Boolean) {
     val months = HrRead.months(entries, today)
     var at by rememberSaveable { mutableIntStateOf(0) }
     val month = HrRead.month(entries, months[at.coerceIn(months.indices)])
@@ -232,6 +268,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
         )) Text(line, style = MaterialTheme.typography.bodyLarge)
         if (month.partial) Text("Older check-ins of this month may be missing here; the web desk has them all.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     }
+    if (month.partial) OpenWebButton(openWeb, ATTENDANCE_ON_WEB)
     for (day in month.days) {
         val state = EntryState.of(day.state)
         val word = if (state.tone == Tone.WAITING) HrRead.waitingWord(settings.attendanceUnapprovedWaiting) else state.word
@@ -243,6 +280,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
 /** P1: payslips, read when this page opens and forgotten when it is left; each net pay hidden until "Show". */
 @Composable
 private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(onBack, "Payslips") {
+    KeepOffScreenshots()
     var version by remember { mutableIntStateOf(0) }
     var slips by remember { mutableStateOf<Part<List<Slip>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }
@@ -278,6 +316,7 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
 /** P2, P3: pay and bank details, read when this page opens and forgotten when it is left; hidden until "Show". */
 @Composable
 private fun PayPage(server: ServerHr, onBack: () -> Unit) = Page(onBack, "Pay and bank details") {
+    KeepOffScreenshots()
     var version by remember { mutableIntStateOf(0) }
     var pay by remember { mutableStateOf<Part<List<PayRecord>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }

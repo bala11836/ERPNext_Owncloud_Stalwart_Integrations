@@ -41,7 +41,7 @@ import org.json.JSONObject
  * only on the screen that shows them. [openWeb] opens a path of the server in the phone's browser. Blocks: off the
  * main thread.
  */
-class ServerCockpit(private val reader: Transport, val openWeb: (String) -> Unit) {
+class ServerCockpit(private val reader: Transport, val openWeb: (String) -> Boolean) {
     private fun call(method: String, args: Map<String, String?>): Pair<Map<String, String?>?, Why?> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         return HrRead.why(reply)?.let { null to it } ?: ((reply as Reply.Answer).fields to null)
@@ -71,6 +71,17 @@ class ServerCockpit(private val reader: Transport, val openWeb: (String) -> Unit
     }
 }
 
+/** N4: what a tap that should open the web says when no browser on the phone takes it. */
+const val NO_BROWSER = "No browser on this phone could open the web page. Turn on or install a browser, then try again."
+
+/** "Open the web" at [path] of the server; says [NO_BROWSER] when nothing opened. */
+@Composable
+internal fun OpenWebButton(open: (String) -> Boolean, path: String) {
+    var failed by remember { mutableStateOf(false) }
+    OutlineButton("Open the web", { failed = !open(path) })
+    if (failed) Notice(StatusKind.WARN, NO_BROWSER)
+}
+
 /**
  * The person's figures, as a block for Cockpit's page: each card with its figure, read live, and the place it opens
  * (its list on the web, until the app has it: "Open this on the web for now."). One figure that cannot be read says so
@@ -91,6 +102,8 @@ fun CockpitFigures(server: ServerCockpit) {
         }
     }
     val again: () -> Unit = { list = null; figures = emptyMap(); version++ }
+    // N4: a tap that no browser took is said, never dropped.
+    var noBrowser by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Eyebrow("My figures")
         when (val read = list) {
@@ -99,7 +112,8 @@ fun CockpitFigures(server: ServerCockpit) {
             is Part.Shown -> {
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-                for (card in cards) Figure(card, figures[card.name]) { server.openWeb(Cockpit.webPath(card)) }
+                if (noBrowser) Notice(StatusKind.WARN, NO_BROWSER)
+                for (card in cards) Figure(card, figures[card.name]) { noBrowser = !server.openWeb(Cockpit.webPath(card)) }
                 val missing = read.value.notShown
                 if (missing > 0) {
                     Text(
@@ -121,7 +135,9 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, onOpen: () -> Un
         is Part.Missing -> "Not read" to ((if (figure.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD) to "Not read")
     }
     val why = (figure as? Part.Missing)?.why?.sentence?.let { " $it" }.orEmpty()
-    RowCard(R.drawable.ic_cockpit, title, "${card.label}.$why $WEB_FOR_NOW", pill = pill, onClick = onOpen)
+    // N2: a list on the web that cannot carry the card's filters shows more than the figure counts, and says so.
+    val where = if (Cockpit.exact(card)) WEB_FOR_NOW else "$WEB_FOR_NOW Opens the full list."
+    RowCard(R.drawable.ic_cockpit, title, "${card.label}.$why $where", pill = pill, onClick = onOpen)
 }
 
 /**

@@ -82,11 +82,16 @@ def employee_user(employee):
 
 
 def is_supervisor(user):
-    """A supervisor: holds the role Field Supervisor (a real person), or is an enabled Supervisor member of a site."""
+    """A supervisor: holds the role Field Supervisor (a real person), is an enabled Supervisor member of a site, or is
+    an engineer who leads a team of their own (P159: "an engineer may lead a team, like a supervisor"; `bootstrap`
+    calls them a supervisor too)."""
     if not user or user in ('Administrator', 'Guest'):
         return False
-    return holds_role(user, SUPERVISOR) or bool(frappe.db.exists(
-        'Field Site Member', {'parenttype': 'Field Site', 'user': user, 'team_role': 'Supervisor', 'enabled': 1}))
+    if holds_role(user, SUPERVISOR) or frappe.db.exists(
+            'Field Site Member', {'parenttype': 'Field Site', 'user': user, 'team_role': 'Supervisor', 'enabled': 1}):
+        return True
+    from erpnext_drive_integrations.custom_hr import teams
+    return bool(teams.led_sites(user))
 
 
 def employee_is_supervisor(employee):
@@ -129,14 +134,55 @@ def same_human(user, employee):
     return False
 
 
+def _last_change_by(doctype, name, touches, limit=50):
+    """Who made the newest change, in Frappe's version log, that `touches(data)` says changed the approver; None."""
+    import json
+    for row in frappe.get_all('Version', filters={'ref_doctype': doctype, 'docname': name},
+                              fields=['owner', 'data'], order_by='creation desc', limit=limit):
+        try:
+            data = json.loads(row.get('data') or '{}')
+        except ValueError:
+            continue
+        if touches(data):
+            return row.get('owner')
+    return None
+
+
+def _employee_approver_changed(data):
+    return any(isinstance(c, (list, tuple)) and c and c[0] == 'leave_approver' for c in data.get('changed') or ())
+
+
+def _department_approvers_changed(data):
+    rows = list(data.get('added') or ()) + list(data.get('removed') or ()) + list(data.get('row_changed') or ())
+    return any(isinstance(r, (list, tuple)) and r and r[0] == 'leave_approvers' for r in rows)
+
+
+def approver_set_by_person(employee, department=None):
+    """Whether the person set their own approver on record (an HR user can edit their own Employee record or their
+    department): the newest change of it in Frappe's version log was made by the same human."""
+    who = _last_change_by('Employee', employee, _employee_approver_changed)
+    if who and same_human(who, employee):
+        return True
+    if department:
+        who = _last_change_by('Department', department, _department_approvers_changed)
+        if who and same_human(who, employee):
+            return True
+    return False
+
+
 def approvers_on_record(employee):
     """The person's leave approvers as Frappe HR keeps them: the Employee's own leave approver; when none, the leave
-    approvers of their department (Department Approver rows). Never the person themselves."""
+    approvers of their department (Department Approver rows). Never the person themselves, and none at all when the
+    person set them themselves (Frappe's version log)."""
     row = frappe.db.get_value('Employee', employee, ['leave_approver', 'department'], as_dict=True) or {}
     found = [row.get('leave_approver')] if row.get('leave_approver') else []
+    department = None
     if not found and row.get('department'):
-        found = frappe.get_all('Department Approver', filters={'parent': row.get('department'),
+        department = row.get('department')
+        found = frappe.get_all('Department Approver', filters={'parent': department,
                                                                'parentfield': 'leave_approvers'}, pluck='approver')
+    if found and approver_set_by_person(employee, department):
+        return []
     return sorted({u for u in found if u and u not in ('Administrator', 'Guest') and not same_human(u, employee)})
 
 

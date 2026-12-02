@@ -106,13 +106,15 @@ it takes two people besides the person.
    fingerprint was added, which destroys the key; a new phone; a lost key) gets a new one online only, decided by the
    business system:
    1. the app asks (`rekey_request`, open, the same answer for everyone; a request only for a person with a
-      registered face);
+      registered face whose earlier sign-up enrolled: a first key always takes the full sign-up);
    2. the business system gives a **random cue**, turn the head left or right, with a nonce (`rekey_cue`), and the app
       sends a straight photo and one following the cue (`rekey_face`). The business system checks on its own reading
       that both are live, that the head turned as asked, and that the straight photo matches the face **registered at
       enrolment** (never the self-update templates) at a stricter line than the crowd search;
-   3. the **project manager confirms** in the app (`confirm_rekey`); when the project manager is not available, the
-      person's line manager or the HR Head; never the person, under any account; the record says who and as what;
+   3. the **project manager confirms** in the app (`confirm_rekey`); when the project manager is not available (none,
+      or no decision within `rekey_fallback_hours`, 24), the person's line manager or the HR Head, who are told then;
+      never the person, under any account; the record says who and as what. The confirmer sees the straight photo,
+      deleted at the decision;
    4. the app's next `status` gets the invitation as in 4, with the mark `rekey: true` in its fixed data.
    No admin approval. Several re-keys of one person within 90 days tell HR. The full sign-up stays open as the
    stricter way, for example when the face is not recognised (the project manager and HR register the face again in
@@ -217,6 +219,7 @@ activity.
 | `rekey_face_tries_day` (owner only) | 5 | 3 to 10 |
 | `rekeys_before_hr_alert` | 2 | 1 to 10 |
 | `rekey_window_days` | 90 | 7 to 365 |
+| `rekey_fallback_hours` | 24 | 1 to 72 |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,

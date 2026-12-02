@@ -68,6 +68,7 @@
   "rekey_confirmed_by",
   "rekey_confirmer_role",
   "rekey_confirmed_at",
+  "fallback_told_at",
   "closed_section",
   "refused_by",
   "refused_at",
@@ -401,6 +402,12 @@
    "fieldname": "rekey_confirmed_at",
    "fieldtype": "Datetime",
    "label": "Re-key confirmed at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "fallback_told_at",
+   "fieldtype": "Datetime",
+   "label": "Line manager and HR Head told (the project manager did not decide in time)",
    "read_only": 1
   },
   {

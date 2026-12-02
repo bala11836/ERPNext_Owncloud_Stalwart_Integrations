@@ -207,7 +207,7 @@ short:
    `attributes.app_keys`; CONTRACT.md 5.8). Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
 6. **Re-key** (P172; owner, 2 December 2026; it replaces "the same steps again" for a person who had a key: a
    fingerprint was added, a new phone, a lost key). Online only, decided by the server: `rekey_request` (open, the
-   same answer for everyone; a request only for a person with a registered face), `rekey_cue` (a random head turn,
+   same answer for everyone; a request only for a person with a registered face who had a key through the sign-up), `rekey_cue` (a random head turn,
    left or right, with a nonce, kept by the server for one answer), `rekey_face` (a straight photo and one following
    the cue: the server checks on its own reading that both are live, that the head turned as asked, and that the
    straight photo matches the face **registered** at enrolment, never the self-update templates, at a stricter line
@@ -256,16 +256,19 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `rekey_match_percent`: the re-key's match line against the registered face, in hundredths (**owner only**) | 55 | 50 to 95, and never below the crowd search's line (Field Face Settings) + 5, on save and at use | the right person's straight photos scored mostly 0.42 to 0.86 in the phone trial, other real people at most 0.19: 0.55 is well clear of others and keeps most of the person's photos |
 | `rekey_turn_percent`: the head turn the cue needs, in hundredths of the eye distance (**owner only**) | 15 | 8 to 40 | a plain head turn moves the nose a quarter of the eye distance or more; a straight photo stays within half of it |
 | `rekey_cue_seconds`: seconds a cue may be answered | 120 | 30 to 600 | time to read the cue and take two photos, too short to make a recording to order |
-| `rekey_face_tries_day`: face checks per person (or unknown request) in a day (**owner only**) | 5 | 3 to 10 | bad light or a helmet once or twice; more goes to an in-person registration |
+| `rekey_face_tries_day`: face checks with a valid cue per request in a day, and (silently, answered as a face that does not match) per person (**owner only**) | 5 | 3 to 10 | bad light or a helmet once or twice; more goes to an in-person registration |
 | `rekeys_before_hr_alert`: re-keys of one person in the window that tell HR | 2 | 1 to 10 | a new phone a year is normal; a second re-key within the window is worth a word |
 | `rekey_window_days`: the days counted for that alert | 90 | 7 to 365 | a quarter |
+| `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
 The five security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
 `rekey_face_tries_day`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
 Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
-points); both photos must reach the face engine's live line `live_ok`; the turned photo must reach the crowd search's
-match line.
+points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
+which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for
+an account whose earlier sign-up enrolled. The re-key's straight photo is kept, as the sign-up's photo is, only for
+the one who confirms it (`detail`), and deleted at the confirmation, a refusal or an expiry.
 Fixed in code: every accepted request takes at least 1.5 seconds (`MIN_ANSWER_SECONDS`), found or not.
 
 **Alerts** (admin inbox, source `phone-app`): a request with nobody to check the identity; requests for one person

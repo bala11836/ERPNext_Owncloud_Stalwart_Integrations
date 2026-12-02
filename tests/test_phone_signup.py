@@ -1037,9 +1037,16 @@ class Rekey(unittest.TestCase):
         signup._face_service = lambda: self.faces
         SERVICE[0].key('old-key', 7)
         TABLES['Notification Log'] = {}
+        # Ravi had a key: his first sign-up enrolled (a re-key is only for a person who had one).
+        TABLES['Phone Sign-up Request']['PSU-FIRST'] = {
+            'name': 'PSU-FIRST', 'state': rules.ENROLLED, 'kind': rules.FIRST, 'account': 'ravi@example.com',
+            'user': 'ravi@example.com', 'employee': 'EMP-1', 'signup_hash': 'first', 'modified': NOW[0]}
 
     def tearDown(self):
         signup._face_service = self._faces
+
+    def rekeys(self):
+        return [r for r in TABLES['Phone Sign-up Request'].values() if r.get('kind') == rules.REKEY]
 
     def ask(self, email='ravi@example.com', mobile='9876543210', install=INSTALL, reason='fingerprint_added',
             request_id=None):
@@ -1063,7 +1070,9 @@ class Rekey(unittest.TestCase):
                                         request_id='rf-' + str(time.time_ns()) + 'x' * 8)
 
     def request(self):
-        return only_request()
+        rows = self.rekeys()
+        self.assertEqual(len(rows), 1, rows)
+        return rows[0]
 
     def passed(self, install=INSTALL, reason='fingerprint_added'):
         answer = self.ask(install=install, reason=reason)
@@ -1086,11 +1095,17 @@ class Rekey(unittest.TestCase):
         self.assertTrue(SENT, 'the person is told at their own address')
         nobody = self.ask(email='nobody@example.com', mobile='9000000999', install=OTHER_INSTALL)
         self.assertEqual(sorted(nobody), sorted(found))
-        self.assertEqual(len(TABLES['Phone Sign-up Request']), 1, 'nothing for nobody')
+        self.assertEqual(len(self.rekeys()), 1, 'nothing for nobody')
         self.faces.registered_people.clear()
         before = dict(TABLES['Phone Sign-up Request'])
         self.ask(install='install-' + 'd' * 40)
         self.assertEqual(TABLES['Phone Sign-up Request'], before, 'no registered face: nothing made')
+        self.faces.registered_people.add('EMP-1')
+        TABLES['Phone Sign-up Request'].pop('PSU-FIRST')
+        before = dict(TABLES['Phone Sign-up Request'])
+        self.assertEqual(sorted(self.ask(install='install-' + 'e' * 40)), sorted(found))
+        self.assertEqual(TABLES['Phone Sign-up Request'], before,
+                         'never had a key: nothing made (the first key goes through the full sign-up)')
         fake.session.user = 'Guest'
         for answer, install in ((found, INSTALL), (nobody, OTHER_INSTALL)):
             shown = mobile_signup.status(signup_id=answer['signup_id'], install_id=install)
@@ -1178,7 +1193,21 @@ class Rekey(unittest.TestCase):
         as_user('admin@example.com')
         self.assertEqual(code_of(lambda: signup.approve(name, version(name)))[0], 'not_allowed',
                          'the admin never approves a re-key around the project manager')
+        self.assertEqual(code_of(lambda: self.confirm(name, 'hrhead@example.com'))[0], 'not_allowed',
+                         'the HR Head only when the project manager is not available')
+        TOLD.clear()
+        NOW[0] += timedelta(hours=25)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual([t[0] for t in TOLD], [['hrhead@example.com']], 'told once the wait is over')
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(len(TOLD), 1, 'once')
         self.assertEqual(self.confirm(name, 'hrhead@example.com')['confirmer_role'], 'hr_head')
+
+    def test_a_first_key_never_goes_through_a_rekey(self):
+        _, name = self.passed()
+        TABLES['Phone Sign-up Request']['PSU-FIRST']['state'] = rules.REFUSED
+        self.assertEqual(code_of(lambda: self.confirm(name))[0], 'not_allowed')
 
     def test_the_line_manager_confirms_when_named(self):
         TABLES['Employee']['EMP-1']['reports_to'] = 'EMP-BOSS'
@@ -1186,7 +1215,48 @@ class Rekey(unittest.TestCase):
         TABLES['User']['boss@example.com'] = {'name': 'boss@example.com', 'email': 'boss@example.com', 'enabled': 1,
                                               'user_type': 'System User'}
         _, name = self.passed()
+        self.assertEqual(code_of(lambda: self.confirm(name, 'boss@example.com'))[0], 'not_allowed')
+        NOW[0] += timedelta(hours=25)
         self.assertEqual(self.confirm(name, 'boss@example.com')['confirmer_role'], 'line_manager')
+
+    def test_without_a_project_manager_the_fallback_confirms_at_once(self):
+        TABLES['Field Site Member'].pop('m1')
+        _, name = self.passed()
+        self.assertEqual(self.confirm(name, 'hrhead@example.com')['confirmer_role'], 'hr_head')
+
+    def test_the_confirmer_sees_the_straight_photo_until_the_decision(self):
+        _, name = self.passed()
+        as_user('pm@example.com')
+        self.assertTrue(signup.detail(name)['photo'].startswith('data:image/jpeg;base64,'))
+        self.confirm(name)
+        self.assertEqual([f for f in TABLES['File'].values() if f.get('attached_to_name') == name], [],
+                         'deleted at the confirmation')
+
+    def test_the_live_line_cannot_be_lowered_by_the_site_config(self):
+        self.faces.rules = lambda: {'match': 0.45, 'live_ok': 0.0, 'live_floor': 0.0}
+        self.assertEqual(code_of(lambda: self.face(self.ask(), front=face_photo(live=20)))[0], 'not_live')
+
+    def test_the_person_limit_is_silent_and_the_same_for_nobody(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_person_day': 10}}
+        for n in range(5):
+            answer = self.ask(install=f'install-{n:02d}' + 'f' * 40)
+            self.assertEqual(code_of(lambda: self.face(answer, install=f'install-{n:02d}' + 'f' * 40,
+                                                       front=face_photo(person=200)))[0], 'face_not_matched')
+        answer = self.ask(install='install-77' + 'f' * 40)
+        self.assertEqual(code_of(lambda: self.face(answer, install='install-77' + 'f' * 40))[0], 'face_not_matched',
+                         'over the person\'s limit: answered as a face that does not match, never a count')
+        self.assertEqual(len(self.rekeys()), 6, 'a real request each time')
+        nobody = self.ask(email='nobody@example.com', mobile='9000000999', install='install-78' + 'f' * 40)
+        self.assertEqual(code_of(lambda: self.face(nobody, install='install-78' + 'f' * 40))[0], 'face_not_matched')
+
+    def test_tries_are_counted_only_with_a_valid_cue(self):
+        answer = self.ask()
+        for _ in range(8):
+            fake.session.user = 'Guest'
+            self.assertEqual(code_of(lambda: mobile_signup.rekey_face(
+                signup_id=answer['signup_id'], install_id=INSTALL, nonce='n' * 24, photo=None, cue_photo=None,
+                request_id='rf-' + str(time.time_ns()) + 'x' * 8))[0], 'cue_expired')
+        self.assertEqual(self.face(answer)['state'], 'face_matched', 'answers without a cue spent no tries')
 
     def test_a_project_manager_never_confirms_their_own_rekey(self):
         TABLES['Field Site Member']['m3'] = {'name': 'm3', 'parent': 'SITE-1', 'parenttype': 'Field Site',

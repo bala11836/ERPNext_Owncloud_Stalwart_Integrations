@@ -61,6 +61,9 @@ REKEY_REASONS = {'fingerprint_added': 'A fingerprint was added', 'new_phone': 'A
 CUES = ('turn_left', 'turn_right')
 # Who confirms a re-key, recorded with it: the project manager; when not available, the line manager or the HR Head.
 CONFIRMER_ROLES = ('project_manager', 'line_manager', 'hr_head')
+# The re-key's live line, fixed in code: the face engine's `live_ok` (site config) may be stricter, never lower. A
+# security floor, so a site config cannot turn the live check off for a new key.
+REKEY_LIVE_FLOOR = 0.80
 
 # The identity documents a project manager may check (the type only is recorded, never the number).
 ID_DOCUMENTS = ('Aadhaar', 'PAN card', 'Driving licence', 'Voter ID', 'Passport', 'Company ID card')
@@ -120,6 +123,10 @@ SETTINGS = (
      'default': 2, 'low': 1, 'high': 10},
     {'key': 'rekey_window_days', 'label': 'Re-key: days counted for the HR alert', 'default': 90,
      'low': 7, 'high': 365},
+    # rekey_fallback_hours: how long the project manager has to confirm a re-key before the line manager and the HR
+    #   Head may (the SOP's "project manager not available"); a working day.
+    {'key': 'rekey_fallback_hours', 'label': 'Re-key: hours the project manager has before the line manager or HR',
+     'default': 24, 'low': 1, 'high': 72},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
 # how many check codes may be guessed, and the re-key's face line, head turn and face tries.
@@ -607,14 +614,19 @@ def rekey_line_allowed(percent, crowd_line):
                          'crowd search\'s line, Field Face Settings, plus 5).')
 
 
-def rekey_confirmers(project_managers, line_managers, hr_heads, person_users, person_marks, marks_of):
+def rekey_confirmers(project_managers, line_managers, hr_heads, person_users, person_marks, marks_of,
+                     fallback_open=True):
     """Who may confirm a re-key, each with the role recorded: the project managers of the person's sites; their line
-    manager; the HR Head. Never the person under any account (`marks_of(user)` gives a user's marks). Answers
+    manager and the HR Head only when there is no project manager or `fallback_open` (the project manager did not
+    decide in time). Never the person under any account (`marks_of(user)` gives a user's marks). Answers
     [(user, role)], the project managers first."""
     people = {u for u in person_users if u}
     out, seen = [], set()
-    for role, users in (('project_manager', project_managers), ('line_manager', line_managers),
-                        ('hr_head', hr_heads)):
+    managers = [u for u in project_managers if u and u not in people and not (marks_of(u) & set(person_marks))]
+    groups = [('project_manager', project_managers)]
+    if fallback_open or not managers:
+        groups += [('line_manager', line_managers), ('hr_head', hr_heads)]
+    for role, users in groups:
         for user in sorted({u for u in users if u}):
             if user in seen or user in people or (marks_of(user) & set(person_marks)):
                 continue

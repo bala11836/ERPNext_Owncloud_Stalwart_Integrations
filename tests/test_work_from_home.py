@@ -157,6 +157,19 @@ class LeaveApplication(WFH):
                          'the department\'s approvers, without the person and their second account')
         employees['EMP-1']['leave_approver'] = 'boss@x'
         self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'the employee\'s own approver first')
+        import json
+        versions = [Row(owner='emp@x', data=json.dumps({'changed': [['leave_approver', None, 'boss@x']]}))]
+        f.get_all = lambda doctype, filters=None, pluck=None, **k: versions if doctype == 'Version' else []
+        self.assertEqual(w.approvers_on_record('EMP-1'), [], 'an approver the person set themselves is not on record')
+        versions.insert(0, Row(owner='hr2@x', data=json.dumps({'changed': [['leave_approver', 'boss@x', 'boss@x']]})))
+        self.assertEqual(w.approvers_on_record('EMP-1'), ['boss@x'], 'set again by someone else')
+
+    def test_an_engineer_who_leads_a_team_is_a_supervisor(self):
+        w = self.m.wfh
+        from erpnext_drive_integrations.custom_hr import teams
+        self.patch(teams, 'led_sites', lambda user: {'SITE-1'} if user == 'eng@x' else set())
+        self.assertTrue(w.is_supervisor('eng@x'))
+        self.assertFalse(w.is_supervisor('emp@x'))
 
 
 class CheckIn(WFH):
@@ -215,8 +228,43 @@ class CheckIn(WFH):
         self.assertEqual(self.code(lambda: self.check_in(supervisor=True)), 'wfh_not_for_supervisors')
         self.assertEqual(self.saved, [])
 
+    def test_the_approval_links_frappe_hrs_leave_day_and_makes_no_second_attendance(self):
+        s, f = self.m.service, self.frappe
+        f.db.get_value = lambda doctype, filters, field=None, **k: 'HR-ATT-LEAVE' if doctype == 'Attendance' else None
+        made = []
+        f.get_doc = lambda *a, **k: made.append(a) or Row()
+        entry = Doc(name='FAE-1', employee='EMP-1', attendance_date='2026-12-08', shift='Day Shift', work_from_home=1)
+        s.hr_attendance(entry)
+        self.assertEqual((entry.attendance, entry.state, made), ('HR-ATT-LEAVE', 'Approved', []),
+                         'Frappe HR refuses a second attendance on a date: the leave day is linked')
+
     def test_without_an_approved_day_the_fence_holds(self):
         self.assertEqual(self.code(lambda: self.check_in(leave=None)), 'outside_fence')
+
+    def check_out(self, wfh=1, no_location=0):
+        s, f = self.m.service, self.frappe
+        entry = Doc(name='FAE-1', entry_type='Self', captured_by='emp@x', attendance_status='Present',
+                    state='Submitted', site='SITE-1', employee='EMP-1', check_in_time=NOW, auto_checkout_at=None,
+                    revision=1, work_from_home=wfh)
+        self.patch(s, 'require_user', lambda: 'emp@x')
+        self.patch(s, 'lock_entry_for_submission', lambda name: entry)
+        f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
+                                        poor_gps_site=0)
+        self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'has_membership', lambda *a: False)
+        self.saved = []
+        self.patch(s, 'save', lambda doc: self.saved.append(dict(doc)) or doc)
+        self.patch(self.m.domain, 'checkout_time', lambda start, at, auto: at)
+        return s.self_checkout(dict(name='FAE-1', latitude=18.0, longitude=79.0, accuracy_m=20,
+                                    no_location=no_location))
+
+    def test_a_work_from_home_check_out_is_not_fenced(self):
+        out = self.check_out()
+        self.assertEqual(out['checkout_method'], 'Self check-out, work from home')
+        self.assertTrue(out['outside_fence'])
+        self.assertFalse(out['hr_confirmation_required'])
+        self.assertEqual(self.code(lambda: self.check_out(no_location=1)), 'location_needed')
+        self.assertEqual(self.code(lambda: self.check_out(wfh=0)), 'outside_fence', 'any other day keeps the fence')
 
 
 class LeaveDay(WFH):

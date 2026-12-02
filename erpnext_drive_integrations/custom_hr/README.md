@@ -414,7 +414,11 @@ in [`API.md`](API.md), "Work from home" and `self_check_in`.
 - **Never for supervisors** (`wfh_not_for_supervisors`): on the leave application, on Frappe HR's Attendance Request
   "Work From Home", and at check-in.
 - **On an approved day** the own check-in is taken away from the site: located, recorded, not fenced, the selfie
-  checked against the registered face, marked `work_from_home` on the entry; its check-out is not fenced either.
+  checked against the registered face, marked `work_from_home` on the entry; its check-out is not fenced either. Its
+  approval links Frappe HR's "On Leave" attendance of that day (Frappe HR allows one attendance a date); the day stays
+  leave, an open point for the owner and HR.
+- **A supervisor** here also means an engineer who leads a team of their own; an approver on record that the person
+  set themselves (Frappe's version log of their Employee record or department) does not count.
   `bootstrap` says `check_in_sites[].work_from_home_today`.
 - **A supervisor's work on a day of approved leave** is flagged on each entry they record (`leave_day_flagged`) and
   the project managers of the site are told once that day.

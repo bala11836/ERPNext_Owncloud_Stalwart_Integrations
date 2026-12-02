@@ -495,6 +495,15 @@ Desk, the HR app, a workflow and the API alike:
   refuses it; a cancelled one cancels it.
 - Wrong days: `wfh_dates_invalid`.
 
+**The HR attendance of a work-from-home day:** Frappe HR makes an "On Leave" attendance for every day of an approved
+leave, and refuses a second attendance on a date. So an approved work-from-home check-in is linked to that day's
+attendance (`attendance` on the entry), never a second one beside it; the day stays as Frappe HR's leave record says
+(counted as leave). Whether a work-from-home day should count as leave is for the owner and HR to decide.
+
+**Who is a supervisor here:** a person who holds Field Supervisor, is a Supervisor member of a site, or is an
+engineer who leads a team of their own (P159). **An approver the person set themselves** (an HR user editing their own
+Employee record or their department's leave approvers, by Frappe's version log) is not on record.
+
 **A supervisor's work on a day of approved leave** (they have no work from home): every Field Attendance Entry they
 record that day (`captured_by`, their own check-in included) is marked `leave_day_flagged` with the
 `leave_application`, and the site's project managers are told once a day (bell and Inbox: "A supervisor is working on
@@ -1811,7 +1820,7 @@ runs on the phone alone, and the invitation is made only after the face check an
    `lost_key`), `confirmation_version` (the confirmation the person gave with their fingerprint: only their own
    fingerprints and face are on the phone), `request_id`. **Answer:** `{signup_id, state: "face_needed", expires_at}`,
    the same for everyone, after the same minimum time (1.5 seconds). A request (kind `Re-key`) is made only for a
-   person found as in `request` who has an enabled ERP user and a **registered face**; they are told by mail at their
+   person found as in `request` who has an enabled ERP user, a **registered face** and **had a key** (an enrolled sign-up of that account: a first key always goes through the full sign-up); they are told by mail at their
    own address. Rate limited as `request`. **Refusals:** `not_available`, `install_id_invalid`, `request_id_needed`,
    `request_id_invalid`, `request_id_mismatch`, `rate_limited`, `email_invalid`, `mobile_invalid`,
    `rekey_reason_needed`, `confirmation_needed`.
@@ -1837,22 +1846,27 @@ runs on the phone alone, and the invitation is made only after the face check an
      line + 0.05), and the cue photo at the crowd search's line (`face_not_matched`).
    **Answer:** `{signup_id, state: "face_matched"}`; a resend with the same request ID answers the same with
    `repeated: true`. A request for nobody, or one refused before its face check, gets the same refusals in the same
-   order (the last one `face_not_matched`) after the same minimum time. At most `rekey_face_tries_day` checks per
-   person (or per unknown request) a day (`rekey_tries_exceeded`; the admin is alerted: the project manager and HR
-   register the face again in person). The photos are never stored; the request keeps the cue, both scores, the lower
-   live chance and the measured turn. **Refusals:** `not_available`, `install_id_invalid`, `request_id_needed`,
+   order (the last one `face_not_matched`) after the same minimum time. Only answers with a valid cue are counted: at
+   most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, kept silently: over
+   it, even the right face is answered `face_not_matched` (so the count tells nobody whether a person exists) and the
+   admin is alerted (the project manager and HR register the face again in person). The live line is the face
+   engine's `live_ok` and never below 0.80 (fixed in code). The straight photo is kept for the one who confirms (in
+   `detail`) and deleted at the confirmation, a refusal or an expiry; the cue photo is never kept. The request keeps
+   the cue, both scores, the lower live chance and the measured turn. **Refusals:** `not_available`, `install_id_invalid`, `request_id_needed`,
    `request_id_invalid`, `rate_limited`, `not_found`, `decided`, `rekey_tries_exceeded`, `cue_expired`, `cue_invalid`,
    `photo_invalid`, `engine_off`, `rekey_not_available` (the face engine on this server cannot give its own points or
    its live check), `no_clear_face`, `not_live`, `cue_not_followed`, `face_not_matched`.
 4. The project manager (signed in) gets it in the Inbox (`waiting`, `about: "signup"`) and calls
    **`confirm_rekey`** (POST): `name`, `version`, `request_id`. Who may confirm: the project managers of the person's
-   sites; when they are not available, the person's line manager (Employee "Reports To") or the HR Head; **never the
-   person** under any account (`own_request`), and the role is recorded (`rekey_confirmer_role`:
+   sites; the person's line manager (Employee "Reports To") and the HR Head only when the person has no project
+   manager, or when the project manager has not decided within `rekey_fallback_hours` (24; they are then told by the
+   Inbox, once); **never the person** under any account (`own_request`), and the role is recorded (`rekey_confirmer_role`:
    `project_manager`, `line_manager` or `hr_head`). Only after the face check passed (`decided` before it). The
    sign-in service is checked and the person's ERP Mobile keys are noted as the old keys, as at an approval.
    **Answer:** `{code: "done", name, state: "Approved", kind: "Re-key", account, confirmer_role, version,
    invitation_expires_at}`. The person's other waiting requests close, and the person is told by mail.
-   **Refusals:** `not_found`, `not_allowed` (not a re-key, or not one who may confirm it), `version_needed`,
+   **Refusals:** `not_found`, `not_allowed` (not a re-key, not one who may confirm it, or the account never had a
+   key), `version_needed`,
    `decided`, `changed`, `own_request`, `expired`, `person_inactive`, `account_changed`, `no_signin_account`,
    `signin_admin_account`, `signin_service_not_configured`, `signin_service_error`, `request_id_needed`,
    `request_id_mismatch`, `busy`.

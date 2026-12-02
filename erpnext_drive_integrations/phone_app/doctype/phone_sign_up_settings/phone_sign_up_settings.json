@@ -28,7 +28,8 @@
   "rekey_column",
   "rekey_face_tries_day",
   "rekeys_before_hr_alert",
-  "rekey_window_days"
+  "rekey_window_days",
+  "rekey_fallback_hours"
  ],
  "fields": [
   {
@@ -143,6 +144,14 @@
    "default": "90",
    "reqd": 1,
    "description": "7 to 365; default 90."
+  },
+  {
+   "fieldname": "rekey_fallback_hours",
+   "fieldtype": "Int",
+   "label": "Re-key: hours the project manager has before the line manager or HR",
+   "default": "24",
+   "reqd": 1,
+   "description": "1 to 72; default 24."
   }
  ],
  "permissions": [

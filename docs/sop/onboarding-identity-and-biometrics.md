@@ -72,9 +72,11 @@ Online only and decided by the server; never decided on the phone alone, never o
    (never later self-updates), at a stricter line than everyday attendance.
 3. **The project manager confirms** in their app (Inbox, "sign-up waiting", **Confirm re-key**). Before confirming,
    they speak to the employee: for an added fingerprint, **why** it was added; a fingerprint that is not the
-   employee's is removed from the phone first. When the project manager is not available, the employee's **line
-   manager** or the **HR Head** confirms instead; the request records who and as what. Nobody confirms their own
-   re-key.
+   employee's is removed from the phone first. They see the straight photo the employee took (deleted at the
+   decision); a photo of a photo or of someone else is refused. When the project manager is not available (the
+   employee has none, or no decision within a day, the setting `rekey_fallback_hours`), the employee's **line
+   manager** or the **HR Head** is told and confirms instead; the request records who and as what. Nobody confirms
+   their own re-key.
 4. **The app makes the new key** with the employee's fingerprint when it next checks; the request shows **Enrolled**,
    and the old key is removed ("by the enrolment flow", or "by the ERP").
 
@@ -86,7 +88,8 @@ then the new phone re-keys as above.
   (the setting `rekey_face_tries_day`) the app stops, the admin is alerted, and the project manager and HR register the
   face again in person, as at enrolment (or the employee goes through steps 1 to 7).
 - **"The movement was not followed":** ask for a new cue and turn the head clearly, as shown.
-- **The project manager is not available:** the line manager or the HR Head confirms; the record says who.
+- **The project manager is not available:** after a day without their decision (or at once when the employee has
+  none), the line manager or the HR Head is told and confirms; the record says who.
 - **Several re-keys** (two within 90 days, the settings `rekeys_before_hr_alert` and `rekey_window_days`): the HR Head
   is told and reviews the record with the employee; sharing a phone or a fingerprint is a disciplinary matter.
 - **A re-key the employee did not ask for** (the mail): they tell HR at once; HR tells the project manager and the
@@ -112,7 +115,8 @@ approved a phone):
   it expired;
 - for a re-key: why, the cue the server asked for, the face scores against the registered face, the live chance, the
   measured head turn, when the face check passed, and who confirmed it, as what (project manager, line manager or HR
-  Head) and when. The re-key's photos are never kept.
+  Head) and when. The straight photo is kept only until the decision (for the one who confirms); the cue photo is
+  never kept.
 
 **Not kept:** no copy of the identity document, no document number, and no face photo after the identity check (a
 refusal or an expiry deletes it too). The check code is kept only as a keyed fingerprint, so nobody who can read the

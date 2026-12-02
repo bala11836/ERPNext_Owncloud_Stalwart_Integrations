@@ -734,6 +734,13 @@ def refresh(doc):
             close(doc, rules.EXPIRED, 'Not decided in time')
         elif not person_active(doc):
             close(doc, rules.EXPIRED, 'The person is no longer active')
+        elif (doc.state == rules.FACE_MATCHED and doc.kind == rules.REKEY and not doc.get('fallback_told_at')
+              and fallback_open(doc)):
+            others = [u for u, r in rekey_confirmers(doc) if r != 'project_manager']
+            doc.fallback_told_at = now
+            save(doc)
+            if others:
+                tell(others, doc)
         return
     if doc.state != rules.APPROVED:
         return
@@ -890,6 +897,8 @@ def view(doc, user, with_photo=False):
     out['link_handed'] = bool(doc.get('link_handed_at'))
     if with_photo and doc.state == rules.PENDING and 'confirm_identity' in out['actions']:
         out['photo'] = photo_url(doc)
+    if with_photo and doc.state == rules.FACE_MATCHED and 'confirm_rekey' in out['actions']:
+        out['photo'] = photo_url(doc)  # the re-key's straight photo, for the one who confirms it
     return out
 
 
@@ -1124,14 +1133,25 @@ def _line_managers(employee):
     return [user] if user and _enabled_user(user) else []
 
 
-def rekey_confirmers(doc):
-    """[(user, role)] who may confirm this re-key now: the project managers of the person's sites, their line manager,
-    the HR Head; never the person under any account (P172; the SOP: "Project manager not available: the person's line
-    manager or HR confirms instead, and the record says who")."""
+def fallback_open(doc):
+    """Whether the project manager counts as not available: `rekey_fallback_hours` have passed since the face check
+    without their decision."""
+    passed = doc.get('face_passed_at')
+    return bool(passed) and now_datetime() >= add_to_date(get_datetime(passed),
+                                                          hours=settings()['rekey_fallback_hours'])
+
+
+def rekey_confirmers(doc, fallback=None):
+    """[(user, role)] who may confirm this re-key now: the project managers of the person's sites; their line manager
+    and the HR Head only when the person has no project manager or the project manager has not decided within
+    `rekey_fallback_hours` (P172; the SOP: "Project manager not available: the person's line manager or HR confirms
+    instead, and the record says who"); never the person under any account. `fallback=True` lists everyone who may
+    ever confirm it (for the request's list of checkers)."""
     managers, role = checkers(doc.get('user'), doc.get('employee'), person_users(doc))
     project_managers = managers if role == 'project_manager' else []
     return rules.rekey_confirmers(project_managers, _line_managers(doc.get('employee')), _hr_heads(),
-                                  person_users(doc), person_marks(doc), user_marks)
+                                  person_users(doc), person_marks(doc), user_marks,
+                                  fallback_open(doc) if fallback is None else fallback)
 
 
 def _first_confirmers(found):
@@ -1156,10 +1176,16 @@ def _registered(employee):
         return False
 
 
+def had_key(user):
+    """Whether this account had a phone key through the sign-up: an enrolled request for it. A re-key is for a person who
+    had a key (P172); a first key always goes through the in-person identity check and the admin."""
+    return bool(user) and bool(frappe.db.exists(DOCTYPE, {'state': rules.ENROLLED, 'account': user}))
+
+
 def rekey_request(email=None, mobile=None, install_id=None, reason=None, confirmation_version=None,
                   request_id=None):
     """Answers {signup_id, state: face_needed, expires_at} for everyone alike, after the same minimum time. A request
-    is made only for a person found who has an ERP account and a registered face."""
+    is made only for a person found who has an ERP account, a registered face and had a key (an enrolled sign-up)."""
     started = time.monotonic()
     crash.require_feature()
     from erpnext_drive_integrations.custom_hr import handshake, request_log
@@ -1194,8 +1220,9 @@ def rekey_request(email=None, mobile=None, install_id=None, reason=None, confirm
     expires_epoch = int(time.time()) + hours * 3600
     signup_id = rules.make_signup_id(secret(), install_digest, expires_epoch, rekey=True)
     person = find_person(mail, number)
-    if person and person.get('employee') and _registered(person['employee']) and _enabled_user(
-            person.get('user') or frappe.db.get_value('Employee', person['employee'], 'user_id')):
+    user = person and (person.get('user') or (person.get('employee') and frappe.db.get_value(
+        'Employee', person['employee'], 'user_id')))
+    if person and person.get('employee') and _registered(person['employee']) and _enabled_user(user) and had_key(user):
         if count('person', person['key'], 86400, values['requests_per_person_day']):
             make_rekey(person, signup_id, install_digest, mail, number, why, version, hours, handshake.app_version())
         else:
@@ -1272,8 +1299,12 @@ def _rekey_id(signup_id, install_id, limit_key, passed_ok=False):
 def rekey_cue(signup_id=None, install_id=None):
     """A new random cue for the face check: {nonce, action, expires_at}, for everyone alike while the re-key waits for
     its face check (a new cue replaces the last)."""
+    started = time.monotonic()
     crash.require_feature()
-    _, doc, digest = _rekey_id(signup_id, install_id, 'cue')
+    try:
+        _, doc, digest = _rekey_id(signup_id, install_id, 'cue')
+    finally:
+        _pad(started)
     seconds = settings()['rekey_cue_seconds']
     cue = rules.make_cue()
     until = time.time() + seconds
@@ -1338,19 +1369,19 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
     if doc is not None and doc.state != rules.FACE_NEEDED:
         refuse('This re-key does not wait for a face check now.', 'decided')
     try:
-        who = doc.employee if doc is not None else digest
-        if not count('rekey-face', who, FACE_TRIES_DAY, values['rekey_face_tries_day']):
-            if doc is not None:
-                alert(doc.name + '-face-tries', 'A phone re-key failed its face check too often today',
-                      f'Re-key {doc.name}: the face check failed more often than the setting allows today. The project '
-                      'manager and HR register the face again in person, as at enrolment.')
-            refuse('Too many face checks today. Your project manager and HR register your face again in person.',
-                   'rekey_tries_exceeded', _rate_error())
         cue = _take_cue(digest)
         if not cue:
             refuse('The cue ran out. Ask for a new one and follow it.', 'cue_expired')
         if not rules.same_nonce(nonce, cue.get('nonce')):
             refuse('This answer is not for the cue the server gave. Ask for a new one.', 'cue_invalid')
+        # Counted only with a valid cue. The answer shows the limit of this request only, the same for a person and
+        # for nobody; the limit per person is kept silently (answered as a face that does not match), so the count
+        # tells nobody whether a person exists.
+        if not count('rekey-face-request', digest, FACE_TRIES_DAY, values['rekey_face_tries_day']):
+            refuse('Too many face checks for this request today. Your project manager and HR register your face '
+                   'again in person.', 'rekey_tries_exceeded', _rate_error())
+        person_over = doc is not None and not count('rekey-face', doc.employee, FACE_TRIES_DAY,
+                                                    values['rekey_face_tries_day'])
         try:
             front, turned = decode_photo(photo), decode_photo(cue_photo)
         except SignupError as error:
@@ -1366,7 +1397,8 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
         if front_live is None or cue_live is None:
             refuse('The face check for a new key is not available on this server. Tell the operator.',
                    'rekey_not_available')
-        if front_live < limits['live_ok'] or cue_live < limits['live_ok']:
+        live_line = max(limits['live_ok'], rules.REKEY_LIVE_FLOOR)
+        if front_live < live_line or cue_live < live_line:
             refuse(face.PHOTO_OF_A_PHOTO, 'not_live')
         if not rules.cue_followed(cue['action'], front_turn, cue_turn, values['rekey_turn_percent']):
             refuse('The photos do not show the movement asked for. Ask for a new cue and follow it.',
@@ -1377,7 +1409,11 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
         if templates:
             score = face.worker_score(face.normalise(front_unit, len(templates[0])), templates)
             cue_score = face.worker_score(face.normalise(cue_unit, len(templates[0])), templates)
-        if not templates or score < line or cue_score < limits['match']:
+        if person_over:
+            alert(doc.name + '-face-tries', 'A phone re-key failed its face check too often today',
+                  f'Re-key {doc.name}: more face checks for this person today than the setting allows. The project '
+                  'manager and HR register the face again in person, as at enrolment.')
+        if person_over or not templates or score < line or cue_score < limits['match']:
             refuse('This does not look like your registered face. Try again in good light without a helmet; if it '
                    'still fails, your project manager and HR register your face again in person.',
                    'face_not_matched')
@@ -1387,10 +1423,11 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
     doc.face_score, doc.face_cue_score = round(score, 4), round(cue_score, 4)
     doc.face_live, doc.face_turn = round(min(front_live, cue_live), 4), round(cue_turn, 4)
     found = rekey_confirmers(doc)
-    doc.identity_checkers = '\n'.join(u for u, _ in found)
+    doc.identity_checkers = '\n'.join(u for u, _ in rekey_confirmers(doc, fallback=True))
     doc.checker_role = found[0][1] if found else None
     save(doc)
     settle(doc)
+    keep_photo(doc, front, photo_file_name())  # for the confirmer's eyes only, deleted at the decision or expiry
     if found:
         tell(_first_confirmers(found), doc)
     else:
@@ -1439,6 +1476,9 @@ def confirm_rekey(name, version):
     _not_own(doc, user)
     if not doc.get('face_passed_at'):
         _too_late('decided', doc)
+    if not had_key(doc.get('account')):
+        refuse('This person never had a phone key: the first key goes through the full sign-up.', 'not_allowed',
+               frappe.PermissionError)
     role = dict(rekey_confirmers(doc)).get(user)
     if not role:
         refuse('Only the person\'s project manager (or their line manager or the HR Head) confirms a re-key.',
@@ -1447,7 +1487,7 @@ def confirm_rekey(name, version):
         refuse('This re-key has expired. The person asks again.', 'expired')
     if not person_active(doc):
         refuse('This person is no longer active.', 'person_inactive')
-    current = doc.get('user') or (doc.get('employee') and frappe.db.get_value('Employee', doc.employee, 'user_id'))
+    current = frappe.db.get_value('Employee', doc.employee, 'user_id') if doc.get('employee') else doc.get('user')
     if not doc.get('account') or current != doc.account or not _enabled_user(doc.account):
         refuse('The account linked to this person changed after the re-key was asked for. Ask again.',
                'account_changed')
@@ -1470,6 +1510,7 @@ def confirm_rekey(name, version):
         refuse_error(error)
     doc.keys_before = json.dumps(before)
     doc.state = rules.APPROVED
+    drop_photo(doc)
     doc.rekey_confirmed_by, doc.rekey_confirmer_role, doc.rekey_confirmed_at = user, role, now_datetime()
     doc.invitation_expires_at = add_to_date(now_datetime(), hours=hours)
     doc.invitation_expires_utc = _epoch_text(time.time() + hours * 3600)

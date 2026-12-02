@@ -921,13 +921,13 @@ def self_checkout(data):
     # Q5 (owner, 1 December 2026): a project manager's own check-out at their own site is treated as their check-in:
     # away from the site or without a location it is accepted, marked, and HR or the admin confirm it (hr_confirm).
     fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
+    if doc.get('work_from_home'):
+        return wfh_check_out(doc,data,site)  # P174: decided before the fence, which it never meets
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
-    # P174: a work-from-home day's check-out is taken where the person is: located, recorded, not fenced.
-    wfh=bool(doc.get('work_from_home'))
-    rule=domain.approver_own_location if (own_site_approver or wfh) else domain.own_location
+    rule=domain.approver_own_location if own_site_approver else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
         site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
-    missing=found[3];outside=bool(own_site_approver and not wfh and found[4])
+    missing=found[3];outside=bool(own_site_approver and found[4])
     out_at=moment(data) if missing else moment(data,with_gps=True)[0]
     doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
                                  get_datetime(doc.auto_checkout_at) if doc.auto_checkout_at else None)
@@ -950,6 +950,22 @@ def self_checkout(data):
     # 4.6 (#225): whether this check-out waits for HR, not the entry's mark from a check-in HR already confirmed.
     return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method,
             'outside_fence':outside,'hr_confirmation_required':hr_needed}
+
+
+def wfh_check_out(doc,data,site):
+    """The check-out of a work-from-home day (P174): where the person is, located (`location_needed` without), accurate
+    enough, never refused by the fence and never waiting for HR; `checkout_method` says `, work from home`."""
+    from erpnext_drive_integrations.custom_hr import wfh_rules
+    _,_,_,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
+        data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
+        float(site.radius_m or 0))
+    out_at=moment(data,with_gps=True)[0]
+    doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
+                                 get_datetime(doc.auto_checkout_at) if doc.auto_checkout_at else None)
+    doc.checkout_method=('Self check-out (offline)' if data.get('offline') else 'Self check-out')+', work from home'
+    doc.revision+=1;save(doc)
+    return {'name':doc.name,'check_out_time':str(doc.check_out_time),'checkout_method':doc.checkout_method,
+            'outside_fence':bool(outside),'hr_confirmation_required':False}
 
 
 def review_many(names,decision,remarks=''):
@@ -983,6 +999,15 @@ def existing_attendance(doc):
 
 def hr_attendance(doc):
     """Create and submit the HR Attendance for an entry and mark the entry approved (the caller saves it)."""
+    if doc.get('work_from_home'):
+        # P174: Frappe HR made the day's attendance when the leave was approved ("On Leave", any shift). The approved
+        # work-from-home check-in is linked to it, never a second attendance beside it (Frappe HR refuses a second
+        # record on a date); whether the day stays leave is Frappe HR's leave record, unchanged here.
+        leave_day=frappe.db.get_value('Attendance',{'employee':doc.employee,'attendance_date':doc.attendance_date,
+                                                    'docstatus':1},'name')
+        if leave_day:
+            doc.attendance=leave_day;doc.state='Approved'
+            return
     attendance=frappe.get_doc(dict(doctype='Attendance',employee=doc.employee,company=doc.company,
         attendance_date=doc.attendance_date,shift=doc.shift,status=doc.attendance_status,custom_field_entry=doc.name,custom_field_project=doc.project))
     if attendance.meta.has_field('project'):attendance.project=doc.project

@@ -1,5 +1,9 @@
 name: Offline checks
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+    # `edited`: a changed description is checked again (P161 reads "No doc change: <reason>" from it)
+    types: [opened, synchronize, reopened, edited]
 permissions:
   contents: read
   pull-requests: read

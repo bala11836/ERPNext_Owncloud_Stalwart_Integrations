@@ -9,9 +9,10 @@ Two kinds open an exception:
 - **Supervisor review:** `open_supervisor_review` is called when a supervisor marked many workers by hand in a
   rolling seven days; at most one per supervisor in seven days. It has no entry.
 - **No-location review** (owner, 2 December 2026, the developer's 1.12 on #225): `no_location_check` is called after
-  a person's own check-in without a location; when their own check-ins without a location in a rolling seven days
-  reach `no_location_review_count`, one opens for whom the approval screen names, the same way as a supervisor
-  review; at most one per person in seven days. It has no entry.
+  a person's own check-in, correction or check-out without a location; when the days (own entries) with a check-in or
+  a check-out without a location in a rolling seven days reach `no_location_review_count`, one opens for whom the
+  approval screen names, the same way as a supervisor review; at most one per person in seven days. It has no
+  entry.
 
 HR and the admin are told in their bell (Notification Log), the exception waits in their Inbox (the notification
 service, P108, when it is on) and the admin's alert inbox carries it (P72). The texts name no person. `remind`
@@ -240,23 +241,37 @@ def open_supervisor_review(supervisor, site, hand_marks, team_marks, percent, wi
     return _insert(dict(values, kind=rules.SUPERVISOR_REVIEW, project=project, opened_at=now))
 
 
-def no_location_check(entry, user):
-    """After one's own check-in without a location (owner, 2 December 2026, 1.12): count this person's own check-ins
-    without a location in a rolling seven days, this one included; at `no_location_review_count` a no-location
-    review opens for whom the approval screen names (`no_location_review_approver`), at most one per person in seven
-    days. Returns the exception's name, or None while under the setting. The caller holds the employee's lock."""
-    if not entry.get('location_missing') or entry.get('entry_type') != 'Self':
+NO_LOCATION_CHECKOUT = '%, no location%'  # how service.self_checkout writes a check-out without a location
+
+
+def no_location_check(entry, user, checkout=False):
+    """After one's own check-in (or, `checkout`, check-out) without a location (owner, 2 December 2026, 1.12; the
+    check-out counts too, owner's answer of the same day): count this person's own entries (days) in a rolling seven
+    days whose check-in or check-out was without a location, this one included, each day once (a day without a
+    location at both ends is one day, so the setting keeps its meaning: days a week); at `no_location_review_count` a
+    no-location review opens for whom the approval screen names (`no_location_review_approver`), at most one per
+    person in seven days. Returns the exception's name, or None while under the setting. Locking reads under the
+    employee's lock, so two at the same moment see each other."""
+    counted = (NO_LOCATION_CHECKOUT.strip('%') in str(entry.get('checkout_method') or '') if checkout
+               else bool(entry.get('location_missing')))
+    if entry.get('entry_type') != 'Self' or not counted:
         return None
+    # Two check-ins or check-outs of one person at the same moment count each other here.
+    frappe.db.sql('SELECT name FROM `tabEmployee` WHERE name=%s FOR UPDATE', (entry.employee,))
     now = now_datetime()
     window_from = now - rules.NO_LOCATION_WINDOW
-    count = frappe.db.count('Field Attendance Entry', {'employee': entry.employee, 'entry_type': 'Self',
-                                                       'location_missing': 1, 'check_in_time': ['>=', window_from]})
+    days = frappe.db.sql(
+        """SELECT name FROM `tabField Attendance Entry` WHERE employee=%(employee)s AND entry_type='Self'
+        AND ((location_missing=1 AND check_in_time>=%(since)s) OR (checkout_method LIKE %(out)s AND check_out_time>=%(since)s))
+        FOR UPDATE""", {'employee': entry.employee, 'since': window_from, 'out': NO_LOCATION_CHECKOUT})
+    count = len({row[0] for row in days} | {entry.name})
     if not rules.no_location_review_due(count, settings()['no_location_review_count']):
         return None
-    existing = frappe.db.get_value(DOCTYPE, {'kind': rules.NO_LOCATION_REVIEW, 'employee': entry.employee,
-                                             'opened_at': ['>=', now - rules.NO_LOCATION_WINDOW]}, 'name')
+    existing = frappe.db.sql(f"""SELECT name FROM `tab{DOCTYPE}` WHERE kind=%s AND employee=%s AND opened_at>=%s
+        ORDER BY opened_at DESC LIMIT 1 FOR UPDATE""", (rules.NO_LOCATION_REVIEW, entry.employee,
+                                                     now - rules.NO_LOCATION_WINDOW))
     if existing:
-        return existing
+        return existing[0][0]
     values = rules.no_location_review(user, entry.employee, entry.site, count, window_from, now)
     return _insert(dict(values, kind=rules.NO_LOCATION_REVIEW, employee_name=entry.get('employee_name'),
                         project=entry.get('project') or frappe.db.get_value('Field Site', entry.site, 'project'),

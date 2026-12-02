@@ -133,7 +133,7 @@ Manager changes it; version history on; defaults and ranges in one place, `appro
 | `team_change_approver` | Either | Project manager, HR Head, Either | who approves a change of team |
 | `away_check_in_approver` | HR Head | Project manager, HR Head, Either | who confirms a project manager's own check-in or check-out away from the site or without a location |
 | `supervisor_review_approver` | Either | Project manager, HR Head, Either | who reviews a supervisor review (many hand marks) |
-| `no_location_review_approver` | Either | Project manager, HR Head, Either | who reviews a no-location review (many own check-ins without a location; owner, 2 December 2026) |
+| `no_location_review_approver` | Either | Project manager, HR Head, Either | who reviews a no-location review (many own check-ins and check-outs without a location; owner, 2 December 2026) |
 
 Fixed in the code, not on the screen: approving attendance and reviewing a rejection's exception, and confirming a
 face registration (the project manager). Every item always has an approver (an empty field means the default; a
@@ -226,7 +226,7 @@ on save; version history on):
 | Setting | Default | Range | What |
 |---|---|---|---|
 | `reminder_days` | 3 | 1 to 14 | days an exception may stay open before the reviewers are reminded, and again every so many days |
-| `no_location_review_count` | 3 | 1 to 7 | a person's own check-ins without a location in a rolling 7 days that open a no-location review (owner, 2 December 2026): one or two days a week without a fix pass quietly, a third is a pattern |
+| `no_location_review_count` | 3 | 1 to 7 | a person's days with an own check-in or check-out without a location (a day once) in a rolling 7 days that open a no-location review (owner, 2 December 2026): one or two days a week without a fix pass quietly, a third is a pattern |
 
 An empty field means the default; a stored value somehow out of range (written around the form) falls back to the
 default. Who reviews is no setting since P159 (see above; the former review-roles setting is gone).
@@ -264,7 +264,8 @@ engineer assignment changes.
 - **Changed on 2 December 2026 (owner, the developer's 1.10 to 1.12 on #225):** a check-in, check-out or correction
   **without a location** only at a site marked **Poor GPS site** (`poor_gps_site`), else `location_needed`; there
   a check-in or correction without a location always needs the selfie, checked against the person's own registered
-  face with the live check; many in 7 days open a no-location review (see "Attendance exceptions"). SOP:
+  face with the live check; a check-out without a location needs none; check-ins and check-outs without a location,
+  counted together over 7 days, open a no-location review (see "Attendance exceptions"). SOP:
   [own check-in](../../docs/sop/own-check-in.md).
 - **Changed on 29 November 2026 (P122):** the selfie is a site setting, **"Own check-in without a selfie"** (off by
   default); the **server chooses the shift** from the time (from two hours before a shift starts, that shift;
@@ -694,7 +695,8 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   come from our own copy (`--local`), and the two live-check files `MiniFASNetV2_float32.tflite` and
   `MiniFASNetV1SE_float32.tflite` (built by us from the pinned ONNX files, owner 1 December 2026) from this
   repository (`deployment/face-models/minifasnet-litert/`, their `repository_copy`); all are checked against the
-  same checksums. Our copy store
+  same checksums. The pinned ONNX MiniFASNet files are the server's only since 2 December 2026 (owner, decision 18:
+  ship our own build; no `phone` flag): the phone gets the two `_float32.tflite` files. Our copy store
   (`tools/upstream_copies.py`) keeps every publisher's files too. The server lists only the files that exist and match
   their listed SHA-256, and serves them after its own check (by nginx's X-Accel-Redirect where the proxy offers it,
   else Frappe streams the file): the face part's files to people whose role needs them, the voice files and the

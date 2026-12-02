@@ -44,6 +44,11 @@ managing director's own check-in without a location from far away was accepted):
   manager under review, the item set to "Project manager"), the HR Head reviews it (found in the independent review;
   it holds for a supervisor review too).
 - `bootstrap` tells the app per check-in site: `no_location_allowed` and `no_location_face_required`.
+- **The owner's answers the same day ("all as recommended"):** the rule holds for a **project manager** too (away
+  from the site they check in with their location on, and HR confirms it as before); a **check-out without a
+  location** at a Poor GPS site needs no selfie but **counts towards the 7-day review**, so the check-out stays quick
+  and a pattern still shows. The review counts **days** (own entries) with a check-in or a check-out without a
+  location, a day without one at both ends once, so the default of 3 keeps its meaning (`no_location_check_ins`).
 - **Why:** anyone can switch location off or deny it to the app, so with "no location" accepted everywhere the fence
   rested on the phone, and only the approver's judgement remained, one day at a time. Sites that really get no fix
   (tunnels) are marked by the admin, and there the face check stands in for the place.
@@ -4611,6 +4616,13 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/face-models.json`, `tools/fetch_face_addon.py`, `tests/test_custom_hr_face_addon.py`, the
   custom_hr README. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/face-model-files-built-by-us.md`, `docs/guides/field-attendance.md` (rules).
+- **Changed on 2 December 2026 (owner, "all as recommended", decision 18: ship our own build):** the phone list
+  holds only these two files of MiniFASNet; the pinned `MiniFASNetV2.onnx` and `MiniFASNetV1SE.onnx` lose their
+  `phone` flag and stay the server's (its live check, `face_auraface.LIVENESS`, runs them; they are also the input of
+  our build). `LICENSE.minifasnet` stays a phone notice. Until then the manifest listed both pairs as required phone
+  files (6.5 on #225). *Where:* `deployment/face-models.json`, `tests/test_custom_hr_face_addon.py`,
+  `custom_hr/API.md` (`face_addon_manifest`).
+
 ### Gotenberg is reachable by Paperless only (P164, 2 December 2026)
 
 - **Found:** GHSA-3v3v-7mvv-p8cw (critical, published 1 December 2026): when Gotenberg's LibreOffice validates a

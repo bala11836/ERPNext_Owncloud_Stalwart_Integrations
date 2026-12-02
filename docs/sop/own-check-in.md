@@ -50,7 +50,7 @@ At the start and at the end of each working day.
      check, whatever the site's selfie and face settings say. Without a registered face it is refused: ask the HR
      Exec. The check-in is marked "Checked in without a location", no coordinates are kept, and it always goes to an
      approver, even at a site that needs no approval.
-   - **Counted over a rolling 7 days.** When a person's own check-ins without a location reach the admin's number
+   - **Counted over a rolling 7 days.** When a person's days with an own check-in or check-out without a location (a day once) reach the admin's number
      (Field Attendance Exception Settings, default 3), a **no-location review** opens for the project manager or the
      HR Head (as the approval screen says), at most once per person in 7 days, so a pattern is seen, not only one
      day at a time. The reviewer finds the cause and records what was done, as for any
@@ -61,7 +61,8 @@ At the start and at the end of each working day.
 7. **Offline:** a check-in made without a signal carries the phone's clock and its difference to the server's; it
    is accepted for at most one day and is marked for the approver.
 8. At the end of the day tap **Check out** (inside the fence, the same rules; without a location only at a Poor GPS
-   site). A day left open is closed automatically at the set time.
+   site, with no selfie, and it counts towards the 7-day no-location review like a check-in without a location:
+   owner, 2 December 2026, so the check-out stays quick and a pattern still shows). A day left open is closed automatically at the set time.
 
 ## A project manager's own check-in and check-out
 
@@ -69,7 +70,8 @@ Owner, 1 December 2026: a project manager goes out on official work.
 - **Inside the fence, online, with no clash** with HR attendance made elsewhere: it becomes HR attendance at once,
   approved by nobody else (owner, 25 November 2026).
 - **Outside the fence, or without a location** (without a location only at a Poor GPS site, with the face check, as
-  in step 4): accepted, marked **Needs HR's confirmation**, never approved
+  in step 4; the owner confirmed on 2 December 2026 that this rule holds for a project manager too: away from the
+  site they keep their location on): accepted, marked **Needs HR's confirmation**, never approved
   automatically and never sent to the site's other approvers. The **HR Head** (or whom Field Approval Settings names)
   confirms or rejects it ([attendance approval](attendance-approval.md)). The check-out away from the site is treated
   the same way (owner, 1 December 2026). A project manager never confirms their own.

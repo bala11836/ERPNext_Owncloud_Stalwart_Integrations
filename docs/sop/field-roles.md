@@ -52,9 +52,10 @@ Find your role below. These rules hold for every role (owner, 1 December 2026):
   **another team of the worker's department** at the worker's site, whose request is **flagged** for the project
   manager, as their marks of such a worker are. Never across departments, and never a project manager. The HR Exec
   then registers the worker again and the project manager confirms it.
-- **Checking in or out yourself without a location** works only at a site the admin marked **Poor GPS site**, and
-  there with the face check on the selfie; many in a week open a no-location review
-  ([own check-in](own-check-in.md), owner, 2 December 2026).
+- **Checking in or out yourself without a location** works only at a site the admin marked **Poor GPS site**, for
+  every role, a project manager included (the owner's answer, 2 December 2026); a check-in there needs the face check
+  on the selfie, a check-out does not; check-ins and check-outs without a location count towards a no-location review
+  ([own check-in](own-check-in.md)).
 
 ### Admin (role System Manager)
 

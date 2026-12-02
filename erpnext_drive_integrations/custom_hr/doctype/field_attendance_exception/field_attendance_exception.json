@@ -204,10 +204,10 @@
     },
     {
       "fieldname": "no_location_check_ins",
-      "label": "Own check-ins without a location",
+      "label": "Days without a location",
       "fieldtype": "Int",
       "read_only": 1,
-      "description": "No-location review: the person's own check-ins without a location in the window (owner, 2 December 2026)."
+      "description": "No-location review: the person's days (own entries) with a check-in or check-out without a location in the window (owner, 2 December 2026)."
     },
     {
       "fieldname": "section_review",

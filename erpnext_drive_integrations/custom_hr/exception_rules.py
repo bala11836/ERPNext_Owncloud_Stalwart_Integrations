@@ -12,7 +12,7 @@ days). Both are reviewed and closed the same way. A rejection's review may link 
 when it found the worker did work (`attendance_record`, with a short `correction_reason`).
 
 A third kind (owner, 2 December 2026, the developer's 1.12 on #225): a **No-location review**, a person whose own
-check-ins without a location reached `no_location_review_count` in a rolling seven days; no entry, at most one per
+check-ins or check-outs without a location reached `no_location_review_count` days in a rolling seven days; no entry, at most one per
 person in seven days, reviewed by whom the approval screen names (`no_location_review_approver`).
 
 This module holds what can be decided without a site: the admin settings with their defaults and ranges (one
@@ -55,16 +55,16 @@ FIXED = ('kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employ
 # every so many days while it stays open. Three days: long enough to look into a lapse, short enough that it is not
 # forgotten within the week.
 REMINDER_DAYS_DEFAULT, REMINDER_DAYS_LOW, REMINDER_DAYS_HIGH = 3, 1, 14
-# How many of a person's own check-ins without a location in a rolling 7 days open a no-location review (owner,
-# 2 December 2026, 1.12). Three: one or two days a week without a fix pass quietly (a phone that lost its fix, a
-# tunnel shift); a third in the same week is a pattern someone should look at. At most 7 (one a day): above that the
+# How many of a person's days (own entries) with a check-in or check-out without a location in a rolling 7 days open
+# a no-location review (owner, 2 December 2026, 1.12; check-outs count too, a day once). Three: one or two days a week
+# without a fix pass quietly (a phone that lost its fix, a tunnel shift); a third in the same week is a pattern. At most 7 (one a day): above that the
 # review could never open for a person on one shift a day.
 NO_LOCATION_DEFAULT, NO_LOCATION_LOW, NO_LOCATION_HIGH = 3, 1, 7
 
 SETTINGS = (
     {'key': 'reminder_days', 'label': 'Days an exception may stay open before a reminder',
      'default': REMINDER_DAYS_DEFAULT, 'range': f'{REMINDER_DAYS_LOW} to {REMINDER_DAYS_HIGH}'},
-    {'key': 'no_location_review_count', 'label': 'Own check-ins without a location in 7 days that open a review',
+    {'key': 'no_location_review_count', 'label': 'Days with an own check-in or check-out without a location in 7 days that open a review',
      'default': NO_LOCATION_DEFAULT, 'range': f'{NO_LOCATION_LOW} to {NO_LOCATION_HIGH}'},
 )
 
@@ -87,9 +87,9 @@ def _whole(value, default, low, high, what, code):
 
 
 def no_location_review_count(value):
-    """Whole check-ins, from 1 to 7; empty means the default (3)."""
+    """Whole days, from 1 to 7; empty means the default (3)."""
     return _whole(value, NO_LOCATION_DEFAULT, NO_LOCATION_LOW, NO_LOCATION_HIGH,
-                  'The check-ins without a location that open a review', 'no_location_review_count_range')
+                  'The days without a location that open a review', 'no_location_review_count_range')
 
 
 def reminder_days(value):
@@ -168,8 +168,8 @@ def supervisor_review(supervisor, site, hand_marks, team_marks, percent, window_
 
 
 def no_location_review_due(count, limit):
-    """Whether a person's own check-ins without a location in the rolling 7 days (`count`, this one included) open a
-    no-location review: from `limit` on (the setting `no_location_review_count`)."""
+    """Whether a person's days with a check-in or check-out without a location in the rolling 7 days (`count`, this
+    one included) open a no-location review: from `limit` on (the setting `no_location_review_count`)."""
     return int(count or 0) >= int(limit)
 
 
@@ -178,9 +178,9 @@ def no_location_review(person, employee, site, count, window_from, window_to):
     (from before to)."""
     if not person or not employee or not site:
         raise RuleError('A no-location review names the person, the employee and the site.', 'no_location_review_invalid')
-    number = _count(count, 'The check-ins without a location')
+    number = _count(count, 'The days without a location')
     if number < 1:
-        raise RuleError('A no-location review counts at least one check-in.', 'no_location_review_invalid')
+        raise RuleError('A no-location review counts at least one day.', 'no_location_review_invalid')
     if window_from is None or window_to is None or window_from > window_to:
         raise RuleError('The window runs from a time before its end.', 'no_location_review_invalid')
     return {'captured_by': person, 'employee': employee, 'site': site, 'no_location_check_ins': number,
@@ -265,7 +265,7 @@ ALERT_TITLE = 'Rejected attendance: an exception to review'
 
 SUPERVISOR_TITLE = 'Many workers marked by hand: a supervisor review to do'
 SUPERVISOR_ALERT_TITLE = 'Supervisor review: an exception to review'
-NO_LOCATION_TITLE = 'Many check-ins without a location: a review to do'
+NO_LOCATION_TITLE = 'Many check-ins or check-outs without a location: a review to do'
 NO_LOCATION_ALERT_TITLE = 'No-location review: an exception to review'
 
 
@@ -293,7 +293,7 @@ def supervisor_detail(values, name, days=None):
 def no_location_detail(values, name, days=None):
     """The admin inbox's text of a no-location review: the count and the window; never the person's name."""
     waited = f' It has been open for {days} days.' if days else ''
-    return (f'A person checked in {values.get("no_location_check_ins")} times without a location between '
+    return (f'A person checked in or out without a location on {values.get("no_location_check_ins")} days between '
             f'{values.get("window_from")} and {values.get("window_to")}, and exception {name} was opened.{waited} The '
             'reviewer finds the cause and records the action taken, then closes it.')
 

@@ -148,8 +148,6 @@ def phone_files():
 class AddOnPins(unittest.TestCase):
     NOTE = {  # the developer's note on #200 (comment 7289151663) and MediaPipe's face_landmarker.task
         'auraface_glintr100.onnx': 'a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60',
-        'MiniFASNetV2.onnx': 'b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907',
-        'MiniFASNetV1SE.onnx': 'ebab7f90c7833fbccd46d3a555410e78d969db5438e169b6524be444862b3676',
         'strangers.bin': '5cab33954d3a87d39c30716c4b8bc745989fa102e9584d06d052982bca7c1f32',
         'ict468.bin': '5615de8402a2aa16ead451171c22e095ccfadcce3b6913139d359fff680f483c',
         'kokoro_q8.onnx': 'fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478',
@@ -161,10 +159,23 @@ class AddOnPins(unittest.TestCase):
         'face_landmarker.task': '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff',
     }
 
-    def test_the_twelve_files_the_phone_was_tested_with(self):
+    def test_the_files_the_phone_was_tested_with(self):
         sums = {f['target']: f['sha256'] for _, f in phone_files()}
         for name, digest in self.NOTE.items():
             self.assertEqual(sums.get(name), digest, name)
+
+    def test_the_minifasnet_onnx_files_are_the_servers_only(self):
+        # Owner, 2 December 2026 (decision 18, ship our own build): the phone gets only the two _float32.tflite files;
+        # the server keeps the ONNX files its own live check runs (face_auraface.LIVENESS).
+        import fetch_face_models
+        phone = {f['target'] for _, f in phone_files()}
+        server = {f['target']: f['sha256'] for f in fetch_face_models.files(PINS)}
+        for name, digest in (('MiniFASNetV2.onnx', 'b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907'),
+                             ('MiniFASNetV1SE.onnx', 'ebab7f90c7833fbccd46d3a555410e78d969db5438e169b6524be444862b3676')):
+            self.assertNotIn(name, phone)
+            self.assertEqual(server.get(name), digest, name)
+        self.assertTrue({'MiniFASNetV2_float32.tflite', 'MiniFASNetV1SE_float32.tflite', 'LICENSE.minifasnet'} <= phone)
+        self.assertFalse({n for n in phone if n.startswith('MiniFASNet') and n.endswith('.onnx')})
 
     # Owner, 1 December 2026 (decision 14): the live-check LiteRT files are built by us and shipped with our checksums.
     OURS = {

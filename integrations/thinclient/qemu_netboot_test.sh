@@ -63,7 +63,12 @@ dnsmasq --conf-file=/etc/thinclient/dnsmasq-thinclient.conf --pid-file=/run/prox
 printf "events {}\nhttp {\n  access_log %s/http.log;\n  error_log %s/http-error.log;\n  server {\n    listen 192.0.2.10:80;\n    include /out/server/nginx-thinclient.conf;\n  }\n}\n" "$R" "$R" > /etc/nginx/thinclient-test.conf
 nginx -c /etc/nginx/thinclient-test.conf
 for f in undionly.kpxe ipxe.efi; do
-  curl -s -o /tmp/$f tftp://192.0.2.10/$f && cmp -s /tmp/$f /srv/thinclient/tftp/$f && echo "tftp $f: ok" >> $R/summary.txt
+  # From the office network, as a PC would (dnsmasq answers TFTP on the office interface only).
+  if ip netns exec router curl -s --max-time 30 -o /tmp/$f tftp://192.0.2.10/$f && cmp -s /tmp/$f /srv/thinclient/tftp/$f; then
+    echo "tftp $f: ok" >> $R/summary.txt
+  else
+    echo "tftp $f: FAILED" >> $R/summary.txt
+  fi
 done
 ip netns exec router curl -s -o /dev/null -w "http boot.ipxe from the office network: %{http_code} (expect 200)\n" \
   http://192.0.2.10/thinclient/boot.ipxe >> $R/summary.txt

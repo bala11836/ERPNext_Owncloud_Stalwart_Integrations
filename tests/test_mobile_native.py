@@ -469,7 +469,10 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt'])
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt'])
+        # The sign-in key (P82) keeps only public details unsealed: its ID, the relying party and the user handle.
+        self.assertEqual(re.findall(r'putString\(([^\n]+)\)\.commit\(\)', kotlin['AppKey.kt']),
+                         ['WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle)'])
         # What sign-in keeps unsealed is who is signed in and the three lock numbers, which the door needs before
         # the fingerprint. The tokens and the server's start answer go only through the safe.
         account = kotlin['Account.kt']
@@ -1006,6 +1009,27 @@ class MobileNativeTests(unittest.TestCase):
                 continue
             for host in re.findall(r'https?://([A-Za-z0-9.-]+)', path.read_text(encoding='utf-8')):
                 self.fail(f'{path.relative_to(ROOT)} names {host}')
+
+
+    def test_the_apps_own_sign_in_key_stays_in_the_chip(self):
+        # P82: the app's own sign-in key is made in the chip with the lock's rules, carries the server's challenge in
+        # its attestation, is signed only after a strong fingerprint, and goes with every wipe.
+        key = (KOTLIN / 'AppKey.kt').read_text(encoding='utf-8')
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        for needed in ('KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)', 'ECGenParameterSpec("secp256r1")',
+                       '.setDigests(KeyProperties.DIGEST_SHA256)', '.setAttestationChallenge(challenge)',
+                       'ChipKey.everyUseStrongFingerprint(spec, strongBox)', 'ChipKey.preferStrongBox(hasStrongBox)',
+                       '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch)'):
+            self.assertIn(needed, key)
+        self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
+        self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done)', lock)
+        self.assertEqual(lock.count('AppKey.forget(app)'), 2)
+        # The AAGUID and the relying party are inputs; the key is never exported or written anywhere.
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(core + key, r'AAGUID\s*[:=]\s*(?:hex\(|byteArrayOf|"[0-9a-fA-F-]{32,36}")')
+        self.assertNotRegex(key, r'\.private\.encoded|getEncoded\(\)|setIsStrongBoxBacked\(false\)')
+        self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
+        self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)
 
 
 if __name__ == '__main__':

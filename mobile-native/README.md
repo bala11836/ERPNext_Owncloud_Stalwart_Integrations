@@ -316,6 +316,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
   The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
   reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
+- **The app's own sign-in key (P82, core only, not yet used):** `core` `WebAuthn` writes the WebAuthn bytes every
+  route needs (client data, authenticator data with user present and verified and never backed up, counter 0, the
+  COSE P-256 key, the `android-key` attestation object, strict canonical CBOR), with the AAGUID and the relying
+  party as inputs; `AppKey` makes one key per account in the phone's chip under the lock's rules (strong
+  fingerprint for every use, destroyed by a new fingerprint, StrongBox where present), with the client data's hash
+  in its attestation, signs after the fingerprint, and deletes every such key with each wipe. Nothing calls it
+  until the owner's sign-in contract and route are settled; it makes no network call.
 
 ## Settings
 

@@ -1,0 +1,297 @@
+package com.example.erp.app
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.KeyProperties
+import android.util.Log
+import androidx.fragment.app.FragmentActivity
+import com.example.erp.core.Asserted
+import com.example.erp.core.CreateRequest
+import com.example.erp.core.Created
+import com.example.erp.core.GetRequest
+import com.example.erp.core.WebAuthn
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.SecureRandom
+import java.security.Signature
+import java.security.UnrecoverableKeyException
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+
+/** How one use of the app's own sign-in key ended. */
+sealed interface KeyOutcome<out T> {
+    class Done<T>(val value: T) : KeyOutcome<T>
+
+    /** The person closed the fingerprint question. Nothing was made or signed. */
+    data object Cancelled : KeyOutcome<Nothing>
+
+    /**
+     * No usable key on this phone for that account: never made here, not one the server names, or destroyed by the
+     * chip after a fingerprint was added (or erased after the set misses). The route starts the approved sign-up.
+     */
+    data object Gone : KeyOutcome<Nothing>
+
+    /** It did not work this time; [sentence] says why in plain words. A key already made is kept. */
+    class Trouble(val sentence: String) : KeyOutcome<Nothing>
+}
+
+/**
+ * The phone's chip as the sign-in key uses it. The real one is [KeystoreChip]; the computer has no chip, so the
+ * tests use a software stand-in that lives in the test folder only.
+ */
+internal interface KeyChip {
+    /** Makes the key under [alias], with [challenge] inside its attestation; its public half and the attestation chain, leaf first. */
+    fun make(alias: String, challenge: ByteArray): Pair<ECPublicKey, List<ByteArray>>
+
+    /** A signer ready for one fingerprint match; null when there is no key under [alias]. Throws [KeyPermanentlyInvalidatedException] when the chip destroyed it. */
+    fun signer(alias: String): Signature?
+
+    fun delete(alias: String)
+
+    fun aliases(): List<String>
+}
+
+/** One strong-fingerprint question around a signature: [PhoneLock.sign] on the phone, a stand-in in the tests. */
+internal typealias AskFingerprint = (title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult) -> Unit
+
+/**
+ * The app's own sign-in key (P82, sir 2 Dec 2026): one key per account, made in the phone's chip (StrongBox where the
+ * phone has one, else its trusted environment), usable only for one strong fingerprint match each time, destroyed by
+ * the chip when a fingerprint is added, never exported and never in a backup. The chip's rules are the lock's
+ * ([ChipKey]). Its attestation carries the client data's hash, so the server can see the key was made in hardware
+ * for this app (`android-key`).
+ *
+ * Called by nothing yet: the sign-in route (the passkey service on Android 14+, the app signing in for itself, or
+ * the own QR route of sir's trial) calls [makeCredential] and [getAssertion] once sir's contract is posted. Nothing
+ * here goes to the network. Aligned with sir's P82 trial (`Keys.kt`, `Store.kt`, `CreateActivity.kt`): 16 random
+ * bytes as the credential ID, the key named `passkey-<ID>`, the public details only in a plain file.
+ *
+ * Path table (`AppKeyTest`; the bytes' rows PK1-PK14 are in core `WebAuthn`):
+ *
+ * | Row  | Way in | Result |
+ * |:--|:--|:--|
+ * | PK15 | make a key for an account | a new key under a new name, its challenge the client data's hash; the record kept; the answer verifies with the key's public half |
+ * | PK16 | fingerprint cancelled or missed at making | no key and no record left behind |
+ * | PK17 | make again for the same account | the new key; the old key and its record go only after the new one is made |
+ * | PK18 | a different account | its own key; signing in for one never uses the other's |
+ * | PK19 | sign in, no key here, or not one the server names | Gone, nothing signed, no fingerprint asked |
+ * | PK20 | sign in after a fingerprint was added (the chip says the key is destroyed) | key and record deleted, Gone |
+ * | PK21 | the chip fails at making or signing for another reason | Trouble; a key already made is kept |
+ * | PK22 | two keys of the same relying party, and the server names none | Trouble, nothing signed |
+ * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here |
+ * | PK24 | a damaged record | Trouble, nothing signed |
+ *
+ * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
+ * the app's package and signing key), StrongBox, the fingerprint question, and the chip destroying the key when a
+ * fingerprint is added.
+ */
+@SuppressLint("UseKtx") // the suggested form hides whether a record was written
+class AppKey internal constructor(context: Context, private val chip: KeyChip) {
+    constructor(context: Context) : this(context, KeystoreChip(context))
+
+    private val app = context.applicationContext
+    private val records = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** One fingerprint makes the key and signs its attestation. */
+    fun makeCredential(activity: FragmentActivity, request: CreateRequest, done: (KeyOutcome<Created>) -> Unit) =
+        makeCredential(request, asker(activity), done)
+
+    /** One fingerprint signs one sign-in. */
+    fun getAssertion(activity: FragmentActivity, request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) =
+        getAssertion(request, asker(activity), done)
+
+    private fun asker(activity: FragmentActivity): AskFingerprint = { title, signature, done, onMatch ->
+        PhoneLock(app).sign(activity, title, signature, done, onMatch)
+    }
+
+    internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, done: (KeyOutcome<Created>) -> Unit) {
+        val hash = request.clientData.hash
+        val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
+        val alias = PREFIX + WebAuthn.b64url(credentialId)
+        val (authData, chain, signer) = try {
+            val (key, madeChain) = chip.make(alias, hash)
+            val ready = chip.signer(alias) ?: throw GeneralSecurityException("the key just made is not there")
+            Triple(WebAuthn.registrationData(request.rpId, request.aaguid, credentialId, key), madeChain, ready)
+        } catch (e: Exception) { // the phone's key store throws more kinds than it documents (as in PhoneLock)
+            Log.e(TAG, "the sign-in key could not be made", e)
+            deleteKey(alias)
+            done(KeyOutcome.Trouble(NOT_MADE))
+            return
+        }
+        var made: Created? = null
+        ask(MAKE, signer, { result ->
+            val value = made
+            if (result is LockResult.Confirmed && value != null) {
+                done(KeyOutcome.Done(value))
+            } else {
+                deleteKey(alias)
+                done(outcome(result))
+            }
+        }) { matched ->
+            matched.update(WebAuthn.signedBytes(authData, hash))
+            val created = Created(credentialId, request.clientData.json, authData, matched.sign(), chain)
+            val older = stored().filter { it.damaged || (it.rpId == request.rpId && it.userHandle.contentEquals(request.userHandle)) }
+            if (!records.edit().putString(WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle)).commit()) {
+                return@ask LockResult.Trouble(NOT_KEPT)
+            }
+            older.forEach { forgetOne(it.name) } // only now: a cancelled new key never costs the old one
+            made = created
+            LockResult.Confirmed
+        }
+    }
+
+    internal fun getAssertion(request: GetRequest, ask: AskFingerprint, done: (KeyOutcome<Asserted>) -> Unit) {
+        val held = stored()
+        val mine = held.filter { !it.damaged && it.rpId == request.rpId && request.allows(it.credentialId) }
+        val record = when {
+            mine.size > 1 -> return done(KeyOutcome.Trouble(MANY))
+            mine.isEmpty() && held.any { it.damaged } -> return done(KeyOutcome.Trouble(DAMAGED))
+            mine.isEmpty() -> return done(KeyOutcome.Gone)
+            else -> mine.single()
+        }
+        val signer = try {
+            chip.signer(PREFIX + record.name)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            Log.i(TAG, "the chip destroyed the sign-in key (a fingerprint was added)")
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "the chip did not answer", e)
+            return done(KeyOutcome.Trouble(CHIP))
+        }
+        if (signer == null) {
+            forgetOne(record.name)
+            return done(KeyOutcome.Gone)
+        }
+        val authData = WebAuthn.assertionData(request.rpId)
+        var signed: Asserted? = null
+        ask(SIGN, signer, { result ->
+            val value = signed
+            done(if (result is LockResult.Confirmed && value != null) KeyOutcome.Done(value) else outcome(result))
+        }) { matched ->
+            matched.update(WebAuthn.signedBytes(authData, request.clientData.hash))
+            signed = Asserted(record.credentialId, request.clientData.json, authData, matched.sign(), record.userHandle)
+            LockResult.Confirmed
+        }
+    }
+
+    /**
+     * PK23: every sign-in key of this app and every record go, also a key whose record was lost. A key the chip does
+     * not let go of now is logged; it is unusable without its record and goes at the next wipe.
+     */
+    internal fun forget() {
+        val inChip = try {
+            chip.aliases().filter { it.startsWith(PREFIX) }
+        } catch (e: Exception) {
+            Log.e(TAG, "the chip did not list its keys", e)
+            emptyList()
+        }
+        (inChip + records.all.keys.map { PREFIX + it }).toSet().forEach(::deleteKey)
+        if (!records.edit().clear().commit()) Log.e(TAG, "the sign-in key records could not be cleared")
+    }
+
+    private fun forgetOne(name: String) {
+        deleteKey(PREFIX + name)
+        if (!records.edit().remove(name).commit()) Log.e(TAG, "a sign-in key record could not be removed")
+    }
+
+    private fun deleteKey(alias: String) {
+        try {
+            chip.delete(alias)
+        } catch (e: Exception) {
+            Log.e(TAG, "a sign-in key could not be deleted", e)
+        }
+    }
+
+    private fun outcome(result: LockResult): KeyOutcome<Nothing> = when (result) {
+        LockResult.Cancelled -> KeyOutcome.Cancelled
+        LockResult.Erased -> KeyOutcome.Gone
+        is LockResult.Trouble -> KeyOutcome.Trouble(result.sentence)
+        else -> KeyOutcome.Trouble(CHIP)
+    }
+
+    /** One record: `<credential ID>` -> `<relying party> <user handle>`, both public details, read strictly. */
+    private class Stored(val name: String, val credentialId: ByteArray, val rpId: String, val userHandle: ByteArray, val damaged: Boolean)
+
+    private fun stored(): List<Stored> = records.all.map { (name, value) ->
+        val parts = (value as? String)?.split(' ')
+        val id = decode(name)
+        val handle = parts?.getOrNull(1)?.let(::decode)
+        if (parts == null || parts.size != 2 || id == null || id.size != ID_BYTES || handle == null || handle.size !in 1..64 || !WebAuthn.rpIdOk(parts[0])) {
+            Log.e(TAG, "a damaged sign-in key record")
+            Stored(name, ByteArray(0), "", ByteArray(0), damaged = true)
+        } else {
+            Stored(name, id, parts[0], handle, damaged = false)
+        }
+    }
+
+    private fun decode(text: String): ByteArray? = try {
+        Base64.getUrlDecoder().decode(text).takeIf { WebAuthn.b64url(it) == text }
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    companion object {
+        const val FILE = "app-key"
+        const val PREFIX = "passkey-"
+        private const val ID_BYTES = 16
+        private const val TAG = "AppKey"
+        const val MAKE = "Make your sign-in key"
+        const val SIGN = "Sign in with your fingerprint"
+        const val NOT_MADE = "This phone could not lock a sign-in key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."
+        const val NOT_KEPT = "This phone could not keep your sign-in key. Free some space on the phone and try again."
+        const val CHIP = "The phone's secure chip did not answer. Restart the phone and try again."
+        const val MANY = "This phone holds sign-in keys of more than one person. Sign out, then sign in again."
+        const val DAMAGED = "This phone's sign-in key record is damaged. Ask for a new key."
+
+        /** Sign-out, a different person, the set misses, a new fingerprint: called by [PhoneLock] only. */
+        fun forget(context: Context) = AppKey(context).forget()
+    }
+}
+
+/** The real chip: Android's key store, StrongBox where present, the lock's rules ([ChipKey]). */
+internal class KeystoreChip(context: Context) : KeyChip {
+    private val hasStrongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+
+    private fun store() = KeyStore.getInstance(PhoneLock.STORE).apply { load(null) }
+
+    override fun make(alias: String, challenge: ByteArray): Pair<ECPublicKey, List<ByteArray>> {
+        val pair = ChipKey.preferStrongBox(hasStrongBox) { strongBox ->
+            val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+                .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+                .setDigests(KeyProperties.DIGEST_SHA256)
+                .setAttestationChallenge(challenge)
+            ChipKey.everyUseStrongFingerprint(spec, strongBox)
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, PhoneLock.STORE).apply { initialize(spec.build()) }.generateKeyPair()
+        }
+        val store = store()
+        val info = KeyFactory.getInstance(pair.private.algorithm, PhoneLock.STORE).getKeySpec(pair.private, KeyInfo::class.java)
+        val chain = store.getCertificateChain(alias)
+        // Anything weaker than asked, or a chain that does not belong to this key, is deleted at once.
+        if (!ChipKey.asAsked(info) || chain.isNullOrEmpty() || !chain[0].publicKey.encoded.contentEquals(pair.public.encoded)) {
+            store.deleteEntry(alias)
+            throw GeneralSecurityException("the phone did not make the key as asked")
+        }
+        return pair.public as ECPublicKey to chain.map { it.encoded }
+    }
+
+    override fun signer(alias: String): Signature? {
+        val key = try {
+            store().getKey(alias, null) as? PrivateKey
+        } catch (e: UnrecoverableKeyException) {
+            throw KeyPermanentlyInvalidatedException("some phones report a destroyed key this way") // as PhoneLock reads it
+        }
+        return key?.let { Signature.getInstance("SHA256withECDSA").apply { initSign(it) } }
+    }
+
+    override fun delete(alias: String) = store().deleteEntry(alias)
+
+    override fun aliases(): List<String> = store().aliases().toList()
+}

@@ -15,7 +15,8 @@ object Format {
     private class Ways(val day: DateTimeFormatter, val dayShort: DateTimeFormatter, val time: DateTimeFormatter, val twelve: Boolean)
 
     /** Each allowed `date_format` and its form without the year (AppSettings.DATE_FORMATS). */
-    private val SHORT = mapOf("d MMM yyyy" to "d MMM", "dd-MM-yyyy" to "dd-MM", "dd/MM/yyyy" to "dd/MM", "yyyy-MM-dd" to "MM-dd")
+    // The ISO date keeps its year: "12-03" alone reads as 12 March (second review of 19c7660).
+    private val SHORT = mapOf("d MMM yyyy" to "d MMM", "dd-MM-yyyy" to "dd-MM", "dd/MM/yyyy" to "dd/MM", "yyyy-MM-dd" to "yyyy-MM-dd")
     private val DEFAULT = ways("d MMM yyyy", "24h")!!
 
     private fun ways(date: String, time: String): Ways? {
@@ -42,6 +43,9 @@ object Format {
 
     /** 26 Nov 2026 (or the server's `date_format`) */
     fun date(day: LocalDate): String = ways.day.format(day)
+
+    /** "3 Dec 18:04": the short date and the time, for lists (the face pages). */
+    fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
 
     /** 18:04, or 6:04 pm with `time_format` 12h. */
     fun time(moment: java.time.temporal.TemporalAccessor): String = ways.let { w -> w.time.format(moment).let { if (w.twelve) it.lowercase(Locale.ENGLISH) else it } }

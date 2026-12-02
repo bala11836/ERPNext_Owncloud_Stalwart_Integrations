@@ -606,8 +606,6 @@ class AttendanceTest {
         assertEquals(AttendanceRefusal("Turn on location to mark.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", doing = Doing.MARK))
         // O27: sent without a location at a site the phone took for a Poor GPS site, and refused: never offered again.
         assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", noLocation = true, sentWithout = true))
-        assertTrue(Attendance.sentWithoutLocation(Attendance.payload(mapOf("site" to "S", "no_location" to true))))
-        assertFalse(Attendance.sentWithoutLocation(Attendance.payload(mapOf("site" to "S", "latitude" to 1.0))))
         assertFalse(site.noLocationAllowed)
         // `bootstrap` at ead47fb: both flags read as the server sends them; an older answer without them: not allowed.
         val boot = mapOf(

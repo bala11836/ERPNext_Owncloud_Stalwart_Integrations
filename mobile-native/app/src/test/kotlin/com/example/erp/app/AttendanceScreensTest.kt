@@ -518,6 +518,81 @@ class AttendanceScreensTest {
         assertEquals(1, script.sent.size)
     }
 
+    /** O28 (second review): the place age at a check-out too. */
+    @Test
+    fun o28_aCheckOutWithAPlaceTooOld_isReadAgainFirst() {
+        val script = Script().apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showOwn(script, ownFacts.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))))
+        tap("Check out")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O28: a longer `location_max_age_minutes` (10) takes a 6-minute-old place. */
+    @Test
+    fun o28_aLongerSettingTakesAnOlderPlace() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showOwn(script, settings = AppSettings.DEFAULTS.with(AppSettings.LOCATION_MAX_AGE_MINUTES, 10)!!)
+        tap("Check in")
+        shown("Checked in at 08:57.")
+        assertEquals(1, script.sent.size)
+    }
+
+    /** O28 (S2): the age is checked again after the selfie, just before the send. */
+    @Test
+    fun o28_aPlaceThatAgedDuringTheSelfie_isReadAgain() {
+        var clock = now
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+        val facts = OwnFacts("EMP-ME", listOf(ownSite.copy(selfPhotoRequired = true)), emptyList())
+        ownFacts = facts
+        settingsNow = AppSettings.DEFAULTS
+        val actions = AttendanceActions(
+            script.actions.sign, script.actions.save, script.actions.place,
+            object : PhotoTaker {
+                // The selfie takes two minutes: the place is then six minutes old.
+                override fun take(selfie: Boolean, done: (photo: String?) -> Unit) { clock = now.plusMinutes(2); done("data:image/jpeg;base64,AAAA") }
+                override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun?, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let { p -> FaceShot(p, null) }) }
+            },
+            script.actions.refresh, script.actions.phoneSettings, identify = null, now = { clock },
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(facts, actions, onLeave = {}, draft = AttendanceDraft(), settings = AppSettings.DEFAULTS) } }
+        tap("Take a selfie and check in")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O28: a team mark with a place too old is read again first. */
+    @Test
+    fun o28_aTeamMarkWithAPlaceTooOld_isReadAgainFirst() {
+        val script = Script().apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showTeam(script, team(worker("EMP-1", "Worker One")))
+        tap("Worker One")
+        tap("Absent")
+        type("Sick")
+        tap("Save as a draft")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** S2 (`photo_max_side_px`): the photo sent has its long side at most the setting. */
+    @Test
+    fun thePhotoSentFollowsPhotoMaxSidePx() {
+        val before = SettingsInUse.now
+        try {
+            SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.PHOTO_MAX_SIDE_PX, 640)!!
+            val url = dataUrl(android.graphics.Bitmap.createBitmap(2000, 1500, android.graphics.Bitmap.Config.ARGB_8888))
+            val bytes = android.util.Base64.decode(url.substringAfter("base64,"), android.util.Base64.DEFAULT)
+            val sent = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            assertEquals(640 to 480, sent.width to sent.height)
+            SettingsInUse.now = AppSettings.DEFAULTS
+            val small = dataUrl(android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888))
+            val kept = android.util.Base64.decode(small.substringAfter("base64,"), android.util.Base64.DEFAULT).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+            assertEquals("never made larger", 800 to 600, kept.width to kept.height)
+        } finally {
+            SettingsInUse.now = before
+        }
+    }
+
     /** O24: a check-out without a location at a site that is not a Poor GPS site: nothing offered, the location asked for. */
     @Test
     fun o24_aCheckOutWithoutALocationAtANormalSite_offersNothing() {

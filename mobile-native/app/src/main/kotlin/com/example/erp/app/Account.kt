@@ -20,6 +20,7 @@ import com.example.erp.core.Start
 import com.example.erp.core.TokenAnswer
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
+import com.example.erp.core.UseMark
 import com.example.erp.core.Transport
 import java.security.SecureRandom
 import java.util.UUID
@@ -58,6 +59,8 @@ class Account(
      * service. Used at sign-out when the address is not known yet in this process.
      */
     private val askAddress: (() -> String?)? = null,
+    /** S34: which start of the phone this is (its boot count); -1 when the phone does not say. */
+    private val boot: () -> Int = { -1 },
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -313,7 +316,26 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
+        // S34: the next sign-in starts its own count of days (second review of 19c7660: never signed out for good).
+        if (why == SignInFailure.UNUSED) prefs.edit(commit = true) { remove(LAST_USED); remove(LAST_USED_SINCE_BOOT); remove(LAST_USED_BOOT) }
         show(Door.Out(why.sentence))
+    }
+
+    /** S34: this opening, on the server's clock as the last start answer measured it. */
+    private fun mark() = UseMark(wall() + prefs.getLong(CLOCK_OFFSET, 0L), running(), boot())
+
+    /** S34: the last opening kept; null before the first. */
+    private fun lastUse(): UseMark? = if (!prefs.contains(LAST_USED)) null
+    else UseMark(prefs.getLong(LAST_USED, 0L), prefs.getLong(LAST_USED_SINCE_BOOT, 0L), prefs.getInt(LAST_USED_BOOT, -1))
+
+    /** S34: a use now. The server's time never moves back (a clock set back must not age the last use). */
+    private fun used() {
+        val now = mark()
+        prefs.edit(commit = true) {
+            putLong(LAST_USED, maxOf(now.serverMs, prefs.getLong(LAST_USED, Long.MIN_VALUE)))
+            putLong(LAST_USED_SINCE_BOOT, now.sinceBootMs)
+            putInt(LAST_USED_BOOT, now.boot)
+        }
     }
 
     /**
@@ -405,7 +427,10 @@ class Account(
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
+                    SignIn.clockOffsetMs(answer["server_now_utc"] as? String, wall())?.let { putLong(CLOCK_OFFSET, it) }
                 }
+                // S34: a sign-in, and every start answer, is a use (second review of 19c7660, B1).
+                if (firstHand) used()
                 SettingsInUse.now = start.settings.settings
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
@@ -443,13 +468,18 @@ class Account(
             if (door !is Door.Out) show(Door.Out())
             return false
         }
-        // S34 (`key_unused_days`, owner-only): not opened for longer than the server's number: signed out, as S13.
+        // S34 (`key_unused_days`, owner-only): not opened for longer than the server's number: signed out, as S13,
+        // and the server is told as at a sign-out (the alert address removed, the token revoked), off this thread.
         val days = prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default)
-        if (SignIn.unusedTooLong(prefs.getLong(LAST_USED, -1L).takeIf { it >= 0 }, wall(), days)) {
+        if (SignIn.unusedTooLong(lastUse(), mark(), days)) {
+            val last = tokens()
+            val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
             ended(generation, SignInFailure.UNUSED)
+            val tell = tellServer(last, null, registered)
+            kotlin.concurrent.thread { tell() }
             return false
         }
-        prefs.edit(commit = true) { putLong(LAST_USED, wall()) }
+        used()
         if (door !is Door.In && door !is Door.Update) {
             val kept = freshStart ?: safe.get(START)
             // Signed in, but nothing says as whom yet (the first start never came): the server is asked now.
@@ -474,6 +504,14 @@ class Account(
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         wipe()
         show(Door.Out(SIGNED_OUT))
+        return tellServer(last, alertAddress, registered)
+    }
+
+    /**
+     * Best effort, never shown: the alert address removed, then the token revoked. Runs off the main thread (sign-out,
+     * and S34's sign-out after too long unused).
+     */
+    private fun tellServer(last: Tokens?, alertAddress: String?, registered: Boolean): () -> Unit {
         return {
             val http = http
             // After any registration on its way: none can reach the server after this removal.
@@ -544,6 +582,11 @@ class Account(
         /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
         internal const val UNUSED_DAYS = "key-unused-days"
         internal const val LAST_USED = "last-used"
+        internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
+        internal const val LAST_USED_BOOT = "last-used-boot"
+
+        /** S34: the server's clock minus the phone's, from the last start answer. Not a secret. */
+        internal const val CLOCK_OFFSET = "clock-offset"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"
@@ -569,6 +612,7 @@ class Account(
                 Tracer(),
                 TestParts.serverSettings,
                 askAddress = if (AlertCenter.connect(context.applicationContext)) ({ AlertCenter.addressNow() }) else null,
+                boot = { android.provider.Settings.Global.getInt(context.applicationContext.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) },
             ).also { one = it }
         }
 

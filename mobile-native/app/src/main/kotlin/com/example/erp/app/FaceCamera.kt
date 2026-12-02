@@ -264,7 +264,7 @@ private fun upright(image: ImageProxy): Bitmap {
 }
 
 /** The photo at most [PHOTO_SIDE] px as `data:image/jpeg;base64,...`. */
-private fun dataUrl(photo: Bitmap): String {
+internal fun dataUrl(photo: Bitmap): String {
     val (w, h) = com.example.erp.core.PhotoCheck.fit(photo.width, photo.height, PHOTO_SIDE)
     val sized = if (w < photo.width) photo.scale(w, h) else photo
     val out = ByteArrayOutputStream()

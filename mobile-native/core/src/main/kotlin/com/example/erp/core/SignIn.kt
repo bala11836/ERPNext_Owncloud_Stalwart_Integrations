@@ -68,8 +68,11 @@ import java.util.Base64
  * | S32 | `latest_app_version` newer than the app                    | one line "A newer version of the app is ready", the download page's | SignInTest s32; AccountTest s31 |
  * |     |                                                            | address as text, only on the app's own server (https); never opened;| |
  * |     |                                                            | equal, older, longer than 40 or not a version: no line              | |
- * | S34 | the app not opened for `key_unused_days` (owner-only, 1 to  | signed out: the tokens go (as S13), "This app was not opened for    | SignInTest s34; AccountTest s34 |
- * |     | 90, 7 by default; S2 on #225)                              | too long ..."; within the days, or a clock set back: nothing        | |
+ * | S34 | the app not opened for `key_unused_days` (owner-only, 1 to  | signed out: the tokens go (as S13), the server is told (revoke,     | SignInTest s34; AccountTest s34 |
+ * |     | 90, 7 by default; S2 on #225)                              | alert address), "This app was not opened for too long ..."; within  | |
+ * |     |                                                            | the days: in. Measured by the time since boot within one start of   | |
+ * |     |                                                            | the phone, else by the server-corrected clock; a sign-in, or every  | |
+ * |     |                                                            | start answer, counts as a use; signing in again after it: in        | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -202,6 +205,12 @@ sealed interface Start {
     /** The answer does not say who the person is (S30). */
     data object Unreadable : Start
 }
+
+/**
+ * S34: one opening of the app: the server's time in milliseconds (the phone's clock corrected by the last start
+ * answer), the time since the phone started, and which start of the phone it was (its boot count; -1: unknown).
+ */
+data class UseMark(val serverMs: Long, val sinceBootMs: Long, val boot: Int)
 
 /** What the phone does with what it holds when a sign-in names a person. */
 enum class Earlier { NOBODY, SAME_PERSON, DIFFERENT_PERSON }
@@ -388,11 +397,24 @@ object SignIn {
     }
 
     /**
-     * S34: the app was last opened at [lastUsedMs] and not since for more than [days] days. Never opened yet, or a
-     * clock that went back: false (the age cannot be told; the fingerprint and the server's own checks still hold).
+     * S34: not opened for more than [days] days since [last]. Within one start of the phone (the same boot count, the
+     * time since boot not smaller) the time since boot tells it, whatever the clock did (set wrong, or corrected, second
+     * review of 19c7660). Otherwise the server's time (the phone's clock corrected by the last start answer); a time
+     * that went back cannot tell it: not signed out. Never opened yet: false.
      */
-    fun unusedTooLong(lastUsedMs: Long?, nowMs: Long, days: Int): Boolean =
-        lastUsedMs != null && nowMs >= lastUsedMs && nowMs - lastUsedMs > days * 86_400_000L
+    fun unusedTooLong(last: UseMark?, now: UseMark, days: Int): Boolean {
+        if (last == null) return false
+        val limit = days * 86_400_000L
+        if (now.boot >= 0 && now.boot == last.boot && now.sinceBootMs >= last.sinceBootMs) return now.sinceBootMs - last.sinceBootMs > limit
+        return now.serverMs >= last.serverMs && now.serverMs - last.serverMs > limit
+    }
+
+    /** S34: the server's clock minus the phone's, from `bootstrap`'s `server_now_utc` (ISO 8601); null when unreadable. */
+    fun clockOffsetMs(serverNowUtc: String?, phoneMs: Long): Long? = try {
+        serverNowUtc?.let { java.time.OffsetDateTime.parse(it.trim()).toInstant().toEpochMilli() - phoneMs }
+    } catch (e: java.time.format.DateTimeParseException) {
+        null
+    }
 
     /** `number.number.number` as three numbers; null for anything else. */
     private fun version(text: String?): List<Int>? {

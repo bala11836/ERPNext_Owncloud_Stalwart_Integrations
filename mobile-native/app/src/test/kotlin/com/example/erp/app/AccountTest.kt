@@ -219,8 +219,11 @@ class AccountTest {
         const val OFFICE = "\"office@example.com\""
     }
 
+    /** S34: which start of the phone this is; -1: the phone does not say. */
+    private var boot = -1
+
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress)
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot })
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -298,7 +301,7 @@ class AccountTest {
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
         // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
-        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used"), plain(Account.FILE).keys)
+        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-since-boot", "last-used-boot"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -1352,5 +1355,76 @@ class AccountTest {
         assertFalse("unused for longer: signed out", open(account))
         assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
         assertNull("the tokens go", stored(Account.TOKENS))
+    }
+
+    /** B1 (second review of 19c7660): after the sign-out for too long unused, signing in again lets the person in for good. */
+    @Test
+    fun s34AfterTheUnusedSignOutSigningInAgainKeepsThePersonIn() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Session.lock()
+        wall += 4 * 86_400_000L
+        assertFalse(open(account))
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        // The server is told, as at a sign-out (best effort, off the main thread).
+        until("the token is revoked") { server.revoked >= 1 }
+        signIn(account, server)
+        until("in again") { account.door is Door.In }
+        Session.lock()
+        assertTrue("in, and not signed out again", open(account))
+        Session.lock()
+        wall += 86_400_000L
+        assertTrue(open(account))
+        assertTrue(account.door is Door.In)
+    }
+
+    /** S1 (second review): within one start of the phone the time since boot decides, whatever the clock did. */
+    @Test
+    fun s34AClockCorrectedOrSetBackIsJudgedByTheTimeSinceBoot() = Pretend().use { server ->
+        boot = 7
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        // A wrong clock corrected 10 days forward, one minute later: in.
+        Session.lock()
+        wall += 10 * 86_400_000L
+        running += 60_000L
+        assertTrue("corrected forward: in", open(account))
+        // The clock set back 10 days, 4 days later on the time since boot: out.
+        Session.lock()
+        wall -= 10 * 86_400_000L
+        running += 4 * 86_400_000L
+        assertFalse("set back, but 4 days unused: out", open(account))
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+    }
+
+    /** S34: the server's clock from the start answer is kept, and after a restart of the phone the use is judged by it. */
+    @Test
+    fun s34AfterARestartOfThePhoneTheServersClockDecides() = Pretend().use { server ->
+        boot = 1
+        val serverNow = java.time.Instant.ofEpochMilli(wall + 5 * 86_400_000L).toString()
+        server.boot = """{"user": "a@example.com", "full_name": "Person A", "manager": false, "sites": [], "check_in_sites": [], "employee": null,
+            "contract": "${SignIn.KNOWN_CONTRACTS.first()}", "minimum_app_version": "0.0.0", "server_now_utc": "$serverNow", "settings": {"key_unused_days": 3}}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertEquals("the phone's clock is 5 days behind the server", 5 * 86_400_000L, prefs.getLong(Account.CLOCK_OFFSET, 0))
+        // The phone restarted twice, 2 days apart on its clock: within the days each time, judged on the server's clock.
+        Session.lock()
+        boot = 2
+        running = 1_000L
+        wall += 2 * 86_400_000L
+        assertTrue(open(account))
+        Session.lock()
+        boot = 3
+        wall += 2 * 86_400_000L
+        assertTrue(open(account))
+        // Restarted again 4 days later: out.
+        Session.lock()
+        boot = 4
+        wall += 4 * 86_400_000L
+        assertFalse(open(account))
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
     }
 }

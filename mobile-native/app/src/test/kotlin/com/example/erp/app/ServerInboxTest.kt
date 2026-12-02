@@ -585,6 +585,17 @@ class ServerInboxTest {
         absent("to confirm")
     }
 
+    /** Q2 (second review): an `hr_confirm` item for a person the app did not take for HR is still opened from its row. */
+    @Test
+    fun q2_anHrItemIsOpenedForWhoeverTheServerGaveIt() {
+        hrWaiting = true
+        show(hr = false)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertTrue(read.any { it.method == Approvals.HR_CONFIRMATIONS })
+    }
+
     @Test
     fun h1_notHrNoConfirmationsAreAsked() {
         show()

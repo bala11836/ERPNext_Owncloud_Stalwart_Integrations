@@ -487,10 +487,12 @@ class MobileNativeTests(unittest.TestCase):
         account = kotlin['Account.kt']
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
         # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
-        # And (S34, 3a83b2c49787) the server's `key_unused_days` and when the app was last opened: a number and a time.
-        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'LAST_USED'])
+        # And (S34, 3a83b2c49787) the server's `key_unused_days`, the server's clock offset, and the last opening (the
+        # server's time, the time since boot, the boot count): numbers only.
+        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
+                         ['LAST_USED', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'CLOCK_OFFSET'])
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
-        self.assertIn('putLong(LAST_USED, wall())', account)
+        self.assertIn('putLong(LAST_USED, maxOf(now.serverMs, prefs.getLong(LAST_USED, Long.MIN_VALUE)))', account)
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
@@ -786,7 +788,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return', tell)
         # One lock: the registration's check and send, and sign-out's removal, never overlap.
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
-        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
+        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
         self.assertIn('if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }', out)
         # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
@@ -928,7 +932,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (again is Reply.Answer && again.status == 401) ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
-        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
+        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',

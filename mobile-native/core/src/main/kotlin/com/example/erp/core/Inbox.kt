@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /**
  * Inbox: what waits for a person's decision (plan of 28 November 2026, decided by the developer that day).
@@ -95,7 +94,6 @@ sealed interface DecisionResult {
 data class Section(val heading: String, val items: List<Item>)
 
 object Inbox {
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
     const val MAX_REASON = 500
     private const val MAX_TITLE = 80
 
@@ -161,7 +159,7 @@ object Inbox {
         val deadline = item.deadline ?: return null
         return when {
             now.isAfter(deadline) -> Tone.WRONG to "Was due ${Format.dateTime(deadline, now)}"
-            deadline.toLocalDate() == now.toLocalDate() -> Tone.CARE to "Due ${deadline.format(CLOCK)}"
+            deadline.toLocalDate() == now.toLocalDate() -> Tone.CARE to "Due ${Format.time(deadline)}"
             else -> Tone.PLAIN to "Due ${Format.dateTime(deadline, now)}"
         }
     }

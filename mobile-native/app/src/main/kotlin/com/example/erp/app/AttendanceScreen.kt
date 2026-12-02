@@ -142,7 +142,11 @@ class AttendanceActions(
 )
 
 /** One request as it was sent: a retry sends exactly this again, under the same ID. [what] says it in words. */
-class Unsent(val key: String, val id: String, val action: String, val method: String, val args: Map<String, String?>, val what: String)
+class Unsent(
+    val key: String, val id: String, val action: String, val method: String, val args: Map<String, String?>, val what: String,
+    /** O27: sent with `no_location: true` (an own check-in or check-out without a place). */
+    val noLocation: Boolean = false,
+)
 
 /**
  * The request IDs of what the server has not accepted yet, and the one request that got no answer. Held outside the
@@ -335,7 +339,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         sendOnce(
             draft, actions, request, fingerprint, { sending = it }, { trouble = it },
             onRefused = { answer, code ->
-                val without = Attendance.sentWithoutLocation(request.args)
+                val without = request.noLocation
                 refusal = Attendance.refusal(
                     code, answer.sentence, where.first, where.second, site?.noLocationAllowed == true,
                     if (request.method == Attendance.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN, sentWithout = without,
@@ -361,12 +365,14 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
 
     fun checkIn(target: CheckInSite, at: PlaceRead) {
         if (tooOld(at)) return
-        val begin = { photo: String? ->
+        val begin = begin@{ photo: String? ->
+            // O28: the selfie or the face check can take a while: the place's age is checked again just before the send.
+            if (tooOld(at)) return@begin
             val key = "in|${target.name}|${target.shiftNow}|${Attendance.attendanceDate(target.shifts, target.shiftNow)}"
             val id = draft.id(key)
             val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
             val fields = Attendance.checkInFields(target.name, at, photo, id, facts.clockOffsetS)
-            send(Unsent(key, id, "Check in", Attendance.CHECK_IN, Attendance.payload(fields), "Check in at ${target.label}$shift"), target.label to Attendance.placeLine(target.fence, target.label, at)) {
+            send(Unsent(key, id, "Check in", Attendance.CHECK_IN, Attendance.payload(fields), "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at)) {
                 selfieAsked = false
                 result = Attendance.checkedIn(it.fields, waiting)
             }
@@ -396,7 +402,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         val key = "out|${entry.name}"
         val id = draft.id(key)
         val fields = Attendance.checkOutFields(entry.name, at, id, facts.clockOffsetS)
-        send(Unsent(key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}"), target.label to Attendance.placeLine(target.fence, target.label, at)) {
+        send(Unsent(key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at)) {
             result = Attendance.checkedOut(it.fields)
         }
     }

@@ -71,7 +71,7 @@ fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lea
                 Text("${Format.date(now.toLocalDate())} · $who", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 val (tone, line) = Today.status(facts, now)
                 Status(kind(tone), line)
-                for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
+                for (warning in Today.warnings(facts, SettingsInUse.now.keyUnusedDays)) Notice(StatusKind.WARN, warning)
                 Today.failedLine(facts)?.let { ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) }
                 if (cards.isEmpty()) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
             }

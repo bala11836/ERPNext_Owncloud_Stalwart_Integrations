@@ -392,14 +392,25 @@ class SignInTest {
         }
     }
 
-    /** S34 (`key_unused_days`): signed out only after more than the days without an opening; a clock set back: not. */
+    /** S34 (`key_unused_days`): by the time since boot within one start of the phone, else by the server's time. */
     @Test
     fun s34TheAppUnusedForTooLongSignsInAgain() {
         val day = 86_400_000L
-        assertFalse("never opened yet", SignIn.unusedTooLong(null, 100 * day, 7))
-        assertFalse(SignIn.unusedTooLong(0, 7 * day, 7))
-        assertTrue(SignIn.unusedTooLong(0, 7 * day + 1, 7))
-        assertFalse("a clock set back", SignIn.unusedTooLong(10 * day, 0, 7))
+        fun at(server: Long, sinceBoot: Long, boot: Int) = UseMark(server, sinceBoot, boot)
+        assertFalse("never opened yet", SignIn.unusedTooLong(null, at(100 * day, 0, 1), 7))
+        // One start of the phone: the time since boot decides, whatever the clock did.
+        assertFalse("the clock corrected forward, 1 minute later", SignIn.unusedTooLong(at(0, 1000, 4), at(10 * day, 1000 + 60_000, 4), 7))
+        assertTrue("the clock set back, 8 days later", SignIn.unusedTooLong(at(10 * day, 1000, 4), at(0, 1000 + 8 * day, 4), 7))
+        assertFalse(SignIn.unusedTooLong(at(0, 0, 4), at(0, 7 * day, 4), 7))
+        assertTrue(SignIn.unusedTooLong(at(0, 0, 4), at(0, 7 * day + 1, 4), 7))
+        // Another start of the phone (or no boot count): the server-corrected clock; a time that went back: not.
+        assertTrue(SignIn.unusedTooLong(at(0, 9 * day, 4), at(7 * day + 1, 1000, 5), 7))
+        assertFalse(SignIn.unusedTooLong(at(10 * day, 0, -1), at(0, 0, -1), 7))
+        assertFalse(SignIn.unusedTooLong(at(0, 0, -1), at(7 * day, 0, -1), 7))
         assertTrue(SignInFailure.UNUSED.sentence.endsWith("Sign in again."))
+        // The server's clock from `bootstrap`'s `server_now_utc`.
+        assertEquals(3_600_000L, SignIn.clockOffsetMs("1970-01-01T05:30:00+05:30", -3_600_000L + 0))
+        assertNull(SignIn.clockOffsetMs("yesterday", 0))
+        assertNull(SignIn.clockOffsetMs(null, 0))
     }
 }

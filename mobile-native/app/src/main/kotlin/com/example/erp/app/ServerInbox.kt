@@ -76,13 +76,14 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
 
     /**
      * The list Inbox shows (H1, H5): the waiting rows; null when they could not be read. H1 (4.5, ead47fb): `waiting`
-     * lists each day for HR once (reason `hr_confirm`), and for HR or the admin ([hrConfirms]) `hr_confirmations` only
-     * gives those items their row (never a second listing). The second value: HR's rows could not be read while the
+     * lists each day for HR once (reason `hr_confirm`), and `hr_confirmations` only gives those items their row (never
+     * a second listing), for whoever the server gave such an item ([hrConfirms] is no longer asked: Q2). The second value: HR's rows could not be read while the
      * rest could. The bar's number is this list's size (walk R2).
      */
     fun list(hrConfirms: Boolean): Pair<List<WaitingItem>?, Boolean> {
         val items = waiting()
-        val hr = if (items != null && hrConfirms && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
+        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
         return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
 

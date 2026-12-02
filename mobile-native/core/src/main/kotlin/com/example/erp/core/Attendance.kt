@@ -994,8 +994,6 @@ object Attendance {
     /** O25: the selfie is checked against one's own registered face with the live check. */
     fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || poorGpsWithout(site, noLocation)
 
-    /** O27: a request sent without a location (`no_location: true` in its payload). */
-    fun sentWithoutLocation(args: Map<String, String?>): Boolean = args["payload"]?.contains("\"no_location\":true") == true
 
     /** The same worker before the mark (second review). */
     const val OTHER_TEAM_ROW = "Another team's worker: a mark waits for the PM."

@@ -16,7 +16,7 @@ a test build without a server address runs against stand-ins.
   `team`, `my_records`, `entry`), saves as POST with their request IDs, refusals by their `code`. The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
   the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
-  frame is good, in memory only, at most 1280 px, never a file). **Not yet:** an entry's
+  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** an entry's
   photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
   attendance, working without a connection. Re-registration is asked from My team by the worker's own supervisor
   only (the team row's `supervisor`): an engineer cannot ask it there until the server gives a per-row flag.
@@ -118,8 +118,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   on location to check in." (or out), and so does `location_needed`. There, a check-in without a location always takes
   the selfie with the live face check of oneself (`no_location_face_required`). Who marked an entry is
   `captured_by_name`, never an ID. An HR confirmation is listed once, from `waiting` (reason `hr_confirm`), with its
-  `hr_confirmations` row attached by name. A re-registration may be asked by the worker's supervisor, the engineer at
-  the site, or another team of the worker's department (then "The project manager is told").
+  `hr_confirmations` row attached by name. Re-registration is offered where the server's `team` row says
+  `may_ask_reregistration` (contract 3a83b2c49787); a row without it offers it only to the worker's own supervisor or
+  another team of the worker's department (then "The project manager is told").
+
+- **Contract 3a83b2c49787** (#218 `3da0443`): settings read by API.md's table; a place older than
+  `location_max_age_minutes` is read again before every own check-in, check-out and team mark (also after the selfie);
+  every photo's long side at most `photo_max_side_px`; dates and times in the server's `date_format` and `time_format`
+  (an ISO date keeps its year); after `key_unused_days` without an opening the person signs in again (counted by the
+  time since the phone started, else by the server-corrected clock; the server is told as at a sign-out).
 
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own

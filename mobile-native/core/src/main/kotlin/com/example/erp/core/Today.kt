@@ -2,7 +2,6 @@ package com.example.erp.core
 
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /**
  * Today, the home screen (plan of 27 November 2026, finalised by the owner the same day). It answers three
@@ -87,14 +86,13 @@ enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 data class Card(val kind: CardKind, val title: String, val line: String, val tone: Tone, val word: String, val lead: Lead? = null, val deadline: LocalDateTime? = null)
 
 object Today {
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
     private fun many(count: Int, one: String, more: String) = if (count == 1) "1 $one" else "$count $more"
 
     private fun due(deadline: LocalDateTime?, now: LocalDateTime): String = when {
         deadline == null -> ""
         now.isAfter(deadline) -> " Was due ${Format.inSentence(deadline, now)}."
-        deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${deadline.format(CLOCK)}."
+        deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${Format.time(deadline)}."
         else -> " Due ${Format.inSentence(deadline, now)}."
     }
 
@@ -106,7 +104,7 @@ object Today {
         val cards = mutableListOf<Card>()
         val own = facts.attendance
         if (own != null && !facts.holiday) {
-            val time = own.at?.format(CLOCK)
+            val time = own.at?.let(Format::time)
             val outside = if (own.outsideSite && own.state != AttendanceState.OUT) " You are outside the site." else ""
             cards += when (own.state) {
                 AttendanceState.NOT_IN -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Not checked in yet.$outside", Tone.CARE, "Not checked in", Lead.MY_ATTENDANCE)
@@ -218,11 +216,13 @@ object Today {
         else -> Tone.GOOD to "Up to date."
     }
 
-    /** Things that cost access if ignored. */
-    fun warnings(facts: TodayFacts): List<String> = listOfNotNull(
-        // Plain words (walk F14): the person knows the app, not its key.
-        "You have not opened the app for ${facts.keyUnusedDays} days. Open it again within ${many(7 - facts.keyUnusedDays, "day", "days")}, or you will have to set it up again.".takeIf { facts.keyUnusedDays in 5..6 },
-        "You have not opened the app for ${facts.keyUnusedDays} days. Open it with a connection today, or you will have to set it up again.".takeIf { facts.keyUnusedDays >= 7 },
+    /** Things that cost access if ignored. [unusedLimit]: the server's `key_unused_days` (S34). */
+    fun warnings(facts: TodayFacts, unusedLimit: Int = AppSettings.KEY_UNUSED_DAYS.default): List<String> = listOfNotNull(
+        // Plain words (walk F14): the person knows the app, not its key; past the limit they sign in again (S34).
+        "You have not opened the app for ${facts.keyUnusedDays} days. Open it again within ${many(unusedLimit - facts.keyUnusedDays, "day", "days")}, or you will have to sign in again."
+            .takeIf { facts.keyUnusedDays > 0 && unusedLimit - facts.keyUnusedDays in 1..2 },
+        "You have not opened the app for ${facts.keyUnusedDays} days. Open it with a connection today, or you will have to sign in again."
+            .takeIf { facts.keyUnusedDays > 0 && facts.keyUnusedDays >= unusedLimit },
         facts.offlineHoursLeft?.takeIf { !facts.online && it > 0 }?.let { "Without a connection the app opens for ${many(it, "more hour", "more hours")}." },
         "Without a connection the app will not open again. Connect before you close it.".takeIf { !facts.online && facts.offlineHoursLeft != null && facts.offlineHoursLeft <= 0 },
     )

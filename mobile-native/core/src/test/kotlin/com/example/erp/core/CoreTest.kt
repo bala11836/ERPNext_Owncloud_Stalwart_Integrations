@@ -172,10 +172,13 @@ class ReadBackTest {
             assertEquals("03/12/2026", Format.date(day))
             assertEquals("6:04 pm", Format.time(evening))
             assertEquals("03/12, 6:04 pm", Format.dateTime(evening, now))
+            assertEquals("03/12 6:04 pm", Format.dayTime(evening))
             assertEquals("6:04 pm", Attendance.clock(evening))
             Format.use("yyyy-MM-dd", "24h")
             assertEquals("2026-12-03", Format.date(day))
-            assertEquals("12-03, 18:04", Format.dateTime(evening, now))
+            // An ISO date keeps its year in the short form: "12-03" would read as 12 March.
+            assertEquals("2026-12-03, 18:04", Format.dateTime(evening, now))
+            assertEquals("2026-12-03 18:04", Format.dayTime(evening))
             Format.use("dd-MM-yyyy", "24h")
             assertEquals("03-12-2026", Format.date(day))
             // Not one of the server's: the defaults, never a crash.

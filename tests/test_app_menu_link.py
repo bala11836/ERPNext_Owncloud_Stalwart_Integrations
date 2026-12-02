@@ -1,4 +1,4 @@
-"""The app header's logo is a plain picture; it has no "All apps" item.
+"""The app header has no app logo and no "All apps" item.
 
 The logo led back to the portal home until the owner had the link removed (2 December 2026: "all frappe apps
 icons on app pages are linked to .../place_holder / need to remove this link"); the Desk's top bar is the way to
@@ -16,11 +16,11 @@ HOOKS = (ROOT / 'erpnext_drive_integrations/portal/hooks.py').read_text()
 
 
 class AppMenuLinkTests(unittest.TestCase):
-    def test_the_logo_is_a_plain_picture_with_no_link(self):
-        self.assertIn("const home=document.createElement('span');home.className='uf-app-home';", HEADER)
-        self.assertIn("home.append(image)", HEADER)
-        self.assertNotIn("/place_holder'", HEADER)
-        self.assertNotIn("home.href", HEADER)
+    def test_the_header_has_no_app_logo_and_no_link(self):
+        # P170 rework (owner, 2 December 2026): "remove app logo from the level-1 drop down menu"; the logo had
+        # already lost its link to the portal home earlier the same day.
+        for gone in ("uf-app-home", "app_logo_url", "createElement('img')", "home.href", "/place_holder'"):
+            self.assertNotIn(gone, HEADER, gone)
 
     def test_there_is_no_all_apps_item(self):
         self.assertNotIn('All apps', HEADER)
@@ -36,7 +36,9 @@ class AppMenuLinkTests(unittest.TestCase):
         self.assertIn("'uf-hide-home'", HEADER)
 
     def test_browsers_get_the_new_script_version(self):
-        self.assertIn("module-header-20261115.js?v=8", HOOKS)
+        # P170 rework (owner, 2 December 2026): the header is bumped to v=10 for the flat module dropdown.
+        self.assertIn("module-header-20261115.js?v=10", HOOKS)
+        self.assertIn("two-level-menu-20261202.js", HOOKS)
 
 
 if __name__ == '__main__':

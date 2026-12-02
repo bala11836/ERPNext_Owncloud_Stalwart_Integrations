@@ -36,7 +36,7 @@ app_include_js += []
 
 website_route_rules = (globals().get('website_route_rules') or []) + [{'from_route':'/','to_route':'place_holder'}]
 
-app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/two-level-menu-20261202.js?v=1', '/assets/erpnext_drive_integrations/module-header-20261115.js?v=9', '/assets/erpnext_drive_integrations/narrow-layout-20261201.js?v=2']
+app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/two-level-menu-20261202.js?v=1', '/assets/erpnext_drive_integrations/module-header-20261115.js?v=10', '/assets/erpnext_drive_integrations/narrow-layout-20261201.js?v=2']
 
 # P31 (owner, 2 December 2026): the Desk keeps its own search; a small helper lets "/" focus it, as in many web apps.
 app_include_js = (globals().get('app_include_js') or []) + ['/assets/erpnext_drive_integrations/slash-search-20261202.js?v=1']

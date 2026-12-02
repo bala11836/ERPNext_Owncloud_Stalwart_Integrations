@@ -3041,3 +3041,15 @@ check themselves in keep their existing workflows.
   `portal/hooks.py`, `integrations/dms/cloud_session/session.js`, `tests/test_two_level_menu.py`, the portal README,
   register FRAPPE-5 and DMS-1. Insights' own copy of the dropdown is built where its frontend is compiled. AI-assisted
   by Claude Code.
+- **Reworked after the owner's review the same day (replaces the 2-level panel above for the Desk):** "i dont like
+  how this frappe apps dropdown menu is changed". (1) The five Desk controls (Search, My Settings, Manage Dock,
+  Reload, Edit Sidebar) move from the sidebar to the Desk's top bar, as icons the size of the application icons with
+  their names on hover, between the applications and the test-refresh button and the person, shown only while a
+  Frappe app is open; Reload is first. (2) The module dropdown is a plain anchored list of the app's modules, no app
+  logo, no second level; the chosen module's own screens show in the sidebar, as before. (3) The test site's refresh
+  button gets a recycle-style icon, so it is not taken for the Desk's Reload. Phones (owner's answer (a)): the
+  five controls stay in the P153 bottom bar; the top-bar icons are desktop only. How: the Frappe frame reports its
+  controls to the top bar and runs the one asked for (`postMessage`, same origin, names only; the top bar draws only
+  the five known icons with DOM calls). The 2-level helper is kept for Insights and Builder. Where:
+  `public/module-header-20261115.js` (v=10), `www/place_holder.html`, tests `test_desk_top_bar.ModuleHeaderRework`,
+  `test_app_menu_link`, `test_two_level_menu`, register FRAPPE-5. AI-assisted by Claude Code.

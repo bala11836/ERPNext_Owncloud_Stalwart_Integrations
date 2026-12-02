@@ -101,7 +101,7 @@ class AttendanceTest {
         // Checked out already: nothing more.
         val done = Attendance.ownNow(site, listOf(entry("Approved", out = at.plusHours(9))))
         assertNull(done.action)
-        assertEquals("Checked in at 08:57, checked out at 17:57. Present.", done.line)
+        assertEquals("Checked in at 08:57, checked out at 17:57. Approved.", done.line)
         assertEquals(After.REFRESH, Attendance.refusal("no_open_check_in", "x").after)
         assertEquals(mapOf<String, Any?>("name" to "FAE-1", "request_id" to "req-0000000000000001", "no_location" to true), Attendance.checkOutFields("FAE-1", PlaceRead.Missing(NoPlace.NO_FIX), "req-0000000000000001", 0))
     }
@@ -185,11 +185,11 @@ class AttendanceTest {
         assertNull("a rejection is final", action("Rejected"))
         assertNull("an unknown word allows nothing", action("Archived"))
         assertNull(action("Pending Verification"))
-        val rejected = "Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it."
+        val rejected = "Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it."
         assertEquals(rejected, Attendance.ownNow(site, listOf(entry("Returned", remarks = "Photo unclear"))).line)
         assertEquals(rejected, Attendance.ownNow(site, listOf(entry("Rejected", remarks = "Photo unclear"))).line)
         // Closed by the system, not by the person: said so.
-        assertEquals("Checked in at 08:57, checked out at 20:57 by the system. Present.", Attendance.ownNow(site, listOf(entry("Approved", out = at.plusHours(12), method = "Automatic (12 hours)"))).line)
+        assertEquals("Checked in at 08:57, checked out at 20:57 by the system. Approved.", Attendance.ownNow(site, listOf(entry("Approved", out = at.plusHours(12), method = "Automatic (12 hours)"))).line)
         // No shift now: nothing to do, said plainly.
         assertNull(Attendance.ownNow(site.copy(shiftNow = null), emptyList()).action)
     }
@@ -199,7 +199,7 @@ class AttendanceTest {
         assertEquals(Tone.WAITING to "Waiting for approval", Attendance.ownWord("Submitted", unapprovedWaiting = true))
         assertEquals(Tone.GOOD to "Present", Attendance.ownWord("Submitted", unapprovedWaiting = false))
         for (waiting in listOf(true, false)) {
-            assertEquals(Tone.GOOD to "Present", Attendance.ownWord("Approved", waiting))
+            assertEquals(Tone.GOOD to "Approved", Attendance.ownWord("Approved", waiting))
             assertEquals(Tone.WRONG to "Rejected", Attendance.ownWord("Rejected", waiting))
             // No return for correction (P155): an older returned entry reads as rejected.
             assertEquals(Tone.WRONG to "Rejected", Attendance.ownWord("Returned", waiting))
@@ -209,8 +209,8 @@ class AttendanceTest {
 
     @Test
     fun o17_theResult_isWhatTheServerAnswered() {
-        assertEquals("Checked in at 08:57. With the approver: waiting for approval.", Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03.123456", "location_missing" to "false"), true))
-        assertEquals("Checked in at 08:57. With the approver.", Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03"), false))
+        assertEquals("Checked in at 08:57. Waiting for approval.", Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03.123456", "location_missing" to "false"), true))
+        assertEquals("Checked in at 08:57. Present.", Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03"), false))
         assertEquals("Checked in at 08:57. Approved.", Attendance.checkedIn(mapOf("state" to "Approved", "check_in_time" to "2026-11-30 08:57:03"), true))
         // A repeated request answers the name and the state only.
         assertEquals("Checked in. Approved.", Attendance.checkedIn(mapOf("name" to "FAE-1", "state" to "Approved"), true))
@@ -245,7 +245,7 @@ class AttendanceTest {
         assertEquals("T4: recorded by another supervisor", null to "Recorded by another supervisor.", Attendance.workerAction(worker("W3", "Submitted", entry = null), "ME"))
         assertEquals(WorkerAction.CHANGE to null, Attendance.workerAction(worker("W1", "Draft", "FAE-9", edit = true), "ME"))
         assertEquals(WorkerAction.OPEN to null, Attendance.workerAction(worker("W1", "Submitted", "FAE-9"), "ME"))
-        val rejected = WorkerAction.OPEN to "Rejected: final. The day is not counted. HR and the admin will review it."
+        val rejected = WorkerAction.OPEN to "Rejected: final. The day is not counted. The project manager reviews it."
         // T12: no return for correction (P155); an older returned entry is rejected and only opened, even with can_edit.
         assertEquals("T12", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9", edit = true), "ME"))
         assertEquals("a returned entry I may not edit is only opened", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9"), "ME"))
@@ -259,7 +259,7 @@ class AttendanceTest {
         val driver = worker("W2", machine = true)
         assertEquals("Choose Present or Absent.", Attendance.markProblem(MarkForm(), helper, teamSite, inside, false))
         // Present not offered (face not connected, not registered): the sentence names only what is offered.
-        assertEquals("Choose Absent, or mark the worker by face.", Attendance.markProblem(MarkForm(), helper, teamSite, inside, false, presentOffered = false))
+        assertEquals("Only Absent can be chosen now.", Attendance.markProblem(MarkForm(), helper, teamSite, inside, false, presentOffered = false))
         // T5 and T6: always by face (P155; MD, 1 Dec: every site), a change too.
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, false))
         assertNull(Attendance.markProblem(MarkForm(present = true), helper, teamSite, inside, true))
@@ -323,8 +323,8 @@ class AttendanceTest {
     fun t10_sending_namesTheEntryWithItsOwnRequestIdAndSaysWhereItWent() {
         assertEquals(mapOf<String, String?>("name" to "FAE-2", "request_id" to "req-0000000000000002"), Attendance.submitArgs("FAE-2", "req-0000000000000002"))
         assertEquals("the engineer's check, where the site has it", Tone.WAITING to "with the engineer, who checks it first", Attendance.sent("Pending Verification"))
-        assertEquals(Tone.WAITING to "with the approver", Attendance.sent("Submitted"))
-        assertEquals(Tone.WAITING to "with the approver", Attendance.sent("Verified"))
+        assertEquals(Tone.WAITING to "waiting for approval", Attendance.sent("Submitted"))
+        assertEquals(Tone.WAITING to "waiting for approval", Attendance.sent("Verified"))
         assertEquals(Tone.GOOD to "approved", Attendance.sent("Approved"))
         assertEquals(Tone.CARE, Attendance.sent(null).first)
     }
@@ -410,7 +410,7 @@ class AttendanceTest {
     fun t24_aWorkerNotRegisteredOrWaitingForThePm_isNeverMarked() {
         // The row says why; it still opens, for Absent only (MD, 1 Dec: Absent stays as before).
         assertEquals(WorkerAction.MARK to FacePicks.NOT_REGISTERED_WORDS, Attendance.markAction(worker("W1"), "ME", WorkerFace.NOT_REGISTERED, stopped = false))
-        assertEquals("Not registered: cannot be marked present until the face is registered.", Attendance.presentBlocked(WorkerFace.NOT_REGISTERED))
+        assertEquals("Face not registered yet: cannot be marked present. HR registers it.", Attendance.presentBlocked(WorkerFace.NOT_REGISTERED))
         assertEquals("Not approved yet: waiting for the project manager.", Attendance.presentBlocked(WorkerFace.WAITING_FOR_PM))
         assertNull(Attendance.presentBlocked(WorkerFace.REGISTERED))
         assertEquals(WorkerAction.MARK to null, Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = false))
@@ -606,5 +606,44 @@ class AttendanceTest {
         assertFalse("a row that names no supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "sup@example.com"))
         assertFalse("another supervisor's worker", Attendance.mayAskReregistration(row, "other@example.com"))
         assertFalse("another team's worker", Attendance.mayAskReregistration(row.copy(otherTeam = true), "sup@example.com"))
+    }
+
+    /** Walk R13: the team in natural order (a run of digits is one number), whatever order the server sent. */
+    @Test
+    fun t23_theTeamIsInNaturalOrder() {
+        assertTrue(Attendance.natural("fake-staff2", "fake-staff10") < 0)
+        assertTrue(Attendance.natural("fake-staff10", "fake-staff9") > 0)
+        assertTrue("letters without case", Attendance.natural("anil", "Bala") < 0)
+        assertTrue("leading zeros count as the number", Attendance.natural("w007", "w8") < 0)
+        assertEquals(0, Attendance.natural("Worker 1", "Worker 1"))
+        assertTrue("a shorter name with the same start first", Attendance.natural("Ravi", "Ravi Kumar") < 0)
+        fun row(name: String) = mapOf("employee" to name.uppercase(), "employee_name" to name, "state" to Attendance.NOT_RECORDED)
+        val sheet = Attendance.teamSheet(mapOf("workers" to listOf("fake-staff1", "fake-staff10", "fake-staff2", "fake-staff3").map(::row), "total" to 4, "missing" to 4))!!
+        assertEquals(listOf("fake-staff1", "fake-staff2", "fake-staff3", "fake-staff10"), sheet.workers.map { it.employeeName })
+    }
+
+    /** Walk R9 (T21): My sent records holds the team's entries only, the newest day first. */
+    @Test
+    fun t21_mySentRecordsAreTheTeamsNewestDayFirst() {
+        fun record(name: String, employee: String, date: LocalDate, state: String = "Submitted") = SentRecord(name, employee, "Name $employee", "SITE-A", "SHIFT-DAY", date, state)
+        val mine = record("FAE-1", "ME", today.minusDays(1), "Approved")
+        val records = listOf(record("FAE-2", "W1", today.minusDays(5), "Approved"), mine, record("FAE-3", "W3", today.minusDays(2), "Rejected"), record("FAE-4", "W2", today.minusDays(2)), record("FAE-5", "W4", today))
+        assertEquals(listOf("FAE-5", "FAE-3", "FAE-4", "FAE-2"), Attendance.sentRecords(records, "ME")!!.map { it.name })
+        assertEquals("nobody known: nothing is left out", 5, Attendance.sentRecords(records, null)!!.size)
+        assertNull("unreadable stays unreadable", Attendance.sentRecords(null, "ME"))
+    }
+
+    /** Walk R7: no fix in time, with the location allowed and on, is "try again", with no blame on the settings. */
+    @Test
+    fun o3_noFixInTimeSaysTryAgainInPlainWords() {
+        assertEquals("No location yet. Go outside or near a window, then try again.", NoPlace.NO_FIX.line)
+    }
+
+    /** Walk R10: one word per state; My attendance and My sent records say the same. */
+    @Test
+    fun o15_oneWordPerStateAcrossTheApp() {
+        for (state in listOf("Submitted", "Verified", "Approved")) assertEquals(EntryState.of(state).word, Attendance.ownWord(state, unapprovedWaiting = true).second)
+        assertEquals("Waiting for approval", EntryState.SUBMITTED.word)
+        assertEquals("Approved", EntryState.APPROVED.word)
     }
 }

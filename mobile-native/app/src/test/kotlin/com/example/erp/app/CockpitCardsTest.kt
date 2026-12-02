@@ -17,6 +17,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
 import com.example.erp.core.Palette
@@ -78,7 +84,14 @@ class CockpitCardsTest {
         openWeb = { opened += it; browser },
     )
 
-    private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent { ErpTheme(palette) { CockpitCardsScreen(server) } }
+    private var quiet: Boolean? = null
+
+    /** The figures' block on a scrolling page, as Cockpit's page holds it under the attendance cards. */
+    private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
+        ErpTheme(palette) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) { CockpitFigures(server, onQuiet = { quiet = it }) }
+        }
+    }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
@@ -185,6 +198,7 @@ class CockpitCardsTest {
         list = Reply.Answer(200, fields = mapOf("cards" to "[]", "skipped" to "[]"))
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         shown("No figures are set up for you.")
+        compose.waitUntil(WAIT_MS) { quiet == true }
     }
 
     @Test
@@ -192,11 +206,12 @@ class CockpitCardsTest {
         healthy()
         val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
         val hr = ServerHr({ _, _, _ -> Reply.Answer(404) }, openWeb = { false })
+        val attendance = ServerAttendance({ _, _, _ -> Reply.Answer(404) }, { _, _, _ -> Reply.Answer(404) }, com.example.erp.core.Tracer())
         var signedIn by mutableStateOf(false)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, cockpit = server.takeIf { signedIn }, hr = hr.takeIf { signedIn }),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, cockpit = server.takeIf { signedIn }, hr = hr.takeIf { signedIn }, attendance = attendance.takeIf { signedIn }),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                 )
             }
@@ -207,7 +222,9 @@ class CockpitCardsTest {
         absent("Your leave, attendance by month")
         signedIn = true
         compose.onNode(hasText("Cockpit") and isSelectable()).performClick()
+        // One page: the attendance cards (here unreadable, so never "nothing is waiting") and the figures under them.
         shown("₹12,34,567.89")
+        absent("Nothing is waiting")
         compose.onNode(hasText("More") and isSelectable()).performClick()
         reach(compose.onNode(hasText("HR") and hasClickAction())).performClick()
         shown(Why.NOT_THERE.sentence)

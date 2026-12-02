@@ -2,11 +2,6 @@ package com.example.erp.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,11 +11,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
 import com.example.erp.core.CockpitList
-import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
@@ -28,7 +21,6 @@ import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
 import java.math.BigDecimal
-import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,7 +80,7 @@ internal fun OpenWebButton(open: (String) -> Boolean, path: String) {
  * on its card and never blanks the others; a list that cannot be read is never "nothing for you".
  */
 @Composable
-fun CockpitFigures(server: ServerCockpit) {
+fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}) {
     var version by remember { mutableIntStateOf(0) }
     var list by remember { mutableStateOf<Part<CockpitList>?>(null) }
     var figures by remember { mutableStateOf<Map<String, Part<BigDecimal>>>(emptyMap()) }
@@ -102,6 +94,10 @@ fun CockpitFigures(server: ServerCockpit) {
         }
     }
     val again: () -> Unit = { list = null; figures = emptyMap(); version++ }
+    // Quiet: every figure was read and there is none, nothing hidden; anything else keeps "nothing is waiting" unsaid.
+    val known = list
+    val quiet = known is Part.Shown && known.value.cards.isEmpty() && known.value.notShown == 0
+    LaunchedEffect(quiet) { onQuiet(quiet) }
     // N4: a tap that no browser took is said, never dropped.
     var noBrowser by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -138,20 +134,4 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, onOpen: () -> Un
     // N2: a list on the web that cannot carry the card's filters shows more than the figure counts, and says so.
     val where = if (Cockpit.exact(card)) WEB_FOR_NOW else "$WEB_FOR_NOW Opens the full list."
     RowCard(R.drawable.ic_cockpit, title, "${card.label}.$why $where", pill = pill, onClick = onOpen)
-}
-
-/**
- * Cockpit in a build signed in to a real server, with only the server's figures. Every card on it is real: a figure
- * read as the person, leading to its page on the web. The attendance cards (`Today.fromServer`) join it when that
- * part is merged.
- */
-@Composable
-fun CockpitCardsScreen(server: ServerCockpit, today: LocalDate = LocalDate.now()) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
-        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Cockpit", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Text(Format.date(today), style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-            CockpitFigures(server)
-        }
-    }
 }

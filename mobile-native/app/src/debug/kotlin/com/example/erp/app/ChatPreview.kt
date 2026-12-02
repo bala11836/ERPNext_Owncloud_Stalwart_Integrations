@@ -136,9 +136,11 @@ private fun sampleSpaces(now: LocalDateTime): List<Space> {
                         ),
                     ),
                 ),
+                // No notices room: sir asked to hide `#notices-` rooms (C8; handbook 4.11), notices are in Inbox (walk R14).
+                // A room the person may read and not write in, as the server says.
                 Room(
-                    "ho-announcements", "Notices-Announcements", RoomKind.ANNOUNCEMENTS, member = true, mayPost = false,
-                    listOf(thread("a1", 1, from("a1a", "Head office", "The office is closed on Friday for the holiday.", 95))),
+                    "ho-rules", "Site rules", RoomKind.DEPARTMENT, member = true, mayPost = false,
+                    listOf(thread("r1", 0, from("r1a", "Head office", "Helmets and safety shoes at every site, every day.", 95))),
                 ),
                 // A room of the space the person is not in: the stand-in shows that it never appears.
                 Room("ho-accounts", "Accounts", RoomKind.DEPARTMENT, member = false, mayPost = false, listOf(thread("x1", 4, from("x1a", "Accountant", "Not for this person.", 10)))),

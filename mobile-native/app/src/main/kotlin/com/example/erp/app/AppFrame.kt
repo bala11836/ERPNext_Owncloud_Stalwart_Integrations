@@ -14,7 +14,15 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,8 +56,9 @@ import com.example.erp.core.Trace
  */
 enum class Place(val label: String, val title: String, val icon: Int, val testOnly: Boolean = false, val module: String? = null, val screen: Screen? = null) {
     /**
-     * Cockpit: signed in, the server's own figures (`cockpit_cards`, P150), every card real and leading to its page;
-     * a real build shows it only then. A test build without sign-in shows the stand-in.
+     * Cockpit: signed in, the server's attendance cards (`ServerCockpitScreen`) and the person's figures (`cockpit_cards`,
+     * P150) on one page, every card real and leading to its place or its page on the web; a real build shows it only
+     * then. A test build without sign-in shows the stand-in.
      */
     COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, module = "cockpit", screen = Screen.COCKPIT),
 
@@ -77,6 +86,47 @@ const val WEB_FOR_NOW = "Open this on the web for now."
 
 /** What it says when the place is in this build but not for this person (their roles, or a module switched off). */
 const val NOT_FOR_YOU = "This is not available for you."
+
+/** Over a stand-in screen while someone is signed in to a real server (walk R3): its numbers are not the server's. */
+const val MADE_UP = "Made-up data (test build). Nothing on this screen comes from the server."
+
+/** A stand-in screen, with [MADE_UP] over it when [on] (someone is signed in, so real screens are beside it). */
+@Composable
+private fun MadeUp(on: Boolean, content: @Composable () -> Unit) {
+    if (!on) return content()
+    Column(Modifier.fillMaxSize()) {
+        Notice(StatusKind.WARN, MADE_UP, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+/**
+ * Several readings of one number (the bar's Inbox number: the frame's and the Inbox screen's), each answering when it
+ * answers: an answer is used only when no reading that began later has answered already, so an older number never
+ * overwrites a newer one; a reading that never answers (its screen went) blocks nothing (review of 460c9ba). Main
+ * thread only.
+ */
+class ReadOrder(private val use: (Int?) -> Unit) {
+    private var started = 0
+    private var used = 0
+
+    /** A reading begins: its ticket. */
+    fun start(): Int = ++started
+
+    /** A reading's answer; null: not all of it could be read (no number). */
+    fun answer(ticket: Int, n: Int?) {
+        if (ticket <= used) return
+        used = ticket
+        use(n)
+    }
+}
+
+/**
+ * Walk R12 (F2): while the keyboard is open on a phone, the bottom bar goes, so the screen above the keyboard keeps its
+ * room (the bar sits under the keyboard and only took room from the messages). A side rail stays.
+ */
+internal fun barWhileTyping(typing: Boolean, usual: NavigationSuiteType): NavigationSuiteType =
+    if (typing && usual in setOf(NavigationSuiteType.NavigationBar, NavigationSuiteType.ShortNavigationBarCompact, NavigationSuiteType.ShortNavigationBarMedium)) NavigationSuiteType.None else usual
 
 /** The three groups of More (owner, 29 Nov: "More in three groups"). */
 enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }
@@ -210,6 +260,7 @@ private const val LINE_MS = 15_000L
  * @param line an alert that arrived while the app is open: its fixed words, shown at the top; [onLine] is told
  *   whether the person opened it or it only went away.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppFrame(
     state: FrameState,
@@ -226,6 +277,11 @@ fun AppFrame(
     goItem: InboxJump? = null,
     line: String? = null,
     onLine: (open: Boolean) -> Unit = {},
+    /**
+     * Goes up by one each time Inbox may have changed while the app is open: something arrived ([line]'s alert, by
+     * each arrival, never by its words) or the app came back to the front. The bar's Inbox number is read again.
+     */
+    inboxChanged: Int = 0,
     onSettings: (AppSettings) -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
@@ -240,7 +296,7 @@ fun AppFrame(
     // The person's roles decide too (piece 2): a place or tool whose screen they may not use is not shown.
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
     // A real build has Inbox and Cockpit only with the server's: nobody signed in, nothing to show (never the stand-in).
-    val serverOnly = { place: Place -> !state.testBuild && (place == Place.INBOX && state.inbox == null || place == Place.COCKPIT && state.cockpit == null) }
+    val serverOnly = { place: Place -> !state.testBuild && (place == Place.INBOX && state.inbox == null || place == Place.COCKPIT && (state.cockpit == null || state.attendance == null)) }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
@@ -251,6 +307,9 @@ fun AppFrame(
     // My team opened on its sent records (a Cockpit card), and where Faces of the team leads back to (My team or More).
     var teamRecords by rememberSaveable { mutableStateOf(false) }
     var facesFrom by rememberSaveable { mutableStateOf<Tool?>(null) }
+    // Inbox or Chat opened from a Cockpit card: Back returns to Cockpit (walk R8). A screen behind More opened from a
+    // card is drawn over Cockpit itself, so Back and the bar stay on Cockpit.
+    var fromCockpit by rememberSaveable { mutableStateOf(false) }
     val place = chosen.takeIf { it in places } ?: places.first()
     val tool = chosenTool?.takeIf { it in tools }
     fun go(to: Place) { chosen = to }
@@ -270,12 +329,31 @@ fun AppFrame(
     var missing by remember { mutableStateOf<String?>(null) }
     var missingTap by remember { mutableIntStateOf(0) }
     val testState = TestParts.rememberState()
+    // Someone is signed in to a real server: a stand-in beside the real screens says it is made up (walk R3).
+    val madeUp = state.attendance != null || state.inbox != null
     // The numbers on the bar. Made up with the stand-ins, so only in test builds: a real build shows none until the
     // servers' own counts exist (never a count of alerts; cleanup list). Review, 30 Nov: More showed a made-up "2".
     val counts = remember {
         val now = LocalDateTime.now()
         if (!state.testBuild) mutableStateMapOf()
-        else mutableStateMapOf<Place, Int>().apply { putAll(TestParts.counts(now, settings.tasksCount)) }
+        else mutableStateMapOf<Place, Int>().apply { putAll(TestParts.counts(now, settings.tasksCount).filterKeys { it != Place.INBOX || state.inbox == null }) }
+    }
+    // Walk R2: with the server's Inbox the number is its list's, read here, again whenever Inbox reads it, and again when
+    // Inbox may have changed while the app is open ([inboxChanged]); never the stand-in's. Not all readable: no number.
+    // The frame's readings and Inbox's share one order, so an older answer never overwrites a newer one.
+    val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }
+    var firstRead by remember { mutableStateOf(true) }
+    LaunchedEffect(state.inbox, inboxChanged) {
+        val server = state.inbox
+        if (server == null) {
+            if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.INBOX]?.let { counts[Place.INBOX] = it }
+            return@LaunchedEffect
+        }
+        if (firstRead) counts.remove(Place.INBOX)
+        firstRead = false
+        val ticket = inboxOrder.start()
+        val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }
+        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
     LaunchedEffect(settings.tasksCount) { if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
@@ -283,7 +361,7 @@ fun AppFrame(
     LaunchedEffect(place, tool) {
         when {
             place == Place.CHAT -> { alertActions.seen("chat"); alertActions.seen("notice") }
-            place == Place.MORE && tool == Tool.MAIL -> alertActions.seen("mail")
+            tool == Tool.MAIL -> alertActions.seen("mail")
             else -> Unit
         }
     }
@@ -302,6 +380,8 @@ fun AppFrame(
     LaunchedEffect(goTo, goTool, goItem) {
         if (goTo != null) {
             if (goTo in places && (goTool == null || goTool in tools)) {
+                // An alert moves the frame: Back no longer leads to the Cockpit card it once came from.
+                fromCockpit = false
                 go(goTo)
                 open(goTool)
                 jump = goItem
@@ -315,13 +395,16 @@ fun AppFrame(
             onWent()
         }
     }
+    // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
+    BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
     NavigationSuiteScaffold(
+        layoutType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())),
         navigationSuiteItems = {
             for (item in places) {
                 item(
                     selected = place == item,
                     // A tap on More always shows More's own list, also when one of its screens is open.
-                    onClick = { go(item); open(null) },
+                    onClick = { go(item); open(null); fromCockpit = false },
                     icon = { Icon(painterResource(item.icon), contentDescription = null) },
                     label = { Text(item.label) },
                     // The number is spoken with its place ("Inbox: 7"), not as a bare figure.
@@ -336,36 +419,42 @@ fun AppFrame(
         val lineShown = line != null || missing != null
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
-            when (place) {
-                Place.COCKPIT -> {
-                    val server = state.cockpit
-                    if (server != null) CockpitCardsScreen(server)
-                    else TestParts.Today(open = leads, onOpen = {
-                        when (it) {
-                            Lead.INBOX -> go(Place.INBOX)
-                            Lead.CHAT -> go(Place.CHAT)
-                            Lead.MAIL -> { go(Place.MORE); open(Tool.MAIL) }
-                            Lead.MY_ATTENDANCE -> { go(Place.MORE); open(Tool.ATTENDANCE) }
-                            Lead.MY_TEAM -> { go(Place.MORE); open(Tool.TEAM) }
-                            Lead.TEAM_RECORDS -> { go(Place.MORE); open(Tool.TEAM, records = true) }
-                            Lead.FACES -> { go(Place.MORE); open(Tool.FACES) }
-                        }
-                    })
-                }
-                Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
-                Place.INBOX -> {
-                    val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms)
-                    else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
-                }
-                Place.CHAT -> TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings)
-                Place.MORE -> MoreScreen(
+            val more = @Composable {
+                MoreScreen(
                     state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onSafeNote, onTryConnection, sign,
                     testState, unreadMail = mailCount(counts),
-                    mail = { leave -> TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) },
+                    mail = { leave -> MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) } },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
-                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) },
+                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp,
                 )
+            }
+            val onLead = { lead: Lead ->
+                when (lead) {
+                    Lead.INBOX -> { fromCockpit = true; go(Place.INBOX) }
+                    Lead.CHAT -> { fromCockpit = true; go(Place.CHAT) }
+                    Lead.MAIL -> open(Tool.MAIL)
+                    Lead.MY_ATTENDANCE -> open(Tool.ATTENDANCE)
+                    Lead.MY_TEAM -> open(Tool.TEAM)
+                    Lead.TEAM_RECORDS -> open(Tool.TEAM, records = true)
+                    Lead.FACES -> open(Tool.FACES)
+                }
+            }
+            when (place) {
+                // A screen opened from a card is drawn here, so Back returns to Cockpit and the bar stays on it (walk R8).
+                Place.COCKPIT -> when {
+                    tool != null -> more()
+                    // Signed in: the attendance cards from the server, nothing made up (walk R3).
+                    state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit)
+                    else -> TestParts.Today(open = leads, onOpen = onLead)
+                }
+                Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
+                Place.INBOX -> {
+                    val server = state.inbox
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, count = inboxOrder)
+                    else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
+                }
+                Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                Place.MORE -> more()
             }
           }
             // Something that waits for the person arrived while they are in the app: one line over the bottom of the
@@ -403,6 +492,8 @@ private fun MoreScreen(
     teamRecords: Boolean = false,
     facesFrom: Tool? = null,
     openFaces: () -> Unit = {},
+    /** Someone is signed in: the stand-in screens say they are made up (walk R3). */
+    madeUp: Boolean = false,
 ) {
     if (tool == null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -432,7 +523,7 @@ private fun MoreScreen(
     if (tool == Tool.HR) {
         val server = state.hr
         if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)
-        else TestParts.Hr(sign, onLeave = { onTool(null) }, settings = settings)
+        else MadeUp(madeUp) { TestParts.Hr(sign, onLeave = { onTool(null) }, settings = settings) }
         return
     }
     if (tool == Tool.ATTENDANCE) {
@@ -470,7 +561,8 @@ private fun MoreScreen(
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice)
                 Tool.LICENCES -> LicencesScreen()
                 Tool.WELCOME -> TestParts.Welcome()
-                Tool.DELEGATION -> TestParts.Delegation(testState, sign)
+                // "It is in Inbox" only while Inbox is the stand-in that has it (walk R14).
+                Tool.DELEGATION -> MadeUp(madeUp) { TestParts.Delegation(testState, sign, realInbox = state.inbox != null) }
                 Tool.ALERTS -> AlertsScreen(state.alerts, state.testBuild, alertActions, settings.remindHours)
                 Tool.SETTINGS -> TestParts.Settings(settings, state.settingProblems, onSettings)
                 Tool.DISPLAY -> DisplayScreen(

@@ -297,7 +297,7 @@ class AccountTest {
         assertTrue(stored(Account.START).orEmpty().contains("a@example.com"))
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
-        assertEquals(setOf("user", "lock-away-minutes", "lock-misses", "lock-offline-hours"), plain(Account.FILE).keys)
+        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -1138,7 +1138,7 @@ class AccountTest {
         signIn(account, server)
         assertEquals(6, SettingsInUse.now.remindHours)
         assertEquals(listOf("inbox", "chat"), SettingsInUse.now.modules)
-        assertEquals("an empty field is the default", true, SettingsInUse.now.leaveApply)
+        assertEquals("an empty field is the default (off until Release 2)", false, SettingsInUse.now.leaveApply)
         assertEquals(1, (account.door as Door.In).problems.size)
         assertEquals(LockNumbers(2, 4, 3), account.keptLock)
         assertEquals(LockNumbers(2, 4, 3), LockNumbers.of(SettingsInUse.now))
@@ -1284,5 +1284,24 @@ class AccountTest {
         ServerFaceUnanswered["face_reregistration_request|EMP-1"] = com.example.erp.core.Unanswered("face_reregistration_request", "EMP-1", mapOf("reason" to "Failed again and again"))
         account.signOut()()
         assertTrue(ServerFaceUnanswered.isEmpty())
+    }
+
+    /** MD hand test, 1 Dec: the lock screen names the person by their name; the sign-in address only without one. */
+    @Test
+    fun theLockScreenNamesThePersonNotTheirAddress() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertEquals("Person of a@example.com", account.shownAs)
+        // Without a name in the start answer: the sign-in address.
+        server.boot = """{"user": "a@example.com", "full_name": " ", "manager": false, "sites": [], "check_in_sites": [], "employee": null, "version": "0.2.0", "contract": null, "minimum_app_version": "0.0.1"}"""
+        signIn(account, server)
+        assertEquals("a@example.com", account.shownAs)
+        // A different person signs in: the earlier name goes with the rest (S24); the new one is theirs.
+        server.boot = null
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", account.user)
+        assertEquals("Person of b@example.com", account.shownAs)
+        account.signOut(null)
+        assertNull("wiped at sign-out", account.shownAs)
     }
 }

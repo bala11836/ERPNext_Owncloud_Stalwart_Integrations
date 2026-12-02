@@ -22,7 +22,7 @@ import com.example.erp.core.Reviews
 
 /**
  * An attendance approval, worker by worker: every worker is a card; all are approved unless marked "Reject". A
- * rejection needs no reason and is final: HR and the admin review it (P155, P156). One button counts both sides and
+ * rejection needs no reason and is final: the site's project manager reviews it (P155, P156, P159). One button counts both sides and
  * one fingerprint signs them. Rejecting all at once is the same step, and it too covers only the entries that are
  * the person's to review. Put inside the item's own scrolling page.
  *
@@ -82,7 +82,7 @@ fun ReviewPart(
         allOut -> {
             Panel {
                 Text("Reject all ${mine.size}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-                Text("A rejection is final. HR and the admin will review them.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+                Text("A rejection is final. The project manager reviews them.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
             }
             MainButton(Reviews.words(item, 0, mine.size) + " with your fingerprint", { onReview(emptyList(), mine.associateWith { "" }) })
             OutlineButton("Do not reject all", { allOut = false })
@@ -136,7 +136,7 @@ private fun WorkerCard(
         notMine != null -> Notice(StatusKind.INFO, notMine)
         !canMark -> Unit
         else -> {
-            SwitchRow("Reject ${entry.name}", if (rejected) "Rejected. HR and the admin will review it." else "Will be approved.", rejected, onReject)
+            SwitchRow("Reject ${entry.name}", if (rejected) "Rejected. The project manager reviews it." else "Will be approved.", rejected, onReject)
             // Attendance asks for no reason (P155); other kinds keep theirs.
             if (rejected && reasons.isNotEmpty()) {
                 Text("Why (needed)", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)

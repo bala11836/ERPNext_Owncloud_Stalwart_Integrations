@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -168,6 +169,9 @@ class MainActivity : FragmentActivity() {
 
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
     private var line by mutableStateOf<AlertAction.Show?>(null)
+
+    /** Up by one at each arrival while the app is open and when it comes back to the front: the frame reads Inbox's number again. */
+    private var inboxChanged by mutableIntStateOf(0)
     private var askedForAlerts = false
 
     private fun readAlerts() {
@@ -288,7 +292,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
-        AlertCenter.inApp = { alert -> runOnUiThread { line = alert } }
+        AlertCenter.inApp = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
         if (!asking) readLock()
         readSafeNote()
         readAlerts()
@@ -296,6 +300,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back in front with the app still open: what waits may have changed meanwhile.
+        if (Session.isOpen) inboxChanged++
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -407,6 +413,7 @@ class MainActivity : FragmentActivity() {
                     goItem = goItem,
                     onWent = { goTo = null; goTool = null; goItem = null },
                     line = line?.words,
+                    inboxChanged = inboxChanged,
                     onLine = { open ->
                         val alert = line
                         line = null
@@ -438,7 +445,7 @@ class MainActivity : FragmentActivity() {
         WelcomeScreen(
             front,
             WelcomeFacts(
-                account = account.user.orEmpty(),
+                account = account.shownAs.orEmpty(),
                 mobile = "",
                 now = LocalDateTime.now(),
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,

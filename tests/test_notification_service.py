@@ -80,6 +80,7 @@ class Site:
         self.workflows, self.documents = workflows or {}, documents or {}
         self.roles, self.readable = roles or {}, set(readable)
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
+        self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
         fake.conf, fake.session.user = {}, 'actor@x'
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
                                            get_url_to_form=lambda d, n: f'https://erp.example/desk/{d}/{n}')
@@ -96,14 +97,16 @@ class Site:
         chat.notify = self.notice
 
     # the phone channel and chat
-    def push(self, users, kind, about=None, marks=None, extra=None):
+    def push(self, users, kind, about=None, marks=None, extra=None, seqs=None):
         reached = [u for u in users if u in self.phones]
         if reached:
             self.pushes.append((reached, kind, about, marks, extra))
+            self.sequences.append(('push', kind, seqs))
         return len(reached)
 
-    def signal(self, users, kind, about=None, marks=None, extra=None, include_actor=False):
+    def signal(self, users, kind, about=None, marks=None, extra=None, include_actor=False, seqs=None):
         self.signals.append((sorted(users), kind, marks, include_actor))
+        self.sequences.append(('signal', kind, seqs))
 
     def notice(self, user, key, text):
         if user in self.in_chat:
@@ -446,6 +449,40 @@ class Decided(unittest.TestCase):
         service.resolve('Purchase Order', 'PO-1', 'Returned')
         self.assertEqual(len(decide(site, ['pm@x'])), 1)
         self.assertEqual(len(site.pushes), 2)
+
+    def test_a_late_removal_cannot_take_away_the_newer_alert(self):
+        # S5 on #225 (2 December 2026): a removal goes at normal priority and a new alert at high, so the removal of an
+        # alert can arrive after the same thing waited again. Every message for a mark carries the order of its
+        # record (`seq`); the removal carries the highest of the records it closed, the new alert a higher one.
+        site = Site(phones={'pm@x'})
+        decide(site, ['pm@x'])
+        site.now = at(27, 10, 5)
+        service.resolve('Purchase Order', 'PO-1', 'Returned')
+        site.now = at(27, 10, 6)
+        decide(site, ['pm@x'], state='Returned again')
+        first, removal, again = site.sequences
+        self.assertEqual((first[:2], removal[:2], again[:2]), (('push', 'approval'), ('signal', 'remove'),
+                                                                 ('push', 'approval')))
+        seq = rules.sequence
+        self.assertEqual(first[2], {'pm@x': seq(at(27, 10))})
+        self.assertEqual(removal[2], {'pm@x': seq(at(27, 10))}, 'the removal names the alert it is meant for')
+        self.assertEqual(again[2], {'pm@x': seq(at(27, 10, 6))})
+        self.assertLess(removal[2]['pm@x'], again[2]['pm@x'], 'the phone keeps the newer alert')
+        self.assertEqual(seq(at(27, 10)) + 1, seq(at(27, 10) + datetime.timedelta(microseconds=1)), 'microseconds')
+        self.assertEqual(seq('2026-11-27 10:00:00'), seq(at(27, 10)))
+        self.assertIsNone(seq(None))
+
+    def test_a_removal_names_the_newest_record_it_closes(self):
+        site = Site(phones={'pm@x', 'b@x'})
+        decide(site, ['pm@x'])
+        site.now = at(27, 11)
+        service.notify(['pm@x', 'b@x'], rules.WORK, 'Purchase Order', 'PO-1', reason='given', state='Pending')
+        site.commit()
+        service.resolve('Purchase Order', 'PO-1', None)
+        removal = site.sequences[-1]
+        self.assertEqual(removal[:2], ('signal', 'remove'))
+        self.assertEqual(removal[2], {'pm@x': rules.sequence(at(27, 11)), 'b@x': rules.sequence(at(27, 11))},
+                         "each person's own highest, for their own mark")
 
     def test_a_disabled_person_waits_for_nothing(self):
         site = Site(phones={'pm@x'})

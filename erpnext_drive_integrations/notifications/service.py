@@ -106,7 +106,7 @@ def _send(record):
         if sender and sender.deliver(
                 [record.user], record.reason or 'approval', rules.about(record.reference_doctype),
                 {record.user: _mark(record.user, record.reference_doctype, record.reference_name)},
-                rules.phone_fields(record.kind)):
+                rules.phone_fields(record.kind), seqs={record.user: rules.sequence(record.waiting_since)}):
             return rules.PHONE
         if record.reason == 'approval' and _workflow(record.reference_doctype, 'send_email_alert'):
             return rules.OWN_MAIL  # the workflow mails its approvers itself; a second mail would say the same
@@ -116,7 +116,7 @@ def _send(record):
         if sender and sender.deliver(
                 [record.user], record.reason or rules.GIVEN, rules.about(record.reference_doctype),
                 {record.user: _mark(record.user, record.reference_doctype, record.reference_name)},
-                rules.phone_fields(record.kind)):
+                rules.phone_fields(record.kind), seqs={record.user: rules.sequence(record.waiting_since)}):
             return rules.PHONE
         return _mail(record)
     return None  # information is read in the Inbox; nothing to send
@@ -158,8 +158,15 @@ def _close(rows, doctype, name):
     sender = phones and _sender()
     if sender:
         # Content-free: each phone gets its own mark and removes that alert. Also for the person who decided it.
+        # S5 (#225): with the highest sequence among the person's records it closes, so a removal that arrives
+        # after the same thing waited again (a newer alert, a higher number) is ignored by the phone.
+        seqs = {}
+        for row in rows:
+            seq = rules.sequence(row.waiting_since)
+            if row.user in phones and seq is not None and seq > seqs.get(row.user, -1):
+                seqs[row.user] = seq
         sender.send(phones, rules.REMOVE, marks={user: _mark(user, doctype, name) for user in phones},
-                    include_actor=True)
+                    include_actor=True, seqs=seqs)
     return len(rows)
 
 

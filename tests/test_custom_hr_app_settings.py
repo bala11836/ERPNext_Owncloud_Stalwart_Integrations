@@ -121,6 +121,41 @@ class PhoneAnswer(unittest.TestCase):
         self.assertNotIn('latest_app_version', out)
         self.assertNotIn('latest_app_sha256', out)
 
+    def test_every_value_has_the_type_api_md_gives_it(self):
+        # S1 on #225 (2 December 2026): the app read yes/no as true/1 and would have fallen back to every default. The
+        # table in API.md names each key's type; here the server's real answer is held to it, key by key, with what
+        # an admin or a script may have stored (1, True, '12', 12.0) in place of the clean values.
+        from erpnext_drive_integrations.custom_hr import face_settings
+        api = (HR / 'API.md').read_text(encoding='utf-8')
+        table = api[api.index('#### Each value of `settings` and its type'):]
+        table = table[:table.index('\n### ')]
+        documented = {}
+        for line in table.splitlines():
+            cells = [c.strip() for c in line.strip().strip('|').split('|')]
+            if len(cells) == 4 and cells[0].startswith('`') and cells[0] != '`Key`':
+                documented[cells[0].strip('`')] = cells[1]
+        stored = {s.key: (1 if s.default == 'yes' else 0) if s.kind == 'yes_no' else
+                  str(s.default) if s.kind == 'number' else s.default for s in a.SETTINGS}
+        stored['mail_company_domains'] = 'Example.COM'
+        face = face_settings.resolve({s.key: str(s.default) for s in face_settings.SETTINGS})
+        out = a.phone_values(a.resolve(stored), face, roles_that_exist={'HR User'})
+        self.assertEqual(set(out), set(documented), 'every key sent is in the table, and only those')
+        words = {'whole number': lambda v: type(v) is int, 'decimal number': lambda v: type(v) is float,
+                 'text, `"yes"` or `"no"`': lambda v: v in ('yes', 'no'), 'text': lambda v: type(v) is str,
+                 'list of texts': lambda v: type(v) is list and all(type(x) is str for x in v)}
+        for key, value in out.items():
+            self.assertIn(documented[key], words, key)
+            self.assertTrue(words[documented[key]](value), f'{key}: {value!r} is not a {documented[key]}')
+        for s in a.SETTINGS:
+            if s.phone:
+                kind = {'number': 'whole number', 'yes_no': 'text, `"yes"` or `"no"`', 'choice': 'text'}.get(
+                    s.kind, 'list of texts')
+                self.assertEqual(documented[s.key], kind, s.key)
+        for s in face_settings.SETTINGS:
+            self.assertEqual(documented[s.key], 'decimal number' if s.kind is float else 'whole number', s.key)
+        self.assertEqual(out['mail_company_domains'], ['example.com'])
+        self.assertEqual(a.phone_values(a.resolve({'payslips': True, 'leave_apply': '0'}), {})['payslips'], 'yes')
+
     def test_modules_by_role(self):
         rules = [('Field Supervisor', ['tasks', 'inbox']), ('HR User', ['hr', 'tasks'])]
         self.assertEqual(a.modules_for({'Field Supervisor'}, ['cockpit'], rules), ['tasks', 'inbox'])

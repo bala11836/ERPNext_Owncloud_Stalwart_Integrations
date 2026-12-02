@@ -21,12 +21,12 @@ system on a day they are absent (P172, decision of 2 December 2026).
 3. On each such day the person checks in from the phone before working.
 
 ## What happens without it
-A person absent or on leave who acts in the system that day: the key is suspended, sessions are ended, the day's
-work is flagged, and the project manager and HR are alerted. They review it with the person and either restore the
-key or take it further.
+A person absent or on leave who acts in the system that day: sessions are ended and the day's work is flagged at
+once, and the project manager and HR are alerted. The key is suspended only after HR confirms; HR reviews it with the
+person first.
 
 ## When it goes wrong
-- **Forgot to ask:** the work is flagged; HR reviews and, if it was legitimate, records that and restores the key.
+- **Forgot to ask:** the work is flagged; HR reviews and, if it was legitimate, records that; the key stays active.
 - **Check-in fails at home** (no signal): the check-in waits in the app and is sent when online; work done meanwhile
   is checked against it.
 

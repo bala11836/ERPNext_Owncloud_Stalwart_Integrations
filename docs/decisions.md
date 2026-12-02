@@ -41,8 +41,13 @@ discussion that led to a decision is not repeated here.
     submit, verify, approve or pay;
   - promoters are exempt from check-in, and from the two rules above and below, by an admin control (exempt by
     default); every change is logged and shown to the admin;
-  - a person absent or on leave who acts in the system that day: key suspended, sessions ended, that day's work
-    flagged, project manager and HR alerted, who decide;
+  - a person absent or on leave who acts in the system that day: sessions end and the day's work is flagged at once,
+    and the project manager and HR are alerted; the key is suspended **only after HR confirms** (owner, 2 December
+    2026; replaces "suspend at once");
+  - an own check-in counts by its capture time once it arrives; "checked in, waiting to sync" (including a Poor GPS
+    check-in waiting for the approver) counts as checked in for the grace cut-off and the absent-day rule;
+  - online own check-ins are matched on the server; offline, the phone matches only the person's own template.
+    Ordinary staff phones never download the site's faces; supervisors' phones keep the team gallery;
   - **work from home** is requested and approved together with the leave application; on those days the check-in
     is taken away from the site (photo required, location recorded); supervisors cannot have it, and a
     supervisor's work while on leave without it is flagged;

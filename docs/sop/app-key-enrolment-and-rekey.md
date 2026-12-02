@@ -49,6 +49,13 @@ single-use cue that lasts 30 seconds by default (owner setting, 10–120), and t
 the face match. Without a check-in, after the grace window (default 60 minutes from shift start, admin setting 15–240), the person
 cannot submit, verify, approve or pay.
 
+- A check-in counts by the time it was taken, once it reaches the server. "Checked in, waiting to sync" (also a Poor
+  GPS check-in waiting for the approver) counts as checked in for the grace window and the absent-day rule.
+- Online, the check-in photo is matched on the server. Offline, the phone matches it only against the person's own
+  face; an ordinary staff phone never holds anyone else's face (supervisors' phones keep their team's).
+- Absent or on leave with activity that day: sessions end and the day is flagged at once; the key is suspended only
+  after HR confirms.
+
 **Open questions for the owner (not decided yet):**
 - **Offline check-in** where the server cannot issue a cue: either accept it, signed by the key with the app's own
   cue and always sent to an approver, or refuse offline check-in.

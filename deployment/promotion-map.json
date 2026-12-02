@@ -198,7 +198,7 @@
         "erp"
       ],
       "steps": [
-        "before the release: the sign-in service sends the claim unformat_device in the ERP's ID token and offers the calls of its CONTRACT.md (P173, the sign-in half: end_second_device_sessions, suspend_key, lift_suspension, the enrolled phone key's public key); custom_hr/signin_service.PATHS is set to them; and the phone app build that signs the check-in and sends the cue and the heartbeat is in the same batch: without them every own check-in is refused (signature_needed, key_check_unavailable) and every verify, approve and pay is refused (phone_only)",
+        "before the release: the sign-in service sends the claim unformat_device in the ERP's ID token and offers the calls of its CONTRACT.md (P173, the sign-in half, section 8: the policy app-keys-command, callable by the issuing account, and public_key_spki on the person's app_keys record), and its counter_route is parity (else every app sign-in is qr); and the phone app build that signs the check-in and sends the cue and the heartbeat is in the same batch: without them every own check-in is refused (signature_needed, key_check_unavailable) and every verify, approve and pay is refused (phone_only)",
         "after the migrate: the patch photo_check_in_everywhere has written to the error log the sites whose switches allowed less; Phone App Settings shows the P172 settings with their defaults; the admin fills Promoter Exemption",
         "check every person has a shift (Shift Assignment, default shift or a check-in site's day shift) or accepts the day's start of presence_day_start_hour"
       ],

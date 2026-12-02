@@ -902,6 +902,18 @@ def self_correct(data):
 
 
 def self_checkout(data):
+    _own_from_key_phone('Check out with the phone that holds your key.')
+    return _self_checkout(data)
+
+
+def _own_from_key_phone(sentence):
+    """P172: a person's own attendance (check-in, correction, check-out) from their key phone only."""
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    if presence.applies() and presence.request_device()!=presence_rules.PHONE:
+        stop(sentence,presence_rules.PHONE_ONLY,frappe.PermissionError)
+
+
+def _self_checkout(data):
     """The employee's own check-out: location inside the site's fence (or "no location", which is written on the
     check-out, only at a "Poor GPS site": owner, 2 December 2026, `location_needed` elsewhere) and the server's (or
     corrected) time; no selfie. `hr_confirmation_required` in the answer says whether this check-out itself waits for

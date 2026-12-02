@@ -195,12 +195,6 @@ class Signature(unittest.TestCase):
         self.assertEqual(r.check_in_mismatch(signed, dict(sent, offline=True)), 'offline')
         self.assertEqual(r.check_in_mismatch(signed, dict(sent, user='v@x')), 'user')
 
-    def test_heartbeat_problem(self):
-        self.assertIsNone(r.heartbeat_problem({'user': 'u@x', 'at': 1000}, 'u@x', 1200))
-        self.assertEqual(r.heartbeat_problem({'user': 'v@x', 'at': 1000}, 'u@x', 1000)[1], 'signature_invalid')
-        self.assertEqual(r.heartbeat_problem({'user': 'u@x', 'at': 1000}, 'u@x', 1301)[1], 'heartbeat_stale')
-        self.assertEqual(r.heartbeat_problem({'user': 'u@x'}, 'u@x', 1000)[1], 'signature_invalid')
-
     def test_photo_digest(self):
         self.assertEqual(len(r.photo_digest(b'jpeg')), 64)
 

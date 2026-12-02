@@ -153,6 +153,10 @@ def form_savedocs(doc, action):
     # Frappe's own map: "Update" on a draft submits it.
     target = {'Save': 0, 'Submit': 1, 'Update': 1, 'Cancel': 2}.get(action)
     check_doc(doc, target)
+    if target == 1:  # P172: a type that submits in the background queues it here, where no hook sees it
+        from erpnext_drive_integrations.custom_hr import presence
+        parsed = _parse(doc)
+        presence.check_queueing(parsed.get('doctype') if isinstance(parsed, dict) else None, 'submit')
     from frappe.desk.form import save
     return save.savedocs(doc, action)
 
@@ -175,10 +179,11 @@ def bulk_submit_cancel_or_update(doctype, docnames, action='submit', data=None, 
     if target is not None:
         for name in names:
             check_named(doctype, name, target)
-    # P172: more than 20 documents are submitted in a background job, where no request is checked: a payment
-    # document's bulk submit is a pay, checked here, before anything is queued.
-    if target == 1 or str(action or '').lower() == 'submit':
-        _presence_pay(doctype, 'submit')
+    # P172: 20 or more documents are saved in a background job, where no request is checked: a payment document's bulk
+    # submit is a pay, any other a submit, and data that sets the workflow's state field a decision, checked here.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.check_queueing(doctype, 'submit' if target == 1 or str(action or '').lower() == 'submit' else None,
+                            values if isinstance(values, dict) else None)
     from frappe.desk.doctype.bulk_update import bulk_update
     return bulk_update.submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)
 
@@ -252,7 +257,8 @@ def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
         else:
             check_named(dt, dn, target)
     _parsed = _parse(docs)
-    _presence_pay(_parsed.get('doctype') if isinstance(_parsed, dict) else dt, method)  # P172: a paying method
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.check_queueing(_parsed.get('doctype') if isinstance(_parsed, dict) else dt, method)  # P172
     docs, dt, dn, args, switched = _switch_off(method, docs, dt, dn, args or arg)
     from frappe import handler
     answer = handler.run_doc_method(method, docs=docs, dt=dt, dn=dn, arg=None if switched else arg, args=args)
@@ -489,15 +495,6 @@ for _path, _name, _shape, _bank_arg, _bulk_arg, _key, _methods in WRAPPED:
     globals()[_name] = (frappe.whitelist(methods=_methods) if _methods else frappe.whitelist())(_function)
 
 
-def _presence_pay(doctype, method):
-    """P172: a document method that pays (Payroll Entry's salary slips and bank entry, a payment order's records), or
-    the submit of a payment document, called through a route that may queue it: on the key phone only."""
-    from erpnext_drive_integrations.custom_hr import presence, presence_rules
-    if presence.pay_method(doctype, method) or (str(method or '') == 'submit' and (
-            doctype in presence.PAY_DOCTYPES or doctype == 'Journal Entry')):
-        presence.guard(presence_rules.PAY, doctype)
-
-
 def refuse_import_submit(doc, method=None):
     """`before_submit`, during a Data Import: a document of a type whose workflow submits it is not submitted by the
     import, also not through a "Document Status" column (owner, 1 December 2026). The row fails with this sentence."""
@@ -536,7 +533,7 @@ def data_import_start(data_import):
     doc = frappe.get_doc('Data Import', data_import)
     check_data_import(doc)
     from erpnext_drive_integrations.custom_hr import presence
-    presence.on_data_import(doc)  # P172: importing payment documents is a pay, on the key phone
+    presence.check_import(doc)  # P172: the import runs in a job; checked here, in the request that starts it
     from frappe.core.doctype.data_import import data_import as module
     return module.form_start_import(data_import)
 
@@ -719,8 +716,7 @@ def check_rest():
         # v2's fixed route calls Frappe's own run_doc_method, which no override reaches, and a body rewritten here
         # may not be what it reads: refused, with the way that works.
         approvals._refuse(_(USE_THE_DESK), 'not_through_workflow', frappe.PermissionError)
-    for doctype, doc_method in methods:
-        _presence_pay(doctype, doc_method)  # P172: a paying document method through REST, on the key phone
+    # P172: the paying document methods through REST are checked by presence.check_request, which loads always.
     for doctype, name, new in intents:
         if name:
             check_named(doctype, name, new)

@@ -76,6 +76,23 @@ def grace_over(shift_start, now, grace_minutes):
     return now > shift_start + datetime.timedelta(minutes=int(grace_minutes))
 
 
+def _as_time(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime.timedelta):  # how MariaDB answers a Time field
+        seconds = int(value.total_seconds()) % 86400
+        return datetime.time(seconds // 3600, (seconds % 3600) // 60, seconds % 60)
+    if isinstance(value, str):
+        return datetime.time(*[int(p) for p in value.split(':')[:3]])
+    return value
+
+
+def crosses_midnight(start_time, end_time):
+    """A shift that ends the next day (a night shift): its end is before its start."""
+    start, end = _as_time(start_time), _as_time(end_time)
+    return bool(start and end and end < start)
+
+
 def day_start(day, start_time, fallback_hour):
     """The moment the person's day starts: their shift's start time on that day, or the fallback hour when they have
     no shift (`presence_day_start_hour`)."""
@@ -241,8 +258,18 @@ def signed_document(signed):
 
 
 def _public_key(jwk):
-    """An EC P-256 public key from a JWK ({kty EC, crv P-256, x, y}, base64url)."""
+    """An EC P-256 public key: the sign-in service's SubjectPublicKeyInfo ({spki: DER, standard base64}; its
+    CONTRACT.md 8.3), or a JWK ({kty EC, crv P-256, x, y}, base64url)."""
     from cryptography.hazmat.primitives.asymmetric import ec
+    if isinstance(jwk, dict) and jwk.get('spki'):
+        from cryptography.hazmat.primitives.serialization import load_der_public_key
+        try:
+            key = load_der_public_key(base64.b64decode(jwk['spki'], validate=True))
+        except (ValueError, TypeError):
+            raise RuleError("The phone's key could not be read.", 'key_unknown')
+        if not isinstance(key, ec.EllipticCurvePublicKey) or key.curve.name != 'secp256r1':
+            raise RuleError("The phone's key is not an EC P-256 key.", 'key_unknown')
+        return key
     if not isinstance(jwk, dict) or jwk.get('kty') != 'EC' or jwk.get('crv') != 'P-256':
         raise RuleError('The phone\'s key is not an EC P-256 key.', 'key_unknown')
     try:
@@ -301,18 +328,4 @@ def check_in_mismatch(signed, sent):
     for key in CHECK_IN_SIGNED:
         if not _same(signed.get(key), sent.get(key)):
             return key
-    return None
-
-
-def heartbeat_problem(signed, user, now, skew_seconds=300):
-    """Why a signed heartbeat is refused, as (sentence, code), or None: it names this person and a time within five
-    minutes of the server's (so an old one cannot be sent again later)."""
-    if signed.get('user') != user:
-        return 'This heartbeat is for someone else.', 'signature_invalid'
-    try:
-        at = int(signed.get('at'))
-    except (TypeError, ValueError):
-        return 'The heartbeat has no time. Update the app.', 'signature_invalid'
-    if abs(now - at) > skew_seconds:
-        return 'The phone\'s clock is too far off, or the heartbeat is old.', 'heartbeat_stale'
     return None

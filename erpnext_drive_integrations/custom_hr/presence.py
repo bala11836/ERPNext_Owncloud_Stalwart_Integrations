@@ -181,9 +181,17 @@ def _shift_type(employee, day):
 
 
 def day_started_at(employee, now):
-    """When the person's day started: their shift's start (Shift Assignment, else the employee's default shift, else
-    their check-in site's day shift), or the fallback hour (`presence_day_start_hour`)."""
+    """The person's working day at this moment and when it started: their shift's start (Shift Assignment, else the
+    employee's default shift, else their check-in site's day shift), or the fallback hour
+    (`presence_day_start_hour`). A shift that crosses midnight (a night shift) still running after midnight is the
+    shift that started yesterday: its day is yesterday, as a night shift's attendance date is the day it starts."""
     day = now.date()
+    yesterday = day - datetime.timedelta(days=1)
+    shift = _shift_type(employee, yesterday)
+    if shift:
+        start, end = frappe.db.get_value('Shift Type', shift, ['start_time', 'end_time']) or (None, None)
+        if rules.crosses_midnight(start, end) and now < rules.day_start(day, end, 0):
+            return yesterday, rules.day_start(yesterday, start, setting('presence_day_start_hour'))
     shift = _shift_type(employee, day)
     start = frappe.db.get_value('Shift Type', shift, 'start_time') if shift else None
     return day, rules.day_start(day, start, setting('presence_day_start_hour'))
@@ -194,11 +202,17 @@ def checked_in(employee, day):
     own, also one waiting for an approver (a Poor GPS site, an offline one), or a supervisor's mark of Present; not
     rejected. And one still waiting to sync on the key phone, which the phone shows with its request
     (`pending_check_in`)."""
-    if frappe.db.exists('Field Attendance Entry', {
-            'employee': employee, 'attendance_date': day, 'attendance_status': 'Present',
-            'state': ['not in', ['Rejected', 'Draft']]}):
+    base = {'employee': employee, 'attendance_date': day, 'attendance_status': 'Present'}
+    # One the server could not match to the person's face (taken without signal) counts only once approved.
+    if frappe.db.exists('Field Attendance Entry', dict(base, state=['not in', ['Rejected', 'Draft']],
+                                                       own_face_problem=['is', 'not set'])):
+        return True
+    if frappe.db.exists('Field Attendance Entry', dict(base, state='Approved')):
         return True
     return pending_check_in(day)
+
+
+PENDING_MINUTES = 15  # a waiting check-in shown with requests counts this long after it is first shown, then it must arrive
 
 
 PENDING_HEADER = 'X-Unformat-Pending-Check-In'
@@ -229,7 +243,17 @@ def pending_check_in(day):
     except Exception:  # noqa: BLE001
         return False
     now = frappe.utils.now_datetime()
-    return captured.date() == day and captured <= now + datetime.timedelta(minutes=5)
+    if not (captured.date() == day and captured <= now + datetime.timedelta(minutes=5)):
+        return False
+    # It counts for PENDING_MINUTES from the first request that shows it: long enough for the phone to send it, never
+    # all day for one that never arrives.
+    import hashlib
+    key = 'p172:pending:' + hashlib.sha256(raw).hexdigest()
+    first = frappe.cache.get_value(key)
+    if first is None:
+        first = int(time.time())
+        frappe.cache.set_value(key, first, expires_in_sec=24 * 3600)
+    return int(time.time()) - int(first) <= PENDING_MINUTES * 60
 
 
 def work_from_home(employee, day):
@@ -345,22 +369,54 @@ def workflow_action(doc):
     if not old or old == new:
         return None
     between = [t for t in workflow.get('transitions') or [] if t.get('state') == old and t.get('next_state') == new]
-    if any(_marked(t) for t in between):
-        return rules.SUBMIT
+    if between and all(_marked(t) for t in between):
+        return rules.SUBMIT  # only marked steps lead from one state to the other: a send or a withdrawal
     return rules.APPROVE
 
 
 def pays(doc):
+    """Whether submitting this document pays: a payment document; a Journal Entry of a bank or cash voucher type or
+    with any row on a Bank or Cash account (whatever its voucher type); a Purchase Invoice paid at once."""
     if doc.doctype in PAY_DOCTYPES:
         return True
-    return doc.doctype == 'Journal Entry' and doc.get('voucher_type') in PAYING_JOURNALS
+    if doc.doctype == 'Purchase Invoice':
+        return bool(doc.get('is_paid'))
+    if doc.doctype != 'Journal Entry':
+        return False
+    if doc.get('voucher_type') in PAYING_JOURNALS:
+        return True
+    for row in doc.get('accounts') or []:
+        account = row.get('account') if hasattr(row, 'get') else None
+        if account and frappe.get_cached_value('Account', account, 'account_type') in ('Bank', 'Cash'):
+            return True
+    return False
+
+
+# Approvals without a workflow (Frappe HR): the field that records the decision, and its decided values.
+DECISION_FIELDS = {'Leave Application': ('status', ('Approved', 'Rejected')),
+                   'Expense Claim': ('approval_status', ('Approved', 'Rejected')),
+                   'Shift Request': ('status', ('Approved', 'Rejected'))}
+
+
+def field_decision(doc):
+    """`approve` when this save records a decision in a document type's own approval field (a leave application,
+    an expense claim, a shift request), also one saved already decided."""
+    found = DECISION_FIELDS.get(doc.doctype)
+    if not found:
+        return None
+    field, decided = found
+    value = doc.get(field)
+    if value not in decided:
+        return None
+    before = doc.get_doc_before_save() if hasattr(doc, 'get_doc_before_save') else None
+    return rules.APPROVE if before is None or before.get(field) != value else None
 
 
 def on_save(doc, method=None):
     """validate, before_update_after_submit, before_cancel: a workflow state moved by this save."""
     if not applies():
         return
-    action = workflow_action(doc)
+    action = workflow_action(doc) or field_decision(doc)
     if action:
         guard(action, doc.doctype, doc.name)
 
@@ -405,6 +461,99 @@ def on_data_import(doc, method=None):
 
 def pay_method(doctype, method):
     return str(method or '') in PAY_METHODS.get(doctype, ())
+
+
+def check_queueing(doctype, method=None, data=None):
+    """A call that may hand its work to a background job, checked in the request: a paying document method, or a
+    submit of a payment document, is a pay; any other submit a submit; data that sets the workflow's state field (a
+    bulk update) a decision."""
+    if not applies() or not doctype:
+        return
+    method = str(method or '')
+    if pay_method(doctype, method) or (method == 'submit' and (doctype in PAY_DOCTYPES or doctype in (
+            'Journal Entry', 'Purchase Invoice'))):
+        guard(rules.PAY, doctype)
+    elif method == 'submit':
+        guard(rules.SUBMIT, doctype)
+    workflow = _workflow(doctype)
+    field = workflow and workflow.get('workflow_state_field')
+    if field and isinstance(data, dict) and field in data:
+        guard(rules.APPROVE, doctype)
+    found = DECISION_FIELDS.get(doctype)
+    if found and isinstance(data, dict) and data.get(found[0]) in found[1]:
+        guard(rules.APPROVE, doctype)
+
+
+def check_import(doc):
+    """Data Import, in the request that starts it (the import runs in a job): payment documents are a pay; an update
+    of existing records of a type under a workflow (a state column) or with an approval field is a decision; "Submit
+    after import" a submit."""
+    if not applies():
+        return
+    doctype = doc.get('reference_doctype')
+    on_data_import(doc)
+    if doc.get('import_type') == 'Update Existing Records' and (_workflow(doctype) or doctype in DECISION_FIELDS):
+        guard(rules.APPROVE, doc.doctype, doc.name)
+    if doc.get('submit_after_import'):
+        guard(rules.SUBMIT, doc.doctype, doc.name)
+
+
+PAY_APP_CALLS = {
+    # The payment apps' own calls that pay: a bulk pay-and-submit (20 or more go to a job) and a RazorpayX payout on a
+    # submitted Payment Entry (no document hook runs).
+    'payment_integration_utils.payment_integration_utils.server_overrides.doctype.payment_entry.bulk_pay_and_submit':
+        'pay_bulk_pay_and_submit',
+    'razorpayx_integration.razorpayx_integration.server_overrides.doctype.payment_entry.make_payout_with_razorpayx':
+        'pay_make_payout_with_razorpayx',
+}
+
+
+def _paying(path):
+    def call(**kwargs):
+        guard(rules.PAY, 'Payment Entry')
+        return frappe.call(frappe.get_attr(path), **kwargs)
+    return call
+
+
+for _path, _name in PAY_APP_CALLS.items():
+    _function = _paying(_path)
+    _function.__name__ = _name
+    _function.__doc__ = f'{_path}, on the key phone only (P172).'
+    globals()[_name] = _whitelist()(_function)
+
+
+# When P118's entry points are switched off (cloud_features.notifications), these stand in for the routes that queue
+# work (presence_hooks.py): each checks, then calls Frappe's own with the same arguments.
+@_whitelist(methods=['POST', 'PUT'])
+def bulk_submit_cancel_or_update(doctype, docnames, action='submit', data=None, task_id=None):
+    values = frappe.parse_json(data) if isinstance(data, str) and data else (data or {})
+    check_queueing(doctype, 'submit' if str(action or '').lower() == 'submit' else None, values)
+    from frappe.desk.doctype.bulk_update import bulk_update
+    return bulk_update.submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)
+
+
+@_whitelist(allow_guest=True)
+def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
+    doc = frappe.parse_json(docs) if isinstance(docs, str) and docs.strip().startswith('{') else docs
+    check_queueing(doc.get('doctype') if isinstance(doc, dict) else dt, method)
+    from frappe import handler
+    return handler.run_doc_method(method, docs=docs, dt=dt, dn=dn, arg=arg, args=args)
+
+
+@_whitelist(methods=['POST', 'PUT'])
+def savedocs(doc, action):
+    parsed = frappe.parse_json(doc) if isinstance(doc, str) else doc
+    if action in ('Submit', 'Update') and isinstance(parsed, dict):
+        check_queueing(parsed.get('doctype'), 'submit')
+    from frappe.desk.form import save
+    return save.savedocs(doc, action)
+
+
+@_whitelist(methods=['POST'])
+def data_import_start(data_import):
+    check_import(frappe.get_doc('Data Import', data_import))
+    from frappe.core.doctype.data_import import data_import as module
+    return module.form_start_import(data_import)
 
 
 @_whitelist(methods=['POST'])
@@ -481,26 +630,51 @@ def told(site):
     return sorted(people - {'Administrator', 'Guest'})
 
 
+JOB = 'erpnext_drive_integrations.custom_hr.presence.'
+
+
+def _enqueue(method, **kwargs):
+    """A background job queued now, whatever this request does: a refused request is rolled back, and a call the
+    request log keeps (P157) never commits inside it (as face_phone's refused phones)."""
+    frappe.enqueue(JOB + method, queue='short', enqueue_after_commit=False, **kwargs)
+
+
 def end_all_sessions(user):
-    """Every ERP session of the person ends: browsers, the phone app's tokens, Frappe's own sessions."""
-    from erpnext_drive_integrations.portal import mobile, sso
+    """Every ERP session of the person ends. At once, in the sign-in registry (every browser revoked: the next request
+    of each is signed out, and the phone app's tokens bound to them stop working); then a job revokes the tokens and
+    Frappe's own sessions."""
+    from erpnext_drive_integrations.portal import sso
     try:
         sso.end_sessions(user)
-    except Exception:  # noqa: BLE001 - no registry on this site: Frappe's own sessions still end
-        pass
-    mobile.end_tokens(user)
-    from frappe.sessions import clear_sessions
-    clear_sessions(user, keep_current=False, force=True)
+    except Exception:  # noqa: BLE001 - no registry on this site: the job still ends Frappe's sessions
+        frappe.log_error(title='Sessions not ended in the sign-in registry')
+    _enqueue('end_sessions_job', user=user)
+
+
+def end_sessions_job(user, devices=None):
+    """Background job: revoke the person's phone-app tokens (all, or those on `devices`) and, for all, Frappe's own
+    sessions."""
+    from erpnext_drive_integrations.portal import mobile
+    mobile.end_tokens(user, devices)
+    if devices is None:
+        from frappe.sessions import clear_sessions
+        clear_sessions(user, keep_current=False, force=True)
+    frappe.db.commit()
 
 
 def open_incident(user, employee, day, why, action, doctype=None, name=None):
-    """A person away today acted (owner, D2 of 2 December 2026): the incident is written and kept (whatever the
-    refused request does), the day's work is listed on it, every session of the person ends now (their second
-    devices at the sign-in service too, and the phone's ERP sessions), and the project manager and HR are told
-    (Inbox, phone). The key is suspended only when HR confirms (`decide_incident`)."""
-    from erpnext_drive_integrations.custom_hr import signin_service
-    frappe.db.rollback()  # nothing of the refused request is kept; the incident is
+    """A person away today acted (owner, D2 of 2 December 2026): every session of the person ends now (in the
+    registry, at once), and a job writes the incident (the day's work listed on it), asks the sign-in service to end
+    the second devices' sessions, and tells the project manager and HR (Inbox, phone). The key is suspended only when
+    HR confirms (`decide_incident`). Nothing of the refused request is kept; the job is queued whatever it does."""
     line = f'{frappe.utils.now_datetime():%H:%M:%S} {action} {doctype or ""} {name or ""} on {request_device() or "no device"}'
+    end_all_sessions(user)
+    _enqueue('record_incident_job', user=user, employee=employee, day=str(day), why=why, line=line)
+
+
+def record_incident_job(user, employee, day, why, line):
+    """Background job: one incident per person and day; a later action that day is added to it."""
+    from erpnext_drive_integrations.custom_hr import signin_service
     existing = frappe.db.get_value(INCIDENT, {'user': user, 'day': day}, 'name')
     if existing:
         doc = frappe.get_doc(INCIDENT, existing)
@@ -509,19 +683,14 @@ def open_incident(user, employee, day, why, action, doctype=None, name=None):
         doc = frappe.get_doc(dict(doctype=INCIDENT, user=user, employee=employee, site=site_of(user, employee),
                                   day=day, why=why, state=OPEN, actions=line))
     doc.documents = json.dumps(documents_of_the_day(user, day))
-    doc.flags.field_service = True
-    doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
-    frappe.db.commit()
     try:
-        signin_service.end_second_device_sessions(user)
+        signin_service.end_second_device_sessions(user, f'away-today {why} {day}')
         result = 'end_second_device_sessions: done'
     except signin_service.Unavailable as error:
         result = f'end_second_device_sessions: failed ({error})'
-    end_all_sessions(user)
-    doc.reload()
     doc.signin_result = ((doc.signin_result or '') + '\n' + result).strip()[-2000:]
     doc.flags.field_service = True
-    doc.save(ignore_permissions=True)
+    doc.insert(ignore_permissions=True) if doc.is_new() else doc.save(ignore_permissions=True)
     if not existing:
         tell(doc, failed='failed' in result)
     frappe.db.commit()
@@ -599,6 +768,9 @@ def decide_incident(name, decision, reason, version=None):
     doc.flags.field_service = True
     doc.save(ignore_permissions=True)
     forget_suspended(doc.user)
+    after_commit = getattr(frappe.db, 'after_commit', None)
+    if after_commit is not None and hasattr(after_commit, 'add'):
+        after_commit.add(lambda: forget_suspended(doc.user))  # a request in between cached the old answer
     if target == SUSPENDED:
         end_all_sessions(doc.user)
     try:
@@ -640,12 +812,17 @@ def check_request():
     user = frappe.session.user
     if suspended(user):
         end_all_sessions(user)
-        frappe.db.commit()  # the ended sessions stay ended, whatever the refused request does
         refuse(_('Your sign-in key is suspended. HR or the admin will contact you.'), 'key_suspended',
                frappe.AuthenticationError)
     device = request_device()
     if rules.is_second_device(device):
         second_device(user, device)
+    elif device == rules.PHONE:
+        note_phone(user)  # the network rule compares second devices with the address the phone's requests come from
+    from erpnext_drive_integrations.notifications import entry_points
+    request = _local('request')
+    for doctype, doc_method in entry_points._rest_methods(request.method, request.path):
+        check_queueing(doctype, doc_method)
 
 
 def _session():
@@ -658,26 +835,24 @@ def _session():
 
 
 def end_this_session(kind, row):
+    """This second device's session ends at once: its browser in the registry is revoked (for a tablet's app token,
+    the browser sign-in it came from), so this and every later request of it is refused; a job revokes its tokens."""
     from erpnext_drive_integrations.portal import sso
-    if kind == 'token':
-        header = frappe.get_request_header('Authorization', '').split()
-        if len(header) == 2:
-            frappe.db.set_value('OAuth Bearer Token', header[1], 'status', 'Revoked', update_modified=False)
-    elif row is not None:
+    if row is not None:
         with sso.registry() as db:
             db.execute('UPDATE browsers SET revoked=1 WHERE id=?', (row['browser'],))
-        frappe.local.login_manager.logout()
-    frappe.db.commit()
+    _enqueue('end_sessions_job', user=frappe.session.user, devices=list(rules.SECOND_DEVICES))
 
 
 def end_second_devices(user, why):
-    """End the person's second-device sessions: here and at the sign-in service."""
+    """End the person's second-device sessions: here and at the sign-in service (`why`: its reason, for example
+    `network-mismatch` or `idle`)."""
     from erpnext_drive_integrations.custom_hr import signin_service
-    from erpnext_drive_integrations.portal import mobile, sso
-    ended = sso.end_sessions(user, rules.SECOND_DEVICES) + mobile.end_tokens(user, rules.SECOND_DEVICES)
-    frappe.db.commit()
+    from erpnext_drive_integrations.portal import sso
+    ended = sso.end_sessions(user, rules.SECOND_DEVICES)
+    _enqueue('end_sessions_job', user=user, devices=list(rules.SECOND_DEVICES))
     try:
-        signin_service.end_second_device_sessions(user)
+        signin_service.end_second_device_sessions(user, why)
     except signin_service.Unavailable:
         frappe.log_error(title=f'Second-device sessions not ended at the sign-in service ({why})')
     return ended
@@ -689,12 +864,18 @@ def second_device(user, device):
     if row is None:
         return
     now = int(time.time())
-    created = mobile.signed_in_at(row) if kind == 'token' else int(row['created'])
-    last_seen = row['last_seen'] if 'last_seen' in row.keys() else None
+    keys = row.keys()
+    # The hard cap counts from the sign-in itself (the ID token's `auth_time`, kept on the session), else from the
+    # session's start; the idle time from its last use.
+    created = mobile.signed_in_at(row) if kind == 'token' else int(
+        row['auth_time'] if 'auth_time' in keys and row['auth_time'] else row['created'])
+    last_seen = row['last_seen'] if 'last_seen' in keys else None
     problem = rules.session_problem(created, last_seen, now, setting('second_device_idle_minutes'),
                                     setting('second_device_max_hours'))
     if problem:
         end_this_session(kind, row)
+        # So a silent sign-in at the sign-in service cannot bring the session back without the phone (its CONTRACT 8.4).
+        end_second_devices(user, 'idle' if problem == rules.SESSION_IDLE else 'expired')
         refuse(_('This device was signed out after a time without use, or after its longest sign-in. Sign in again '
                  'with your phone.'), problem, frappe.AuthenticationError)
     address = str(_local('request_ip') or '')
@@ -704,7 +885,7 @@ def second_device(user, device):
         beat = phone_beat(user)
         if not (beat and rules.heartbeat_fresh(beat['at'], now, setting('same_network_check_minutes'))
                 and rules.same_network(beat['address'], address)):
-            end_second_devices(user, 'network rule')
+            end_second_devices(user, 'network-mismatch')
             refuse(_('This device works only while your phone is on the same network (a phone hotspot counts). '
                      'Sign in again when they are together.'), 'network_mismatch', frappe.AuthenticationError)
 
@@ -739,36 +920,54 @@ def verified(kind, user, signed, signature):
     return document
 
 
-def heartbeat(signed, signature):
-    """The key phone says it is here, signed by its key: where the server sees it, and the app's network
-    fingerprint. Each second device of the person is compared at once; one on another network is ended."""
-    user = frappe.session.user
-    if request_device() != rules.PHONE:
-        refuse(_('Only your phone sends this.'), rules.PHONE_ONLY)
-    document = verified(rules.HEARTBEAT, user, signed, signature)
-    now = int(time.time())
-    problem = rules.heartbeat_problem(document, user, now)
-    if problem:
-        refuse(_(problem[0]), problem[1], frappe.ValidationError)
-    try:
-        network = rules.network_text(document.get('network'))
-    except rules.RuleError as error:
-        refuse(str(error), error.code, frappe.ValidationError)
-    beat = phone_beat(user)
-    if beat and int(document['at']) <= int(beat['at']):
-        refuse(_('This heartbeat was sent before.'), 'heartbeat_stale', frappe.ValidationError)
-    address = str(_local('request_ip') or '')
+def heartbeat_authentic():
+    """Whether this heartbeat comes from the person's key phone. The adapter for the heartbeat's authentication (the
+    sign-in service's CONTRACT.md 8.5): the phone key cannot sign every 15 minutes (a fingerprint at every use), so
+    today it is the key phone's own sign-in (a session whose `unformat_device` is `phone`). The owner chooses the
+    stronger binding (DPoP on the phone's token, or a second app key without the biometric); it goes here."""
+    return request_device() == rules.PHONE
+
+
+BEAT_EVERY = 60  # seconds: the phone's address is written at most once a minute
+
+
+def note_phone(user, network=None, force=False):
+    """The address the ERP's own proxy sees for a request of the key phone (never one the phone reports), kept as its
+    last heartbeat: every phone request counts, and the app's explicit heartbeat (with its own network fingerprint)."""
     from erpnext_drive_integrations.portal import sso
+    address = str(_local('request_ip') or '')
+    if not address:
+        return None
+    now = int(time.time())
+    beat = phone_beat(user)
+    if beat and not force and beat['address'] == address and now - int(beat['at']) < BEAT_EVERY:
+        return address
     with sso.registry() as db:
         db.execute('INSERT OR REPLACE INTO phone_beats(site,user,address,network,at) VALUES(?,?,?,?,?)',
-                   (frappe.local.site, user, address, network, int(document['at'])))
+                   (frappe.local.site, user, address, network or (beat['network'] if beat else '') or '', now))
+    return address
+
+
+def heartbeat(network=None):
+    """The key phone says it is here (owner, network rule): the server keeps the address it sees for this request and
+    compares each of the person's second devices with it at once; one on another network is signed out."""
+    user = frappe.session.user
+    if not heartbeat_authentic():
+        refuse(_('Only your phone sends this.'), rules.PHONE_ONLY)
+    if network not in (None, ''):
+        try:
+            network = rules.network_text(network)
+        except rules.RuleError as error:
+            refuse(str(error), error.code, frappe.ValidationError)
+    address = note_phone(user, network, force=True)
     ended = 0
     rule_on = setting('same_network_rule') == 'yes'
-    if rule_on:
+    if rule_on and address:
+        from erpnext_drive_integrations.portal import sso
         away = [row for row in sso.second_sessions(user, rules.SECOND_DEVICES)
                 if row['last_address'] and not rules.same_network(address, row['last_address'])]
         if away:
-            ended = end_second_devices(user, 'heartbeat')
+            ended = end_second_devices(user, 'network-mismatch')
     return {'rule_on': rule_on, 'check_minutes': setting('same_network_check_minutes'), 'ended': ended}
 
 
@@ -858,6 +1057,8 @@ def check_exemption(doc, method=None):
     from erpnext_drive_integrations.custom_hr.access import is_manager
     if not is_manager(frappe.session.user):
         frappe.throw(_('Only the admin keeps the list of promoters.'), frappe.PermissionError)
+    if doc.get('user') == frappe.session.user and frappe.session.user != 'Administrator':
+        frappe.throw(_('Nobody exempts themselves: another admin does it.'), frappe.PermissionError)
     if len(str(doc.get('reason') or '').strip()) < 5:
         frappe.throw(_('Give the reason (at least 5 characters).'))
 

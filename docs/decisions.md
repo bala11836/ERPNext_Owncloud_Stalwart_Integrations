@@ -40,9 +40,14 @@ discussion that led to a decision is not repeated here.
 - **Chosen defaults** (operational values, the owner's rule; settings with ranges): grace 60 minutes (15–240), cue 30
   seconds (10–120, owner), network check 15 minutes (15–30), idle 30 minutes (15–60, owner), cap 4 hours (1–4,
   owner), the day's start 9 for a person without a shift (0–23).
+- **The sign-in service's interface** (its CONTRACT.md section 8, branch `p173/signin-devices`): the claim and
+  `auth_time`; the policy `app-keys-command` (suspend, lift, end the second devices, status) through authentik's
+  policy test API with the issuing account; the phone key's public key (`public_key_spki`). The heartbeat is not
+  signed by the key (a fingerprint at every signature): the phone's own sign-in authenticates it, and the server
+  compares the addresses its own proxy sees.
 - **Limits:** a present and willing person can still lend their phone with their own fingerprint; an Apple Passwords
-  key is on all the person's Apple devices; until the sign-in service's contract names its calls, they are
-  placeholders in one module and a signed check-in or heartbeat cannot be verified.
+  key is on all the person's Apple devices; the device is the sign-in's label, not the key's signature on each action
+  (a copied phone session carries it); the heartbeat proves only the phone's sign-in.
 - **Where:** SOPs [second devices](sop/second-devices.md), [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
   [promoters exempt from check-in](sop/promoters-check-in-exemption.md), [work from home](sop/work-from-home.md) and
   the agreement [version 4](sop/face-attendance-agreement.md); the guide

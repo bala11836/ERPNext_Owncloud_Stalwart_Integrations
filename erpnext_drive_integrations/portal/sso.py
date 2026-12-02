@@ -83,7 +83,8 @@ def init_state():
         # identity (the owner, custom_hr access.is_owner) cannot be taken by renaming or recreating an ERP account.
         # P172: the device the sign-in service says the session is on (`unformat_device`), and a second device's last
         # use and address (idle time, hard cap, the network rule).
-        for column in ('sub TEXT', 'device TEXT', 'last_seen INTEGER', 'last_address TEXT', 'apple_group INTEGER'):
+        for column in ('sub TEXT', 'device TEXT', 'last_seen INTEGER', 'last_address TEXT', 'apple_group INTEGER',
+                       'auth_time INTEGER'):
             add_column(db, 'sessions', column)
         # P172: the key phone's last heartbeat (the network rule): where the server saw it, and what it said.
         db.execute('''CREATE TABLE IF NOT EXISTS phone_beats (site TEXT NOT NULL, user TEXT NOT NULL,
@@ -246,9 +247,9 @@ def on_session_creation(login_manager):
         try:
             # P172: the device comes only from the verified ID token's claim; anything but the four names is none.
             db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created,sub,device,last_seen,"
-                       "apple_group) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       "apple_group,auth_time) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                        row + (str(claims.get("sub") or "") or None, claim_device(claims), now,
-                              int(apple_member(claims))))
+                              int(apple_member(claims)), auth_time(claims, now)))
         except sqlite3.OperationalError as error:
             # Before the migrate that adds the columns (init_state): the session without them, as before; such a
             # session proves no sign-in subject (session_subject answers None), so it is never the owner, and no
@@ -301,6 +302,16 @@ def claim_device(claims):
     """The device the verified ID token names, or None: a missing, misspelled or other value is no device."""
     value = (claims or {}).get(DEVICE_CLAIM)
     return value if isinstance(value, str) and value in DEVICES else None
+
+
+def auth_time(claims, now):
+    """P172: the sign-in's own time (the ID token's `auth_time`; a second device's hard cap counts from it), never
+    later than now; the session's start when it is missing."""
+    try:
+        value = int((claims or {}).get("auth_time") or 0)
+    except (TypeError, ValueError):
+        value = 0
+    return min(value, now) if value > 0 else now
 
 
 APPLE_GROUP_KEY = "cloud_apple_exception_group"

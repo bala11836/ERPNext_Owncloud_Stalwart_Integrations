@@ -762,7 +762,7 @@ class Surface(unittest.TestCase):
             **{event: guard + [presence + 'on_save'] for event in ('validate', 'before_update_after_submit',
                                                                     'before_cancel')},
             before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit',
-                                   presence + 'on_submit']))
+                                   presence + 'on_submit'], on_submit=[presence + 'on_submit']))
         self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import',
                                                                        presence + 'on_data_import'])
         bank = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'

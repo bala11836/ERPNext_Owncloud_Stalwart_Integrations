@@ -43,6 +43,9 @@ def face_phone_revoke(name, reason, request_id=None):
 
 @frappe.whitelist(methods=['POST'])
 def face_phone_lift(name, reason, request_id=None):
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     from erpnext_drive_integrations.custom_hr import face_phone
     return request_log.once('face_phone_lift', request_id, lambda: face_phone.lift(name, reason),
                             content=dict(name=name, reason=reason))
@@ -50,6 +53,9 @@ def face_phone_lift(name, reason, request_id=None):
 
 @frappe.whitelist(methods=['POST'])
 def face_unblock(name, reason, request_id=None):
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     from erpnext_drive_integrations.custom_hr import face_service
     return request_log.once('face_unblock', request_id, lambda: face_service.unblock_face(name, reason),
                             content=dict(name=name, reason=reason))

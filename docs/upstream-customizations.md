@@ -930,12 +930,19 @@ Made against: v16.60.2 (`2df0425`).
   Ends sessions through `frappe.sessions.clear_sessions(user, force=True)` and the registry, and revokes OAuth Bearer
   Tokens by `status`. (5) **Activity Log** rows (subject `apple-signin: <action>`, `reference_doctype`,
   `reference_name`, `user`; its `operation` field is not used, being a Select of Login, Logout, Impersonate).
-  (6) P118's `entry_points` also check the paying document methods (`PAY_METHODS`) on `run_doc_method`, v2's
-  document method routes, v1's `run_method` and MCP's `call_document_method`.
+  (6) P118's `entry_points` and, when that feature is off, stand-ins in `presence_hooks` check the routes that queue
+  work: bulk submit and update (a workflow state or an approval field set in bulk is a decision), `run_doc_method`,
+  `savedocs` (a `queue_in_background` submit), Data Import (update of a workflow type, submit after import); the
+  paying document methods (`PAY_METHODS`) through REST are checked in the `auth_hooks` entry. (7) **The payment
+  apps:** `override_whitelisted_methods` for `payment_integration_utils`'s `bulk_pay_and_submit` (it queues 20 or
+  more) and `razorpayx_integration`'s `make_payout_with_razorpayx` (a payout on a submitted Payment Entry, no
+  document hook): checked, then their own called with the same arguments. (8) Frappe HR's own approval fields
+  (Leave Application `status`, Expense Claim `approval_status`, Shift Request `status`) read as decisions.
 - **Made against:** Frappe v16 as in the test ERP image of `79f4f99` (read in the image: `bulk_workflow_approval`
   queues at 20 documents, `before_request` runs before `validate_auth`, `queue_submission` inserts the queue row in the
   request).
-- **Upgrade action:** **re-check**: `bulk_workflow_approval`'s signature and its queueing; any new Frappe route that
+- **Upgrade action:** **re-check**: `bulk_workflow_approval`'s signature and its queueing; the payment apps' paying
+  calls (their paths and arguments, and any new one); Frappe HR's approval fields; any new Frappe route that
   submits, cancels or moves a workflow state in a background job from a request (it must be checked in that request);
   Activity Log's fields.
 - **Test:** on the test site, from a QR laptop session: the Desk's workflow Approve button, bulk approval of 25

@@ -632,16 +632,15 @@ def check_in_cue():
 
 
 @frappe.whitelist(methods=['POST'])
-def phone_heartbeat(signed, signature):
-    """The key phone's heartbeat for the network rule: `signed` is base64url of the JSON {user, at (epoch seconds),
-    network (the app's fingerprint of its network)}, `signature` the key's ECDSA P-256 signature over
-    "unformat-heartbeat-v1
-" followed by those bytes. Every second device of the person on another network is signed
-    out. Refusals: phone_only, signature_needed, signature_invalid, heartbeat_stale, network_needed,
-    key_check_unavailable."""
+def phone_heartbeat(network=None):
+    """The key phone's heartbeat for the network rule, every check_minutes: the server keeps the address it sees for
+    the phone's request (every other request of the phone counts too) and signs out each second device of the person
+    on another network. `network`: optional, the app's own fingerprint of its network (1 to 200 characters), kept for
+    the review. Not signed by the key (every signature needs a fingerprint): the phone's own sign-in authenticates it
+    until the owner chooses a stronger binding. Refusals: phone_only, network_needed."""
     from erpnext_drive_integrations.custom_hr import presence
     require_user()
-    return presence.heartbeat(signed, signature)
+    return presence.heartbeat(network)
 
 
 @frappe.whitelist(methods=['GET'])

@@ -1841,7 +1841,7 @@ decision and payment through the Desk or REST), and of every submit:
 
 | Code | When |
 |---|---|
-| `phone_only` | verify, approve or pay not on the key phone (submit works on any signed-in device). A member of the Apple exception group signed in with Apple counts as their phone while the owner's `apple_signin_approvals` is on; each such action is recorded as `apple-signin` |
+| `phone_only` | verify, approve or pay not on the key phone (submit works on any signed-in device); also the payment apps' own paying calls (bulk pay and submit, a RazorpayX payout), and a decision in a leave application's, expense claim's or shift request's own approval field. A member of the Apple exception group signed in with Apple counts as their phone while the owner's `apple_signin_approvals` is on; each such action is recorded as `apple-signin` |
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
 | `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
@@ -1853,12 +1853,13 @@ another network).
 
 ### `phone_heartbeat` (POST)
 
-Takes `signed` (base64url of UTF-8 JSON `{user, at, network}`: `at` in epoch seconds, `network` the app's own
-fingerprint of its network, 1 to 200 characters) and `signature` (the key's, over `unformat-heartbeat-v1` + a newline
-+ the bytes of `signed`). Only from the key phone. Answers `rule_on`, `check_minutes` and `ended` (second-device
-sessions signed out because they were on another network). Refusals: `phone_only`, `signature_needed`,
-`signature_invalid`, `heartbeat_stale` (more than 5 minutes off the server's clock, or not newer than the last one),
-`network_needed`, `key_check_unavailable`.
+Takes `network` (optional: the app's own fingerprint of its network, 1 to 200 characters, kept for the review). The
+app sends it every `same_network_check_minutes` while the network rule is on. The server keeps the address **its own
+proxy** sees for the phone's request (never an address the phone reports; every other request of the key phone
+counts too) and compares each second device's address with it at once. Only from the key phone; it is not signed by
+the key (every signature needs a fingerprint, the sign-in service's CONTRACT.md 8.5): the phone's own sign-in
+authenticates it until the owner chooses a stronger binding. Answers `rule_on`, `check_minutes` and `ended`
+(second-device sessions signed out because they were on another network). Refusals: `phone_only`, `network_needed`.
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 

@@ -1,11 +1,12 @@
 # Device and presence security: approvals on the phone, sign-in tied to the day's check-in
 
 **State:** the business system's half (P173 "server rules" for P172) is built on branch `p173/erp-rules`, tested
-by the unit tests, **not deployed**. The sign-in service's half (the claim `unformat_device`, suspending a key,
-ending second-device sessions, the enrolled key's public key) is being built alongside; until its `CONTRACT.md`
-names the calls, the business system calls placeholders in one place (`custom_hr/signin_service.py`). Work from home
-(P174) is built by its own item: until it is on the site, nobody has approved work from home. Last checked against
-the code: 2 December 2026.
+by the unit tests, **not deployed**. The sign-in service's half (the claim `unformat_device`, the `app-keys-command`
+policy with suspend, lift and end the second devices, the enrolled key's public key) is its `CONTRACT.md` section 8
+(branch `p173/signin-devices`), which `custom_hr/signin_service.py` follows. Until the app's signature-counter rule is
+confirmed there, every app sign-in is `qr`: nothing is the phone on the test site yet. Work from home (P174) is
+built by its own item: until it is on the site, nobody has approved work from home. Last checked against the code:
+2 December 2026.
 
 ## 1. What it is for, and who uses it
 
@@ -22,8 +23,9 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
 
 ## 2. Setting it up from scratch
 
-1. **The sign-in service** sends the claim `unformat_device` (`phone`, `tablet`, `qr`, `apple`) in the ERP's ID
-   token, and `groups` (already mapped). Its CONTRACT.md names the calls of section 5.
+1. **The sign-in service** sends the claim `unformat_device` (`phone`, `tablet`, `qr`, `apple`) and `auth_time` in the
+   ERP's ID token, and `groups` (already mapped); the issuing account `erp-signup-issuer` may call the policy
+   `app-keys-command` (its CONTRACT.md 8.2).
 2. **Site config** (from the private profile): `cloud_signup_authentik` (the issuing account the business system
    already uses for phone sign-up) and `cloud_apple_exception_group` (the Apple exception group's name, from the
    private companion).
@@ -54,7 +56,10 @@ Who: everyone who signs in; HR and the admin (incidents, promoters); the owner (
 **At a desk:** the laptop, desktop or thin client signs in by the phone's QR code (one at a time). There the person
 views, drafts and submits; verify, approve and pay say "on your phone". The second device is signed out after 30
 minutes without use and 4 hours in any case. With the network rule on, it works only while the phone's heartbeat
-comes from the same network (a phone hotspot counts).
+comes from the same network (a phone hotspot counts): the server compares the address its own proxy sees for the
+phone's requests (and its heartbeat, `phone_heartbeat`) with the second device's. The heartbeat is not signed by the
+key (every signature needs a fingerprint); the phone's own sign-in authenticates it until the owner chooses DPoP or
+a second app key (one adapter, `presence.heartbeat_authentic`).
 
 **A day away:** a person absent or on leave (without approved work from home) who acts that day: every session ends
 at once, the day's documents are listed on a **Presence Incident**, and the project manager and HR are told (Inbox,
@@ -89,7 +94,7 @@ key phone for verify, approve and pay while the owner's switch is on; each such 
   `custom_hr/presence_hooks.py`: the hooks, loaded always (root `hooks.py`, beside the pay privacy hooks);
 - `portal/sso.py` (`claim_device`, `session_device`, `apple_member`, `end_sessions`, the second-device slot) and
   `portal/mobile.py` (the device on the phone app's codes and tokens, `end_tokens`);
-- `custom_hr/signin_service.py`: the sign-in service's calls (placeholders until its CONTRACT.md);
+- `custom_hr/signin_service.py`: the sign-in service's calls (its CONTRACT.md 8.2 and 8.3);
 - `custom_hr/service.py` (`self_capture`, `self_correct`), `custom_hr/api.py` (`check_in_cue`, `phone_heartbeat`,
   `presence_incidents`, `presence_incident_decide`);
 - `notifications/entry_points.py`: the paying routes that may queue work (bulk submit, `run_doc_method`, REST
@@ -102,7 +107,10 @@ decision and every submit of a payment document (Payment Entry, Payment Order, P
 cash Journal Entry), whatever route saves it (Desk, `frappe.client`, REST v1 and v2, `run_doc_method`, the workflow's
 mail links); Frappe's bulk workflow approval and its submission queue in the request that queues them; an Auto Repeat
 that submits payments; a Data Import of payment documents. Background jobs and the scheduler are checked where their
-request queued them.
+request queued them. Also: the payment apps' own paying calls (`bulk_pay_and_submit`, `make_payout_with_razorpayx`);
+a decision in Frappe HR's own approval fields (Leave Application `status`, Expense Claim `approval_status`, Shift
+Request `status`); a bulk update or an import that sets a workflow state; vendor onboarding and its amendments, the
+Employee Profile's document and change reviews, and the face phone's lift and unblock.
 
 **Settings** (Phone App Settings; checked on save; every change in the version history; owner-only ones marked):
 
@@ -122,16 +130,18 @@ request queued them.
 
 **Refusal codes:** `phone_only`, `no_check_in`, `away_today`, `key_suspended`, `session_idle`, `session_expired`,
 `network_mismatch`, `cue_invalid`, `cue_expired`, `cue_failed`, `cue_needed`, `offline_check_in_off`,
-`signature_needed`, `signature_invalid`, `signature_mismatch`, `key_check_unavailable`, `heartbeat_stale`,
-`network_needed`, `agreement_outdated`; incidents: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`,
+`signature_needed`, `signature_invalid`, `signature_mismatch`, `key_check_unavailable`, `network_needed`,
+`agreement_outdated`; incidents: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`,
 `changed`, `decided`, `signin_service_error`. What each call answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md).
 
 **Tests:** `tests/test_presence_rules.py`, `tests/test_presence_gates.py`.
 
 **Limits, said plainly:** a person who is present and willing can still lend their phone with their own
 fingerprint (accountability, not technology, answers that); an Apple Passwords key is on all of the person's Apple
-devices; until the sign-in service's calls exist, a check-in or heartbeat cannot be verified (refused
-`key_check_unavailable`) and an incident ends only the business system's sessions.
+devices; the device is a label the sign-in service gives the session, not a signature by the key on each action
+(the review's H6: a person who copies their phone browser's session, or redeems a phone sign-in's code elsewhere,
+carries "phone" with it; closing it needs the key to sign each verify, approve and pay, an owner's decision); the
+heartbeat proves only the phone's sign-in; one public address proves the same internet exit, not nearness.
 
 ## 6. SOPs and related guides
 

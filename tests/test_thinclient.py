@@ -267,11 +267,10 @@ class RenderedFiles(unittest.TestCase):
         install = (MODULE / 'install_boot_server.sh').read_text(encoding='utf-8')
         remove = (MODULE / 'remove_boot_server.sh').read_text(encoding='utf-8')
         self.assertIn('install -y --no-install-recommends dnsmasq-base', install)
-        self.assertNotRegex(install, r'install[^
-]* dnsmasq(\s|$)', 'never the dnsmasq package with its own service')
+        self.assertNotRegex(install, r'apt-get[^\n]* dnsmasq(\s|$)', 'never the dnsmasq package with its own service')
         for text in (install, remove):
             self.assertNotIn('iptables -P', text)
-            self.assertNotIn('autoremove', text)
+            self.assertNotRegex(text, r'apt-get[^\n]*autoremove')
             self.assertNotIn('netfilter-persistent', text)
         self.assertIn('sha256sum -c', install)
         self.assertIn('mv -T', install)

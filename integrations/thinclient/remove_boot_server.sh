@@ -12,11 +12,15 @@ done
 rm -f /etc/systemd/system/thinclient-dnsmasq.service /etc/systemd/system/thinclient-http.service
 systemctl daemon-reload
 # Only the packages the install added (it recorded what was there before); never a general autoremove.
-before=$(sed -n 's/^packages present before: //p' /etc/thinclient/INSTALLED 2>/dev/null)
 remove=''
-for p in dnsmasq-base libnftables1; do
-  case " $before " in *" $p "*) ;; *) remove="$remove $p" ;; esac
-done
+if [ -f /etc/thinclient/INSTALLED ]; then
+  before=$(sed -n 's/^packages present before: //p' /etc/thinclient/INSTALLED)
+  for p in dnsmasq-base libnftables1; do
+    case " $before " in *" $p "*) ;; *) remove="$remove $p" ;; esac
+  done
+else
+  echo "no install record: packages are left in place"
+fi
 rm -rf /etc/thinclient /srv/thinclient /var/log/thinclient
 if [ -n "$remove" ]; then
   # shellcheck disable=SC2086

@@ -55,8 +55,13 @@ DEFAULTS = {
                           'firmware-intel-graphics', 'firmware-amd-graphics'],
     'extra_packages': [],
     'compression': 'xz',
-    'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media', 'kernel/drivers/infiniband',
-                         'kernel/drivers/net/wireless', 'kernel/drivers/isdn', 'kernel/drivers/staging'],
+    # Never all of kernel/drivers/media: every real graphics driver needs its cec module (through
+    # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
+    'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media/usb', 'kernel/drivers/media/pci',
+                         'kernel/drivers/media/dvb-frontends', 'kernel/drivers/media/tuners',
+                         'kernel/drivers/media/radio', 'kernel/drivers/media/test-drivers',
+                         'kernel/drivers/infiniband', 'kernel/drivers/net/wireless', 'kernel/drivers/isdn',
+                         'kernel/drivers/staging'],
     'boot': {
         'server': '192.0.2.10',
         'subnet': '192.0.2.0/24',
@@ -113,7 +118,9 @@ VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 RESERVED_PORTS = {22, 53, 67, 68, 69, 443, 4011}
 FIREWALLS = ('none', 'iptables')
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
-                    'kernel/drivers/bluetooth', 'kernel/net/bluetooth')
+                    'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
+                    'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
+                    'kernel/drivers/acpi', 'kernel/drivers/platform', 'kernel/drivers/i2c')
 
 
 class ProfileError(ValueError):

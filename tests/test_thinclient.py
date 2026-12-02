@@ -107,6 +107,10 @@ class ProfileChecks(unittest.TestCase):
         for kept in ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/usb', 'kernel/drivers'):
             self.bad(drop_module_dirs=[kept])
         self.bad(drop_module_dirs=['../../etc'])
+        # Every real graphics driver needs cec (drivers/media/cec) through drm_display_helper.
+        self.bad(drop_module_dirs=['kernel/drivers/media'])
+        self.bad(drop_module_dirs=['kernel/drivers/media/cec'])
+        self.assertNotIn('kernel/drivers/media', tc.check_profile({})['drop_module_dirs'])
 
     def test_printers_are_checked(self):
         one = {'name': 'Office', 'address': 'printer.example'}

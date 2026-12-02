@@ -9,15 +9,21 @@ discussion that led to a decision is not repeated here.
 ### Thin clients: graphics firmware in the image and a "show messages" boot entry, after the first office PC (P166)
 
 - **What happened:** the first office PC (a 9th-generation Intel desktop with UHD Graphics 630, UEFI) loaded the whole
-  image and then showed nothing more. The `resolvconf` and `network/interfaces` lines on its screen also appear in
-  every virtual-machine boot that worked: live-boot writes the start-up network settings into those folders, assumes
-  resolvconf because `/etc/resolv.conf` is a link to systemd-resolved, and the image had no such folders. Harmless;
-  the image now has the folders, so the lines are gone. The quiet start-up hid whatever came after.
+  image and then showed nothing more. **Cause:** the default `drop_module_dirs` removed `kernel/drivers/media`, which
+  holds `cec.ko`; every real graphics driver (i915, xe, amdgpu, radeon, nouveau) needs it through
+  `drm_display_helper`, and depmod drops a missing dependency without an error, so the driver could not load. Debian's
+  kernel has no `simpledrm`, only the firmware frame buffer (`efifb`), which the kiosk compositor cannot use; so no
+  screen. The virtual machines never showed it: their display drivers do not need `cec`. The `resolvconf` and
+  `network/interfaces` lines on the PC's screen appear in every working virtual-machine boot too: live-boot writes
+  the start-up network settings into those folders, assuming resolvconf because `/etc/resolv.conf` is a link to
+  systemd-resolved. Harmless; the image now has the folders, so the lines are gone.
 - **What changes:**
+  - `drop_module_dirs` now drops only the TV, radio and camera parts of `kernel/drivers/media` and refuses `cec`,
+    `rc` and `mc`, and the graphics, ACPI, platform, I2C and video folders; the build asks depmod for unknown symbols
+    and stops when a driver the thin client needs lost a dependency;
   - the default `firmware_packages` add Debian's `firmware-intel-graphics` (the display and power firmware of Intel
     graphics, such as the DMC files of this PC's generation) and `firmware-amd-graphics` (AMD cards show nothing
-    without it); kernel graphics drivers were never dropped (`drop_module_dirs` refuses `kernel/drivers/gpu`), and
-    the firmware frame buffer (`simpledrm`, built into Debian's kernel) stays as the fallback when a driver fails;
+    without it);
   - the boot menu gets a second entry, **"Thin client (show messages)"**: no quiet start-up, systemd's status lines
     and every log line, the kiosk's own errors too, on the screen; still no login. The normal entry starts by
     itself after `boot.menu_seconds` (3);

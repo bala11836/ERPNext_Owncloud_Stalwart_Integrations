@@ -54,7 +54,19 @@ for kernel_dir in "$root"/usr/lib/modules/*; do
   for d in $TC_DROP_MODULE_DIRS; do
     rm -rf "${kernel_dir:?}/$d"
   done
-  in_root depmod -a "$(basename "$kernel_dir")"
+  kver=$(basename "$kernel_dir")
+  # depmod quietly leaves out a dependency that was dropped, so a driver then fails only on real hardware (the
+  # first office PC lost its screen that way). Ask depmod for unknown symbols and stop the build when a driver the
+  # thin client needs is missing one.
+  in_root depmod -a -e -F "/boot/System.map-$kver" "$kver" 2> "$work/depmod.log" || true
+  broken=$(grep -E 'needs unknown symbol' "$work/depmod.log" | grep -E \
+    'kernel/drivers/(gpu|net/ethernet|hid|bluetooth|input|usb/(host|core)|video|acpi)/|kernel/net/bluetooth/' || true)
+  if [ -n "$broken" ]; then
+    echo "a needed driver lost a dependency to drop_module_dirs:" >&2
+    echo "$broken" | sed -E 's#^.*/kernel/#  kernel/#' | sort -u | head -20 >&2
+    exit 1
+  fi
+  echo "depmod: $(grep -c 'needs unknown symbol' "$work/depmod.log" || true) unknown-symbol warnings, none in needed drivers"
 done
 
 if [ "$TC_DROP_WIFI_FIRMWARE" = yes ]; then

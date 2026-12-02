@@ -13,9 +13,9 @@ print to the office printers.
 | Operator | building, trying and rolling out images; the boot server |
 | Owner | the go for a new image on the office's PCs; printers, browser rules and packages |
 
-*Status: trial (P166). The office's boot server is being set up on the phone system's server (2 December 2026); it
-will answer every office PC that starts from the network, and the PCs open the **test** Desk for now. No real PC has
-started from it yet.*
+*Status: trial (P166). The office's boot server runs on the phone system's server since 2 December 2026 and answers
+every office PC that starts from the network; the PCs open the **test** Desk for now. Checked with network-boot
+probes from the office network; no real PC has started from it yet.*
 
 ## 2. Setting it up from scratch
 

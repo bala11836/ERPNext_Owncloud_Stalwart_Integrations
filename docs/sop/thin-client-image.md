@@ -1,7 +1,7 @@
 # Thin clients: build, try and roll out an image, and when a PC will not start
 
-**Status:** *draft, applies when built* (P166 trial: the office boot server is being set up on the phone system's
-server; no real PC has started from it yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
+**Status:** in use for the trial (P166: the office boot server runs on the phone system's server since 2 December
+2026; no real PC has started from it yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
 
 ## Purpose
 
@@ -99,7 +99,10 @@ PCs instead; the office does not use it.)
 
 - Only the boot loaders are in the TFTP folder; the image folders are reachable from the office network only.
 - The dnsmasq instance is the proxy-only one rendered from the profile (`thinclient-dnsmasq.service`); the office
-  router still hands out the addresses.
+  router still hands out the addresses. A network-boot request from another machine on the office network gets two
+  answers: the router's, with an address, and the boot server's, with no address (0.0.0.0) and the "Thin client"
+  boot menu; asking the boot server on port 4011 then names `undionly.kpxe` (BIOS) or `ipxe.efi` (UEFI), and for
+  iPXE the `boot.ipxe` address.
 - The previous version is still on the boot server.
 
 ## Record

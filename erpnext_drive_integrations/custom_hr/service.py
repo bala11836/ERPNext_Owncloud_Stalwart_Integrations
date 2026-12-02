@@ -901,11 +901,6 @@ def self_correct(data):
     return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':bool(missing)}
 
 
-def self_checkout(data):
-    _own_from_key_phone('Check out with the phone that holds your key.')
-    return _self_checkout(data)
-
-
 def _own_from_key_phone(sentence):
     """P172: a person's own attendance (check-in, correction, check-out) from their key phone only."""
     from erpnext_drive_integrations.custom_hr import presence, presence_rules
@@ -913,11 +908,12 @@ def _own_from_key_phone(sentence):
         stop(sentence,presence_rules.PHONE_ONLY,frappe.PermissionError)
 
 
-def _self_checkout(data):
+def self_checkout(data):
     """The employee's own check-out: location inside the site's fence (or "no location", which is written on the
     check-out, only at a "Poor GPS site": owner, 2 December 2026, `location_needed` elsewhere) and the server's (or
     corrected) time; no selfie. `hr_confirmation_required` in the answer says whether this check-out itself waits for
     HR (4.6 on #225), not what the entry carries from its check-in."""
+    _own_from_key_phone('Check out with the phone that holds your key.')  # P172
     # The employee before the entry, as every other writer of an entry (lock_entry_for_submission): a check-out without
     # a location also counts under the employee's lock (attendance_exception.no_location_check).
     user=require_user();doc=lock_entry_for_submission(data.get('name'))

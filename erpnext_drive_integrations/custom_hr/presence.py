@@ -508,18 +508,24 @@ PAY_APP_CALLS = {
 }
 
 
-def _paying(path):
-    def call(**kwargs):
-        guard(rules.PAY, 'Payment Entry')
-        return frappe.call(frappe.get_attr(path), **kwargs)
-    return call
+PAY_APP_PATHS = {name: path for path, name in PAY_APP_CALLS.items()}
 
 
-for _path, _name in PAY_APP_CALLS.items():
-    _function = _paying(_path)
-    _function.__name__ = _name
-    _function.__doc__ = f'{_path}, on the key phone only (P172).'
-    globals()[_name] = _whitelist()(_function)
+def _pay_app_call(name, kwargs):
+    guard(rules.PAY, 'Payment Entry')
+    return frappe.call(frappe.get_attr(PAY_APP_PATHS[name]), **kwargs)
+
+
+@_whitelist()
+def pay_bulk_pay_and_submit(**kwargs):
+    """payment_integration_utils' bulk pay and submit, on the key phone only (P172)."""
+    return _pay_app_call('pay_bulk_pay_and_submit', kwargs)
+
+
+@_whitelist()
+def pay_make_payout_with_razorpayx(**kwargs):
+    """razorpayx_integration's payout of a submitted Payment Entry, on the key phone only (P172)."""
+    return _pay_app_call('pay_make_payout_with_razorpayx', kwargs)
 
 
 # When P118's entry points are switched off (cloud_features.notifications), these stand in for the routes that queue

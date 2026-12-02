@@ -247,4 +247,57 @@ class AlertsTest {
         assertEquals(listOf(Lead.INBOX, Lead.INBOX, Lead.CHAT, Lead.MAIL, Lead.CHAT, Lead.TASKS), Slot.entries.map { it.lead })
         assertEquals(Slot.entries.size, Slot.entries.map { it.id }.toSet().size)
     }
+
+    /** Sir's S5 (2 Dec): a `remove` lower than the shown alert's `seq` is a late removal of an earlier alert. */
+    @Test
+    fun aLateRemovalOfAnEarlierAlertIsIgnoredAndEqualOrHigherRemoves() {
+        fun decide(seq: String?) = signal("approval", *listOfNotNull("v" to "2", "mark" to mark(1), "about" to "attendance", seq?.let { "seq" to it }).toTypedArray())
+        fun gone(seq: String?) = signal("remove", *listOfNotNull("v" to "2", "mark" to mark(1), seq?.let { "seq" to it }).toTypedArray())
+        // Shown with seq 2000; the removal of the earlier alert (seq 1000) comes late: ignored.
+        val shown = run(decide("2000")).first
+        assertEquals(mapOf(mark(1) to 2000L), shown.seqs)
+        assertEquals(shown to AlertAction.Ignore, Alerts.handle(gone("1000"), shown))
+        // Equal or higher removes, and the seq goes with the alert.
+        for (seq in listOf("2000", "2001", "9223372036854775807")) assertEquals(AlertState() to AlertAction.Remove(Slot.DECIDE), Alerts.handle(gone(seq), shown))
+        // Compared as numbers, never as text: "999" < "2000" as numbers, though not as text.
+        assertEquals(AlertAction.Ignore, Alerts.handle(gone("999"), shown).second)
+        assertEquals(AlertAction.Ignore, Alerts.handle(gone("0001999"), shown).second)
+        // A removal without seq applies as before, and so does one for an alert shown without seq.
+        assertEquals(AlertAction.Remove(Slot.DECIDE), Alerts.handle(gone(null), shown).second)
+        val old = run(decide(null)).first
+        assertEquals(emptyMap<String, Long>(), old.seqs)
+        assertEquals(AlertAction.Remove(Slot.DECIDE), Alerts.handle(gone("1"), old).second)
+        // The same for work and for what came back.
+        for (kind in listOf("given", "returned")) {
+            val s = run(signal(kind, "v" to "2", "mark" to mark(2), "seq" to "50")).first
+            assertEquals(AlertAction.Ignore, Alerts.handle(signal("remove", "mark" to mark(2), "seq" to "49"), s).second)
+            assertTrue(Alerts.handle(signal("remove", "mark" to mark(2), "seq" to "50"), s).second is AlertAction.Remove)
+        }
+    }
+
+    /** Sir (2 Dec): the phone never hides a new alert because of an earlier removal; `waiting` corrects the list. */
+    @Test
+    fun aNewAlertIsShownWhateverWasRemovedBeforeAndADamagedSeqNeverRemoves() {
+        fun decide(seq: String) = signal("approval", "v" to "2", "mark" to mark(1), "about" to "attendance", "seq" to seq)
+        val removed = run(decide("2000"), signal("remove", "mark" to mark(1), "seq" to "2000")).first
+        assertEquals(AlertState(), removed)
+        // Even an alert with a lower seq than the removal is shown: the phone keeps no removed seqs.
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Attendance waiting", Strength.RING, item = mark(1), about = About.ATTENDANCE), Alerts.handle(decide("1500"), removed).second)
+        // Damaged: not digits, signed, too long, too large for 64 bits. A new alert still shows (without a seq kept);
+        // a damaged removal removes nothing.
+        val shown = run(decide("2000")).first
+        for (bad in listOf("", "12a", "-5", "+5", "1.5", " 12", "12345678901234567890", "9223372036854775808")) {
+            assertEquals(bad, Alerts.Seq.Damaged, Alerts.seq(mapOf("seq" to bad)))
+            val withBad = Alerts.handle(decide(bad), AlertState())
+            assertTrue(bad, withBad.second is AlertAction.Show)
+            assertEquals(bad, emptyMap<String, Long>(), withBad.first.seqs)
+            assertEquals(bad, shown to AlertAction.Ignore, Alerts.handle(signal("remove", "mark" to mark(1), "seq" to bad), shown))
+        }
+        assertEquals(Alerts.Seq.None, Alerts.seq(emptyMap()))
+        assertEquals(Alerts.Seq.Of(9223372036854775807L), Alerts.seq(mapOf("seq" to "9223372036854775807")))
+        // A reminder has no mark and no seq, and keeps none.
+        assertEquals(emptyMap<String, Long>(), run(signal("reminder", "count" to "2", "seq" to "5")).first.seqs)
+        // A newer alert for the same mark replaces the kept seq.
+        assertEquals(mapOf(mark(1) to 3000L), run(decide("2000"), decide("3000")).first.seqs)
+    }
 }

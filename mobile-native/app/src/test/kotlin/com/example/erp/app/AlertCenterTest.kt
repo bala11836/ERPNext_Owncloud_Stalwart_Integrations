@@ -395,4 +395,26 @@ class AlertCenterTest {
         assertNull(AlertCenter.placeAsked(app, Intent(own).putExtra(AlertCenter.OPEN_PLACE, "NOWHERE")))
         assertNull(AlertCenter.placeAsked(app, null))
     }
+
+    /** Sir's S5: the shown alert's seq is kept on the phone, so a late removal after a restart is still ignored. */
+    @Test
+    fun aLateRemovalIsIgnoredAlsoAfterTheAppWasClosedAndSignOutTakesTheSeqs() {
+        AlertCenter.receive(app, payment + ("seq" to "2000"))
+        assertEquals(setOf("$STAND_IN_PAYMENT=2000"), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).getStringSet("seqs", null))
+        AlertCenter.receive(app, decided + ("seq" to "1000"))
+        assertEquals("the late removal of the earlier alert is ignored", mapOf(1 to "Payment waiting", 101 to "Payment waiting"), shown())
+        AlertCenter.receive(app, decided + ("seq" to "x"))
+        assertEquals("a damaged seq removes nothing", setOf(1, 101), shown().keys)
+        AlertCenter.receive(app, decided + ("seq" to "2000"))
+        assertEquals(emptyMap<Int, String?>(), shown())
+        assertEquals(emptySet<String>(), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).getStringSet("seqs", null))
+        // A damaged kept entry is no entry: its removal applies.
+        AlertCenter.receive(app, payment)
+        app.getSharedPreferences("alerts", Context.MODE_PRIVATE).edit().putStringSet("seqs", setOf("$STAND_IN_PAYMENT=abc")).commit()
+        AlertCenter.receive(app, decided + ("seq" to "1"))
+        assertEquals(emptyMap<Int, String?>(), shown())
+        AlertCenter.receive(app, payment + ("seq" to "5"))
+        PhoneLock(app).forget()
+        assertEquals(emptyMap<String, Any?>(), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).all)
+    }
 }

@@ -221,7 +221,12 @@ object AlertCenter {
         // Approvals are known by the server's 32-character mark since signal shape v 2; an older 16-character one can
         // never be removed by a signal, so it is dropped instead of ringing for ever (review, 30 Nov).
         fun serverMarks(name: String) = marks(name).filter { MARK.matches(it) }.toSet()
-        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"))
+        // Each shown alert's `seq` as "mark=seq" (sir's S5); an entry that cannot be read is no entry: its removal applies.
+        val seqs = marks("seqs").mapNotNull { entry ->
+            val mark = entry.substringBefore('=')
+            (Alerts.seq(mapOf("seq" to entry.substringAfter('=', "")) ) as? Alerts.Seq.Of)?.takeIf { MARK.matches(mark) }?.let { mark to it.value }
+        }.toMap()
+        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"), seqs)
     }
 
     /**
@@ -278,6 +283,7 @@ object AlertCenter {
         if (after != before) prefs.edit(commit = true) {
             putStringSet("deciding", after.deciding); putStringSet("rejected", after.rejected); putStringSet("chats", after.chats)
             putInt("mails", after.mails); putInt("notices", after.notices); putStringSet("work", after.work)
+            putStringSet("seqs", after.seqs.map { (mark, seq) -> "$mark=$seq" }.toSet())
         }
         val manager = NotificationManagerCompat.from(context)
         when (action) {

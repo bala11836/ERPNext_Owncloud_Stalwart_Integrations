@@ -85,6 +85,11 @@ data class AlertState(
     val notices: Int = 0,
     /** Work given or overdue, by the server's mark, so its `remove` clears it. */
     val work: Set<String> = emptySet(),
+    /**
+     * The `seq` of each shown alert that came with one, by its mark (sir's S5, 2 Dec): a `remove` with a lower one is a
+     * late removal of an earlier alert for the same thing, and is ignored. An alert shown without `seq` has none here.
+     */
+    val seqs: Map<String, Long> = emptyMap(),
 )
 
 object Alerts {
@@ -109,6 +114,33 @@ object Alerts {
     /** A fingerprint of a chat's number, so the number itself is not kept. */
     private fun fingerprint(room: String): String =
         MessageDigest.getInstance("SHA-256").digest("room\n$room".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+
+    /**
+     * The order of a message for its mark (sir's S5, 2 Dec 2026): digits, the moment its waiting record was made in
+     * microseconds, compared as a 64-bit number, never as text or a time. [Seq.None]: the message has none (sent
+     * before that release); [Seq.Damaged]: not digits, or too large for 64 bits.
+     */
+    sealed interface Seq {
+        data object None : Seq
+        data object Damaged : Seq
+        data class Of(val value: Long) : Seq
+    }
+
+    fun seq(data: Map<String, String>): Seq {
+        val text = data["seq"] ?: return Seq.None
+        if (text.isEmpty() || text.length > 19 || !text.all { it in '0'..'9' }) return Seq.Damaged
+        return text.toLongOrNull()?.let { Seq.Of(it) } ?: Seq.Damaged
+    }
+
+    /** The shown alert's `seq` kept for [mark], or dropped when this one came without a usable one. */
+    private fun seqs(state: AlertState, mark: String?, data: Map<String, String>): Map<String, Long> {
+        if (mark == null) return state.seqs
+        return when (val seq = seq(data)) {
+            is Seq.Of -> state.seqs + (mark to seq.value)
+            // Shown without one (or with a damaged one): its removal applies as before.
+            else -> state.seqs - mark
+        }
+    }
 
     private fun number(text: String?, max: Int): Int? = text?.takeIf { it.length <= 6 && it.all { c -> c in '0'..'9' } && it.isNotEmpty() }?.toInt()?.coerceIn(0, max)
 
@@ -200,21 +232,22 @@ object Alerts {
                 // When this is the only thing waiting, the alert says its kind and can lead straight to it.
                 val only = mark != null && deciding == setOf(mark)
                 val words = if (only || deciding.isEmpty()) about(data)?.words ?: waitingWords(1) else waitingWords(deciding.size)
-                return state.copy(deciding = deciding) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only }, about = about(data).takeIf { only })
+                // An alert is shown as it comes, whatever was removed before it (sir, 2 Dec): `waiting` corrects the list.
+                return state.copy(deciding = deciding, seqs = seqs(state, mark.takeIf { it in deciding }, data)) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only }, about = about(data).takeIf { only })
             }
             "returned" -> {
                 val mark = mark(data)
                 val rejected = if (mark == null || state.rejected.size >= MAX_MARKS) state.rejected else state.rejected + mark
                 // The only one: a tap opens it in Inbox, where "what waits for me" lists it by the same mark (b11).
                 val only = mark != null && rejected == setOf(mark)
-                return state.copy(rejected = rejected) to AlertAction.Show(Slot.REJECTED, rejectedWords(rejected.size), Strength.ALERT, item = mark.takeIf { only }, about = about(data).takeIf { only })
+                return state.copy(rejected = rejected, seqs = seqs(state, mark.takeIf { it in rejected }, data)) to AlertAction.Show(Slot.REJECTED, rejectedWords(rejected.size), Strength.ALERT, item = mark.takeIf { only }, about = about(data).takeIf { only })
             }
             // Work for the person (the owner, 29 Nov: Tasks, normal sound, never a ring). "What waits for me" does not
             // list work, so the tap leads to Tasks, not to one task.
             "given", "overdue" -> {
                 val mark = mark(data)
                 val work = if (mark == null || state.work.size >= MAX_MARKS) state.work else state.work + mark
-                return state.copy(work = work) to AlertAction.Show(Slot.WORK, workWords(work.size, kind), Strength.ALERT)
+                return state.copy(work = work, seqs = seqs(state, mark.takeIf { it in work }, data)) to AlertAction.Show(Slot.WORK, workWords(work.size, kind), Strength.ALERT)
             }
             "reminder" -> {
                 val count = number(data["count"], MAX_COUNT) ?: return state to AlertAction.Ignore
@@ -223,18 +256,27 @@ object Alerts {
             }
             "remove" -> {
                 val mark = mark(data) ?: return state to AlertAction.Ignore
+                // Sir's S5 (2 Dec): a lower `seq` than the shown alert's is a late removal of an earlier alert: ignored.
+                // Equal or higher removes; none, or an alert shown without one, applies as before. A damaged `seq` never
+                // removes anything (fail safe: an alert too many, never one lost).
+                when (val seq = seq(data)) {
+                    Seq.Damaged -> return state to AlertAction.Ignore
+                    is Seq.Of -> state.seqs[mark]?.let { shown -> if (seq.value < shown) return state to AlertAction.Ignore }
+                    Seq.None -> Unit
+                }
+                val seqs = state.seqs - mark
                 return when (mark) {
                     in state.deciding -> {
                         val left = state.deciding - mark
-                        state.copy(deciding = left) to if (left.isEmpty()) AlertAction.Remove(Slot.DECIDE) else AlertAction.Show(Slot.DECIDE, waitingWords(left.size), Strength.QUIET)
+                        state.copy(deciding = left, seqs = seqs) to if (left.isEmpty()) AlertAction.Remove(Slot.DECIDE) else AlertAction.Show(Slot.DECIDE, waitingWords(left.size), Strength.QUIET)
                     }
                     in state.rejected -> {
                         val left = state.rejected - mark
-                        state.copy(rejected = left) to if (left.isEmpty()) AlertAction.Remove(Slot.REJECTED) else AlertAction.Show(Slot.REJECTED, rejectedWords(left.size), Strength.QUIET)
+                        state.copy(rejected = left, seqs = seqs) to if (left.isEmpty()) AlertAction.Remove(Slot.REJECTED) else AlertAction.Show(Slot.REJECTED, rejectedWords(left.size), Strength.QUIET)
                     }
                     in state.work -> {
                         val left = state.work - mark
-                        state.copy(work = left) to if (left.isEmpty()) AlertAction.Remove(Slot.WORK) else AlertAction.Show(Slot.WORK, workWords(left.size), Strength.QUIET)
+                        state.copy(work = left, seqs = seqs) to if (left.isEmpty()) AlertAction.Remove(Slot.WORK) else AlertAction.Show(Slot.WORK, workWords(left.size), Strength.QUIET)
                     }
                     else -> state to AlertAction.Ignore
                 }

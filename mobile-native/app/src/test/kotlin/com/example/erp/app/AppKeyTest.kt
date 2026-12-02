@@ -25,7 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * One test per app row of the path table in `AppKey.kt` (PK15-PK24, PK28), against a software chip: the computer has no
+ * One test per app row of the path table in `AppKey.kt` (PK15-PK24, PK28-PK31), against a software chip: the computer has no
  * key store. Only a real phone shows the attestation chain, StrongBox, the fingerprint question and the chip
  * destroying a key when a fingerprint is added.
  */
@@ -35,10 +35,11 @@ class AppKeyTest {
     private val app = RuntimeEnvironment.getApplication()
     private val chip = SoftChip()
     private var lockKey = true
-    private val key = AppKey(app, chip) { lockKey }
     private val rp = "example.com"
     private val web = "https://$rp"
     private val scope = KeyScope.of(rp)!!
+    private var scopeInUse: KeyScope? = scope
+    private val key = AppKey(app, chip, lockReady = { lockKey }, scope = { scopeInUse })
     private var asked = 0
     private val titles = mutableListOf<String>()
 
@@ -87,7 +88,7 @@ class AppKeyTest {
     fun pk15AKeyIsMadeWithTheClientDataHashInItsAttestation() {
         val made = (make() as KeyOutcome.Done).value
         val alias = AppKey.PREFIX + WebAuthn.b64url(made.credentialId)
-        assertEquals(16, made.credentialId.size)
+        assertEquals("the contract's 32 random bytes", 32, made.credentialId.size)
         assertEquals(setOf(alias), chip.keys.keys)
         assertArrayEquals("the attestation challenge is the client data's hash", create().clientData.hash, chip.challenges[alias])
         assertEquals(WebAuthn.FLAGS_MADE, made.authenticatorData[32])
@@ -156,7 +157,6 @@ class AppKeyTest {
         assertEquals(KeyOutcome.Gone, signIn(get()))
         make()
         assertEquals("not one the server names", KeyOutcome.Gone, signIn(get(ByteArray(16) { 9 })))
-        assertEquals(KeyOutcome.Gone, signIn(GetRequest.fromHybrid(KeyScope.of("other.example")!!, "other.example", ByteArray(32), emptyList())!!))
         assertEquals("only the making asked", 1, asked)
     }
 
@@ -181,6 +181,76 @@ class AppKeyTest {
         assertEquals(AppKey.CHIP, (signIn(get()) as KeyOutcome.Trouble).sentence)
         assertEquals(1, chip.keys.size)
         assertEquals(1, records().size)
+    }
+
+    @Test
+    fun pk29AServerThatTookTheNewKeyWhoseAnswerWasLostIsBelieved() {
+        val a = registered()
+        val b = (make() as KeyOutcome.Done).value // the server took it; the answer never came, confirmed() never ran
+        // At making: the server names B as held. Still AlreadyRegistered, but B is now confirmed and A gone.
+        assertEquals(KeyOutcome.AlreadyRegistered, make(request = create(excluded = listOf(b.credentialId))))
+        assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
+        assertArrayEquals("a sign-in naming no keys signs with B", b.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
+        assertEquals(KeyOutcome.Gone, signIn(get(a.credentialId)))
+    }
+
+    @Test
+    fun pk29ASignInNamingTheNewKeyConfirmsIt() {
+        val a = registered()
+        val b = (make() as KeyOutcome.Done).value
+        assertArrayEquals("both named: B signs, not two keys", b.credentialId, (signIn(get(a.credentialId, b.credentialId)) as KeyOutcome.Done).value.credentialId)
+        assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
+        assertEquals(mapOf(WebAuthn.b64url(b.credentialId) to "$rp AQ"), records())
+    }
+
+    @Test
+    fun pk29ANewKeyTheServersListLeavesOutWasNeverTakenAndGoes() {
+        val a = registered()
+        val b = (make() as KeyOutcome.Done).value // never taken: the next invitation's list names only A
+        val c = (make(request = create(excluded = listOf(ByteArray(32) { 8 }))) as KeyOutcome.Done).value
+        assertEquals("B went, A and the new C stay", setOf(a, c).map { AppKey.PREFIX + WebAuthn.b64url(it.credentialId) }.toSet(), chip.keys.keys)
+        assertTrue(!key.confirmed(b.credentialId))
+    }
+
+    @Test
+    fun confirmingRemovesEachOlderRecordBeforeItsKeyAndMarksTheNewKeyLast() {
+        val a = registered()
+        val b = (make() as KeyOutcome.Done).value
+        val prefs = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE)
+        val seen = mutableListOf<String>()
+        chip.onDelete = { alias ->
+            seen += "record of the deleted key: " + prefs.getString(alias.removePrefix(AppKey.PREFIX), null)
+            seen += "the new key: " + prefs.getString(WebAuthn.b64url(b.credentialId), null)
+        }
+        assertTrue(key.confirmed(b.credentialId))
+        assertEquals(listOf("record of the deleted key: null", "the new key: $rp AQ new"), seen)
+        assertEquals("$rp AQ", prefs.getString(WebAuthn.b64url(b.credentialId), null))
+        assertTrue(AppKey.PREFIX + WebAuthn.b64url(a.credentialId) !in chip.keys)
+    }
+
+    @Test
+    fun pk30AnotherRelyingPartyIsRefusedBeforeTheChipIsAsked() {
+        registered()
+        val callsBefore = chip.calls
+        val askedBefore = asked
+        val other = KeyScope.of("other.example")!!
+        val make = make(request = CreateRequest.fromHybrid(other, "other.example", ByteArray(32), byteArrayOf(1), listOf(-7L), emptyList())!!)
+        assertEquals(AppKey.WRONG_SERVICE, (make as KeyOutcome.Trouble).sentence)
+        assertEquals(AppKey.WRONG_SERVICE, (signIn(GetRequest.fromHybrid(other, "other.example", ByteArray(32), emptyList())!!) as KeyOutcome.Trouble).sentence)
+        scopeInUse = null
+        assertEquals("no sign-in host set", AppKey.WRONG_SERVICE, (signIn(get()) as KeyOutcome.Trouble).sentence)
+        assertEquals(AppKey.WRONG_SERVICE, (make() as KeyOutcome.Trouble).sentence)
+        assertEquals("no chip call", callsBefore, chip.calls)
+        assertEquals("no fingerprint asked", askedBefore, asked)
+    }
+
+    @Test
+    fun pk31AKeyTheServerRefusedIsDiscarded() {
+        val made = (make() as KeyOutcome.Done).value
+        assertTrue(key.discard(made.credentialId))
+        assertTrue(chip.keys.isEmpty())
+        assertTrue(records().isEmpty())
+        assertTrue(!key.discard(made.credentialId))
     }
 
     @Test
@@ -226,7 +296,7 @@ class AppKeyTest {
 class AppKeyRequestTest {
     private val app = RuntimeEnvironment.getApplication()
     private val chip = SoftChip()
-    private val key = AppKey(app, chip) { true }
+    private val key = AppKey(app, chip, lockReady = { true }, scope = { KeyScope.of("example.com") })
     private val scope = KeyScope.of("example.com")!!
     private var asked = 0
     private val touch: AskFingerprint = { _, signature, done, onMatch ->
@@ -246,10 +316,11 @@ class AppKeyRequestTest {
         assertEquals(1, asked)
         assertEquals(KeyOutcome.AlreadyRegistered, make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(held.credentialId))!!))
         assertEquals(KeyOutcome.NotSupported, make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-257L), emptyList())!!))
+        assertTrue("an empty list means ES256 is taken", CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(2), emptyList(), emptyList())!!.takesEs256)
         assertEquals("no fingerprint asked, nothing made", 1, asked)
         assertEquals(1, chip.keys.size)
         // Another key named as registered (from another phone) does not stop this one.
-        assertTrue(make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(ByteArray(16) { 5 }))!!) is KeyOutcome.Done)
+        assertTrue(make(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), listOf(ByteArray(32) { 5 }))!!) is KeyOutcome.Done)
     }
 
     @Test
@@ -273,10 +344,13 @@ private class SoftChip : KeyChip {
     val destroyed = mutableSetOf<String>()
     var failMaking = false
     var failSigning = false
+    var calls = 0
+    var onDelete: (String) -> Unit = {}
 
     fun pair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
 
     override fun make(alias: String, challenge: ByteArray): Pair<ECPublicKey, List<ByteArray>> {
+        calls++
         if (failMaking) throw ProviderException("the chip failed")
         val pair = pair()
         keys[alias] = pair
@@ -285,12 +359,14 @@ private class SoftChip : KeyChip {
     }
 
     override fun signer(alias: String): Signature? {
+        calls++
         if (failSigning) throw ProviderException("the chip failed")
         if (alias in destroyed) throw KeyPermanentlyInvalidatedException()
         return keys[alias]?.let { Signature.getInstance("SHA256withECDSA").apply { initSign(it.private) } }
     }
 
     override fun delete(alias: String) {
+        onDelete(alias)
         keys.remove(alias)
     }
 

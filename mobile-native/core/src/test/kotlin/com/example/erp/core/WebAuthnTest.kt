@@ -83,12 +83,13 @@ class WebAuthnTest {
         val signed = hexOf(WebAuthn.attestationObject(ByteArray(37), byteArrayOf(9), listOf(byteArrayOf(7))))
         assertTrue(signed.startsWith("a363666d746b616e64726f69642d6b6579" + "6761747453746d74a363616c672663736967410963783563814107"))
         assertEquals("__79BA", WebAuthn.b64url(byteArrayOf(-1, -2, -3, 4)))
-        // The trial's siteMayUse cases, through the rule that decides here (PK1, PK2).
-        assertNotNull(create(rpId = "example.org", origin = "https://" + "example.org"))
-        assertNotNull(create(rpId = "example.org", origin = "https://" + "login.example.org"))
-        assertNull(create(rpId = "example.org", origin = "https://" + "evilexample.org"))
-        assertNull(create(rpId = "login.example.org", origin = "https://" + "example.org"))
-        for (bare in listOf("", "org", ".org")) assertNull(bare, create(rpId = bare, origin = "https://" + "example.org"))
+        // The trial's siteMayUse cases, through the rule that decides for a verified caller here (PK1, PK2).
+        val org = KeyScope.of("example.org")!!
+        assertNotNull(CreateRequest.supplied(org, "example.org", "https://" + "example.org", ByteArray(32), user, es256, none))
+        assertNotNull(CreateRequest.supplied(org, "example.org", "https://" + "login.example.org", ByteArray(32), user, es256, none))
+        assertNull(CreateRequest.supplied(org, "example.org", "https://" + "evilexample.org", ByteArray(32), user, es256, none))
+        assertNull(CreateRequest.supplied(KeyScope.of("login.example.org")!!, "login.example.org", "https://" + "example.org", ByteArray(32), user, es256, none))
+        for (bare in listOf("", "org", ".org")) assertNull(bare, KeyScope.of(bare))
     }
 
     @Test
@@ -104,25 +105,25 @@ class WebAuthnTest {
     }
 
     @Test
-    fun pk2OriginIsTheRelyingPartysOwnOrAnAndroidApp() {
-        val app = WebAuthn.APK_ORIGIN + "A".repeat(42) + "_"
-        for (good in listOf(web, "https://" + "sign-in.$rp", "https://$rp:8443", app)) assertNotNull(good, create(origin = good))
-        for (bad in listOf("http://$rp", "https://" + "not$rp", "https://$rp.evil.example", "https://$rp//", "https://$rp:", "https://$rp:123456",
-            "https://$rp:443", "https://$rp:0", "https://$rp:08443", "https://$rp:65536",
-            "https://" + "user@$rp", "https://", WebAuthn.APK_ORIGIN + "A".repeat(42), WebAuthn.APK_ORIGIN + "A".repeat(42) + "=", "android:$rp", "")) {
+    fun pk2OriginIsExactlyTheSignInHostsOwnOrAVerifiedWebsitesOn() {
+        // Where the app writes the client data (enrolment, its own sign-in): exactly https://<sign-in host> (contract 3).
+        assertNotNull(create(origin = web))
+        assertNotNull(GetRequest.own(scope, rp, web, challenge, none))
+        val apk = "android:apk-key-hash:" + "A".repeat(43)
+        for (bad in listOf("https://" + "sign-in.$rp", "https://$rp:8443", "$web/", apk, "http://$rp", "https://" + "not$rp", "")) {
             assertNull(bad, create(origin = bad))
-            assertNull(bad, GetRequest.own(scope, rp, bad, challenge, emptyList()))
-            assertNull(bad, CreateRequest.supplied(scope, rp, bad, ByteArray(32), user, es256, none))
+            assertNull(bad, GetRequest.own(scope, rp, bad, challenge, none))
         }
-        // A browser's verified origin is a website: an app origin is never taken from a caller.
-        assertNull(CreateRequest.supplied(scope, rp, app, ByteArray(32), user, es256, none))
-        // One trailing "/" from a verified caller (Credential Manager may hand it) is dropped before the comparison;
-        // where the app writes the client data itself, it is refused.
-        assertNotNull(CreateRequest.supplied(scope, rp, "$web/", ByteArray(32), user, es256, none))
-        assertNotNull(GetRequest.supplied(scope, rp, "https://" + "sign-in.$rp/", ByteArray(32), none))
-        assertNotNull(GetRequest.supplied(scope, rp, web, ByteArray(32), none))
-        assertNull(create(origin = "$web/"))
-        assertNull(GetRequest.supplied(scope, rp, "$web//", ByteArray(32), none))
+        // A verified caller's origin: https on the relying party or below it, one trailing "/" dropped.
+        for (good in listOf(web, "https://" + "sign-in.$rp", "https://$rp:8443", "$web/", "https://" + "sign-in.$rp/")) {
+            assertNotNull(good, CreateRequest.supplied(scope, rp, good, ByteArray(32), user, es256, none))
+            assertNotNull(good, GetRequest.supplied(scope, rp, good, ByteArray(32), none))
+        }
+        for (bad in listOf("http://$rp", "https://" + "not$rp", "https://$rp.evil.example", "https://$rp//", "https://$rp:", "https://$rp:123456",
+            "https://$rp:443", "https://$rp:0", "https://$rp:08443", "https://$rp:65536", "https://" + "user@$rp", "https://", apk, "android:$rp", "")) {
+            assertNull(bad, CreateRequest.supplied(scope, rp, bad, ByteArray(32), user, es256, none))
+            assertNull(bad, GetRequest.supplied(scope, rp, bad, ByteArray(32), none))
+        }
     }
 
     @Test
@@ -325,7 +326,7 @@ class WebAuthnTest {
         assertTrue(request.excludes(held))
         assertTrue(!request.excludes(ByteArray(16) { 7 }))
         assertTrue(!CreateRequest.own(scope, rp, web, challenge, user, listOf(-257L), none)!!.takesEs256)
-        assertTrue(!CreateRequest.fromHybrid(scope, rp, ByteArray(32), user, emptyList(), none)!!.takesEs256)
+        assertTrue("an empty list means ES256 and RS256", CreateRequest.fromHybrid(scope, rp, ByteArray(32), user, emptyList(), none)!!.takesEs256)
         assertNull(CreateRequest.own(scope, rp, web, challenge, user, es256, listOf(ByteArray(1024))))
     }
 

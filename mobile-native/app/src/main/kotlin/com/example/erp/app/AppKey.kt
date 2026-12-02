@@ -78,8 +78,8 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  *
  * Called by nothing yet: the sign-in route (the passkey service on Android 14+, the app signing in for itself, or
  * the own QR route of sir's trial) calls [makeCredential] and [getAssertion] once sir's contract is posted. Nothing
- * here goes to the network. Aligned with sir's P82 trial (`Keys.kt`, `Store.kt`, `CreateActivity.kt`): 16 random
- * bytes as the credential ID, the key named `passkey-<ID>`, the public details only in a plain file.
+ * here goes to the network. Aligned with sir's P82 trial (`Keys.kt`, `Store.kt`, `CreateActivity.kt`) and contract: 32 random
+ * bytes as the credential ID (the contract's recommendation; the trial used 16), the key named `passkey-<ID>`, the public details only in a plain file.
  *
  * Path table (`AppKeyTest`; the bytes' rows PK1-PK14 are in core `WebAuthn`):
  *
@@ -95,14 +95,22 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK22 | two keys of the same relying party, and the server names none | Trouble, nothing signed |
  * | PK23 | sign-out, a different person, the set misses, a new fingerprint (`PhoneLock.forget` and `erase`) | every sign-in key and record deleted, also a key without a record; the lock's own key untouched here |
  * | PK24 | a damaged record | Trouble, nothing signed; cleared when a new key is confirmed |
- * | PK28 | the server names a key held here as registered, or takes no ES256 | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
+ * | PK28 | the server names a key held here as registered, or takes no ES256 (an empty list means ES256 is taken) | AlreadyRegistered / NotSupported, nothing made, no fingerprint asked |
+ * | PK29 | the server names a new key (sign-in list, or excluded at making): it took it, the answer was lost | the key confirmed first, the older one gone; at making still AlreadyRegistered; a new key the server's exclude list leaves out was never taken and goes |
+ * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
+ * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
  * the app's package and signing key), StrongBox, the fingerprint question, and the chip destroying the key when a
  * fingerprint is added.
  */
 @SuppressLint("UseKtx") // the suggested form hides whether a record was written
-class AppKey internal constructor(context: Context, private val chip: KeyChip, private val lockReady: () -> Boolean) {
+class AppKey internal constructor(
+    context: Context,
+    private val chip: KeyChip,
+    private val lockReady: () -> Boolean,
+    private val scope: () -> KeyScope? = { AppKey.scope() },
+) {
     constructor(context: Context) : this(context, KeystoreChip(context), { PhoneLock.hasKey(context) })
 
     private val app = context.applicationContext
@@ -121,10 +129,20 @@ class AppKey internal constructor(context: Context, private val chip: KeyChip, p
     }
 
     internal fun makeCredential(request: CreateRequest, ask: AskFingerprint, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) {
+        // PK25 again, here: only this build's sign-in host, before any chip call or fingerprint question.
+        if (request.rpId != scope()?.rpId) return done(KeyOutcome.Trouble(WRONG_SERVICE))
         // PK16: the sign-in key's misses count in the lock's row, so it is made only beside a lock key.
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
         if (!request.takesEs256) return done(KeyOutcome.NotSupported)
-        if (stored().any { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }) return done(KeyOutcome.AlreadyRegistered)
+        val mine = stored().filter { !it.damaged && it.rpId == request.rpId }
+        val excluded = mine.filter { request.excludes(it.credentialId) }
+        if (excluded.isNotEmpty()) {
+            // PK29: the server already holds a key made here, so it took a new key whose answer was lost: confirm it.
+            excluded.firstOrNull { it.fresh }?.let { confirmed(it.credentialId) }
+            return done(KeyOutcome.AlreadyRegistered)
+        }
+        // A new key the server does not name was never accepted; the server removed it when this invitation opened.
+        mine.filter { it.fresh && it.userHandle.contentEquals(request.userHandle) && request.excluded.isNotEmpty() }.forEach { forgetOne(it.name) }
         val hash = request.clientData.hash
         val credentialId = ByteArray(ID_BYTES).also { SecureRandom().nextBytes(it) }
         val alias = PREFIX + WebAuthn.b64url(credentialId)
@@ -166,13 +184,25 @@ class AppKey internal constructor(context: Context, private val chip: KeyChip, p
     fun confirmed(credentialId: ByteArray): Boolean {
         val held = stored()
         val key = held.firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
-        if (!records.edit().putString(key.name, key.rpId + " " + WebAuthn.b64url(key.userHandle)).commit()) return false
+        // The older keys first (each record before its chip key), the new key marked confirmed last: a stop half-way
+        // leaves the new key still new, and the next confirmation finishes the job.
         held.filter { it.damaged || (it !== key && it.rpId == key.rpId && it.userHandle.contentEquals(key.userHandle)) }.forEach { forgetOne(it.name) }
+        return records.edit().putString(key.name, key.rpId + " " + WebAuthn.b64url(key.userHandle)).commit()
+    }
+
+    /** The server refused this key (`APP_KEY_REFUSED`): the contract says delete it here too. False when it is not here. */
+    fun discard(credentialId: ByteArray): Boolean {
+        val key = stored().firstOrNull { !it.damaged && it.credentialId.contentEquals(credentialId) } ?: return false
+        forgetOne(key.name)
         return true
     }
 
     internal fun getAssertion(request: GetRequest, ask: AskFingerprint, title: String = SIGN, done: (KeyOutcome<Asserted>) -> Unit) {
+        if (request.rpId != scope()?.rpId) return done(KeyOutcome.Trouble(WRONG_SERVICE))
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
+        // PK29: the server names a new key, so it took it (the answer was lost, or the app stopped): confirm it first.
+        stored().firstOrNull { !it.damaged && it.fresh && it.rpId == request.rpId && request.allowCredentials.any { id -> id.contentEquals(it.credentialId) } }
+            ?.let { confirmed(it.credentialId) }
         val held = stored()
         // A key not yet confirmed signs only when the server names it, or when it is the only one (the first key).
         val named = held.filter { !it.damaged && it.rpId == request.rpId && request.allows(it.credentialId) }
@@ -223,9 +253,10 @@ class AppKey internal constructor(context: Context, private val chip: KeyChip, p
         if (!records.edit().clear().commit()) Log.e(TAG, "the sign-in key records could not be cleared")
     }
 
+    /** The record first, then the chip key: a stop in between leaves an unusable key that the next wipe finds. */
     private fun forgetOne(name: String) {
-        deleteKey(PREFIX + name)
         if (!records.edit().remove(name).commit()) Log.e(TAG, "a sign-in key record could not be removed")
+        deleteKey(PREFIX + name)
     }
 
     private fun deleteKey(alias: String) {
@@ -273,13 +304,14 @@ class AppKey internal constructor(context: Context, private val chip: KeyChip, p
     companion object {
         const val FILE = "app-key"
         const val PREFIX = "passkey-"
-        private const val ID_BYTES = 16
+        private const val ID_BYTES = 32 // the contract's recommendation (16 to 1023 allowed)
         private const val TAG = "AppKey"
         const val MAKE = "Make your sign-in key"
         const val SIGN = "Sign in with your fingerprint"
         const val SIGN_ON_COMPUTER = "Sign in on the computer"
         private const val NEW = "new"
         const val NO_LOCK = "Make your fingerprint key for this app first, then try again."
+        const val WRONG_SERVICE = "This sign-in is not for this app's sign-in service, so the key was not used."
         const val NOT_MADE = "This phone could not lock a sign-in key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."
         const val NOT_KEPT = "This phone could not keep your sign-in key. Free some space on the phone and try again."
         const val CHIP = "The phone's secure chip did not answer. Restart the phone and try again."

@@ -33,7 +33,7 @@ import java.util.Base64
  * | Row  | Way in | Result |
  * |:--|:--|:--|
  * | PK1  | relying-party ID not a lower-case host name with a dot (scheme, path, port, upper case, empty label, an IP, a bare ending) | refused: no request |
- * | PK2  | origin not https on that host or below it, and (only where the app writes the client data) not an Android app origin; an explicit port 443 or 0; a verified caller's origin may end in one "/" | refused; the "/" is dropped before the comparison |
+ * | PK2  | where the app writes the client data: an origin other than exactly `https://<sign-in host>` (the contract: authentik compares it with its own address and refuses an Android app origin); a verified caller's: not https on that host or below it, or an explicit port 443 or 0 (one trailing "/" is dropped first) | refused |
  * | PK3  | challenge shorter than 16 or longer than 1024 bytes | refused |
  * | PK4  | user handle empty or longer than 64 bytes | refused |
  * | PK5  | AAGUID missing, not 8-4-4-4-12 hex, or all zero | refused; a good one is its 16 bytes in order |
@@ -67,7 +67,6 @@ object WebAuthn {
     /** User present and user verified only. */
     const val FLAGS_SIGNED: Byte = 0x05
 
-    const val APK_ORIGIN = "android:apk-key-hash:"
     private const val HTTPS = "https://"
     private val COUNTER = ByteArray(4)
     private val P256_ORDER = BigInteger("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", 16)
@@ -100,17 +99,15 @@ object WebAuthn {
         }
     }
 
+    /** PK2: where the app writes the client data, the origin is exactly the sign-in host's own (P82 contract, 3). */
+    fun ownOriginOk(origin: String, rpId: String): Boolean = rpIdOk(rpId) && origin == HTTPS + rpId
+
     /**
-     * PK2: the relying party's own https origin (or one below it), or, when the app writes the client data itself, an
-     * Android app's origin. A [verifiedCaller]'s origin is a website's, never an app's.
+     * PK2: a verified caller's origin (a website's, never an app's): https on the relying party or below it. Credential
+     * Manager may hand it with a trailing "/": one is dropped, never more.
      */
-    fun originOk(origin: String, rpId: String, verifiedCaller: Boolean = false): Boolean {
-        if (!verifiedCaller && origin.startsWith(APK_ORIGIN)) {
-            val hash = origin.removePrefix(APK_ORIGIN)
-            return hash.length == 43 && hash.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' }
-        }
-        // A verified caller (Credential Manager) may hand its origin with a trailing "/": one is dropped there, never elsewhere.
-        val web = if (verifiedCaller) origin.removeSuffix("/") else origin
+    fun originOk(origin: String, rpId: String): Boolean {
+        val web = origin.removeSuffix("/")
         if (!web.startsWith(HTTPS)) return false
         val authority = web.removePrefix(HTTPS)
         val host = authority.substringBefore(':')
@@ -209,13 +206,13 @@ class ClientData private constructor(val json: ByteArray?, val hash: ByteArray) 
     companion object {
         /** PK2, PK3, PK6: the app writes it (it signs in for itself). */
         internal fun own(type: String, rpId: String, origin: String, challenge: ByteArray): ClientData? {
-            if (!WebAuthn.originOk(origin, rpId) || challenge.size !in 16..1024) return null
+            if (!WebAuthn.ownOriginOk(origin, rpId) || challenge.size !in 16..1024) return null
             return WebAuthn.clientData(type, challenge, origin).let { ClientData(it, WebAuthn.sha256(it)) }
         }
 
         /** PK2, PK7: a caller Android verified hands its hash and its origin, which must be the relying party's. */
         internal fun supplied(rpId: String, verifiedOrigin: String, hash: ByteArray): ClientData? =
-            if (WebAuthn.originOk(verifiedOrigin, rpId, verifiedCaller = true)) fromHybrid(hash) else null
+            if (WebAuthn.originOk(verifiedOrigin, rpId)) fromHybrid(hash) else null
 
         /** PK7: the computer's browser on the app's own QR route hands its hash; it checks its origin itself. */
         internal fun fromHybrid(hash: ByteArray): ClientData? = if (hash.size == 32) ClientData(null, hash.copyOf()) else null
@@ -235,8 +232,8 @@ class CreateRequest private constructor(
     val algorithms: List<Long>,
     val excluded: List<ByteArray>,
 ) {
-    /** The server takes the only kind of key this app makes. */
-    val takesEs256: Boolean get() = WebAuthn.ES256 in algorithms
+    /** The server takes the only kind of key this app makes; an empty list means ES256 and RS256 (WebAuthn L3 5.1.3). */
+    val takesEs256: Boolean get() = algorithms.isEmpty() || WebAuthn.ES256 in algorithms
 
     fun excludes(credentialId: ByteArray): Boolean = excluded.any { it.contentEquals(credentialId) }
 

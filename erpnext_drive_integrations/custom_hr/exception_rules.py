@@ -11,7 +11,11 @@ supervisor who marked many workers by hand in a rolling seven days; no entry, at
 days). Both are reviewed and closed the same way. A rejection's review may link the HR Attendance that HR recorded
 when it found the worker did work (`attendance_record`, with a short `correction_reason`).
 
-This module holds what can be decided without a site: the two admin settings with their defaults and ranges (one
+A third kind (owner, 2 December 2026, the developer's 1.12 on #225): a **No-location review**, a person whose own
+check-ins without a location reached `no_location_review_count` in a rolling seven days; no entry, at most one per
+person in seven days, reviewed by whom the approval screen names (`no_location_review_approver`).
+
+This module holds what can be decided without a site: the admin settings with their defaults and ranges (one
 place; checked when **Field Attendance Exception Settings** is saved), who may review an exception, what a review
 may change, when a reminder is due, and the alert texts, which carry no person's name.
 """
@@ -30,13 +34,19 @@ NOT_CLOSED = (OPEN, UNDER_REVIEW)
 ACTION_LIMIT = 2000
 CORRECTION_LIMIT = 500
 REJECTION, SUPERVISOR_REVIEW = 'Rejection', 'Supervisor review'
-KINDS = (REJECTION, SUPERVISOR_REVIEW)
+# Owner, 2 December 2026 (the developer's 1.12 on #225): a person who checked in themselves without a location many
+# times in a rolling seven days. Reviewed by whom the approval screen names, as a supervisor review is.
+NO_LOCATION_REVIEW = 'No-location review'
+KINDS = (REJECTION, SUPERVISOR_REVIEW, NO_LOCATION_REVIEW)
+# The kinds the approval screen names a reviewer for (approval_rules.ITEMS), by kind.
+SCREEN_ITEM = {SUPERVISOR_REVIEW: 'supervisor_review', NO_LOCATION_REVIEW: 'no_location_review'}
 SUPERVISOR_WINDOW = timedelta(days=7)  # a supervisor review is opened at most once per supervisor in this time
+NO_LOCATION_WINDOW = timedelta(days=7)  # rolling 7 days; a no-location review at most once per person in this time
 
 # What opened the exception; a review never changes it (in the Desk form or through the app).
 FIXED = ('kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
          'rejected_by', 'rejected_at', 'rejection_remarks', 'opened_at', 'supervisor', 'window_from', 'window_to',
-         'hand_marks', 'team_marks', 'hand_mark_percent')
+         'hand_marks', 'team_marks', 'hand_mark_percent', 'no_location_check_ins')
 
 # ---------- the admin settings: defaults and ranges, in one place ----------
 # Who reviews is no setting any more (P159; owner, 1 December 2026): a rejection's exception is the project manager's
@@ -45,11 +55,41 @@ FIXED = ('kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employ
 # every so many days while it stays open. Three days: long enough to look into a lapse, short enough that it is not
 # forgotten within the week.
 REMINDER_DAYS_DEFAULT, REMINDER_DAYS_LOW, REMINDER_DAYS_HIGH = 3, 1, 14
+# How many of a person's own check-ins without a location in a rolling 7 days open a no-location review (owner,
+# 2 December 2026, 1.12). Three: one or two days a week without a fix pass quietly (a phone that lost its fix, a
+# tunnel shift); a third in the same week is a pattern someone should look at. At most 7 (one a day): above that the
+# review could never open for a person on one shift a day.
+NO_LOCATION_DEFAULT, NO_LOCATION_LOW, NO_LOCATION_HIGH = 3, 1, 7
 
 SETTINGS = (
     {'key': 'reminder_days', 'label': 'Days an exception may stay open before a reminder',
      'default': REMINDER_DAYS_DEFAULT, 'range': f'{REMINDER_DAYS_LOW} to {REMINDER_DAYS_HIGH}'},
+    {'key': 'no_location_review_count', 'label': 'Own check-ins without a location in 7 days that open a review',
+     'default': NO_LOCATION_DEFAULT, 'range': f'{NO_LOCATION_LOW} to {NO_LOCATION_HIGH}'},
 )
+
+
+def _whole(value, default, low, high, what, code):
+    """A whole number from `low` to `high`; empty means `default`; anything else is refused with `code`."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return default
+    if isinstance(value, bool):
+        raise RuleError(f'{what} must be a whole number.', code)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise RuleError(f'{what} must be a whole number.', code)
+    if not math.isfinite(number) or number != int(number):
+        raise RuleError(f'{what} must be a whole number.', code)
+    if not low <= number <= high:
+        raise RuleError(f'{what} must lie between {low} and {high}.', code)
+    return int(number)
+
+
+def no_location_review_count(value):
+    """Whole check-ins, from 1 to 7; empty means the default (3)."""
+    return _whole(value, NO_LOCATION_DEFAULT, NO_LOCATION_LOW, NO_LOCATION_HIGH,
+                  'The check-ins without a location that open a review', 'no_location_review_count_range')
 
 
 def reminder_days(value):
@@ -74,7 +114,8 @@ def settings(stored=None, existing_roles=None):
     """The setting as it applies: the stored value checked, an empty one meaning its default. `existing_roles` is
     kept for the callers."""
     stored = stored or {}
-    return {'reminder_days': reminder_days(stored.get('reminder_days'))}
+    return {'reminder_days': reminder_days(stored.get('reminder_days')),
+            'no_location_review_count': no_location_review_count(stored.get('no_location_review_count'))}
 
 
 # ---------- who reviews, and what a review changes ----------
@@ -82,14 +123,14 @@ def settings(stored=None, existing_roles=None):
 def may_review(user, kind, project_manager, named_for_review, *excluded):
     """Who reviews an exception (P159; owner, 1 December 2026): a **Rejection** is reviewed by the project manager of
     the site, the one who rejected included (in matters of attendance the project manager is the only authority); a
-    **Supervisor review** by whom the approval screen names (`named_for_review`: the project manager, the HR Head or
-    either). Never one of the people it is about: the person who marked it, the worker whose attendance it is, the
-    supervisor under review (`excluded`)."""
+    **Supervisor review** and a **No-location review** (owner, 2 December 2026) by whom the approval screen names
+    (`named_for_review`: the project manager, the HR Head or either). Never one of the people it is about: the person
+    who marked it or checked in, the worker whose attendance it is, the supervisor under review (`excluded`)."""
     if not user or user == 'Guest':
         return False
     if user in set(excluded) - {None, ''}:
         return False
-    if kind == SUPERVISOR_REVIEW:
+    if kind in SCREEN_ITEM:
         return bool(named_for_review)
     return bool(project_manager)
 
@@ -124,6 +165,26 @@ def supervisor_review(supervisor, site, hand_marks, team_marks, percent, window_
         raise RuleError('The window runs from a time before its end.', 'supervisor_review_invalid')
     return {'supervisor': supervisor, 'site': site, 'hand_marks': hand, 'team_marks': team,
             'hand_mark_percent': round(share, 1), 'window_from': window_from, 'window_to': window_to}
+
+
+def no_location_review_due(count, limit):
+    """Whether a person's own check-ins without a location in the rolling 7 days (`count`, this one included) open a
+    no-location review: from `limit` on (the setting `no_location_review_count`)."""
+    return int(count or 0) >= int(limit)
+
+
+def no_location_review(person, employee, site, count, window_from, window_to):
+    """The checked values of a no-location review: who (their user and Employee) and where, the count and the window
+    (from before to)."""
+    if not person or not employee or not site:
+        raise RuleError('A no-location review names the person, the employee and the site.', 'no_location_review_invalid')
+    number = _count(count, 'The check-ins without a location')
+    if number < 1:
+        raise RuleError('A no-location review counts at least one check-in.', 'no_location_review_invalid')
+    if window_from is None or window_to is None or window_from > window_to:
+        raise RuleError('The window runs from a time before its end.', 'no_location_review_invalid')
+    return {'captured_by': person, 'employee': employee, 'site': site, 'no_location_check_ins': number,
+            'window_from': window_from, 'window_to': window_to}
 
 
 def correction(kind, attendance_record, reason, found, employee, attendance_date):
@@ -204,14 +265,16 @@ ALERT_TITLE = 'Rejected attendance: an exception to review'
 
 SUPERVISOR_TITLE = 'Many workers marked by hand: a supervisor review to do'
 SUPERVISOR_ALERT_TITLE = 'Supervisor review: an exception to review'
+NO_LOCATION_TITLE = 'Many check-ins without a location: a review to do'
+NO_LOCATION_ALERT_TITLE = 'No-location review: an exception to review'
 
 
 def opened_title(kind):
-    return SUPERVISOR_TITLE if kind == SUPERVISOR_REVIEW else OPENED_TITLE
+    return {SUPERVISOR_REVIEW: SUPERVISOR_TITLE, NO_LOCATION_REVIEW: NO_LOCATION_TITLE}.get(kind, OPENED_TITLE)
 
 
 def alert_title(kind):
-    return SUPERVISOR_ALERT_TITLE if kind == SUPERVISOR_REVIEW else ALERT_TITLE
+    return {SUPERVISOR_REVIEW: SUPERVISOR_ALERT_TITLE, NO_LOCATION_REVIEW: NO_LOCATION_ALERT_TITLE}.get(kind, ALERT_TITLE)
 
 
 def reminder_title(days):
@@ -225,6 +288,14 @@ def supervisor_detail(values, name, days=None):
             f'({values.get("hand_mark_percent")} %) between {values.get("window_from")} and '
             f'{values.get("window_to")}, and exception {name} was opened.{waited} the reviewer finds the cause '
             'and record the action taken, then close it.')
+
+
+def no_location_detail(values, name, days=None):
+    """The admin inbox's text of a no-location review: the count and the window; never the person's name."""
+    waited = f' It has been open for {days} days.' if days else ''
+    return (f'A person checked in {values.get("no_location_check_ins")} times without a location between '
+            f'{values.get("window_from")} and {values.get("window_to")}, and exception {name} was opened.{waited} The '
+            'reviewer finds the cause and records the action taken, then closes it.')
 
 
 def alert_detail(attendance_date, name, days=None):

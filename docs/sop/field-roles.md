@@ -1,7 +1,7 @@
 # Who does what in field attendance
 
 **Status:** draft, applies when built (P159; on #218's line, not yet on production) · **Owner of this SOP:** HR ·
-**Last reviewed:** 1 December 2026
+**Last reviewed:** 2 December 2026
 
 ## Purpose
 
@@ -38,6 +38,23 @@ Find your role below. These rules hold for every role (owner, 1 December 2026):
   registration.
 - **A project manager's own check-in or check-out away from the site** is confirmed by the HR Head (or whom the
   approval screen names), never by the project manager themselves.
+- **Who registers a face, and why only the HR Exec** (owner, 2 December 2026; the developer's 5.8 on #225, the owner
+  keeps his rule). The **HR Exec** of the worker's project registers the face (or the HR Head or the admin), and the
+  **project manager** of the worker's site alone confirms it. Supervisors and engineers never register, also not at
+  a remote site where the HR Exec is not present. A new worker **does not start work until** their face is
+  registered and confirmed and their team approved: registration day is day one. So the HR Exec registers the worker
+  **once the worker is there**, at the site, on the day they join, and plans that visit; the timing at a remote site
+  is the HR Exec's to arrange, not a reason to let someone else register. Why: registering a face is the identity
+  check behind every later mark; the person who checks identity is HR, never the people whose marks depend on it,
+  and the project manager who approves the attendance confirms it.
+- **Who asks for a worker's re-registration** (owner, 2 December 2026; 5.9 on #225): the worker's own supervisor, the
+  engineer assigned to that supervisor, or an engineer who leads the worker's team; and a supervisor or engineer of
+  **another team of the worker's department** at the worker's site, whose request is **flagged** for the project
+  manager, as their marks of such a worker are. Never across departments, and never a project manager. The HR Exec
+  then registers the worker again and the project manager confirms it.
+- **Checking in or out yourself without a location** works only at a site the admin marked **Poor GPS site**, and
+  there with the face check on the selfie; many in a week open a no-location review
+  ([own check-in](own-check-in.md), owner, 2 December 2026).
 
 ### Admin (role System Manager)
 

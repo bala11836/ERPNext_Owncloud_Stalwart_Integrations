@@ -8,6 +8,10 @@ Two kinds open an exception:
   entry, so the exception names the capture (`face_capture`) and the worker the server suggested, if any.
 - **Supervisor review:** `open_supervisor_review` is called when a supervisor marked many workers by hand in a
   rolling seven days; at most one per supervisor in seven days. It has no entry.
+- **No-location review** (owner, 2 December 2026, the developer's 1.12 on #225): `no_location_check` is called after
+  a person's own check-in without a location; when their own check-ins without a location in a rolling seven days
+  reach `no_location_review_count`, one opens for whom the approval screen names, the same way as a supervisor
+  review; at most one per person in seven days. It has no entry.
 
 HR and the admin are told in their bell (Notification Log), the exception waits in their Inbox (the notification
 service, P108, when it is on) and the admin's alert inbox carries it (P72). The texts name no person. `remind`
@@ -30,7 +34,7 @@ LINK = '/app/field-attendance-exception/'
 INBOX_REASON = 'verify'
 FIELDS = ['name', 'kind', 'entry', 'face_capture', 'site', 'project', 'employee', 'employee_name', 'attendance_date', 'captured_by',
           'rejected_by', 'rejected_at', 'rejection_remarks', 'supervisor', 'window_from', 'window_to', 'hand_marks',
-          'team_marks', 'hand_mark_percent', 'opened_at', 'state', 'cause', 'action_taken', 'attendance_record',
+          'team_marks', 'hand_mark_percent', 'no_location_check_ins', 'opened_at', 'state', 'cause', 'action_taken', 'attendance_record',
           'correction_reason', 'reviewed_by', 'reviewed_at', 'revision']
 # What HR sees of the rejected entry itself, to find the cause (`read`).
 ENTRY_FIELDS = ['state', 'attendance_status', 'shift', 'entry_type', 'work_mode', 'asset', 'captured_at',
@@ -101,9 +105,9 @@ def may_review(doc, user):
     from erpnext_drive_integrations.custom_hr import teams
     kind = doc.get('kind') or rules.REJECTION
     site = doc.get('site')
+    item = rules.SCREEN_ITEM.get(kind)
     return rules.may_review(user, kind, teams.is_project_manager(site, user),
-                            kind == rules.SUPERVISOR_REVIEW and teams.may_approve('supervisor_review', site, user),
-                            *concerned(doc))
+                            bool(item) and teams.may_approve(item, site, user), *concerned(doc))
 
 
 def may_see_entry(entry, user):
@@ -136,17 +140,19 @@ def allows_hr_attendance(employee, attendance_date, user):
 
 def people_to_tell(doc):
     """Who reviews it (P159): for a rejection the site's project managers, and its HR Execs, who record a corrected
-    day; for a supervisor review whom the approval screen names. Never the people it is about."""
+    day; for a supervisor review and a no-location review whom the approval screen names. Never the people it is
+    about."""
     from erpnext_drive_integrations.custom_hr import teams
     site = doc.get('site')
-    if (doc.get('kind') or rules.REJECTION) == rules.SUPERVISOR_REVIEW:
-        people = set(teams.approvers_for('supervisor_review', site))
+    item = rules.SCREEN_ITEM.get(doc.get('kind') or rules.REJECTION)
+    if item:
+        people = set(teams.approvers_for(item, site))
     else:
         people = set(teams.site_project_managers(site))
         people |= set(frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
                                                                    'team_role': 'HR Exec', 'enabled': 1},
                                      pluck='user')) if site else set()
-    about = {doc.get('captured_by'), doc.get('supervisor')}
+    about = set(concerned(doc))
     return sorted(p for p in people if p not in about and p not in ('Administrator', 'Guest'))
 
 
@@ -216,6 +222,29 @@ def open_supervisor_review(supervisor, site, hand_marks, team_marks, percent, wi
     return _insert(dict(values, kind=rules.SUPERVISOR_REVIEW, project=project, opened_at=now))
 
 
+def no_location_check(entry, user):
+    """After one's own check-in without a location (owner, 2 December 2026, 1.12): count this person's own check-ins
+    without a location in a rolling seven days, this one included; at `no_location_review_count` a no-location
+    review opens for whom the approval screen names (`no_location_review_approver`), at most one per person in seven
+    days. Returns the exception's name, or None while under the setting. The caller holds the employee's lock."""
+    if not entry.get('location_missing') or entry.get('entry_type') != 'Self':
+        return None
+    now = now_datetime()
+    window_from = now - rules.NO_LOCATION_WINDOW
+    count = frappe.db.count('Field Attendance Entry', {'employee': entry.employee, 'entry_type': 'Self',
+                                                       'location_missing': 1, 'check_in_time': ['>=', window_from]})
+    if not rules.no_location_review_due(count, settings()['no_location_review_count']):
+        return None
+    existing = frappe.db.get_value(DOCTYPE, {'kind': rules.NO_LOCATION_REVIEW, 'employee': entry.employee,
+                                             'opened_at': ['>=', now - rules.NO_LOCATION_WINDOW]}, 'name')
+    if existing:
+        return existing
+    values = rules.no_location_review(user, entry.employee, entry.site, count, window_from, now)
+    return _insert(dict(values, kind=rules.NO_LOCATION_REVIEW, employee_name=entry.get('employee_name'),
+                        project=entry.get('project') or frappe.db.get_value('Field Site', entry.site, 'project'),
+                        opened_at=now))
+
+
 def _link(doc):
     return frappe._dict(doctype=DOCTYPE, name=doc.name)
 
@@ -238,6 +267,8 @@ def _alert_key(name):
 def _detail(doc, days=None):
     if doc.get('kind') == rules.SUPERVISOR_REVIEW:
         return rules.supervisor_detail(doc, doc.name, days)
+    if doc.get('kind') == rules.NO_LOCATION_REVIEW:
+        return rules.no_location_detail(doc, doc.name, days)
     return rules.alert_detail(doc.get('attendance_date'), doc.name, days)
 
 
@@ -274,7 +305,8 @@ def remind():
     rows = frappe.get_all(DOCTYPE, filters={'state': ['in', list(rules.NOT_CLOSED)]},
                           fields=['name', 'kind', 'site', 'opened_at', 'rejected_at', 'last_reminder_at', 'rejected_by',
                                   'captured_by', 'supervisor', 'attendance_date', 'hand_marks', 'team_marks',
-                                  'hand_mark_percent', 'window_from', 'window_to'])
+                                  'hand_mark_percent', 'no_location_check_ins', 'window_from', 'window_to',
+                                  'employee'])
     for row in rows:
         opened = _opened(row)
         last = get_datetime(row.last_reminder_at) if row.get('last_reminder_at') else None
@@ -320,7 +352,7 @@ def listing(site=None, state=None, kind=None):
     if state not in (None, '') and state not in rules.STATES:
         service.stop('Choose Open, Under review or Closed.', 'state_unknown')
     if kind not in (None, '') and kind not in rules.KINDS:
-        service.stop('Choose Rejection or Supervisor review.', 'kind_unknown')
+        service.stop('Choose Rejection, Supervisor review or No-location review.', 'kind_unknown')
     filters = {'state': state} if state else {'state': ['in', list(rules.NOT_CLOSED)]}
     if site:
         filters['site'] = site
@@ -409,7 +441,7 @@ def desk_review(doc):
     under the same rules as `review`."""
     before = doc.get_doc_before_save()
     if doc.is_new() or not before:
-        frappe.throw('An attendance exception is opened only by a rejection or a supervisor review.',
+        frappe.throw('An attendance exception is opened only by a rejection, a supervisor review or a no-location review.',
                      frappe.PermissionError)
     user = frappe.session.user
     if not may_review(before, user):

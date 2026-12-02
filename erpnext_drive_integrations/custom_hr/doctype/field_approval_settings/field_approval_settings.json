@@ -10,6 +10,7 @@
     "team_change_approver",
     "away_check_in_approver",
     "supervisor_review_approver",
+    "no_location_review_approver",
     "fixed_rules"
   ],
   "fields": [
@@ -48,6 +49,15 @@
       "default": "Either",
       "reqd": 1,
       "description": "Default Either. The supervisor under review never reviews it."
+    },
+    {
+      "fieldname": "no_location_review_approver",
+      "label": "A no-location review (many own check-ins without a location)",
+      "fieldtype": "Select",
+      "options": "Project manager\nHR Head\nEither",
+      "default": "Either",
+      "reqd": 1,
+      "description": "Default Either. Opened when a person's own check-ins without a location reach the limit in Field Attendance Exception Settings in a rolling 7 days (owner, 2 December 2026). The person under review never reviews it."
     },
     {
       "fieldname": "fixed_rules",

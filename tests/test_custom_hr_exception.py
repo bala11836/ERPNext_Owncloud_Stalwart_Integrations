@@ -542,7 +542,7 @@ class Reviewers(Base):
 
     def test_there_is_no_review_roles_setting_any_more(self):
         self.singles = {'review_roles': 'Field Supervisor', 'reminder_days': 99}
-        self.assertEqual(self.m.exc.settings(), {'reminder_days': 3})
+        self.assertEqual(self.m.exc.settings(), {'reminder_days': 3, 'no_location_review_count': 3})
 
 
 class Review(Base):
@@ -633,8 +633,9 @@ class Settings(Base):
 
     def test_who_reviews_is_no_setting_any_more(self):
         r = self.m.rules
-        self.assertEqual(r.settings({}), {'reminder_days': 3})
-        self.assertEqual(r.settings({'review_roles': 'HR Manager'}), {'reminder_days': 3}, 'an old value is ignored')
+        self.assertEqual(r.settings({}), {'reminder_days': 3, 'no_location_review_count': 3})
+        self.assertEqual(r.settings({'review_roles': 'HR Manager'}), {'reminder_days': 3, 'no_location_review_count': 3},
+                         'an old value is ignored')
         for gone in ('DEFAULT_REVIEW_ROLES', 'check_review_roles', 'parse_roles', 'NEVER_REVIEW'):
             self.assertFalse(hasattr(r, gone), gone)
         # P159: a rejection is the project manager's; a supervisor review is whom the approval screen names.
@@ -650,14 +651,17 @@ class Settings(Base):
         fields = {f['fieldname']: f for f in data['fields']}
         self.assertEqual((data['issingle'], data['track_changes']), (1, 1))
         self.assertNotIn('review_roles', fields)
-        self.assertEqual(data['field_order'], ['reminder_days'])
+        self.assertEqual(data['field_order'], ['reminder_days', 'no_location_review_count'])
         self.assertEqual(int(fields['reminder_days']['default']), self.m.rules.REMINDER_DAYS_DEFAULT)
+        self.assertEqual(int(fields['no_location_review_count']['default']), self.m.rules.NO_LOCATION_DEFAULT)
         controller = (HR / 'doctype/field_attendance_exception_settings/'
                            'field_attendance_exception_settings.py').read_text(encoding='utf-8')
-        self.assertIn("exception_rules.settings({'reminder_days': self.reminder_days})", controller)
+        self.assertIn("stored = {s['key']: self.get(s['key']) for s in exception_rules.SETTINGS}", controller)
+        self.assertIn('values = exception_rules.settings(stored)', controller)
         self.assertEqual([p['role'] for p in data['permissions'] if p.get('write')], ['System Manager'])
         readme = (HR / 'README.md').read_text(encoding='utf-8')
         self.assertIn('`reminder_days`', readme)
+        self.assertIn('`no_location_review_count`', readme)
         self.assertNotIn('`review_roles`', readme)
 
 
@@ -670,10 +674,10 @@ class Records(unittest.TestCase):
         self.assertEqual(fields['entry']['unique'], 1, 'one per entry, also in the database')
         self.assertNotIn('reqd', fields['entry'], 'a supervisor review has no entry')
         self.assertEqual((fields['kind']['options'], fields['kind']['default']),
-                         ('Rejection\nSupervisor review', 'Rejection'))
+                         ('Rejection\nSupervisor review\nNo-location review', 'Rejection'))
         self.assertEqual(fields['attendance_record']['options'], 'Attendance')
         for name in ('kind', 'supervisor', 'window_from', 'window_to', 'hand_marks', 'team_marks',
-                     'hand_mark_percent', 'opened_at'):
+                     'hand_mark_percent', 'no_location_check_ins', 'opened_at'):
             self.assertEqual(fields[name].get('read_only'), 1, name)
         for name in ('attendance_record', 'correction_reason'):
             self.assertFalse(fields[name].get('read_only'), 'set in the review: ' + name)

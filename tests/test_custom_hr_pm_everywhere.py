@@ -246,7 +246,7 @@ class RemovedSupervisor(More):
 # ---------- Q5: a project manager's check-out away from the site ----------
 
 class OwnCheckOut(More):
-    def check_out(self, approver, latitude=17.1, no_location=0, entry=None):
+    def check_out(self, approver, latitude=17.1, no_location=0, entry=None, poor_gps=0):
         s, f = self.m.service, self.frappe
         self.doc = entry or Doc(name='FAE-9', entry_type='Self', captured_by='pm@x', employee='EMP-PM', site='SITE-1',
                                 check_out_time=None, attendance_status='Present', state='Approved',
@@ -254,7 +254,8 @@ class OwnCheckOut(More):
                                 hr_confirmed_by=None, hr_confirmed_at=None)
         self.patch(s, 'require_user', lambda: 'pm@x')
         self.patch(s, 'lock_doc', lambda doctype, name: self.doc)
-        f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200)
+        f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
+                                        poor_gps_site=poor_gps)
         self.patch(s, 'has_membership', lambda site, user, role, user_role: approver)
         self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'save', lambda doc: doc)
@@ -276,7 +277,10 @@ class OwnCheckOut(More):
                     check_out_time=None, attendance_status='Present', state='Approved', revision=3,
                     check_in_time=NOW - timedelta(hours=8), hr_confirmation_required=1, hr_confirmed_by='hr@x',
                     hr_confirmed_at=NOW - timedelta(hours=7))
-        out = self.check_out(approver=True, latitude=None, no_location=1, entry=entry)
+        self.assertEqual(self.code(lambda: self.check_out(approver=True, latitude=None, no_location=1, entry=entry)),
+                         'location_needed', 'owner, 2 December 2026: without a location only at a "Poor GPS site"')
+        self.assertIsNone(entry.check_out_time, 'nothing was kept')
+        out = self.check_out(approver=True, latitude=None, no_location=1, entry=entry, poor_gps=1)
         self.assertEqual(out['hr_confirmation_required'], True)
         self.assertEqual((entry.hr_confirmed_by, entry.hr_confirmed_at), (None, None), 'the check-out waits for HR')
         self.assertEqual(self.told, [('hr@x', 'A project manager’s check-out without a location needs HR’s confirmation')])

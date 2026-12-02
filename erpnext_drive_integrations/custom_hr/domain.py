@@ -316,6 +316,23 @@ def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, 
     return lat, lon, acc, False, bool(outside)
 
 
+NO_LOCATION_REFUSED = ('Turn on location to check in. This site takes check-ins and check-outs only with a location.')
+
+
+def no_location_rule(no_location, poor_gps_site):
+    """Whether one's own check-in, check-out or correction may go without a location (owner, 2 December 2026, the
+    developer's 1.10 and 1.11 on #225). Only at a site the admin marked **Poor GPS site** (`poor_gps_site`, default
+    off); anywhere else it is refused with `location_needed`, for everyone, the project manager at their own site
+    included. Returns True when the selfie with the face check is needed because no location is sent (1.11: at a poor
+    GPS site a check-in without a location always needs the site's selfie, checked against the person's own
+    registered face with the live check, whatever "Face check at own check-in" says); False when a location is sent."""
+    if not no_location:
+        return False
+    if not poor_gps_site:
+        raise RuleError(NO_LOCATION_REFUSED, 'location_needed')
+    return True
+
+
 def may_correct(entry_type, captured_by, user, state, reason):
     """A returned own check-in is put right by the person who made it, on the same entry, with a word on what was
     corrected. Anything else is refused. Since 1 December 2026 no approver returns an entry; one returned before

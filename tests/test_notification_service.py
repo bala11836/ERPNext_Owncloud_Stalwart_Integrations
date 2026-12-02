@@ -648,6 +648,23 @@ class Triggers(unittest.TestCase):
         for quiet in ('Approved', 'Draft'):
             self.assertEqual(self.notice(quiet).records, {})
 
+    def test_a_day_waiting_for_hr_waits_once_as_hr_confirm_and_closes_when_hr_decides(self):
+        """4.5 on #225 (owner, 2 December 2026): a project manager's own day that waits for HR's confirmation is one
+        item, `hr_confirm`, never an `approval` the site's approvals do not list; an approved day's check-out waits
+        too; HR's decision closes it."""
+        for state, confirmed_at in (('Submitted', None), ('Approved', None)):
+            site = Site(phones={'hr@x'}, documents={rules.ATTENDANCE: {'FAE-1': {
+                'state': state, 'site': 'S1', 'hr_confirmation_required': 1, 'hr_confirmed_at': confirmed_at}}})
+            events.on_notification(types.SimpleNamespace(document_type=rules.ATTENDANCE, document_name='FAE-1',
+                                                         for_user='hr@x'))
+            site.commit()
+            (record,) = site.record('hr@x')
+            self.assertEqual((record.reason, record.state), ('hr_confirm', rules.WAITING_FOR_HR), state)
+            saved = types.SimpleNamespace(doctype=rules.ATTENDANCE, name='FAE-1', get=dict(
+                state='Approved', hr_confirmation_required=1, hr_confirmed_at=datetime.datetime(2026, 12, 2, 9)).get)
+            events.on_document_update(saved)
+            self.assertTrue(site.record('hr@x')[0].resolved_at, 'HR decided: it waits no more')
+
     def test_a_saved_document_that_left_its_state_closes_its_records(self):
         site = Site(phones={'pm@x'}, workflows={'Purchase Order': {'workflow_state_field': 'workflow_state'}})
         decide(site, ['pm@x'])

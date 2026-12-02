@@ -104,7 +104,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 **Faces**
 - **Registered by the HR Exec, confirmed by the project manager only** (owner, 1 December 2026: "Registering or
   re-registering a face => HR Exec => pm ONLY"), every kind, the first included (P156: a worker starts work only
-  after the confirmation). ~~The worker's own supervisor or engineer registers~~ (27 November 2026), ~~an HR manager
+  after the confirmation). Kept on 2 December 2026 (5.8): no engineer registers at a remote site; the HR Exec
+  registers the worker there once they arrive, and the worker starts after the confirmation.
+- **Who asks for a re-registration** (owner, 2 December 2026, 5.9): the worker's own team (supervisor, assigned
+  engineer, an engineer who leads the team) and, flagged for the project manager, a supervisor or engineer of another
+  team of the worker's department at the site; never across departments. ~~The worker's own supervisor or engineer registers~~ (27 November 2026), ~~an HR manager
   confirms second registrations~~ (30 November 2026): replaced.
 - **No face is removed by hand** (owner, 1 December 2026: "It happens only upon resignation or termination"): it goes
   by itself when the employee is set to Left; re-registration replaces the old face. ~~Removal for "wrong face" by HR
@@ -127,16 +131,26 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **A rejected day is not counted**; HR records a corrected day in HR's own screen while the exception is open
   (owner, 1 December 2026).
 - **The approval screen** (owner, 1 December 2026): team setup, team change, a project manager's away check-in, the
-  supervisor review; project manager, HR Head or either; never "none", never one's own, every change logged
+  supervisor review, and (2 December 2026) the no-location review; project manager, HR Head or either; never "none", never one's own, every change logged
   ("PERFECT").
 
 **Own check-in**
 - **One attendance path; every attendance approved** (owner, 22 November 2026); a site may need no approval (head
   office).
-- **The server picks the shift; a selfie per site; no location accepted and marked; a made-up location refused**
-  (owner, 29 November 2026). ~~The fingerprint instead of the selfie~~ (26 November 2026) waits for P82.
+- **The server picks the shift; a selfie per site; a made-up location refused** (owner, 29 November 2026).
+  ~~The fingerprint instead of the selfie~~ (26 November 2026) waits for P82. ~~No location accepted and marked
+  everywhere~~ (29 November 2026): replaced on 2 December 2026, below.
+- **Without a location only at a "Poor GPS site"** (owner, 2 December 2026, the developer's 1.10 to 1.12 on #225):
+  the admin marks such a site (default off); anywhere else a check-in, check-out or correction without a location is
+  refused (`location_needed`), a project manager's included. There a check-in without a location always needs the
+  selfie, checked against the person's own registered face with the live check; it always goes to an approver; and a
+  person's own check-ins without a location in a rolling 7 days, at the admin's number (default 3), open a
+  **no-location review** for whom the approval screen names. Why: anyone can switch location off, so the fence must
+  not rest on the phone having one.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the
-  fence, or without a location, it is accepted and the HR Head confirms it (owner, 1 December 2026), the check-out too.
+  fence, or without a location (at a Poor GPS site only), it is accepted and the HR Head confirms it (owner,
+  1 December 2026), the check-out too. A check-out inside the fence after a confirmed away check-in waits for nobody
+  (4.6). Each day that waits for HR is one Inbox item (`hr_confirm`, 4.5).
 
 - **The live-check model files are built by us** (owner, 1 December 2026, decision 14): our own rebuild of
   MiniFASNet V2 and V1SE, with our checksums, listed in the phone add-on as "built by us"; a rebuild follows
@@ -179,9 +193,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Site | A worker marked present needs a photograph | on | on, off |
 | Field Site | Live-person step required for faces | off | on, off |
 | Field Site | Face check at own check-in | Not required | Not required, Required |
+| Field Site | Poor GPS site (`poor_gps_site`) | off | on, off |
 | Field Site | Engineer checks attendance before the project manager | off | on, off |
-| Field Approval Settings | team setup / team change / away check-in / supervisor review approver | Either / Either / HR Head / Either | Project manager, HR Head, Either |
+| Field Approval Settings | team setup / team change / away check-in / supervisor review / no-location review approver | Either / Either / HR Head / Either / Either | Project manager, HR Head, Either |
 | Field Attendance Exception Settings | `reminder_days` | 3 | 1 to 14 |
+| Field Attendance Exception Settings | `no_location_review_count` | 3 | 1 to 7 |
 | Field Face Settings | `match_line` (owner) | 0.45 | 0.38 to 0.70 |
 | Field Face Settings | `match_margin` (owner) | 0.05 | 0.02 to 0.20 |
 | Field Face Settings | `resembles_floor` (owner) | 0.30 | 0.20 to 0.40, below the line |

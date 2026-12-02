@@ -93,7 +93,8 @@ departments change.
 **Face attendance is always on** (owner, 1 December 2026, after the legal opinion): there is no server-wide face
 switch and no per-site one for team attendance. A company-wide fault is put right by a code fix and a new release,
 never by switching face off. There is no attendance system before this one, so **the day the workers are registered
-is day one**. The only face setting a site has is **"Face check at own check-in"** (step 9).
+is day one**. The only face setting a site has is **"Face check at own check-in"** (step 9); "Poor GPS site" (also
+step 9) makes a check-in without a location need the face check there too.
 
 7. **Attendance needs approval:** on (default) for projects. Off only for an office where an online check-in
    inside the fence should count at once.
@@ -102,6 +103,12 @@ is day one**. The only face setting a site has is **"Face check at own check-in"
    (step 11), always go straight to the project manager.
 9. **Face check at own check-in:** Not required (default). Required where a person's own check-in selfie must
    match their registered face.
+   **Poor GPS site:** off (default; owner, 2 December 2026). Tick it only where phones really get no location fix
+   (a tunnel, a deep basement), with the owner's agreement. Off, nobody checks in or out themselves without a
+   location there (`location_needed`), a project manager included. On, a check-in without a location is taken, always
+   with the selfie checked against the person's own registered face with the live check (whatever the face and
+   selfie settings say), always for an approver, and many of them in a week open a no-location review (step 13).
+   Every change is kept in the site's history. See [own check-in](own-check-in.md).
 10. Also, with their defaults:
     - **A worker marked present needs a photograph:** on;
     - **Own check-in without a selfie:** off;
@@ -119,6 +126,7 @@ is day one**. The only face setting a site has is **"Face check at own check-in"
     | Changing a worker's team | Either |
     | A project manager's own check-in or check-out away from the site | HR Head |
     | A supervisor review (many hand marks) | Either |
+    | A no-location review (many own check-ins without a location) | Either |
 
     Fixed and not on the screen: **approving attendance** and **confirming a face registration** are the project
     manager's alone. Nobody approves their own request, whatever the screen says, and a project manager never
@@ -139,7 +147,8 @@ is day one**. The only face setting a site has is **"Face check at own check-in"
 
     Leave the defaults unless the owner decided otherwise.
 13. Desk, **Field Attendance Exception Settings**: days before an open exception is reminded of (default 3, range 1
-    to 14).
+    to 14), and own check-ins without a location in a rolling 7 days that open a no-location review (default 3,
+    range 1 to 7; owner, 2 December 2026).
 
 **7. Check the departments (admin).**
 

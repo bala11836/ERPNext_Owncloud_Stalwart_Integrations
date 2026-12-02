@@ -63,6 +63,10 @@ def bootstrap():
             radius_m=doc.radius_m,maximum_accuracy_m=doc.maximum_accuracy_m,
             shift_now=service.current_shift(doc),self_photo_required=not doc.get('self_photo_optional') or face_service.own_face_required(doc),
             own_face_required=face_service.own_face_required(doc),
+            # Owner, 2 December 2026 (1.10, 1.11): whether a check-in without a location is taken here (a "Poor GPS
+            # site"), and that it then always needs the selfie checked against the person's own face.
+            no_location_allowed=bool(doc.get('poor_gps_site')),
+            no_location_face_required=bool(doc.get('poor_gps_site')),
             shifts=service.site_shifts(doc)))
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         hr_head=teams.is_hr_head(user),
@@ -145,6 +149,7 @@ def entry(name):
     fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
     fields+=['other_team_mark']  # P159: another team's worker, marked by a supervisor of their department
     result={f:doc.get(f) for f in fields}
+    result['captured_by_name']=service.person_name(doc.captured_by)  # 3.5 (#225): who marked it, by name
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
     # Reject is always offered to a reviewer. There is no Return (owner, 1 December 2026): `can_return` stays in
@@ -202,6 +207,7 @@ def approvals(site,shift=None):
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
     docs = query.orderby(entry_table.submitted_at).limit(200).run(as_dict=True)
+    service.with_names(docs)  # 3.5 (#225): `captured_by_name` beside `captured_by`
     for doc in docs:
         doc.can_review = can_review(doc, user)
     return docs
@@ -218,7 +224,7 @@ def verifications(site):
         'site': site, 'state': 'Pending Verification', 'responsible_supervisor': ['in', supervisors],
     }, fields=['name', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'captured_by', 'revision'],
         order_by='submitted_at asc', limit=200)
-    return records
+    return service.with_names(records)  # 3.5 (#225)
 
 
 # Request IDs (P103): every save answers with the ID the app sent. The calls that make an entry keep it on the entry;
@@ -439,6 +445,7 @@ def save_site(payload):
     if 'self_photo_optional' in p:doc.self_photo_optional=cint(p.get('self_photo_optional'))
     if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
     if 'team_photo_required' in p:doc.team_photo_required=cint(p.get('team_photo_required'))
+    if 'poor_gps_site' in p:doc.poor_gps_site=cint(p.get('poor_gps_site'))  # owner, 2 December 2026
     doc.enabled=1;doc.set('members',[]);doc.set('assets',[])
     for row in p.get('members',[]):doc.append('members',dict(user=row['user'],team_role=row['team_role'],enabled=1,verifier=row.get('verifier'),department=row.get('department')))
     for asset in p.get('assets',[]):doc.append('assets',dict(asset=asset))

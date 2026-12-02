@@ -241,7 +241,7 @@ class OwnCheckIn(More):
         self.assertEqual(self.code(lambda: d.own_location(False, 17.1, 78, 10, 17, 78, 500, 200)), 'outside_fence',
                          'everyone else keeps the fence')
 
-    def check_in(self, approver, latitude=17.1, no_location=0):
+    def check_in(self, approver, latitude=17.1, no_location=0, poor_gps=0, photo=None):
         s, f = self.m.service, self.frappe
         self.patch(s, 'require_user', lambda: 'pm@x')
         f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-PM' if doctype == 'Employee' else None
@@ -249,7 +249,8 @@ class OwnCheckIn(More):
         self.patch(s, 'self_sites', lambda user: ['SITE-1'])
         f.get_doc = lambda *a, **k: (Doc(a[0]) if a and isinstance(a[0], dict) else
                                      Row(name='SITE-1', company='C', project='P', latitude=17, longitude=78,
-                                         radius_m=500, maximum_accuracy_m=200, self_photo_optional=1))
+                                         radius_m=500, maximum_accuracy_m=200, self_photo_optional=1,
+                                         poor_gps_site=poor_gps))
         self.patch(s, 'lock_employee', lambda e: Row(name=e, company='C', employee_name='PM'))
         self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-01'})
@@ -264,7 +265,14 @@ class OwnCheckIn(More):
         self.patch(s, 'notify_approvers', lambda *a, **k: self.told.append(('approvers', a[2] if len(a) > 2 else '')))
         from erpnext_drive_integrations.custom_hr import face_service
         self.patch(face_service, 'own_face_required', lambda site: False)
-        return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=None, latitude=latitude, longitude=78,
+        # Owner, 2 December 2026 (1.11): without a location the selfie is checked against the person's own face.
+        self.face_checked = []
+        self.patch(face_service, 'check_own_face', lambda employee, jpeg: self.face_checked.append(employee) or 0.9)
+        self.patch(s, 'decode_photo', lambda data: '')  # nothing to store in this fake
+        from erpnext_drive_integrations.custom_hr import attendance_exception
+        self.reviews = []
+        self.patch(attendance_exception, 'no_location_check', lambda doc, user: self.reviews.append(doc['employee']))
+        return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=photo, latitude=latitude, longitude=78,
                                    accuracy_m=10, no_location=no_location, gps_captured_at=str(NOW)))
 
     def test_away_from_the_site_it_is_accepted_and_waits_for_hr(self):
@@ -291,9 +299,13 @@ class OwnCheckIn(More):
         self.assertEqual(self.frappe.local.response.get('code'), 'outside_fence')
 
     def test_without_a_location_it_waits_for_hr_too(self):
-        out = self.check_in(approver=True, latitude=None, no_location=1)
+        # Owner, 2 December 2026 (1.10, 1.11): only at a "Poor GPS site", and with the selfie checked by face.
+        out = self.check_in(approver=True, latitude=None, no_location=1, poor_gps=1, photo='data:image/jpeg;base64,AA')
         self.assertEqual((out['location_missing'], out['hr_confirmation_required']), (True, True))
         self.assertEqual(self.auto, [])
+        self.assertEqual((self.face_checked, self.reviews), (['EMP-PM'], ['EMP-PM']))
+        self.assertEqual(self.code(lambda: self.check_in(approver=True, latitude=None, no_location=1)),
+                         'location_needed', 'a project manager too, at any other site')
 
     def entry(self, **kw):
         values = dict(name='FAE-9', employee='EMP-PM', site='SITE-1', state='Submitted', captured_by='pm@x',

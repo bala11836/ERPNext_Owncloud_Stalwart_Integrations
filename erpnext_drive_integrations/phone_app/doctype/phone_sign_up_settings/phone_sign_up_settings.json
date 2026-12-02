@@ -29,7 +29,8 @@
   "rekey_face_tries_day",
   "rekeys_before_hr_alert",
   "rekey_window_days",
-  "rekey_fallback_hours"
+  "rekey_fallback_hours",
+  "link_refetch_minutes"
  ],
  "fields": [
   {
@@ -152,6 +153,14 @@
    "default": "24",
    "reqd": 1,
    "description": "1 to 72; default 24."
+  },
+  {
+   "fieldname": "link_refetch_minutes",
+   "fieldtype": "Int",
+   "label": "Minutes in which the same app install may fetch a lost link once more",
+   "default": "10",
+   "reqd": 1,
+   "description": "1 to 30; default 10. Owner only."
   }
  ],
  "permissions": [

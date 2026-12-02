@@ -648,6 +648,11 @@ def status(signup_id=None, install_id=None):
             link = hand_link(doc)
             if link:
                 answer['invitation_url'] = link
+        elif rules.may_fetch_again(get_datetime(doc.link_handed_at), doc.get('link_refetched_at'), now_datetime(),
+                                   values['link_refetch_minutes']):
+            link = hand_again(doc)
+            if link:
+                answer['invitation_url'] = link
     quiet()
     return answer
 
@@ -675,7 +680,40 @@ def hand_link(doc):
         after_rollback.add(lambda: _remove_named(service, name))
     doc.invitation_name, doc.link_handed_at = name, now_datetime()
     save(doc)
+    note(doc, 'The invitation link was handed to the app (the first fetch).')
     return rules.app_link(frappe.utils.get_url(), pk, flow)
+
+
+def hand_again(doc):
+    """The owner's P1 (2 December 2026): the same install may fetch a lost answer's link once more, within
+    `link_refetch_minutes` of the first. The same single-use invitation is handed again, read back from the sign-in
+    service by its name (CONTRACT.md 5.4: the ERP may view invitations; it may not be able to delete them), so no link
+    is ever kept here. Gone (already used or expired): no link. A failure is logged and the next poll tries again."""
+    if not doc.get('invitation_name'):
+        return None
+    try:
+        cfg = config()
+        pk = client(cfg).invitation_named(doc.invitation_name)
+    except (authentik.SigninServiceError, frappe.ValidationError):
+        quiet()
+        log('Phone sign-up: the invitation could not be read back')
+        return None
+    if not pk:
+        return None
+    doc.link_refetched_at = now_datetime()
+    save(doc)
+    note(doc, 'The invitation link was handed to the app again (the one fetch allowed within the setting).')
+    return rules.app_link(frappe.utils.get_url(), pk, rules.invitation_flow(cfg['flow'], doc.kind == rules.REKEY))
+
+
+def note(doc, text):
+    """A line on the request's timeline (its log of the link's fetches); never the link."""
+    try:
+        frappe.get_doc({'doctype': 'Comment', 'comment_type': 'Info', 'reference_doctype': DOCTYPE,
+                        'reference_name': doc.name, 'content': text}).insert(ignore_permissions=True)
+    except Exception:  # noqa: BLE001 - the log line never fails the answer
+        quiet()
+        log('Phone sign-up: a fetch could not be noted')
 
 
 def _remove_named(service, name):
@@ -1061,7 +1099,7 @@ def approve(name, version):
     doc.state, doc.approved_by, doc.approved_at = rules.APPROVED, user, now_datetime()
     doc.invitation_expires_at = expires
     doc.invitation_expires_utc = _epoch_text(time.time() + hours * 3600)
-    doc.link_handed_at = None
+    doc.link_handed_at = doc.link_refetched_at = None
     doc.last_checked_at = None
     save(doc)
     settle(doc)
@@ -1521,7 +1559,7 @@ def confirm_rekey(name, version):
     doc.rekey_confirmed_by, doc.rekey_confirmer_role, doc.rekey_confirmed_at = user, role, now_datetime()
     doc.invitation_expires_at = add_to_date(now_datetime(), hours=hours)
     doc.invitation_expires_utc = _epoch_text(time.time() + hours * 3600)
-    doc.link_handed_at = doc.last_checked_at = None
+    doc.link_handed_at = doc.last_checked_at = doc.link_refetched_at = None
     save(doc)
     settle(doc)
     supersede(doc)

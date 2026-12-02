@@ -201,7 +201,9 @@ short:
    (`https://<ERP host>/erp-mobile-invite#itoken=<token>&flow=erp-mobile-enrollment`, the token in the fragment;
    `www/erp_mobile_invite` is the static page a browser sees): once, only for the install ID that asked. The business
    system keeps only the invitation's name, never the link, so nobody can read a usable link out of it (an admin's
-   `frappe.client.get_password` included). A lost link: the admin approves again, until the request's expiry.
+   `frappe.client.get_password` included). A lost answer (the owner's P1): the same install fetches the same link once
+   more within `link_refetch_minutes`, read back from the sign-in service by its name; both fetches are logged on the
+   request. After that, the admin approves again, until the request's expiry.
 5. **Enrolment** is found by reading the person's keys in the sign-in service: a key of ERP Mobile (by its AAGUID)
    that was not there at the approval and that the sign-in service's rule accepted (its entry in the person's
    `attributes.app_keys`; CONTRACT.md 5.8). Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
@@ -259,11 +261,12 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `rekey_face_tries_day`: face checks with a valid cue per request in a day, and (silently, answered as a face that does not match; counted only for live photos that followed the cue; the person is told by mail) per person (**owner only**) | 5 | 3 to 10 | bad light or a helmet once or twice; more goes to an in-person registration |
 | `rekeys_before_hr_alert`: re-keys of one person in the window that tell HR | 2 | 1 to 10 | a new phone a year is normal; a second re-key within the window is worth a word |
 | `rekey_window_days`: the days counted for that alert | 90 | 7 to 365 | a quarter |
+| `link_refetch_minutes`: minutes in which the same app install may fetch a lost answer's link once more (**owner only**; P1, owner, 2 December 2026) | 10 | 1 to 30 | the owner's choice: long enough to retry after a dropped answer, short enough that a link does not linger |
 | `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then; **owner only**) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
-The six security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
-`rekey_face_tries_day`, `rekey_fallback_hours`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+The seven security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
+`rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
 Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
 points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
 which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for

@@ -127,6 +127,10 @@ SETTINGS = (
     #   Head may (the SOP's "project manager not available"); a working day.
     {'key': 'rekey_fallback_hours', 'label': 'Re-key: hours the project manager has before the line manager or HR',
      'default': 24, 'low': 1, 'high': 72, 'owner_only': True},
+    # link_refetch_minutes (owner, 2 December 2026, P1): the same install may fetch a lost answer's link once more
+    #   within this many minutes of the first; the owner's 10. A security number: how long a link may be shown again.
+    {'key': 'link_refetch_minutes', 'label': 'Minutes in which the same app install may fetch a lost link once more',
+     'default': 10, 'low': 1, 'high': 30, 'owner_only': True},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
 # how many check codes may be guessed, and the re-key's face line, head turn and face tries.
@@ -537,6 +541,14 @@ def fixed_data(username, mail, request_name, rekey=False):
     if rekey:
         data['rekey'] = True
     return data
+
+
+def may_fetch_again(handed_at, refetched_at, now, minutes):
+    """Whether the install that got the link may fetch it once more (owner, 2 December 2026, P1): only once, and only
+    within `minutes` of the first fetch."""
+    if not handed_at or refetched_at:
+        return False
+    return (now - handed_at).total_seconds() <= minutes * 60
 
 
 def invitation_flow(configured, rekey=False):

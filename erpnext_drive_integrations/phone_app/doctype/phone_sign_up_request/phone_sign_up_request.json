@@ -50,6 +50,7 @@
   "invitation_expires_at",
   "invitation_expires_utc",
   "link_handed_at",
+  "link_refetched_at",
   "column_approval",
   "keys_before",
   "enrolled_at",
@@ -293,6 +294,12 @@
    "fieldname": "link_handed_at",
    "fieldtype": "Datetime",
    "label": "Link handed to the app at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "link_refetched_at",
+   "fieldtype": "Datetime",
+   "label": "Link handed again to the same app at (one more fetch, P1)",
    "read_only": 1
   },
   {

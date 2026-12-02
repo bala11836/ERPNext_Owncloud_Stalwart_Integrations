@@ -685,6 +685,45 @@ class Decisions(unittest.TestCase):
         fake.session.user = 'Guest'
         return mobile_signup.status(signup_id=self.answer['signup_id'], install_id=install)
 
+    def test_p1_one_more_fetch_by_the_same_install_within_the_window_logged(self):
+        self.confirm()
+        self.approve()
+        first = self.status()['invitation_url']
+        self.assertEqual(code_of(lambda: self.status(OTHER_INSTALL))[0], 'not_found', 'never another install')
+        NOW[0] += timedelta(minutes=10)
+        self.assertEqual(self.status()['invitation_url'], first, 'within 10 minutes: the same link again')
+        row = TABLES['Phone Sign-up Request'][self.name]
+        self.assertTrue(row['link_refetched_at'])
+        self.assertNotIn('inv-', json.dumps(row, default=str), 'the token is still never stored')
+        notes = [c['content'] for c in TABLES.get('Comment', {}).values() if c.get('reference_name') == self.name]
+        self.assertEqual(len(notes), 2, 'both fetches are logged on the request')
+        self.assertNotIn('inv-', ' '.join(notes), 'the log holds no link')
+        self.assertNotIn('invitation_url', self.status(), 'once only')
+
+    def test_p1_no_fetch_after_the_window_or_once_the_invitation_was_used(self):
+        self.confirm()
+        self.approve()
+        self.status()
+        NOW[0] += timedelta(minutes=10, seconds=1)
+        self.assertNotIn('invitation_url', self.status(), 'after 10 minutes: none')
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+        self.confirm()
+        self.approve()
+        self.status()
+        SERVICE[0].invitations.clear()  # used: the sign-in service removes a single-use invitation
+        self.assertNotIn('invitation_url', self.status(), 'used or gone: nothing to hand again')
+        self.assertFalse(TABLES['Phone Sign-up Request'][self.name].get('link_refetched_at'))
+
+    def test_p1_the_window_is_a_setting_with_a_range_owner_only(self):
+        spec = rules.SETTING['link_refetch_minutes']
+        self.assertEqual((spec['default'], spec['low'], spec['high'], spec.get('owner_only')), (10, 1, 30, True))
+        self.assertTrue(rules.may_fetch_again(NOW[0], None, NOW[0] + timedelta(minutes=10), 10))
+        self.assertFalse(rules.may_fetch_again(NOW[0], None, NOW[0] + timedelta(minutes=11), 10))
+        self.assertFalse(rules.may_fetch_again(NOW[0], NOW[0], NOW[0], 10), 'only once')
+        self.assertFalse(rules.may_fetch_again(None, None, NOW[0], 10))
+
     def test_the_whole_way_first_phone(self):
         as_user('pm@example.com')
         listed = signup.pending()['items']
@@ -720,7 +759,10 @@ class Decisions(unittest.TestCase):
         self.assertRegex(first['invitation_url'],
                          r'^https://erp\.example\.com/erp-mobile-invite#itoken=inv-[0-9a-f-]+&flow=erp-mobile-enrollment$')
         again = self.status()
-        self.assertNotIn('invitation_url', again, 'a replayed status call gets no link')
+        self.assertEqual(again['invitation_url'], first['invitation_url'],
+                         'P1: the same install fetches the lost answer once more, the same invitation')
+        self.assertNotIn('invitation_url', self.status(), 'and never a third time')
+        self.assertEqual(len(SERVICE[0].invitations), 1, 'no second invitation was made')
         # A key of the app the sign-in service's rule did not accept (an unfinished step) is no enrolment.
         SERVICE[0].key('k-half', 7, accepted=False)
         NOW[0] += timedelta(minutes=1)

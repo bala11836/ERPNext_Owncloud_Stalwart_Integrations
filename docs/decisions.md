@@ -6,6 +6,20 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-02
 
+### A lost sign-up answer: the same install fetches the link once more within 10 minutes (P1 of 2 December)
+
+- **Owner (2 December 2026), P1:** the same install may fetch a lost sign-up answer again within 10 minutes, once.
+- **What:** `phone_app.mobile_signup.status` hands the invitation link a second time to the same install ID, once,
+  within `link_refetch_minutes` (default 10, 1 to 30, owner only: how long a link may be shown again) of the first
+  fetch. Both fetches are logged on the request (a timeline line each, and `link_handed_at`, `link_refetched_at`),
+  never the link.
+- **How, and why that way:** the **same** single-use invitation is handed again, read back from the sign-in service
+  by its name. The sign-in service's CONTRACT.md 5.4 lets the ERP find an invitation by name (view rights), and 5.5
+  says the issuing account may lack delete rights, so "a fresh invitation and remove the first" could leave two usable
+  invitations. Either way no link is stored in the business system. A used or expired invitation is not handed again.
+- *Where:* `custom_hr/API.md` ("Phone sign-up", `status`), `phone_app/README.md`, `docs/guides/sign-in.md`, the SOP
+  `docs/sop/onboarding-identity-and-biometrics.md` ("When it goes wrong").
+
 ### Re-key by the registered face and the project manager; work from home with the leave application (P172, P174)
 
 The owner's decision of 2 December 2026 on device and presence security (P172, its records in the pull request of

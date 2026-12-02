@@ -141,7 +141,9 @@ activity.
 - **A phone sign-up never reaches the project manager:** the person is on no site's member list, or the mail address
   and the number belong to two different people, or neither is on record. The app cannot say which (on purpose).
   HR checks the employee record and the site's member list; the person asks again.
-- **A phone sign-up's link was lost:** the admin approves the same request again; that replaces the invitation.
+- **A phone sign-up's link was lost:** the same install fetches it once more within 10 minutes (the owner's P1,
+  2 December 2026; the setting `link_refetch_minutes`; the same invitation read back by name, both fetches logged);
+  after that, the admin approves the same request again, which replaces the invitation.
 
 ## 4. The rules
 
@@ -220,6 +222,7 @@ activity.
 | `rekeys_before_hr_alert` | 2 | 1 to 10 |
 | `rekey_window_days` | 90 | 7 to 365 |
 | `rekey_fallback_hours` (owner only) | 24 | 1 to 72 |
+| `link_refetch_minutes` (owner only) | 10 | 1 to 30 |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):
 `not_available`, `install_id_invalid`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`,

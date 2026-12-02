@@ -1724,7 +1724,7 @@ disabled user or an employee who left count as nobody.
 | `identity_confirmed` | waiting for the admin |
 | `face_needed` | a re-key waiting for the face check (`rekey_cue`, `rekey_face`); a re-key's answers carry no `check_code` |
 | `face_matched` | a re-key whose face matched, waiting for the project manager's confirmation |
-| `approved` | the first answer in this state makes the invitation and carries `invitation_url`; `expires_at` is the link's end: open it at once. Later answers carry no link. When the sign-in service could not make it, the answer has no link and the next poll tries again |
+| `approved` | the first answer in this state makes the invitation and carries `invitation_url`; `expires_at` is the link's end: open it at once. The same install may fetch it **once more within `link_refetch_minutes`** (10) of the first (the owner's P1, 2 December 2026: a lost answer); later answers carry no link. When the sign-in service could not make it, the answer has no link and the next poll tries again |
 | `enrolled` | the key is enrolled; sign in |
 | `refused` | refused after the identity check (by the admin); the person asks again only after speaking to them |
 | `expired` | not decided in time, the link not used in time, the person no longer active, or another request of theirs was approved; ask again |
@@ -1734,9 +1734,14 @@ manager confirmed the identity answers `pending_identity` until its own `expires
 request for nobody: otherwise a stranger who asked with someone's mail address would learn that it has an account.
 The real person hears the refusal from the project manager in person.
 
-The link is handed **once**, under a row lock, so two calls at once cannot both get it. A lost answer (the network
-dropped it) cannot be fetched again: the admin approves again, which replaces the invitation, and the next `status`
-hands the new link.
+The link is handed under a row lock, so two calls at once cannot both get it. **A lost answer** (the network dropped
+it; the owner's P1, 2 December 2026): the same install's `status` hands the link **once more**, within
+`link_refetch_minutes` (10 by default, 1 to 30, owner only) of the first fetch. It is the **same** single-use
+invitation, read back from the sign-in service by its name (CONTRACT.md 5.4 lets the ERP view invitations; it may not
+be allowed to delete one, so making a fresh one and removing the first could leave two), so no link is ever kept in
+the business system. Already used or past its end: no link. Both fetches are logged on the request (its timeline,
+and `link_handed_at`, `link_refetched_at`), never the link. After that, or another install: the admin approves again,
+which replaces the invitation, and the next `status` hands the new link.
 
 **Refusals:** `not_available`, `install_id_invalid`, `rate_limited` (status checks per install and hour),
 `not_found` (404: the sign-up ID is not one this install got; also for a changed ID).

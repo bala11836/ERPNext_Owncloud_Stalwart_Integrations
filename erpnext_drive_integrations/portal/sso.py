@@ -81,17 +81,29 @@ def init_state():
         ''')
         # P141 review: the sign-in service's subject (`sub`) of each session, so a right bound to a person's sign-in
         # identity (the owner, custom_hr access.is_owner) cannot be taken by renaming or recreating an ERP account.
-        for attempt in range(5):  # once, at migrate and deploy; a busy registry is retried, not fatal
-            try:
-                db.execute('ALTER TABLE sessions ADD COLUMN sub TEXT')
-                break
-            except sqlite3.OperationalError as error:
-                text = str(error).lower()
-                if 'duplicate column name' in text:
-                    break
-                if 'database is locked' not in text or attempt == 4:
-                    raise
-                time.sleep(0.2 * (attempt + 1))
+        # P172: the device the sign-in service says the session is on (`unformat_device`), and a second device's last
+        # use and address (idle time, hard cap, the network rule).
+        for column in ('sub TEXT', 'device TEXT', 'last_seen INTEGER', 'last_address TEXT', 'apple_group INTEGER'):
+            add_column(db, 'sessions', column)
+        # P172: the key phone's last heartbeat (the network rule): where the server saw it, and what it said.
+        db.execute('''CREATE TABLE IF NOT EXISTS phone_beats (site TEXT NOT NULL, user TEXT NOT NULL,
+            address TEXT NOT NULL, network TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(site, user))''')
+
+
+def add_column(db, table, column):
+    """ALTER TABLE ... ADD COLUMN once, at migrate and deploy; a busy registry is retried, not fatal, and a column
+    another worker added a moment earlier is not an error."""
+    for attempt in range(5):
+        try:
+            db.execute(f'ALTER TABLE {table} ADD COLUMN {column}')
+            return
+        except sqlite3.OperationalError as error:
+            text = str(error).lower()
+            if 'duplicate column name' in text:
+                return
+            if 'database is locked' not in text or attempt == 4:
+                raise
+            time.sleep(0.2 * (attempt + 1))
 
 
 def cookie(name, value, *, httponly=True, max_age=None):
@@ -229,16 +241,31 @@ def on_session_creation(login_manager):
         old = db.execute("SELECT user,revoked FROM browsers WHERE id=?", (bid,)).fetchone()
         if old["revoked"] or old["user"] != login_manager.user:
             raise frappe.AuthenticationError("Start a new SSO session")
-        row = (frappe.local.site, digest(frappe.session.sid), bid, claims["sid"], login_manager.user, int(time.time()))
+        now = int(time.time())
+        row = (frappe.local.site, digest(frappe.session.sid), bid, claims["sid"], login_manager.user, now)
         try:
-            db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created,sub) VALUES(?,?,?,?,?,?,?)",
-                       row + (str(claims.get("sub") or "") or None,))
+            # P172: the device comes only from the verified ID token's claim; anything but the four names is none.
+            db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created,sub,device,last_seen,"
+                       "apple_group) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                       row + (str(claims.get("sub") or "") or None, claim_device(claims), now,
+                              int(apple_member(claims))))
         except sqlite3.OperationalError as error:
-            # Before the migrate that adds the `sub` column (init_state): the session without it, as before; such a
-            # session proves no sign-in subject (session_subject answers None), so it is never the owner.
-            if "no column named sub" not in str(error).lower():
+            # Before the migrate that adds the columns (init_state): the session without them, as before; such a
+            # session proves no sign-in subject (session_subject answers None), so it is never the owner, and no
+            # device (session_device answers None), so it is never the key phone.
+            if "no column named" not in str(error).lower():
                 raise
             db.execute("INSERT OR REPLACE INTO sessions(site,hash,browser,oidc_sid,user,created) VALUES(?,?,?,?,?,?)", row)
+        # P172: one second device at a time: a new laptop, desktop, thin client or tablet ends the person's older
+        # second-device browsers here (the sign-in service ends its own); the phone's sign-in is never pushed out.
+        if claim_device(claims) in SECOND_DEVICES:
+            try:
+                db.execute("UPDATE browsers SET revoked=1 WHERE id IN (SELECT browser FROM sessions WHERE site=? AND"
+                           " user=? AND device IN ('tablet','qr') AND browser!=?)",
+                           (frappe.local.site, login_manager.user, bid))
+            except sqlite3.OperationalError as error:  # before the migrate that adds `device`: none to end
+                if "no such column" not in str(error).lower():
+                    raise
     cookie(BROWSER_COOKIE, raw)
     cookie(PENDING_COOKIE, "", httponly=False, max_age=0)
 
@@ -262,6 +289,94 @@ def session_subject():
     if not record or revoked(record) or record["user"] != frappe.session.user or "sub" not in record.keys():
         return None
     return record["sub"] or None
+
+
+# P172: the sign-in service's claim that says which device a sign-in is on (phone, tablet, qr, apple).
+DEVICE_CLAIM = "unformat_device"
+DEVICES = ("phone", "tablet", "qr", "apple")
+SECOND_DEVICES = ("tablet", "qr")
+
+
+def claim_device(claims):
+    """The device the verified ID token names, or None: a missing, misspelled or other value is no device."""
+    value = (claims or {}).get(DEVICE_CLAIM)
+    return value if isinstance(value, str) and value in DEVICES else None
+
+
+APPLE_GROUP_KEY = "cloud_apple_exception_group"
+
+
+def apple_member(claims):
+    """P172: the verified ID token says the person is in the Apple exception group: its `groups` claim (the profile
+    mapping sends it) holds the group the site config `cloud_apple_exception_group` names (the name is in the
+    private companion). No site config, no member."""
+    group = frappe.conf.get(APPLE_GROUP_KEY)
+    groups = (claims or {}).get("groups")
+    return bool(isinstance(group, str) and group.strip() and isinstance(groups, list) and group in groups)
+
+
+def session_apple_member(record=None):
+    """Whether this request's cookie session was signed in as a member of the Apple exception group."""
+    if session_device(record) != "apple":
+        return False
+    record = record or current_record()
+    return bool(record and "apple_group" in record.keys() and record["apple_group"])
+
+
+def session_device(record=None):
+    """The device of this request's cookie session, made by a verified sign-in: None for a password session, a
+    session made before P172, a revoked one, or another person's."""
+    if not enabled():
+        return None
+    try:
+        record = record or current_record()
+    except Exception:  # noqa: BLE001 - no registry: no proof of the device
+        return None
+    if not record or revoked(record) or record["user"] != frappe.session.user or "device" not in record.keys():
+        return None
+    value = record["device"]
+    return value if value in DEVICES else None
+
+
+TOUCH_EVERY = 60  # seconds: a session's last use is written at most once a minute
+
+
+def touch(record, address):
+    """A second device's session was used now, from this address."""
+    now = int(time.time())
+    keys = record.keys()
+    if ("last_seen" in keys and record["last_seen"] and now - int(record["last_seen"]) < TOUCH_EVERY
+            and "last_address" in keys and record["last_address"] == address):
+        return
+    with registry() as db:
+        db.execute("UPDATE sessions SET last_seen=?, last_address=? WHERE site=? AND hash=?",
+                   (now, address, record["site"], record["hash"]))
+
+
+def end_sessions(user, devices=None):
+    """End this person's browser sessions on this site: all of them, or only those on `devices`. The browser is
+    marked revoked, so the next request is signed out (before_request) and a new sign-in needs the sign-in service.
+    Answers how many browsers were ended."""
+    with registry() as db:
+        if devices is None:
+            rows = db.execute("SELECT DISTINCT browser FROM sessions WHERE site=? AND user=?",
+                              (frappe.local.site, user)).fetchall()
+        else:
+            marks = ",".join("?" * len(devices))
+            rows = db.execute(f"SELECT DISTINCT browser FROM sessions WHERE site=? AND user=? AND device IN ({marks})",
+                              (frappe.local.site, user, *devices)).fetchall()
+        for row in rows:
+            db.execute("UPDATE browsers SET revoked=1 WHERE id=?", (row["browser"],))
+    return len(rows)
+
+
+def second_sessions(user, devices):
+    """This person's live sessions on these devices (for the network rule): (hash, last_address, created)."""
+    marks = ",".join("?" * len(devices))
+    with registry() as db:
+        return db.execute(f"""SELECT s.hash, s.last_address, s.created FROM sessions s JOIN browsers b ON b.id=s.browser
+            WHERE s.site=? AND s.user=? AND s.device IN ({marks}) AND b.revoked=0""",
+                          (frappe.local.site, user, *devices)).fetchall()
 
 
 def revoked(record):

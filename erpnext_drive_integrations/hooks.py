@@ -28,12 +28,14 @@ def _feature_enabled(name, configured):
     """cloud_features switch for one feature; `custom_hr` was called `field` before, and that key still counts."""
     return configured.get(name, configured.get("field", True) if name == "custom_hr" else True) is not False
 
-# The pay privacy hooks (owner, decisions 13 and 26) load always, whatever features are switched off.
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "phone_app", "pay"):
-    if _feature != "pay" and not _feature_enabled(_feature, _configured):
+# The pay privacy hooks (owner, decisions 13 and 26) and the device and presence rules (P172) load always, whatever
+# features are switched off.
+_ALWAYS = {"pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
+           "presence": "erpnext_drive_integrations.custom_hr.presence_hooks"}
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "phone_app", "pay", "presence"):
+    if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
-    _fragment = import_module("erpnext_drive_integrations.custom_hr.pay_hooks" if _feature == "pay"
-                              else f"erpnext_drive_integrations.{_feature}.hooks")
+    _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")
     for _key in _list_hooks:
         if hasattr(_fragment, _key):
             globals()[_key].extend(_values(getattr(_fragment, _key)))

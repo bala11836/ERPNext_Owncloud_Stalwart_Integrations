@@ -67,16 +67,9 @@ def hr_may_capture():
 
 # No server-wide face switch (owner, 1 December 2026, after the legal opinion): face attendance is always on, and a
 # company-wide failure is handled by a code fix and a new release. The site config's `custom_hr_face` -> `enabled`
-# is no longer read, and the refusal `face_off` is no longer sent. The only admin switch left is each site's
-# "Face check at own check-in" (`own_checkin_face`).
-
-
-def _site_value(site, field):
-    if site is None:
-        return None
-    if isinstance(site, str):
-        return frappe.db.get_value('Field Site', site, field)
-    return site.get(field)
+# is no longer read, and the refusal `face_off` is no longer sent. Each site's "Face check at own check-in"
+# (`own_checkin_face`) is gone too (P172, owner, 2 December 2026): every own check-in is a photo checked against the
+# person's own registered face, from the key phone.
 
 
 def _ticked(value):
@@ -84,12 +77,6 @@ def _ticked(value):
         return bool(int(value or 0))
     except (TypeError, ValueError):
         return False
-
-
-def own_face_required(site):
-    """Whether this site checks a person's own check-in selfie against their registered face (P155): the site's
-    "Face check at own check-in" is Required (the only face switch left; default Not required)."""
-    return _site_value(site, 'own_checkin_face') == 'Required'
 
 
 def registered(employee):
@@ -440,6 +427,9 @@ def enrol(employee, photos, consent, live_step=None, override_reason=None, point
         refuse('Choose an active employee.', 'not_active_employee')
     require_registrar(worker.name, user)
     agreement = checked(face.validate_consent, consent)
+    # P172 (owner, 2 December 2026, agreement version 4 approved): a face is registered only under the agreement in
+    # force; an acceptance of an older version is refused, and the person accepts the current one first.
+    checked(face.current_agreement_accepted, agreement, face.agreement(config().get('agreement'))['version'])
     passed = live_step_passed(worker_site(worker.name), live_step)
     reason = checked(face.validate_override_reason, override_reason)
     if not isinstance(photos, list) or not photos or len(photos) > MAXIMUM_PHOTOS:
@@ -665,6 +655,9 @@ def confirm_registration(employee, decision, reason=None, version=None):
     before keeps none). Only the project manager of the worker's site decides (`may_confirm`); a worker without a
     site is refused (`worker_has_no_site`). With `version`, a registration that changed since the person opened it
     is not decided (`changed`)."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user = require_user()
     if not frappe.db.exists(ENROLMENT, employee):
         refuse('There is no face registration of this worker.', 'not_registered')
@@ -848,11 +841,11 @@ def own_face_score(model, jpeg, employee):
 
 
 def check_own_face(employee, jpeg):
-    """A person's own check-in where the site requires the face check (P155): the selfie must match their own
+    """A person's own check-in (P155; at every site since P172): the selfie must match their own
     registered face on the server. Returns the score; refuses without a registered face, without a clear or live
     face, or when it does not match."""
     if not registered(employee):
-        refuse('Your face is not registered, and this site checks it at check-in. Ask HR to register it.',
+        refuse('Your face is not registered, and every check-in checks it. Ask HR to register it.',
                'face_not_registered')
     model, limits = engine(), rules()
     try:
@@ -865,7 +858,7 @@ def check_own_face(employee, jpeg):
         frappe.log_error(title='Own check-in face check failed', defer_insert=True)
         refuse('The face engine could not read this photograph. Try again; if it repeats, tell HR.', 'engine_failed')
     if found is None:  # registered with an earlier face model
-        refuse('Your face must be registered again for this site’s check-in. Ask HR.', 'face_not_registered')
+        refuse('Your face must be registered again for your check-in. Ask HR.', 'face_not_registered')
     score, live, _ = found
     if live is not None and not (live >= limits['live_floor']):
         refuse(face.PHOTO_OF_A_PHOTO, 'not_live')

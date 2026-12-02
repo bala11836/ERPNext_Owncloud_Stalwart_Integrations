@@ -473,6 +473,9 @@ def lock_entry_for_submission(name):
 
 
 def submit_entry(name, actor=None):
+    # P172: submit (on any signed-in device) after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('submit')
     user = actor or require_user()  # `actor`: the face capture queue submits in the capturing supervisor's name
     doc = lock_entry_for_submission(name)
     # P159: a mark of another team's worker of the marker's department goes straight to the project manager,
@@ -542,6 +545,9 @@ def verify_entry(name, decision, remarks='', revision=None):
     """The engineer's check: `Verify` (a remark optional) or `Flag` (with a remark); either way the entry is Verified
     and goes on to the project manager, marked when flagged. Nobody sends an entry back any more (owner, 1 December
     2026): `Return` is refused with `return_off`, and no path sets an entry to Returned."""
+    # P172: verify only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('verify')
     user = require_user()
     doc = lock_doc('Field Attendance Entry', name)
     if not can_verify(doc, user):
@@ -634,9 +640,19 @@ def note_made_up_location(site, employee, user, team=False):
     return len(people)
 
 
+def fence_args(site):
+    """The site's drawn boundary for an own check-in, correction or check-out (P177, `site_boundary_service`):
+    {boundary, margin_m}; nothing while that module is not on this site (the radius alone, as before)."""
+    try:
+        from erpnext_drive_integrations.custom_hr import site_boundary_service
+    except ImportError:
+        return {}
+    return site_boundary_service.fence_args(site)
+
+
 def self_capture(data):
     """An employee's own check-in: location inside the site's fence, server time (or a corrected offline time), and
-    a selfie unless the site's settings make it optional. The server chooses the shift from the time (P122); a
+    a selfie checked against their own registered face, from the key phone, signed by its key (P172). The server chooses the shift from the time (P122); a
     shift sent by an older app is still taken. It goes straight to the site's approvers; HR attendance is created
     only when one of them approves, or at once at a site that needs no approval (see approve_without_review).
     A check-in without a location is accepted only at a site the admin marked "Poor GPS site" (owner, 2 December
@@ -667,15 +683,28 @@ def self_capture(data):
     # Owner, 2 December 2026 (1.10, 1.11): no location only at a "Poor GPS site", and there always with the selfie
     # checked against the person's own registered face with the live check. Checked before anything is kept.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
-    # P155: where the site requires it, the selfie is checked against the person's own registered face (a selfie is
-    # then needed, whatever "own check-in without a selfie" says).
-    own_face=face_service.own_face_required(site) or no_location
+    # P172 (owner, 2 December 2026): photo self check-in everywhere, from the key phone, signed by its key, with the
+    # server's cue (or, offline, the app's own, recorded): the selfie is always checked against the person's own
+    # registered face. The site switches for it ("own check-in without a selfie", "face check at own check-in") are
+    # removed. A check-in without a location stays allowed at a Poor GPS site, with the same photo and face match.
     # A site approver (project manager) checking in at their own site (owner, 1 December 2026): no fence, because
     # they go out on official work; away from the site or without a location, HR or the admin confirms it.
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
-    fail_rule(domain.own_photo_needed,bool(site.get('self_photo_optional')) and not own_face,bool(data.get('photo')))
+    fail_rule(domain.own_photo_needed,False,bool(data.get('photo')))
     photo=decode_photo(data['photo']) if data.get('photo') else None
-    own_score=face_service.check_own_face(employee,photo) if own_face else None
+    from erpnext_drive_integrations.custom_hr import presence
+    proof=presence.check_in_proof(data,photo)
+    if proof.get('cue_offline'):
+        # Owner, 2 December 2026: a check-in taken without signal is kept and matched by the server when it arrives,
+        # counted by its capture time; one the server cannot match goes to an approver, with the reason.
+        try:
+            own_score=face_service.check_own_face(employee,photo);proof['own_face_problem']=None
+        except (frappe.ValidationError,frappe.PermissionError):
+            response=getattr(frappe.local,'response',{}) or {}
+            proof['own_face_problem']=str(response.pop('code',None) or 'own_face_not_matched')[:40]
+            own_score=None;frappe.clear_messages()
+    else:
+        own_score=face_service.check_own_face(employee,photo)
     outside=False
     if own_site_approver:
         lat,lon,accuracy,missing,outside=fail_rule(domain.approver_own_location,domain.flag(data.get('no_location')),
@@ -683,7 +712,8 @@ def self_capture(data):
             float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
     else:
         lat,lon,accuracy,missing=fail_rule(domain.own_location,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
-            data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+            data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
+            **fence_args(site.name))
     hr_needed=bool(own_site_approver and (missing or outside))
     captured_at,gps_time=(at,None) if missing else moment(data,with_gps=True)
     remarks=str(data.get('remarks') or '').strip()
@@ -694,7 +724,7 @@ def self_capture(data):
         responsible_supervisor=user,captured_at=captured_at,revision=1,state='Submitted',attendance_status='Present',
         work_mode='Not applicable',remarks=remarks,latitude=lat,longitude=lon,accuracy_m=accuracy,gps_captured_at=gps_time,
         location_missing=cint(missing),outside_fence=cint(outside),hr_confirmation_required=cint(hr_needed),face_score=own_score,
-        check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime()))
+        check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime(),**proof))
     mark_offline(doc,data);save(doc)
     if photo:
         from frappe.utils.file_manager import save_file
@@ -773,6 +803,9 @@ def hr_confirm(name,decision,remarks='',revision=None):
     """HR or the admin confirm (Approve) or reject a project manager's own check-in that needs it (owner, 1 December
     2026). Approve makes the HR attendance; Reject is final and, like every rejection, opens an attendance exception
     (P156). A repeat answers the same."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user=require_user();doc=lock_entry_for_submission(name)
     from erpnext_drive_integrations.custom_hr import attendance_exception
     checkout_only=doc.state=='Approved' and not doc.get('hr_confirmed_at')  # Q5: an approved day's check-out
@@ -828,7 +861,11 @@ def self_correct(data):
     word on what was corrected, and a new selfie when the entry has none and the site wants one. The check-in time
     stays the first one. What the entry said before goes into a comment on it, beside Frappe's own versions. It
     always goes back to the approvers: a corrected entry is never approved without one."""
-    user=require_user();doc=lock_entry_for_submission(data.get('name'))
+    user=require_user()
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    if presence.applies() and presence.request_device()!=presence_rules.PHONE:  # P172: own check-ins from the key phone
+        stop('Correct your check-in with the phone that holds your key.',presence_rules.PHONE_ONLY,frappe.PermissionError)
+    doc=lock_entry_for_submission(data.get('name'))
     reason=str(data.get('remarks') or '').strip()
     if len(reason)>2000:stop('Keep remarks under 2,000 characters.','remarks_too_long')
     fail_rule(domain.may_correct,doc.get('entry_type'),doc.captured_by,user,doc.state,reason)
@@ -838,14 +875,15 @@ def self_correct(data):
     # Owner, 2 December 2026 (1.10, 1.11): a correction to "no location" only at a "Poor GPS site", and then with a new
     # selfie checked against the person's own registered face, as a check-in without a location.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
-    fail_rule(domain.own_photo_needed,(bool(site.get('self_photo_optional')) or bool(doc.photo)) and not no_location,
-              bool(data.get('photo')))
+    # P172: the site switch "own check-in without a selfie" is removed; an entry has its photo already.
+    fail_rule(domain.own_photo_needed,bool(doc.photo) and not no_location,bool(data.get('photo')))
     photo=decode_photo(data['photo']) if data.get('photo') else None
     if no_location:
         from erpnext_drive_integrations.custom_hr import face_service
         doc.face_score=face_service.check_own_face(doc.employee,photo)
     lat,lon,accuracy,missing=fail_rule(domain.own_location,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
-        data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+        data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
+        **fence_args(site.name))
     gps_time=None if missing else moment(data,with_gps=True)[1]
     place='no location' if doc.get('location_missing') else f'{doc.latitude}, {doc.longitude} (within {doc.accuracy_m} m)'
     doc.add_comment('Info',f'Before the correction (revision {doc.revision}): place {place}; '
@@ -882,7 +920,8 @@ def self_checkout(data):
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
     rule=domain.approver_own_location if own_site_approver else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
-        site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+        site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
+        **({} if own_site_approver else fence_args(site.name)))
     missing=found[3];outside=bool(own_site_approver and found[4])
     out_at=moment(data) if missing else moment(data,with_gps=True)[0]
     doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
@@ -912,6 +951,9 @@ def review_many(names,decision,remarks=''):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
     with the revision the person saw: then an entry that changed since is not decided (P103)."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     require_user()
     seen={}
     for item in names if isinstance(names,list) else []:
@@ -961,6 +1003,8 @@ def approve_without_review(doc, own_site_approver=False):
         return False  # P155: a mark by hand (or by a picked name) waits for the project manager
     if doc.get('other_team_mark'):
         return False  # P159: another team's worker, marked by a supervisor of their department: flagged for the PM
+    if doc.get('cue_offline'):
+        return False  # P172: a check-in without signal carries the app's own cue: always reviewed by an approver
     if not domain.skips_approval(bool(doc.captured_offline),site_needs_approval,bool(existing_attendance(doc)),own_site_approver,
                                  bool(doc.get('location_missing'))):
         return False
@@ -972,6 +1016,9 @@ def approve_without_review(doc, own_site_approver=False):
 
 
 def review_entry(name,decision,remarks='',revision=None):
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user = require_user()
     doc = lock_entry_for_submission(name)
     if doc.get('hr_confirmation_required'):  # owner, 1 December 2026: HR or the admin decide it, through hr_confirm

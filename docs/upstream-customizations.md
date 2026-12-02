@@ -912,6 +912,38 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
   test site).
 
+### FRAPPE-36 Verify, approve and pay only on the key phone; work tied to the day's check-in (P172, P173)
+
+- **What:** (1) **`doc_events["*"]`** (`custom_hr/presence_hooks.py`, loaded always): on `validate`,
+  `before_update_after_submit` and `before_cancel`, a workflow state moved by this save (compared with
+  `get_doc_before_save`; a new document made in a later state than the first counts too) is an approve unless a
+  transition between the two states is marked "Sends for approval" or "Withdraws the request" (FRAPPE-35's fields);
+  on `before_submit`, a Payment Entry, Payment Order, Payroll Entry, Salary Slip or a bank or cash Journal Entry is a
+  pay, any other document a submit. Relies on `frappe.model.workflow.get_workflow_name`, the cached Workflow, and on
+  `frappe.local.request` being unset in background jobs and the scheduler (checked where their request queued them).
+  (2) **`override_whitelisted_methods`** for `frappe.model.workflow.bulk_workflow_approval` (it queues 20 or more
+  documents for a job): checked, then Frappe's own is called with the same arguments. (3) **`doc_events`** on
+  `Submission Queue` (`before_insert`: Frappe's `queue_submission` for `queue_in_background` types), `Auto Repeat`
+  (`validate`: `submit_on_creation` of a payment type) and `Data Import` (`validate`, and P118's `data_import_start`).
+  (4) **An `auth_hooks` entry** after FRAPPE-11's: the device of the request comes from the native token binding
+  that FRAPPE-11 checked, or the cookie session's registry row; any other `Authorization` header is no device.
+  Ends sessions through `frappe.sessions.clear_sessions(user, force=True)` and the registry, and revokes OAuth Bearer
+  Tokens by `status`. (5) **Activity Log** rows (subject `apple-signin: <action>`, `reference_doctype`,
+  `reference_name`, `user`; its `operation` field is not used, being a Select of Login, Logout, Impersonate).
+  (6) P118's `entry_points` also check the paying document methods (`PAY_METHODS`) on `run_doc_method`, v2's
+  document method routes, v1's `run_method` and MCP's `call_document_method`.
+- **Made against:** Frappe v16 as in the test ERP image of `79f4f99` (read in the image: `bulk_workflow_approval`
+  queues at 20 documents, `before_request` runs before `validate_auth`, `queue_submission` inserts the queue row in the
+  request).
+- **Upgrade action:** **re-check**: `bulk_workflow_approval`'s signature and its queueing; any new Frappe route that
+  submits, cancels or moves a workflow state in a background job from a request (it must be checked in that request);
+  Activity Log's fields.
+- **Test:** on the test site, from a QR laptop session: the Desk's workflow Approve button, bulk approval of 25
+  documents, a Payment Entry submit, `run_doc_method` `submit_salary_slips` and a REST v2 document method are each
+  refused `phone_only`; the same from the phone session works; a Data Import of Payment Entries is refused on the
+  laptop.
+- **Tests:** `tests/test_presence_gates.py`, `tests/test_presence_rules.py` (offline).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.

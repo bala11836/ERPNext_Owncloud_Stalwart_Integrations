@@ -6,6 +6,49 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-02
 
+### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)
+
+- **Owner's go of 2 December 2026** for the P172 server build on the test site, with his answers of the same day
+  (D1: a check-in counts by its capture time, also while it waits to sync; D2: sessions end and the day is flagged at
+  once, the key is suspended only after HR confirms; the replaced D3: with a signal the server matches the own
+  check-in and ordinary staff phones download no face files, offline it is matched on arrival and an unmatched one
+  goes to an approver; Apple-group members approve from their Apple sign-in until the iPhone app; agreement version 4
+  in force).
+- **What the business system does:**
+  - keeps the sign-in service's claim `unformat_device` on every session it makes (and on the phone app's tokens, from
+    the sign-in they came from); a missing or other value is no device, never the phone;
+  - refuses verify, approve and pay (`phone_only`) on anything but a `phone` session, in every call of our modules and
+    on every route that moves a workflow state by a decision or submits a payment document, and in the request that
+    queues such work for a background job (bulk workflow approval, the submission queue, bulk submit, paying document
+    methods, Data Import, an Auto Repeat that submits payments); submit works on any signed-in device;
+  - refuses submit, verify, approve and pay without a check-in today after the grace window (`no_check_in`), counting
+    an own check-in waiting for an approver or waiting to sync on the key phone (shown, signed, with the request);
+  - on activity on a day absent or on leave: ends every session (and asks the sign-in service to end the second
+    devices'), lists the day's documents on a Presence Incident and tells the project manager and HR; HR (or the
+    admin) suspends the key (Suspend) or clears the day (Clear), with a reason; a suspension is lifted with a reason;
+  - photo self check-in everywhere, from the key phone, signed by its key, with the server's single-use random cue
+    online and the app's own cue offline (recorded, always to an approver); the two site switches are removed and the
+    sites are migrated (`photo_check_in_everywhere`); at a Poor GPS site a check-in without a location stays allowed;
+  - second devices: one at a time; idle time and a hard cap enforced by the business system (authentik has no idle
+    time); the network rule compares each second device's address with the key phone's signed heartbeat;
+  - promoters exempt by the admin's Promoter Exemption list (exempt by default), every change logged and alerted;
+  - Apple-group members (the group named in the ID token's `groups`) count as their key phone while the owner's switch
+    `apple_signin_approvals` is on, each action recorded as `apple-signin`;
+  - a face is registered only under agreement version 4 (`agreement_outdated` otherwise).
+- **Why:** the decision "Device and presence security … (P172)": the key alone cannot tell a person from someone
+  they lend their phone or laptop to. Checked where a person's own request acts, never on the system's work, as P118.
+- **Chosen defaults** (operational values, the owner's rule; settings with ranges): grace 60 minutes (15–240), cue 30
+  seconds (10–120, owner), network check 15 minutes (15–30), idle 30 minutes (15–60, owner), cap 4 hours (1–4,
+  owner), the day's start 9 for a person without a shift (0–23).
+- **Limits:** a present and willing person can still lend their phone with their own fingerprint; an Apple Passwords
+  key is on all the person's Apple devices; until the sign-in service's contract names its calls, they are
+  placeholders in one module and a signed check-in or heartbeat cannot be verified.
+- **Where:** SOPs [second devices](sop/second-devices.md), [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
+  [promoters exempt from check-in](sop/promoters-check-in-exemption.md), [work from home](sop/work-from-home.md) and
+  the agreement [version 4](sop/face-attendance-agreement.md); the guide
+  [device and presence](guides/device-and-presence.md); `custom_hr/presence.py`, `presence_rules.py`,
+  `presence_hooks.py`, `signin_service.py`; `custom_hr/API.md`. AI-assisted by Claude Code.
+
 ### Phone sign-up: the project manager confirms the identity, an admin approves, the app gets a single-use invitation (P82)
 
 The owner's go of 2 December 2026, "no short cuts, let's take the full app to the trials", builds the approved sign-up

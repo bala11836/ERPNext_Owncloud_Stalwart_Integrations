@@ -175,6 +175,10 @@ def bulk_submit_cancel_or_update(doctype, docnames, action='submit', data=None, 
     if target is not None:
         for name in names:
             check_named(doctype, name, target)
+    # P172: more than 20 documents are submitted in a background job, where no request is checked: a payment
+    # document's bulk submit is a pay, checked here, before anything is queued.
+    if target == 1 or str(action or '').lower() == 'submit':
+        _presence_pay(doctype, 'submit')
     from frappe.desk.doctype.bulk_update import bulk_update
     return bulk_update.submit_cancel_or_update_docs(doctype, docnames, action, data, task_id)
 
@@ -247,6 +251,8 @@ def run_doc_method(method, docs=None, dt=None, dn=None, arg=None, args=None):
             check_named(doc.get('doctype'), doc.get('name'), target)
         else:
             check_named(dt, dn, target)
+    _parsed = _parse(docs)
+    _presence_pay(_parsed.get('doctype') if isinstance(_parsed, dict) else dt, method)  # P172: a paying method
     docs, dt, dn, args, switched = _switch_off(method, docs, dt, dn, args or arg)
     from frappe import handler
     answer = handler.run_doc_method(method, docs=docs, dt=dt, dn=dn, arg=None if switched else arg, args=args)
@@ -483,6 +489,15 @@ for _path, _name, _shape, _bank_arg, _bulk_arg, _key, _methods in WRAPPED:
     globals()[_name] = (frappe.whitelist(methods=_methods) if _methods else frappe.whitelist())(_function)
 
 
+def _presence_pay(doctype, method):
+    """P172: a document method that pays (Payroll Entry's salary slips and bank entry, a payment order's records), or
+    the submit of a payment document, called through a route that may queue it: on the key phone only."""
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    if presence.pay_method(doctype, method) or (str(method or '') == 'submit' and (
+            doctype in presence.PAY_DOCTYPES or doctype == 'Journal Entry')):
+        presence.guard(presence_rules.PAY, doctype)
+
+
 def refuse_import_submit(doc, method=None):
     """`before_submit`, during a Data Import: a document of a type whose workflow submits it is not submitted by the
     import, also not through a "Document Status" column (owner, 1 December 2026). The row fails with this sentence."""
@@ -518,7 +533,10 @@ def check_data_import(doc, method=None):
 @frappe.whitelist(methods=['POST'])
 def data_import_start(data_import):
     """Frappe's "Start Import", checked again for an import saved before this rule."""
-    check_data_import(frappe.get_doc('Data Import', data_import))
+    doc = frappe.get_doc('Data Import', data_import)
+    check_data_import(doc)
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.on_data_import(doc)  # P172: importing payment documents is a pay, on the key phone
     from frappe.core.doctype.data_import import data_import as module
     return module.form_start_import(data_import)
 
@@ -650,6 +668,39 @@ def _v2_switched_method(method, path):
     return False
 
 
+def _rest_methods(method, path):
+    """The document methods a REST call runs, as (document type, method): v2's `/document/<doctype>/<name>/method/<m>`,
+    v2's fixed `run_doc_method`, v1's `run_method`, and the MCP tool `call_document_method` (P172: the paying ones are
+    checked)."""
+    path = str(path or '').split('?', 1)[0].rstrip('/')
+    upper = str(method or '').upper()
+    found = []
+    if upper == 'POST' and path == '/api/v2/method/run_doc_method':
+        body = _json_body()
+        if isinstance(body, dict):
+            document = _parse(body.get('document'))
+            found.append((document.get('doctype') if isinstance(document, dict) else None, body.get('method')))
+        return found
+    if upper == 'POST' and path == '/api/v2/mcp':
+        body = _json_body()
+        for message in body if isinstance(body, list) else [body]:
+            if isinstance(message, dict) and message.get('method') == 'tools/call':
+                params = message.get('params') or {}
+                arguments = params.get('arguments') or {}
+                if params.get('name') == 'call_document_method' and isinstance(arguments, dict):
+                    found.append((arguments.get('doctype'), arguments.get('method')))
+        return found
+    target = rules.rest_doc_method(upper, path)
+    if target:
+        return [(target[0], target[2])]
+    target = rules.rest_target(upper, path)
+    if target and target[3] == 'v1' and target[2] in ('read', 'update'):
+        run_method = _v1_body().get('run_method')
+        if run_method:
+            found.append((target[0], run_method))
+    return found
+
+
 def check_rest():
     """An `auth_hooks` entry, so it runs after Frappe has signed the caller in by token, API key or cookie: the REST
     routes and v2's fixed `run_doc_method` and MCP routes that insert, save, submit or cancel a document. A caller who
@@ -659,7 +710,8 @@ def check_rest():
         return
     intents = rest_intents(request.method, request.path)
     switched = _v2_switched_method(request.method, request.path)
-    if not intents and not switched:
+    methods = _rest_methods(request.method, request.path)
+    if not intents and not switched and not methods:
         return
     if frappe.session.user in (None, '', 'Guest'):
         approvals._refuse(_('Please sign in again.'), 'not_allowed', frappe.PermissionError)
@@ -667,6 +719,8 @@ def check_rest():
         # v2's fixed route calls Frappe's own run_doc_method, which no override reaches, and a body rewritten here
         # may not be what it reads: refused, with the way that works.
         approvals._refuse(_(USE_THE_DESK), 'not_through_workflow', frappe.PermissionError)
+    for doctype, doc_method in methods:
+        _presence_pay(doctype, doc_method)  # P172: a paying document method through REST, on the key phone
     for doctype, name, new in intents:
         if name:
             check_named(doctype, name, new)

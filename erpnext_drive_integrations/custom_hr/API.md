@@ -268,8 +268,9 @@ is marked too, flagged for the project manager; empty for a project manager).
 
 Each of `check_in_sites[]`: `name`, `label`, `project`, `latitude`, `longitude`, `radius_m`, `maximum_accuracy_m`,
 `shifts[]`, `shift_now` (the shift the server would take for a check-in now; null for a site without shifts),
-`self_photo_required` and `own_face_required` (P155: the selfie is checked against the person's own registered face;
-a selfie is then always required), and since 2 December 2026 `no_location_allowed` (the admin marked the site "Poor
+`self_photo_required` and `own_face_required` (since P172, 2 December 2026, **always true**: every own check-in is a
+selfie from the key phone, checked against the person's own registered face; the site switches are gone; kept in the
+shape for the apps that read them), and since 2 December 2026 `no_location_allowed` (the admin marked the site "Poor
 GPS site": a check-in or check-out without a location is taken here; everywhere else it is refused with
 `location_needed`) and `no_location_face_required` (true wherever `no_location_allowed` is: a check-in without a
 location always needs the selfie, checked against the person's own registered face with the live check, whatever
@@ -327,6 +328,11 @@ each key by its type and never falls back to its own default for a value it mere
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
 | `date_format` | text | `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` | `"d MMM yyyy"` |
 | `time_format` | text | `"24h"`, `"12h"` | `"24h"` |
+| `check_in_grace_minutes` | whole number | 15 to 240 | `60` |
+| `check_in_cue_seconds` | whole number | 10 to 120 | `30` |
+| `check_in_offline_allowed` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
+| `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -374,7 +380,9 @@ Takes `payload`:
 | `site` | yes | One of `check_in_sites[]` |
 | `shift` | no | Leave it out: the server chooses the shift from the time (P122). An older app's shift is still taken |
 | `request_id` | yes | Made by the client; the same one on a retry |
-| `photo` | when the site wants it | The selfie; `check_in_sites[].self_photo_required` says whether it is needed |
+| `photo` | yes | The selfie (P172: always; refused with `photo_needed` without it) |
+| `signed`, `signature` | yes (P172) | The check-in signed by the phone's key: `signed` is base64url of a UTF-8 JSON object with `user`, `site`, `request_id`, `latitude`, `longitude`, `accuracy_m`, `no_location`, `offline`, `device_captured_at`, `photo_sha256` (SHA-256, hex, of the photo's bytes), `cue_id`, `cue`, `cue_result`, each the same as sent in `payload` (an absent field is signed as absent or null); `signature` is ECDSA P-256 with SHA-256 by the key, base64url (DER or r‖s), over `unformat-check-in-v1` + a newline + the exact bytes of `signed` |
+| `cue_id`, `cue`, `cue_result` | yes (P172) | Online: the step `check_in_cue` gave (`cue_id`, `cue`) and `cue_result` `passed`. Offline: no `cue_id`; the app's own random step (`blink`, `turn_left`, `turn_right`) and its result, recorded for the approver |
 | `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` | yes, unless `no_location` | The place and its time |
 | `no_location` | no | `true` when the phone has no location at all; send no coordinates with it. Only where `check_in_sites[].no_location_allowed` (a "Poor GPS site"; owner, 2 December 2026), and then with `photo`; elsewhere refused with `location_needed` |
 | `mock_location` | no | `true` when the phone marks the location as made up; the check-in is then refused |
@@ -407,10 +415,25 @@ The location must still be accurate enough (`location_inaccurate`) and real (`mo
 check-in keeps the fence (`outside_fence`). Their own check-out works the same way since 1 December 2026 (see
 `self_check_out`); everyone else's check-out keeps the fence.
 
-Where `check_in_sites[].own_face_required` (P155: the site's "Face check at own check-in" is Required and face
-attendance is on), the selfie is always needed and checked against the person's own registered face on the server:
-refused with `face_not_registered` (no registered face), `own_face_not_matched` (below the match line), `not_live`,
-`no_clear_face`, `engine_off` or `engine_failed`. The entry keeps the score as `face_score`.
+**The selfie, the key phone and the cue (P172; owner, 2 December 2026).** At every site (the site switches "Own
+check-in without a selfie" and "Face check at own check-in" are gone), the selfie is checked against the person's own
+registered face on the server: refused with `face_not_registered` (no registered face), `own_face_not_matched`
+(below the match line), `not_live`, `no_clear_face`, `engine_off` or `engine_failed`. The entry keeps the score as
+`face_score`. The check-in comes only from the key phone (`phone_only` otherwise), signed by its key (`signature_needed`,
+`signature_invalid`, `signature_mismatch` when a field sent differs from the one signed, `key_check_unavailable`
+when the sign-in service cannot give the key); online with the server's cue from `check_in_cue`, used once and within
+`check_in_cue_seconds` (`cue_invalid`: unknown, used, someone else's or another step; `cue_expired`; `cue_failed`:
+not done). **Offline** (no signal at the photo; `offline: true`): taken with the app's own cue (`cue_needed` without
+one), kept as `cue_offline`, matched by the server when it arrives and counted by its capture time; one the server
+cannot match is kept with the reason in `own_face_problem` and goes to an approver; an offline check-in is never
+approved without one. The owner's switch `check_in_offline_allowed` (default yes) can refuse offline check-ins
+(`offline_check_in_off`). The entry keeps `key_signed`, `check_in_device`, `cue`, `cue_result`, `cue_offline` and
+`own_face_problem`.
+
+### `check_in_cue` (POST, P172)
+
+One random step for the person's next own check-in: answers `cue_id`, `cue` (`blink`, `turn_left` or `turn_right`) and
+`expires_in_s` (`check_in_cue_seconds`, default 30). Only from the key phone (`phone_only`). The step is used once.
 
 A retry with the same `request_id` answers `name` and `state` only, and changes nothing. A second check-in for the
 same shift and day is refused.
@@ -1491,6 +1514,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `duplicate_face` | the face is registered as another employee |
 | `face_blocked` | a face found wrong before; blocked under every name |
 | `agreement_not_accepted`, `identity_not_checked` | the agreement was not accepted, or the identity not checked |
+| `agreement_outdated` | the worker accepted an older version of the face attendance agreement (P172: version 4, 2026-12-4, is in force from 2 December 2026): show the current one and record the acceptance again |
 | `not_allowed`, `not_your_worker` | the person may not do this, or not for this worker |
 | `not_active_employee`, `not_registered` | the worker is not active, or has no registered face |
 | `limit_reached` | the hourly limit (429), or the sync's captures in the last hour |
@@ -1797,3 +1821,52 @@ who is a project manager at one site and a supervisor or engineer at another. No
 between sites: every team change is a team request (P159), and `enroll` asks for a new worker's first team. `save_site` refuses a site where one person is the project manager and
 a supervisor or engineer (`pm_also_marks`). Other ERPNext approvals use Frappe's own
 `frappe.model.workflow.get_transitions` and `apply_workflow`; those take no request ID and no revision from us yet.
+
+## Device and presence security (P172; owner, 2 December 2026)
+
+The rules: [the guide](../../docs/guides/device-and-presence.md) and the SOPs
+[second devices](../../docs/sop/second-devices.md), [enrolment and re-keying](../../docs/sop/app-key-enrolment-and-rekey.md),
+[promoters exempt from check-in](../../docs/sop/promoters-check-in-exemption.md) and
+[work from home](../../docs/sop/work-from-home.md).
+
+**Which device a call comes from** is the sign-in service's claim `unformat_device` in the ERP's ID token, kept on the
+ERP session when it is made: `phone`, `tablet`, `qr` (a laptop, desktop or thin client signed in by the phone's QR
+code) or `apple`. The phone app's tokens carry the device of the sign-in they came from. Any other value, no claim, a
+password session, an API key or another OAuth client is no device.
+
+**Refusals of every verify, approve and pay** (attendance `verify`, `review`, `review_many`, `hr_confirm`,
+`attendance_exception_review`, `face_registration_decide`, `face_queue_resolve` and `face_queue_reject`,
+`team_request_decide`, `approval_decide`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
+decision and payment through the Desk or REST), and of every submit:
+
+| Code | When |
+|---|---|
+| `phone_only` | verify, approve or pay not on the key phone (submit works on any signed-in device). A member of the Apple exception group signed in with Apple counts as their phone while the owner's `apple_signin_approvals` is on; each such action is recorded as `apple-signin` |
+| `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
+| `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
+| `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
+
+**A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for
+`second_device_idle_minutes`), `session_expired` (`second_device_max_hours` from its sign-in) or `network_mismatch`
+(the network rule is on and the phone's last heartbeat is older than twice `same_network_check_minutes` or from
+another network).
+
+### `phone_heartbeat` (POST)
+
+Takes `signed` (base64url of UTF-8 JSON `{user, at, network}`: `at` in epoch seconds, `network` the app's own
+fingerprint of its network, 1 to 200 characters) and `signature` (the key's, over `unformat-heartbeat-v1` + a newline
++ the bytes of `signed`). Only from the key phone. Answers `rule_on`, `check_minutes` and `ended` (second-device
+sessions signed out because they were on another network). Refusals: `phone_only`, `signature_needed`,
+`signature_invalid`, `heartbeat_stale` (more than 5 minutes off the server's clock, or not newer than the last one),
+`network_needed`, `key_check_unavailable`.
+
+### `presence_incidents` (GET) and `presence_incident_decide` (POST)
+
+The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `site`, `day`, `why`
+(`absent`, `on_leave`), `state` (`Open`, `Suspended`, `Cleared`, `Lifted`), `suspended`, `actions`, `decided_by`,
+`decided_at`, `decision_reason`, `version`. `presence_incident_decide` takes `name`, `decision` (`Suspend`: HR
+confirms and the key is suspended; `Clear`: the activity was legitimate, the rest of the day passes; `Lift`: a
+suspension ends), `reason` (5 to 1,000 characters), `version` and `request_id`; on the key phone; never by the person.
+Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
+`signin_service_error`, and the refusals above.
+

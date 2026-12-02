@@ -837,6 +837,15 @@ list.
 | `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
 | `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
 | `app_download_per_hour` | 300 | 30 to 3000 | Downloads of the release an hour from one address: a whole site behind one connection downloads at once on its first day. Not in `settings`. |
+| `check_in_grace_minutes` | 60 | 15 to 240 | P172: minutes after the shift start before work needs a check-in: after it, a person without a check-in today cannot submit, verify, approve or pay. |
+| `presence_day_start_hour` | 9 | 0 to 23 | P172: the hour the day starts for a person without a shift (no Shift Assignment, no default shift, no check-in site's day shift). Not in `settings`. |
+| `check_in_cue_seconds` (owner) | 30 | 10 to 120 | P172: seconds a check-in step (the server's random cue: blink, turn left or right) stays valid, once; the person does it in about a second. |
+| `check_in_offline_allowed` (owner) | yes | yes or no | P172: a check-in without signal, signed by the phone's key with the app's own step, matched by the server when it arrives; one it cannot match goes to an approver. |
+| `same_network_rule` | no | yes or no | P172: a second device works only on the phone's network (a phone hotspot counts); outside it the second device is signed out. |
+| `same_network_check_minutes` | 15 | 15 to 30 | P172: minutes between the phone's network checks (its heartbeat); one missed beat is allowed. |
+| `second_device_idle_minutes` (owner) | 30 | 15 to 60 | P172: minutes without use before a second device (laptop, desktop, thin client, tablet) is signed out. Not in `settings`. |
+| `second_device_max_hours` (owner) | 4 | 1 to 4 | P172: hours from its sign-in before a second device is signed out in any case. Not in `settings`. |
+| `apple_signin_approvals` (owner) | yes | yes or no | P172 (owner, 2 December 2026): members of the Apple exception group verify, approve and pay from their Apple sign-in until the iPhone app exists; each is recorded as `apple-signin`. An Apple Passwords key syncs to the person's iPad and Mac: the server cannot tell them apart. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

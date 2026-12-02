@@ -47,7 +47,17 @@
   "section_9",
   "latest_app_version",
   "latest_app_sha256",
-  "app_download_per_hour"
+  "app_download_per_hour",
+  "section_10",
+  "check_in_grace_minutes",
+  "presence_day_start_hour",
+  "same_network_rule",
+  "same_network_check_minutes",
+  "check_in_cue_seconds",
+  "check_in_offline_allowed",
+  "second_device_idle_minutes",
+  "second_device_max_hours",
+  "apple_signin_approvals"
  ],
  "fields": [
   {
@@ -341,6 +351,82 @@
    "fieldtype": "Int",
    "default": "300",
    "description": "Default 300; allowed 30 to 3000. A whole site behind one connection downloads at once on its first day."
+  },
+  {
+   "fieldname": "section_10",
+   "label": "Device and presence security (P172)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "check_in_grace_minutes",
+   "label": "Minutes after the shift start before work needs a check-in",
+   "fieldtype": "Int",
+   "default": "60",
+   "description": "Default 60; allowed 15 to 240. After it, a person without a check-in today cannot submit, verify, approve or pay."
+  },
+  {
+   "fieldname": "presence_day_start_hour",
+   "label": "Hour the day starts for a person without a shift",
+   "fieldtype": "Int",
+   "default": "9",
+   "description": "Default 9; allowed 0 to 23. The grace window counts from it when no shift is assigned."
+  },
+  {
+   "fieldname": "same_network_rule",
+   "label": "A second device works only on the phone's network",
+   "fieldtype": "Select",
+   "default": "no",
+   "description": "Default no; allowed yes or no. A phone hotspot counts; outside it the second device is signed out.",
+   "options": "yes\nno"
+  },
+  {
+   "fieldname": "same_network_check_minutes",
+   "label": "Minutes between the phone's network checks",
+   "fieldtype": "Int",
+   "default": "15",
+   "description": "Default 15; allowed 15 to 30. For the network rule."
+  },
+  {
+   "fieldname": "check_in_cue_seconds",
+   "label": "Seconds a check-in step stays valid",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 10 to 120. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "check_in_offline_allowed",
+   "label": "Check-in without signal",
+   "fieldtype": "Select",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Signed by the phone's key, with the app's own step; always reviewed by an approver. Security setting (owner only).",
+   "options": "yes\nno",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "second_device_idle_minutes",
+   "label": "Minutes without use before a second device is signed out",
+   "fieldtype": "Int",
+   "default": "30",
+   "description": "Default 30; allowed 15 to 60. Laptops, desktops, thin clients and tablets. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "second_device_max_hours",
+   "label": "Hours before a second device is signed out in any case",
+   "fieldtype": "Int",
+   "default": "4",
+   "description": "Default 4; allowed 1 to 4. The hard cap, from its sign-in. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "apple_signin_approvals",
+   "label": "Apple sign-in approvals (until the iPhone app)",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Members of the Apple exception group verify, approve and pay from their Apple sign-in (an Apple Passwords key syncs to their iPad and Mac: the server cannot tell those apart). Turn it off the day the iPhone app ships. Security setting (owner only).",
+   "permlevel": 1
   }
  ],
  "permissions": [

@@ -241,7 +241,7 @@ class OwnCheckIn(More):
         self.assertEqual(self.code(lambda: d.own_location(False, 17.1, 78, 10, 17, 78, 500, 200)), 'outside_fence',
                          'everyone else keeps the fence')
 
-    def check_in(self, approver, latitude=17.1, no_location=0, poor_gps=0, photo=None):
+    def check_in(self, approver, latitude=17.1, no_location=0, poor_gps=0, photo='data:image/jpeg;base64,AA'):
         s, f = self.m.service, self.frappe
         self.patch(s, 'require_user', lambda: 'pm@x')
         f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-PM' if doctype == 'Employee' else None
@@ -264,8 +264,7 @@ class OwnCheckIn(More):
         self.patch(s, 'notify', lambda user, title, doc=None: self.told.append((user, title)))
         self.patch(s, 'notify_approvers', lambda *a, **k: self.told.append(('approvers', a[2] if len(a) > 2 else '')))
         from erpnext_drive_integrations.custom_hr import face_service
-        self.patch(face_service, 'own_face_required', lambda site: False)
-        # Owner, 2 December 2026 (1.11): without a location the selfie is checked against the person's own face.
+        # Owner, 2 December 2026 (1.11, and P172 at every site): the selfie is checked against the person's own face.
         self.face_checked = []
         self.patch(face_service, 'check_own_face', lambda employee, jpeg: self.face_checked.append(employee) or 0.9)
         self.patch(s, 'decode_photo', lambda data: '')  # nothing to store in this fake

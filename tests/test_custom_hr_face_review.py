@@ -311,7 +311,7 @@ class Point1PendingReregistration(Base):
                             ('read', lambda model, photo: ([1.0, 0.0], 0.99)), ('blocked_faces', lambda m: {}),
                             ('failed_probes', lambda e: [])):
             self.patch(fs, name, value)
-        consent = {'accepted': True, 'identity_checked': True, 'agreement_version': 'v3', 'language': 'English'}
+        consent = {'accepted': True, 'identity_checked': True, 'agreement_version': '2026-12-4', 'language': 'English'}
         self.assertEqual(self.code(lambda: fs.enrol('EMP-1', ['p'], consent)), 'reregistration_needs_photo',
                          'the second enrolment goes through the same gate and the same photo check')
 

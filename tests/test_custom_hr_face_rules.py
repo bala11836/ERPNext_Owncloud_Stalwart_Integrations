@@ -467,9 +467,8 @@ class SiteSwitch(Base):
         self.assertFalse(hasattr(fs, 'site_face_on'), 'no per-site face switch')
         self.assertFalse(hasattr(fs, 'enabled'), 'no server-wide face switch')
         self.assertFalse(hasattr(s, 'face_rules_on'))
-        self.frappe.conf['custom_hr_face'] = {'enabled': False}  # the old setting changes nothing
-        self.assertTrue(fs.own_face_required(Row(name='SITE-1', own_checkin_face='Required')))
-        self.assertFalse(fs.own_face_required(Row(name='SITE-2', own_checkin_face='Not required')))
+        # P172 (owner, 2 December 2026): the own check-in's site switch is gone too: every own check-in is checked.
+        self.assertFalse(hasattr(fs, 'own_face_required'), 'no own check-in face switch')
 
     def test_the_site_switch_and_its_owner_only_guard_are_gone(self):
         self.assertFalse(hasattr(self.m.offline, 'site_face_switch'))
@@ -489,17 +488,16 @@ class SiteSwitch(Base):
         fields = {f['fieldname']: f for f in site['fields']}
         self.assertNotIn('face_attendance', fields, 'no per-site face switch')
         self.assertNotIn('face_attendance', site['field_order'])
-        own = fields['own_checkin_face']
-        self.assertEqual((own['fieldtype'], own['options'], own['default']),
-                         ('Select', 'Not required\nRequired', 'Not required'))
-        self.assertIn('own_checkin_face', site['field_order'])
+        for gone in ('own_checkin_face', 'self_photo_optional'):  # P172: photo self check-in everywhere
+            self.assertNotIn(gone, fields)
+            self.assertNotIn(gone, site['field_order'])
 
     def test_bootstrap_gives_face_on_always_true(self):
         api = (HR / 'api.py').read_text(encoding='utf-8')
         boot = api.split('def bootstrap(')[1].split('\ndef ')[0]
         self.assertIn('face_on=True', boot)
         self.assertIn('face_on=face_on,', boot)
-        self.assertIn('own_face_required=face_service.own_face_required(doc)', boot)
+        self.assertIn('self_photo_required=True,own_face_required=True', boot)  # P172: always, same shape
 
 
 # ---------- 3. the phone's synced captures ----------
@@ -888,12 +886,12 @@ class OwnFace(Base):
         self.registered = False
         self.assertEqual(self.code(self.check), 'face_not_registered')
 
-    def test_self_capture_checks_it_where_the_site_requires_it(self):
+    def test_self_capture_checks_it_at_every_site(self):
         source = (HR / 'service.py').read_text(encoding='utf-8')
         own = source.split('def self_capture(')[1].split('\ndef ')[0]
-        self.assertIn('own_face=face_service.own_face_required(site)', own)
-        self.assertIn("bool(site.get('self_photo_optional')) and not own_face", own, 'a selfie is then always needed')
-        self.assertIn('face_service.check_own_face(employee,photo) if own_face else None', own)
+        self.assertIn("fail_rule(domain.own_photo_needed,False,bool(data.get('photo')))", own, 'a selfie, always')
+        self.assertIn('own_score=face_service.check_own_face(employee,photo)', own)
+        self.assertNotIn('self_photo_optional', own)
         self.assertLess(own.index('check_own_face('), own.index('save(doc)'))
 
 

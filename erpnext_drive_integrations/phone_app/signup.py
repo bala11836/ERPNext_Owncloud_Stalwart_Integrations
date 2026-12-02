@@ -896,6 +896,9 @@ def detail(name):
 def confirm_identity(name, check_code, id_document, phone_list_seen, version):
     """The project manager met the person, checked an original identity document, saw the phone's list of
     fingerprints and faces with the person (only their own), and typed in the code the person's phone shows."""
+    # P172: verify only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('verify')
     user = require_user()
     doc = lock(name)
     _current(doc, version, (rules.PENDING,))
@@ -966,6 +969,9 @@ def approve(name, version):
     single-use invitation itself is made at the app's next `status`, so no usable link is ever held by the ERP.
     Approving an approved request again (its link was lost) removes the earlier invitation and lets the app get a new
     one, until the request's own expiry."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user = require_user()
     doc = lock(name)
     _current(doc, version, (rules.CONFIRMED, rules.APPROVED))
@@ -1039,6 +1045,9 @@ def supersede(doc):
 def refuse_request(name, reason, version):
     """A project manager refuses at the identity check; an admin at any step until the phone enrolled (an approved
     request's invitation is removed from the sign-in service first)."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user = require_user()
     doc = lock(name)
     _current(doc, version, (rules.PENDING, rules.CONFIRMED, rules.APPROVED))

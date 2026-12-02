@@ -62,7 +62,14 @@
     "verification_method",
     "verification_flagged",
     "verification_remarks",
-    "app_version"
+    "app_version",
+    "key_signed",
+    "check_in_device",
+    "cue",
+    "cue_result",
+    "cue_offline",
+    "cue_id",
+    "own_face_problem"
   ],
   "fields": [
   {
@@ -497,6 +504,53 @@
     {
       "role": "HR Manager",
       "read": 1
+    },
+    {
+      "fieldname": "key_signed",
+      "label": "Signed by the phone's key",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "description": "P172: an own check-in from the key phone, signed by its key."
+    },
+    {
+      "fieldname": "check_in_device",
+      "label": "Checked in on",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "cue",
+      "label": "Check-in step",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "description": "P172: the random step (blink, turn left or right): the server's, or offline the app's own."
+    },
+    {
+      "fieldname": "cue_result",
+      "label": "Check-in step result",
+      "fieldtype": "Data",
+      "read_only": 1
+    },
+    {
+      "fieldname": "cue_offline",
+      "label": "Step chosen by the app (no signal)",
+      "fieldtype": "Check",
+      "read_only": 1,
+      "description": "P172: always reviewed by an approver."
+    },
+    {
+      "fieldname": "cue_id",
+      "label": "Check-in step ID",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "hidden": 1
+    },
+    {
+      "fieldname": "own_face_problem",
+      "label": "Own face not matched on arrival",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "description": "P172: a check-in taken without signal that the server could not match to the person's own face (the reason code); it waits for an approver."
     }
   ],
   "autoname": "hash",

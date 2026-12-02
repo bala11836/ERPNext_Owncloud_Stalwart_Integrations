@@ -224,7 +224,7 @@
   {
    "fieldname": "code_misses",
    "fieldtype": "Int",
-   "label": "Wrong check codes entered",
+   "label": "Wrong check codes (when it was refused for them)",
    "read_only": 1,
    "default": "0"
   },

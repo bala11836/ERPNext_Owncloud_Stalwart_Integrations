@@ -729,18 +729,18 @@ def confirm_identity(name, check_code, id_document, phone_list_seen, version):
     if not cint(phone_list_seen):
         refuse('Check the phone\'s fingerprints and faces with the person first.', 'phone_list_needed')
     if not rules.same_code(secret(), check_code, doc.check_code_digest):
-        misses = int(doc.code_misses or 0) + 1
-        tries = settings()['check_code_tries']
-        frappe.db.set_value(DOCTYPE, doc.name, 'code_misses', misses, update_modified=False)
-        if misses >= tries:
-            doc.reload()
-            doc.state, doc.refused_by, doc.refused_at = rules.REFUSED, user, now_datetime()
-            doc.refused_in_state, doc.refusal_reason = rules.PENDING, 'Wrong check code entered too often'
-            drop_photo(doc)
-            save(doc)
-            settle(doc)
-        frappe.db.commit()  # the count (and a refusal) stays, although this call is refused
-        refuse('The check code is not the one on the person\'s phone.', 'check_code_wrong')
+        # Counted in the cache, so a refused call keeps nothing in the database (the request log's promise, P157).
+        # The last allowed miss refuses the request: that call is then answered, not refused.
+        hours = settings()['request_expiry_hours']
+        misses = bump(rules.count_key(secret(), 'code', doc.name, 'request'), hours * 3600)
+        if misses < settings()['check_code_tries']:
+            refuse('The check code is not the one on the person\'s phone.', 'check_code_wrong')
+        doc.state, doc.refused_by, doc.refused_at, doc.code_misses = rules.REFUSED, user, now_datetime(), misses
+        doc.refused_in_state, doc.refusal_reason = rules.PENDING, 'Wrong check code entered too often'
+        drop_photo(doc)
+        save(doc)
+        settle(doc)
+        return {'code': 'check_code_wrong', 'name': doc.name, 'state': doc.state, 'version': rules.stamp(doc.modified)}
     doc.state, doc.identity_by, doc.identity_at = rules.CONFIRMED, user, now_datetime()
     doc.id_document, doc.phone_list_seen = document, 1
     drop_photo(doc)

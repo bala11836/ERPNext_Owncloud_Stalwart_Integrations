@@ -1600,7 +1600,7 @@ member or assigned), never the person; when the person has none, the HR Head.
 | `person_inactive` | the person left or was disabled |
 | `id_document_needed` | no document type, or one not on the list |
 | `phone_list_needed` | `phone_list_seen` not given |
-| `check_code_wrong` | not the code on the person's phone; after `check_code_tries` wrong codes (5 by default) the request is refused |
+| `check_code_wrong` | not the code on the person's phone (nothing is kept). The last allowed wrong code (`check_code_tries`, 5 by default) refuses the request: that call is answered, not refused, with `{code: "check_code_wrong", name, state: "Refused", version}` |
 | `request_id_needed`, `request_id_mismatch` | P157 |
 
 ### `approve` (POST), the admin

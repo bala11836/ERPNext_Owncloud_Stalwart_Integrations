@@ -676,9 +676,11 @@ class Decisions(unittest.TestCase):
         for n in range(4):
             self.assertEqual(code_of(lambda: self.confirm(code=wrong))[0], 'check_code_wrong')
         self.assertEqual(TABLES['Phone Sign-up Request'][self.name]['state'], rules.PENDING)
-        self.assertEqual(code_of(lambda: self.confirm(code=wrong))[0], 'check_code_wrong')
+        self.assertEqual(TABLES['Phone Sign-up Request'][self.name].get('code_misses'), 0, 'nothing kept on a refusal')
+        last = self.confirm(code=wrong)
+        self.assertEqual((last['code'], last['state']), ('check_code_wrong', rules.REFUSED))
         row = TABLES['Phone Sign-up Request'][self.name]
-        self.assertEqual(row['state'], rules.REFUSED, 'the fifth wrong code refuses the request')
+        self.assertEqual((row['state'], row['code_misses']), (rules.REFUSED, 5), 'the fifth wrong code refuses it')
         self.assertEqual(TABLES['File'], {})
         self.assertEqual(code_of(lambda: self.confirm())[0], 'decided')
 

@@ -59,10 +59,11 @@ echo "== package list"
 in_root dpkg-query -W -f '${Package}\t${Version}\n' | sort > "$work/packages.txt"
 
 echo "== trim"
-# Chromium's interface languages: keep only the profile's language and English.
+# Chromium's interface languages: keep only the profile's language and English (US, and GB, which en-IN and
+# other English regions use).
 lang_pak="$root/usr/lib/chromium/locales"
 if [ -d "$lang_pak" ]; then
-  find "$lang_pak" -name '*.pak' ! -name 'en-US.pak' ! -name "$TC_LANGUAGE.pak" -delete
+  find "$lang_pak" -name '*.pak' ! -name 'en-US.pak' ! -name 'en-GB.pak' ! -name "$TC_LANGUAGE.pak" -delete
 fi
 rm -f "$root/etc/apt/sources.list" "$root"/etc/apt/sources.list.d/*
 rm -rf "$root"/var/lib/apt/lists/* "$root"/var/cache/apt/* "$root"/var/cache/debconf/*-old "$root"/tmp/* \

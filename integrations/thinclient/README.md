@@ -136,6 +136,8 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `boot.interface` | `""` = every interface | The boot server's office interface, such as `eth0`. |
 | `boot.allowed_macs` | `[]` = any PC that asks for a network boot | 0 to 500 MAC addresses: only these machines get the boot answer. |
 | `boot.retry_seconds` | `30` | 5 to 600: iPXE's wait before trying again when the image cannot be loaded. |
+| `boot.http_port` | `80` | 1 to 65535, not 22, 53, 67, 68, 69, 443 or 4011: the port of the images' own nginx (`thinclient-http`). Pick one no other service on the boot server uses. |
+| `boot.firewall` | `none` | `none`, or `iptables`: each boot service opens its own ports (DHCP 67, PXE 4011, TFTP 69, the HTTP port) for the office network in a chain of its own while it runs, and removes it when it stops. For a host whose firewall drops by default. |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. |
 
 ## Build, try and roll out
@@ -148,10 +150,14 @@ sudo integrations/thinclient/build_in_container.sh --profile PROFILE.json --out 
 sudo integrations/thinclient/qemu_netboot_test.sh --out OUT --version VERSION     # test profile, see the script
 ```
 
-On the boot server: `OUT/tftp/*` into `boot.tftp_root`; `OUT/VERSION/` into `boot.http_root/VERSION/`; the link
-`boot.http_root/boot.ipxe -> VERSION/boot.ipxe` picks the version every PC gets at its next start (switching the link
-back is the rollback); `OUT/server/dnsmasq-thinclient.conf` to `/etc/thinclient/`, `thinclient-dnsmasq.service` to
-`/etc/systemd/system/`, and `nginx-thinclient.conf` included in the office-side nginx server.
+On the boot server (Debian packages `dnsmasq-base` and `nginx`; neither one's own service is used): `OUT/tftp/*`
+into `boot.tftp_root`; `OUT/VERSION/` into `boot.http_root/VERSION/`; the link `boot.http_root/boot.ipxe ->
+VERSION/boot.ipxe` picks the version every PC gets at its next start (switching the link back is the rollback);
+`OUT/server/dnsmasq-thinclient.conf`, `thinclient-http.conf` and (with `boot.firewall` `iptables`)
+`thinclient-firewall` to `/etc/thinclient/`; `thinclient-dnsmasq.service` and `thinclient-http.service` to
+`/etc/systemd/system/`. The images get an nginx instance of their own on `boot.server:boot.http_port`, so a web
+server already on the host (for example a phone system's) is not touched. `nginx-thinclient.conf` is the same
+location block, for including in an existing nginx instead.
 
 The dnsmasq configuration is **proxy-DHCP only**: it never hands out addresses (the router does) and the renderer
 never writes a normal DHCP range, `dhcp-authoritative` or DHCP options (tested). Run it as its own instance

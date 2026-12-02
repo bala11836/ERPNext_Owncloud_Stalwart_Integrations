@@ -95,6 +95,9 @@ class ProfileChecks(unittest.TestCase):
         self.bad(boot={'retry_seconds': 1})
         self.bad(boot={'allowed_macs': ['not-a-mac']})
         self.bad(boot={'unknown': 1})
+        self.bad(boot={'http_port': 443})
+        self.bad(boot={'http_port': 70000})
+        self.bad(boot={'firewall': 'ufw'})
         self.bad(unknown_setting=1)
 
     def test_the_network_screen_and_input_drivers_cannot_be_dropped(self):
@@ -202,6 +205,33 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('allow 192.0.2.0/24;', nginx)
         self.assertIn('deny all;', nginx)
         self.assertIn('autoindex off;', nginx)
+
+    def test_own_nginx_and_firewall_on_a_shared_host(self):
+        profile = dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'interface': 'eth0',
+                                      'http_port': 8090, 'firewall': 'iptables'})
+        settings, folder = render(profile, version='v1')
+        server = folder / 'server'
+        nginx = (server / 'thinclient-http.conf').read_text(encoding='utf-8')
+        self.assertIn('listen 192.0.2.10:8090;', nginx)
+        self.assertIn('allow 192.0.2.0/24;', nginx)
+        self.assertIn('pid /run/thinclient-http.pid;', nginx)
+        self.assertIn('fetch=http://192.0.2.10:8090/thinclient/v1/filesystem.squashfs',
+                      (server / 'http' / 'v1' / 'boot.ipxe').read_text(encoding='utf-8'))
+        self.assertIn('http://192.0.2.10:8090/thinclient/boot.ipxe',
+                      (server / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
+        firewall = (server / 'thinclient-firewall').read_text(encoding='utf-8')
+        self.assertIn('-i eth0 -p udp --dport 67 -j ACCEPT', firewall)
+        self.assertIn('-i eth0 -s 192.0.2.0/24 -p tcp --dport 8090 -j ACCEPT', firewall)
+        self.assertNotIn('iptables -P', firewall, 'never changes the host policy')
+        self.assertNotIn('{{', firewall)
+        for name, service in (('thinclient-dnsmasq.service', 'dnsmasq'), ('thinclient-http.service', 'http')):
+            text = (server / name).read_text(encoding='utf-8')
+            self.assertIn(f'ExecStartPre=/etc/thinclient/thinclient-firewall open {service}', text)
+            self.assertIn(f'ExecStopPost=/etc/thinclient/thinclient-firewall close {service}', text)
+        _, plain = render(EXAMPLE)
+        self.assertFalse((plain / 'server' / 'thinclient-firewall').exists())
+        self.assertNotIn('thinclient-firewall', (plain / 'server' / 'thinclient-http.service').read_text(encoding='utf-8'))
+        self.assertIn('tftp-single-port', (plain / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
 
     def test_ipxe_script_points_at_its_own_version(self):
         settings, folder = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24',

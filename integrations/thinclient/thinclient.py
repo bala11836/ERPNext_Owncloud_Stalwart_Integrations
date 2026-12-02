@@ -61,6 +61,8 @@ DEFAULTS = {
         'interface': '',
         'allowed_macs': [],         # empty: any machine that asks for a network boot
         'retry_seconds': 30,
+        'http_port': 80,
+        'firewall': 'none',         # 'iptables': the boot services open their own ports while they run
         'serial_log': False,
     },
 }
@@ -100,6 +102,8 @@ LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
 MODULE_DIR = re.compile(r'^kernel/(sound|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+RESERVED_PORTS = {22, 53, 67, 68, 69, 443, 4011}
+FIREWALLS = ('none', 'iptables')
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth')
 
@@ -270,6 +274,11 @@ def check_profile(profile):
     retry = boot['retry_seconds']
     if isinstance(retry, bool) or not isinstance(retry, int) or not 5 <= retry <= 600:
         errors.append('boot.retry_seconds: 5 to 600')
+    port = boot['http_port']
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535 or port in RESERVED_PORTS:
+        errors.append('boot.http_port: 1 to 65535, not ' + ', '.join(str(p) for p in sorted(RESERVED_PORTS)))
+    if boot['firewall'] not in FIREWALLS:
+        errors.append('boot.firewall: one of ' + ', '.join(FIREWALLS))
 
     if errors:
         raise ProfileError('the thin-client profile has problems:\n  ' + '\n  '.join(errors))
@@ -303,7 +312,8 @@ def fill(template_text, values):
 
 
 def http_base(s):
-    return f"http://{s['boot']['server']}{s['boot']['http_path']}"
+    port = s['boot']['http_port']
+    return f"http://{s['boot']['server']}{'' if port == 80 else ':' + str(port)}{s['boot']['http_path']}"
 
 
 def kernel_args(s, version):
@@ -390,7 +400,8 @@ def dnsmasq_conf(s, version_hint='current'):
         f'pxe-service={restrict}tag:ipxe,BC_EFI,"Thin client",{url}',
     ]
     if boot['dnsmasq_tftp']:
-        lines += ['enable-tftp', f"tftp-root={boot['tftp_root']}", 'tftp-no-fail']
+        # One port for the whole transfer, so a firewall needs to open only port 69.
+        lines += ['enable-tftp', f"tftp-root={boot['tftp_root']}", 'tftp-no-fail', 'tftp-single-port']
     else:
         lines.append(f"# TFTP: another server on this host serves {boot['tftp_root']} (undionly.kpxe, ipxe.efi)")
     return fill((TEMPLATES / 'dnsmasq-thinclient.conf.template').read_text(encoding='utf-8'),
@@ -401,6 +412,29 @@ def nginx_conf(s):
     return fill((TEMPLATES / 'nginx-thinclient.conf.template').read_text(encoding='utf-8'),
                 {'http_path': s['boot']['http_path'], 'http_root': s['boot']['http_root'],
                  'subnet': s['boot']['subnet']})
+
+
+def nginx_server_conf(s):
+    """A small nginx of its own for the images, on the boot server's office address and port only."""
+    return fill((TEMPLATES / 'thinclient-http.conf.template').read_text(encoding='utf-8'),
+                {'server': s['boot']['server'], 'port': s['boot']['http_port'],
+                 'location': nginx_conf(s)})
+
+
+def unit(s, name, service):
+    hooks = ''
+    if s['boot']['firewall'] == 'iptables':
+        hooks = (f'ExecStartPre=/etc/thinclient/thinclient-firewall open {service}\n'
+                 f'ExecStopPost=/etc/thinclient/thinclient-firewall close {service}')
+    return fill((TEMPLATES / (name + '.template')).read_text(encoding='utf-8'), {'firewall': hooks})
+
+
+def firewall_script(s):
+    boot = s['boot']
+    iface = f"-i {boot['interface']} " if boot['interface'] else ''
+    return fill((TEMPLATES / 'thinclient-firewall.template').read_text(encoding='utf-8'),
+                {'subnet': boot['subnet'], 'iface': iface, 'http_port': boot['http_port'],
+                 'tftp': '1' if boot['dnsmasq_tftp'] else '0'})
 
 
 def boot_ipxe(s, version):
@@ -484,8 +518,10 @@ def server_files(s, version):
         f'http/{version}/boot.ipxe': boot_ipxe(s, version),
         'dnsmasq-thinclient.conf': dnsmasq_conf(s),
         'nginx-thinclient.conf': nginx_conf(s),
-        'thinclient-dnsmasq.service': (TEMPLATES / 'thinclient-dnsmasq.service').read_text(encoding='utf-8'),
-    }
+        'thinclient-dnsmasq.service': unit(s, 'thinclient-dnsmasq.service', 'dnsmasq'),
+        'thinclient-http.conf': nginx_server_conf(s),
+        'thinclient-http.service': unit(s, 'thinclient-http.service', 'http'),
+    } | ({'thinclient-firewall': firewall_script(s)} if s['boot']['firewall'] == 'iptables' else {})
 
 
 def render(s, out, version):

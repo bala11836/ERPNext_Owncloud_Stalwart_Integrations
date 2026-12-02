@@ -19,8 +19,14 @@ grep -v '^#' "$conf" | grep '|' | while IFS='|' read -r name uri desc loc; do
       lpadmin -p "$name" -v "$uri" -D "$desc" -L "$loc" 2>/dev/null
       cupsenable "$name"
     fi
-    cupsreject -r "The printer has not answered yet. Check that it is on, then try again in a minute." "$name"
-    echo "printer $name: not answering yet; placeholder queue, will retry"
+    if grep -qiE 'document formats|IPP attributes|not support' "$state/$name.err"; then
+      # It answered, but offers no driverless printing (no PWG raster, Apple raster or PDF).
+      cupsreject -r "This printer does not offer driverless printing yet. Ask the administrator." "$name"
+      echo "printer $name: answers but offers no driverless printing; placeholder queue"
+    else
+      cupsreject -r "The printer has not answered yet. Check that it is on, then try again in a minute." "$name"
+      echo "printer $name: not answering yet; placeholder queue, will retry"
+    fi
   fi
 done
 if [ -n "$default" ] && lpstat -p "$default" >/dev/null 2>&1; then

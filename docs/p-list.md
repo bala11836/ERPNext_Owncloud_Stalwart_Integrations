@@ -304,5 +304,5 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P160 | A leaver's personal files: kept 90 days, then deleted; the checklist on the separation record | [General](p-list/general.md) | drive, erp, mail · **State:** open | open |
 | P161 | A check that fails when a decision is not written down | [General](p-list/general.md) | none | in progress |
 | P162 | Every decision since day one reflected in its SOP | [General](p-list/general.md) | every app · **State:** in progress | in progress |
-| P166 | Diskless thin clients that boot from the branch network into a browser | [General](p-list/general.md) | signin, portal · **State:** open (the owner chooses the system) | open |
+| P166 | Diskless thin clients that boot from the branch network into a browser | [General](p-list/general.md) | signin, portal · **State:** open (system chosen: Debian 13) | open |
 <!-- APP-INDEX-END -->

@@ -6,6 +6,25 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-02
 
+### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)
+
+- **Owner (2 December 2026):** "debian as recommended".
+- **What:** a minimal Debian 13 built by a script in this repository, pinned and tracked like every upstream, loaded
+  whole into memory at boot; the `cage` kiosk compositor shows one full-screen Chromium on the Desk; printing; nothing
+  else. Sign-in by passkey on a USB security key per person, or on the phone over Bluetooth (to be measured).
+- **Why:** Chromium's security fixes come from Debian's security team, and Debian 13 is supported until 2028 and then
+  by LTS. The image (about 400 MB, to be measured) is served from the branch router's local copy, so its size does
+  not reach the internet line. Chromium, not Firefox: Firefox on Linux cannot use a phone as the passkey (Mozilla bug
+  1543674).
+- **Alternative on record:** Alpine Linux in diskless mode (about 200 MB), set aside because Chromium sits in its
+  community repository with fixes for about six months per release, which means moving to a new Alpine release
+  twice a year. LTSP (no release since 23.02, a Linux server per branch), ThinStation (one maintainer, no recent
+  release) and Porteus Kiosk (security updates are a paid service) are out. The comparison is in P166 and the
+  open-source list.
+
+*Where:* no manual step: nothing is built yet; the SOP for building, trying and rolling out an image is written with
+P166.
+
 ### Thin clients boot from a boot server on each branch's router (P48, P166)
 
 - **Owner (2 December 2026):** "we'll go with the option of having a tftp server at branch level. we already have a
@@ -27,7 +46,7 @@ discussion that led to a decision is not repeated here.
   - IP desk phones (the office phone system, P167) get their provisioning address from the same DHCP, on their own
     network; their settings come over HTTPS with a password, because they hold line passwords; TFTP serves phones
     only firmware.
-- **Still to decide:** the thin-client system (P166 compares Debian, Alpine, LTSP, ThinStation and Porteus Kiosk).
+- **The system:** Debian 13 (next entry).
 
 *Where:* no manual step: nothing is built yet; the SOPs for setting up a branch boot server and a thin client are
 written with P48 and P166.

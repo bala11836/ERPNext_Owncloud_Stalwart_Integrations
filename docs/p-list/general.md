@@ -2009,7 +2009,7 @@ Older entries are brought in by P162, so the check starts strict for new entries
 
 ### P166 — Diskless thin clients that boot from the branch network into a browser
 
-**App:** general · **Also touches:** signin, portal · **State:** open (the owner chooses the system)
+**App:** general · **Also touches:** signin, portal · **State:** open (system chosen: Debian 13)
 
 **Why (owner, 2 December 2026):** "the browser based erpnext along with mail, drive and chat we're using. does it work
 on a light weight linux based thinstation without hard disk probably booting off a tftp server?" … "make it a P item
@@ -2031,7 +2031,8 @@ machine with no disk holds no company data, cannot be infected for longer than o
 - **Hardware:** 8 GB memory (4 GB minimum); network boot or UEFI HTTP boot in the firmware; Bluetooth if phones are
   used for sign-in. When buying a fleet, prefer a model with coreboot or Dasharo, which can carry our own iPXE in
   the firmware and remove the TFTP step.
-- **Choice of system (owner to decide, 2 December 2026; checks of that day):**
+- **System chosen: Debian 13, minimal, our own build (owner, 2 December 2026: "debian as recommended"); Alpine stays the
+  alternative on record. The comparison, with the checks of that day:**
 
   | Option | Licence | Maintained | Size in memory | Browser updates | Verdict |
   |:--|:--|:--|:--|:--|:--|
@@ -2048,7 +2049,7 @@ machine with no disk holds no company data, cannot be infected for longer than o
 boot time, memory with every app open, sign-in by USB key and by phone, printing, a reboot leaving nothing behind, a
 rollback to the previous image.
 
-**Depends on:** P48 (the branch router and its boot server); the owner's choice of system.
+**Depends on:** P48 (the branch router and its boot server).
 
 **Related:** P48, P82 (computer sign-in), P29 (Headscale).
 

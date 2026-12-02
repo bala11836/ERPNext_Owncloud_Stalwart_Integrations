@@ -17,7 +17,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,7 +29,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Format
+import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.NewTask
+import com.example.erp.core.Opened
 import com.example.erp.core.Proof
 import com.example.erp.core.RefusalCode
 import com.example.erp.core.TaskAction
@@ -43,24 +47,27 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 
-/** Every tap in Tasks that changes something outside the screen. All are required. */
+/** Every tap in Tasks that reaches outside the screen. All are required; each answers through its `done`, on the main thread. */
 class TasksActions(
     /** Asks for the fingerprint, showing [what] is signed; [done] gets true only after a real match. Nothing is sent without it. */
     val sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit,
-    /** #169 `act`: [revision] is the version the screen showed, so the server refuses an action on an older one. */
-    val act: (name: String, revision: Int, action: TaskAction, input: TaskInput) -> TaskResult,
-    /** #169 `add`. The task carries its request ID; a retry sends the same one (main checks it since #202). */
-    val add: (NewTask) -> TaskResult,
+    /**
+     * `act`: [revision] is the version the screen showed, so the server refuses an action on an older one. The same
+     * task, version, action and input is one request with one request ID, so Try again is done once.
+     */
+    val act: (name: String, revision: Int, action: TaskAction, input: TaskInput, done: (TaskResult) -> Unit) -> Unit,
+    /** `add`: the task carries its request ID; Try again sends the same task with the same ID. */
+    val add: (NewTask, done: (TaskResult) -> Unit) -> Unit,
+    /** `task`: the task's own page, with its history and the actions the server allows now. */
+    val open: (name: String, done: (Opened) -> Unit) -> Unit,
 )
 
 /**
  * The unsent new task and its request ID, held outside the Tasks screens by whoever shows them (like HR's [HrDraft]),
  * so leaving the page or the place and coming back keeps both. A send that got no answer locks the task exactly as
- * it was sent: it can only be tried again (the same content with the same ID) or discarded, so one ID never goes
- * with two contents. A new ID is made only after the server answered: saved, or refused (then nothing was made
- * with it). In memory only. Main's `add` checks the ID since #202 (the same ID again answers the first answer); the
- * screens still run against a stand-in, so the page promises nothing yet: it says the task may already have been
- * added and to look in Mine before trying again.
+ * it was sent: it can only be tried again (the same content with the same ID, which the server does once, P157) or
+ * discarded, so one ID never goes with two contents. A new ID is made only after the server answered: saved, or
+ * refused (then nothing was made with it). In memory only, wiped at sign-out.
  */
 class TaskDraft(private val newId: () -> String = { UUID.randomUUID().toString() }) {
     /** What is typed on the New task page; its title and description as typed. Null: nothing typed yet. */
@@ -69,17 +76,23 @@ class TaskDraft(private val newId: () -> String = { UUID.randomUUID().toString()
     /** Sent without an answer: it may exist on the server already. */
     var unanswered by mutableStateOf<NewTask?>(null)
         private set
+
+    /** Why the last send got no answer, said on the locked page. */
+    var why by mutableStateOf<String?>(null)
+        private set
     var requestId by mutableStateOf(newId())
         private set
 
-    fun lost(sent: NewTask) {
+    fun lost(sent: NewTask, sentence: String) {
         unanswered = sent
+        why = sentence
     }
 
     /** The server answered without making it: what was typed stays, with a new ID. */
     fun refused() {
         requestId = newId()
         unanswered = null
+        why = null
     }
 
     /** Saved, or discarded by the person: start again empty, with a new ID. */
@@ -105,23 +118,33 @@ private fun kind(tone: Tone) = when (tone) {
 private val SMALL_STEPS = setOf(TaskAction.START, TaskAction.WAIT)
 
 private const val NO_CONNECTION = "No connection. This is the last copy. Changing a task needs a connection."
+private const val TASK_SENDING = "Sending. Wait for the answer."
+
+/** A refusal's sentence, saying once that nothing was done. */
+private fun nothingDone(sentence: String, words: String = "Nothing was changed.") = if (sentence.contains("nothing was", ignoreCase = true)) sentence else "$sentence $words"
+
+/** One action as it was sent, for Try again: exactly the same again. */
+private class Sent(val task: TeamTask, val action: TaskAction, val input: TaskInput)
 
 /**
  * Tasks: the work given to the person, and for supervisors and above their team's work (Mine | Team), as the
- * server's design in #169 defines it. The buttons on a task are exactly the server's `can` for this person; every
- * action and every new task is signed with the fingerprint, whose question says what is signed. What is missing
- * (a reason, the note a task asks for) is said before the fingerprint. Without a connection nothing is changed;
- * nothing is shown as saved before the server said so; a task changed since it was opened is refused and looked at again.
+ * server's design defines it (#218 `team_tasks`). The buttons on a task are exactly the server's `can` for this person,
+ * read when the task is opened (`task`); every action and every new task is signed with the fingerprint, whose question
+ * says what is signed. What is missing (a reason, the note a task asks for) is said before the fingerprint. Without a
+ * connection nothing is changed; nothing is shown as saved before the server said so; a lost answer is tried again as
+ * the same request; a task changed since it was opened is refused and looked at again.
  *
- * @param me the person's level and scope as the server sends them (#169 `mine` and `board`).
+ * @param me the person's user, level and scope as the server sends them (`mine` and `board`).
  * @param names each user's name as people know it.
- * @param people the users this person may give a task to (#169 `people`).
+ * @param people the users this person may give a task to (`people`).
+ * @param onReload reads the lists again (the real server); null for the stand-in.
  */
 @Composable
 fun TasksScreen(
     me: TaskPerson, lists: TaskLists, names: Map<String, String>, people: List<String>, now: LocalDateTime, online: Boolean, actions: TasksActions,
     draft: TaskDraft = remember { TaskDraft() },
     settings: AppSettings = AppSettings.DEFAULTS,
+    onReload: (() -> Unit)? = null,
 ) {
     val today = now.toLocalDate()
     var view by rememberSaveable { mutableStateOf(TasksView.MINE) }
@@ -131,14 +154,20 @@ fun TasksScreen(
     var trouble by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<TaskResult?>(null) }
     var resultTitle by remember { mutableStateOf("") }
+    // The open task's page as `task` answered it, and a count that reads it again.
+    var detail by remember { mutableStateOf<Opened?>(null) }
+    var detailVersion by remember { mutableIntStateOf(0) }
+    var sent by remember { mutableStateOf<Sent?>(null) }
     // A fingerprint question is open: a second tap asks and sends nothing, and the button shows it (same words, switched off).
     var busy by remember { mutableStateOf(false) }
+    // A request is on its way: nothing else is sent, and Back waits for the answer.
+    var sending by remember { mutableStateOf(false) }
 
     // Small steps (start, waiting, a task for oneself) are signed only where the setting asks for it (B50); every other
     // step, and every one for someone else, always is.
     val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }
     fun signed(what: String, small: Boolean, go: () -> Unit) {
-        if (busy) return
+        if (busy || sending) return
         if (!signs(small)) return go()
         busy = true
         actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }
@@ -146,32 +175,54 @@ fun TasksScreen(
     val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }
     val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }
 
-    val task = lists.all().firstOrNull { it.name == openName }
+    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName }
+    LaunchedEffect(openName, detailVersion) {
+        val name = openName ?: return@LaunchedEffect
+        detail = null
+        actions.open(name) { if (openName == name) detail = it }
+    }
     val toAdd = { trouble = null; step = TasksStep.ADD }
-    val toList = { step = TasksStep.LIST; openName = null; action = null; result = null; trouble = null }
-    val toTask = { step = TasksStep.TASK; action = null; result = null; trouble = null }
-    val open = { name: String -> openName = name; toTask() }
+    val toList = { if (!sending) { step = TasksStep.LIST; openName = null; action = null; result = null; trouble = null } }
+    val toTask = { if (!sending) { step = TasksStep.TASK; action = null; trouble = null } }
+    // The task's page read again: after an answer, its version and its buttons may have changed.
+    val reread = { if (!sending) { toTask(); result = null; detailVersion++ } }
+    val open = { name: String -> openName = name; toTask(); detailVersion++ }
 
-    fun send(target: TeamTask, chosen: TaskAction, input: TaskInput) {
-        // A second tap that was already on its way when the first one was answered: the page it came from is gone.
-        if (busy || step != TasksStep.ACTION) return
-        val missing = Tasks.missing(chosen, target, input)
-        if (missing != null) { trouble = missing.sentence; return }
-        trouble = null
-        signed(Tasks.question(chosen, target, input, names), small = smallStep(target, chosen)) {
-            resultTitle = target.title
-            result = actions.act(target.name, target.revision, chosen, input)
+    // "Try again" of a request without its answer: a second tap close to the last one, or to the lost answer, is the same
+    // tap twice, also when no fingerprint is asked (B50 off), so it is never sent twice (second review, 30 Nov).
+    val gap = remember { RetryGap() }
+
+    fun go(each: Sent) {
+        sent = each
+        resultTitle = each.task.title
+        sending = true
+        actions.act(each.task.name, each.task.revision, each.action, each.input) { answer ->
+            sending = false
+            if (answer is TaskResult.Lost || answer == TaskResult.NoConnection) gap.mark()
+            result = answer
             step = TasksStep.RESULT
         }
     }
 
-    // "Try again" of an unanswered task: a second tap close to the last one, or to the lost answer, is the same tap twice,
-    // also when no fingerprint is asked (a task for oneself, B50 off), so it is never sent twice (second review, 30 Nov).
-    val gap = remember { RetryGap() }
+    fun send(target: TeamTask, chosen: TaskAction, input: TaskInput) {
+        // A second tap that was already on its way when the first one was answered: the page it came from is gone.
+        if (busy || sending || step != TasksStep.ACTION) return
+        val missing = Tasks.missing(chosen, target, input)
+        if (missing != null) { trouble = missing.sentence; return }
+        trouble = null
+        signed(Tasks.question(chosen, target, input, names), small = smallStep(target, chosen)) { go(Sent(target, chosen, input)) }
+    }
+
+    /** Try again: exactly what was sent, so the server knows it by its request ID and does it once. */
+    fun again() {
+        val each = sent ?: return
+        if (busy || sending || step != TasksStep.RESULT || gap.tooSoon()) return
+        signed(Tasks.question(each.action, each.task, each.input, names), small = smallStep(each.task, each.action)) { gap.mark(); go(each) }
+    }
 
     fun add(new: NewTask, again: Boolean = false) {
         // A second tap: while the fingerprint is asked, after the page was left, or on "Add" once the task is locked as sent.
-        if (busy || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
+        if (busy || sending || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
         if (again && gap.tooSoon()) return
         // "Try again" sends what was sent, unchecked: a task due "today" retried after midnight is the server's to answer.
         val missing = if (again) null else Tasks.missingNew(me.level, new, today)
@@ -179,22 +230,23 @@ fun TasksScreen(
         trouble = null
         signed(Tasks.questionNew(new, names), small = forMe(new)) {
             gap.mark()
-            when (val answer = actions.add(new)) {
-                is TaskResult.Saved -> {
-                    draft.done()
-                    resultTitle = new.title
-                    result = answer
-                    step = TasksStep.RESULT
-                }
-                is TaskResult.Refused -> {
-                    draft.refused()
-                    trouble = answer.refusal.sentence + " Nothing was added."
-                }
-                // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
-                TaskResult.NoConnection -> {
-                    draft.lost(new)
-                    gap.mark()
-                    trouble = null
+            sending = true
+            actions.add(new) { answer ->
+                sending = false
+                when (answer) {
+                    is TaskResult.Saved -> {
+                        draft.done()
+                        resultTitle = new.title
+                        result = answer
+                        step = TasksStep.RESULT
+                    }
+                    is TaskResult.Refused -> {
+                        draft.refused()
+                        trouble = nothingDone(answer.refusal.sentence, "Nothing was added.")
+                    }
+                    // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
+                    is TaskResult.Lost -> { draft.lost(new, answer.sentence); gap.mark(); trouble = null }
+                    TaskResult.NoConnection -> { draft.lost(new, NOT_SENT); gap.mark(); trouble = null }
                 }
             }
         }
@@ -205,34 +257,48 @@ fun TasksScreen(
     when {
         step == TasksStep.RESULT && shown != null -> {
             BackHandler(onBack = toList)
-            ResultPage(resultTitle, shown, stillThere = task != null, onBack = toList, onTask = toTask)
+            val each = sent
+            ResultPage(
+                resultTitle, shown, signs(each != null && smallStep(each.task, each.action)), busy || sending, online,
+                onBack = toList, onTask = reread, onRetry = ::again,
+            )
         }
         // Without a connection an open action falls back to the task, which says that nothing can be changed now.
         step == TasksStep.ACTION && task != null && chosen != null && online && chosen in task.can -> {
             BackHandler(onBack = toTask)
-            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, onBack = toTask) { send(task, chosen, it) }
+            ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, sending, onBack = toTask) { send(task, chosen, it) }
         }
         // The page stays without a connection too; what was typed and its request ID are in the draft.
         step == TasksStep.ADD -> {
             BackHandler(onBack = toList)
             val unanswered = draft.unanswered
             if (unanswered != null) {
-                UnansweredPage(unanswered, me, names, online, trouble, signs(forMe(unanswered)), busy, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { draft.done(); toList() })
+                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, sending, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { draft.done(); toList() })
             } else {
-                AddPage(me, people, names, today, online, draft, trouble, busy, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
+                AddPage(me, people, names, today, online, draft, trouble, busy, sending, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
             }
         }
-        (step == TasksStep.TASK || step == TasksStep.ACTION) && task != null -> {
+        (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> {
             BackHandler(onBack = toList)
-            TaskPage(task, names, now, online, onBack = toList) { trouble = null; action = it; step = TasksStep.ACTION }
+            when (val page = detail) {
+                null -> TasksPage {
+                    TopBar(onBack = toList)
+                    Status(StatusKind.WAIT, "Reading the task.")
+                }
+                is Opened.Failed -> TasksPage {
+                    TopBar(onBack = toList)
+                    Notice(StatusKind.NONE, page.sentence)
+                    if (page.retry) MainButton("Try again", { detailVersion++ })
+                    OutlineButton("Back to the list", toList)
+                }
+                is Opened.Task -> TaskPage(page.task, names + page.task.names, now, online, onBack = toList) { trouble = null; action = it; step = TasksStep.ACTION }
+            }
         }
         else -> TasksPage {
             Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val team = lists.team
             if (team != null) ViewSwitch(view) { view = it }
             if (!online) Notice(StatusKind.NONE, NO_CONNECTION)
-            // A task that left the list while it was open (finished, given away, no longer mine to see).
-            if (openName != null && task == null) Notice(StatusKind.INFO, "That task is no longer in your list.")
             if (view == TasksView.TEAM && team != null) {
                 Notice(StatusKind.INFO, "As ${me.level.label.lowercase()} you see ${me.level.sees}, besides your own.")
                 if (team.isEmpty()) Notice(StatusKind.OK, "Nothing is open in your team.")
@@ -250,10 +316,13 @@ fun TasksScreen(
                     for (row in section.tasks) TaskRow(row, today, names, withPerson = row.responsible != me.user) { open(row.name) }
                 }
             }
+            onReload?.let { OutlineButton("Read it again", it) }
         }
     }
 }
 
+/** A new task that could not be sent because no connection opened. */
+private const val NOT_SENT = "No connection, so it was not sent. Try again when you have signal: it is the same request, so it is added once."
 /** Every Tasks screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
 @Composable
 private fun TasksPage(content: @Composable ColumnScope.() -> Unit) {
@@ -337,7 +406,7 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
 }
 
 @Composable
-private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, busy: Boolean, onBack: () -> Unit, onSend: (TaskInput) -> Unit) {
+private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>, names: Map<String, String>, today: LocalDate, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean, onBack: () -> Unit, onSend: (TaskInput) -> Unit) {
     // In memory only, like everything a person types.
     var text by remember(task.name, action) { mutableStateOf("") }
     var toUser by remember(task.name, action) { mutableStateOf<String?>(null) }
@@ -362,6 +431,7 @@ private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>,
         }
         if (action.needsReason) ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, "Reason (needed)")
         if (trouble != null) Notice(StatusKind.WARN, trouble)
+        if (sending) Status(StatusKind.WAIT, TASK_SENDING)
         if (!nothingToSign) MainButton(if (signs) "${action.label} with your fingerprint" else action.label, {
             val typed = Tasks.clean(text)
             onSend(
@@ -372,14 +442,14 @@ private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>,
                     dueDate = due.takeIf { action == TaskAction.MOVE_DUE },
                 ),
             )
-        }, enabled = !busy)
+        }, enabled = !busy && !sending)
         OutlineButton("Back to the task", onBack)
     }
 }
 
 @Composable
 private fun AddPage(
-    me: TaskPerson, people: List<String>, names: Map<String, String>, today: LocalDate, online: Boolean, draft: TaskDraft, trouble: String?, busy: Boolean,
+    me: TaskPerson, people: List<String>, names: Map<String, String>, today: LocalDate, online: Boolean, draft: TaskDraft, trouble: String?, busy: Boolean, sending: Boolean,
     signs: (NewTask) -> Boolean, onBack: () -> Unit, onAdd: (NewTask) -> Unit,
 ) {
     // What is typed lives in the draft, so it survives leaving the page; title and description are kept as typed.
@@ -414,10 +484,11 @@ private fun AddPage(
         Choice("A file or a photo", form.needsProof == Proof.FILE, { edit(form.copy(needsProof = Proof.FILE)) })
         SwitchRow("A second person confirms it", "Someone who manages the task checks it after it is done.", form.needsCheck, { edit(form.copy(needsCheck = it)) })
         if (trouble != null) Notice(StatusKind.WARN, trouble)
+        if (sending) Status(StatusKind.WAIT, TASK_SENDING)
         if (online) {
             MainButton(if (signs(form)) "Add with your fingerprint" else "Add", {
                 onAdd(form.copy(title = Tasks.clean(form.title).orEmpty(), description = form.description?.let { Tasks.clean(it) }, dueDate = due, requestId = draft.requestId))
-            }, enabled = !busy)
+            }, enabled = !busy && !sending)
         } else {
             Notice(StatusKind.NONE, "No connection: you can add it when you have signal.")
         }
@@ -425,42 +496,40 @@ private fun AddPage(
     }
 }
 
-/**
- * A new task sent without an answer: shown as it was sent, locked, so trying again sends exactly it with its ID.
- * Until the screens talk to main's `add` (which checks the ID since #202), the page does not say that a second try
- * is safe: it says where to look first.
- */
+/** A new task sent without an answer: shown as it was sent, locked, so Try again sends exactly it with its request ID. */
 @Composable
-private fun UnansweredPage(sent: NewTask, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, busy: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
+private fun UnansweredPage(sent: NewTask, why: String, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
     TopBar(onBack = onBack)
     Text("New task", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    Notice(StatusKind.WARN, "No answer from the server, so this task may already have been added. Look in Mine before you try again: if it is there, discard this one.")
+    Notice(StatusKind.WARN, why)
     Panel {
         Fact("What is to be done", sent.title)
         Fact("Who does it", if (sent.responsible == me.user) "You" else Tasks.name(sent.responsible, names))
         Fact("Due date", sent.dueDate?.let { Format.date(it) } ?: "No due date")
     }
     if (trouble != null) Notice(StatusKind.WARN, trouble)
-    if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry, enabled = !busy) else Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
+    if (sending) Status(StatusKind.WAIT, TASK_SENDING)
+    if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry, enabled = !busy && !sending) else Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
     Text("Discarding drops it from this phone only. The first try may already have added it: look in your list before you add it again.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     OutlineButton("Discard", onDiscard, danger = true)
 }
 
 @Composable
-private fun ResultPage(title: String, result: TaskResult, stillThere: Boolean, onBack: () -> Unit, onTask: () -> Unit) = TasksPage {
+private fun ResultPage(title: String, result: TaskResult, signs: Boolean, busy: Boolean, online: Boolean, onBack: () -> Unit, onTask: () -> Unit, onRetry: () -> Unit) = TasksPage {
     TopBar(onBack = onBack)
     Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+    val changed = result is TaskResult.Refused && result.refusal.code == RefusalCode.CHANGED
     when (result) {
         is TaskResult.Saved -> Notice(StatusKind.OK, result.sentence)
-        is TaskResult.Refused -> {
-            val changed = result.refusal.code == RefusalCode.CHANGED
-            // "Changed" may follow a retry whose first try was saved, so it never claims that nothing was saved.
-            if (changed) Notice(StatusKind.WARN, result.refusal.sentence) else RefusalNotice(result.refusal.sentence + " Nothing was changed.")
-            if (changed && stillThere) MainButton("Look at it again", onTask)
-        }
-        // A timeout is "no connection" too: the step may have reached the server.
-        TaskResult.NoConnection -> Notice(StatusKind.NONE, "No connection, so it may not have been saved. Look at the task again when you have signal.")
+        // "Changed" may follow a step taken again after a lost answer, so it never claims that nothing was saved.
+        is TaskResult.Refused -> if (changed) Notice(StatusKind.WARN, result.refusal.sentence) else RefusalNotice(nothingDone(result.refusal.sentence))
+        is TaskResult.Lost -> Notice(StatusKind.WARN, result.sentence)
+        TaskResult.NoConnection -> Notice(StatusKind.NONE, "No connection, so it was not sent. Try again when you have signal: it is the same request, so it is done once.")
     }
-    if (stillThere && !(result is TaskResult.Refused && result.refusal.code == RefusalCode.CHANGED)) OutlineButton("Back to the task", onTask)
+    if (result is TaskResult.Lost || result == TaskResult.NoConnection) {
+        if (busy) Status(StatusKind.WAIT, TASK_SENDING)
+        if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry, enabled = !busy)
+    }
+    if (changed) MainButton("Look at it again", onTask) else OutlineButton("Back to the task", onTask)
     OutlineButton("Back to the list", onBack)
 }

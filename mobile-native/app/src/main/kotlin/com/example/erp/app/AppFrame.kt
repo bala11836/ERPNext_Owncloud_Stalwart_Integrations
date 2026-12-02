@@ -50,8 +50,8 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
     /** Cockpit against a stand-in with made-up days, until sign-in exists. Test builds only. */
     COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, testOnly = true, module = "cockpit", screen = Screen.COCKPIT),
 
-    /** The tasks against a stand-in (the owner's draft #169), until sign-in and the tasks server exist. Test builds only. */
-    TASKS("Tasks", "Tasks", R.drawable.ic_tasks, testOnly = true, module = "tasks", screen = Screen.TASKS),
+    /** Tasks: the server's (`team_tasks`, Release 1, MD 2 Dec) while someone is signed in; a test build without a server shows the stand-in. */
+    TASKS("Tasks", "Tasks", R.drawable.ic_tasks, module = "tasks", screen = Screen.TASKS),
 
     /**
      * Inbox: what waits for the person's decision, from the server while someone is signed in (Release 1, MD 1 Dec);
@@ -170,6 +170,8 @@ class FrameState(
     val screens: Set<Screen>? = null,
     /** Inbox against the server, while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val inbox: ServerInbox? = null,
+    /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val tasks: Pair<ServerTasks, String>? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
     /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
@@ -232,8 +234,8 @@ fun AppFrame(
     // A module the server switched off is not shown (B43); More and its own screens always stay.
     // The person's roles decide too (piece 2): a place or tool whose screen they may not use is not shown.
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
-    // A real build has Inbox only with the server's: nobody signed in, nothing to show (never the stand-in).
-    val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }
+    // A real build has Inbox and Tasks only with the server's: nobody signed in, nothing to show (never the stand-in).
+    val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null)) }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen)
@@ -340,7 +342,11 @@ fun AppFrame(
                         Lead.FACES -> { go(Place.MORE); open(Tool.FACES) }
                     }
                 })
-                Place.TASKS -> TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
+                Place.TASKS -> {
+                    val server = state.tasks
+                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })
+                    else TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings)
+                }
                 Place.INBOX -> {
                     val server = state.inbox
                     if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms)

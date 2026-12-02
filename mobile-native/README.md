@@ -56,7 +56,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
   owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
-  while someone is signed in, Inbox are finished (a real build then opens on Inbox), the others are in test builds
+  while someone is signed in, Tasks and Inbox are finished (a real build then opens on Tasks until Cockpit is real), the others are in test builds
   only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (Mail and HR, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
@@ -166,19 +166,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
 
-- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`), the owner's team tasks (P121, draft #169): Mine (overdue,
-  today, this week, later, to confirm, given by me) and Team (for supervisors and above, overdue first); a task's
-  page with its state, people, what finishing needs and its history; only the actions the server's `can` list
-  offers, each with what it does and whether it can be taken back, a reason or note where needed, signed with the
-  fingerprint; a new task, always with a due date, today or later (the server's rule, `date_needed`), sent with a
-  request ID that a retry repeats (after a lost answer the page says the task may already have been added and to
-  look in Mine first); the result page, including "changed since you opened it". The rules follow #169's
-  `rules.py` row by row (73 path-table rows, one test each). **Not live:** the screens run against a stand-in
-  (`TasksPreview.kt`, test builds only). The task calls are on main: names next to the people, `finished()` and a
-  `photo` as proof on `act` (#198), and `request_id` on `add` and `act` (#202: the same ID again after a call that
-  was carried out answers its first answer; a refused call keeps nothing; the same ID with other content is refused).
-  Connecting the screens to them is the next piece; until then the app sends no `request_id` on `act` and keeps
-  its careful words after a lost answer.
+- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
+  which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
+  supervisors and above, overdue first); a task's page read from `task` with its state, people, what finishing needs
+  and its history (or "The history of this task is not shown to you." where the server hides it); only the actions
+  the server's `can` list offers, each with what it does, a reason or note where needed, signed with the fingerprint
+  (small steps on one's own task only when B50 says so); a new task, always with a due date, today or later. **Live
+  in a real build** while someone is signed in: `mine`, `board` and `people` are read whole or not at all (a damaged
+  answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
+  (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
+  so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
+  **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
+  the stand-in (`TasksPreview.kt`).
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
   refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and

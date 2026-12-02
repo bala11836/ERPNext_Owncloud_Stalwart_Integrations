@@ -510,6 +510,7 @@ class Account(
         TestParts.forgetDrafts()
         forgetAttendanceDrafts()
         InboxIds.clear()
+        forgetServerTasks()
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 

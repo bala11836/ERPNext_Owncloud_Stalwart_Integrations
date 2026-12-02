@@ -300,3 +300,191 @@ class TasksTest {
         assertNull(Tasks.clean("  \n "))
     }
 }
+
+/** A task as the server's `_out` sends it (#218 ead47fb), as plain values; [extra] replaces or adds fields. */
+private fun wire(extra: Map<String, Any?> = emptyMap()): Map<String, Any?> = mapOf(
+    "name" to "TASK-1", "title" to "Clear the drain", "state" to "Open", "due_date" to "2026-12-03", "project" to "Project 1", "department" to "Civil",
+    "responsible" to "a@example.com", "responsible_name" to "Worker A", "assigned_by" to "c@example.com", "assigned_by_name" to "c@example.com",
+    "needs_proof" to "", "needs_check" to false, "completed_by" to null, "completed_by_name" to null, "checked_by" to null, "revision" to 3,
+    "kind" to "Request", "priority" to "Medium", "waiting_reason" to null, "completion_note" to null, "description" to null, "proof_file" to null,
+    "can" to listOf("start", "wait", "done", "a_new_action"), "days_late" to 0, "due_soon" to true, "waits_for_check" to false,
+) + extra
+
+/** One test per row R76 to R87 of the path table in Tasks.kt: the server's answers to the calls. */
+class TasksAnswerTest {
+    private val id = "request-id-0000000001"
+
+    /** A write through the same pieces the app uses: the `ok` reader, the codes, the one Saver. */
+    private fun write(reply: Reply, task: Any? = null): TaskResult {
+        val codes = RefusalCodes(Tasks.okFirst { _, _, _ -> reply })
+        val result = Saver(Tracer(), codes).save(id, "Start", Tasks.ACT, mapOf("request_id" to id))
+        return Tasks.written(result, codes.take(id), task) { "Saved. The task is now ${it?.state?.wire}." }
+    }
+
+    private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, fields = mapOf("ok" to "true", *fields))
+    private fun refused(code: String) = TaskResult.Refused(Tasks.refusal(code))
+
+    @Test
+    fun r76ASavedActionIsTheTaskAsItIsNow() {
+        val saved = write(ok("task" to "{}"), wire(mapOf("state" to "In progress", "revision" to 4))) as TaskResult.Saved
+        assertEquals(TaskState.WORKING, saved.task?.state)
+        assertEquals(4, saved.task?.revision)
+        assertEquals("Saved. The task is now In progress.", saved.sentence)
+        // A saved answer whose task cannot be read is still saved; the page then reads the task again.
+        assertEquals(TaskResult.Saved(null, "Saved. The task is now null."), write(ok("task" to "{}"), "damaged"))
+    }
+
+    @Test
+    fun r77ARepeatIsSavedOnceAndSaysSo() {
+        assertEquals(SAVED_BEFORE, (write(ok("repeated" to "true"), wire()) as TaskResult.Saved).sentence)
+    }
+
+    @Test
+    fun r78EveryRuleRefusalOfAn200IsRefusedNeverSaved() {
+        for (code in RefusalCode.entries - RefusalCode.UNKNOWN) {
+            assertEquals(code.wire, refused(code.wire), write(Reply.Answer(200, fields = mapOf("ok" to "false", "code" to code.wire, "message" to "words"))))
+        }
+        // A code the app does not know: refused, with the app's own words.
+        assertEquals(TaskResult.Refused(Refusal(RefusalCode.UNKNOWN)), write(Reply.Answer(200, fields = mapOf("ok" to "false", "code" to "brand_new"))))
+    }
+
+    @Test
+    fun r79An200WhoseOkCannotBeReadIsKeptForTryAgain() {
+        assertEquals(TaskResult.Lost(NO_ANSWER), write(Reply.Answer(200, fields = mapOf("task" to "{}"))))
+        assertEquals(TaskResult.Lost(NO_ANSWER), write(Reply.Answer(200, fields = mapOf("ok" to "1"))))
+        // A page from something in between (a hotspot) is never "saved" either: the connection makes it 502.
+        assertEquals(TaskResult.Lost(NO_ANSWER), write(Reply.Answer(502)))
+    }
+
+    @Test
+    fun r80ALostAnswerOrAServerFailureMayHaveBeenDoneAndNothingSentIsNoConnection() {
+        assertEquals(TaskResult.Lost(NO_ANSWER), write(Reply.NoConnection("SocketTimeoutException", sent = true)))
+        assertEquals(TaskResult.Lost(NO_ANSWER), write(Reply.Answer(500)))
+        assertEquals(TaskResult.NoConnection, write(Reply.NoConnection("UnknownHostException", sent = false)))
+    }
+
+    @Test
+    fun r81StillBeingDoneIsTriedAgainAsTheSameRequest() {
+        val lost = write(Reply.Answer(409, fields = mapOf("code" to "in_progress"))) as TaskResult.Lost
+        assertEquals(Requests.sentence("in_progress"), lost.sentence)
+    }
+
+    @Test
+    fun r82AnIdUsedForSomethingElseIsRefusedAndTheNextTryIsNew() {
+        for (code in listOf("request_id_mismatch", "request_id_used")) {
+            assertEquals(code, TaskResult.Refused(Refusal(RefusalCode.UNKNOWN, Requests.sentence(code)!!)), write(Reply.Answer(417, fields = mapOf("code" to code))))
+        }
+    }
+
+    @Test
+    fun r83AWriteWithoutAValidIdSaysUpdateTheApp() {
+        for (code in listOf("request_id_needed", "request_id_invalid")) {
+            val refused = write(Reply.Answer(417, fields = mapOf("code" to code))) as TaskResult.Refused
+            assertTrue(code, refused.refusal.sentence.endsWith("Update the app."))
+        }
+    }
+
+    @Test
+    fun r84SignedOutAndNotAllowed() {
+        assertEquals("You are signed out. Sign in again; nothing was saved.", ((write(Reply.Answer(401))) as TaskResult.Refused).refusal.sentence)
+        assertEquals(refused("not_allowed"), write(Reply.Answer(403)))
+    }
+
+    private val mine = mapOf(
+        "ok" to "true", "level" to "supervisor", "today" to "2026-11-30",
+        "groups" to mapOf("overdue" to listOf(wire()), "today" to emptyList<Any>(), "this_week" to emptyList<Any>(), "later" to emptyList<Any>(), "to_confirm" to emptyList<Any>()),
+        "given_by_me" to emptyList<Any>(),
+    )
+    private val board = mapOf("ok" to "true", "today" to "2026-11-30", "tasks" to listOf(wire()), "scope" to mapOf("projects" to listOf("Project 1"), "departments" to emptyList<Any>()))
+    private val people = mapOf("ok" to "true", "people" to listOf(mapOf("user" to "a@example.com", "label" to "Worker A", "department" to "Civil")))
+
+    @Test
+    fun r85TheListsAreReadWholeOrNotAtAll() {
+        val book = Tasks.book(mine, board, people)!!
+        assertEquals(Level.SUPERVISOR, book.level)
+        assertEquals(LocalDate.of(2026, 11, 30), book.today)
+        assertEquals(listOf("TASK-1"), book.lists.mine.map { it.name })
+        assertEquals(listOf("TASK-1"), book.lists.team!!.map { it.name })
+        assertEquals(setOf("Project 1"), book.projects)
+        assertEquals(listOf("a@example.com"), book.people)
+        assertEquals("Worker A", book.names["a@example.com"])
+        // An action the app does not know is never a button.
+        assertEquals(setOf(TaskAction.START, TaskAction.WAIT, TaskAction.DONE), book.lists.mine[0].can)
+        assertEquals(Level.SUPERVISOR, Tasks.level(mine))
+        // Below supervisor there is no board.
+        assertNull(Tasks.book(mine + ("level" to "member"), null, people)!!.lists.team)
+        fun damaged(task: Map<String, Any?>) = mine + ("groups" to (mine["groups"] as Map<*, *>).plus("later" to listOf(task)))
+        val broken = listOf(
+            "an unknown state" to Tasks.book(damaged(wire(mapOf("state" to "Lost"))), board, people),
+            "a revision as text" to Tasks.book(damaged(wire(mapOf("revision" to "3"))), board, people),
+            "a date that is not a date" to Tasks.book(damaged(wire(mapOf("due_date" to "soon"))), board, people),
+            "needs_check not yes/no" to Tasks.book(damaged(wire(mapOf("needs_check" to "0"))), board, people),
+            "an unknown proof" to Tasks.book(damaged(wire(mapOf("needs_proof" to "Signature"))), board, people),
+            "no `can`" to Tasks.book(damaged(wire(mapOf("can" to null))), board, people),
+            "no title" to Tasks.book(damaged(wire(mapOf("title" to null))), board, people),
+            "a group missing" to Tasks.book(mine + ("groups" to mapOf("overdue" to emptyList<Any>())), board, people),
+            "`ok` false" to Tasks.book(mine + ("ok" to "false"), board, people),
+            "no today" to Tasks.book(mine - "today", board, people),
+            "the board without its scope" to Tasks.book(mine, board - "scope", people),
+            "the board unreadable" to Tasks.book(mine, emptyMap(), people),
+            "people unreadable" to Tasks.book(mine, board, emptyMap()),
+            "a person without a user" to Tasks.book(mine, board, people + ("people" to listOf(mapOf("label" to "Worker A")))),
+        )
+        for ((what, read) in broken) assertNull(what, read)
+        assertNull(Tasks.level(mapOf("ok" to "false", "level" to "top")))
+    }
+
+    @Test
+    fun r86ATaskThatCannotBeShownSaysWhy() {
+        val trail = listOf(mapOf("step" to "added", "by" to "c@example.com", "by_name" to "Supervisor C", "at" to "2026-11-30 09:00:00.123456", "reason" to null, "from_value" to null, "to_value" to null))
+        val opened = Tasks.opened(Reply.Answer(200), mapOf("ok" to "true", "task" to wire(mapOf("trail" to trail, "trail_hidden" to false)))) as Opened.Task
+        assertTrue(Tasks.stepLine(opened.task.trail.single(), opened.task.names, LocalDateTime.of(2026, 12, 2, 9, 0)).startsWith("Added by Supervisor C, "))
+        assertEquals(LocalDateTime.of(2026, 11, 30, 9, 0, 0, 123_456_000), opened.task.trail.single().at)
+        assertEquals(Opened.Failed(RefusalCode.NOT_ALLOWED.sentence, retry = false), Tasks.opened(Reply.Answer(200), mapOf("ok" to "false", "code" to "not_allowed")))
+        assertEquals(Opened.Failed("This task no longer exists.", retry = false), Tasks.opened(Reply.Answer(404), emptyMap()))
+        assertEquals(Opened.Failed(RefusalCode.NOT_ALLOWED.sentence, retry = false), Tasks.opened(Reply.Answer(403), emptyMap()))
+        assertTrue(Tasks.opened(Reply.NoConnection("x"), emptyMap()).let { it is Opened.Failed && it.retry })
+        // A task without its trail, without `trail_hidden` (always sent, sir 2 Dec), a step without its time, a hidden
+        // trail that is not yes/no: unreadable, read again.
+        for (damaged in listOf(
+            wire(mapOf("trail_hidden" to false)), wire(mapOf("trail" to emptyList<Any>())),
+            wire(mapOf("trail" to listOf(mapOf("step" to "added", "by" to "c@example.com")), "trail_hidden" to false)),
+            wire(mapOf("trail" to emptyList<Any>(), "trail_hidden" to "yes")),
+        )) {
+            assertEquals(Opened.Failed(Tasks.UNREADABLE, retry = true), Tasks.opened(Reply.Answer(200), mapOf("ok" to "true", "task" to damaged)))
+        }
+        assertEquals(Opened.Failed(Tasks.UNREADABLE, retry = true), Tasks.opened(Reply.Answer(200), mapOf("task" to wire(mapOf("trail" to emptyList<Any>())))))
+        // R74 through the server: a hidden trail.
+        val hidden = Tasks.opened(Reply.Answer(200), mapOf("ok" to "true", "task" to wire(mapOf("trail" to emptyList<Any>(), "trail_hidden" to true)))) as Opened.Task
+        assertEquals(Tasks.TRAIL_HIDDEN, Tasks.historyNote(hidden.task))
+    }
+
+    @Test
+    fun r87AMailAddressIsNeverShownAsAName() {
+        val task = (Tasks.opened(Reply.Answer(200), mapOf("ok" to "true", "task" to wire(mapOf("trail" to emptyList<Any>(), "trail_hidden" to false)))) as Opened.Task).task
+        assertEquals("Worker A", Tasks.name(task.responsible, task.names))
+        // The server's name for a user without a full name is the user ID itself: a mail address, never shown.
+        assertEquals("Someone", Tasks.name(task.assignedBy, task.names))
+        assertEquals("Someone", Tasks.name("x@example.com", emptyMap()))
+        assertEquals("No person yet", Tasks.name(null, emptyMap()))
+    }
+
+    @Test
+    fun theWritesCarryExactlyTheServersArgumentsAndATryAgainIsTheSameRequest() {
+        val input = TaskInput(reason = "Supplier is late", dueDate = LocalDate.of(2026, 12, 10))
+        val args = Tasks.actArgs("TASK-1", 3, TaskAction.MOVE_DUE, input, id)
+        // #218 ead47fb `act(name, action, reason, note, proof_file, to_user, due_date, revision, photo, request_id)`.
+        assertEquals(setOf("name", "action", "revision", "reason", "note", "to_user", "due_date", "request_id"), args.keys)
+        assertEquals("2026-12-10", args["due_date"])
+        assertEquals(args, Tasks.actArgs("TASK-1", 3, TaskAction.MOVE_DUE, input.copy(), id))
+        assertEquals(Tasks.actKey("TASK-1", 3, TaskAction.MOVE_DUE, input), Tasks.actKey("TASK-1", 3, TaskAction.MOVE_DUE, input.copy()))
+        assertFalse(Tasks.actKey("TASK-1", 3, TaskAction.MOVE_DUE, input) == Tasks.actKey("TASK-1", 4, TaskAction.MOVE_DUE, input))
+        val new = NewTask("Order helmets", LocalDate.of(2026, 12, 5), "o@example.com", needsCheck = true, requestId = id)
+        val add = Tasks.addArgs(new)
+        // `add(title, description, kind, priority, due_date, project, department, responsible, needs_proof, needs_check, chat_room, chat_event, request_id)`.
+        assertEquals(setOf("title", "description", "due_date", "project", "department", "responsible", "needs_proof", "needs_check", "chat_room", "chat_event", "request_id"), add.keys)
+        assertEquals("1", add["needs_check"])
+        assertEquals(id, add["request_id"])
+        assertEquals("Added. It waits for a person.", Tasks.added(new.copy(responsible = null), emptyMap()))
+    }
+}

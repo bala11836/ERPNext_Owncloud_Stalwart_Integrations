@@ -115,8 +115,12 @@ class MobileNativeTests(unittest.TestCase):
         # The owner's bar of 29 November 2026, in the owner's order.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\("(\w+)"', block, re.M),
                          [('COCKPIT', 'Cockpit'), ('TASKS', 'Tasks'), ('INBOX', 'Inbox'), ('CHAT', 'Chat'), ('MORE', 'More')])
-        # More and Inbox (with the server's, MD 1 Dec) are finished; the others exist in test builds only until their real screens do.
-        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'TASKS', 'CHAT'])
+        # More, Inbox (with the server's, MD 1 Dec) and Tasks (with the server's, MD 2 Dec) are finished; the others exist
+        # in test builds only until their real screens do.
+        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'CHAT'])
+        # A real build has Inbox and Tasks only with the server's part: without it, never the stand-in.
+        self.assertIn("val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null)) }", frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -188,7 +192,8 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_tasks_hr_and_the_settings_preview_are_stand_ins_for_test_builds_only(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, testOnly = true, module = "tasks"(, screen = Screen\.\w+)?\)')
+        # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).
+        self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, module = "tasks"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, testOnly = true, module = "hr"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'SETTINGS\("Settings preview", "[^"]+", R\.drawable\.ic_display, Group\.TEST, testOnly = true\)')
         # The stand-ins keep everything in memory: no storage, no network, no safe.
@@ -217,12 +222,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[1])
         # A real build's TestParts has no numbers at all.
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
-        # Any other number comes from a screen that only a test build shows.
-        for place, owner in (('TASKS', 'TestParts.Tasks('), ('INBOX', 'TestParts.Inbox('), ('CHAT', 'TestParts.Chat('), ('MORE', 'TestParts.Mail(')):
+        # Any other number comes from a screen that only a test build shows, or (Tasks) from the server's own lists.
+        for place, owners in (('TASKS', ['ServerTasksScreen(', 'TestParts.Tasks(']), ('INBOX', ['TestParts.Inbox(']), ('CHAT', ['TestParts.Chat(']), ('MORE', ['TestParts.Mail('])):
             lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line]
-            self.assertEqual(len(lines), 1, place)
-            self.assertIn(owner, lines[0])
-        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 5)
+            self.assertEqual(len(lines), len(owners), place)
+            for owner, line in zip(owners, lines):
+                self.assertIn(owner, line)
+        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 6)
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):
         # Two settings may switch the fingerprint off: for a person's own request (B33) and for small task steps (B50).
@@ -248,16 +254,18 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }', tasks)
         signed = tasks.split('fun signed(what: String, small: Boolean, go: () -> Unit) {')[1].split('\n    }\n')[0]
         self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }'))
-        # A second tap while the fingerprint is asked asks nothing more.
-        self.assertLess(signed.index('if (busy) return'), signed.index('if (!signs(small)) return go()'))
+        # A second tap while the fingerprint is asked, or while a request is on its way, asks nothing more.
+        self.assertLess(signed.index('if (busy || sending) return'), signed.index('if (!signs(small)) return go()'))
         self.assertEqual(tasks.count('actions.sign('), 1)
         self.assertIn('val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }', tasks)
         self.assertIn('private val SMALL_STEPS = setOf(TaskAction.START, TaskAction.WAIT)', tasks)
         self.assertIn('val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }', tasks)
-        self.assertEqual(re.findall(r'small = ([^)]+\))', tasks), ['smallStep(target, chosen)', 'forMe(new)'])
+        self.assertEqual(re.findall(r'small = ([^)]+\))', tasks), ['smallStep(target, chosen)', 'smallStep(each.task, each.action)', 'forMe(new)'])
         # The kinds of small step are named in that one rule only, and what a button says is what will happen.
         self.assertEqual(tasks.count('SMALL_STEPS'), 2)
         self.assertEqual(re.findall(r'\bsigns\((\w+\([^)]*\))\)', tasks), ['smallStep(task, chosen)', 'forMe(unanswered)', 'forMe(it)'])
+        # Try again of a lost action says the fingerprint exactly as the first send of it did.
+        self.assertIn('resultTitle, shown, signs(each != null && smallStep(each.task, each.action)), busy || sending, online,', tasks)
         # A task made from a chat message is for someone else: always signed.
         chat = kotlin['ChatScreen.kt']
         self.assertEqual(chat.count('actions.sign('), 1)
@@ -602,7 +610,7 @@ class MobileNativeTests(unittest.TestCase):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Inbox is in a real build (MD, 1 Dec), but only with the server's: never the stand-in, never without a sign-in.
         self.assertIn('INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX)', frame)
-        self.assertIn('val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }', frame)
+        self.assertIn('(place == Place.INBOX && state.inbox == null)', frame)
         self.assertIn('if (server != null) ServerInboxScreen(server, sign, jump = jump', frame)
         # The frame cannot be built without the fingerprint question: it has no default.
         self.assertIn('    sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,', frame)

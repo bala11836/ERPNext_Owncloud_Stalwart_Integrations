@@ -18,7 +18,8 @@ discussion that led to a decision is not repeated here.
   and two people at once all saved with no server error; the files' own filters were unchanged. In view copies,
   filters by hour or finer lose the time of day (a second upstream fault, not corrected).
 - **Same release, owner's layout points:** the tabs start at the left edge; the editor's own ✕ closes the file (it
-  did nothing before) and Drive's ✕ is hidden once the editor reports its header; Drive's ⋮, larger, sits between
+  did nothing before) Drive's ✕ is no longer shown on the editor
+  screen (a file that never loads is left with the browser's Back); Drive's ⋮, larger, sits between
   the file name and that ✕. All editors.
 
 *Where:* `docs/guides/office-editor.md`, `docs/sop/spreadsheet-upload.md`, `integrations/onlyoffice/patch_sdkjs.py`,

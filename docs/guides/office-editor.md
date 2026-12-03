@@ -28,8 +28,8 @@ saves and recovers stuck files.
 
 1. A person opens an office file in Drive. The editor starts in light or dark, as Drive is.
 2. The tabs start at the left of the editor's one header row. Drive's ⋮ sits between the file name and the
-   editor's ✕, which closes the file; ONLYOFFICE's logo is at the far right. While a file has not loaded, Drive's
-   own ✕ stays at the top left.
+   editor's ✕, which closes the file; ONLYOFFICE's logo is at the far right. If a file never
+   loads, leave it with the browser's Back.
 3. In a spreadsheet, each person works in their own sheet view ("Private - <name>"), so their filters and sorting
    don't change what others see.
 4. Changes reach Drive every 2 to 3 minutes while the file is open, and within seconds of closing it.

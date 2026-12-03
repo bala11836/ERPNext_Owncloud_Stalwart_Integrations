@@ -176,13 +176,12 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn('border-radius:0!important;z-index:1!important}', js)
         self.assertNotIn('height:auto!important;max-width:none', js)
         # Owner: ✕ centred over the right strip and slightly larger than ⋮.
-        # Until the editor reports its header, Drive's ✕ and ⋮ stay at the top left, so a file that never
-        # loads can be closed. Then (3 December 2026) the editor's own ✕ closes and ⋮ sits before it.
+        # Owner, 3 December 2026: no Drive ✕ on the editor screen; the editor's own ✕ closes through it,
+        # and ⋮ sits before that ✕.
         self.assertIn("e.data.type==='close')document.getElementById('app-top-bar-close')?.click()", js)
         self.assertIn("{ source: 'cloud-editor-ui', type: 'close' }", PATCHED)
         self.assertIn('#slot-btn-close{margin-left:36px!important}', PATCHED)
-        self.assertIn('body.uf-onlyoffice.uf-header #app-top-bar-close{visibility:hidden!important', js)
-        self.assertIn('body.uf-onlyoffice #app-top-bar-close{right:auto!important;left:10px!important;width:32px!important;height:32px!important;top:0!important}', js)
+        self.assertIn('body.uf-onlyoffice #app-top-bar-close{display:none!important}', js)
         self.assertIn('body.uf-onlyoffice #oc-openfile-contextmenu-trigger{right:auto!important;left:46px!important}', js)
         self.assertIn("'.box-tabs{padding-left:4px!important}'", PATCHED)
         self.assertIn("'.box-tabs>.extra.left{order:3;flex:0 100 auto!important;min-width:34px;overflow:hidden}'", PATCHED)
@@ -192,7 +191,6 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn("'.box-tabs>.extra.right{flex:0 100 auto!important;min-width:40px;overflow:hidden}'", PATCHED)
         # P117: no "Editing" mode button in the header of text documents.
         self.assertIn('#slot-btn-search,#slot-btn-edit-mode{display:none!important}', PATCHED)
-        self.assertIn('#app-top-bar-close svg{width:24px!important;height:24px!important}', js)
         self.assertIn('#oc-files-context-menu *{font-family:"Segoe UI",Arial', js)
         # Drive closes its file menu when the editor reports a click.
         self.assertIn("e.data.type==='pointerdown')dismissContext()", js)

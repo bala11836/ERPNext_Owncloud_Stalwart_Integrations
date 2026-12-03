@@ -22,7 +22,8 @@ discussion that led to a decision is not repeated here.
   the file name and that ✕. All editors.
 
 *Where:* `integrations/onlyoffice/patch_sdkjs.py`, `integrations/onlyoffice/editor-wopi.ejs`,
-`integrations/drive/workspace.js`, `deployment/stacks/editor-onlyoffice.compose.json`. AI-assisted by Claude Code.
+`integrations/drive/workspace.js`, `deployment/stacks/editor-onlyoffice.compose.json`, `docs/guides/office-editor.md`,
+`docs/sop/spreadsheet-upload.md`. AI-assisted by Claude Code.
 
 ### Spreadsheets are uploaded with their filters cleared, and the need is re-checked at every editor update (P61)
 

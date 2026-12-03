@@ -1,5 +1,7 @@
 # Sign-in: single sign-on with passkeys
 
+> **Planned change (owner, 3 December 2026, P178, not built):** the sign-up code over WhatsApp is replaced; the new check of the mobile number is open. See [Outside communication](outside-communication.md).
+
 **State:** live for the Desk and every web application; the phone app's sign-in is live on the native-client
 route, and the phone-held keys (P82) are decided, not built. Last checked against the code: 1 December 2026
 (main `00630bb`).

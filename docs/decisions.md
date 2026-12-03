@@ -21,9 +21,9 @@ discussion that led to a decision is not repeated here.
   did nothing before) and Drive's ✕ is hidden once the editor reports its header; Drive's ⋮, larger, sits between
   the file name and that ✕. All editors.
 
-*Where:* `integrations/onlyoffice/patch_sdkjs.py`, `integrations/onlyoffice/editor-wopi.ejs`,
-`integrations/drive/workspace.js`, `deployment/stacks/editor-onlyoffice.compose.json`, `docs/guides/office-editor.md`,
-`docs/sop/spreadsheet-upload.md`. AI-assisted by Claude Code.
+*Where:* `docs/guides/office-editor.md`, `docs/sop/spreadsheet-upload.md`, `integrations/onlyoffice/patch_sdkjs.py`,
+`integrations/onlyoffice/editor-wopi.ejs`, `integrations/drive/workspace.js`,
+`deployment/stacks/editor-onlyoffice.compose.json`. AI-assisted by Claude Code.
 
 ### Spreadsheets are uploaded with their filters cleared, and the need is re-checked at every editor update (P61)
 

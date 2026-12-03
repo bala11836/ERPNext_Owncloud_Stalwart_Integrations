@@ -186,7 +186,7 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn('body.uf-onlyoffice #oc-openfile-contextmenu-trigger{right:auto!important;left:46px!important}', js)
         self.assertIn("'.box-tabs{padding-left:4px!important}'", PATCHED)
         # The logo's icon at the far left opens About; it is never a link to the vendor.
-        self.assertIn("'.box-tabs>.extra.left{flex:0 0 34px!important;width:34px!important;min-width:34px!important;overflow:hidden}'", PATCHED)
+        self.assertIn("'.box-tabs>.extra.left{flex:0 0 46px!important;width:46px!important;min-width:46px!important;overflow:hidden;display:flex!important;align-items:center;align-self:stretch}'", PATCHED)
         self.assertIn("e.target.closest('#header-logo')", PATCHED)
         self.assertIn("doc.getElementById('left-btn-about')", PATCHED)
         self.assertNotIn('#header-logo{pointer-events:none', PATCHED)

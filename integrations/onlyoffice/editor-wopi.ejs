@@ -341,8 +341,10 @@ div {
                            the Save button and opens About, where the original developer, the modification
                            and the licence are stated. It never links to the vendor's website. The file name
                            shrinks before the tabs scroll; wider scroll arrows are easier to hit. */
-                        '.box-tabs>.extra.left{flex:0 0 34px!important;width:34px!important;min-width:34px!important;overflow:hidden}' +
-                        '#header-logo{cursor:pointer!important;padding:0 0 0 8px!important;margin:0!important}' +
+                        '.box-tabs>.extra.left{flex:0 0 46px!important;width:46px!important;min-width:46px!important;overflow:hidden;display:flex!important;align-items:center;align-self:stretch}' +
+                        /* the editor's picture is icon and wordmark in one: 18 px of it is the icon */
+                        '#header-logo{flex:none;position:relative!important;top:6px!important;cursor:pointer!important;width:18px!important;min-width:0!important;height:20px!important;overflow:hidden;padding:0!important;margin:0 0 0 22px!important}' +
+                        '#header-logo>i{display:block!important;margin:0!important}' +
                         '.box-tabs>section.tabs{flex:1 1 auto!important;min-width:0}' +
                         '.box-tabs>.extra.right{flex:0 100 auto!important;min-width:40px;overflow:hidden}' +
                         '#box-doc-name{flex:0 1 auto!important;min-width:0!important}#rib-doc-name{min-width:0!important}' +

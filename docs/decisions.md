@@ -4,6 +4,26 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-03
+
+### Spreadsheets are uploaded with their filters cleared, and the need is re-checked at every editor update (P61)
+
+- **Owner (3 December 2026):** "the problem is coming only when upload an excel file with filters on. so we make it a
+  practise to remove filters before uploading", and a watch on whether this still holds after an ONLYOFFICE update.
+- **What was found:** on the test host, a copy of a failing workbook and made-up files reproduced it. The trigger is
+  an active **date** filter on a sheet, plus a new sheet view on that sheet: the server cannot save. Our automatic
+  private views create that view. Number and text-value filters saved normally. A date filter set in the shared view
+  inside the editor has the same effect as one that arrived with the file.
+- **Decision:** clear all filters before uploading ([SOP](sop/spreadsheet-upload.md)). The private views stay as
+  they are for now. A new editor image fails the tests until `tools/onlyoffice_filter_check.py` has been run and its
+  result recorded (register OFFICE-8).
+- **Not done:** no change to the editor page or to production. Not creating a view automatically on a date-filtered
+  sheet is a possible next step, for the owner to decide.
+
+*Where:* `docs/sop/spreadsheet-upload.md`, `docs/upstream-customizations.md` (OFFICE-8),
+`docs/guides/office-editor.md`, `tools/onlyoffice_filter_check.py`,
+`integrations/onlyoffice/filter-view-check.json`, `tests/test_onlyoffice_filter_check.py`. AI-assisted by Claude Code.
+
 ## 2026-12-02
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)

@@ -1476,9 +1476,10 @@ on the pinned image 26 November 2026).
   the faulty statement appears exactly once, and rebuilds the script cache. The editor's own start script gives
   browsers a new cache address at every start. The [upload SOP](sop/spreadsheet-upload.md) applies until the
   correction is on the server in question.
-- **Still open upstream:** a date filter by hour, minute or second loses the time of day in the copy inside a view
-  (the change record writes the value as a whole number). Not corrected here: it needs a change of the record's
-  format.
+- **Second correction, same file:** `AutoFilterDateElem` wrote start and end as whole numbers in the change record,
+  so a date filter by hour, minute or second lost its time in a view's copy. Both are now written and read as full
+  numbers. It changes the record, so server and browsers must run the same script (they do; a restart gives
+  browsers a new cache address; an open tab should be reloaded).
 - **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` (without and with `--corrected`) on the test host and record the result
   in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
   fixed on the version we run, bring the owner the result to retire the practice.

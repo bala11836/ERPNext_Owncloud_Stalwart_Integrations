@@ -76,7 +76,8 @@ class OnlyofficeStartPageTests(unittest.TestCase):
     def test_licence_notices_kept_and_modification_stated(self):
         # Logo stays (unlinked); About keeps ONLYOFFICE's notices and gains the
         # modification notice required by the additional terms 2 and 3.
-        self.assertIn('#header-logo{pointer-events:none', PATCHED)
+        self.assertIn("logo.title = 'About ONLYOFFICE (modified version) and licence'", PATCHED)
+        self.assertIn('last modified 3 December 2026', PATCHED)
         self.assertNotIn('#header-logo{display:none', PATCHED)
         self.assertNotIn('#left-btn-about{display:none', PATCHED)
         # About stays (licence) but can always be closed (owner: it got stuck).
@@ -184,7 +185,11 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn('body.uf-onlyoffice #app-top-bar-close{display:none!important}', js)
         self.assertIn('body.uf-onlyoffice #oc-openfile-contextmenu-trigger{right:auto!important;left:46px!important}', js)
         self.assertIn("'.box-tabs{padding-left:4px!important}'", PATCHED)
-        self.assertIn("'.box-tabs>.extra.left{order:3;flex:0 100 auto!important;min-width:34px;overflow:hidden}'", PATCHED)
+        # The logo's icon at the far left opens About; it is never a link to the vendor.
+        self.assertIn("'.box-tabs>.extra.left{flex:0 0 34px!important;width:34px!important;min-width:34px!important;overflow:hidden}'", PATCHED)
+        self.assertIn("e.target.closest('#header-logo')", PATCHED)
+        self.assertIn("doc.getElementById('left-btn-about')", PATCHED)
+        self.assertNotIn('#header-logo{pointer-events:none', PATCHED)
         # P117: the tabs row is a <section> in spreadsheets and presentations but a <div> in text documents,
         # so the layout names the class only; with "section.box-tabs" text documents kept the stock header.
         self.assertNotIn('section.box-tabs', PATCHED)

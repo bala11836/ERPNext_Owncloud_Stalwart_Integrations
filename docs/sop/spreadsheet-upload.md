@@ -2,6 +2,9 @@
 
 **Status:** in use · **Owner of this SOP:** admin · **Last reviewed:** 3 December 2026 (P61)
 
+> **Needed only on an editor without the correction of register OFFICE-8.** Once the correction runs on a server,
+> nothing has to be cleared there.
+
 ## Purpose
 
 A spreadsheet that arrives with a **date filter** switched on cannot be saved once a sheet view is made on that sheet,

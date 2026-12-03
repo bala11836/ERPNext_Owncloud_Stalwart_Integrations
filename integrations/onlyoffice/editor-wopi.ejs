@@ -283,6 +283,7 @@ div {
            ("Private - <name>") on every sheet, reused when the file is opened
            again, so filters and sorting do not change what others see. */
         var cloudEditorReady = function () {
+            cloudReportHeader();
             var tries = 0, styled = false, timer = setInterval(function () {
                 var frame = document.querySelector('iframe[name="frameEditor"]');
                 var w = frame && frame.contentWindow, doc = null;
@@ -305,11 +306,13 @@ div {
                         /* Owner: the logo stays (licence: notices and attribution are
                            retained) but no longer links to the vendor's website. */
                         '#header-logo{pointer-events:none!important;cursor:default!important}' +
-                        /* Owner: Drive's ✕ and ⋮ sit at the top left (easier to reach on
-                           phones); the tabs start after them. */
+                        /* Owner (3 December 2026): the tabs start at the left edge; the editor's own ✕
+                           beside the file name closes the file, and Drive's ⋮ sits between the name and
+                           that ✕, in the room kept here. */
                         /* The tabs row is a <section> in spreadsheets and presentations and a <div> in text
                            documents, PDFs and diagrams: the class alone names it in every editor (P117). */
-                        '.box-tabs{padding-left:84px!important}' +
+                        '.box-tabs{padding-left:4px!important}' +
+                        '#slot-btn-close{margin-left:36px!important}' +
                         /* Owner: ONLYOFFICE's logo takes the far right (✕'s old place).
                            The tabs get the space first: file name and logo shrink (the
                            logo down to its icon) before the tabs scroll; wider scroll
@@ -673,7 +676,32 @@ div {
             }, 500);
         };
 
+        /* cloud-integrations: tells Drive where its ⋮ belongs (just before the editor's ✕). Only
+           positions are sent. Until this arrives, Drive keeps its own ✕, so a file that never loads can
+           still be closed. */
+        var cloudReportHeader = function () {
+            var last = '';
+            setInterval(function () {
+                try {
+                    var frame = document.querySelector('iframe[name="frameEditor"]');
+                    var slot = frame.contentWindow.document.getElementById('slot-btn-close');
+                    var box = slot && slot.getBoundingClientRect();
+                    if (!box || !box.width) return;
+                    var outer = frame.getBoundingClientRect();
+                    var left = Math.round(outer.left + box.left - 32), top = Math.round(outer.top + box.top + box.height / 2 - 14);
+                    var now = left + ',' + top;
+                    /* repeated now and then: Drive may start listening after the first report */
+                    if (now === last && Math.random() > 0.2) return;
+                    last = now;
+                    window.parent.postMessage({ source: 'cloud-editor-ui', type: 'header', left: left, top: top }, '*');
+                } catch (e) {}
+            }, 500);
+        };
+
         var onRequestClose = function () {
+            /* Drive's web page does not act on the WOPI close message, so the editor's ✕ did nothing:
+               ask Drive to run its own close. */
+            try { window.parent.postMessage({ source: 'cloud-editor-ui', type: 'close' }, '*'); } catch (e) {}
             if (fileInfo.ClosePostMessage)
                 _postMessage('UI_Close', {});
             else if (fileInfo.CloseUrl)

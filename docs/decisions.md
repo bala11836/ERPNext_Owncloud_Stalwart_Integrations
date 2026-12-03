@@ -6,6 +6,24 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-03
 
+### ONLYOFFICE's date-filter fault is corrected in the editor, not left to people's habits (P61)
+
+- **Owner (3 December 2026):** relying on people to clear filters or to make views correctly is a "deal breaker";
+  "go" for correcting the fault itself.
+- **What:** one statement of ONLYOFFICE's built spreadsheet script is corrected when the editor starts
+  (`integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-8). Automatic private views stay. Replaces, once
+  released, the practice of clearing filters before upload (entry below).
+- **Measured on the test host:** with the correction, uploaded date filters (table and sheet; by year, month, day,
+  hour, minute, second), automatic and hand-made views, date filtering in the shared and in a private view, reopening,
+  and two people at once all saved with no server error; the files' own filters were unchanged. In view copies,
+  filters by hour or finer lose the time of day (a second upstream fault, not corrected).
+- **Same release, owner's layout points:** the tabs start at the left edge; the editor's own ✕ closes the file (it
+  did nothing before) and Drive's ✕ is hidden once the editor reports its header; Drive's ⋮, larger, sits between
+  the file name and that ✕. All editors.
+
+*Where:* `integrations/onlyoffice/patch_sdkjs.py`, `integrations/onlyoffice/editor-wopi.ejs`,
+`integrations/drive/workspace.js`, `deployment/stacks/editor-onlyoffice.compose.json`. AI-assisted by Claude Code.
+
 ### Spreadsheets are uploaded with their filters cleared, and the need is re-checked at every editor update (P61)
 
 - **Owner (3 December 2026):** "the problem is coming only when upload an excel file with filters on. so we make it a

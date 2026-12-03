@@ -252,8 +252,9 @@ shaped like the incident of 20 November 2026).
 ## Date filters and sheet views (register OFFICE-8)
 
 In ONLYOFFICE Docs 10.0.0 build 169, a new sheet view on a sheet with an active date filter makes the save fail, and
-the private views above create one by themselves. Until that is fixed, filters are cleared before a spreadsheet is
-uploaded ([SOP](../../docs/sop/spreadsheet-upload.md)). After every editor image change, run on the test host:
+the private views above create one by themselves. `patch_sdkjs.py`, run before the editor starts, corrects the
+faulty statement; on an editor without it, filters are cleared before upload
+([SOP](../../docs/sop/spreadsheet-upload.md)). After every editor image change, run on the test host:
 
     python3 tools/onlyoffice_filter_check.py --sudo
 

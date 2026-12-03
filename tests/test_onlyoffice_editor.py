@@ -122,7 +122,7 @@ class OnlyofficeStackTests(unittest.TestCase):
         stack = json.loads((ROOT / 'deployment/stacks/editor-onlyoffice.compose.json').read_text())
         entry = stack['services']['onlyoffice']['entrypoint']
         self.assertEqual(entry[:2], ['/bin/sh', '-c'])
-        self.assertIn('rm -f /var/run/supervisord.pid; exec /app/ds/run-document-server.sh', entry[2])
+        self.assertIn('rm -f /var/run/supervisord.pid; python3 /opt/cloud/patch_sdkjs.py; exec /app/ds/run-document-server.sh', entry[2])
 
 
 class ProductionSwitchTests(unittest.TestCase):
@@ -176,11 +176,15 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn('border-radius:0!important;z-index:1!important}', js)
         self.assertNotIn('height:auto!important;max-width:none', js)
         # Owner: ✕ centred over the right strip and slightly larger than ⋮.
-        # Owner: ✕ and ⋮ at the top left (reachable on phones); editor header
-        # row starts after them.
+        # Until the editor reports its header, Drive's ✕ and ⋮ stay at the top left, so a file that never
+        # loads can be closed. Then (3 December 2026) the editor's own ✕ closes and ⋮ sits before it.
+        self.assertIn("e.data.type==='close')document.getElementById('app-top-bar-close')?.click()", js)
+        self.assertIn("{ source: 'cloud-editor-ui', type: 'close' }", PATCHED)
+        self.assertIn('#slot-btn-close{margin-left:36px!important}', PATCHED)
+        self.assertIn('body.uf-onlyoffice.uf-header #app-top-bar-close{visibility:hidden!important', js)
         self.assertIn('body.uf-onlyoffice #app-top-bar-close{right:auto!important;left:10px!important;width:32px!important;height:32px!important;top:0!important}', js)
         self.assertIn('body.uf-onlyoffice #oc-openfile-contextmenu-trigger{right:auto!important;left:46px!important}', js)
-        self.assertIn("'.box-tabs{padding-left:84px!important}'", PATCHED)
+        self.assertIn("'.box-tabs{padding-left:4px!important}'", PATCHED)
         self.assertIn("'.box-tabs>.extra.left{order:3;flex:0 100 auto!important;min-width:34px;overflow:hidden}'", PATCHED)
         # P117: the tabs row is a <section> in spreadsheets and presentations but a <div> in text documents,
         # so the layout names the class only; with "section.box-tabs" text documents kept the stock header.

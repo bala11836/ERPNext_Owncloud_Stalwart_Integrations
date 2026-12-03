@@ -27,8 +27,9 @@ saves and recovers stuck files.
 ## 3. The workflow
 
 1. A person opens an office file in Drive. The editor starts in light or dark, as Drive is.
-2. Drive's ✕ and ⋮ sit at the top left of the editor's one header row. Then come the tabs, the file name and
-   ONLYOFFICE's logo at the far right.
+2. The tabs start at the left of the editor's one header row. Drive's ⋮ sits between the file name and the
+   editor's ✕, which closes the file; ONLYOFFICE's logo is at the far right. While a file has not loaded, Drive's
+   own ✕ stays at the top left.
 3. In a spreadsheet, each person works in their own sheet view ("Private - <name>"), so their filters and sorting
    don't change what others see.
 4. Changes reach Drive every 2 to 3 minutes while the file is open, and within seconds of closing it.
@@ -89,6 +90,7 @@ saves and recovers stuck files.
 | Upgrade helper | `tools/refresh_editor_original.py` |
 | Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
 | Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py` |
+| Date-filter correction | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
 | Upstream register | OFFICE-1 to OFFICE-8 |
 
 **Settings:**

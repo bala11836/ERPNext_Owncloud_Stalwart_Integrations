@@ -1462,15 +1462,24 @@ on the pinned image 26 November 2026).
   interfaces), and that `/info/` returns 403 through the proxy.
 - **Tests:** `tests/test_rebuild_templates.py::test_ingress_references_and_narrow_public_response_routes`.
 
-### OFFICE-8 A new sheet view on a date-filtered sheet makes the save fail (workaround: a practice)
+### OFFICE-8 A date filter copied into a sheet view makes the save fail (one-statement correction, re-check)
 
 - **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
   makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
   a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
   visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
-- **How:** no code workaround yet. People clear filters before uploading
-  ([SOP](sop/spreadsheet-upload.md), owner, 3 December 2026).
-- **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` on the test host and record the result
+- **Cause:** `Filters.Read_FromBinary2` (`cell/model/WorkbookElems.js`) stores the return value of
+  `AutoFilterDateElem.Read_FromBinary2`, which returns nothing, so a date filter read back from a change record
+  becomes an empty entry; writing it again throws. Still so in upstream `master` on 3 December 2026.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py`, mounted into the editor and run before it starts: it reads the
+  element and then stores it, in the built `sdkjs/cell/sdk-all.js` (browser and server use the same file), only when
+  the faulty statement appears exactly once, and rebuilds the script cache. The editor's own start script gives
+  browsers a new cache address at every start. The [upload SOP](sop/spreadsheet-upload.md) applies until the
+  correction is on the server in question.
+- **Still open upstream:** a date filter by hour, minute or second loses the time of day in the copy inside a view
+  (the change record writes the value as a whole number). Not corrected here: it needs a change of the record's
+  format.
+- **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` (without and with `--corrected`) on the test host and record the result
   in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
   fixed on the version we run, bring the owner the result to retire the practice.
 - **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.

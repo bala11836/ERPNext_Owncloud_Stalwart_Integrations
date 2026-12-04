@@ -148,3 +148,13 @@ There is no full-screen button, no bell and no search box. Each application keep
 No number means not known yet (Mail or Chat not signed in) or nothing waiting. Counts refresh every minute
 (`portal.desk.counts` for approvals and tasks). Inside the Desk on a computer the Frappe left pane stays on every
 page, and one foldable menu section is open at a time. No settings, and no step a person does by hand.
+
+### Added the same day (owner, 4 December 2026)
+
+- **Top bar:** Mail, Chat, Approvals and Tasks stand beside the brand icon in place of the coloured Mail and Chat; the
+  other applications have plain single-colour outlines; the person's button is the initial in a thin ring.
+- **Phone menu:** on phones one list: the app's modules, the one on screen unfolded, screens indented, a module's own
+  headers one step further; unfolding changes no page, one at a time; a page without the framework's header gets a slim
+  one that opens the menu. Computers keep the left pane and the flat module list.
+- **Editor (P61):** the header is ours while a file loads; the logo's centre is above Save; About opens at the top left
+  in grey; Drive's file menu button takes the file name's colour and appears only in its place.

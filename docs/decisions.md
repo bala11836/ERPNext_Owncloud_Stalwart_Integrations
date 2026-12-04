@@ -6,6 +6,38 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-03
 
+### A company Telegram bot is the channel for short communication with outsiders (P178; replaces WhatsApp)
+
+- **Decision (owner, 3 December 2026), a priority before the trial run:**
+  1. Only a company Telegram bot; outsiders use Telegram. It is the default channel for short communication with
+     all outsiders, built into the ERP workflow: alerts, consents and notifications go through it, and the room
+     members of the department are alerted and can respond.
+  2. Matrix stays the internal chat. Employees use no personal numbers for outside communication, and project
+     people do not engage outsiders.
+  3. Each head-office department that deals with outsiders has two rooms: internal, and an outside room with a few
+     selected employees.
+  4. An outsider's phone number is authenticated at first contact, and the conversation is one permanent thread.
+  5. Who gets into which room is properly controlled. The outsider does not see which employee wrote; inside the
+     company everyone in the room does.
+- **Accepted from the agent's proposals (owner "go"):** routing by the ERP record with a front desk room for unknown
+  or doubtful contacts; one membership list in the ERP; outside rooms not filled from designations; edit and delete
+  by employees for 15 minutes; an ERP log nobody can edit; consent by button; mail as the fallback. Details and
+  settings: [the guide](guides/outside-communication.md).
+- **Why:** one place for outside messages that the company keeps and answers as a team, with a verified number, no
+  charge per message from Telegram's bots, and no staff phones involved.
+- **Accepted with the choice:** people without Telegram must install it; the bot cannot write to someone who has not
+  started it; Telegram's servers can read bot chats; Telegram was blocked in India for some days in June 2026, so
+  mail remains the fallback.
+- **Considered and set aside:** WhatsApp through Meta's API; `mautrix-telegram` with employees' own accounts or one
+  shared business account (one chat room per outsider, not one department room with threads); a website chat with
+  Telegram login; SMS or mail ways in for people without Telegram.
+- **Replaces:** WhatsApp as the outside channel (22 and 27 November 2026), including the WhatsApp sign-up code
+  (P82; its replacement is open) and the planned `frappe_whatsapp` wrapper, which was never built. P04 is closed as
+  superseded.
+- **Not built.** The software for the bot and connector is not chosen.
+- **Where:** `docs/guides/outside-communication.md`, `docs/sop/outside-communication.md`, P178. AI-assisted by
+  Claude Code.
+
 ### The ONLYOFFICE logo sits at the left and opens the notices (P61)
 
 - **Owner (3 December 2026):** "we keep onlyoffice logo on left on top bar just above save icon and link the notices
@@ -1301,6 +1333,8 @@ replaced by its default, so the service never stops over a setting.
 
 ### Raven leaves ERPNext; Matrix chat and a light mail client in the phone app, all now (P108, P73, P109)
 
+- **3 December 2026:** WhatsApp is replaced by a company Telegram bot (P178; entry of that date).
+
 - **Decision (owner, 27 November 2026), all started now and in parallel:**
   1. **Raven is removed from ERPNext.** System messages to people go through one notification service in our add-on,
      which picks the channel for each person and message: in the app, mail, or WhatsApp. SMS is used only where those
@@ -1379,7 +1413,7 @@ replaced by its default, so the service never stops over a setting.
     person no longer belongs to.
   - **Sign-up:** full name (first name required, surname optional). The **user name is the full mail address**. The
     mail address is verified with a **6-digit code from our own mail server**, the mobile number with a **6-digit
-    code over WhatsApp**. Each code expires after 10 minutes, allows 5 tries, and a new one can be asked after 60
+    code over WhatsApp** (replaced 3 December 2026, P178; the new check is open). Each code expires after 10 minutes, allows 5 tries, and a new one can be asked after 60
     seconds.
   - **Incident videos:** clips of up to 60 seconds, compressed on the phone at 720p, **HEVC where the phone records
     it, otherwise H.264**.
@@ -2656,6 +2690,8 @@ own policies, hosts and mail transport.
 *Where:* `docs/sop/test-site-deployment.md`, `docs/guides/operations-test-site.md`
 
 ### WhatsApp through frappe_whatsapp with signature checks
+
+- **Replaced, 3 December 2026:** not built and not going to be; a company Telegram bot replaces WhatsApp (P178).
 - **Decision:** use frappe_whatsapp (MIT) with Meta's Cloud API, wrapped to
   verify Meta's webhook signature (fail closed), with test copies limited to
   allowed recipient numbers.

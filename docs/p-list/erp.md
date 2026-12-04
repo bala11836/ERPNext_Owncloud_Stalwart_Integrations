@@ -1235,3 +1235,8 @@ only the section of the page shown.
 opening a section closes the others; phones unchanged.
 
 **Related:** P170, P153.
+
+**4 December 2026, module homes (owner):** Accounts, CRM and Setup open their own home page, headed with the menu
+name. Why: every other ERPNext module's home carries the module's name; Accounts showed "Accounting", which is
+not in its menu (why ERPNext named it so is not known). Setup's home was "Home"; CRM opened on Lead. Display and
+landing only (register FRAPPE-5). Tried on test with the new script swapped in; not yet deployed.

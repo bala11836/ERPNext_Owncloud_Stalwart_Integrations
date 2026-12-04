@@ -3824,3 +3824,5 @@ check themselves in keep their existing workflows.
     and its bypass routes, HTTP/3 off for the relayed host, the forwarded headers, the alert route.
 - **Where:** `deployment/coolify-proxy.json`, `docs/upstream-customizations.md` (PROXY-6). Applied with
   `tools/coolify_proxy_image.py --restart` on each host. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-release-and-promotion.md`; no manual step: the promotion plan names the step.
+

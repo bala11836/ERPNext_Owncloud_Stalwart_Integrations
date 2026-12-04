@@ -7,14 +7,21 @@ HEADER = (ROOT / 'erpnext_drive_integrations/public/module-header-20261115.js').
 
 
 class PaneAndMenus(unittest.TestCase):
-    def test_pane_stays_inside_the_desk_only_and_not_on_phones(self):
+    def test_pane_stays_on_computers_and_phones_keep_the_drawer(self):
         self.assertIn("if(window.self===window.top||sidebar.__ufPane", HEADER)
-        self.assertIn("if(shown&&this.current_module&&!frappe.is_mobile())", HEADER)
+        self.assertIn("if(!frappe.is_mobile()){if(shown.page)shown.page.hide_sidebar=false;return true;}", HEADER)
+        self.assertIn("if(!shown.page)return true;", HEADER)
         self.assertIn("return own.call(this);", HEADER)
 
     def test_open_list_is_rebuilt_only_when_it_changed(self):
         self.assertIn("if(menuEl.dataset.list!==listKey){menuEl.dataset.list=listKey;menuEl.replaceChildren();", HEADER)
         self.assertEqual(HEADER.count('menuEl.replaceChildren()'), 1)
+
+    def test_phones_get_one_menu_with_screens_indented(self):
+        self.assertIn("if(!matchMedia(PHONE_QUERY).matches){tree?.remove();return;}", HEADER)
+        self.assertIn('if(tree.dataset.key===key)return;', HEADER)
+        self.assertIn('frappe.ui.sidebar_item.get_route(item,false,module)', HEADER)
+        self.assertIn('slimHead(label);', HEADER)
 
     def test_one_section_open_at_a_time(self):
         self.assertIn('if(picked&&!picked.collapsed){for(const s of list)if(s!==picked)shut(s);return;}', HEADER)

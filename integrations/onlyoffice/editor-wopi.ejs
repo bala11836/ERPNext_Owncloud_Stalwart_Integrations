@@ -335,6 +335,37 @@ div {
         }());
         /* EARLY-HEADER-END */
 
+        /* NAME-BOTTOM-BEGIN */
+        /* Owner (4 December 2026): the editor's own file name element moves to the bottom bar. It is moved, not
+           copied, so the editor still updates it and renames through it. An editor without a bottom bar keeps the
+           name in its header. */
+        var cloudNameToBottom = function (doc, w) {
+            var width = -1;
+            var place = function () {
+                var name = doc.getElementById('box-doc-name'), bar = doc.getElementById('statusbar');
+                if (!name || !bar) return;
+                var host = doc.getElementById('status-filtered-box'), before = host && host.firstChild;
+                if (!host) {
+                    /* text and slides: before the group that holds the zoom buttons */
+                    var group = doc.getElementById('btn-zoom-topage') || doc.getElementById('btn-zoom-down');
+                    while (group && group.parentElement && !group.parentElement.classList.contains('statusbar')) group = group.parentElement;
+                    if (!group || !group.parentElement) return;
+                    host = group.parentElement; before = group;
+                }
+                var moved = name.parentElement !== host;
+                if (moved) host.insertBefore(name, before);
+                doc.body.classList.add('cloud-name-bottom');
+                var input = doc.getElementById('rib-doc-name');
+                if (input && input.value && input.title !== input.value) input.title = input.value;
+                var now = Math.round(name.getBoundingClientRect().width);
+                /* the spreadsheet places its sheet tabs from the widths to their right: let it measure again */
+                if (moved || now !== width) { width = now; try { w.dispatchEvent(new w.Event('resize')); } catch (e) {} }
+            };
+            place();
+            w.setInterval(place, 700);
+        };
+        /* NAME-BOTTOM-END */
+
         var cloudEditorReady = function () {
             var tries = 0, styled = false, timer = setInterval(function () {
                 var frame = document.querySelector('iframe[name="frameEditor"]');
@@ -372,7 +403,18 @@ div {
                         '#header-logo{flex:none;position:relative!important;top:6px!important;cursor:pointer!important;width:18px!important;min-width:0!important;height:20px!important;overflow:hidden;padding:0!important;margin:0 0 0 9px!important}' +
                         '#header-logo>i{display:block!important;margin:0!important}' +
                         '.box-tabs>section.tabs{flex:1 1 auto!important;min-width:0}' +
-                        '.box-tabs>.extra.right{flex:0 100 auto!important;min-width:40px;overflow:hidden}' +
+                        /* Owner (4 December 2026, phones): the ⋮ and the ✕ both stay on screen, so the right
+                           corner keeps room for both. */
+                        '.box-tabs>.extra.right{flex:0 100 auto!important;min-width:76px;overflow:hidden}' +
+                        /* Owner (4 December 2026): the file name sits in the bottom bar, left of "Filter mode"
+                           (left of the language and zoom controls where there is no filter box). */
+                        'body.cloud-name-bottom .box-tabs>.extra.right{flex:0 0 auto!important}' +
+                        'body.cloud-name-bottom #status-filtered-box{display:flex!important;align-items:center}' +
+                        '#statusbar #box-doc-name{display:flex!important;align-items:center;flex:0 1 auto!important;width:auto!important;' +
+                        'min-width:0!important;max-width:280px;height:100%;overflow:hidden;margin:0 6px;padding:0}' +
+                        '#statusbar #rib-doc-name{max-width:280px;min-width:0!important;height:22px;background:transparent!important;' +
+                        'color:var(--text-normal,#383838)!important;font-size:11px;text-align:right;text-overflow:ellipsis}' +
+                        '@media (max-width:768px){#statusbar #box-doc-name,#statusbar #rib-doc-name{max-width:120px}}' +
                         '#box-doc-name{flex:0 1 auto!important;min-width:0!important}#rib-doc-name{min-width:0!important}' +
                         'section.tabs>a.scroll{min-width:28px!important;width:28px!important}' +
                         /* Owner: the side strip opens from a hamburger at the bottom right
@@ -410,6 +452,7 @@ div {
                         'z-index:1000!important;display:block!important;visibility:visible!important;box-shadow:-2px 0 6px rgba(0,0,0,.15)}' +
                         '#cloud-modified-notice{margin:12px auto 0;max-width:420px;font-size:11px;line-height:1.5;text-align:center;color:var(--text-secondary,#666)}';
                     doc.head.appendChild(css); styled = true;
+                    cloudNameToBottom(doc, w);
                     /* P111: our fixed light greys are replaced by the editor's own dark colours in dark mode. */
                     var darkCss = doc.createElement('style');
                     darkCss.id = 'cloud-integrations-dark';
@@ -740,8 +783,8 @@ div {
                     if (!box || !box.width) return;
                     var outer = frame.getBoundingClientRect();
                     var left = Math.round(outer.left + box.left - 32), top = Math.round(outer.top + box.top + box.height / 2 - 14);
-                    var title = frame.contentWindow.document.getElementById('rib-doc-name');
-                    var color = title ? frame.contentWindow.getComputedStyle(title).color : '';
+                    var corner = slot.closest('.extra');
+                    var color = corner ? frame.contentWindow.getComputedStyle(corner).color : '';
                     var now = left + ',' + top + ',' + color;
                     /* repeated now and then: Drive may start listening after the first report */
                     if (now === last && Math.random() > 0.2) return;

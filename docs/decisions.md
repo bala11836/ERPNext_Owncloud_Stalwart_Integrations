@@ -4,6 +4,20 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-04
+
+### The Desk keeps the Frappe left pane, one menu section is open, and four icons show what waits (P179, P180)
+
+- **Decision (owner, 4 December 2026):** the left pane must not disappear inside the Desk; opening one section of the
+  Frappe menu closes the others; Mail, Chat, Approvals and Tasks get icons on the top bar, seen from every
+  application.
+- **How:** the pane is kept on computers only (phones keep the framework's drawer). Mail and Chat count in their own
+  pages with the person's session; the Desk loads them hidden on computers, and still never signs in for a hidden
+  page.
+- **Also fixed:** the module list's entries did not respond: our script rebuilt the open list on every frame.
+- **Where:** `public/module-header-*.js`, `www/place_holder.html`, `portal/desk.py` (`counts`),
+  `integrations/chat/web-module/index.js`; guide `docs/guides/desk-portal.md` (added with the work items). AI-assisted by Claude Code.
+
 ## 2026-12-01
 
 ### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)

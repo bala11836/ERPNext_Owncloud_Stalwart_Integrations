@@ -22,6 +22,7 @@ discussion that led to a decision is not repeated here.
   tools are reached over the private network only, with the local administrator as the backup door there.
 - **Not covered by this rule:** the mail protocols themselves (SMTP on port 25 has no sign-in; the senders' port
   465 is bound to private addresses only, `docs/mail-smtp.md`).
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the route file is installed with the release (P162).
 
 ## 2026-12-04 (mail)
 

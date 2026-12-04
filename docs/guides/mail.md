@@ -98,6 +98,9 @@ through sender-only service accounts. Every message is kept in an archive.
 - **Stalwart 1.2.3** (owner, 4 December 2026, P163): two high-severity flaws open to anyone on the internet are fixed
   only there. Moving from 1.1 needs one start with the role-permission update; the Exchange protocols that 1.2 adds
   stay off (people use mail only in our webmail and phone app).
+- **No password from the internet** (P168; owner, 4 December 2026, "include 245"): the mail server accepts a
+  password only over the private network. People and our apps sign in with tokens and are not affected; the
+  administrator's way in stays on the private entry point.
 
 ## 5. In the code
 

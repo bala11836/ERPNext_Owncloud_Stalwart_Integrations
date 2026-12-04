@@ -105,7 +105,13 @@ const treeStyle=document.createElement('style');treeStyle.id='uf-phone-tree';tre
  .uf-tree button[aria-expanded=true]::after{transform:rotate(45deg)}
  .uf-slim-head{display:flex;align-items:center;min-height:48px;padding:0 12px;border-bottom:1px solid var(--border-color);background:var(--bg-color,#fff)}
  .uf-slim-head button{display:flex;align-items:center;gap:6px;padding:8px 4px;border:0;background:transparent;color:var(--text-color);font:inherit;font-size:16px;font-weight:600}
+ .page-head .es-breadcrumbs li:only-child,.page-head .es-breadcrumbs li:only-child>button.es-breadcrumbs__item{cursor:pointer}
 }`;document.head.append(treeStyle);
+/* Owner (4 December 2026, phones): the title's arrow showed a hand but did nothing, because it is drawn beside the
+   framework's button, not inside it. A tap on the arrow now presses that button. It waits for the tap to finish,
+   so the framework's "tapped outside" does not close what the press opens. */
+document.addEventListener('click',ev=>{const item=ev.target;if(!matchMedia(PHONE_QUERY).matches||!item.matches?.('.page-head .es-breadcrumbs li:only-child'))return;
+ const button=item.querySelector(':scope > button');if(button)setTimeout(()=>button.click(),0);});
 const el=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
 const samePath=href=>{try{return decodeURIComponent(new URL(href,location.href).pathname).replace(/\/$/,'')===decodeURIComponent(location.pathname).replace(/\/$/,'');}catch(_){return false;}};
 function fold(button,box,open){button.setAttribute('aria-expanded',String(open));box.hidden=!open;}

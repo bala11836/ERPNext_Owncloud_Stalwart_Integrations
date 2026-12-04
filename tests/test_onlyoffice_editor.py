@@ -193,7 +193,7 @@ class DriveEditorFrameTests(unittest.TestCase):
         # P117: the tabs row is a <section> in spreadsheets and presentations but a <div> in text documents,
         # so the layout names the class only; with "section.box-tabs" text documents kept the stock header.
         self.assertNotIn('section.box-tabs', PATCHED)
-        self.assertIn("'.box-tabs>.extra.right{flex:0 100 auto!important;min-width:40px;overflow:hidden}'", PATCHED)
+        self.assertIn("'.box-tabs>.extra.right{flex:0 100 auto!important;min-width:76px;overflow:hidden}'", PATCHED)
         # P117: no "Editing" mode button in the header of text documents.
         self.assertIn('#slot-btn-search,#slot-btn-edit-mode{display:none!important}', PATCHED)
         self.assertIn('#oc-files-context-menu *{font-family:"Segoe UI",Arial', js)
@@ -215,6 +215,17 @@ class OwnerListOfFourthDecember(unittest.TestCase):
         drive = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
         self.assertIn('body.uf-onlyoffice:not(.uf-header):not(.uf-header-late) #oc-openfile-contextmenu-trigger{visibility:hidden!important}', drive)
         self.assertIn('--uf-dots-color', drive)
+
+class EditorFileNameTests(unittest.TestCase):
+    def test_file_name_moves_to_the_bottom_bar_and_the_corner_keeps_both_buttons(self):
+        page = (Path(__file__).resolve().parents[1] / 'integrations/onlyoffice/editor-wopi.ejs').read_text(encoding='utf-8')
+        block = page[page.index('NAME-BOTTOM-BEGIN'):page.index('NAME-BOTTOM-END')]
+        self.assertIn("host.insertBefore(name, before)", block)      # moved, never copied
+        self.assertNotIn('cloneNode', block)
+        self.assertIn("getElementById('status-filtered-box')", block)
+        self.assertIn('cloudNameToBottom(doc, w);', page)
+        self.assertIn('min-width:76px', page)                        # room for the file menu and the close button
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -52,6 +52,8 @@ page** (the public address).
 - **Unformat is the default brand, public and replaceable** (owner, 26 November 2026; decision "Unformat is the
   default brand", P85). Client branding is private (decision "Tenant branding is private").
 - **Demo test site: the portal at `/` once signed in** (decision of P63).
+- **The upgrade tour waits to be asked for** (owner, 4 December 2026): it no longer opens by itself after an upgrade;
+  the card at the bottom of Insights' menu ("Review") opens it when something is left to do (register INSIGHTS-4).
 
 ## 5. In the code
 

@@ -39,5 +39,11 @@ class PaneAndMenus(unittest.TestCase):
         self.assertIn('oneSection(sidebar);', HEADER)
 
 
+class PhoneTitleArrowTests(unittest.TestCase):
+    def test_a_tap_on_the_title_arrow_presses_the_title(self):
+        self.assertIn("item.matches?.('.page-head .es-breadcrumbs li:only-child')", HEADER)
+        self.assertIn('setTimeout(()=>button.click(),0)', HEADER)
+
+
 if __name__ == '__main__':
     unittest.main()

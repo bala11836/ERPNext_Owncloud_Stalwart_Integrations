@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-04
+
+### Phone title arrow, editor corner and file name, Insights upgrade tour (P179, P180)
+
+- **Owner (4 December 2026):** "go, both", on: the editor's right ✕ missing on phones; the file name to move to the
+  bottom, left of "Filter mode", on desktop and phone; ERPNext's title arrow on phones showing a hand but doing
+  nothing; Insights.
+- **What:** the editor's right corner keeps room for both Drive's ⋮ and the ✕; the editor's own file name element is
+  moved (not copied) into the bottom bar, left of the filter box in spreadsheets and left of the language and zoom
+  group in text documents and presentations, shortened with "…"; renaming stays the editor's own. On phones a tap on
+  the title's arrow presses the title. Insights' upgrade tour no longer opens by itself; its sidebar card still
+  opens it.
+- **Insights phone menu:** asked for the single indented list; Insights' phone menu has one level already (every
+  screen is one tap), so nothing was built.
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`, `docs/guides/office-editor.md`,
+  `docs/guides/insights-and-website.md`; registers OFFICE-1, INSIGHTS-4; no manual step: nothing to operate.
+
 ## 2026-12-02
 
 ### The mail server takes a password only from the private networks (P168)

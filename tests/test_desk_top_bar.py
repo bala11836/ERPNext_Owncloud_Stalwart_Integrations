@@ -395,12 +395,14 @@ class InsideTheDesk(unittest.TestCase):
         # a group holding the page that is open stays open; Dashboard and Documents are not touched
         self.assertIn("const current=!!list.querySelector('li:not(.uf-keep) a.active')", DMS_DESK)
 
-    def test_dms_last_line_names_paperless_without_a_link(self):
-        # owner, 29 November 2026: plain text at the foot of the pane; no link, no update check
+    def test_dms_pane_has_no_version_line(self):
+        # owner, 29 November 2026: no link, no update check; owner, 2 December 2026: no version line at all.
+        # The Desk's About still lists Paperless-ngx with its version.
         self.assertIn('#sidebarMenu li.uf-version{display:none!important}', DMS_DESK)
-        self.assertIn("#uf-dms-version{margin-top:auto;", DMS_DESK)
-        self.assertIn("foot=document.createElement('div');foot.id='uf-dms-version';sticky.append(foot);", DMS_DESK)
-        self.assertIn("if(foot.textContent!==label)foot.textContent=label;", DMS_DESK)
+        self.assertNotIn('uf-dms-version', DMS_DESK)
+        components = json.loads((ROOT / 'erpnext_drive_integrations/portal/components.json').read_text(encoding='utf-8'))
+        names = {c.get('name'): c.get('version') for c in (components if isinstance(components, list) else components.get('components', []))}
+        self.assertTrue(names.get('Paperless-ngx'))
 
     def test_dms_attributes_is_a_drop_down_like_manage_and_administration(self):
         # owner, 29 November 2026: an arrow instead of the round button, no icons, the same indent

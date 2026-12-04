@@ -3497,3 +3497,38 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Business apps at phone width look like Mail, and follow the window (P153)
+
+- **Decision (owner, 1 December 2026, after a look at the test site with the browser at phone size):** in ERPNext,
+  Frappe HR and every other Frappe app inside the Desk, a menu button at the top left opens the app's sidebar as a
+  drawer from the left: the logo and module picker, then the module's own menu (the same two levels as on a
+  desktop). Tapping the page title opens the same drawer; Frappe 16's bottom panel (the dock row, its section
+  headers and the full menu at the bottom) no longer opens. Search, My Settings, Manage Dock, Reload and Edit
+  Sidebar sit in a bar along the bottom, as Mail's bar does. Narrowing or widening the window lays the page out for
+  the new width without a reload.
+- **Why:** owner: Mail's menu at the top left is "convenient and easily reachable"; the business apps showed
+  "irrelevant menu headers ... and full clickable menus at the bottom", the five rows were nowhere at phone width,
+  and after widening the window the screens stayed in their narrow layout (Frappe decides the drawer or the full
+  sidebar only when a page loads).
+- **How:** our own script on Frappe's own sidebar (its drawer, its items, its rows), so section breaks, highlighting
+  and permissions stay Frappe's; Frappe's phone tab bar stays hidden inside the Desk (owner, 29 November).
+- **Where:** `erpnext_drive_integrations/public/narrow-layout-20261201.js`, `portal/hooks.py`,
+  `tests/test_narrow_layout.py`, register entry FRAPPE-5 (phone layout). AI-assisted by Claude Code.
+- **Changed (owner, 2 December 2026, after a second look at the test site):**
+  - **The page title is the menu; no menu button.** "hamburger when clicked is giving just a copy of another dropdown
+    menu ... remove hamburger and make the original dropdown functional ... make sure the dropdown menu shows 1st
+    level menu headers". Tapping the title opens, under it, the module picker and the module's own entries and
+    headers (each header opens its items). It looked dead before because the sidebar closes itself on a click outside
+    it, on the same click; it now opens after that click.
+  - **Every menu is only as big as its items** ("limit hamburger menu's length and width only to the menu items"):
+    the Frappe apps' panel, Documents, Chat in a room, Insights; Drive's details pane is a smaller panel from the
+    right.
+  - **Documents:** "Attributes" is a header of its own between Manage and Administration (Paperless draws it inside
+    Manage's list, so Manage's entries opened under it).
+  - **Drive:** the button beside the menu icon ("Personal ▾") is gone, the menu icon alone opens the menu; Search is
+    drawn like the entries under it.
+  - **Insights:** its own drop-down (Documentation, Join Telegram Group, Switch to Desk, Dark mode) is gone at every
+    width ("it serves no purpose"); at phone width the names stand beside the five icons and the black icon is gone.
+  - **The app icon of every Frappe app is a plain picture.** It linked to the Desk's start page ("need to remove this
+    link"); the Desk's top bar is the way to the other applications.

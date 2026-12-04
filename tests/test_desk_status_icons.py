@@ -14,7 +14,8 @@ class StatusIcons(unittest.TestCase):
             self.assertEqual(DESK.count('data-status="%s"' % key), 1)
 
     def test_a_hidden_mail_page_is_still_never_signed_in(self):
-        self.assertIn("if([...frames.values()].find(f=>f.contentWindow===e.source)?.hidden)return;", DESK)
+        self.assertIn("?.hidden){mailAsked=e.data.url;return;}signInMail(e.data.url);return;}", DESK)
+        self.assertIn("if(id==='mail'&&mailAsked){const asked=mailAsked;mailAsked=null;quietly.delete(id);setTimeout(()=>signInMail(asked),0);return;}", DESK)
 
     def test_a_page_loaded_quietly_without_a_count_is_loaded_afresh_when_opened(self):
         self.assertIn('if(f&&app&&counted[id]==null&&!(pendingOpen&&pendingOpen.id===id))f.src=app.url;', DESK)

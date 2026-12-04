@@ -1,0 +1,32 @@
+"""P180: mail, chat, approvals and tasks on the Desk's top bar."""
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DESK = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
+CHAT = (ROOT / 'integrations/chat/web-module/index.js').read_text(encoding='utf-8')
+INBOX = (ROOT / 'erpnext_drive_integrations/team_tasks/inbox.py').read_text(encoding='utf-8')
+
+
+class StatusIcons(unittest.TestCase):
+    def test_four_icons_in_the_top_bar(self):
+        for key in ('mail', 'chat', 'approvals', 'tasks'):
+            self.assertEqual(DESK.count('data-status="%s"' % key), 1)
+
+    def test_a_hidden_mail_page_is_still_never_signed_in(self):
+        self.assertIn("if([...frames.values()].find(f=>f.contentWindow===e.source)?.hidden)return;", DESK)
+
+    def test_a_page_loaded_quietly_without_a_count_is_loaded_afresh_when_opened(self):
+        self.assertIn('if(f&&app&&counted[id]==null&&!(pendingOpen&&pendingOpen.id===id))f.src=app.url;', DESK)
+
+    def test_chat_answers_with_a_number_only_when_signed_in(self):
+        self.assertIn("data.type === 'notifications?'", CHAT)
+        self.assertIn("tell({ type: 'notifications', unread: total,", CHAT)
+
+    def test_counts_use_the_inbox_lists_and_need_a_signed_in_person(self):
+        self.assertIn("def counts():", INBOX)
+        self.assertIn("me, today = _me(), service.today()", INBOX.split('def counts():')[1].split('def items')[0])
+
+
+if __name__ == '__main__':
+    unittest.main()

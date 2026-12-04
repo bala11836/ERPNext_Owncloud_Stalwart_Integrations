@@ -2534,3 +2534,33 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   for programs must be taken off the list. Check a public share link, a sync client and webmail's
   pop-out window.
 - **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).
+
+- **The Desk's own search, focused with "/" (P31; owner, 2 December 2026; made against Frappe 16.60.2):** the earlier
+  custom "Command" field was removed; ERPNext's own search bar is unchanged. `public/slash-search-20261202.js` adds a
+  capturing `keydown` handler so **/** focuses the Desk's search input (`#navbar-search`, `.navbar .search-bar input`
+  and similar). It does nothing while the person is typing in a field, with a modifier held, with a dialog or menu
+  open, or if the event was already handled (a newer Frappe that binds "/" itself). **Upgrade: re-check** that "/"
+  focuses the search and does not fire while typing; **silent** if Frappe renames the search input (nothing on "/").
+- **The module dropdown and the Desk controls (P170, reworked after the owner's review the same day; owner,
+  2 December 2026; made against Frappe 16.60.2):** `public/module-header-20261115.js` draws the "choose module"
+  button; instead of `frappe.ui.Dropdown`'s cascading pop-up it opens a plain anchored list of the current app's
+  modules (`frappe.boot.module_sidebars` filtered by `app`, opened with `frappe.app.sidebar.open_module`), with no
+  app logo and no second level; the framework then shows the chosen module's own screens in the sidebar. The five
+  Desk controls (Reload, Search, My Settings, Manage Dock, Edit Sidebar: the framework's user-menu entries
+  `reload`/`settings`/`workspace-selector`, its `.navbar-modal-search-mobile` and its `edit-sidebar` header item) are
+  reported to the Desk's top bar (`www/place_holder.html`, `postMessage` type `desk-tools`, same origin) and run when
+  the top bar asks (`run-control`); on a desktop inside the Desk their sidebar rows are hidden, and at phone width the
+  rows stay for the P153 bottom bar. The first version of the same day (a 2-level accordion drawn by
+  `public/two-level-menu-20261202.js`) was replaced; the helper is kept for Insights and Builder (P171).
+  **Upgrade: re-check** the dropdown lists the modules and a choice opens the module; the five top-bar icons appear
+  only in a Frappe app on a desktop and each one works; the phone bottom bar still has its five buttons; as a limited
+  role and an administrator. **Silent** if `module_sidebars`, `open_module`, `user_menu_options`, the entry names
+  above or `sidebar_header.menu_items` are renamed (the list is empty, or an icon is missing or does nothing).
+  Owner, 2 December 2026 (P170): the groups are an **accordion** — opening Manage, Attributes or Administration
+  collapses the one open before it (the `h6.uf-group` toggle clears the other `open[*]` and closes the Attributes
+  submenu; opening Attributes clears the `h6` groups). Paperless's own caret/sort glyph on the group headings is
+  hidden (icon elements inside `h6.uf-group`: `i`, `svg`, `i-bs`, `[class^="bi-"]`), so only our own expand
+  chevron (the `::after`) shows; the label is a text node and the chevron a pseudo-element, so both stay.
+  **Upgrade: re-check** at full browser width that only our chevron shows (no up/down glyph) and that opening one
+  group closes the others, at desktop and phone width. **Silent** if Paperless renames the heading or draws the
+  glyph as the heading's own text.

@@ -3532,3 +3532,47 @@ check themselves in keep their existing workflows.
     width ("it serves no purpose"); at phone width the names stand beside the five icons and the black icon is gone.
   - **The app icon of every Frappe app is a plain picture.** It linked to the Desk's start page ("need to remove this
     link"); the Desk's top bar is the way to the other applications.
+
+- **Reversed (owner, 2 December 2026):** "no, remove it. lets live with default search as it was already / pl make
+  it possible to invoke it with '/' if its not already." The custom Command field is removed; ERPNext's own search
+  bar stays as it was. A small helper (`public/slash-search-20261202.js`) only lets **/** focus that bar, with the
+  same guards (it does nothing while typing, with a modifier, with a dialog/menu open, or if a newer Frappe binds
+  "/" itself). It changes nothing about what the search does, so it adds no way in.
+- **Where (after the reversal):** `erpnext_drive_integrations/public/slash-search-20261202.js`, the include line at
+  the end of `portal/hooks.py`, `tests/test_slash_search.py`, the portal README, register FRAPPE-5. The removed
+  files (`keyword-search-20261201.js`, `portal/keyword_search.py`, `tests/test_keyword_search.py`) are deleted.
+  AI-assisted by Claude Code.
+
+### The module switcher as one 2-level dropdown (P170)
+
+- **Decision (owner, 2 December 2026, with screenshots):** "frappe apps drop down menu is weird. its not a
+  pulldown, its a popup and it looks ugly ... one menu invokes another and that invokes another. make it a single
+  proper dropdown, not a popup. you can give me 2-level drop down with a little indent for 2nd level." Apply to all
+  Frappe apps (ERPNext, Frappe HR, India Compliance) and to Insights; non-Frappe apps (Drive, Mail, Documents, Chat)
+  are left as they are. Builder is adopted separately first (P171) and then takes the same dropdown.
+- **What:** the "choose module" button opens one scrollable panel — level 1 each module of the current app, level 2
+  that module's own screens, indented — instead of Frappe's cascading pop-up. It is an **accordion** (owner, same
+  day: "when one dropdown is clicked, close earlier. it saves space & clutter"): one module's screens open at a
+  time; opening a module collapses the one open before it. The current module opens by default.
+- **How it is reusable:** a shared helper, `public/two-level-menu-20261202.js` (`window.ufTwoLevelMenu`), draws the
+  panel from a list of groups. The Frappe module header, Insights and (later) Builder all pass their own groups to
+  it, so the look and behaviour are one. Everything shown is already permission-filtered by Frappe.
+- **The Documents (DMS) menu, same day:** its Manage / Attributes / Administration groups become an accordion too,
+  and Paperless's native up/down caret glyph on the group headers is hidden, leaving only our own expand chevron
+  (register DMS-1). This ships with the Documents stack, not the ERP image.
+- **Where:** `public/two-level-menu-20261202.js`, `public/module-header-20261115.js`, the include line in
+  `portal/hooks.py`, `integrations/dms/cloud_session/session.js`, `tests/test_two_level_menu.py`, the portal README,
+  register FRAPPE-5 and DMS-1. Insights' own copy of the dropdown is built where its frontend is compiled. AI-assisted
+  by Claude Code.
+- **Reworked after the owner's review the same day (replaces the 2-level panel above for the Desk):** "i dont like
+  how this frappe apps dropdown menu is changed". (1) The five Desk controls (Search, My Settings, Manage Dock,
+  Reload, Edit Sidebar) move from the sidebar to the Desk's top bar, as icons the size of the application icons with
+  their names on hover, between the applications and the test-refresh button and the person, shown only while a
+  Frappe app is open; Reload is first. (2) The module dropdown is a plain anchored list of the app's modules, no app
+  logo, no second level; the chosen module's own screens show in the sidebar, as before. (3) The test site's refresh
+  button gets a recycle-style icon, so it is not taken for the Desk's Reload. Phones (owner's answer (a)): the
+  five controls stay in the P153 bottom bar; the top-bar icons are desktop only. How: the Frappe frame reports its
+  controls to the top bar and runs the one asked for (`postMessage`, same origin, names only; the top bar draws only
+  the five known icons with DOM calls). The 2-level helper is kept for Insights and Builder. Where:
+  `public/module-header-20261115.js` (v=10), `www/place_holder.html`, tests `test_desk_top_bar.ModuleHeaderRework`,
+  `test_app_menu_link`, `test_two_level_menu`, register FRAPPE-5. AI-assisted by Claude Code.

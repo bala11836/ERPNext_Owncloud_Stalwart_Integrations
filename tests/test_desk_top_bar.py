@@ -32,7 +32,7 @@ DMS_DESK = DMS[DMS.index('window.__cloudDmsDesk'):]
 class TheBar(unittest.TestCase):
     def test_order_from_left_to_right(self):
         order = [BAR.index('id="%s"' % name) for name in
-                 ('ph-home', 'ph-apps', 'ph-refresh-toggle', 'ph-user')]
+                 ('ph-home', 'ph-apps', 'ph-desk-tools', 'ph-refresh-toggle', 'ph-user')]
         self.assertEqual(order, sorted(order))
 
     def test_it_is_always_visible_and_the_applications_start_below_it(self):
@@ -517,6 +517,61 @@ class InsideTheDesk(unittest.TestCase):
         desk = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
         self.assertEqual(desk.count("'calls': True"), 1, 'chat only')
         self.assertIn("apps.append({'id': 'chat', 'name': 'Chat', 'url': chat, 'calls': True,", desk)
+
+
+class ModuleHeaderRework(unittest.TestCase):
+    """P170 rework (owner, 2 December 2026, with screenshots): the Frappe app's five Desk controls move to this top
+    bar as icons with their names on hover, Reload first, only while a Frappe app is open and only on a desktop
+    (answer (a): phones keep them in the P153 bottom bar); the module dropdown is a flat anchored list of modules
+    with no app logo; the test site's refresh button gets its own recycle-style icon."""
+    HEADER = (ROOT / 'erpnext_drive_integrations/public/module-header-20261115.js').read_text(encoding='utf-8')
+
+    def test_the_tools_sit_left_of_refresh_and_the_person_on_every_site(self):
+        self.assertIn('<div id="ph-desk-tools" role="group" aria-label="Desk controls" hidden></div>'
+                      '{% if test_refresh_enabled %}<button id="ph-refresh-toggle"', BAR)
+
+    def test_the_tools_are_drawn_only_for_the_open_frappe_app(self):
+        self.assertIn("activeTool=manifest.get(id)?id:null;renderTools();", SCRIPT)
+        self.assertIn("const tools=activeTool?deskTools.get(activeTool):null;", SCRIPT)
+        self.assertIn("if(!tools||!tools.length){box.hidden=true;return;}", SCRIPT)
+        # only the application frames' own reports are taken, by the handler that already checks the sender
+        self.assertIn("e.data.type==='desk-tools'){const tid=idOf(e.source);", SCRIPT)
+
+    def test_each_icon_has_its_name_on_hover_and_asks_its_frame_to_run_it(self):
+        self.assertIn("b.title=String(t.label||t.name);b.setAttribute('aria-label',b.title);", SCRIPT)
+        # only the five known controls are drawn, with shapes built by DOM calls (no markup from a frame)
+        self.assertIn("if(!t||typeof t.name!=='string'||!TOOL_GLYPHS[t.name])continue;", SCRIPT)
+        self.assertIn("tell(f,'run-control',{name:t.name})", SCRIPT)
+        for name in (" reload:[", " search:[", " settings:[", " 'workspace-selector':[", " 'edit-sidebar':["):
+            self.assertIn(name, SCRIPT, name)
+
+    def test_phones_keep_the_bottom_bar(self):
+        self.assertIn("@media(max-width:767.98px){#ph-desk-tools{display:none!important}}", PAGE)
+        self.assertIn("@media (min-width:768px){body.uf-in-desk.uf-module-header .uf-fixed-actions{display:none!important}}",
+                      self.HEADER)
+        # the rows the bottom bar presses are still drawn in the sidebar
+        self.assertIn("row.className='uf-user-row'", self.HEADER)
+        self.assertIn("find.className='uf-search-row'", self.HEADER)
+
+    def test_the_frame_reports_its_controls_reload_first_and_runs_only_what_its_desk_asks(self):
+        h = self.HEADER
+        order = [h.index("['%s'," % n) for n in ('reload', 'search', 'settings', 'workspace-selector', 'edit-sidebar')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn("window.parent.postMessage({source:'cloud-session',type:'desk-tools',tools},location.origin)", h)
+        self.assertIn("if(e.source!==window.parent||e.origin!==location.origin||e.data?.source!=='cloud-desk'"
+                      "||e.data.type!=='run-control')return;", h)
+
+    def test_the_module_dropdown_is_a_flat_list(self):
+        h = self.HEADER
+        self.assertIn("menuEl.className='uf-module-menu'", h)
+        self.assertIn("for(const g of moduleGroups(sidebar)){const li=document.createElement('li');", h)
+        self.assertNotIn('items.push(', h)
+        self.assertIn("if(ev.key==='Escape')closeMenu();", h)
+
+    def test_the_refresh_button_has_its_own_icon(self):
+        self.assertIn('<path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 6.7 3"/><path d="M21 3v5h-5"/>'
+                      '<path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-6.7-3"/><path d="M3 21v-5h5"/>', BAR)
+        self.assertNotIn('<path d="M20 12a8 8 0 1 1-2.3-5.6"/>', BAR)
 
 
 if __name__ == '__main__':

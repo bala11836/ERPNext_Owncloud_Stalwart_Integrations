@@ -37,7 +37,7 @@ class AppMenuLinkTests(unittest.TestCase):
 
     def test_browsers_get_the_new_script_version(self):
         # P170 rework (owner, 2 December 2026): the header is bumped to v=10 for the flat module dropdown.
-        self.assertIn("module-header-20261115.js?v=12", HOOKS)
+        self.assertIn("module-header-20261115.js?v=13", HOOKS)
         self.assertIn("two-level-menu-20261202.js", HOOKS)
 
 

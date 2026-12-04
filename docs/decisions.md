@@ -3821,5 +3821,6 @@ check themselves in keep their existing workflows.
   Every other change of ours carried over unchanged: Desk sign-in, session guard, test marker, mail policy, Drive
   attach button, coordinated sign-out and the build arguments.
 - **Compatibility:** 1.22 works with Stalwart 1.1.1, which we keep (its 1.2 note only adds app passwords on 1.2).
-- **Where:** `integrations/mail/overlay/`, `integrations/mail/upstream.json`,
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the build carries the overlay. Code: `integrations/mail/overlay/`, `integrations/mail/upstream.json`,
   `tests/test_webmail_signin_after_signout.py`, register WEBMAIL-1. AI-assisted by Claude Code.
+

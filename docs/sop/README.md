@@ -92,6 +92,7 @@ private companion.
 | E2 | Editor bridge after a Drive restart | operator | restart, release, repair alert | in use (automatic, checked by hand) | [editor after a Drive restart](editor-bridge-after-drive-restart.md) | yes |
 | E3 | Document-worker enrolment per owner | operator | new owner, leaver, test refresh | in use | [document worker](document-worker-enrolment.md) | yes |
 | E4 | Vendor KYC and amendment review | ERP staff, approver | vendor onboarding | in use, no checklist | — | no |
+| E5 | Preparing a spreadsheet before upload: clear the filters (until the editor is fixed) | everyone | before an upload | in use | [spreadsheet upload](spreadsheet-upload.md) | no |
 
 ### F. Backups and recovery
 

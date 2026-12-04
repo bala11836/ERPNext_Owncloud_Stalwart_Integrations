@@ -34,6 +34,7 @@ saves and recovers stuck files.
 4. Changes reach Drive every 2 to 3 minutes while the file is open, and within seconds of closing it.
 
 **Exceptions:**
+- **Before uploading a spreadsheet, clear its filters** ([spreadsheet upload](../sop/spreadsheet-upload.md)).
 - **A file will not open: never delete it and never upload a copy.** Close the editor and tell the admin the file
   name and the time. The admin follows the runbook in `integrations/onlyoffice/README.md` ("A file will not open"):
   1. read the status;
@@ -73,6 +74,8 @@ saves and recovers stuck files.
 - **File safety: a failed save is seen within minutes, and no edit is lost or deleted** (owner, 21 November 2026;
   decision "Editor file safety", P61).
 - **The editor stays registered with Drive after every Drive restart** (decision of 25 November 2026, P80).
+- **Filters are cleared before a spreadsheet is uploaded** (owner, 3 December 2026; P61). Why: with an active date
+  filter on a sheet, a new sheet view makes the save fail, and private views are made automatically.
 
 ## 5. In the code
 
@@ -84,8 +87,9 @@ saves and recovers stuck files.
 | File safety | `tools/editor_safety.py` (`forgotten`, `rescue`, `unstick KEY [--yes]`, `watch`), examples in `integrations/onlyoffice/` |
 | Repair of unreadable sheet views | `sheetview_sanitize.py` |
 | Upgrade helper | `tools/refresh_editor_original.py` |
+| Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
 | Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py` |
-| Upstream register | OFFICE-1 to OFFICE-7 |
+| Upstream register | OFFICE-1 to OFFICE-8 |
 
 **Settings:**
 
@@ -109,6 +113,7 @@ document or a Drive file.
 - SOPs: [file-will-not-open.md](../sop/file-will-not-open.md),
   [editor-bridge-after-drive-restart.md](../sop/editor-bridge-after-drive-restart.md),
   [admin-alerts-and-daily-checks.md](../sop/admin-alerts-and-daily-checks.md) (step 5, editor safety),
-  [planned-reboot.md](../sop/planned-reboot.md).
+  [planned-reboot.md](../sop/planned-reboot.md),
+  [spreadsheet-upload.md](../sop/spreadsheet-upload.md).
 - Guides: [drive-and-work-photos.md](drive-and-work-photos.md), [admin-alerts.md](admin-alerts.md).
 - Work items: P42, P61, P80, P117.

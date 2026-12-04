@@ -1514,6 +1514,20 @@ on the pinned image 26 November 2026).
   interfaces), and that `/info/` returns 403 through the proxy.
 - **Tests:** `tests/test_rebuild_templates.py::test_ingress_references_and_narrow_public_response_routes`.
 
+### OFFICE-8 A new sheet view on a date-filtered sheet makes the save fail (workaround: a practice)
+
+- **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
+  makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
+  a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
+  visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
+- **How:** no code workaround yet. People clear filters before uploading
+  ([SOP](sop/spreadsheet-upload.md), owner, 3 December 2026).
+- **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` on the test host and record the result
+  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
+  fixed on the version we run, bring the owner the result to retire the practice.
+- **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
+- **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).
+
 ## Stalwart mail
 
 Made against: 1.1.1.

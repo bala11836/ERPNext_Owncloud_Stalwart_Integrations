@@ -4,6 +4,41 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-02
+
+### The mail server takes a password only from the private networks (P168)
+
+- **Owner (2 December 2026):** "go" for the fix, after the test site showed that the mail server's local
+  administrator could sign in through the public mail host.
+- **What:** the proxy refuses any request to the mail server's paths (`/jmap`, `/dav`, `/.well-known/…`) that carries
+  a password (HTTP Basic), unless it comes from the private networks (the tailnet; on production, the private entry
+  point). Requests with a token from the sign-in service (Bearer), and requests without credentials, pass as before.
+  On the test host the rule is built by `tools/prepare_ingress.py`; on production it is in
+  `deployment/production/mail.traefik.yaml`. The tests keep the two the same.
+- **Why:** Stalwart is administered through the same JMAP endpoint that people use, so blocking admin pages
+  (`/admin`, `/api/admin`) did not keep the administrator off the internet. People never hold a mail password (P18:
+  webmail and the phone app sign in through the sign-in service), and our set-up and retention tools reach the
+  server on its loopback port. So nothing legitimate sends a password through the public host. Our rule is that admin
+  tools are reached over the private network only, with the local administrator as the backup door there.
+- **Not covered by this rule:** the mail protocols themselves (SMTP on port 25 has no sign-in; the senders' port
+  465 is bound to private addresses only, `docs/mail-smtp.md`).
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the route file is installed with the release (P162).
+
+## 2026-12-04 (mail)
+
+### Stalwart 1.1.1 to 1.2.3: two high-severity flaws on a public component (P163)
+
+- **Decision (owner, 4 December 2026, "do this"):** take up the mail server's security fixes next. The pin moves to
+  `v1.2.3` by digest, on top of the prepared 1.2.2 change (same role-permission step, Exchange kept off).
+- **Why:** the daily watch: GHSA-3v65-6jq9-v3hw (memory exhaustion through PDF attachment text extraction) and
+  GHSA-7hw7-gq2q-796x (through inbound DMARC and TLS reports), both unauthenticated and high, with two medium ones;
+  all fixed only in 1.2.3.
+- **Checked:** 1.2.3 release notes: no new upgrade step; `archiveDeletedItemsFor` is renamed
+  `archiveDeletedEmailsFor` (we set neither); licence unchanged (AGPL-3.0-only or the vendor's SEL).
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`, register MAIL-1; no manual
+  step beyond the release's own (see P163). AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the upgrade steps are the release's own (P162).
+
 ## 2026-12-04 (later)
 
 ### Accounts, CRM and Setup open their own home page, headed with the menu name (P179)
@@ -3694,4 +3729,35 @@ check themselves in keep their existing workflows.
   `public/module-header-20261115.js` (v=10), `www/place_holder.html`, tests `test_desk_top_bar.ModuleHeaderRework`,
   `test_app_menu_link`, `test_two_level_menu`, register FRAPPE-5. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
+
+### Stalwart 1.2.2, with the Exchange protocols kept off (P163, reopens P75's question)
+
+- **Decision (owner, 2 December 2026: "stalwart go"):** move the mail server from Stalwart 1.1.1 to 1.2.2 by digest,
+  with three upgrade steps:
+  - **Exchange stays off.** 1.2 adds Exchange Web Services, MAPI over HTTP, ActiveSync and Autodiscover (off by
+    default). The mail set-up (`stalwart_bootstrap.py`, `exchange_off`) sets `x:Exchange` `enable` to false on every
+    run, so a changed default or a hand-made switch cannot open them. They are other mail apps (P18), and mail
+    retention (P69) has not been proved on them.
+  - **The permission step:** one start with `STALWART_UPDATE_ROLE_PERMISSIONS=true`, then a start without it.
+    Upstream then adds to the built-in roles only the permissions that came after its first stable release (mail
+    rules, junk-mail lists, calendar settings, the administrators' Exchange settings). A permission in a role's
+    `disabledPermissions` is never added, so the denials of P18 and P69 stay.
+  - **The spam-rule update** (`SpamFilterMaintenance`, `updateRules`) after the upgrade, so 1.2.2's new QR-code tags
+    are scored.
+- **Why:** 1.2.1 hardens app passwords (an app password can no longer change the account password or remove its
+  two-factor login), which concerns our sender accounts (MAIL-2); 1.2.0 to 1.2.2 also fix IMAP and JMAP permission
+  checks, stop logging presented credentials on failed sign-ins, and refuse control characters in mailbox names. No
+  advisory is open for 1.1.1 or 1.2.2. P75 set 1.2.0 aside for the permission step and the Exchange protocols; both
+  are handled above.
+- **Image provenance:** `stalwartlabs/stalwart:v1.2.2` = `sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2`,
+  verified with `gh attestation verify`: built by upstream's `.github/workflows/ci.yml` at tag `v1.2.2`. Licence
+  files unchanged from 1.1.1 (AGPL-3.0 or the commercial SEL).
+- **Set aside:** turning Exchange on for Outlook or phone mail apps. That would need the owner's decision against
+  P18 and a retention proof on each Exchange protocol.
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`,
+  `integrations/mail/stalwart_bootstrap.py`, `tests/test_mail_clients_only.py`, register MAIL-1, MAIL-6 and MAIL-7.
+  Release notes: [1.2.0](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.0),
+  [1.2.1](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.1),
+  [1.2.2](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.2). AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the upgrade steps are the release's own (P162).
 

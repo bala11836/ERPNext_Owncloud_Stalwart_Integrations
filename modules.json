@@ -138,12 +138,20 @@
         "erpnext_drive_integrations/public/session.js",
         "erpnext_drive_integrations/public/push-client.js",
         "erpnext_drive_integrations/public/push-worker.js",
+        "erpnext_drive_integrations/public/two-level-menu-*.js",
         "erpnext_drive_integrations/public/module-header-*.js",
+        "erpnext_drive_integrations/public/narrow-layout-*.js",
+        "tests/test_narrow_layout.py",
         "erpnext_drive_integrations/www/signed_out.*",
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/__init__.py",
+        "erpnext_drive_integrations/public/slash-search-*.js",
+        "tests/test_slash_search.py",
+        "tests/test_two_level_menu.py",
         "tests/portal/**",
         "tests/test_desk_top_bar.py",
+        "tests/test_desk_pane_menus.py",
+        "tests/test_desk_status_icons.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],
@@ -161,6 +169,7 @@
         "tests/test_portal_deep_link.py",
         "tests/portal/test_mobile.py",
         "tests/test_desk_top_bar.py",
+        "tests/test_narrow_layout.py",
         "tests/test_portal_site_look.py"
       ],
       "upstream": [
@@ -511,6 +520,16 @@
           "name": "Element Web",
           "license": "AGPL-3.0",
           "url": "https://github.com/element-hq/element-web"
+        },
+        {
+          "name": "LiveKit server",
+          "license": "Apache-2.0",
+          "url": "https://github.com/livekit/livekit"
+        },
+        {
+          "name": "lk-jwt-service",
+          "license": "AGPL-3.0",
+          "url": "https://github.com/element-hq/lk-jwt-service"
         }
       ]
     },
@@ -734,6 +753,8 @@
         "tests/test_client_identity.py",
         "tools/check_foreign_commits.py",
         "tests/test_foreign_commits.py",
+        "tools/check_decisions_documented.py",
+        "tests/test_decisions_documented.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
         "tools/run_unit_tests.py",
@@ -800,7 +821,8 @@
         "tests/test_licence_policy.py",
         "tests/test_findings_decisions.py",
         "tests/test_open_source.py",
-        "tests/test_upstream_posts.py"
+        "tests/test_upstream_posts.py",
+        "tests/test_decisions_documented.py"
       ],
       "upstream": [
         {
@@ -931,14 +953,20 @@
         "tools/editor_safety.py",
         "tools/refresh_editor_original.py",
         "tests/test_refresh_editor_original.py",
-        "tests/test_editor_safety.py"
+        "tests/test_editor_safety.py",
+        "tools/onlyoffice_filter_check.py",
+        "tests/test_onlyoffice_sdk_correction.py",
+        "tests/test_onlyoffice_filter_check.py",
+        "tests/fixtures/onlyoffice/**"
       ],
       "tests": [
         "tests/test_onlyoffice_editor.py",
         "tests/test_onlyoffice_private_views.py",
         "tests/test_onlyoffice_sheetview_filter.py",
         "tests/test_editor_safety.py",
-        "tests/test_refresh_editor_original.py"
+        "tests/test_refresh_editor_original.py",
+        "tests/test_onlyoffice_filter_check.py",
+        "tests/test_onlyoffice_sdk_correction.py"
       ],
       "depends_on": [
         "deployment"

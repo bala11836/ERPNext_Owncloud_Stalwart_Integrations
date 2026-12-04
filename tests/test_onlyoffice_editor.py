@@ -85,7 +85,7 @@ class OnlyofficeStartPageTests(unittest.TestCase):
         # Adding the close button must not un-hide About (it showed on every open).
         block = PATCHED[PATCHED.index("if (!a || doc.getElementById('cloud-about-close')) return;"):PATCHED.index("x.id = 'cloud-about-close'")]
         self.assertNotIn("style.display = ''", block)
-        self.assertIn("'#about-menu-panel{position:fixed!important;left:auto!important;top:auto!important;right:48px!important;bottom:40px!important;'", PATCHED)
+        self.assertIn("'#about-menu-panel{position:fixed!important;left:8px!important;top:34px!important;right:auto!important;bottom:auto!important;filter:grayscale(1);'", PATCHED)
         self.assertIn("'width:min(340px,calc(100vw - 64px))!important;", PATCHED)
         # A fixed card has no offsetParent; open/closed must not depend on it.
         self.assertIn("var aboutOpen = function () { return shown(doc.getElementById('about-menu-panel')); };", PATCHED)
@@ -186,7 +186,7 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn('body.uf-onlyoffice #oc-openfile-contextmenu-trigger{right:auto!important;left:46px!important}', js)
         self.assertIn("'.box-tabs{padding-left:4px!important}'", PATCHED)
         # The logo's icon at the far left opens About; it is never a link to the vendor.
-        self.assertIn("'.box-tabs>.extra.left{flex:0 0 46px!important;width:46px!important;min-width:46px!important;overflow:hidden;display:flex!important;align-items:center;align-self:stretch}'", PATCHED)
+        self.assertIn("'.box-tabs>.extra.left{flex:0 0 34px!important;width:34px!important;min-width:34px!important;overflow:hidden;display:flex!important;align-items:center;align-self:stretch}'", PATCHED)
         self.assertIn("e.target.closest('#header-logo')", PATCHED)
         self.assertIn("doc.getElementById('left-btn-about')", PATCHED)
         self.assertNotIn('#header-logo{pointer-events:none', PATCHED)
@@ -201,6 +201,20 @@ class DriveEditorFrameTests(unittest.TestCase):
         self.assertIn("e.data.type==='pointerdown')dismissContext()", js)
         self.assertIn("{ source: 'cloud-editor-ui', type: 'pointerdown' }", PATCHED)
 
+
+
+class OwnerListOfFourthDecember(unittest.TestCase):
+    def test_header_is_ours_from_the_first_moment(self):
+        page = (ROOT / 'integrations/onlyoffice/editor-wopi.ejs').read_text(encoding='utf-8')
+        self.assertIn('EARLY-HEADER-BEGIN', page)
+        self.assertIn("var CLOUD_EARLY_CSS = '#box-right-btn-group .btn-current-user,#slot-btn-search", page)
+        self.assertIn("margin:0 0 0 10px!important}", page)
+        self.assertIn('cloudReportHeader();', page.split('var cloudReportHeader')[1].split('var onRequestClose')[0])
+
+    def test_drive_button_waits_for_its_place_and_matches_the_title(self):
+        drive = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')
+        self.assertIn('body.uf-onlyoffice:not(.uf-header):not(.uf-header-late) #oc-openfile-contextmenu-trigger{visibility:hidden!important}', drive)
+        self.assertIn('--uf-dots-color', drive)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

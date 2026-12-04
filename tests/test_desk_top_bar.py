@@ -70,6 +70,9 @@ class TheBar(unittest.TestCase):
         self.assertIn('>{{ user_short[:1] | e }}</button>', BAR)
         rule = re.search(r'#ph-top #ph-user\{([^}]*)\}', PAGE).group(1)
         self.assertIn('width:32px;height:32px;border-radius:7px', rule)
+        # owner, 4 December 2026: in the same plain style as the other icons, the initial inside a thin ring
+        self.assertIn('background:transparent;color:inherit', rule)
+        self.assertIn('#ph-top #ph-user::before{content:"";position:absolute;inset:5px;border:1.6px solid currentColor;border-radius:50%}', PAGE)
 
     def test_its_menu_has_about_font_size_mode_and_sign_out_last(self):
         self.assertEqual(re.findall(r'<button class="ph-row" id="([a-z-]+)"', MENU), ['ph-about-open', 'ph-signout'])

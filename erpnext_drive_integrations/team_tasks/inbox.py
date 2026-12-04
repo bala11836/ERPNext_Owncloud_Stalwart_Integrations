@@ -225,17 +225,6 @@ def home():
 
 
 @frappe.whitelist(methods=['GET'])
-def counts():
-    """P180: the numbers on the Desk's top bar for the signed-in person: decisions waiting (the same list the Inbox
-    shows), open tasks and how many of them are overdue."""
-    me, today = _me(), service.today()
-    tasks = service.rows()
-    mine = rules.my_tasks(me, tasks, today)
-    decide, _ = _decide_and_inform(me, today, mine=mine, tasks=tasks)
-    return {'approvals': len(decide), 'tasks': mine['counts']['open'], 'overdue': mine['counts']['overdue']}
-
-
-@frappe.whitelist(methods=['GET'])
 def items():
     """The phone's Inbox tab for the signed-in person: decisions and notices, without any task."""
     me, today = _me(), service.today()

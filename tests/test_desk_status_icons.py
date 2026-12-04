@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DESK = (ROOT / 'erpnext_drive_integrations/www/place_holder.html').read_text(encoding='utf-8')
 CHAT = (ROOT / 'integrations/chat/web-module/index.js').read_text(encoding='utf-8')
-INBOX = (ROOT / 'erpnext_drive_integrations/team_tasks/inbox.py').read_text(encoding='utf-8')
+SERVER = (ROOT / 'erpnext_drive_integrations/portal/desk.py').read_text(encoding='utf-8')
 
 
 class StatusIcons(unittest.TestCase):
@@ -24,8 +24,9 @@ class StatusIcons(unittest.TestCase):
         self.assertIn("tell({ type: 'notifications', unread: total,", CHAT)
 
     def test_counts_use_the_inbox_lists_and_need_a_signed_in_person(self):
-        self.assertIn("def counts():", INBOX)
-        self.assertIn("me, today = _me(), service.today()", INBOX.split('def counts():')[1].split('def items')[0])
+        body = SERVER.split('def counts():')[1]
+        self.assertIn("if frappe.session.user == 'Guest':", body)
+        self.assertIn('inbox._decide_and_inform(me, today, mine=mine, tasks=tasks)', body)
 
 
 if __name__ == '__main__':

@@ -864,6 +864,7 @@ docs/sop/mail-archive-access.md, docs/sop/quarterly-recovery-check.md
 - **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
   (considered, set aside for now).
 - **Where (SOP, guide):** `docs/sop/upgrade-checklist.md`, `docs/sop/editor-bridge-after-drive-restart.md`, `docs/guides/drive-and-work-photos.md` (P162).
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the build carries the overlay.
 
 ## 2026-11-29
 

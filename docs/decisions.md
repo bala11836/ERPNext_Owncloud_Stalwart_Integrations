@@ -15,8 +15,7 @@ discussion that led to a decision is not repeated here.
   ERPNext named it so is not known. Setup's home was named "Home" (replaced the same day by a jump to Company, now
   undone), and CRM opened straight on Lead although ERPNext ships a CRM home.
 - **How:** in our add-on only (register FRAPPE-5).
-
-
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
 
 ## 2026-12-03
 
@@ -3659,6 +3658,7 @@ check themselves in keep their existing workflows.
   the end of `portal/hooks.py`, `tests/test_slash_search.py`, the portal README, register FRAPPE-5. The removed
   files (`keyword-search-20261201.js`, `portal/keyword_search.py`, `tests/test_keyword_search.py`) are deleted.
   AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
 
 ### The module switcher as one 2-level dropdown (P170)
 
@@ -3693,3 +3693,5 @@ check themselves in keep their existing workflows.
   the five known icons with DOM calls). The 2-level helper is kept for Insights and Builder. Where:
   `public/module-header-20261115.js` (v=10), `www/place_holder.html`, tests `test_desk_top_bar.ModuleHeaderRework`,
   `test_app_menu_link`, `test_two_level_menu`, register FRAPPE-5. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
+

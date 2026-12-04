@@ -395,6 +395,12 @@ Made against: v16.60.2 (`2df0425`).
   logo: Documentation, Join Telegram Group, Switch to Desk, Dark mode) is hidden (owner, 2 December 2026: "it serves
   no purpose"). **Upgrade: re-check** at phone width and full width; **silent** if Insights changes its frame or that
   menu button (no button, the pane stays, or the drop-down comes back).
+- **Module homes (P179, 4 December 2026; re-check at every ERPNext upgrade):** ERPNext's modules open a home page of
+  the module's own name, except Accounts (its home is the Workspace "Accounting"), Setup (its home is the Workspace
+  "Home") and CRM (its menu lists no home first, so it opened on Lead). We show "Accounts" and "Setup" as those pages'
+  headers and tab names, and open CRM on its Workspace "CRM" by overriding `Sidebar.module_landing_route` for that one
+  module. Display and landing only: no record, address or permission changes. **Check:** the three modules open from
+  the menu with matching headers on computer and phone; if upstream names them consistently, remove this.
 
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 

@@ -64,7 +64,10 @@ function openMenu(button,sidebar){if(!button||!sidebar)return;
 function keepPane(sidebar){if(window.self===window.top||sidebar.__ufPane||typeof sidebar.page_allows_sidebar!=='function')return;
  const own=sidebar.page_allows_sidebar;sidebar.__ufPane=true;
  sidebar.page_allows_sidebar=function(){const shown=window.frappe?.container?.page;
-  if(shown&&this.current_module&&!frappe.is_mobile()){if(shown.page)shown.page.hide_sidebar=false;return true;}
+  if(shown&&this.current_module){
+   if(!frappe.is_mobile()){if(shown.page)shown.page.hide_sidebar=false;return true;}
+   if(!shown.page)return true; /* a phone: only a page that never made a standard page needs the drawer allowed */
+  }
   return own.call(this);};
  sidebar.apply_page_visibility?.();}
 /* P179 (owner, 4 December 2026: "make one item close when another one expands"): of the sections that fold, one
@@ -82,6 +85,58 @@ function oneSection(sidebar){if(!sidebar.sidebar_expanded&&!frappe.is_mobile())r
 document.addEventListener('click',ev=>{const sidebar=window.frappe?.app?.sidebar;if(!sidebar)return;
  for(const list of sectionLists(sidebar.items)){const picked=list.find(s=>s.wrapper[0].querySelector(':scope > .standard-sidebar-item')?.contains(ev.target));
   if(picked&&!picked.collapsed){for(const s of list)if(s!==picked)shut(s);return;}}});
+/* P179 (owner, 4 December 2026, "build 2 level menus in single with indentation. so the user can invoke a menu in
+   single try"; phones only, his choice A): one list in the panel. The app's modules, the one on screen unfolded, each
+   module's screens indented beneath it, its own headers (Reports, Setup) one step further. Unfolding a module changes
+   no page; one module and one header are open at a time; a screen opens with one tap and the panel closes. Computers
+   keep the left column and the flat list. */
+const PHONE_QUERY='(max-width: 767.98px)';
+const treeStyle=document.createElement('style');treeStyle.id='uf-phone-tree';treeStyle.textContent=`
+.uf-tree,.uf-slim-head{display:none}
+@media ${PHONE_QUERY}{
+ body.uf-module-header .body-sidebar .uf-app-heading,body.uf-module-header .body-sidebar .body-sidebar-top{display:none!important}
+ body.uf-module-header .body-sidebar .uf-tree{display:block;min-width:248px;padding:4px 6px 8px}
+ .uf-tree [hidden]{display:none!important}
+ .uf-tree button,.uf-tree a{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:38px;margin:0;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--text-color);font:inherit;font-size:14px;line-height:1.3;text-align:left;text-decoration:none;white-space:nowrap}
+ .uf-tree button[aria-expanded=true]{font-weight:600;background:var(--control-bg)}
+ .uf-tree a[aria-current=page]{background:var(--control-bg);font-weight:600}
+ .uf-tree .uf-branch{padding-left:16px}
+ .uf-tree button::after{content:"";flex:none;width:6px;height:6px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(-45deg);opacity:.55}
+ .uf-tree button[aria-expanded=true]::after{transform:rotate(45deg)}
+ .uf-slim-head{display:flex;align-items:center;min-height:48px;padding:0 12px;border-bottom:1px solid var(--border-color);background:var(--bg-color,#fff)}
+ .uf-slim-head button{display:flex;align-items:center;gap:6px;padding:8px 4px;border:0;background:transparent;color:var(--text-color);font:inherit;font-size:16px;font-weight:600}
+}`;document.head.append(treeStyle);
+const el=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
+const samePath=href=>{try{return decodeURIComponent(new URL(href,location.href).pathname).replace(/\/$/,'')===decodeURIComponent(location.pathname).replace(/\/$/,'');}catch(_){return false;}};
+function fold(button,box,open){button.setAttribute('aria-expanded',String(open));box.hidden=!open;}
+function branch(parent,label){const button=el('button','',label);button.type='button';const box=el('div','uf-branch');fold(button,box,false);
+ button.addEventListener('click',ev=>{ev.preventDefault();ev.stopPropagation();const open=button.getAttribute('aria-expanded')!=='true';
+  if(open)for(const other of parent.querySelectorAll(':scope > button[aria-expanded=true]'))fold(other,other.nextElementSibling,false);
+  fold(button,box,open);if(open)button.scrollIntoView({block:'nearest'});});
+ parent.append(button,box);return{button,box};}
+function screens(box,module){let section=null;
+ for(const item of frappe.boot.module_sidebars?.[module]?.items||[]){if(!item)continue;
+  if(item.type==='Section Break'){section=branch(box,__(item.label));continue;}
+  if(item.type!=='Link'||(item.label==='Home'&&!item.child))continue;
+  let route='';try{route=frappe.ui.sidebar_item.get_route(item,false,module);}catch(_){}
+  if(!route)continue;
+  const link=el('a','',__(item.label||item.link_to));link.href=route;if(item.link_type==='URL')link.target='_blank';
+  const inside=item.child&&section;(inside?section.box:box).append(link);
+  if(samePath(link.href)){link.setAttribute('aria-current','page');if(inside)fold(section.button,section.box,true);}}
+ for(const empty of box.querySelectorAll(':scope > .uf-branch:empty')){empty.previousElementSibling.remove();empty.remove();}}
+function phoneTree(sidebar,side){let tree=side.querySelector(':scope > .uf-tree');
+ if(!matchMedia(PHONE_QUERY).matches){tree?.remove();return;}
+ const groups=moduleGroups(sidebar),key=sidebar.current_module+'|'+location.pathname+'|'+groups.map(g=>g.key).join();
+ if(!tree){tree=el('nav','uf-tree');tree.setAttribute('aria-label','Menu');side.append(tree);}
+ /* built once per page: rebuilding on every refresh would wake the observer again and swallow taps */
+ if(tree.dataset.key===key)return;tree.dataset.key=key;tree.replaceChildren();
+ for(const g of groups){const node=branch(tree,g.label);screens(node.box,g.key);if(g.key===sidebar.current_module)fold(node.button,node.box,true);}}
+/* A phone page without the framework's header (India Compliance's account form) had no way to any menu. */
+function slimHead(label){const main=document.querySelector('.main-section');if(!main)return;let head=main.querySelector(':scope > .uf-slim-head');
+ const own=[...document.querySelectorAll('.page-head')].some(h=>h.offsetParent),shown=window.frappe?.container?.page;
+ if(!matchMedia(PHONE_QUERY).matches||own||!shown||shown.page){head?.remove();return;}
+ if(!head){head=el('div','uf-slim-head');const button=el('button','');button.type='button';button.addEventListener('click',()=>frappe.ui.mobile_nav?.open_navigation?.());head.append(button);main.prepend(head);}
+ const text=label+' \u25BE';if(head.firstChild.textContent!==text)head.firstChild.textContent=text;}
 const icon=name=>frappe.utils.icon(name,'sm');
 function update(){if(window.frappe?.app?.sidebar)keepPane(window.frappe.app.sidebar);const sidebar=window.frappe?.app?.sidebar,side=document.querySelector('.body-sidebar'),all=window.frappe?.boot?.module_sidebars;if(!sidebar?.current_module||!side||!all||!sidebar.sidebar_header)return;
  const module=sidebar.current_module,app=sidebar.get_sidebar_app(),appName=app?.app_name||all[module]?.app,modules=Object.keys(all).filter(k=>all[k].app===appName);if(!modules.length)return;
@@ -95,7 +150,7 @@ function update(){if(window.frappe?.app?.sidebar)keepPane(window.frappe.app.side
  const label=all[module]?.label||module,span=heading.querySelector('button span');if(span.textContent!==label)span.textContent=label;
  let actions=side.querySelector('.uf-fixed-actions');if(!actions){actions=document.createElement('div');actions.className='uf-fixed-actions';heading.after(actions);{const find=document.createElement('button');find.type='button';find.className='uf-search-row';find.innerHTML=icon('search')+'<span>Search</span>';find.onclick=()=>document.querySelector('.body-sidebar .navbar-modal-search-mobile')?.click();actions.append(find);}for(const[name,label,glyph]of USER_ROWS){const row=document.createElement('button');row.type='button';row.className='uf-user-row';row.dataset.name=name;row.innerHTML=icon(glyph)+'<span>'+label+'</span>';row.onclick=()=>userOptions(sidebar).find(x=>x.name===name)?.onclick?.();actions.append(row);}const edit=document.createElement('button');edit.type='button';edit.innerHTML=icon('pencil')+'<span>Edit Sidebar</span>';edit.onclick=()=>sidebar.sidebar_header.menu_items().flatMap(g=>g.options||[]).find(x=>x.name==='edit-sidebar')?.onclick?.();actions.append(edit);const help=document.createElement('button');help.type='button';help.className='uf-help';help.innerHTML=icon('info')+'<span>Help</span>'+icon('chevron-down');actions.append(help);new frappe.ui.Dropdown({trigger:window.jQuery(help),options:()=>sidebar.sidebar_header.get_help_siblings()});}
  {const own=document.querySelector('.body-sidebar .navbar-modal-search-mobile'),find=actions.querySelector('.uf-search-row');if(find)find.hidden=!own||!!own.offsetParent;}{const options=userOptions(sidebar),moved=new Set(USER_ROWS.map(r=>r[0]));for(const row of actions.querySelectorAll('.uf-user-row'))row.hidden=!options.some(o=>o.name===row.dataset.name);document.body.classList.toggle('uf-user-moved',options.length>0&&options.every(o=>moved.has(o.name)));}
- if(menuEl&&!menuEl.hidden)openMenu(heading.querySelector('.uf-module-picker'),sidebar);sendTools(sidebar);oneSection(sidebar);
+ if(menuEl&&!menuEl.hidden)openMenu(heading.querySelector('.uf-module-picker'),sidebar);sendTools(sidebar);oneSection(sidebar);phoneTree(sidebar,side);slimHead(label);
  for(const anchor of side.querySelectorAll('.sidebar-items a.item-anchor')){if(anchor.querySelector('.sidebar-item-label')?.textContent.trim()==='Home')(anchor.closest('.sidebar-item-container')||anchor.closest('.standard-sidebar-item')||anchor).classList.add('uf-hide-home');}
  if(!entryHandled){entryHandled=true;const u=new URL(location.href);if(u.searchParams.has('uf_entry')){const entered=u.searchParams.get('uf_entry');u.searchParams.delete('uf_entry');history.replaceState(history.state,'',u.pathname+u.search+u.hash);/* Entering an app from the portal lands on the app's own start page, as the framework resolves it from the app's dock (Sidebar.app_landing_route), never on the first module by name: module_sidebars is in alphabetical order, so "the first" was another module, even another app's (Frappe HR opened Field Attendance's Blocked Face list). */const target=entered&&entered!=='1'?(frappe.boot.app_data||[]).find(a=>a.app_name===entered):null;const landing=target&&sidebar.app_landing_route?sidebar.app_landing_route(target):null;if(landing&&sidebar.is_desk_route&&sidebar.is_desk_route(landing)&&landing.split('?')[0]!==u.pathname){frappe.set_route(landing);refresh();}}}
 }

@@ -57,7 +57,7 @@ class TheBar(unittest.TestCase):
         # Owner, 29 November 2026: the brand icon minimises every application and shows the Desk's home; there is
         # no full-screen button any more, no bell and no second home icon.
         self.assertIn('<a href="/place_holder" id="ph-home" title="Home" aria-label="Home">'
-                      '<img src="{{ entity_logo | e }}" alt=""></a><button id="ph-strip-prev"', BAR)
+                      '<img src="{{ entity_logo | e }}" alt=""></a><div id="ph-status" role="group"', BAR)
         self.assertIn("$('ph-home').addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();show('');});", SCRIPT)
         for gone in ('ph-fullscreen', 'requestFullscreen', 'ph-bell', 'ph-notes', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/>'):
             self.assertNotIn(gone, PAGE, gone)

@@ -13,6 +13,15 @@ class StatusIcons(unittest.TestCase):
         for key in ('mail', 'chat', 'approvals', 'tasks'):
             self.assertEqual(DESK.count('data-status="%s"' % key), 1)
 
+    def test_the_four_stand_at_the_left_instead_of_the_coloured_mail_and_chat(self):
+        self.assertLess(DESK.index('id="ph-status"'), DESK.index('id="ph-apps"'))
+        self.assertIn("{% for app in portal_apps if app.id not in ('mail', 'chat') %}", DESK)
+        self.assertIn('wake(id);markStatus(id);', DESK)
+
+    def test_applications_have_plain_outlines(self):
+        for name in ('erpnext', 'hrms', 'india_compliance', 'insights', 'frappe', 'drive', 'dms', 'cameras'):
+            self.assertIn('\n %s:[[' % name, DESK)
+
     def test_a_hidden_mail_page_is_still_never_signed_in(self):
         self.assertIn("?.hidden){mailAsked=e.data.url;return;}signInMail(e.data.url);return;}", DESK)
         self.assertIn("if(id==='mail'&&mailAsked){const asked=mailAsked;mailAsked=null;quietly.delete(id);setTimeout(()=>signInMail(asked),0);return;}", DESK)

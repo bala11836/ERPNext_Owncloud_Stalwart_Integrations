@@ -156,5 +156,6 @@ page, and one foldable menu section is open at a time. No settings, and no step 
 - **Phone menu:** on phones one list: the app's modules, the one on screen unfolded, screens indented, a module's own
   headers one step further; unfolding changes no page, one at a time; a page without the framework's header gets a slim
   one that opens the menu. Computers keep the left pane and the flat module list.
+- **Phone title arrow** (owner, 4 December 2026): the arrow beside a module's title opens the menu, as the title does.
 - **Editor (P61):** the header is ours while a file loads; the logo's centre is above Save; About opens at the top left
   in grey; Drive's file menu button takes the file name's colour and appears only in its place.

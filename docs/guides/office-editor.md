@@ -77,6 +77,9 @@ saves and recovers stuck files.
 - **The editor stays registered with Drive after every Drive restart** (decision of 25 November 2026, P80).
 - **Filters are cleared before a spreadsheet is uploaded** (owner, 3 December 2026; P61). Why: with an active date
   filter on a sheet, a new sheet view makes the save fail, and private views are made automatically.
+- **File name at the bottom** (owner, 4 December 2026): the file name is in the bottom bar, left of "Filter mode" in
+  spreadsheets and left of the language and zoom controls in documents and presentations; the top right keeps the
+  ⋮ and the ✕ on every screen size.
 
 ## 5. In the code
 

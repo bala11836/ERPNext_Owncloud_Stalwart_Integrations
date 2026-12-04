@@ -1051,6 +1051,17 @@ Made against: v3.50.3 (`d733108`).
 - **What:** `sqlglot==30.22.0` for Insights 3.50.3 (BUILD-3).
 - **Upgrade:** **re-check** on every Insights upgrade.
 
+### INSIGHTS-4 The upgrade tour does not open by itself
+
+- **What and why:** Insights 3.50 opens its upgrade tour over the screen on every visit until Finish or Skip; on
+  phones it covers the page (owner, 4 December 2026).
+- **How:** `integrations/insights/patch_session.py` (`patch_upgrade_tour`) makes `opensByItself()` in
+  `frontend/src2/upgrade/upgrade.ts` answer no. The sidebar card still opens the tour while items are left.
+- **Upgrade:** **re-check, enforced:** the build stops if the function changed. Retire it if upstream stops opening
+  the tour by itself.
+- **Tests:** `tests/test_insights_patch.py`.
+- **Upstream:** not reported.
+
 ## Payment apps and India Payroll
 
 Made against: payment_integration_utils `71ab8cc`, razorpayx_integration `047864d`
@@ -1441,6 +1452,8 @@ on the pinned image 26 November 2026).
   `/var/www/onlyoffice/documentserver/web-apps/apps/api/wopi/editor-wopi.ejs`. Injects
   CSS and DOM changes into the editor frame by element ID and uses `Asc` sheet-view
   APIs.
+- **File name at the bottom** (4 December 2026): moves `#box-doc-name` into `#status-filtered-box` (spreadsheets) or
+  before the zoom group of `#statusbar` (documents, presentations) and asks the editor to measure again.
 - **Relies on (re-check at every upgrade):** the header's class and ID names, which differ between the
   editors: the tabs row is `section.box-tabs` in spreadsheets and presentations and `div.box-tabs` in text
   documents, PDFs and diagrams (our CSS names `.box-tabs`); `#slot-btn-edit-mode` (the "Editing" button of

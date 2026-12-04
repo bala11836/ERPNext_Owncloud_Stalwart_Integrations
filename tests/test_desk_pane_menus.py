@@ -23,6 +23,11 @@ class PaneAndMenus(unittest.TestCase):
         self.assertIn('frappe.ui.sidebar_item.get_route(item,false,module)', HEADER)
         self.assertIn('slimHead(label);', HEADER)
 
+    def test_an_application_opens_on_the_module_used_last(self):
+        self.assertIn("if(own.some(([k])=>k===kept))return kept;if(app!=='erpnext')return null;", HEADER)
+        self.assertIn("return(own.find(([,v])=>v.label==='Accounts')||own[0])?.[0]||null;}", HEADER)
+        self.assertIn('if(entryHandled){remember(appName,module);leaveHome();}', HEADER)
+
     def test_one_section_open_at_a_time(self):
         self.assertIn('if(picked&&!picked.collapsed){for(const s of list)if(s!==picked)shut(s);return;}', HEADER)
         self.assertIn('oneSection(sidebar);', HEADER)

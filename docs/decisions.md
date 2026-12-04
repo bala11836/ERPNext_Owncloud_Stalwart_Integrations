@@ -3804,3 +3804,5 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/stacks/processing.compose.json`, `deployment/stacks/dms.compose.json`,
   `tools/prepare_runtime.py`, `tests/test_gotenberg_isolation.py`, register GOTENBERG-1 and -2. AI-assisted by
   Claude Code.
+- **Where (SOP, guide):** `docs/guides/documents-dms.md`; no manual step: the render refuses any other network.
+

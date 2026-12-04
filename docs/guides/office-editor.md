@@ -27,8 +27,9 @@ saves and recovers stuck files.
 ## 3. The workflow
 
 1. A person opens an office file in Drive. The editor starts in light or dark, as Drive is.
-2. Drive's ✕ and ⋮ sit at the top left of the editor's one header row. Then come the tabs, the file name and
-   ONLYOFFICE's logo at the far right.
+2. The ONLYOFFICE icon at the far left of the header opens About (developer, modification, licence). The tabs
+   follow. Drive's ⋮ sits between the file name and the editor's ✕, which closes the file. If a file never
+   loads, leave it with the browser's Back.
 3. In a spreadsheet, each person works in their own sheet view ("Private - <name>"), so their filters and sorting
    don't change what others see.
 4. Changes reach Drive every 2 to 3 minutes while the file is open, and within seconds of closing it.
@@ -62,9 +63,9 @@ saves and recovers stuck files.
 - **Light or dark follows Drive** (owner, 29 November 2026; decision "Drive, the DMS and the editor after the
   owner's look"). ~~Always the light theme~~ (P42, 18 November 2026: dark hid the strip's icons; fixed by using
   the editor's own dark colours).
-- **The logo stays, not linked, and About keeps the licence notices** and says the editor is modified (P42; AGPL
-  additional terms). The owner asked to remove About; it stays because it is the only place the notices appear,
-  but it always closes.
+- **The logo's icon sits at the far left and opens About, which keeps the licence notices and says the editor is
+  modified** (owner, 3 December 2026; P61). It never links to the vendor. ~~At the far right, with no action~~ (P42).
+  About also stays in the side strip.
 - **Phones use the desktop editor,** because the free edition's touch editor is view-only (P42; register OFFICE-6).
 - **Private sheet views isolate filters; every person is kept in their own view** (owner, 23 November 2026;
   decision "Private sheet views isolate filters", P61).
@@ -89,6 +90,7 @@ saves and recovers stuck files.
 | Upgrade helper | `tools/refresh_editor_original.py` |
 | Date-filter re-check | `tools/onlyoffice_filter_check.py`, record `integrations/onlyoffice/filter-view-check.json` |
 | Tests | `tests/test_onlyoffice_editor.py`, `test_onlyoffice_private_views.py`, `test_onlyoffice_sheetview_filter.py`, `test_editor_safety.py` |
+| Date-filter correction | `integrations/onlyoffice/patch_sdkjs.py`, run before the editor starts |
 | Upstream register | OFFICE-1 to OFFICE-8 |
 
 **Settings:**

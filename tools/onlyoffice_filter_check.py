@@ -124,6 +124,7 @@ def inside():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--sudo', action='store_true', help='run docker through sudo -n')
+    parser.add_argument('--corrected', action='store_true', help='apply integrations/onlyoffice/patch_sdkjs.py first')
     parser.add_argument('--image', help='editor image to check; default: the pinned one')
     args = parser.parse_args()
     image = args.image or json.loads(RECORD.read_text(encoding='utf-8'))['image']
@@ -153,7 +154,14 @@ def main():
         work.chmod(0o755)
         must('network', 'create', '--internal', NAME)
         must('run', '-d', '--name', f'{NAME}-editor', '--network', NAME, '--memory', '3g', '--cpus', '2',
-             '-e', 'JWT_ENABLED=false', '-e', 'ALLOW_PRIVATE_IP_ADDRESS=true', image)
+             '-e', 'JWT_ENABLED=false', '-e', 'ALLOW_PRIVATE_IP_ADDRESS=true',
+             *(('-v', f'{ROOT}/integrations/onlyoffice/patch_sdkjs.py:/opt/cloud/patch_sdkjs.py:ro',
+                '--entrypoint', '/bin/sh') if args.corrected else ()), image,
+             *(('-c', 'python3 /opt/cloud/patch_sdkjs.py; exec /app/ds/run-document-server.sh') if args.corrected
+               else ()))
+        if args.corrected:
+            time.sleep(5)
+            print(run('logs', f'{NAME}-editor').stdout[:200])
         for _ in range(90):
             if run('exec', f'{NAME}-editor', 'curl', '-fs', 'http://localhost/healthcheck').stdout.strip() == 'true':
                 break

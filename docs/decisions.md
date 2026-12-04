@@ -6,6 +6,37 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-03
 
+### The ONLYOFFICE logo sits at the left and opens the notices (P61)
+
+- **Owner (3 December 2026):** "we keep onlyoffice logo on left on top bar just above save icon and link the notices
+  to that logo", then "go logo". Replaces the logo at the far right with no action (P42).
+- **Licence:** the 10.0.0 source's terms no longer contain the older clause to retain the product logo; earlier
+  entries that say the licence requires the logo describe older terms. They require notices, a dated modification
+  notice and a clearly accessible, prominently visible way to them; no trademark rights are granted. The logo is
+  kept as that way in. Not legal advice.
+
+*Where:* `docs/guides/office-editor.md`, `integrations/onlyoffice/editor-wopi.ejs`. AI-assisted by Claude Code.
+
+### ONLYOFFICE's date-filter fault is corrected in the editor, not left to people's habits (P61)
+
+- **Owner (3 December 2026):** relying on people to clear filters or to make views correctly is a "deal breaker";
+  "go" for correcting the fault itself.
+- **What:** one statement of ONLYOFFICE's built spreadsheet script is corrected when the editor starts
+  (`integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-8). Automatic private views stay. Replaces, once
+  released, the practice of clearing filters before upload (entry below).
+- **Measured on the test host:** with the correction, uploaded date filters (table and sheet; by year, month, day,
+  hour, minute, second), automatic and hand-made views, date filtering in the shared and in a private view, reopening,
+  and two people at once all saved with no server error; the files' own filters were unchanged. A second correction
+  (owner, same day) keeps the time of day in view copies of filters by hour or finer; measured the same way.
+- **Same release, owner's layout points:** the tabs start at the left edge; the editor's own ✕ closes the file (it
+  did nothing before) Drive's ✕ is no longer shown on the editor
+  screen (a file that never loads is left with the browser's Back); Drive's ⋮, larger, sits between
+  the file name and that ✕. All editors.
+
+*Where:* `docs/guides/office-editor.md`, `docs/sop/spreadsheet-upload.md`, `integrations/onlyoffice/patch_sdkjs.py`,
+`integrations/onlyoffice/editor-wopi.ejs`, `integrations/drive/workspace.js`,
+`deployment/stacks/editor-onlyoffice.compose.json`. AI-assisted by Claude Code.
+
 ### Spreadsheets are uploaded with their filters cleared, and the need is re-checked at every editor update (P61)
 
 - **Owner (3 December 2026):** "the problem is coming only when upload an excel file with filters on. so we make it a

@@ -359,7 +359,8 @@ div {
                 if (input && input.value && input.title !== input.value) input.title = input.value;
                 var now = Math.round(name.getBoundingClientRect().width);
                 /* the spreadsheet places its sheet tabs from the widths to their right: let it measure again */
-                if (moved || now !== width) { width = now; try { w.dispatchEvent(new w.Event('resize')); } catch (e) {} }
+                /* never while the person is typing a new name: measuring again may redraw the field */
+                if ((moved || now !== width) && doc.activeElement !== input) { width = now; try { w.dispatchEvent(new w.Event('resize')); } catch (e) {} }
             };
             place();
             w.setInterval(place, 700);
@@ -410,11 +411,15 @@ div {
                            (left of the language and zoom controls where there is no filter box). */
                         'body.cloud-name-bottom .box-tabs>.extra.right{flex:0 0 auto!important}' +
                         'body.cloud-name-bottom #status-filtered-box{display:flex!important;align-items:center}' +
-                        '#statusbar #box-doc-name{display:flex!important;align-items:center;flex:0 1 auto!important;width:auto!important;' +
+                        '#statusbar #box-doc-name{display:flex!important;align-items:center;flex:0 0 auto!important;width:auto!important;' +
                         'min-width:0!important;max-width:280px;height:100%;overflow:hidden;margin:0 6px;padding:0}' +
                         '#statusbar #rib-doc-name{max-width:280px;min-width:0!important;height:22px;background:transparent!important;' +
-                        'color:var(--text-normal,#383838)!important;font-size:11px;text-align:right;text-overflow:ellipsis}' +
-                        '@media (max-width:768px){#statusbar #box-doc-name,#statusbar #rib-doc-name{max-width:120px}}' +
+                        'color:var(--text-normal,#383838)!important;font-size:11px;text-align:right;text-overflow:ellipsis;' +
+                        'border-color:transparent!important;box-shadow:none!important}' +
+                        '#statusbar #rib-doc-name:focus{border-color:var(--border-control-focus,#848484)!important;text-align:left}' +
+                        /* phones: the language's long name makes room for the file name (the language button beside it stays) */
+                        '@media (max-width:768px){#statusbar #box-doc-name,#statusbar #rib-doc-name{max-width:120px}' +
+                        '#statusbar #btn-cnt-lang{display:none!important}}' +
                         '#box-doc-name{flex:0 1 auto!important;min-width:0!important}#rib-doc-name{min-width:0!important}' +
                         'section.tabs>a.scroll{min-width:28px!important;width:28px!important}' +
                         /* Owner: the side strip opens from a hamburger at the bottom right

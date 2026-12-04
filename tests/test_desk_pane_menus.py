@@ -26,7 +26,13 @@ class PaneAndMenus(unittest.TestCase):
     def test_an_application_opens_on_the_module_used_last(self):
         self.assertIn("if(own.some(([k])=>k===kept))return kept;if(app!=='erpnext')return null;", HEADER)
         self.assertIn("return(own.find(([,v])=>v.label==='Accounts')||own[0])?.[0]||null;}", HEADER)
-        self.assertIn('if(entryHandled){remember(appName,module);leaveHome();}', HEADER)
+        self.assertIn('if(entryHandled)remember(appName,module);', HEADER)
+
+    def test_accounts_crm_and_setup_follow_the_other_modules(self):
+        self.assertIn("const HOME_NAMES={Accounting:'Accounts',Home:'Setup'};", HEADER)
+        self.assertIn("get_route({type:'Link',link_type:'Workspace',link_to:'CRM'},false,'CRM')", HEADER)
+        self.assertIn('node.nodeValue=node.nodeValue.replace(shown,wanted)', HEADER)
+        self.assertNotIn('leaveHome', HEADER)
 
     def test_one_section_open_at_a_time(self):
         self.assertIn('if(picked&&!picked.collapsed){for(const s of list)if(s!==picked)shut(s);return;}', HEADER)

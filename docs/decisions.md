@@ -4,6 +4,21 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-04 (mail)
+
+### Stalwart 1.1.1 to 1.2.3: two high-severity flaws on a public component (P163)
+
+- **Decision (owner, 4 December 2026, "do this"):** take up the mail server's security fixes next. The pin moves to
+  `v1.2.3` by digest, on top of the prepared 1.2.2 change (same role-permission step, Exchange kept off).
+- **Why:** the daily watch: GHSA-3v65-6jq9-v3hw (memory exhaustion through PDF attachment text extraction) and
+  GHSA-7hw7-gq2q-796x (through inbound DMARC and TLS reports), both unauthenticated and high, with two medium ones;
+  all fixed only in 1.2.3.
+- **Checked:** 1.2.3 release notes: no new upgrade step; `archiveDeletedItemsFor` is renamed
+  `archiveDeletedEmailsFor` (we set neither); licence unchanged (AGPL-3.0-only or the vendor's SEL).
+- **Where:** `deployment/stacks/mail.compose.json`, `deployment/upstream-watch.json`, register MAIL-1; no manual
+  step beyond the release's own (see P163). AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the upgrade steps are the release's own (P162).
+
 ## 2026-12-04 (later)
 
 ### Accounts, CRM and Setup open their own home page, headed with the menu name (P179)
@@ -3724,3 +3739,5 @@ check themselves in keep their existing workflows.
   Release notes: [1.2.0](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.0),
   [1.2.1](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.1),
   [1.2.2](https://github.com/stalwartlabs/stalwart/releases/tag/v1.2.2). AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the upgrade steps are the release's own (P162).
+

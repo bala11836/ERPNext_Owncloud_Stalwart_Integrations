@@ -1546,7 +1546,7 @@ on the pinned image 26 November 2026).
 
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 (P163).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 

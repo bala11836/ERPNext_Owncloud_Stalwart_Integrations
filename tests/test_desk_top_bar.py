@@ -57,7 +57,7 @@ class TheBar(unittest.TestCase):
         # Owner, 29 November 2026: the brand icon minimises every application and shows the Desk's home; there is
         # no full-screen button any more, no bell and no second home icon.
         self.assertIn('<a href="/place_holder" id="ph-home" title="Home" aria-label="Home">'
-                      '<img src="{{ entity_logo | e }}" alt=""></a><button id="ph-strip-prev"', BAR)
+                      '<img src="{{ entity_logo | e }}" alt=""></a><div id="ph-status" role="group"', BAR)
         self.assertIn("$('ph-home').addEventListener('click',e=>{if(!plain(e))return;e.preventDefault();show('');});", SCRIPT)
         for gone in ('ph-fullscreen', 'requestFullscreen', 'ph-bell', 'ph-notes', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/>'):
             self.assertNotIn(gone, PAGE, gone)
@@ -70,6 +70,9 @@ class TheBar(unittest.TestCase):
         self.assertIn('>{{ user_short[:1] | e }}</button>', BAR)
         rule = re.search(r'#ph-top #ph-user\{([^}]*)\}', PAGE).group(1)
         self.assertIn('width:32px;height:32px;border-radius:7px', rule)
+        # owner, 4 December 2026: in the same plain style as the other icons, the initial inside a thin ring
+        self.assertIn('background:transparent;color:inherit', rule)
+        self.assertIn('#ph-top #ph-user::before{content:"";position:absolute;inset:5px;border:1.6px solid currentColor;border-radius:50%}', PAGE)
 
     def test_its_menu_has_about_font_size_mode_and_sign_out_last(self):
         self.assertEqual(re.findall(r'<button class="ph-row" id="([a-z-]+)"', MENU), ['ph-about-open', 'ph-signout'])
@@ -143,8 +146,9 @@ class UniversalSearchAndNotifications(unittest.TestCase):
 
     def test_an_application_loaded_in_the_background_never_takes_the_person_away(self):
         # 28 November 2026, on the test site: searching loaded Mail hidden, Mail asked to sign in, and the Desk
-        # left for the sign-in page. Mail's sign-in is honoured only while Mail is the application shown.
-        self.assertIn("e.data.type==='authorize'){if([...frames.values()].find(f=>f.contentWindow===e.source)?.hidden)return;try{", SCRIPT)
+        # left for the sign-in page. Mail's sign-in is honoured only while Mail is the application shown; since P180
+        # a hidden page's request is held until the person opens Mail (dropping it left Mail on its sign-in button).
+        self.assertIn("e.data.type==='authorize'){if([...frames.values()].find(f=>f.contentWindow===e.source)?.hidden){mailAsked=e.data.url;return;}", SCRIPT)
 
     def test_a_result_opens_only_a_path_of_that_application(self):
         self.assertIn(r"/^\/(?!\/)[^\s\\]*$/.test(path)", SCRIPT)

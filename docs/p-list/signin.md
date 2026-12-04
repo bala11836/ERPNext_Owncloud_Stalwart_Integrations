@@ -1,6 +1,6 @@
 # Sign-in: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 1 December 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -215,6 +215,9 @@ Authentik passkey step uses the five providers. Not merged; production needs a
 separate go.
 
 ### P82 — ERP Mobile holds the passkeys; one phone and one computer session per user
+
+**3 December 2026 (owner): the WhatsApp sign-up code is replaced** (P178: Telegram replaces WhatsApp; P04 superseded). The new check
+of the mobile number is open (proposed: the joiner shares it with the company bot); the mail code stays.
 
 **Owner, 29 November 2026:** chat and mail are used only in the Desk and in our phone app, both behind passkeys; no
 other device or app (P18 for mail, P73 for chat; enforced on the servers).

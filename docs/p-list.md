@@ -313,4 +313,6 @@ its app's list (copy the `**App:**` line from a neighbour), then run `python3 to
 | P162 | Every decision since day one reflected in its SOP | [General](p-list/general.md) | every app · **State:** in progress | in progress |
 | P166 | Diskless thin clients that boot from the branch network into a browser | [General](p-list/general.md) | signin, portal · **State:** open (system chosen: Debian 13) | open |
 | P178 | Telegram bot: the default channel for short communication with outsiders, built into the ERP | [ERP](p-list/erp.md) | general, signin, mobile, test-site · **State:** open | open |
+| P179 | Frappe apps inside the Desk: the left pane stays, the module list can be clicked, one section open | [ERP](p-list/erp.md) | portal · **State:** in progress | in progress |
+| P180 | Desk top bar: Mail, Chat, Approvals and Tasks icons with counts | [Portal (eZone)](p-list/portal.md) | erp, mail, general · **State:** in progress | in progress |
 <!-- APP-INDEX-END -->

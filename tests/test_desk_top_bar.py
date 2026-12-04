@@ -555,7 +555,7 @@ class ModuleHeaderRework(unittest.TestCase):
     def test_the_module_dropdown_is_a_flat_list(self):
         h = self.HEADER
         self.assertIn("menuEl.className='uf-module-menu'", h)
-        self.assertIn("for(const g of moduleGroups(sidebar)){const li=document.createElement('li');", h)
+        self.assertIn("for(const g of groups){const li=document.createElement('li');", h)
         self.assertNotIn('items.push(', h)
         self.assertIn("if(ev.key==='Escape')closeMenu();", h)
 

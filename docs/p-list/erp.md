@@ -1216,3 +1216,22 @@ alert, answers a consent, is answered by a room member without seeing a name; a 
 project user cannot be added; the log keeps edited and deleted messages; with Telegram off the ERP sends mail.
 
 **Related:** P04 (superseded), P63, P70, P73, P82, P92, P108, P121, P144, P146.
+
+### P179 — Frappe apps inside the Desk: the left pane stays, the module list can be clicked, one section open
+
+**App:** erp · **Also touches:** portal · **State:** in progress
+
+**Why (owner, 4 December 2026):** a form in India Compliance opens without the left pane, leaving no way back; the
+entries of the module list drop down but do not respond; opening one menu section should close the others.
+
+**What:** inside the Desk on a computer the left pane stays on every page (the account page never makes a standard
+page, so the framework hid the pane); the module list is rebuilt only when it changes (it was rebuilt every frame
+while open, so no click landed: our own defect from P170); one foldable section open at a time, a module opening with
+only the section of the page shown.
+
+**State:** built (branch `p179/desk-pane-menus`, on P170); not yet on the test site.
+
+**Acceptance:** on test, with real mouse clicks: every module in the list opens; the account page shows the pane;
+opening a section closes the others; phones unchanged.
+
+**Related:** P170, P153.

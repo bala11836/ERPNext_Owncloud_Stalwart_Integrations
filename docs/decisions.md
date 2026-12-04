@@ -16,6 +16,8 @@ discussion that led to a decision is not repeated here.
   undone), and CRM opened straight on Lead although ERPNext ships a CRM home.
 - **How:** in our add-on only (register FRAPPE-5).
 
+
+
 ## 2026-12-03
 
 ### A company Telegram bot is the channel for short communication with outsiders (P178; replaces WhatsApp)
@@ -112,6 +114,8 @@ discussion that led to a decision is not repeated here.
 - **Also fixed:** the module list's entries did not respond: our script rebuilt the open list on every frame.
 - **Where:** `public/module-header-*.js`, `www/place_holder.html`, `portal/desk.py` (`counts`),
   `integrations/chat/web-module/index.js`; guide `docs/guides/desk-portal.md` (added with the work items). AI-assisted by Claude Code.
+
+
 
 ## 2026-12-02
 

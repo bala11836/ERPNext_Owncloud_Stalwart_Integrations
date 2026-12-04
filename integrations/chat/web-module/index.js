@@ -291,6 +291,15 @@ function onMessage(event) {
     if (data.type === 'look') {
         wantedLook = { font: data.font, theme: data.theme };
         applyLook();
+    } else if (data.type === 'notifications?') {
+        // P180: unread messages and open invitations, for the Desk's Chat icon. Nothing is sent before sign-in.
+        const cli = client();
+        if (cli && cli.getUserId()) {
+            const total = cli.getRooms().filter((room) => !room.isSpaceRoom()).reduce((sum, room) => sum +
+                (room.getMyMembership() === 'invite' ? 1 : room.getMyMembership() === 'join' ? unread(room).total : 0), 0);
+            tell({ type: 'notifications', unread: total,
+                items: total ? [{ title: total + ' unread in chat', detail: '', path: '' }] : [] });
+        }
     } else if (data.type === 'unsaved?') {
         const draft = [...document.querySelectorAll('.mx_BasicMessageComposer_input')].some((box) => (box.textContent || '').trim());
         tell({ type: 'unsaved', value: draft });

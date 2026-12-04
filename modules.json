@@ -151,6 +151,7 @@
         "tests/portal/**",
         "tests/test_desk_top_bar.py",
         "tests/test_desk_pane_menus.py",
+        "tests/test_desk_status_icons.py",
         "tools/about_components.py",
         "tests/test_portal_site_look.py"
       ],

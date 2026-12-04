@@ -137,6 +137,20 @@ function slimHead(label){const main=document.querySelector('.main-section');if(!
  if(!matchMedia(PHONE_QUERY).matches||own||!shown||shown.page){head?.remove();return;}
  if(!head){head=el('div','uf-slim-head');const button=el('button','');button.type='button';button.addEventListener('click',()=>frappe.ui.mobile_nav?.open_navigation?.());head.append(button);main.prepend(head);}
  const text=label+' \u25BE';if(head.firstChild.textContent!==text)head.firstChild.textContent=text;}
+/* P179 (owner, 4 December 2026, "go a"): entering an application opens the module used last in this browser; ERPNext
+   opens Accounts the first time (or its first module the person has). Its page called "Home" is no menu item, so it
+   gives way to Setup's first screen. */
+const LAST='uf-last-module';
+const lastModules=()=>{try{return JSON.parse(localStorage.getItem(LAST))||{};}catch(_){return{};}};
+function remember(app,module){const all=lastModules();if(!app||all[app]===module)return;all[app]=module;try{localStorage.setItem(LAST,JSON.stringify(all));}catch(_){}}
+function startModule(app){const own=Object.entries(frappe.boot.module_sidebars||{}).filter(([,v])=>v.app===app);const kept=lastModules()[app];
+ if(own.some(([k])=>k===kept))return kept;if(app!=='erpnext')return null;
+ return(own.find(([,v])=>v.label==='Accounts')||own[0])?.[0]||null;}
+let leftHome=false;
+function leaveHome(){if(!/\/setup\/home\/?$/.test(location.pathname)){leftHome=false;return;}if(leftHome)return;
+ for(const item of frappe.boot.module_sidebars?.Setup?.items||[]){if(item?.type!=='Link'||item.label==='Home')continue;
+  let route='';try{route=frappe.ui.sidebar_item.get_route(item,false,'Setup');}catch(_){}
+  if(route&&route.startsWith('/desk/')&&!/\/home\/?$/.test(route)){leftHome=true;frappe.set_route(route);return;}}}
 const icon=name=>frappe.utils.icon(name,'sm');
 function update(){if(window.frappe?.app?.sidebar)keepPane(window.frappe.app.sidebar);const sidebar=window.frappe?.app?.sidebar,side=document.querySelector('.body-sidebar'),all=window.frappe?.boot?.module_sidebars;if(!sidebar?.current_module||!side||!all||!sidebar.sidebar_header)return;
  const module=sidebar.current_module,app=sidebar.get_sidebar_app(),appName=app?.app_name||all[module]?.app,modules=Object.keys(all).filter(k=>all[k].app===appName);if(!modules.length)return;
@@ -152,7 +166,8 @@ function update(){if(window.frappe?.app?.sidebar)keepPane(window.frappe.app.side
  {const own=document.querySelector('.body-sidebar .navbar-modal-search-mobile'),find=actions.querySelector('.uf-search-row');if(find)find.hidden=!own||!!own.offsetParent;}{const options=userOptions(sidebar),moved=new Set(USER_ROWS.map(r=>r[0]));for(const row of actions.querySelectorAll('.uf-user-row'))row.hidden=!options.some(o=>o.name===row.dataset.name);document.body.classList.toggle('uf-user-moved',options.length>0&&options.every(o=>moved.has(o.name)));}
  if(menuEl&&!menuEl.hidden)openMenu(heading.querySelector('.uf-module-picker'),sidebar);sendTools(sidebar);oneSection(sidebar);phoneTree(sidebar,side);slimHead(label);
  for(const anchor of side.querySelectorAll('.sidebar-items a.item-anchor')){if(anchor.querySelector('.sidebar-item-label')?.textContent.trim()==='Home')(anchor.closest('.sidebar-item-container')||anchor.closest('.standard-sidebar-item')||anchor).classList.add('uf-hide-home');}
- if(!entryHandled){entryHandled=true;const u=new URL(location.href);if(u.searchParams.has('uf_entry')){const entered=u.searchParams.get('uf_entry');u.searchParams.delete('uf_entry');history.replaceState(history.state,'',u.pathname+u.search+u.hash);/* Entering an app from the portal lands on the app's own start page, as the framework resolves it from the app's dock (Sidebar.app_landing_route), never on the first module by name: module_sidebars is in alphabetical order, so "the first" was another module, even another app's (Frappe HR opened Field Attendance's Blocked Face list). */const target=entered&&entered!=='1'?(frappe.boot.app_data||[]).find(a=>a.app_name===entered):null;const landing=target&&sidebar.app_landing_route?sidebar.app_landing_route(target):null;if(landing&&sidebar.is_desk_route&&sidebar.is_desk_route(landing)&&landing.split('?')[0]!==u.pathname){frappe.set_route(landing);refresh();}}}
+ if(entryHandled){remember(appName,module);leaveHome();}
+ if(!entryHandled){entryHandled=true;const u=new URL(location.href);if(u.searchParams.has('uf_entry')){const entered=u.searchParams.get('uf_entry');u.searchParams.delete('uf_entry');history.replaceState(history.state,'',u.pathname+u.search+u.hash);/* Entering an app from the portal lands on the app's own start page, as the framework resolves it from the app's dock (Sidebar.app_landing_route), never on the first module by name: module_sidebars is in alphabetical order, so "the first" was another module, even another app's (Frappe HR opened Field Attendance's Blocked Face list). */const start=entered&&entered!=='1'?startModule(entered):null;if(start){sidebar.open_module(start);refresh();return;}const target=entered&&entered!=='1'?(frappe.boot.app_data||[]).find(a=>a.app_name===entered):null;const landing=target&&sidebar.app_landing_route?sidebar.app_landing_route(target):null;if(landing&&sidebar.is_desk_route&&sidebar.is_desk_route(landing)&&landing.split('?')[0]!==u.pathname){frappe.set_route(landing);refresh();}}}
 }
 /* P138 (owner, 1 December 2026, "search in all frappe apps ... above 'my settings'"): a Search row first; it opens the
    framework's own search (its row stays hidden inside the Desk), and shows only where that search exists and its

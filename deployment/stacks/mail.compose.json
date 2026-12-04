@@ -1,7 +1,7 @@
 {
   "services": {
     "stalwart": {
-      "image": "stalwartlabs/stalwart@sha256:5ebdf474b237161742fe4309396af4ae8797c938e8e6eb7e2d4837332c4f9851",
+      "image": "stalwartlabs/stalwart@sha256:73444fbe4c57f17dd63eb0b602c3377d46089fc6887730e8eede34d7108d3191",
       "init": true,
       "restart": "unless-stopped",
       "ports": [

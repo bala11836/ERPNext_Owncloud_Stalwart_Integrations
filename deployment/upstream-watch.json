@@ -210,7 +210,7 @@
       "github": "ONLYOFFICE/DocumentServer",
       "nvd": "cpe:2.3:a:onlyoffice:document_server",
       "exposure": "public",
-      "workaround": "docs/upstream-customizations.md OFFICE-1 to -6 (patched WOPI start page editor-wopi.ejs, tools/refresh_editor_original.py, sheet-view guard and sheetview_sanitize.py)"
+      "workaround": "docs/upstream-customizations.md OFFICE-1 to -8 (patched WOPI start page editor-wopi.ejs, tools/refresh_editor_original.py, sheet-view guard and sheetview_sanitize.py; OFFICE-8: a new release may fix the date-filter save failure, re-check with tools/onlyoffice_filter_check.py)"
     },
     "opencv_zoo": {
       "name": "OpenCV Zoo (face models, P95)",

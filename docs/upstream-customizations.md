@@ -344,6 +344,43 @@ Made against: v16.60.2 (`2df0425`).
   re-check** the three rows in each Desk application and Insights' left pane; **silent** if the framework renames
   those entries or Insights changes the control (a row would do nothing or be hidden, the Collapse would show).
 
+- **Phone layout like Mail (P153, owner, 1 and 2 December 2026; made against Frappe 16.60.2):**
+  `public/narrow-layout-20261201.js` (after the module header). Under 768 px the page title is the menu (owner,
+  2 December 2026: the menu button of the first version opened a copy of it, and is gone): the title's tap,
+  `frappe.ui.mobile_nav.open_navigation` (Frappe's bottom panel with the dock row), is replaced on the instance by
+  Frappe's own sidebar shown as a panel under the page head, only as big as its items: our CSS gives
+  `.body-sidebar-container.expanded .body-sidebar` a fixed position under the head (`--uf-panel-top`, measured when
+  it opens), `width:max-content` and `height:auto`, and hides the logo, the fixed rows and the framework's band in it,
+  so it holds the module picker and the module's entries and section headers (`.section-item`, which open their
+  items in place). The panel is opened after the title's click has finished: Frappe's sidebar closes itself on a
+  click outside it, which closed it again on the same click. A page picked in it, a route change, Escape or a tap
+  outside closes it. The module header's rows move to a bar of ours along the bottom (`.uf-bottom-bar`); each
+  button clicks its row. On
+  crossing 768 px either way it calls `frappe.ui.mobile_nav.close_sheet()`, `Sidebar.load_expanded_state()` and
+  `apply_expanded_state()`, because Frappe decides the drawer or the full sidebar only when a page loads. On a
+  desktop the folded sidebar (the rail) shows our rows as icons only. **Upgrade: re-check** in each Desk
+  application at phone width and full width, widening and narrowing without a reload; **silent** if Frappe renames
+  `open_navigation`, `close_sheet`, `load_expanded_state`, `apply_expanded_state`, `.title-area` or the drawer's
+  classes, or `.section-item` and `.sidebar-item-label` (the title would do nothing, or the bottom panel would come
+  back).
+
+- **Insights at phone width (P153, owner, 1 and 2 December 2026; made against Insights 3.50):** a last block of
+  `session.js`, on `/insights` inside the Desk only. Under 768 px the app frame's first child (the left pane, class
+  `border-r`) becomes a panel under the page's `<header>`, only as big as its items (`.uf-insights-pane`, fixed,
+  `width:max-content`, `height:auto`), opened by a menu button of ours at the start of that header; a backdrop beside
+  the pane, a link in it, Escape or a new page closes it. In the panel the names stand beside the icons even when the
+  pane is folded (its labels' `w-0 opacity-0` are overridden) and the pane's own Collapse/Expand row is hidden. At
+  every width the pane's own drop-down (the menu button `aria-haspopup="menu"` in its first block, with the app's
+  logo: Documentation, Join Telegram Group, Switch to Desk, Dark mode) is hidden (owner, 2 December 2026: "it serves
+  no purpose"). **Upgrade: re-check** at phone width and full width; **silent** if Insights changes its frame or that
+  menu button (no button, the pane stays, or the drop-down comes back).
+- **Module homes (P179, 4 December 2026; re-check at every ERPNext upgrade):** ERPNext's modules open a home page of
+  the module's own name, except Accounts (its home is the Workspace "Accounting"), Setup (its home is the Workspace
+  "Home") and CRM (its menu lists no home first, so it opened on Lead). We show "Accounts" and "Setup" as those pages'
+  headers and tab names, and open CRM on its Workspace "CRM" by overriding `Sidebar.module_landing_route` for that one
+  module. Display and landing only: no record, address or permission changes. **Check:** the three modules open from
+  the menu with matching headers on computer and phone; if upstream names them consistently, remove this.
+
 ### FRAPPE-6 Boot information rewritten (menus, dock, apps by role)
 
 - **What:** relabels `bootinfo.module_sidebars[*].app` for our modules; filters
@@ -809,7 +846,6 @@ configuration we write (`integrations/chat/configure.py`).
 - **Upgrade:** **re-check:** **silent** if Sygnal renames a configuration key (alerts stop; its log says so) or if
   Synapse changes what the whitelist covers.
 - **Tests:** `tests/test_chat_stack.py`; live: the gateway asks Google about a made-up phone address.
-
 ### CHAT-6 Our own health check for the alert gateway (workaround)
 
 - **What and why:** the Sygnal image (v0.17.0) declares a health check that calls `curl`, but the image does not
@@ -877,6 +913,16 @@ configuration we write (`integrations/chat/configure.py`).
   drop-downs, unread counts, a message and a thread, no search box, no settings, light and dark, the Desk's search,
   and the sign-in and sign-out page plain in light and dark.
 - **Tests:** `tests/test_chat_web_module.py`, `tests/test_chat_stack.py`; live: the check above.
+
+- **Phone width (P153, owner, 1 December 2026; made against the Element Web we pin):** under 768 px our module
+  hides Element's left panel (`#left-panel` in its resizable panel group) and the strip between the panels
+  (`.mx_Separator`, "Click or drag to expand"), so a room keeps the whole width; a menu button of ours
+  (`.uf-chat-menu`) starts `.mx_RoomHeader` and opens the room list as a panel under that header, only as big as the
+  list (owner, 2 December 2026; `#left-panel` fixed, `width:max-content`, `height:auto`, its inner wrappers' heights
+  freed), with a backdrop of ours; picking a room (a new `#/room/` address), the backdrop or Escape closes it; on the
+  home page the list fills the screen. The
+  member pictures in the room header (`.mx_FacePile`) are hidden there so the room's name fits. **Upgrade: re-check**
+  at phone width; **silent** if Element renames `#left-panel`, `.mx_Separator` or `.mx_RoomHeader`.
 
 ### CHAT-9 Only our two clients may sign people in to chat
 
@@ -1244,7 +1290,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261201-desk9.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261202-desk10.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -1258,6 +1304,18 @@ re-checked on the test site from main before that release, and again for the fin
   **Upgrade: re-check** a search from the pane and Preferences with every other entry open; **silent** if the
   element's ID or those classes change (the search would stay in the hidden header, Preferences could hide again).
 
+- **Phone width (P153, owner, 1 December 2026; checked on oCIS 9.0.0-rc.3):** under oCIS's phone breakpoint the
+  left pane (`#web-nav-sidebar`) is not drawn, only the drop-down `#mobile-nav-button` / `#mobile-nav-drop`
+  (Personal, Shares, Spaces, Deleted files), so the search of the pane was nowhere. A last block of `workspace.js`
+  puts a menu icon in `#mobile-nav-button`, whose own label and arrow ("Personal ▾") are hidden (owner, 2 December
+  2026: they repeated the same menu; the button's `font-size:0` and its `.oc-icon`), and a Search entry first in
+  `#mobile-nav-drop` (a copy of an `li` that is not the current place, so it is drawn like the entries under it);
+  Search shows `#files-global-search` fixed along the top, its children made visible (oCIS hides them at that
+  width), and closes on Escape, when focus leaves it or on navigation. The details pane (`#app-sidebar`, full width
+  at that size) becomes a panel from the right under the bar it is opened from, as tall as the panel shown in it
+  (measured), with the files still beside it; a tap outside presses its own close button. **Upgrade: re-check** at
+  phone width: the icon, the entry, a search, the details panel; **silent** if oCIS renames the ids, `.sidebar-panel`
+  or stops hiding by `visibility`.
 - **Left pane, Preferences, mode (owner, 28 November 2026):** the same block hides the pane's fold button
   (`#web-nav-sidebar>button:first-child`) and opens a pane folded earlier (`oc-app-navigation-collapsed`); on
   `/account` it shows a copy of the pane (`#uf-account-nav`, kept in `sessionStorage`); the space's menu is
@@ -1461,6 +1519,30 @@ on the pinned image 26 November 2026).
 - **Upgrade:** **re-check** the paths ONLYOFFICE restricts in that file (new private
   interfaces), and that `/info/` returns 403 through the proxy.
 - **Tests:** `tests/test_rebuild_templates.py::test_ingress_references_and_narrow_public_response_routes`.
+
+### OFFICE-8 A date filter copied into a sheet view makes the save fail (one-statement correction, re-check)
+
+- **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
+  makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
+  a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
+  visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
+- **Cause:** `Filters.Read_FromBinary2` (`cell/model/WorkbookElems.js`) stores the return value of
+  `AutoFilterDateElem.Read_FromBinary2`, which returns nothing, so a date filter read back from a change record
+  becomes an empty entry; writing it again throws. Still so in upstream `master` on 3 December 2026.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py`, mounted into the editor and run before it starts: it reads the
+  element and then stores it, in the built `sdkjs/cell/sdk-all.js` (browser and server use the same file), only when
+  the faulty statement appears exactly once, and rebuilds the script cache. The editor's own start script gives
+  browsers a new cache address at every start. The [upload SOP](sop/spreadsheet-upload.md) applies until the
+  correction is on the server in question.
+- **Second correction, same file:** `AutoFilterDateElem` wrote start and end as whole numbers in the change record,
+  so a date filter by hour, minute or second lost its time in a view's copy. Both are now written and read as full
+  numbers. It changes the record, so server and browsers must run the same script (they do; a restart gives
+  browsers a new cache address; an open tab should be reloaded).
+- **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` (without and with `--corrected`) on the test host and record the result
+  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
+  fixed on the version we run, bring the owner the result to retire the practice.
+- **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
+- **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).
 
 ## Stalwart mail
 
@@ -1694,7 +1776,9 @@ Made against: 3.4.2.
   `pngx-app-frame>nav.navbar` (the green band with the logo, search, Upload, the bell and the user
   menu), removes the 64 px the left pane and the page keep free for it, hides the left pane's link
   to `docs.paperless-ngx.com`, adds a small menu button on narrow screens that presses the hidden
-  `.navbar-toggler`, answers the Desk's search with `GET /api/documents/?query=` (API version 9,
+  `.navbar-toggler` (at the top left since P153, owner 1 December 2026, as in Mail; the page starts 52 px
+  lower there; its menu, `#sidebarMenu.show`, opens as a panel under it, only as big as its items, and a tap outside
+  it or a page picked in it closes it, owner 2 December 2026), answers the Desk's search with `GET /api/documents/?query=` (API version 9,
   the person's session) and opens `/documents/<id>/details`; sets `data-bs-theme` for the mode. The
   name "Paperless-ngx" with its version stays in the left pane's footer and is in the Desk's About.
   The script address carries a date (`/cloud-session.js?v=...` in `middleware.py`). **Upgrade:
@@ -1717,6 +1801,14 @@ Made against: 3.4.2.
   `/documents?query=<text>`. **Upgrade: re-check** the Attributes row, the foot of the pane and the search;
   **silent** if `.attributes-row`, `.attributes-submenu`, `.attributes-expand-btn` or the query parameter
   change. Test: `tests/test_desk_top_bar.py` (static).
+  Owner, 2 December 2026 (P153): Paperless puts the Attributes row first inside Manage's list, so Manage's entries
+  opened under it; the list is laid out as a column (`display:flex`) and the Attributes row (`li.uf-keep`) is drawn
+  last in it (`order:99`), so it reads as a header of its own between Manage and Administration. **Upgrade:
+  re-check** with Manage open. Test: `tests/test_narrow_layout.py`.
+  Owner, 2 December 2026 (P153): the version line is not shown at all; `li.uf-version` stays hidden and
+  `#uf-dms-version` is no longer written. The Desk's About lists Paperless-ngx with its version
+  (`portal/components.json`). **Upgrade: re-check** that no version line or (i) appears in the pane. Test:
+  `tests/test_desk_top_bar.py` (static).
 
 ### DMS-2 Set-up through the Django shell
 
@@ -2051,3 +2143,33 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   for programs must be taken off the list. Check a public share link, a sync client and webmail's
   pop-out window.
 - **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).
+
+- **The Desk's own search, focused with "/" (P31; owner, 2 December 2026; made against Frappe 16.60.2):** the earlier
+  custom "Command" field was removed; ERPNext's own search bar is unchanged. `public/slash-search-20261202.js` adds a
+  capturing `keydown` handler so **/** focuses the Desk's search input (`#navbar-search`, `.navbar .search-bar input`
+  and similar). It does nothing while the person is typing in a field, with a modifier held, with a dialog or menu
+  open, or if the event was already handled (a newer Frappe that binds "/" itself). **Upgrade: re-check** that "/"
+  focuses the search and does not fire while typing; **silent** if Frappe renames the search input (nothing on "/").
+- **The module dropdown and the Desk controls (P170, reworked after the owner's review the same day; owner,
+  2 December 2026; made against Frappe 16.60.2):** `public/module-header-20261115.js` draws the "choose module"
+  button; instead of `frappe.ui.Dropdown`'s cascading pop-up it opens a plain anchored list of the current app's
+  modules (`frappe.boot.module_sidebars` filtered by `app`, opened with `frappe.app.sidebar.open_module`), with no
+  app logo and no second level; the framework then shows the chosen module's own screens in the sidebar. The five
+  Desk controls (Reload, Search, My Settings, Manage Dock, Edit Sidebar: the framework's user-menu entries
+  `reload`/`settings`/`workspace-selector`, its `.navbar-modal-search-mobile` and its `edit-sidebar` header item) are
+  reported to the Desk's top bar (`www/place_holder.html`, `postMessage` type `desk-tools`, same origin) and run when
+  the top bar asks (`run-control`); on a desktop inside the Desk their sidebar rows are hidden, and at phone width the
+  rows stay for the P153 bottom bar. The first version of the same day (a 2-level accordion drawn by
+  `public/two-level-menu-20261202.js`) was replaced; the helper is kept for Insights and Builder (P171).
+  **Upgrade: re-check** the dropdown lists the modules and a choice opens the module; the five top-bar icons appear
+  only in a Frappe app on a desktop and each one works; the phone bottom bar still has its five buttons; as a limited
+  role and an administrator. **Silent** if `module_sidebars`, `open_module`, `user_menu_options`, the entry names
+  above or `sidebar_header.menu_items` are renamed (the list is empty, or an icon is missing or does nothing).
+  Owner, 2 December 2026 (P170): the groups are an **accordion** — opening Manage, Attributes or Administration
+  collapses the one open before it (the `h6.uf-group` toggle clears the other `open[*]` and closes the Attributes
+  submenu; opening Attributes clears the `h6` groups). Paperless's own caret/sort glyph on the group headings is
+  hidden (icon elements inside `h6.uf-group`: `i`, `svg`, `i-bs`, `[class^="bi-"]`), so only our own expand
+  chevron (the `::after`) shows; the label is a text node and the chevron a pseudo-element, so both stay.
+  **Upgrade: re-check** at full browser width that only our chevron shows (no up/down glyph) and that opening one
+  group closes the others, at desktop and phone width. **Silent** if Paperless renames the heading or draws the
+  glyph as the heading's own text.

@@ -4,6 +4,118 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-04 (later)
+
+### Accounts, CRM and Setup open their own home page, headed with the menu name (P179)
+
+- **Decision (owner, 4 December 2026):** "lets change the home page name from 'Accounting' to 'Accounts'", with the
+  reason on record, and the same pattern for CRM and Setup ("go").
+- **Why:** to look consistent. Assets, Buying, Manufacturing, Projects, Quality, Selling, Stock and Support open a home
+  page carrying the module's name. Accounts alone showed another name ("Accounting"), which is not in its menu; why
+  ERPNext named it so is not known. Setup's home was named "Home" (replaced the same day by a jump to Company, now
+  undone), and CRM opened straight on Lead although ERPNext ships a CRM home.
+- **How:** in our add-on only (register FRAPPE-5).
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
+
+## 2026-12-03
+
+### A company Telegram bot is the channel for short communication with outsiders (P178; replaces WhatsApp)
+
+- **Decision (owner, 3 December 2026), a priority before the trial run:**
+  1. Only a company Telegram bot; outsiders use Telegram. It is the default channel for short communication with
+     all outsiders, built into the ERP workflow: alerts, consents and notifications go through it, and the room
+     members of the department are alerted and can respond.
+  2. Matrix stays the internal chat. Employees use no personal numbers for outside communication, and project
+     people do not engage outsiders.
+  3. Each head-office department that deals with outsiders has two rooms: internal, and an outside room with a few
+     selected employees.
+  4. An outsider's phone number is authenticated at first contact, and the conversation is one permanent thread.
+  5. Who gets into which room is properly controlled. The outsider does not see which employee wrote; inside the
+     company everyone in the room does.
+- **Accepted from the agent's proposals (owner "go"):** routing by the ERP record with a front desk room for unknown
+  or doubtful contacts; one membership list in the ERP; outside rooms not filled from designations; edit and delete
+  by employees for 15 minutes; an ERP log nobody can edit; consent by button; mail as the fallback. Details and
+  settings: [the guide](guides/outside-communication.md).
+- **Why:** one place for outside messages that the company keeps and answers as a team, with a verified number, no
+  charge per message from Telegram's bots, and no staff phones involved.
+- **Accepted with the choice:** people without Telegram must install it; the bot cannot write to someone who has not
+  started it; Telegram's servers can read bot chats; Telegram was blocked in India for some days in June 2026, so
+  mail remains the fallback.
+- **Considered and set aside:** WhatsApp through Meta's API; `mautrix-telegram` with employees' own accounts or one
+  shared business account (one chat room per outsider, not one department room with threads); a website chat with
+  Telegram login; SMS or mail ways in for people without Telegram.
+- **Replaces:** WhatsApp as the outside channel (22 and 27 November 2026), including the WhatsApp sign-up code
+  (P82; its replacement is open) and the planned `frappe_whatsapp` wrapper, which was never built. P04 is closed as
+  superseded.
+- **Not built.** The software for the bot and connector is not chosen.
+- **Where:** `docs/guides/outside-communication.md`, `docs/sop/outside-communication.md`, P178. AI-assisted by
+  Claude Code.
+
+### The ONLYOFFICE logo sits at the left and opens the notices (P61)
+
+- **Owner (3 December 2026):** "we keep onlyoffice logo on left on top bar just above save icon and link the notices
+  to that logo", then "go logo". Replaces the logo at the far right with no action (P42).
+- **Licence:** the 10.0.0 source's terms no longer contain the older clause to retain the product logo; earlier
+  entries that say the licence requires the logo describe older terms. They require notices, a dated modification
+  notice and a clearly accessible, prominently visible way to them; no trademark rights are granted. The logo is
+  kept as that way in. Not legal advice.
+
+*Where:* `docs/guides/office-editor.md`, `integrations/onlyoffice/editor-wopi.ejs`. AI-assisted by Claude Code.
+
+### ONLYOFFICE's date-filter fault is corrected in the editor, not left to people's habits (P61)
+
+- **Owner (3 December 2026):** relying on people to clear filters or to make views correctly is a "deal breaker";
+  "go" for correcting the fault itself.
+- **What:** one statement of ONLYOFFICE's built spreadsheet script is corrected when the editor starts
+  (`integrations/onlyoffice/patch_sdkjs.py`, register OFFICE-8). Automatic private views stay. Replaces, once
+  released, the practice of clearing filters before upload (entry below).
+- **Measured on the test host:** with the correction, uploaded date filters (table and sheet; by year, month, day,
+  hour, minute, second), automatic and hand-made views, date filtering in the shared and in a private view, reopening,
+  and two people at once all saved with no server error; the files' own filters were unchanged. A second correction
+  (owner, same day) keeps the time of day in view copies of filters by hour or finer; measured the same way.
+- **Same release, owner's layout points:** the tabs start at the left edge; the editor's own ✕ closes the file (it
+  did nothing before) Drive's ✕ is no longer shown on the editor
+  screen (a file that never loads is left with the browser's Back); Drive's ⋮, larger, sits between
+  the file name and that ✕. All editors.
+
+*Where:* `docs/guides/office-editor.md`, `docs/sop/spreadsheet-upload.md`, `integrations/onlyoffice/patch_sdkjs.py`,
+`integrations/onlyoffice/editor-wopi.ejs`, `integrations/drive/workspace.js`,
+`deployment/stacks/editor-onlyoffice.compose.json`. AI-assisted by Claude Code.
+
+### Spreadsheets are uploaded with their filters cleared, and the need is re-checked at every editor update (P61)
+
+- **Owner (3 December 2026):** "the problem is coming only when upload an excel file with filters on. so we make it a
+  practise to remove filters before uploading", and a watch on whether this still holds after an ONLYOFFICE update.
+- **What was found:** on the test host, a copy of a failing workbook and made-up files reproduced it. The trigger is
+  an active **date** filter on a sheet, plus a new sheet view on that sheet: the server cannot save. Our automatic
+  private views create that view. Number and text-value filters saved normally. A date filter set in the shared view
+  inside the editor has the same effect as one that arrived with the file.
+- **Decision:** clear all filters before uploading ([SOP](sop/spreadsheet-upload.md)). The private views stay as
+  they are for now. A new editor image fails the tests until `tools/onlyoffice_filter_check.py` has been run and its
+  result recorded (register OFFICE-8).
+- **Not done:** no change to the editor page or to production. Not creating a view automatically on a date-filtered
+  sheet is a possible next step, for the owner to decide.
+
+*Where:* `docs/sop/spreadsheet-upload.md`, `docs/upstream-customizations.md` (OFFICE-8),
+`docs/guides/office-editor.md`, `tools/onlyoffice_filter_check.py`,
+`integrations/onlyoffice/filter-view-check.json`, `tests/test_onlyoffice_filter_check.py`. AI-assisted by Claude Code.
+
+## 2026-12-04
+
+### The Desk keeps the Frappe left pane, one menu section is open, and four icons show what waits (P179, P180)
+
+- **Decision (owner, 4 December 2026):** the left pane must not disappear inside the Desk; opening one section of the
+  Frappe menu closes the others; Mail, Chat, Approvals and Tasks get icons on the top bar, seen from every
+  application.
+- **How:** the pane is kept on computers only (phones keep the framework's drawer). Mail and Chat count in their own
+  pages with the person's session; the Desk loads them hidden on computers, and still never signs in for a hidden
+  page.
+- **Also fixed:** the module list's entries did not respond: our script rebuilt the open list on every frame.
+- **Where:** `public/module-header-*.js`, `www/place_holder.html`, `portal/desk.py` (`counts`),
+  `integrations/chat/web-module/index.js`; guide `docs/guides/desk-portal.md` (added with the work items). AI-assisted by Claude Code.
+
+
+
 ## 2026-12-02
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)
@@ -1236,6 +1348,8 @@ replaced by its default, so the service never stops over a setting.
 
 ### Raven leaves ERPNext; Matrix chat and a light mail client in the phone app, all now (P108, P73, P109)
 
+- **3 December 2026:** WhatsApp is replaced by a company Telegram bot (P178; entry of that date).
+
 - **Decision (owner, 27 November 2026), all started now and in parallel:**
   1. **Raven is removed from ERPNext.** System messages to people go through one notification service in our add-on,
      which picks the channel for each person and message: in the app, mail, or WhatsApp. SMS is used only where those
@@ -1314,7 +1428,7 @@ replaced by its default, so the service never stops over a setting.
     person no longer belongs to.
   - **Sign-up:** full name (first name required, surname optional). The **user name is the full mail address**. The
     mail address is verified with a **6-digit code from our own mail server**, the mobile number with a **6-digit
-    code over WhatsApp**. Each code expires after 10 minutes, allows 5 tries, and a new one can be asked after 60
+    code over WhatsApp** (replaced 3 December 2026, P178; the new check is open). Each code expires after 10 minutes, allows 5 tries, and a new one can be asked after 60
     seconds.
   - **Incident videos:** clips of up to 60 seconds, compressed on the phone at 720p, **HEVC where the phone records
     it, otherwise H.264**.
@@ -2591,6 +2705,8 @@ own policies, hosts and mail transport.
 *Where:* `docs/sop/test-site-deployment.md`, `docs/guides/operations-test-site.md`
 
 ### WhatsApp through frappe_whatsapp with signature checks
+
+- **Replaced, 3 December 2026:** not built and not going to be; a company Telegram bot replaces WhatsApp (P178).
 - **Decision:** use frappe_whatsapp (MIT) with Meta's Cloud API, wrapped to
   verify Meta's webhook signature (fail closed), with test copies limited to
   allowed recipient numbers.
@@ -3497,3 +3613,85 @@ check themselves in keep their existing workflows.
 - **Where:** `docs/sop/face-attendance-agreement.md`, `docs/sop/how-we-use-the-system.md` (supervisor section). The
   face SOP itself (`field-face-enrolment-and-consent.md`) is rewritten in #212, with the owner's review points (the
   acceptance at registration, every limit an admin setting). The server side is P135. AI-assisted by Claude Code.
+
+### Business apps at phone width look like Mail, and follow the window (P153)
+
+- **Decision (owner, 1 December 2026, after a look at the test site with the browser at phone size):** in ERPNext,
+  Frappe HR and every other Frappe app inside the Desk, a menu button at the top left opens the app's sidebar as a
+  drawer from the left: the logo and module picker, then the module's own menu (the same two levels as on a
+  desktop). Tapping the page title opens the same drawer; Frappe 16's bottom panel (the dock row, its section
+  headers and the full menu at the bottom) no longer opens. Search, My Settings, Manage Dock, Reload and Edit
+  Sidebar sit in a bar along the bottom, as Mail's bar does. Narrowing or widening the window lays the page out for
+  the new width without a reload.
+- **Why:** owner: Mail's menu at the top left is "convenient and easily reachable"; the business apps showed
+  "irrelevant menu headers ... and full clickable menus at the bottom", the five rows were nowhere at phone width,
+  and after widening the window the screens stayed in their narrow layout (Frappe decides the drawer or the full
+  sidebar only when a page loads).
+- **How:** our own script on Frappe's own sidebar (its drawer, its items, its rows), so section breaks, highlighting
+  and permissions stay Frappe's; Frappe's phone tab bar stays hidden inside the Desk (owner, 29 November).
+- **Where:** `erpnext_drive_integrations/public/narrow-layout-20261201.js`, `portal/hooks.py`,
+  `tests/test_narrow_layout.py`, register entry FRAPPE-5 (phone layout). AI-assisted by Claude Code.
+- **Changed (owner, 2 December 2026, after a second look at the test site):**
+  - **The page title is the menu; no menu button.** "hamburger when clicked is giving just a copy of another dropdown
+    menu ... remove hamburger and make the original dropdown functional ... make sure the dropdown menu shows 1st
+    level menu headers". Tapping the title opens, under it, the module picker and the module's own entries and
+    headers (each header opens its items). It looked dead before because the sidebar closes itself on a click outside
+    it, on the same click; it now opens after that click.
+  - **Every menu is only as big as its items** ("limit hamburger menu's length and width only to the menu items"):
+    the Frappe apps' panel, Documents, Chat in a room, Insights; Drive's details pane is a smaller panel from the
+    right.
+  - **Documents:** "Attributes" is a header of its own between Manage and Administration (Paperless draws it inside
+    Manage's list, so Manage's entries opened under it).
+  - **Drive:** the button beside the menu icon ("Personal ▾") is gone, the menu icon alone opens the menu; Search is
+    drawn like the entries under it.
+  - **Insights:** its own drop-down (Documentation, Join Telegram Group, Switch to Desk, Dark mode) is gone at every
+    width ("it serves no purpose"); at phone width the names stand beside the five icons and the black icon is gone.
+  - **The app icon of every Frappe app is a plain picture.** It linked to the Desk's start page ("need to remove this
+    link"); the Desk's top bar is the way to the other applications.
+
+- **Reversed (owner, 2 December 2026):** "no, remove it. lets live with default search as it was already / pl make
+  it possible to invoke it with '/' if its not already." The custom Command field is removed; ERPNext's own search
+  bar stays as it was. A small helper (`public/slash-search-20261202.js`) only lets **/** focus that bar, with the
+  same guards (it does nothing while typing, with a modifier, with a dialog/menu open, or if a newer Frappe binds
+  "/" itself). It changes nothing about what the search does, so it adds no way in.
+- **Where (after the reversal):** `erpnext_drive_integrations/public/slash-search-20261202.js`, the include line at
+  the end of `portal/hooks.py`, `tests/test_slash_search.py`, the portal README, register FRAPPE-5. The removed
+  files (`keyword-search-20261201.js`, `portal/keyword_search.py`, `tests/test_keyword_search.py`) are deleted.
+  AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
+
+### The module switcher as one 2-level dropdown (P170)
+
+- **Decision (owner, 2 December 2026, with screenshots):** "frappe apps drop down menu is weird. its not a
+  pulldown, its a popup and it looks ugly ... one menu invokes another and that invokes another. make it a single
+  proper dropdown, not a popup. you can give me 2-level drop down with a little indent for 2nd level." Apply to all
+  Frappe apps (ERPNext, Frappe HR, India Compliance) and to Insights; non-Frappe apps (Drive, Mail, Documents, Chat)
+  are left as they are. Builder is adopted separately first (P171) and then takes the same dropdown.
+- **What:** the "choose module" button opens one scrollable panel — level 1 each module of the current app, level 2
+  that module's own screens, indented — instead of Frappe's cascading pop-up. It is an **accordion** (owner, same
+  day: "when one dropdown is clicked, close earlier. it saves space & clutter"): one module's screens open at a
+  time; opening a module collapses the one open before it. The current module opens by default.
+- **How it is reusable:** a shared helper, `public/two-level-menu-20261202.js` (`window.ufTwoLevelMenu`), draws the
+  panel from a list of groups. The Frappe module header, Insights and (later) Builder all pass their own groups to
+  it, so the look and behaviour are one. Everything shown is already permission-filtered by Frappe.
+- **The Documents (DMS) menu, same day:** its Manage / Attributes / Administration groups become an accordion too,
+  and Paperless's native up/down caret glyph on the group headers is hidden, leaving only our own expand chevron
+  (register DMS-1). This ships with the Documents stack, not the ERP image.
+- **Where:** `public/two-level-menu-20261202.js`, `public/module-header-20261115.js`, the include line in
+  `portal/hooks.py`, `integrations/dms/cloud_session/session.js`, `tests/test_two_level_menu.py`, the portal README,
+  register FRAPPE-5 and DMS-1. Insights' own copy of the dropdown is built where its frontend is compiled. AI-assisted
+  by Claude Code.
+- **Reworked after the owner's review the same day (replaces the 2-level panel above for the Desk):** "i dont like
+  how this frappe apps dropdown menu is changed". (1) The five Desk controls (Search, My Settings, Manage Dock,
+  Reload, Edit Sidebar) move from the sidebar to the Desk's top bar, as icons the size of the application icons with
+  their names on hover, between the applications and the test-refresh button and the person, shown only while a
+  Frappe app is open; Reload is first. (2) The module dropdown is a plain anchored list of the app's modules, no app
+  logo, no second level; the chosen module's own screens show in the sidebar, as before. (3) The test site's refresh
+  button gets a recycle-style icon, so it is not taken for the Desk's Reload. Phones (owner's answer (a)): the
+  five controls stay in the P153 bottom bar; the top-bar icons are desktop only. How: the Frappe frame reports its
+  controls to the top bar and runs the one asked for (`postMessage`, same origin, names only; the top bar draws only
+  the five known icons with DOM calls). The 2-level helper is kept for Insights and Builder. Where:
+  `public/module-header-20261115.js` (v=10), `www/place_holder.html`, tests `test_desk_top_bar.ModuleHeaderRework`,
+  `test_app_menu_link`, `test_two_level_menu`, register FRAPPE-5. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; no manual step: nothing here is done by hand (P162).
+

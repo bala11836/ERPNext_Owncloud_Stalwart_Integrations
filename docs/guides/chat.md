@@ -1,5 +1,7 @@
 # Chat
 
+> **Planned change (owner, 3 December 2026, P178, not built):** departments that deal with outsiders get a second, outside room. See [Outside communication](outside-communication.md).
+
 ## 1. What it is for, and who uses it
 
 The company's own chat is a **Matrix** server: Synapse, with the Matrix Authentication Service (MAS) signing in

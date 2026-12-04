@@ -92,6 +92,7 @@ private companion.
 | E2 | Editor bridge after a Drive restart | operator | restart, release, repair alert | in use (automatic, checked by hand) | [editor after a Drive restart](editor-bridge-after-drive-restart.md) | yes |
 | E3 | Document-worker enrolment per owner | operator | new owner, leaver, test refresh | in use | [document worker](document-worker-enrolment.md) | yes |
 | E4 | Vendor KYC and amendment review | ERP staff, approver | vendor onboarding | in use, no checklist | — | no |
+| E5 | Preparing a spreadsheet before upload: clear the filters (until the editor is fixed) | everyone | before an upload | in use | [spreadsheet upload](spreadsheet-upload.md) | no |
 
 ### F. Backups and recovery
 
@@ -161,6 +162,7 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | K1 | The company's list of chat spaces and rooms; what the bot keeps by itself | owner decides; admin | new office or site, quarterly | in use | [chat spaces and rooms](chat-spaces-and-rooms.md) | yes |
+| K2 | Communicating with outsiders through the company bot; the front desk; room members | outside-room members, front desk, admin | every outside message | designed | [outside communication](outside-communication.md) | yes |
 
 ### Gaps to settle (no procedure yet, or only a draft)
 

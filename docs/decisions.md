@@ -3817,3 +3817,5 @@ check themselves in keep their existing workflows.
   variant the website already used, in the supported 1.30 line. `default.conf` is unchanged (register NGINX-1
   re-checked on the test site).
 - **Where:** `deployment/stacks/website.compose.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/insights-and-website.md`; no manual step: the stack carries the pin.
+

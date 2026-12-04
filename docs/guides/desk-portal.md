@@ -135,3 +135,16 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Guides:** [sign-in](sign-in.md), [roles and access](roles-and-access.md).
 - **Work items:** P01, P53, P56, P58, P63, P85, P111, P112, P121, P133, P138, P139.
 - **Register entries:** FRAPPE-4, FRAPPE-5, FRAPPE-7, DRIVE-1, DMS-1, WEBMAIL-1, PROXY-7.
+
+## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
+
+| Icon | Number | Click |
+|:--|:--|:--|
+| Mail | unread in the inbox | opens Mail |
+| Chat | unread messages and invitations | opens Chat |
+| Approvals | decisions waiting, as in the Inbox | the Inbox's decisions |
+| Tasks | open tasks; red with the overdue number when any is late | the Inbox's work list |
+
+No number means not known yet (Mail or Chat not signed in) or nothing waiting. Counts refresh every minute
+(`portal.desk.counts` for approvals and tasks). Inside the Desk on a computer the Frappe left pane stays on every
+page, and one foldable menu section is open at a time. No settings, and no step a person does by hand.

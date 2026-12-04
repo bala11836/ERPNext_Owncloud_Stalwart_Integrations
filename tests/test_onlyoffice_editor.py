@@ -77,7 +77,7 @@ class OnlyofficeStartPageTests(unittest.TestCase):
         # Logo stays (unlinked); About keeps ONLYOFFICE's notices and gains the
         # modification notice required by the additional terms 2 and 3.
         self.assertIn("logo.title = 'About ONLYOFFICE (modified version) and licence'", PATCHED)
-        self.assertIn('last modified 3 December 2026', PATCHED)
+        self.assertIn('last modified 4 December 2026', PATCHED)
         self.assertNotIn('#header-logo{display:none', PATCHED)
         self.assertNotIn('#left-btn-about{display:none', PATCHED)
         # About stays (licence) but can always be closed (owner: it got stuck).
@@ -208,7 +208,7 @@ class OwnerListOfFourthDecember(unittest.TestCase):
         page = (ROOT / 'integrations/onlyoffice/editor-wopi.ejs').read_text(encoding='utf-8')
         self.assertIn('EARLY-HEADER-BEGIN', page)
         self.assertIn("var CLOUD_EARLY_CSS = '#box-right-btn-group .btn-current-user,#slot-btn-search", page)
-        self.assertIn("margin:0 0 0 10px!important}", page)
+        self.assertIn("margin:0 0 0 9px!important}", page)
         self.assertIn('cloudReportHeader();', page.split('var cloudReportHeader')[1].split('var onRequestClose')[0])
 
     def test_drive_button_waits_for_its_place_and_matches_the_title(self):

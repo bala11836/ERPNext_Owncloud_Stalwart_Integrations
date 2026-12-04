@@ -138,21 +138,31 @@ function slimHead(label){const main=document.querySelector('.main-section');if(!
  if(!head){head=el('div','uf-slim-head');const button=el('button','');button.type='button';button.addEventListener('click',()=>frappe.ui.mobile_nav?.open_navigation?.());head.append(button);main.prepend(head);}
  const text=label+' \u25BE';if(head.firstChild.textContent!==text)head.firstChild.textContent=text;}
 /* P179 (owner, 4 December 2026, "go a"): entering an application opens the module used last in this browser; ERPNext
-   opens Accounts the first time (or its first module the person has). Its page called "Home" is no menu item, so it
-   gives way to Setup's first screen. */
+   opens Accounts the first time (or its first module the person has). */
 const LAST='uf-last-module';
 const lastModules=()=>{try{return JSON.parse(localStorage.getItem(LAST))||{};}catch(_){return{};}};
 function remember(app,module){const all=lastModules();if(!app||all[app]===module)return;all[app]=module;try{localStorage.setItem(LAST,JSON.stringify(all));}catch(_){}}
 function startModule(app){const own=Object.entries(frappe.boot.module_sidebars||{}).filter(([,v])=>v.app===app);const kept=lastModules()[app];
  if(own.some(([k])=>k===kept))return kept;if(app!=='erpnext')return null;
  return(own.find(([,v])=>v.label==='Accounts')||own[0])?.[0]||null;}
-let leftHome=false;
-function leaveHome(){if(!/\/setup\/home\/?$/.test(location.pathname)){leftHome=false;return;}if(leftHome)return;
- for(const item of frappe.boot.module_sidebars?.Setup?.items||[]){if(item?.type!=='Link'||item.label==='Home')continue;
-  let route='';try{route=frappe.ui.sidebar_item.get_route(item,false,'Setup');}catch(_){}
-  if(route&&route.startsWith('/desk/')&&!/\/home\/?$/.test(route)){leftHome=true;frappe.set_route(route);return;}}}
+/* P179 (owner, 4 December 2026): "Accounts is the only oddball here ... lets change the home page name" and the same
+   pattern for CRM and Setup. ERPNext's modules open a home page of the module's own name, except three: Accounts' home
+   is a record called "Accounting", Setup's is called "Home", and CRM's menu lists no home first, so it opened on Lead.
+   Why changed: the header must match what was picked in the menu. Only the opening address (CRM) and the words shown
+   (Accounts, Setup) change; ERPNext's records, addresses and permissions stay. */
+const HOME_NAMES={Accounting:'Accounts',Home:'Setup'};
+function crmHome(sidebar){if(sidebar.__ufHomes||typeof sidebar.module_landing_route!=='function')return;const own=sidebar.module_landing_route;sidebar.__ufHomes=true;
+ sidebar.module_landing_route=function(module){
+  if(module==='CRM'&&frappe.boot.module_sidebars?.CRM?.workspaces?.includes('CRM')){try{const route=frappe.ui.sidebar_item.get_route({type:'Link',link_type:'Workspace',link_to:'CRM'},false,'CRM');if(route)return route;}catch(_){}}
+  return own.call(this,module);};}
+/* Only the text node is rewritten, so the framework's own button (on a phone it opens the menu) stays as it is. */
+function homeNames(){const route=window.frappe?.get_route?.()||[];if(route[0]!=='Workspaces')return;const was=route[route.length-1],name=HOME_NAMES[was];if(!name)return;
+ const shown=__(was),wanted=__(name);
+ for(const head of document.querySelectorAll('.page-head')){if(!head.offsetParent)continue;const crumbs=head.querySelectorAll('.es-breadcrumbs__item');const last=crumbs[crumbs.length-1]||head.querySelector('.title-text');if(!last)continue;
+  const walker=document.createTreeWalker(last,NodeFilter.SHOW_TEXT);let node;while((node=walker.nextNode()))if(node.nodeValue.trim()===shown)node.nodeValue=node.nodeValue.replace(shown,wanted);}
+ if(document.title===shown)document.title=wanted;}
 const icon=name=>frappe.utils.icon(name,'sm');
-function update(){if(window.frappe?.app?.sidebar)keepPane(window.frappe.app.sidebar);const sidebar=window.frappe?.app?.sidebar,side=document.querySelector('.body-sidebar'),all=window.frappe?.boot?.module_sidebars;if(!sidebar?.current_module||!side||!all||!sidebar.sidebar_header)return;
+function update(){if(window.frappe?.app?.sidebar){keepPane(window.frappe.app.sidebar);crmHome(window.frappe.app.sidebar);}const sidebar=window.frappe?.app?.sidebar,side=document.querySelector('.body-sidebar'),all=window.frappe?.boot?.module_sidebars;if(!sidebar?.current_module||!side||!all||!sidebar.sidebar_header)return;
  const module=sidebar.current_module,app=sidebar.get_sidebar_app(),appName=app?.app_name||all[module]?.app,modules=Object.keys(all).filter(k=>all[k].app===appName);if(!modules.length)return;
  document.body.classList.add('uf-module-header');document.body.classList.toggle('uf-erp-utilities',appName==='erpnext');side.querySelectorAll('.uf-all-apps').forEach(item=>item.remove());
  let heading=side.querySelector('.uf-app-heading');if(!heading){heading=document.createElement('div');heading.className='uf-app-heading';side.prepend(heading);const button=document.createElement('button');button.type='button';button.className='uf-module-picker';button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');button.setAttribute('aria-label','Choose module');button.innerHTML='<span></span>'+icon('chevron-down');
@@ -166,7 +176,8 @@ function update(){if(window.frappe?.app?.sidebar)keepPane(window.frappe.app.side
  {const own=document.querySelector('.body-sidebar .navbar-modal-search-mobile'),find=actions.querySelector('.uf-search-row');if(find)find.hidden=!own||!!own.offsetParent;}{const options=userOptions(sidebar),moved=new Set(USER_ROWS.map(r=>r[0]));for(const row of actions.querySelectorAll('.uf-user-row'))row.hidden=!options.some(o=>o.name===row.dataset.name);document.body.classList.toggle('uf-user-moved',options.length>0&&options.every(o=>moved.has(o.name)));}
  if(menuEl&&!menuEl.hidden)openMenu(heading.querySelector('.uf-module-picker'),sidebar);sendTools(sidebar);oneSection(sidebar);phoneTree(sidebar,side);slimHead(label);
  for(const anchor of side.querySelectorAll('.sidebar-items a.item-anchor')){if(anchor.querySelector('.sidebar-item-label')?.textContent.trim()==='Home')(anchor.closest('.sidebar-item-container')||anchor.closest('.standard-sidebar-item')||anchor).classList.add('uf-hide-home');}
- if(entryHandled){remember(appName,module);leaveHome();}
+ if(entryHandled)remember(appName,module);
+ homeNames();
  if(!entryHandled){entryHandled=true;const u=new URL(location.href);if(u.searchParams.has('uf_entry')){const entered=u.searchParams.get('uf_entry');u.searchParams.delete('uf_entry');history.replaceState(history.state,'',u.pathname+u.search+u.hash);/* Entering an app from the portal lands on the app's own start page, as the framework resolves it from the app's dock (Sidebar.app_landing_route), never on the first module by name: module_sidebars is in alphabetical order, so "the first" was another module, even another app's (Frappe HR opened Field Attendance's Blocked Face list). */const start=entered&&entered!=='1'?startModule(entered):null;if(start){sidebar.open_module(start);refresh();return;}const target=entered&&entered!=='1'?(frappe.boot.app_data||[]).find(a=>a.app_name===entered):null;const landing=target&&sidebar.app_landing_route?sidebar.app_landing_route(target):null;if(landing&&sidebar.is_desk_route&&sidebar.is_desk_route(landing)&&landing.split('?')[0]!==u.pathname){frappe.set_route(landing);refresh();}}}
 }
 /* P138 (owner, 1 December 2026, "search in all frappe apps ... above 'my settings'"): a Search row first; it opens the
@@ -180,4 +191,5 @@ function moduleGroups(sidebar){const all=frappe.boot?.module_sidebars||{};const 
 const USER_ROWS=[['settings','My Settings','settings'],['workspace-selector','Manage Dock','monitor'],['reload','Reload','rotate-ccw']];
 function userOptions(sidebar){try{return(sidebar.user_menu_options?.()||[]).flatMap(g=>g.options||[]).filter(o=>{try{return!o.condition||o.condition();}catch(_){return false;}});}catch(_){return[];}}
 function refresh(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;update();});}
+new MutationObserver(()=>homeNames()).observe(document.head,{subtree:true,childList:true,characterData:true});
 new MutationObserver(refresh).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-title']});let wired=false;const startup=setInterval(()=>{refresh();if(!wired&&window.jQuery){wired=true;jQuery(document).on('page-change sidebar-expand',refresh);}},250);setTimeout(()=>clearInterval(startup),30000);addEventListener('focus',refresh);addEventListener('pageshow',refresh);addEventListener('online',refresh);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});refresh();})();

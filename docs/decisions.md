@@ -4,6 +4,18 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-04 (later)
+
+### Accounts, CRM and Setup open their own home page, headed with the menu name (P179)
+
+- **Decision (owner, 4 December 2026):** "lets change the home page name from 'Accounting' to 'Accounts'", with the
+  reason on record, and the same pattern for CRM and Setup ("go").
+- **Why:** to look consistent. Assets, Buying, Manufacturing, Projects, Quality, Selling, Stock and Support open a home
+  page carrying the module's name. Accounts alone showed another name ("Accounting"), which is not in its menu; why
+  ERPNext named it so is not known. Setup's home was named "Home" (replaced the same day by a jump to Company, now
+  undone), and CRM opened straight on Lead although ERPNext ships a CRM home.
+- **How:** in our add-on only (register FRAPPE-5).
+
 ## 2026-12-03
 
 ### A company Telegram bot is the channel for short communication with outsiders (P178; replaces WhatsApp)

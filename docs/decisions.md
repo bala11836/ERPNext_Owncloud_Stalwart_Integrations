@@ -3821,3 +3821,5 @@ check themselves in keep their existing workflows.
   health. Production gets a dashboard check right after promotion.
 - **Where:** `integrations/monitoring/observability/compose.yml`, `deployment/upstream-watch.json`, the About list
   (`components.json`). Register MONITORING-1 re-checked. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-monitoring-and-alerts.md`; no manual step: the compose file carries the pins.
+

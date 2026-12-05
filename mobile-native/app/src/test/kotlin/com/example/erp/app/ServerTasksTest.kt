@@ -158,7 +158,11 @@ class ServerTasksTest {
         // R87: names, never the mail address a user ID is.
         shown("Worker A")
         absent("@example.com")
-        assertEquals(listOf(Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE), read.map { it.method })
+        // The Tasks screen's book: `mine`, `board`, `people`, once each. The frame's own light reading for the bar's
+        // number (`mine` alone, made at sign-in while More was shown) is the only other call.
+        assertEquals(listOf(Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE), read.map { it.method }.distinct())
+        assertEquals(listOf(1, 1), listOf(Tasks.BOARD, Tasks.PEOPLE).map { method -> read.count { it.method == method } })
+        assertTrue(read.count { it.method == Tasks.MINE } in 1..2)
     }
 
     @Test

@@ -100,7 +100,7 @@ enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 /**
  * The card at the top of Cockpit: how much waits for this person's decision. Counts and urgency only, never an amount
  * or a name (owner, 5 Dec 2026): those are shown inside Inbox, after the fingerprint. [open]: it has the button that
- * opens Inbox (nothing is signed by that tap).
+ * opens Inbox (nothing is signed by that tap); otherwise the count is not known, and its button reads again.
  */
 data class Vault(val label: String, val figure: String, val lines: List<String>, val urgent: Int, val open: Boolean)
 
@@ -118,6 +118,25 @@ object Today {
         now.isAfter(deadline) -> " Was due ${Format.inSentence(deadline, now)}."
         deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${Format.time(deadline)}."
         else -> " Due ${Format.inSentence(deadline, now)}."
+    }
+
+    /** Where the team's sheet is: the sentence, its tone and the pill's word. */
+    private fun sent(state: TeamState): Triple<String, Tone, String> = when (state) {
+        TeamState.NOT_SENT -> Triple("Not sent yet.", Tone.CARE, "Not sent")
+        TeamState.WITH_ENGINEER -> Triple("Sent, with the engineer.", Tone.WAITING, "Sent")
+        TeamState.SENT -> Triple("Sent for approval.", Tone.WAITING, "Sent")
+        TeamState.SOME_REJECTED -> Triple("Sent. Some entries were rejected.", Tone.WRONG, "Rejected")
+        TeamState.APPROVED -> Triple("Approved.", Tone.GOOD, "Approved")
+    }
+
+    /** The line of Cockpit's crew card, beside its figure ("24 / 28"): what the figure counts and where the sheet is, never the figure again. */
+    fun crewLine(team: TeamDay): String = "Workers marked. " + sent(team.state).first
+
+    /** Cockpit's greeting, by the phone's clock: morning until noon, afternoon until five, then evening. */
+    fun greeting(now: LocalDateTime): String = when (now.hour) {
+        in 0..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
     }
 
     /**
@@ -138,13 +157,7 @@ object Today {
         }
         // A team without people, or more marked than there are people, is not a day the app can describe: no card.
         facts.team?.takeIf { !facts.holiday && it.total > 0 && it.marked in 0..it.total }?.let { team ->
-            val (state, tone, word) = when (team.state) {
-                TeamState.NOT_SENT -> Triple("Not sent yet.", Tone.CARE, "Not sent")
-                TeamState.WITH_ENGINEER -> Triple("Sent, with the engineer.", Tone.WAITING, "Sent")
-                TeamState.SENT -> Triple("Sent for approval.", Tone.WAITING, "Sent")
-                TeamState.SOME_REJECTED -> Triple("Sent. Some entries were rejected.", Tone.WRONG, "Rejected")
-                TeamState.APPROVED -> Triple("Approved.", Tone.GOOD, "Approved")
-            }
+            val (state, tone, word) = sent(team.state)
             cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word, Lead.MY_TEAM)
         }
         if (facts.returned > 0) {
@@ -251,20 +264,22 @@ object Today {
     }
 
     /**
-     * The vault card, in each state: something waits (the count, one line per kind, how many are urgent, the button);
-     * nothing waits; the list could not be read; no connection. Without a count nothing is claimed and there is no
-     * button. The lines are those of the two Inbox cards, so they hold counts, waits and deadlines only.
+     * The vault card, only when it has something to say: something waits (the count, one line per kind, how many are
+     * urgent, the button to Inbox); or the count is not known, under a plain label and never as zero: no connection
+     * ("Offline"), or the list could not be read ("Approvals"), each with the button that reads again. Nothing waits: no
+     * card at all (null); the status line and the empty line say it. The lines are those of the two Inbox cards, so
+     * they hold counts, waits and deadlines only.
      */
-    fun vault(facts: TodayFacts, now: LocalDateTime): Vault {
-        val label = "Waiting for fingerprint"
+    fun vault(facts: TodayFacts, now: LocalDateTime): Vault? {
         val waiting = listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 }
         val count = waiting.sumOf { it.count }
         return when {
-            !facts.online -> Vault(label, "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false)
-            Source.APPROVALS in facts.failed -> Vault(label, "Could not be read", listOf("What waits for you could not be read just now."), 0, false)
-            count == 0 -> Vault(label, "Nothing waiting", listOf("Nothing waits for your decision."), 0, false)
+            !facts.online -> Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false)
+            // Said once, here: the card names what could not be read and carries "Try again" itself.
+            Source.APPROVALS in facts.failed -> Vault("Approvals", "Could not be read", emptyList(), 0, false)
+            count == 0 -> null
             else -> Vault(
-                label, "$count waiting",
+                "Waiting for fingerprint", "$count waiting",
                 cards(facts.copy(holiday = false), now).filter { it.kind == CardKind.TO_VERIFY || it.kind == CardKind.TO_APPROVE }
                     .map { (if (it.kind == CardKind.TO_VERIFY) "To verify: " else "To decide: ") + it.line },
                 waiting.sumOf { it.urgent }, true,
@@ -315,5 +330,6 @@ object Today {
         else -> "Nothing is waiting for you today."
     }
 
-    fun failedLine(facts: TodayFacts): String? = facts.failed.takeIf { it.isNotEmpty() }?.let { failed -> "Could not check: ${failed.joinToString(", ") { it.label }}. What is shown may be incomplete." }
+    /** What could not be checked, by name; [said]: sources a card of the page already names (the vault card: approvals). */
+    fun failedLine(facts: TodayFacts, said: Set<Source> = emptySet()): String? = (facts.failed - said).takeIf { it.isNotEmpty() }?.let { failed -> "Could not check: ${failed.joinToString(", ") { it.label }}. What is shown may be incomplete." }
 }

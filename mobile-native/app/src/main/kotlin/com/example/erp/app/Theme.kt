@@ -105,6 +105,23 @@ private fun type(outdoor: Boolean): Typography {
     )
 }
 
+/**
+ * Cockpit's own sizes, as its design has them: a title is 17 and a headline 26 (two more outdoors, as everywhere). The
+ * other screens keep the theme's 19 and 30 until they are redrawn to the design too.
+ */
+@Composable
+fun CockpitType(content: @Composable () -> Unit) {
+    val type = MaterialTheme.typography
+    val more = type.bodyMedium.fontSize.value - 15
+    MaterialTheme(
+        typography = type.copy(
+            titleMedium = type.titleMedium.copy(fontSize = (17 + more).sp, lineHeight = (23 + more).sp),
+            headlineMedium = type.headlineMedium.copy(fontSize = (26 + more).sp, lineHeight = (31 + more).sp),
+        ),
+        content = content,
+    )
+}
+
 /** Material's own parts (dialogs, fields, menus) take their corners from here: chip, control, card, vault, sheet. */
 private val shapes = Shapes(
     extraSmall = RoundedCornerShape(Look.Chip),

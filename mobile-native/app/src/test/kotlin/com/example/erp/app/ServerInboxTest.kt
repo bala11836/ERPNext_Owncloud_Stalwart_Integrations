@@ -988,7 +988,7 @@ class ServerInboxTest {
     @Test
     fun r2_anOlderAnswerNeverOverwritesANewerOne() {
         val used = mutableListOf<Int?>()
-        val order = ReadOrder { used += it }
+        val order = ReadOrder<Int> { used += it }
         val first = order.start()
         val second = order.start()
         order.answer(second, 4)

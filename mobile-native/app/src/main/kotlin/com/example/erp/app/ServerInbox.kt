@@ -149,8 +149,8 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
     onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
-    /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
-    count: ReadOrder? = null,
+    /** The bar's Inbox number (walk R2): each reading of the list answers the frame with it, in the frame's order; null: not here. */
+    count: ReadOrder<List<WaitingItem>>? = null,
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
     alertMarks: () -> KnownAlerts = { KnownAlerts() },
     noLongerWaiting: (KnownAlerts) -> Unit = {},
@@ -203,7 +203,7 @@ fun ServerInboxScreen(
             list = items
         }
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
-        if (ticket != null) count.answer(ticket, items?.size?.takeIf { !failed })
+        if (ticket != null) count.answer(ticket, items?.takeIf { !failed })
         loaded = true
         // Not read after the tap either: an alert's item opens after "Read it again", never from the older list.
         if (kept) return@LaunchedEffect

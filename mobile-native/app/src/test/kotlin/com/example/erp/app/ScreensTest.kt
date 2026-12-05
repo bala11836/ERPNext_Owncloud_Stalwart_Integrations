@@ -146,7 +146,8 @@ class ScreensTest {
         // Every place in the bar opens its own screen.
         for (place in Place.entries) {
             place(place).performClick()
-            compose.onNode(hasText(place.title) and !hasClickAction()).assertIsDisplayed()
+            // Cockpit's own first row is its greeting (the design has no title "Cockpit" on the page).
+            if (place == Place.COCKPIT) cockpit() else compose.onNode(hasText(place.title) and !hasClickAction()).assertIsDisplayed()
             checkLayout("$name / ${place.label}")
         }
         // Every made-up day on Today: each role and each situation.
@@ -370,6 +371,9 @@ class ScreensTest {
     private fun inboxView(label: String) = reach(compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button))).performClick()
 
     private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
+
+    /** Cockpit is on screen: its first row greets by the clock ("Good morning", "Good afternoon", "Good evening"). */
+    private fun cockpit() = reach(compose.onNode(hasText("Good ", substring = true) and !hasClickAction())).assertIsDisplayed()
 
     /** Every button of the Welcome screens leads to the situation it names; none is a dead end. */
     @Test
@@ -697,7 +701,8 @@ class ScreensTest {
     fun theBarHasTheFivePlacesAndMoreAlwaysLeadsBackToItsList() {
         show(Palettes.LIGHT)
         // The app opens on Cockpit (owner, 29 Nov), and the bar has the owner's five places in his order.
-        compose.onNode(hasText("Cockpit") and !hasClickAction()).assertIsDisplayed()
+        cockpit()
+        place(Place.COCKPIT).assertIsSelected()
         assertEquals(listOf("Cockpit", "Tasks", "Inbox", "Chat", "More"), Place.entries.map { it.label })
         // More in three groups; Mail and HR are under Work, and More says how much mail is unread.
         place(Place.MORE).performClick()
@@ -1522,14 +1527,17 @@ class ScreensTest {
         shown("2 entries were rejected.")
         absent("To approve")
         // Walk F5: every card opens its place. My team today says what My team says.
-        val marked = Regex("Marked \\d+ of \\d+").find(compose.onNode(hasText("Crew Attendance") and hasClickAction()).fetchSemanticsNode().config.toString())!!.value
+        // The card has the figure once ("1 / 3"), and a line that says what it counts.
+        val crew = compose.onNode(hasText("Crew Attendance") and hasClickAction()).fetchSemanticsNode().config.toString()
+        val marked = Regex("(\\d+) / (\\d+)").find(crew)!!.destructured.let { (done, of) -> "Marked $done of $of" }
+        assertTrue(crew, "Workers marked. " in crew && "Marked " !in crew)
         tap("Crew Attendance")
         shown(marked)
         heading("My team")
         // Walk R8: opened from a card, the bar stays on Cockpit, and Back (on the screen or the phone's) returns to it.
         place(Place.COCKPIT).assertIsSelected()
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        heading("Cockpit")
+        cockpit()
         role(Day.SUPERVISOR).assertIsSelected()
         tap("Rejected")
         heading("My sent records")
@@ -1537,11 +1545,11 @@ class ScreensTest {
         phoneBack()
         heading("My team")
         phoneBack()
-        heading("Cockpit")
+        cockpit()
         tap("My attendance")
         heading("My attendance")
         phoneBack()
-        heading("Cockpit")
+        cockpit()
         // Walk R4: a supervisor has no Faces screen (P159), so no Faces card at all.
         absent("Faces missing")
         // Walk R12: the Chat card says the bar's number.
@@ -1550,7 +1558,7 @@ class ScreensTest {
         reach(compose.onNode(hasText("Chat") and hasText("unread", substring = true) and hasClickAction())).performClick()
         place(Place.CHAT).assertIsSelected()
         phoneBack()
-        heading("Cockpit")
+        cockpit()
         place(Place.COCKPIT).assertIsSelected()
         day(Day.SUPERVISOR)
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.
@@ -1937,7 +1945,8 @@ class ScreensTest {
                 AppFrame(FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = inbox), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
             }
         }
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Marked 0 of 10. Not sent yet.").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Workers marked. Not sent yet.").fetchSemanticsNodes().isNotEmpty() }
+        shown("0 / 10")
         shown("Mobile Attendance QA")
         // The team's one rejected entry; the person's own rejected check-in is in My attendance (walk R9).
         shown("1 entry was rejected.")
@@ -2034,31 +2043,37 @@ class ScreensTest {
         // The supervisor's card says the bar's Inbox number (the stand-in's list).
         shown("Waiting for fingerprint")
         heading("${standInWaiting(java.time.LocalDateTime.now())} waiting")
-        // Staff decide nothing: the card says so plainly and has no button.
+        // Staff decide nothing: no vault card at all (design C1: only when approvals are pending); "Up to date." covers it.
         day(Day.STAFF)
-        heading("Nothing waiting") // the card's figure, not the stand-in's capsule of that name
-        shown("Nothing waits for your decision.")
-        assertEquals(0, compose.onAllNodes(hasText("Open Inbox") and hasClickAction()).fetchSemanticsNodes().size)
+        shown("Up to date.")
+        absent("Waiting for fingerprint")
+        absent("Nothing waits for your decision.")
+        absent("Open Inbox")
+        // Only the stand-in's capsule of that name is left.
+        assertEquals(0, compose.onAllNodes(hasText("Nothing waiting") and !androidx.compose.ui.test.isSelectable()).fetchSemanticsNodes().size)
         // Something waits: the count, its kind, the button. Never an amount (the Inbox stand-in has payments).
         day(Day.PROJECT_MANAGER)
         heading("8 waiting")
         shown("To decide: 8 waiting, the oldest for 2 h.")
         absent("₹")
         absent("Sign")
-        // No connection: nothing is claimed.
+        // No connection: nothing is claimed, under a plain label; the card's button reads again.
         day(Day.OFFLINE)
         shown("Not known")
         shown("No connection. The number shows when the phone is connected again.")
-        shown("Offline")
+        absent("Waiting for fingerprint")
+        // The pill of the first row, and the card's label.
+        assertEquals(2, compose.onAllNodesWithText("Offline").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodes(hasText("Open Inbox") and hasClickAction()).fetchSemanticsNodes().size)
-        // The tasks card: the bar's number at the right of its heading, and one tap to Tasks; Back returns to Cockpit.
+        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        // The tasks card: its own title with the bar's number at its right, and one tap to Tasks; Back returns to Cockpit.
         day(Day.SUPERVISOR)
         shown("Online")
-        reach(compose.onNode(hasText("Tasks Today"))).assertIsDisplayed()
+        reach(compose.onNode(hasText("Tasks Today") and hasClickAction())).assertIsDisplayed()
         tap("Open all tasks")
         place(Place.TASKS).assertIsSelected()
         phoneBack()
-        heading("Cockpit")
+        cockpit()
     }
 
     /** Walk R12: with the keyboard open on a phone the bottom bar goes, so the screen keeps its room; a rail stays. */

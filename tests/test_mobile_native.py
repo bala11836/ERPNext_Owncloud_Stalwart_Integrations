@@ -226,12 +226,20 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(len(made_up), 3)
         self.assertTrue(made_up[0].startswith('else mutableStateMapOf'), made_up[0])
         # Walk R2: with the server's Inbox the stand-in's Inbox number is never put in.
-        self.assertIn(".filterKeys { it != Place.INBOX || state.inbox == null }", made_up[0])
+        # ... nor, with the server's Tasks, the stand-in's Tasks number.
+        self.assertIn(".filterKeys { (it != Place.INBOX || state.inbox == null) && (it != Place.TASKS || state.tasks == null) }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
-        self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })', frame)
+        self.assertIn('{ if (state.testBuild && state.tasks == null) TestParts.counts(', made_up[2])
+        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
-        self.assertIn('val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }', frame)
+        # The frame keeps the list it read: the bar's number is its size, and Cockpit's vault card counts the same list.
+        self.assertIn('val inboxOrder = remember { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }', frame)
+        # Tasks: the frame's one light reading (`mine` alone) is the bar's number and Cockpit's; unreadable: no number.
+        self.assertIn('tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })', frame)
+        self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (tasksRead.done) counts.remove(Place.TASKS)', frame)
+        self.assertIn('val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect', frame)
+        tasks_server = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
+        self.assertIn('fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))', tasks_server)
         # An older answer never overwrites a newer one (review of 460c9ba).
         self.assertIn('        if (ticket <= used) return\n        used = ticket\n        use(n)', frame)
         # A real build's TestParts has no numbers at all.
@@ -244,7 +252,7 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertIn(owner, line)
         # Inbox's other number is the server's own list (walk R2).
         self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'count = inboxOrder' in line]), 1)
-        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 8)
+        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 9)
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):
         # Two settings may switch the fingerprint off: for a person's own request (B33) and for small task steps (B50).
@@ -682,7 +690,15 @@ class MobileNativeTests(unittest.TestCase):
         # opened from a card is drawn over Cockpit.
         self.assertIn('Place.COCKPIT -> when {\n                    tool != null -> more()', frame)
         # Design stage 2: the vault card counts the server's Inbox list (the bar's number) and the tasks card the server's tasks.
-        self.assertIn('state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit, inbox = state.inbox?.let { it to inboxOrder }, tasks = state.tasks?.let { it.first to settings.tasksCount })', frame)
+        # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
+        self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
+                      '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
+                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ },\n                    )', frame)
+        # Cockpit itself reads neither Inbox nor Tasks.
+        self.assertNotRegex(screen, r'ServerInbox|ServerTasks|\.list\(\)|\.book\(\)|ReadOrder')
+        # The vault card only when something waits or the count is not known; never "Waiting for fingerprint" then.
+        self.assertIn('count == 0 -> null', rules.split('fun vault(')[1].split('\n    }')[0])
+        self.assertEqual(rules.count('"Waiting for fingerprint"'), 1)
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
         vault = rules.split('fun vault(')[1].split('\n    }')[0]
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
@@ -803,7 +819,7 @@ class MobileNativeTests(unittest.TestCase):
         # A mark whose alert arrived again after the reading began is skipped.
         self.assertIn('if ((changedAt[mark] ?: 0L) > known.generation) continue', center)
         # The frame reads the number on every change, after a short wait so a burst is one reading, in order ...
-        self.assertIn('LaunchedEffect(state.inbox, inboxChanged) {', frame)
+        self.assertIn('LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload) {', frame)
         self.assertIn('if (inboxChanged != 0) delay(INBOX_BURST_MS)', frame)
         self.assertIn('internal const val INBOX_BURST_MS = 500L', frame)
         self.assertLess(frame.index('if (inboxChanged != 0) delay(INBOX_BURST_MS)'), frame.index('val ticket = inboxOrder.start()'))

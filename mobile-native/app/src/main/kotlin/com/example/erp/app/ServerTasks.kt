@@ -70,6 +70,13 @@ class ServerTasks(private val reader: Transport, writer: Transport, tracer: Trac
         return book to if (book == null) Tasks.unread(replies) else ""
     }
 
+    /**
+     * `mine` alone: the person's own lists and the server's day, which is all that the bar's number and Cockpit's
+     * "Tasks Today" count (B51: overdue, due today, to confirm). Never `board` or `people`: the book it answers has no
+     * team list and nobody to give a task to, so it is for counting only. Null: `mine` could not be read.
+     */
+    fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))
+
     /** `task`: the task's own page with its history and the actions allowed now (R86). */
     fun open(name: String): Opened = read(Tasks.TASK, mapOf("name" to name)).let { (reply, fields) -> Tasks.opened(reply, fields) }
 

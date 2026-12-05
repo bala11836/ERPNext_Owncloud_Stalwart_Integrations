@@ -375,11 +375,14 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? =
     }
 }
 
-/** A capsule that names where a card leads. A picture of a button only: the card around it is the one tap target. */
+/**
+ * A capsule that names where a card leads, 48 dp high as the design's tonal pill. A picture of a button only: the card
+ * around it is the one tap target.
+ */
 @Composable
 fun Capsule(label: String, modifier: Modifier = Modifier) {
     Surface(modifier, shape = RoundedCornerShape(50), color = Look.Soft, contentColor = Look.Accent, border = BorderStroke(Look.LineWidth, Look.Accent)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelMedium)
             Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
         }
@@ -388,7 +391,8 @@ fun Capsule(label: String, modifier: Modifier = Modifier) {
 
 /**
  * The vault card (design stage 2): the one dark card of a page. A small [label] with, when something is urgent, a
- * [chip] (a mark and words) at its right; the large [figure]; the [lines] under it; and one wide button. It shows
+ * [chip] (a mark and words) at its right; the large [figure]; the [lines] under it; and one button, a white pill as
+ * wide as the card (the design's own shape for it). It shows
  * counts and urgency only. With large text the chip moves under the label. Its line makes it stand off the page in
  * the night look, where the vault and the page are both dark.
  */
@@ -396,7 +400,7 @@ fun Capsule(label: String, modifier: Modifier = Modifier) {
 fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modifier = Modifier, chip: String? = null, action: Pair<String, () -> Unit>? = null, actionIcon: Int? = null) {
     val shape = RoundedCornerShape(Look.Vault)
     Surface(modifier.fillMaxWidth(), shape = shape, color = Look.VaultTop, contentColor = Look.OnVault, border = BorderStroke(Look.LineWidth, Look.Line), shadowElevation = Look.Shadow * 2) {
-        Column(Modifier.background(Brush.verticalGradient(listOf(Look.VaultTop, Look.VaultBottom))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.background(Brush.verticalGradient(listOf(Look.VaultTop, Look.VaultBottom))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelMedium, color = Look.OnVaultMuted)
                 if (chip != null) {
@@ -412,10 +416,10 @@ fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modi
             for (line in lines) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.OnVaultMuted)
             if (action != null) {
                 Button(
-                    action.second, Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(50),
+                    action.second, Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = Look.VaultAction, contentColor = Look.OnVaultAction),
                 ) {
-                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 10.dp))
+                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
                     Text(action.first, style = MaterialTheme.typography.labelLarge)
                 }
             }

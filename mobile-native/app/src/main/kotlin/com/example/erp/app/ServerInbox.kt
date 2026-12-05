@@ -159,6 +159,8 @@ fun ServerInboxScreen(
     refresh: Int = 0,
     /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
     onPresence: ((String) -> Unit)? = null,
+    /** Opens the Verify my number tool, whose list has the number checks waiting (P184); null when this person has no such tool. */
+    onNumber: (() -> Unit)? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
@@ -242,6 +244,11 @@ fun ServerInboxScreen(
             onPresence(found.name)
             return@LaunchedEffect
         }
+        if (found != null && Approvals.lead(found.doctype) == Lead.NUMBER && onNumber != null) {
+            onJumped()
+            onNumber()
+            return@LaunchedEffect
+        }
         open = found
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
@@ -265,7 +272,15 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (Approvals.lead(row.doctype) == Lead.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = {
+                note = null
+                val lead = Approvals.lead(row.doctype)
+                when {
+                    lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
+                    lead == Lead.NUMBER && onNumber != null -> onNumber()
+                    else -> open = row
+                }
+            })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
@@ -349,7 +364,7 @@ private fun ItemView(
     }
 
     // A tap no browser took says so ([NO_BROWSER]), never nothing.
-    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
+    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE && item.doctype != Approvals.NUMBER_CHECK }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)

@@ -165,6 +165,7 @@ class ApprovalsTest {
     @Test
     fun w5_theAppsOwnPlaceForADocumentType() {
         assertEquals(Lead.PRESENCE, Approvals.lead(Approvals.PRESENCE))
+        assertEquals(Lead.NUMBER, Approvals.lead(Approvals.NUMBER_CHECK))
         assertEquals(Lead.INBOX, Approvals.lead(Approvals.ATTENDANCE))
         for (type in listOf(Approvals.EXCEPTION, "Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
     }

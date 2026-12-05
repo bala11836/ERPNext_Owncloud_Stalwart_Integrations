@@ -290,7 +290,7 @@ class Account(
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
         // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
-        val second = renew(first, mine, serverSaid = true) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
+        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
@@ -310,7 +310,7 @@ class Account(
         val first = usable(mine) ?: return Fetched.Refused(401, null)
         val got = http.fetch(first.access, method, args, part, size, id(), progress)
         if (got !is Fetched.Refused || got.status != 401) return got
-        val second = renew(first, mine, serverSaid = true) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
+        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress)
         if (again is Fetched.Refused && again.status == 401) ended(mine)
@@ -329,7 +329,7 @@ class Account(
      * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
      * [serverSaid]: the server refused the token (a 401); false when only the phone's clock says the token is due.
      */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean): Tokens? = synchronized(renewing) {
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true): Tokens? = synchronized(renewing) {
         val http = http ?: return null
         // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
         if (generation != mine) return null

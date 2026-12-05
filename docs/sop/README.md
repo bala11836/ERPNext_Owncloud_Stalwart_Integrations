@@ -176,7 +176,7 @@ private companion.
 | # | Procedure | Who | When | Status | SOP | Private |
 |---|---|---|---|---|---|---|
 | K1 | The company's list of chat spaces and rooms; what the bot keeps by itself | owner decides; admin | new office or site, quarterly | in use | [chat spaces and rooms](chat-spaces-and-rooms.md) | yes |
-| K2 | Communicating with outsiders through the company bot; the front desk; room members | outside-room members, front desk, admin | every outside message | designed | [outside communication](outside-communication.md) | yes |
+| K2 | Communicating with outsiders through the company bot; the front desk; room members | outside-room members, front desk, admin, operator | every outside message; a change of rooms, members or the secret | first part built, not deployed | [outside communication](outside-communication.md) | yes |
 
 ### L. Files, links, numbers and letters (owner, 4 December 2026)
 

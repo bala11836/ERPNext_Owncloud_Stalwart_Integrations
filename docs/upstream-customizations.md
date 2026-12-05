@@ -58,6 +58,7 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [HRMS (Frappe HR)](#hrms-frappe-hr)
 - [India Compliance](#india-compliance)
 - [Chat (Synapse and the Matrix Authentication Service)](#chat-synapse-and-the-matrix-authentication-service)
+- [Telegram Bot API (outside communication)](#telegram-bot-api-outside-communication)
 - [Insights](#insights)
 - [Payment apps and India Payroll](#payment-apps-and-india-payroll)
 - [authentik](#authentik)
@@ -1246,7 +1247,7 @@ configuration we write (`integrations/chat/configure.py`).
 ### CHAT-4 The business system's bot; invitations accepted automatically
 
 - **What and why:** an application service registration (`bridge.yaml`) for one user, `@erp`, with the aliases
-  `#site-…`, `#team-…` and `#notices-…`, and no call-back address; `auto_accept_invites` for invitations from this server. The
+  `#site-…`, `#team-…`, `#notices-…`, `#space-…`, `#room-…` and (P178) `#outside-…`, and no call-back address; `auto_accept_invites` for invitations from this server. The
   bot puts people into rooms by inviting them, so nothing holds an admin token. (A client of the authentication
   service cannot get Synapse's admin scope; tried on the test site, 27 November 2026.)
 - **How:** `integrations/chat/configure.py` (`bridge`, `homeserver`).
@@ -1429,6 +1430,28 @@ configuration we write (`integrations/chat/configure.py`).
   already exists (it checks their own server's OpenID answer); only our people can start one. Our server talks to
   no other server, and call rooms have names nobody outside sees. The application-service mode above closes it.
 
+### CHAT-12 The outside rooms: threads, and reading what members wrote (P178)
+
+- **What and why:** the business system's bot (CHAT-4) also keeps one room per department for communication with
+  outsiders and a front desk room. It posts an outsider's messages as a thread, and every minute reads what
+  members wrote since its last run, to send a member's reply to the outsider. The chat server never calls the
+  business system. The bot's registration reserves the addresses `#outside-…` for it.
+- **How:** `erpnext_drive_integrations/outside_chat/rooms.py`; `erpnext_drive_integrations/chat_rooms/matrix.py`
+  (`send`, `messages`, `position`, `creator`); `integrations/chat/configure.py` (`bridge`: the alias pattern).
+- **Relies on (Synapse's client interface):** `GET /rooms/{room}/messages` with `dir=b&limit=1` answering a
+  `start` mark for "now", and with `dir=f&from=<mark>` and a filter of types answering the messages after it and
+  an `end` mark; a thread being a message with `m.relates_to` of `rel_type` `m.thread`; an edit carrying
+  `m.new_content`; the room's first state entry (`m.room.create`) naming who made it as its `sender`; a repeated
+  `PUT …/send/…/{key}` with the same key answering the same message; room rules with `invite`, `kick` and
+  `state_default` at 100 keeping members from inviting.
+- **Made against:** Synapse 1.166.0. **Not tried on a server yet** (offline tests only, 5 December 2026).
+- **Upgrade:** **re-check:** **silent** if the marks or the filter change (members' replies would stop reaching
+  outsiders, or be read twice: the log's chat-server ID stops a second sending); **silent** if a client stops
+  sending replies as threads (the bot would answer "write inside a thread"); **loud** if the registration format
+  changes.
+- **Tests:** `tests/test_outside_chat.py`, `tests/test_chat_rooms.py` (the reserved address); live: a member's
+  reply in a thread reaches a test recipient; a person added by hand is removed at the next run.
+
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
 - **What:** `/_matrix`, `/_synapse/client` and `/_synapse/mas` go to Synapse; `/_matrix/client/*/login`, `logout`
@@ -1437,6 +1460,34 @@ configuration we write (`integrations/chat/configure.py`).
 - **How:** `tools/prepare_ingress.py` (test site). Production route file: not written yet.
 - **Upgrade:** **re-check:** **silent** if upstream adds a delegated path (sign-in from an app then fails).
 - **Tests:** `tests/test_chat_stack.py`.
+
+## Telegram Bot API (outside communication)
+
+A service we call, not software we run or change. Nothing of Telegram's is installed. Listed because the bot
+relies on behaviour only Telegram controls.
+
+### TELEGRAM-1 What the company bot relies on (P178)
+
+- **What and why:** the company's bot for short communication with outsiders
+  (`erpnext_drive_integrations/outside_chat/`). Telegram delivers the bot's updates to the business system and the
+  bot answers with `sendMessage`.
+- **Relies on (Bot API, as documented on 5 December 2026):**
+  - `setWebhook` with `secret_token`: Telegram then sends that value in the header
+    `X-Telegram-Bot-Api-Secret-Token` with every call. This is the only proof that a call comes from Telegram.
+  - a contact shared with a `request_contact` button carries `contact.user_id` equal to the sender's `from.id`;
+    this is the only proof that a number is the sender's own.
+  - in a private chat `chat.id` equals the user's id; a bot cannot write to someone who has not started it
+    (answered 403).
+  - `edited_message` for an outsider's edit, with the same `message_id`; `callback_query` for a menu button;
+    `allowed_updates` limiting what is delivered; an update is delivered again until it is answered 200.
+  - the bot's token is part of the address of every call (`/bot<token>/<method>`), so the module never puts an
+    address or a library's error text into a log.
+- **Not tried against Telegram yet** (offline tests only). To prove on the test site: the header and the contact
+  share on a real phone; what the bot is told when an outsider deletes a message (as far as known: nothing).
+- **Upgrade:** **re-check** when Telegram announces a Bot API change (there is no version we pin): **silent** if
+  the contact share stops carrying the user id (every share would be refused: nobody could verify); **loud** if
+  the header changes (every call refused, and the admin alerted about wrong secrets).
+- **Tests:** `tests/test_outside_chat.py`.
 
 ## Insights
 

@@ -24,8 +24,9 @@ _configured = frappe.conf.get("cloud_features") or {}
 def _values(value):
     return list(value) if isinstance(value, (tuple, list)) else [value]
 
-# Features that are off unless cloud_features switches them on (true): our own link page (P182).
-_OFF_UNLESS_ON = ("file_links",)
+# Features that are off unless cloud_features switches them on (true): our own link page (P182) and the company
+# Telegram bot for outsiders (P178).
+_OFF_UNLESS_ON = ("file_links", "outside_chat")
 
 def _feature_enabled(name, configured):
     """cloud_features switch for one feature; `custom_hr` was called `field` before, and that key still counts.
@@ -38,7 +39,7 @@ def _feature_enabled(name, configured):
 # features are switched off.
 _ALWAYS = {"pay": "erpnext_drive_integrations.custom_hr.pay_hooks",
            "presence": "erpnext_drive_integrations.custom_hr.presence_hooks"}
-for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "phone_app", "file_links", "pay", "presence"):
+for _feature in ("portal", "custom_hr", "onboarding", "drive_store", "chat_rooms", "mobile_push", "notifications", "team_tasks", "admin_alerts", "phone_app", "file_links", "outside_chat", "pay", "presence"):
     if _feature not in _ALWAYS and not _feature_enabled(_feature, _configured):
         continue
     _fragment = import_module(_ALWAYS.get(_feature) or f"erpnext_drive_integrations.{_feature}.hooks")

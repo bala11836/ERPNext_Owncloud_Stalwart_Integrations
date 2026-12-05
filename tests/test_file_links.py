@@ -849,7 +849,7 @@ class SwitchedOff(Site):
         self.assertFalse(enabled('file_links', {'file_links': 1}))
         self.assertTrue(enabled('file_links', {'file_links': True}))
         self.assertTrue(enabled('drive_store', {}), 'the other features keep their default')
-        self.assertIn('"phone_app", "file_links", "pay"', source, 'it is in the feature loop')
+        self.assertIn('"phone_app", "file_links", ', source, 'it is in the feature loop')
         self.assertIn('File Links', (APP / 'modules.txt').read_text(encoding='utf-8').splitlines())
 
 

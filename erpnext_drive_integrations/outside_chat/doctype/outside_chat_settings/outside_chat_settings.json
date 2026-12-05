@@ -1,0 +1,101 @@
+{
+ "doctype": "DocType",
+ "name": "Outside Chat Settings",
+ "module": "Outside Chat",
+ "engine": "InnoDB",
+ "creation": "2026-12-05 22:00:00.000000",
+ "modified": "2026-12-05 22:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "issingle": 1,
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "description": "The numbers of outside communication through the company bot (P178). Admin only; every change is kept in the versions (who, what, when). Defaults and ranges are in outside_chat/rules.py; the bot's token and secret are not settings: they are in the private site config.",
+ "field_order": [
+  "webhook_calls_per_minute",
+  "inbound_per_sender_minute",
+  "text_max_chars",
+  "menu_choice_hours",
+  "delivery_tries",
+  "refused_calls_before_alert",
+  "default_country_code",
+  "pull_events_per_run"
+ ],
+ "fields": [
+  {
+   "fieldname": "webhook_calls_per_minute",
+   "fieldtype": "Int",
+   "label": "Calls the bot's address accepts in a minute",
+   "default": "600",
+   "reqd": 1,
+   "description": "60 to 6000. More calls than this in a minute are refused (rate_limited); Telegram sends them again."
+  },
+  {
+   "fieldname": "inbound_per_sender_minute",
+   "fieldtype": "Int",
+   "label": "Messages one outsider may send in a minute",
+   "default": "20",
+   "reqd": 1,
+   "description": "5 to 120. Messages above it are dropped unread; the outsider is told once and the admin at most once an hour."
+  },
+  {
+   "fieldname": "text_max_chars",
+   "fieldtype": "Int",
+   "label": "Longest message sent to an outsider (characters)",
+   "default": "3500",
+   "reqd": 1,
+   "description": "200 to 4000. A longer message is not sent; the bot says so in the thread. Telegram's own limit is 4096."
+  },
+  {
+   "fieldname": "menu_choice_hours",
+   "fieldtype": "Int",
+   "label": "Hours a department chosen from the menu stays chosen",
+   "default": "12",
+   "reqd": 1,
+   "description": "1 to 168. Counted from the outsider's last message to that department; after it the menu is shown again."
+  },
+  {
+   "fieldname": "delivery_tries",
+   "fieldtype": "Int",
+   "label": "Tries to pass a message on before it is reported as not delivered",
+   "default": "5",
+   "reqd": 1,
+   "description": "1 to 20. One try a minute."
+  },
+  {
+   "fieldname": "refused_calls_before_alert",
+   "fieldtype": "Int",
+   "label": "Calls with a wrong secret in ten minutes before the admin is told",
+   "default": "5",
+   "reqd": 1,
+   "description": "1 to 100."
+  },
+  {
+   "fieldname": "default_country_code",
+   "fieldtype": "Int",
+   "label": "Country code of numbers written without one",
+   "default": "91",
+   "reqd": 1,
+   "description": "1 to 999. Used only to read the numbers kept on suppliers, customers and contacts."
+  },
+  {
+   "fieldname": "pull_events_per_run",
+   "fieldtype": "Int",
+   "label": "Room messages read in one run, per room",
+   "default": "200",
+   "reqd": 1,
+   "description": "50 to 1000. The rest is read at the next run, a minute later."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "report": 1
+  }
+ ]
+}

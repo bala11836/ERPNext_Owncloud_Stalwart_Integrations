@@ -36,7 +36,12 @@
   "number_check_tries_day",
   "number_check_inbound_per_sender_hour",
   "number_check_receiver_beat_minutes",
-  "number_check_receivers_max"
+  "number_check_receivers_max",
+  "vendor_check_section",
+  "vendor_check_tries_day",
+  "vendor_check_per_address_hour",
+  "vendor_check_status_per_address_hour",
+  "vendor_check_token_minutes"
  ],
  "fields": [
   {
@@ -212,6 +217,43 @@
    "default": "5",
    "reqd": 1,
    "description": "1 to 10; default 5."
+  },
+  {
+   "fieldname": "vendor_check_section",
+   "fieldtype": "Section Break",
+   "label": "Vendor number check (P184)"
+  },
+  {
+   "fieldname": "vendor_check_tries_day",
+   "fieldtype": "Int",
+   "label": "Vendor number check: checks per typed number in a day",
+   "default": "5",
+   "reqd": 1,
+   "description": "3 to 10; default 5."
+  },
+  {
+   "fieldname": "vendor_check_per_address_hour",
+   "fieldtype": "Int",
+   "label": "Vendor number check: checks per internet address in an hour",
+   "default": "20",
+   "reqd": 1,
+   "description": "5 to 200; default 20."
+  },
+  {
+   "fieldname": "vendor_check_status_per_address_hour",
+   "fieldtype": "Int",
+   "label": "Vendor number check: status polls per internet address in an hour",
+   "default": "600",
+   "reqd": 1,
+   "description": "120 to 3600; default 600."
+  },
+  {
+   "fieldname": "vendor_check_token_minutes",
+   "fieldtype": "Int",
+   "label": "Vendor number check: minutes a verified number may be attached",
+   "default": "60",
+   "reqd": 1,
+   "description": "10 to 1440; default 60."
   }
  ],
  "permissions": [

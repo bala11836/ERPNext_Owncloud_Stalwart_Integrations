@@ -12,4 +12,6 @@ scheduler_events = {
 after_migrate = ["erpnext_drive_integrations.phone_app.cockpit.ensure_default_cards",
                  "erpnext_drive_integrations.phone_app.number_check.ensure_role"]
 # P82 (#225 L9): the phone sign-up's invitation address, when it opens in a browser (www/erp_mobile_invite).
-website_route_rules = [{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mobile_invite'}]
+website_route_rules = [{'from_route': '/erp-mobile-invite', 'to_route': 'erp_mobile_invite'},
+                       # P184: the vendor's number check page (open; calls phone_app/vendor_check.py).
+                       {'from_route': '/verify-my-number', 'to_route': 'verify_my_number'}]

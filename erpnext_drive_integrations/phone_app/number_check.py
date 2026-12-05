@@ -89,7 +89,7 @@ def choose_receiver(user):
     rows = receivers(state=rules.CONFIRMED)
     if not rows:
         refuse('The number check is not set up on this site. Tell the admin.', 'number_check_not_configured')
-    last = latest(user)
+    last = latest(user) if user else None   # a vendor's check has no person: nothing to avoid
     now = now_datetime()
     options = [dict(row, last_heard=_heard_at(row),
                     last_used_at=get_datetime(row['last_used_at']) if row.get('last_used_at') else None)
@@ -471,7 +471,7 @@ def receive(sender, text, received_at=None, receiver=None):
         elif outcome == rules.WRONG_NUMBER:
             doc.sender_seen = rules.mask(sender)
         _save(doc)
-        if outcome == rules.MATCHED:
+        if outcome == rules.MATCHED and doc.user:   # a vendor's check has no person and no Inbox item
             settle(doc.user)
         return outcome
     return None
@@ -532,8 +532,8 @@ def pending():
     for row in frappe.get_all(DOCTYPE, filters={'state': ['in', [rules.EXPIRED, rules.WRONG_NUMBER, rules.WAITING]],
                                                 'requested_at': ['>=', since]},
                               fields=['name', 'user', 'requested_at']):
-        user = row['user']
-        if user in seen:
+        user = row.get('user')
+        if not user or user in seen:   # a vendor's check has no person to call
             continue
         seen.add(user)
         employee, number = person(user)

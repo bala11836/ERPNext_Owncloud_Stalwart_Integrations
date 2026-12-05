@@ -50,6 +50,9 @@ NONE = 'none'
 APP_STATE = {WAITING: 'waiting', MATCHED: 'matched', EXPIRED: 'expired', WRONG_NUMBER: 'wrong_number',
              IN_PERSON: 'matched'}
 SMS, PERSON = 'sms', 'in_person'   # how a number was verified (`how` in the app's answer)
+STAFF, VENDOR = 'Staff', 'Vendor'  # a check's kind: a person of ours (the number on their record), or a vendor's typed number
+KINDS = (STAFF, VENDOR)
+TOKEN = re.compile(r'[A-Za-z0-9_-]{20,64}')   # the opaque token a vendor's page holds for its check
 
 ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'   # 32 symbols: no 0, 1, I or O
 CODE_LENGTH = 8
@@ -169,6 +172,45 @@ def may_verify_in_person(actor, is_admin, checkers, same_human):
         return ('Nobody verifies their own number.', 'own_request')
     if not is_admin and actor not in (checkers or ()):
         return ('Only the person\'s project manager or the admin records this.', 'not_allowed')
+    return None
+
+
+def token_digest(secret, token):
+    """What a vendor's check keeps of its opaque token: a keyed hash, so a reader of the record cannot use the token."""
+    return hmac.new(_key(secret, 'number-check-token'), str(token).encode(), hashlib.sha256).hexdigest()
+
+
+def token_ok(value):
+    """The token as given, or None when it cannot be one (so nothing is looked up for it)."""
+    return value if isinstance(value, str) and TOKEN.fullmatch(value) else None
+
+
+def sms_link(to, text):
+    """The `sms:` link that opens a phone's SMS app with the receiving number and the text filled in."""
+    from urllib.parse import quote
+    return f'sms:{to}?body={quote(text, safe="")}'
+
+
+def vendor_state(state, expires_at, matched_at, now, token_minutes, attached):
+    """What a vendor's page is told: (`state`, `usable`). `usable` is true only for a matched check whose token has
+    not run out and has not been attached yet."""
+    shown = shown_state(state, expires_at, now)
+    usable = (state == MATCHED and not attached and matched_at is not None
+              and (now - matched_at).total_seconds() <= int(token_minutes) * 60)
+    return shown, usable
+
+
+def attach_problem(state, matched_at, now, token_minutes, attached, number_, invited, already):
+    """Why a verified number cannot be attached to an onboarding record, as (sentence, code), or None. Once per
+    check and once per record, within the token's time, and for an invited vendor only the invited number."""
+    if state != MATCHED or matched_at is None:
+        return ('This number is not verified.', 'not_verified')
+    if attached or already:
+        return ('This number was attached already.', 'already_attached')
+    if (now - matched_at).total_seconds() > int(token_minutes) * 60:
+        return ('The check is too old. Verify the number again.', 'token_expired')
+    if invited and not same_number(invited, number_):
+        return ('This is not the number the invitation was made for.', 'number_mismatch')
     return None
 
 

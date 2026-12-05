@@ -6,6 +6,53 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### A vendor's mobile number is checked from a web page, without the app; the verified number can reach vendor onboarding (P184, vendors)
+
+- **Owner (4 December 2026):** vendors verify their number with Telegram contact sharing, "otherwise the same reverse
+  SMS from a web page (a QR code takes a computer user to their phone)"; a landline or a foreign number is called by
+  a staff member and recorded. **Owner's go of 5 December 2026: keep building the agreed plan** (the vendor half of
+  P184; the staff half is in the entries below).
+- **Decision:**
+  - **A public page** `/verify-my-number` on the ERP host: the vendor types the mobile number; the page shows the
+    receiving number and the text, an `sms:` link that opens the SMS app filled in, and a QR code of the same link
+    for a person on a computer (the existing `app_release.qr_svg`, no new library). It polls until matched, expired
+    or wrong number.
+  - **Two open calls** in their own file, `phone_app/vendor_check.py` (`start`, `status`), POST only and not in the
+    phone app's contract (`api.py` is unchanged). The number typed is the number checked: the SMS must come from
+    exactly it. The check is a Phone Number Check of kind Vendor with no user; the receivers, their choice, the
+    code and the match are the staff flow's, unchanged.
+  - **The token:** the page holds an opaque random token; the record keeps only a keyed hash. The status answer
+    never carries the code (it is in the start answer only, which the page shows once).
+  - **Limits**, all settings: per typed number and day, per internet address and hour, status polls per address and
+    hour, and the minutes after the match in which the verified number may be attached.
+  - **Reaching onboarding:** `onboarding/mobile_check.attach_number(key, check)` attaches a matched check to the
+    Vendor Onboarding record of the onboarding link, once per check and once per record, within the time limit; for
+    an invited vendor only the invited number. The record keeps the number, when and how (three read-only fields).
+  - **The open route:** the page and the two calls pass the sign-in gateway by exact path and method
+    (`cloud-native-vendor-check-page`, `-start`, `-status`), as the sign-up's open calls do.
+- **Why this shape:**
+  - **A vendor has no number on record**, so the typed number is checked; the only thing the check proves is that
+    the person typing also holds that phone.
+  - **Own file, not `api.py`:** these calls are for the internet, not the signed-in app; the contract fingerprint
+    stays as it is.
+  - **Per-number limits cost something:** anyone can use up another number's tries for the day. Accepted: the cost
+    of a check is an SMS the person sends, not one we send, so the limit protects the receivers and the log, not
+    money.
+  - **The attach call is not open yet** (not in the respond host's list of guest calls): the vendor form has no
+    step for it, and an open call without a form would be a surface with no use.
+- **Settings** (Phone Sign-up Settings): `vendor_check_tries_day` 5 (3 to 10), `vendor_check_per_address_hour` 20
+  (5 to 200), `vendor_check_status_per_address_hour` 600 (120 to 3600), `vendor_check_token_minutes` 60 (10 to 1440).
+- **Not built:** the vendor form's step and the respond host's route for `attach_number`; the public QR's short
+  request that the purchase team must accept before any vendor record, with its limits and duplicate flags; the
+  personal QR for an invited vendor; Telegram contact sharing (another build); a landline or foreign number
+  recorded by staff (a note in the SOP only); asking again on a new phone; padding of answer times (no answer tells
+  whether a number is known).
+- **Where:** [SOP](sop/vendor-number-check.md); `phone_app/vendor_check.py`, `phone_app/number_check_rules.py`,
+  `phone_app/number_check.py` (a vendor check has no person), `phone_app/signup_rules.py` (settings), the records
+  Phone Number Check and Vendor Onboarding, `www/verify_my_number.*`, `onboarding/mobile_check.py`,
+  `deployment/config/proxy/cloud-native-clients.yaml`, `tests/test_vendor_number_check.py`, the module README.
+  AI-assisted by Claude Code.
+
 ### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
 
 - **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it

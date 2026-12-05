@@ -21,6 +21,8 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
   `refuse`, and the re-key's `rekey_request`, `rekey_cue`, `rekey_face`, `confirm_rekey`), also part of the contract
   fingerprint; `signup.py` (on the site), `signup_rules.py` (the rules without
   Frappe, with every default and range) and `signup_authentik.py` (the sign-in service's API).
+- `vendor_check.py` and `www/verify_my_number.*`: a vendor's number check from a public web page (P184), two open
+  calls; see "A vendor's number check, without the app".
 - `number_check_rules.py` (the rules without Frappe) and `number_check.py` (on the site): the mobile number check by
   reverse SMS (P184). Its calls for the app are in `api.py` (`number_check_start`, `number_check_status`,
   `number_checks_pending`, `number_check_in_person`, a receiver phone's `number_check_receive` and
@@ -272,6 +274,10 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
 | `number_check_receiver_beat_minutes`: minutes between a receiver phone's check-ins; the admin is told after three missed ones | 5 | 1 to 30 | fifteen minutes of silence is more than a short loss of signal |
 | `number_check_receivers_max`: receiving numbers that may be on at once | 5 | 1 to 10 | a few share the load and stand in for one another |
+| `vendor_check_tries_day`: vendor number checks that may be started for one typed number in a day (P184) | 5 | 3 to 10 | a vendor needs one or two; a person cannot be told from someone typing another's number, so the number is limited |
+| `vendor_check_per_address_hour`: vendor number checks that may be started from one internet address in an hour | 20 | 5 to 200 | an office or a shared phone network may hold several vendors |
+| `vendor_check_status_per_address_hour`: status polls from one internet address in an hour | 600 | 120 to 3600 | the page polls every four seconds while it waits, up to the code's ten minutes, for several vendors at once |
+| `vendor_check_token_minutes`: minutes after the match in which the verified number may be attached to an onboarding record | 60 | 10 to 1440 | long enough to fill the first form; then the vendor verifies again |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
 The eight security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
@@ -333,6 +339,40 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
 - **Fixed in code:** the code is 8 characters without 0, 1, I and O; a used code stays used; one waiting code per
   person; at most five codes are looked up from one message.
 
+### A vendor's number check, without the app (P184)
+
+A vendor has no account and no number on record yet, so the number **typed** is the number checked: the SMS must come
+from exactly it. Everything else is the staff flow (same code, same receivers and choice, same match by the receiver
+phone's `number_check_receive`). Record: a Phone Number Check of `kind` Vendor, with no user, a `token_digest`
+and, once used, `attached_to` and `attached_at`.
+
+- **The page** `/verify-my-number` (`www/verify_my_number.*`, route rule in `hooks.py`), open, for a link or a public
+  QR code. The vendor types the number; the page shows the receiving number, the text, a button that opens the
+  phone's SMS app filled in (`sms:<number>?body=<text>`) and, for a person on a computer, a QR code of the same
+  link (drawn on the server by `custom_hr/app_release.qr_svg`; without its library the link and the text show
+  plainly). It polls `status` every four seconds until matched, expired or wrong number.
+- **Two open calls** (`vendor_check.py`; POST only; no cookie; the proxy lets exactly these paths and the page
+  through, `cloud-native-vendor-check-*` in `cloud-native-clients.yaml`):
+  - `start(mobile)` answers `check` (an opaque token, random, kept only as a keyed hash), `state`, `to`, `text`,
+    `sms`, `qr`, `expires_at`, `expires_in_s`. The code is in this answer only, in `text`. Refusals: `not_available`,
+    `rate_limited`, `mobile_invalid`, `number_check_not_configured`.
+  - `status(check)` answers `state` (`waiting`, `matched`, `expired`, `wrong_number`), `usable` (matched, not
+    attached, within `vendor_check_token_minutes`) and, while waiting, `expires_at`. Never the code. A token that
+    does not exist is `not_found`, the same for every wrong token.
+- **Limits:** per internet address and hour (`vendor_check_per_address_hour`), per typed number and day
+  (`vendor_check_tries_day`), polls per address (`vendor_check_status_per_address_hour`) and per check
+  (`status_per_install_hour`), and the existing limit on messages read per sender. The number is counted by a keyed
+  hash, never by itself. Whoever types another's number can use up that number's tries for the day: the limit holds
+  the cost; the vendor then tries tomorrow, or a staff member calls (SOP).
+- **Reaching onboarding:** `onboarding/mobile_check.attach_number(key, check)` (POST, the onboarding link's key and
+  the check's token) attaches a matched check once, once per record, within `vendor_check_token_minutes`; an invited
+  vendor (`invite_mobile` set) only with the invited number (`number_mismatch`). Refusals: `not_found`,
+  `not_verified`, `already_attached`, `token_expired`, `number_mismatch`. The Vendor Onboarding record keeps
+  `mobile_verified_number`, `mobile_verified_on`, `mobile_verified_how`; staff cannot change them. This call is not
+  yet open to the internet (see the decision log).
+- **Fixed in code:** a vendor check matches nothing but the typed number; a token attaches once. SOP:
+  [the vendor's number check](../../docs/sop/vendor-number-check.md).
+
 ## Tests
 
 Each file runs on its own, as CI runs them (`tools/run_unit_tests.py`): each fakes Frappe for itself, so the two do
@@ -342,8 +382,13 @@ not run together in one process.
     PYTHONPATH=. python tests/test_phone_app_cockpit.py
     PYTHONPATH=. python tests/test_phone_signup.py
     PYTHONPATH=. python tests/test_number_check.py
+    PYTHONPATH=. python tests/test_vendor_number_check.py
 
 ### Not tested here
+
+- the vendor page in a real browser and on a real phone (the `sms:` link opening the SMS app filled in on Android
+  and iPhone, the QR code scanned from a screen, the polling), the proxy routes of the page and its two calls on
+  production, and the attach call against a real onboarding form.
 
 The offline tests fake Frappe (`tests/test_phone_app_crash.py`, `tests/test_phone_app_cockpit.py`). These are checked
 on the test site:

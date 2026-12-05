@@ -1425,6 +1425,17 @@ re-checked on the test site from main before that release, and again for the fin
 - **Upgrade:** **re-check.** Loud (errors in worker logs).
 - **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked).
 
+### DRIVE-7a Downloads from a thin client saved into the person's Personal space (P190)
+
+- **What and why:** a thin client has no disk, so a download would be lost at the next start. Our Drive page script
+  (`integrations/drive/workspace.js`, `saveDownload`) accepts a file from the Desk and saves it in the person's own
+  Personal space, folder `Downloads`, with the person's own sign-in token (never overwriting: a taken name gets
+  " (2)", " (3)"). It uses Graph `/graph/v1.0/me/drive` for the space id and WebDAV `MKCOL` and `PUT` with
+  `If-None-Match: *` under `/dav/spaces/<id>/Downloads/`.
+- **Upgrade:** **re-check** on the test site with a made-up person: a file handed over appears in Personal, Downloads;
+  a second file of the same name becomes "name (2)"; the page's own token location (`oc_oAuth.user:`) is unchanged.
+- **Tests:** `tests/test_downloads_to_drive.py`.
+
 ### DRIVE-8 Settings that override oCIS defaults
 
 - **What:** start command `ocis init || true; exec ocis server`;

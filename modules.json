@@ -397,14 +397,16 @@
         "deployment/drive-clients.example.json",
         "deployment/native-clients-lock.json",
         "tools/prepare_native_drive_clients.py",
-        "tests/test_mail_picker.py"
+        "tests/test_mail_picker.py",
+        "tests/test_downloads_to_drive.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
         "tests/test_rebuild_templates.py",
-        "tests/test_mail_picker.py"
+        "tests/test_mail_picker.py",
+        "tests/test_downloads_to_drive.py"
       ],
       "upstream": [
         {

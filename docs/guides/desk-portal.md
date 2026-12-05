@@ -148,6 +148,17 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Code:** `erpnext_drive_integrations/bootstrap.py` (the field), `www/place_holder.py` (the list), the webmail
   overlay `auth/callback/page.tsx`.
 
+## Downloads on a thin client (P190; owner, 5 December 2026)
+
+- **What a person sees:** they download as usual (an Excel report, a PDF, a mail attachment). A few seconds later a
+  note says "Saved to Drive, Personal, Downloads: <file>". The file is in their own Drive folder `Downloads`; a name
+  already there gets " (2)".
+- **If it fails:** after three tries the note says it could not be saved and the file stays in the PC's memory until the
+  next start. Open Drive once (it signs in) and download again.
+- **Not for other computers:** on a normal computer the helper does not exist and the Desk does nothing.
+- **Code:** the helper `integrations/thinclient/rootfs/usr/local/sbin/thinclient-downloads`, the Desk's
+  `www/place_holder.html` (block "P190"), the Drive page `integrations/drive/workspace.js` (`saveDownload`).
+
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 
 | Icon | Number | Click |

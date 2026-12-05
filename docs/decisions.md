@@ -16,6 +16,19 @@ discussion that led to a decision is not repeated here.
   home. A sign-in window cannot be made to keep the Desk's bar: the mail sign-in needs the whole window.
 - **Where (SOP, guide):** `docs/sop/joiner-access.md`, `docs/guides/desk-portal.md`; register MAIL-4b.
 
+### Downloads on a thin client are saved into the person's Drive folder (P190)
+
+- **Owner (5 December 2026), "go B", and again after a colleague could not use a download on a thin client:** "fix
+  mail as well as the download"; reports and ledgers from the business system count as much as mail and chat files.
+- **Why:** the thin client's browser downloads into memory and shows "Download started. To see it, press Esc"; the file
+  cannot be opened and is lost at the next start.
+- **Decision:** a small helper on the machine (127.0.0.1 only, answers only the Desk's own address) lists finished
+  downloads; the Desk page hands each to a hidden Drive page, which saves it in the person's Personal space, folder
+  `Downloads`, with that person's own sign-in; the helper then removes the file. Nothing runs on computers whose
+  helper does not answer. A name already taken is never overwritten.
+- **Not caught:** a download that never reaches the browser's download folder, and files over 512 MB.
+- **Where (SOP, guide):** `docs/guides/desk-portal.md`; register DRIVE-7a; no manual step: nothing to operate.
+
 ## 2026-12-05
 
 ### Frappe's MCP endpoint is off (P187)

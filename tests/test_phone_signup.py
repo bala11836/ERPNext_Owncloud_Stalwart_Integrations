@@ -457,6 +457,11 @@ class Rules(unittest.TestCase):
         cases = ((rules.email, 'not-an-address', 'email_invalid'), (rules.mobile, '12345', 'mobile_invalid'),
                  (lambda v: rules.name(v, True), '', 'name_invalid'),
                  (lambda v: rules.name(v, True), 'R2D2', 'name_invalid'),
+                 (lambda v: rules.name(v, True), '\u093e\u0930', 'name_invalid'),      # starts with a vowel sign
+                 (lambda v: rules.name(v, True), 'Ravi \u093e', 'name_invalid'),        # a sign on a space
+                 (lambda v: rules.name(v, True), 'Ravi\u200b Kumar', 'name_invalid'),   # a zero-width space
+                 (lambda v: rules.name(v, True), 'Ravi\u200d', 'name_invalid'),         # ends with a joiner
+                 (lambda v: rules.name(v, True), 'Ra\u202evi', 'name_invalid'),         # a direction override
                  (rules.install_id, 'short', 'install_id_invalid'), (rules.confirmation, '', 'confirmation_needed'),
                  (rules.reason, '  ', 'reason_needed'), (rules.id_document, 'Library card', 'id_document_needed'))
         for check, value, code in cases:
@@ -466,6 +471,16 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.email(' Ravi@Example.com '), 'ravi@example.com')
         self.assertEqual(rules.mobile('+91 98765-43210'), '919876543210')
         self.assertEqual(rules.name('  Mary  Ann ', True), 'Mary Ann')
+        # N20: names in Indian scripts, with their vowel signs, viramas and joiners (written here as escapes).
+        for written in ('\u0930\u0935\u093f \u0915\u0941\u092e\u093e\u0930',      # Devanagari
+                        '\u0c30\u0c35\u0c3f \u0c15\u0c41\u0c2e\u0c3e\u0c30\u0c4d',      # Telugu
+                        '\u0bb0\u0bb5\u0bbf \u0b95\u0bc1\u0bae\u0bbe\u0bb0\u0bcd',      # Tamil
+                        '\u0d28\u0d4d\u200d\u0d30\u0d35\u0d3f',      # Malayalam, a joiner between letters
+                        "D'Souza-Rao Jr.", 'Jos\u00e9'):
+            self.assertEqual(rules.name(written, True), written, ascii(written))
+        self.assertEqual(len(rules.name('\u0915\u093f' * 30, True)), 60)
+        with self.assertRaises(rules.SignupError):
+            rules.name('\u0915\u093f' * 30 + '\u0915', True)
         self.assertEqual(rules.name(None, False), '')
         self.assertTrue(rules.same_mobile('+919876543210', '98765 43210'))
         self.assertFalse(rules.same_mobile('9876543211', '9876543210'))

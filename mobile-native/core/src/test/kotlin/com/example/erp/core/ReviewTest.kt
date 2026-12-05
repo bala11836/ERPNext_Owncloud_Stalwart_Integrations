@@ -72,8 +72,8 @@ class ReviewTest {
     @Test
     fun theAnswerSaysWhatHappenedToEachGroup() {
         assertEquals("4 approved.", Reviews.sentence(sheet, 4, 0, 0))
-        assertEquals("3 approved. 1 rejected. HR and the admin will review it.", Reviews.sentence(sheet, 3, 1, 0))
-        assertEquals("2 approved. 2 rejected. HR and the admin will review them. 1 could not be done and is still in the list.", Reviews.sentence(sheet, 2, 2, 1))
+        assertEquals("3 approved. 1 rejected. The project manager reviews it.", Reviews.sentence(sheet, 3, 1, 0))
+        assertEquals("2 approved. 2 rejected. The project manager reviews them. 1 could not be done and is still in the list.", Reviews.sentence(sheet, 2, 2, 1))
         assertEquals("2 could not be done and are still in the list.", Reviews.sentence(sheet, 0, 0, 2))
         assertEquals("3 verified.", Reviews.sentence(sheet.copy(kind = ItemKind.ATTENDANCE_VERIFY), 3, 0, 0))
         assertEquals("Nothing was done.", Reviews.sentence(sheet, 0, 0, 0))

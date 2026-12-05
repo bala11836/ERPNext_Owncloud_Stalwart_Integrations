@@ -63,7 +63,8 @@ data class EnrolShot(val photo: String, val points: List<Pair<Double, Double>>)
 /** The server's answer to a face call that saves (`face_enrol`, `face_reregistration_request`). */
 sealed interface Enrolled {
     /** Taken. [waiting]: `awaiting_confirmation` (the project manager confirms it). */
-    data class Done(val waiting: Boolean, val kind: String?) : Enrolled
+    /** [otherTeam]: 5.9 (ead47fb), asked for a worker of another team of one's department; flagged for the PM. */
+    data class Done(val waiting: Boolean, val kind: String?, val otherTeam: Boolean = false) : Enrolled
 
     /** A rule refusal: final for this request, its ID is dropped. */
     data class Refused(val code: String?, val sentence: String) : Enrolled
@@ -145,7 +146,7 @@ object FaceRegistration {
         val s = reply.status
         return when {
             s in 200..299 -> if (reply.fields.isEmpty()) Enrolled.TryAgain("The server's answer could not be read. Try again: it is the same request.")
-                else Enrolled.Done(reply.fields["awaiting_confirmation"]?.lowercase() in setOf("true", "1"), reply.fields["kind"])
+                else Enrolled.Done(reply.fields["awaiting_confirmation"]?.lowercase() in setOf("true", "1"), reply.fields["kind"], reply.fields["other_team"]?.lowercase() in setOf("true", "1"))
             s == 401 || s in 300..399 -> Enrolled.TryAgain("You are signed out. Sign in again, then try again: it is the same request.")
             s == 409 -> Enrolled.TryAgain("The server is still working on it. Try again in a moment: it is the same request.")
             s >= 500 -> Enrolled.TryAgain("The server has a problem right now. Nothing was saved twice. Try again in a few minutes.")
@@ -179,6 +180,8 @@ object FaceRegistration {
         "employee_inactive" -> "This worker is no longer active."
         // R12 (P159): nobody removes a face; it goes when the employee leaves.
         "no_manual_removal" -> "A face cannot be removed by hand. It goes when the worker leaves the company."
+        // S3 (3da0443): a re-registration needs a registered face.
+        "not_registered" -> "This worker has no registered face, so there is nothing to register again. HR registers the face first."
         // P157: the request ID itself (Requests, Q2 to Q5). A refusal is final here, so the next try has a new ID.
         else -> Requests.sentence(code) ?: readable(server) ?: "The server did not accept this."
     }
@@ -215,6 +218,9 @@ object FaceRegistration {
 
     /** 3 (second review): what a re-registration request says once the server took it. */
     const val REREGISTRATION_ASKED = "Re-registration asked. The project manager is told; HR then registers the face again."
+
+    /** 5.9: asked for a worker of another team of one's department: the server tells the project manager separately. */
+    const val REREGISTRATION_ASKED_OTHER_TEAM = "Re-registration asked for a worker of another team. The project manager is told; HR then registers the face again."
 
     const val REPLACED = "replaced"
     const val REMOVED = "removed"

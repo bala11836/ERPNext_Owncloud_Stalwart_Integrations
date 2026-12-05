@@ -120,7 +120,8 @@ class DelegationStandIn {
     var running by mutableStateOf<Delegation?>(null)
     var onLeave by mutableStateOf(true)
 
-    fun facts(now: LocalDateTime) = DelegationFacts(
+    /** [realInbox]: Inbox is the server's, which does not hold the made-up delegated item (walk R14). */
+    fun facts(now: LocalDateTime, realInbox: Boolean = false) = DelegationFacts(
         receivers = listOf(
             Receiver("higher", "Management, R. Example", Relation.HIGHER),
             Receiver("peer-1", "Project manager, P. Example", Relation.PEER),
@@ -129,7 +130,7 @@ class DelegationStandIn {
         ),
         leave = if (onLeave) Leave(now.toLocalDate().atStartOfDay(), now.toLocalDate().plusDays(4).atTime(18, 0)) else null,
         running = running,
-        toMe = listOf("Project manager, P. Example delegated one approval to you. It is in Inbox."),
+        toMe = listOf("Project manager, P. Example delegated one approval to you." + if (realInbox) "" else " It is in Inbox."),
     )
 
     fun delegateAll(to: Receiver, until: LocalDateTime, now: LocalDateTime): DecisionResult {
@@ -142,11 +143,11 @@ class DelegationStandIn {
 
 /** Test builds only: Delegation (under More) against the stand-in, with a switch that plays "no approved leave". */
 @Composable
-fun DelegationPreviewScreen(standIn: DelegationStandIn, sign: (String, (Boolean, String?) -> Unit) -> Unit, now: LocalDateTime = LocalDateTime.now()) {
+fun DelegationPreviewScreen(standIn: DelegationStandIn, sign: (String, (Boolean, String?) -> Unit) -> Unit, now: LocalDateTime = LocalDateTime.now(), realInbox: Boolean = false) {
     Column(Modifier.fillMaxSize()) {
         OutlineButton(if (standIn.onLeave) "Leave: approved (stand-in)" else "Leave: none (stand-in)", { standIn.onLeave = !standIn.onLeave }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         Box(Modifier.weight(1f)) {
-            DelegationScreen(standIn.facts(now), now, sign, onDelegateAll = { to, until -> standIn.delegateAll(to, until, now) }, onEnd = { standIn.running = null })
+            DelegationScreen(standIn.facts(now, realInbox), now, sign, onDelegateAll = { to, until -> standIn.delegateAll(to, until, now) }, onEnd = { standIn.running = null })
         }
     }
 }

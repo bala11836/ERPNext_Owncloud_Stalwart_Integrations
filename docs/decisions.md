@@ -50,6 +50,29 @@ discussion that led to a decision is not repeated here.
 - **Also fixed:** the module list's entries did not respond: our script rebuilt the open list on every frame.
 - **Where:** `public/module-header-*.js`, `www/place_holder.html`, `portal/desk.py` (`counts`),
   `integrations/chat/web-module/index.js`; guide `docs/guides/desk-portal.md` (added with the work items). AI-assisted by Claude Code.
+### The kill switch on the server: "End all other sessions" (P183, first part)
+
+- **Owner (4 December 2026):** one button in the phone app ends every other session; the phone stays signed in; a
+  tablet stays blocked until the admin allows it again; recorded, the admin alerted. **Owner's go of 5 December
+  2026** for the server side.
+- **Decision:** two calls for the phone app, both only from the key phone (`phone_only` otherwise):
+  `my_sessions` (the person's other sessions on this site: device class and times, never an address) and
+  `end_other_sessions` (once per request ID). Ended are every session not on the key phone: QR sign-ins, the
+  tablet, an Apple sign-in and any session with no device. An Apple sign-in never counts as the phone here, even
+  while the owner's Apple switch is on, because it is one of the sessions the kill switch is for.
+- **How it ends them:** at once in the ERP's sign-in registry (each browser is signed out at its next request); a
+  job revokes the other devices' app tokens; the sign-in service is asked to end them in every application and to
+  block the tablet's key (its new command `end_other_sessions`). Until the sign-in service knows that command, it
+  ends the second devices only, and the answer says what was not ended (`not_ended`), with a serious alert to the
+  admin, so nothing is passed over in silence.
+- **Why no setting:** which sessions end is the product's rule, not an operational choice.
+- **Not built yet (same item):** the sign-in service's half of the command and the tablet block; the push when
+  Approve is pressed on a computer and `phone_pending`; cancelling the requests those computers started.
+- **Where:** `custom_hr/kill_switch.py`, `custom_hr/api.py`, `portal/sso.py` (`other_sessions`,
+  `end_other_sessions`), `portal/mobile.py` (`end_other_tokens`), `custom_hr/signin_service.py`,
+  `custom_hr/API.md`, `tests/test_kill_switch.py`. The contract fingerprint is renewed (two calls added, nothing
+  changed for an existing app). No new library. AI-assisted by Claude Code.
+
 ## 2026-12-02
 
 ### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)

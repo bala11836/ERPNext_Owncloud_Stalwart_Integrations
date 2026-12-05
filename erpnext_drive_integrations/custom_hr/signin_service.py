@@ -8,7 +8,8 @@ are the sign-in service's `integrations/authentik/app-keys/CONTRACT.md` section 
   does the work and checks the caller): `GET /api/v3/core/applications/app-keys-commands/check_access/?person=<pk>&
   action=<action>&reason=<why>`. The answer is `{"passing": true|false}` and nothing more for the ERP's account; a
   suspension is confirmed on the person (`attributes.app_keys_suspension`).
-  * `suspend_key(user, reason)`, `lift_suspension(user, reason)`, `end_second_device_sessions(user, reason)`;
+  * `suspend_key(user, reason)`, `lift_suspension(user, reason)`, `end_second_device_sessions(user, reason)`,
+    `end_other_sessions(user, reason)` (P183, the kill switch);
     `suspension(user)` reads the record.
 * **The phone key's public key** (8.3): `GET /api/v3/core/users/<pk>/`, `attributes.app_keys[<key pk>]` with
   `kind` `phone`: `public_key_spki` (DER, standard base64), kept in the cache for `KEY_CACHE_SECONDS` and forgotten
@@ -25,7 +26,7 @@ import frappe
 CONFIG_KEY = 'cloud_signup_authentik'
 KEY_CACHE_SECONDS = 600
 APPLICATION = 'app-keys-commands'
-ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions')
+ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions', 'end_other_sessions')
 REASON_MAX = 280
 
 
@@ -139,6 +140,14 @@ def lift_suspension(user, reason):
 
 def end_second_device_sessions(user, reason='erp'):
     return command(user, 'end_second_device_sessions', reason)
+
+
+def end_other_sessions(user, reason='kill-switch'):
+    """P183, the kill switch: the sign-in service ends every session of the person that is not the key phone's, in
+    every application, and blocks the tablet's key until the admin allows it again. Refused until the sign-in
+    service's policy knows the action (its CONTRACT.md section 8): the caller then ends the second devices only and
+    says so."""
+    return command(user, 'end_other_sessions', reason)
 
 
 def phone_public_key(user):

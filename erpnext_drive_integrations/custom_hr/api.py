@@ -648,6 +648,27 @@ def phone_heartbeat(network=None):
     return presence.heartbeat(network)
 
 
+# The kill switch (P183; owner, 4 December 2026): see kill_switch.py and docs/guides/phone-approvals.md.
+@frappe.whitelist(methods=['GET'])
+def my_sessions():
+    """The signed-in person's other sessions on this site (every device but the key phone): `sessions` (each `id`,
+    `device`: `qr`, `tablet`, `apple` or `other`, `started`, `last_used`) and `count`. No address. From the key phone
+    only. Refusals: phone_only."""
+    from erpnext_drive_integrations.custom_hr import kill_switch
+    require_user()
+    return kill_switch.listing()
+
+
+@frappe.whitelist(methods=['POST'])
+def end_other_sessions(request_id=None):
+    """End every other session of the signed-in person; the phone stays signed in. Answers `ended` (as
+    `my_sessions` gives them), `not_ended` (`signin_service`, `other_apps`, `tablet_block`) and `tablet_blocked`.
+    Once per request ID. From the key phone only. Refusals: phone_only."""
+    from erpnext_drive_integrations.custom_hr import kill_switch
+    require_user()
+    return request_log.once('end_other_sessions', request_id, kill_switch.end, content={})
+
+
 @frappe.whitelist(methods=['GET'])
 def presence_incidents(state=None):
     """The incidents (a person away today who acted) this person may decide: HR and the admin."""

@@ -2068,6 +2068,28 @@ the key (every signature needs a fingerprint, the sign-in service's CONTRACT.md 
 authenticates it until the owner chooses a stronger binding. Answers `rule_on`, `check_minutes` and `ended`
 (second-device sessions signed out because they were on another network). Refusals: `phone_only`, `network_needed`.
 
+### `my_sessions` (GET) and `end_other_sessions` (POST): the kill switch (P183)
+
+Owner, 4 December 2026: "End all other sessions". Both only from the key phone (`phone_only` otherwise; an Apple
+sign-in is not the phone here, it is one of the sessions that end).
+
+`my_sessions` answers `sessions` and `count`: the person's other sessions on this site, each with `id` (12
+characters, only for telling rows apart), `device` (`qr`: a laptop, desktop or thin client signed in by the phone's QR
+code; `tablet`; `apple`; `other`: a session with no device), `started` and `last_used` (UTC, `2026-12-05T06:10:00Z`;
+`last_used` may be null). No address is given.
+
+`end_other_sessions` takes `request_id` and ends all of them; the phone stays signed in. It answers:
+
+| Field | Meaning |
+|---|---|
+| `ended` | the sessions ended on this site, as `my_sessions` gives them (empty when there were none) |
+| `not_ended` | what could not be ended, to show the person; the admin is alerted too. `signin_service`: the sign-in service could not be asked, so sessions of the other applications may live until they expire. `other_apps`: the sign-in service ended the second devices only. `tablet_block`: the tablet's key is not blocked |
+| `tablet_blocked` | the tablet's key is blocked at the sign-in service until the admin allows it again |
+
+A repeat with the same `request_id` gets the first answer; `request_status` answers for a lost one. The other
+sessions are signed out at their next request; their app tokens are revoked by a job within moments. It is recorded in the Activity Log (subject `kill-switch`) and the admin gets an alert without the
+person's name. With no signal the app shows "Not done yet" and sends the same ID again; it never queues it silently.
+
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 
 The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `site`, `day`, `why`

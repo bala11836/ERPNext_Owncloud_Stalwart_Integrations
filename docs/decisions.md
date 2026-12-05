@@ -40,8 +40,8 @@ discussion that led to a decision is not repeated here.
   at once (as the presence incidents are), and the computer needs something to ask about, send again and cancel.
 - **Fixed in code, not settings:** which routes are offered (the product's rule) and the 30-second floor between
   two alerts for the same item (against flooding a phone).
-- **Not built yet:** one alert for several documents selected together; the sign-in service's half of the kill
-  switch. (The Desk's own panel: see the next entry.)
+- **Not built here:** the Desk's own panel and several documents approved together (see the two entries below);
+  the sign-in service's half of the kill switch.
 - **Where:** `custom_hr/phone_requests.py`, the DocType Phone Approval Request, `custom_hr/presence.py`
   (`require_phone`, `guard`), `custom_hr/api.py`, `custom_hr/kill_switch.py`, `custom_hr/app_settings.py`,
   `custom_hr/hooks.py` (hourly `expire`), `custom_hr/API.md`, `custom_hr/README.md`,
@@ -61,6 +61,27 @@ discussion that led to a decision is not repeated here.
   `custom_hr/phone_requests.py` (`name_document`), `custom_hr/presence.py` (`require_phone`),
   `custom_hr/API.md`, `tests/test_phone_request_panel.py`, `tests/test_phone_requests.py`. Not tried in a real
   browser yet. AI-assisted by Claude Code.
+### Several documents approved together send two alerts, not one each (P183, fourth part)
+
+- **Owner's go of 5 December 2026.** Selecting several documents in a list and approving them together on a
+  computer sent one alert each, so the phone buzzed once per document.
+- **Decision:** each document keeps its own Phone Approval Request and its own item in `phone_pending`, decided
+  separately as before. The person's requests are counted in a window of `BUNDLE_SECONDS` (10, fixed in code: a
+  mechanism, not an admin setting) from the first. The first is alerted at once, exactly as a single document
+  always was. The second sends one alert that says only that several wait: `about` = `approvals`, `mark` = the
+  person's mark for the word "several" (no document). The third and later send nothing. The alert still carries
+  only `kind`, `about`, `mark`, `seq`, `needs` and `sound`. The app opens its pending list for `approvals`.
+- **Why two alerts and not one:** one alert would mean holding the first back until the window ends. A first
+  version did that (the queued job slept, then read the other jobs' rows). It was replaced before it reached test:
+  a single document would arrive seconds late, a sleeping job holds a worker, and inside one database transaction
+  the job cannot see rows other jobs save later, so on the real database it would have counted one. A counter in
+  the cache needs none of that. Without the cache each document is alerted, as before this rule, never none; a
+  counter that lost its end time gets one again.
+- **Not changed:** the 30-second rule per document, `phone_request_resend` (one document, its own mark), cancel,
+  the kill switch and expiry.
+- **Where:** `custom_hr/phone_requests.py` (`_count`, `_alert`, `push_bundle`), `custom_hr/API.md`,
+  `tests/test_phone_requests.py`. No call changed shape; the contract fingerprint is unchanged. Unit tests only:
+  the real cache and a real phone are not tried. AI-assisted by Claude Code.
 
 ### The kill switch on the server: "End all other sessions" (P183, first part)
 

@@ -2232,7 +2232,23 @@ the sentence to open the app on the phone and decide there, the state (waiting, 
 (`phone_request_cancel`). When the state becomes done the panel closes and the document is reloaded. One panel per
 document; closing it stops the asking. It decides nothing.
 
-Not built yet: one alert for several documents selected together on the computer (each still goes one by one).
+#### Several documents approved together
+
+Several documents selected in a list and approved together do not send one alert each. Counted from the person's
+first request, for 10 seconds:
+
+| Request | Alert |
+|---|---|
+| the first | as for one document, at once: its sort in `about` (`payment`, `purchase` and so on) and its own `mark` |
+| the second | one alert with `about` = `approvals` and a `mark` that stands for no document (it matches no item in `phone_pending`); `seq`, `needs` (`decide`) and `sound` as always |
+| the third and later | none |
+
+So the phone gets at most two alerts, however many documents. **For `about` = `approvals` the app says "Several
+approvals wait on your phone" and opens the `phone_pending` list** instead of one item; the count comes from
+`phone_pending`, never from the alert. It is good to refresh `phone_pending` on every `approve_on_phone` alert.
+Each document still has its own item there and is decided separately, exactly as before. A document sent after
+the 10 seconds is alerted as a first one again. "Send again" (`phone_request_resend`) sends one document's own
+alert, with its own mark.
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 

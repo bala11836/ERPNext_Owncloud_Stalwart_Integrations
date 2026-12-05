@@ -13,6 +13,13 @@ can send it again, cancel it, and see when it is done.
 * `open_job` keeps one waiting Phone Approval Request per person and document and sends the alert: kind
   `approve_on_phone`, with the same mark as the item's waiting alert, never a document type, a name or an amount
   (`mobile_push.rules.message`). A repeat within `RESEND_SECONDS` sends nothing.
+* Several documents approved together (P183; owner's go of 5 December 2026) do not send one alert each. The
+  person's requests are counted in a window of `BUNDLE_SECONDS` from the first (a counter in the cache). The first
+  is sent as before, at once, with its own mark. The second sends one more alert that names no document: `about` =
+  `approvals`, `mark` = the person's mark for the word "several" (no document). The third and later send
+  nothing. So a phone gets at most two alerts for a window, however many documents; the app opens its pending
+  list for the `approvals` alert. Each document keeps its own request and its own item in `pending`. Nothing
+  waits or sleeps, and no job reads another job's rows.
 * `pending` (the app's `phone_pending`, key phone only): the waiting requests with what the app needs to open each
   (`mark`, `doctype`, `name`), the version now, and when it was sent.
 * `done` closes the person's request when the decision passes the fixed rule on the phone; `cancel` (the computer),
@@ -34,6 +41,11 @@ KIND = 'approve_on_phone'
 SENT = 'sent_to_phone'
 # A floor against flooding a phone with alerts, fixed in code: the same item is sent again at most this often.
 RESEND_SECONDS = 30
+# Several documents approved together (P183): the person's requests are counted in a window of this many seconds
+# from the first; the first and the second are alerted, the rest are not. A mechanism fixed in code, not a setting.
+BUNDLE_SECONDS = 10
+BUNDLE_ABOUT = 'approvals'   # the alert that says "several wait": it names no sort of document
+BUNDLE_MARK = 'several'      # what the bundle alert's mark is made from: no document
 JOB = 'erpnext_drive_integrations.custom_hr.phone_requests.'
 # Never sent to the phone: this record itself, and the records of the rules that guard it.
 NOT_OFFERED = (REQUEST, 'Presence Incident', 'Data Import', 'Auto Repeat', 'Submission Queue')
@@ -104,8 +116,32 @@ def open_job(user, action, doctype, name, device=None, session=None):
             made = doc.insert(ignore_permissions=True).name
         except frappe.UniqueValidationError:
             return None  # the same press arrived twice at the same moment; the other one sends it
-    push(user, doctype, name, now)
+    _alert(user, doctype, name, now, made)
     return made
+
+
+def _count(user):
+    """How many requests of this person were sent in the window that is open now, this one included. The window
+    starts with the first and is not made longer by the later ones. A counter that lost its end time (the cache
+    was restarted between the two steps) gets one again, so it can never silence a person for good."""
+    key = frappe.cache.make_key(f'p183:bundle:{user}')
+    count = int(frappe.cache.incr(key))
+    if count == 1 or frappe.cache.ttl(key) < 0:
+        frappe.cache.expire(key, BUNDLE_SECONDS)
+    return count
+
+
+def _alert(user, doctype, name, now, made):
+    """The first request of a window is alerted as always; the second sends the one alert for "several"; later
+    ones send nothing. Without the cache each is alerted (as before this rule), never none."""
+    try:
+        count = _count(user)
+    except Exception:  # noqa: BLE001 - the cache is away: one alert each
+        count = 1
+    if count == 1:
+        push(user, doctype, name, now)
+    elif count == 2:
+        push_bundle(user, now)
 
 
 def push(user, doctype, name, moment):
@@ -117,6 +153,19 @@ def push(user, doctype, name, moment):
     if not sender:
         return 0
     return sender.deliver([user], KIND, notice_rules.about(doctype), {user: notices._mark(user, doctype, name)},
+                          notice_rules.phone_fields(notice_rules.DECIDE),
+                          seqs={user: notice_rules.sequence(moment)})
+
+
+def push_bundle(user, moment):
+    """The one alert for several requests: it says only that several wait (`about` = `approvals`), with a mark
+    that stands for no document, so the phone opens its pending list."""
+    from erpnext_drive_integrations.notifications import rules as notice_rules
+    from erpnext_drive_integrations.notifications import service as notices
+    sender = notices._sender()
+    if not sender:
+        return 0
+    return sender.deliver([user], KIND, BUNDLE_ABOUT, {user: notices._mark(user, REQUEST, BUNDLE_MARK)},
                           notice_rules.phone_fields(notice_rules.DECIDE),
                           seqs={user: notice_rules.sequence(moment)})
 

@@ -234,6 +234,7 @@ object Inbox {
  * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
  * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, and the web                                          |
  * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
+ * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
  * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
  * | B3  | neither                                                    | no button: "You cannot decide this one here"                        |
@@ -417,6 +418,9 @@ object Approvals {
     /** P173: an away-day incident is decided in the app's own tool (HR and the admin), never on the web. */
     const val PRESENCE = "Presence Incident"
 
+    /** P184: a number the project manager verifies in person (reason `verify`); the Verify my number tool lists it. */
+    const val NUMBER_CHECK = "Phone Number Check"
+
     /**
      * H1 (4.5, ead47fb): each `waiting` item with reason `hr_confirm` gets its matching `hr_confirmations` row (by name);
      * nothing else is added. [rows] null (not readable): the items stay without one, and cannot be decided here.
@@ -428,6 +432,14 @@ object Approvals {
 
     /** W2, W3: only an attendance entry to approve or to verify (or, H1, to confirm) is opened and decided on the phone. */
     fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE
+
+    /** W5: the app's own place for a document type (an Inbox row's, a Cockpit card's); null when the app has none. */
+    fun lead(doctype: String?): Lead? = when (doctype) {
+        PRESENCE -> Lead.PRESENCE
+        NUMBER_CHECK -> Lead.NUMBER
+        ATTENDANCE -> Lead.INBOX
+        else -> null
+    }
 
     /**
      * Whether the row waits for this person's fingerprint on the phone: an attendance entry to approve or to verify, a
@@ -444,12 +456,13 @@ object Approvals {
     /** W4: the row an alert's mark stands for. */
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 
-    /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents. */
-    fun heading(item: WaitingItem, presenceTool: Boolean = false): String {
+    /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents; [numberTool]: the one that confirms numbers. */
+    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
         if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
         if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
+        if (item.doctype == NUMBER_CHECK) return if (numberTool) "Number check to confirm" else "Number check"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
@@ -466,6 +479,7 @@ object Approvals {
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
         item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
+        item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
         !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."

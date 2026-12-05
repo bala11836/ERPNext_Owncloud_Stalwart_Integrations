@@ -109,8 +109,8 @@ private fun type(outdoor: Boolean): Typography {
 }
 
 /**
- * Cockpit's own sizes, as its design has them: a title is 17 and a headline 26 (two more outdoors, as everywhere). The
- * other screens keep the theme's 19 and 30 until they are redrawn to the design too.
+ * Cockpit's own sizes, as its design has them: a title is 17 and a headline 26 (two more outdoors, as everywhere). Tasks
+ * takes them too; the other screens keep the theme's 19 and 30 until they are redrawn to the design too.
  */
 @Composable
 fun CockpitType(content: @Composable () -> Unit) {

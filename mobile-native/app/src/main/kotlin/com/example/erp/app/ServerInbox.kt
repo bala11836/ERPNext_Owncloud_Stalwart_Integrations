@@ -30,6 +30,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.Lead
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.PhonePending
 import com.example.erp.core.RefusalCodes
@@ -183,6 +184,8 @@ fun ServerInboxScreen(
     refresh: Int = 0,
     /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
     onPresence: ((String) -> Unit)? = null,
+    /** Opens the Verify my number tool, whose list has the number checks waiting (P184); null when this person has no such tool. */
+    onNumber: (() -> Unit)? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
@@ -266,9 +269,14 @@ fun ServerInboxScreen(
         if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
-        if (found?.doctype == Approvals.PRESENCE && onPresence != null) {
+        if (found != null && Approvals.lead(found.doctype) == Lead.PRESENCE && onPresence != null) {
             onJumped()
             onPresence(found.name)
+            return@LaunchedEffect
+        }
+        if (found != null && Approvals.lead(found.doctype) == Lead.NUMBER && onNumber != null) {
+            onJumped()
+            onNumber()
             return@LaunchedEffect
         }
         open = found
@@ -295,17 +303,22 @@ fun ServerInboxScreen(
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
             else -> for (row in items) {
-                // PP2, PP3: a row the computer sent carries its chip, and a notice when its version moved on since it was last opened here.
+                // PP2: a row the computer sent carries its chip.
                 val sent = pending?.firstOrNull { it.mark == row.mark }
                 RowCard(
-                    R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
+                    R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
                     pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER },
                     onClick = {
                         note = null
-                        sent?.let { InboxIds.noteShown(row.mark, it.version) }
-                        if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row
+                        val lead = Approvals.lead(row.doctype)
+                        when {
+                            lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
+                            lead == Lead.NUMBER && onNumber != null -> onNumber()
+                            else -> open = row
+                        }
                     },
                 )
+                // PP3: its version moved on since it was last shown on this phone.
                 if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
             }
         }
@@ -392,7 +405,7 @@ private fun ItemView(
     }
 
     // A tap no browser took says so ([NO_BROWSER]), never nothing.
-    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
+    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE && item.doctype != Approvals.NUMBER_CHECK }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)

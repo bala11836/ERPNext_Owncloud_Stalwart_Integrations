@@ -69,6 +69,8 @@ class PaletteTest {
             assertTrue("${look.name}: the selected icon on its pill", Contrast.ratio(look.accent, look.soft) >= strong)
             assertTrue("${look.name}: the progress bar on its track", Contrast.ratio(look.accent, look.track) >= 3.0)
             assertTrue("${look.name}: the muted place names on the bar", Contrast.ratio(look.muted, look.navSurface) >= strong)
+            // Tasks: the open card's line (the accent) on the page.
+            assertTrue("${look.name}: the open card's line on the page", Contrast.ratio(look.accent, look.ground) >= 3.0)
         }
     }
 

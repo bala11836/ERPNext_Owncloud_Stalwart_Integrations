@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -387,6 +388,48 @@ fun Capsule(label: String, modifier: Modifier = Modifier) {
             Text(label, style = MaterialTheme.typography.labelMedium)
             Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+/**
+ * The capsule as a real button (the design's tonal pill): 48 dp high, as wide as its words, with [icon] before them
+ * where one is given. For the one short action beside a page's title ("New task").
+ */
+@Composable
+fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
+    OutlinedButton(
+        onClick, modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(50), border = BorderStroke(Look.LineWidth, Look.Accent),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = Look.Soft, contentColor = Look.Accent),
+    ) {
+        // As large as the words beside it, also at a large font size (a size in sp, not dp).
+        if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(with(LocalDensity.current) { 18.sp.toDp() }))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+/**
+ * One of a row of filters (the design's filter chips, 48 dp high): the chosen one is filled with the accent and carries
+ * the mark, so it is never told by colour alone. Read out as a tab.
+ */
+@Composable
+fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        selected = selected, onClick = onClick, modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = RoundedCornerShape(50),
+        color = if (selected) Look.Accent else Look.Surface, contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else Look.Ink,
+        border = BorderStroke(Look.LineWidth, if (selected) Look.Accent else Look.Line),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selected) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            Text(label, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+/** A few words that are not a status (a task's kind, its priority) in a quiet chip on the track colour: no mark, no colour of its own. */
+@Composable
+fun Tag(text: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(Look.Chip), color = Look.Track, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
+        Text(text, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium)
     }
 }
 

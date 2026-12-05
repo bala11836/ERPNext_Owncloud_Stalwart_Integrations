@@ -30,7 +30,8 @@ import java.math.BigDecimal
  * |     |                  | "=" filters                                        | without filters, and the card says it opens the full |
  * |     |                  |                                                    | list; a document type that is no name: the start page|
  * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: the web only                |
- * |     |                  | its entries are decided                            |                                                      |
+ * |     |                  | its entries are decided; a Presence Incident card  |                                                      |
+ * |     |                  | to the Away-day incidents tool ([Approvals.lead])  |                                                      |
  */
 
 /** One Number Card the server lists for the person. [args] are sent as they came, each as JSON. */
@@ -144,5 +145,5 @@ object Cockpit {
     fun opensFullList(card: NumberCard): Boolean = card.filters.isNotEmpty() && webPath(card).let { it != DESK && '?' !in it }
 
     /** K6: the place in the app a card's entries are decided, by its document type; null when the app has none. */
-    fun inApp(card: NumberCard): Lead? = Lead.INBOX.takeIf { card.doctype == Approvals.ATTENDANCE }
+    fun inApp(card: NumberCard): Lead? = Approvals.lead(card.doctype)
 }

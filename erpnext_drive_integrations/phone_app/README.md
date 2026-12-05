@@ -21,8 +21,12 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
   `refuse`, and the re-key's `rekey_request`, `rekey_cue`, `rekey_face`, `confirm_rekey`), also part of the contract
   fingerprint; `signup.py` (on the site), `signup_rules.py` (the rules without
   Frappe, with every default and range) and `signup_authentik.py` (the sign-in service's API).
+- `number_check_rules.py` (the rules without Frappe) and `number_check.py` (on the site): the mobile number check by
+  reverse SMS (P184). Its calls for the app are in `api.py` (`number_check_start`, `number_check_status`,
+  `number_checks_pending`, `number_check_in_person`), part of the contract fingerprint; the receiving device's call
+  `number_check.number_check_inbound` is not.
 - `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**;
-  **Phone Sign-up Request** and **Phone Sign-up Settings**.
+  **Phone Sign-up Request** and **Phone Sign-up Settings**; **Phone Number Check**.
 - `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate. The sign-up sweep
   (every 5 minutes) is registered in the app's `hooks.py`, outside the feature switch.
 
@@ -263,10 +267,13 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `rekey_window_days`: the days counted for that alert | 90 | 7 to 365 | a quarter |
 | `link_refetch_minutes`: minutes in which the same app install may fetch a lost answer's link once more (**owner only**; P1, owner, 2 December 2026) | 10 | 1 to 30 | the owner's choice: long enough to retry after a dropped answer, short enough that a link does not linger |
 | `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then; **owner only**) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
+| `number_check_code_minutes`: minutes a number check's code stays valid (P184) | 10 | 5 to 30 | an SMS usually arrives within a minute; ten leaves room for a weak signal |
+| `number_check_tries_day`: number checks a person may start in a day, each a new code; after them the project manager verifies in person (**owner only**) | 5 | 3 to 10 | the owner's five |
+| `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
-The seven security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
-`rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+The eight security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
+`rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`, `number_check_tries_day`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
 Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
 points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
 which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for
@@ -281,6 +288,29 @@ enrolment found before it expired; a request that could not be made; a re-key wh
 it; a re-key whose face check failed more often than `rekey_face_tries_day`; a person who re-keyed several times (HR
 is told too).
 
+## Mobile number check (P184)
+
+The person's own phone sends an SMS with a one-time code to the company's receiving number; the server matches the
+code and the sender with the number on the person's record (owner, 4 December 2026). It proves control of the
+number, nothing more. The calls and their answers are in `custom_hr/API.md`, "Mobile number check"; the in-person
+fallback is the SOP [number check in person](../../docs/sop/number-check-in-person.md).
+
+- **Site config** `cloud_number_check`, from the private deployment profile: `to` (the receiving number, as the app
+  shows it) and `inbound_key` (the receiving device's shared key, at least 32 characters). Neither is an admin
+  setting. Without `to` no check starts (`number_check_not_configured`); without the key nothing is received.
+- **The receiving device** (a company SIM in a phone or modem of ours; not chosen yet) posts every SMS to
+  `erpnext_drive_integrations.phone_app.number_check.number_check_inbound` with `sender`, `text`, optionally
+  `received_at`, and the key in the header `X-Number-Check-Key`. It is answered `{ok: true}` for every message. The
+  call has no route from the internet (`deployment/config/proxy/cloud-native-clients.yaml` does not list it): the
+  device reaches the business system inside our network.
+- **The record** Phone Number Check keeps the person, the number on record, the state, the times, the sender seen
+  (the last four digits only of a sender that is not the person's) and, for the fallback, who verified in person
+  and why. It never holds the code: a random seed and a keyed hash only. Changed only by its service; the admin
+  reads it.
+- **Settings:** the three `number_check_*` rows in the table above (Phone Sign-up Settings).
+- **Fixed in code:** the code is 8 characters without 0, 1, I and O; a used code stays used; one waiting code per
+  person; at most five codes are looked up from one message.
+
 ## Tests
 
 Each file runs on its own, as CI runs them (`tools/run_unit_tests.py`): each fakes Frappe for itself, so the two do
@@ -289,6 +319,7 @@ not run together in one process.
     PYTHONPATH=. python tests/test_phone_app_crash.py
     PYTHONPATH=. python tests/test_phone_app_cockpit.py
     PYTHONPATH=. python tests/test_phone_signup.py
+    PYTHONPATH=. python tests/test_number_check.py
 
 ### Not tested here
 
@@ -302,6 +333,9 @@ on the test site:
 - phone sign-up against the real test sign-in service: the invitation API, the key list's AAGUID field, the
   enrolment flow (the other half of P82) and the old key's removal; the proxy route of the five open calls; Frappe's
   File storage and the password store for the invitation;
+- the number check with a real SMS on a real SIM: how the receiving device writes the sender (country code,
+  alphanumeric senders), the SMS app opening with the number and text filled in on Android and iPhone, the
+  device's call inside our network, and Redis's counts for the day's tries;
 - the re-key against the real face engine (AuraFace's `examine_points`) with real photos from a phone: the live line,
   the head-turn measure and its direction on photos the app sends unmirrored, the registered-face line; and whether
   the sign-in service accepts the `rekey` mark in the invitation's fixed data (its CONTRACT.md does not name it yet).

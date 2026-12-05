@@ -4,6 +4,27 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-05
+
+### The first admin's phone key: a one-time approval on the server (P82, for P172)
+
+- **Problem:** verify and approve happen only on a key phone (P172). A sign-up is confirmed by the project manager
+  and approved by an admin, so the first sign-up of a system could never be decided: nobody has a key phone yet.
+- **Owner (5 December 2026):** "go with this": a one-time invitation to the first admin, issued by the owner.
+- **Decision:** `phone_app.signup.bootstrap_first_admin` approves one request in the owner's name. It runs on the
+  server only and is refused inside any request; only while no person has enrolled a phone key and no other
+  bootstrap approval waits for its phone (`bootstrap_closed`); only for a first phone of an account with the admin
+  role (`not_an_admin`); with the check code shown on that phone and the identity document seen. It stands for the
+  identity check and the approval. The app gets its invitation at its next `status`, as after any approval, so the
+  app needs no change. Recorded on the request (`bootstrap`, `bootstrap_by`, a timeline line) and alerted.
+- **Not chosen:** sign-up approvals from a computer until keys exist (a standing way around the phone-only rule,
+  to be built, limited and closed again); the owner's Apple sign-in standing in for the phone at the first
+  approvals (it widens the Apple exception to sign-ups).
+- **On the test site:** the first real sign-up runs on the build without the P172 rules; the rules follow it.
+- **Where:** `phone_app/signup.py` (`bootstrap_first_admin`, `bootstrap_open`, `_grant`), the Phone Sign-up Request
+  fields `bootstrap` and `bootstrap_by`, `tests/test_phone_signup.py`, [SOP](sop/first-admin-phone-key.md),
+  [guide](guides/sign-in.md) (sections 4 and 6). No new library. AI-assisted by Claude Code.
+
 ## 2026-12-02
 
 ### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)

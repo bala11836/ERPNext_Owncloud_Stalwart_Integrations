@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.Incident
 import com.example.erp.core.IncidentDecision
@@ -38,6 +38,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,13 +65,25 @@ class ServerPresence(private val reader: Transport, writer: Transport, tracer: T
     }
 
     /** One decision under [id] (also the tracking number), and the refusal's `code` when the server gave one. */
-    fun decide(id: String, decision: IncidentDecision, args: Map<String, String?>): Pair<SaveResult, String?> =
-        saver.save(id, "${decision.server} presence incident", Presence.DECIDE, args) to codes.take(id)
+    fun decide(id: String, decision: IncidentDecision, args: Map<String, String?>): Pair<SaveResult, String?> {
+        PresenceIds.sending = true
+        try {
+            return saver.save(id, "${decision.server} presence incident", Presence.DECIDE, args) to codes.take(id)
+        } finally {
+            PresenceIds.sending = false
+        }
+    }
 }
 
 /** The request ID of each decision not answered for good, in memory only: a retry is the same request. Wiped at sign-out. */
 internal object PresenceIds {
     private val ids = HashMap<String, String>()
+
+    /**
+     * A decision is on its way (set in the background call itself, cleared when it ends, whatever became of the
+     * screen): no incident offers a decision meanwhile, also when the tool was left and opened again.
+     */
+    var sending by mutableStateOf(false)
 
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
@@ -94,6 +107,8 @@ private fun toneKind(tone: Tone) = when (tone) {
 
 @Composable
 private fun Page(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {
+    // Who was away and why is personal: no screenshot and no picture in the recent apps, in every build (like pay).
+    KeepOffScreenshots()
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -104,23 +119,28 @@ private fun Page(onBack: () -> Unit, title: String, content: @Composable ColumnS
     }
 }
 
-private fun line(incident: Incident) = listOfNotNull(Presence.whyWords(incident.why), incident.day?.let(Format::date), incident.site).joinToString(", ") + "."
+private fun line(incident: Incident) = listOfNotNull(Presence.whyWords(incident), incident.place).joinToString(", ") + "."
+
+/** A decision sent without an answer for good: exactly these fields go again under the same request ID. */
+private class Kept(val decision: IncidentDecision, val key: String, val args: Map<String, String?>)
 
 /**
  * Away-day incidents under More, for HR and the admin: the list, one incident with its decisions (never for the person
  * it concerns), each with a reason and signed with the fingerprint; the answer by its code in plain words.
+ *
+ * @param open the incident an Inbox row or an alert asked for: shown when the list has it, the list otherwise.
  */
 @Composable
-fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
+fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, open: String? = null) {
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<Part<Incidents>?>(null) }
-    var open by remember { mutableStateOf<String?>(null) }
+    var opened by remember(open) { mutableStateOf(open) }
     LaunchedEffect(version) { read = withContext(Dispatchers.IO) { server.incidents() } }
     val again: () -> Unit = { read = null; version++ }
     val shown = (read as? Part.Shown)?.value
-    val incident = shown?.list?.firstOrNull { it.name == open }
+    val incident = shown?.list?.firstOrNull { it.name == opened }
     if (incident != null) {
-        IncidentPage(server, incident, shown.me, sign, onBack = { open = null }, onDecided = { open = null; again() })
+        IncidentPage(server, incident, shown.me, sign, onBack = { opened = null }, onFresh = { opened = null; again() })
         return
     }
     Page(onLeave, "Away-day incidents") {
@@ -128,73 +148,115 @@ fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> 
             null -> Status(StatusKind.WAIT, "Reading the incidents from the server.")
             is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = again)
             is Part.Shown -> {
-                Text("People absent or on leave today who used the app. Decide each one on this phone, with a reason.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                if (now.value.list.isEmpty()) Notice(StatusKind.OK, "No incidents.")
+                Text("People absent or on leave who used the app that day. Decide each one on this phone, with a reason.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                if (now.value.list.isEmpty()) Notice(StatusKind.OK, "No incidents for you to decide.")
                 for (row in now.value.list) {
-                    RowCard(R.drawable.ic_shield, row.employee ?: row.user, line(row), pill = toneKind(row.state.tone) to row.state.word, onClick = { open = row.name })
+                    RowCard(R.drawable.ic_shield, row.person, line(row), pill = toneKind(row.state.tone) to row.state.word, onClick = { opened = row.name })
                 }
             }
         }
     }
 }
 
+/** [onBack] leads to the list as it was read; [onFresh] reads it again first (after anything was sent). */
 @Composable
-private fun IncidentPage(server: ServerPresence, incident: Incident, me: String?, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit) =
-    Page(onBack, incident.employee ?: incident.user) {
-        val scope = rememberCoroutineScope()
-        var reason by remember(incident.name) { mutableStateOf("") }
-        var answer by remember(incident.name) { mutableStateOf<Pair<StatusKind, String>?>(null) }
-        var done by remember(incident.name) { mutableStateOf(false) }
-        var busy by remember(incident.name) { mutableStateOf(false) }
+private fun IncidentPage(server: ServerPresence, incident: Incident, me: String?, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onFresh: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var reason by remember(incident.name) { mutableStateOf("") }
+    var answer by remember(incident.name) { mutableStateOf<Pair<StatusKind, String>?>(null) }
+    var done by remember(incident.name) { mutableStateOf(false) }
+    // A refusal said the incident on screen is out of date: only reading the list again is offered.
+    var stale by remember(incident.name) { mutableStateOf(false) }
+    // A fingerprint question is open ([asking]) or the decision is on its way ([onWay]; [PresenceIds.sending] says
+    // the same to a page opened again meanwhile): a second tap does nothing and Back waits.
+    var asking by remember(incident.name) { mutableStateOf(false) }
+    var onWay by remember(incident.name) { mutableStateOf(false) }
+    val busy = asking || onWay || PresenceIds.sending
+    var kept by remember(incident.name) { mutableStateOf<Kept?>(null) }
+    // Something was sent from this page: the list behind it is out of date, so Back reads it again.
+    var sent by remember(incident.name) { mutableStateOf(false) }
+    // Whether this page is still on screen: a fingerprint answer that comes after it went sends nothing.
+    val shown = remember(incident.name) { AtomicBoolean(true) }
+    DisposableEffect(incident.name) { onDispose { shown.set(false) } }
+    val back = { if (!busy) (if (sent) onFresh() else onBack()) }
+
+    fun send(what: Kept) {
+        if (busy) return
+        asking = true
+        sign("${what.decision.server}: ${incident.person}, ${Presence.whyWords(incident)}. Reason: ${what.args["reason"]}") { signed, trouble ->
+            // The page went while the question was open: nothing is sent.
+            if (!shown.get()) return@sign
+            asking = false
+            if (!signed) {
+                answer = StatusKind.NONE to (trouble ?: "Not signed. Nothing was sent.")
+                return@sign
+            }
+            sent = true
+            onWay = true
+            scope.launch {
+                try {
+                    val (result, code) = withContext(Dispatchers.IO) { server.decide(what.args["request_id"]!!, what.decision, what.args) }
+                    when (result.outcome) {
+                        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
+                            PresenceIds.forget(what.key)
+                            kept = null
+                            done = true
+                            answer = StatusKind.OK to what.decision.done
+                        }
+                        // No answer: "Try again" sends exactly this again, under the same request ID.
+                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
+                            kept = what
+                            answer = StatusKind.NONE to result.sentence
+                        }
+                        else -> {
+                            PresenceIds.forget(what.key)
+                            kept = null
+                            stale = Presence.stale(code)
+                            answer = StatusKind.BAD to (Presence.refusal(code) ?: result.sentence)
+                        }
+                    }
+                } finally {
+                    onWay = false
+                }
+            }
+        }
+    }
+
+    Page(back, incident.person) {
         Text(line(incident), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         Status(toneKind(incident.state.tone), incident.state.word)
         incident.reason?.let { Text("Reason given: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
         val decisions = Presence.decisions(incident, me)
+        val again = kept
         answer?.let { (kind, words) -> Notice(kind, words) }
         when {
-            done -> MainButton("Back to the list", onDecided)
+            // On its way (also one sent before this page was opened again): no button, and the line says why Back waits.
+            onWay || PresenceIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
+            done -> MainButton("Back to the list", back)
+            stale -> MainButton("Refresh the list", back)
+            // Unanswered: the reason and the other decisions are locked until the same request is answered.
+            again != null -> {
+                Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                MainButton("Try again", { send(again) })
+            }
             incident.user == me -> Notice(StatusKind.INFO, "This is about you. HR or the admin decides it.")
             decisions.isEmpty() -> Text("Nothing to decide.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
             else -> {
-                ReasonField(reason, { reason = it.take(Presence.REASON_MAX + 1) }, "Reason (5 to 1,000 characters)")
+                ReasonField(reason, { reason = Presence.limit(it) }, "Reason (5 to 1,000 characters)")
                 Presence.reasonProblem(reason)?.let { if (reason.isNotEmpty()) Status(StatusKind.WARN, it) }
-                if (busy) Status(StatusKind.WAIT, "Sending. It counts as decided only when the server answers.")
                 for (decision in decisions) {
                     OutlineButton("${decision.button} with your fingerprint", {
                         val key = Presence.idKey(incident, decision, reason)
                         val args = Presence.args(incident, decision, reason, me, PresenceIds.of(key))
-                        if (busy || args == null) {
-                            // A problem with a typed reason is already shown under the field; say it once.
-                            if (args == null && (reason.isEmpty() || Presence.reasonProblem(reason) == null)) answer = StatusKind.WARN to (Presence.reasonProblem(reason) ?: "Nothing to decide.")
-                            return@OutlineButton
-                        }
-                        busy = true
-                        sign("${decision.server}: ${incident.employee ?: incident.user}, ${Presence.whyWords(incident.why)}. Reason: ${reason.trim()}") { signed, trouble ->
-                            if (!signed) {
-                                busy = false
-                                answer = StatusKind.NONE to (trouble ?: "Not signed. Nothing was sent.")
-                                return@sign
-                            }
-                            scope.launch {
-                                val (result, code) = withContext(Dispatchers.IO) { server.decide(args["request_id"]!!, decision, args) }
-                                busy = false
-                                when (result.outcome) {
-                                    Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
-                                        PresenceIds.forget(key)
-                                        done = true
-                                        answer = StatusKind.OK to decision.done
-                                    }
-                                    // No answer: the same request ID goes again on the next tap.
-                                    Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> answer = StatusKind.NONE to result.sentence
-                                    else -> {
-                                        PresenceIds.forget(key)
-                                        answer = StatusKind.BAD to (Presence.refusal(code) ?: result.sentence)
-                                    }
-                                }
-                            }
+                        // A problem with a typed reason is already shown under the field; say it once.
+                        if (args == null) {
+                            if (reason.isEmpty() || Presence.reasonProblem(reason) == null) answer = StatusKind.WARN to (Presence.reasonProblem(reason) ?: "Nothing to decide.")
+                        } else {
+                            send(Kept(decision, key, args))
                         }
                     }, danger = decision == IncidentDecision.SUSPEND)
                 }
             }
         }
     }
+}

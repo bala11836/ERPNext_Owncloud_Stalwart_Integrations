@@ -17,7 +17,8 @@ import java.time.LocalDate
  * |     |                 | read; an unknown state word allows nothing           | that is no date, no list: unreadable (null)         |
  * | PI2 | who may decide  | anyone the server lists it to, except the person     | the person it concerns: no decision at all          |
  * | PI3 | which decision  | Open: Suspend or Clear; Suspended: Lift              | Cleared, Lifted, unknown: none                      |
- * | PI4 | the reason      | 5 to 1,000 characters after trimming                 | 4 characters, 1,001, only spaces: not sent          |
+ * | PI4 | the reason      | 5 to 1,000 characters after trimming, counted as the | 4 characters, 1,001, only spaces: not sent          |
+ * |     |                 | server counts them (an emoji is one)                 |                                                     |
  * | PI5 | what is sent    | name, decision, reason (trimmed), version, request_id| a decision the state does not allow: nothing        |
  * | PI6 | refusals        | each code of API.md its plain sentence               | an unknown code: the server's own words, or a fixed |
  * |     |                 |                                                      | sentence                                            |
@@ -37,13 +38,14 @@ enum class IncidentState(val server: String?, val word: String, val tone: Tone) 
 
 enum class IncidentDecision(val server: String, val button: String, val done: String) {
     SUSPEND("Suspend", "Suspend the key", "The key is suspended."),
-    CLEAR("Clear", "Clear: it was legitimate", "Cleared. The rest of the day passes."),
+    CLEAR("Clear", "Clear the incident", "Cleared. The rest of the day passes."),
     LIFT("Lift", "Lift the suspension", "The suspension is lifted. The key works again."),
 }
 
 data class Incident(
     val name: String,
     val user: String,
+    /** The Employee ID. */
     val employee: String?,
     val site: String?,
     val day: LocalDate?,
@@ -53,7 +55,15 @@ data class Incident(
     val decidedBy: String?,
     val reason: String?,
     val version: String,
-)
+    /** The person's name and the site's label, when the server sends them (`employee_name`, `site_label`). */
+    val employeeName: String? = null,
+    val siteLabel: String? = null,
+) {
+    /** Who it is about: the name, else the Employee ID; never the mail address. */
+    val person: String get() = employeeName ?: employee ?: "Employee without an ID"
+
+    val place: String? get() = siteLabel ?: site
+}
 
 object Presence {
     const val LIST = "erpnext_drive_integrations.custom_hr.api.presence_incidents"
@@ -83,16 +93,21 @@ object Presence {
                 decidedBy = row.text("decided_by"),
                 reason = row.text("decision_reason"),
                 version = row.text("version") ?: return null,
+                employeeName = row.text("employee_name"),
+                siteLabel = row.text("site_label"),
             )
         }
     }
 
-    /** "Absent" or "On leave"; the server's word otherwise. */
-    fun whyWords(why: String?): String = when (why) {
-        "absent" -> "Absent today"
-        "on_leave" -> "On leave today"
-        null -> "Away today"
-        else -> why
+    /** "Absent" or "On leave" (the server's word otherwise) and the incident's day: never "today", it may be an older one. */
+    fun whyWords(incident: Incident): String {
+        val word = when (val why = incident.why) {
+            "absent" -> "Absent"
+            "on_leave" -> "On leave"
+            null -> "Away"
+            else -> why
+        }
+        return word + incident.day?.let { " on ${Format.date(it)}" }.orEmpty()
     }
 
     /** PI2, PI3: what [me] may decide on [incident]; never the person it concerns. */
@@ -104,13 +119,20 @@ object Presence {
     }
 
     /** PI4: why the reason cannot go, or null. */
-    fun reasonProblem(reason: String): String? = reason.trim().length.let {
+    fun reasonProblem(reason: String): String? = reason.trim().let { it.codePointCount(0, it.length) }.let {
         when {
             it < REASON_MIN -> "Give the reason in at least $REASON_MIN characters."
             it > REASON_MAX -> "At most 1,000 characters."
             else -> null
         }
     }
+
+    /** What the reason field keeps of what was typed: one character over the most, so the problem is said; never half an emoji. */
+    fun limit(typed: String): String =
+        if (typed.codePointCount(0, typed.length) <= REASON_MAX + 1) typed else typed.substring(0, typed.offsetByCodePoints(0, REASON_MAX + 1))
+
+    /** The refusals after which the incident on screen is out of date: only reading the list again helps. */
+    fun stale(code: String?): Boolean = code in setOf("changed", "decided", "not_found")
 
     /** PI5: the fields of one decision, or null when it may not be sent. */
     fun args(incident: Incident, decision: IncidentDecision, reason: String, me: String?, requestId: String): Map<String, String?>? {

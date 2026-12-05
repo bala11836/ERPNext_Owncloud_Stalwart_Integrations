@@ -2,8 +2,11 @@ package com.example.erp.core
 
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** One test per row of the path table in Presence.kt, named by the row; rows shaped as `presence.incidents` makes them. */
@@ -22,8 +25,16 @@ class PresenceTest {
         assertEquals("PI-1", read.name)
         assertEquals(LocalDate.of(2026, 12, 2), read.day)
         assertEquals(IncidentState.OPEN, read.state)
-        assertEquals("Absent today", Presence.whyWords(read.why))
-        assertEquals("On leave today", Presence.whyWords("on_leave"))
+        // Never "today": the day itself.
+        assertEquals("Absent on 2 Dec 2026", Presence.whyWords(read))
+        assertEquals("On leave on 2 Dec 2026", Presence.whyWords(one("why" to "on_leave")))
+        assertEquals("Away", Presence.whyWords(one("why" to null, "day" to null)))
+        // The name and the site's label when the server sends them; else the Employee ID and the site, never the mail address.
+        assertEquals("EMP-W", read.person)
+        assertEquals("Site A", read.place)
+        assertEquals("Worker One", one("employee_name" to "Worker One").person)
+        assertEquals("North gate", one("site_label" to "North gate").place)
+        assertEquals("Employee without an ID", one("employee" to null).person)
         assertEquals(IncidentState.UNKNOWN, one("state" to "Pending").state)
         assertEquals(emptyList<Incident>(), Presence.incidents(emptyList<Any>()))
         for (key in listOf("name", "user", "state", "version")) assertNull(key, Presence.incidents(listOf(row() - key)))
@@ -54,6 +65,14 @@ class PresenceTest {
         assertNotNull(Presence.reasonProblem("Fine"))
         assertNotNull(Presence.reasonProblem("   ok   "))
         assertNotNull(Presence.reasonProblem("x".repeat(1001)))
+        // Counted as the server counts: an emoji (two chars here) is one character, and is never cut in half.
+        val emoji = "\uD83D\uDE00"
+        assertNotNull(Presence.reasonProblem(emoji.repeat(4)))
+        assertNull(Presence.reasonProblem(emoji.repeat(5)))
+        assertNull(Presence.reasonProblem(emoji.repeat(1000)))
+        assertNotNull(Presence.reasonProblem(emoji.repeat(1001)))
+        assertEquals(emoji.repeat(1001), Presence.limit(emoji.repeat(1002) + "x"))
+        assertEquals("abc", Presence.limit("abc"))
     }
 
     @Test
@@ -66,6 +85,8 @@ class PresenceTest {
         assertNull(Presence.args(one(), IncidentDecision.LIFT, "Signed in while absent.", "hr@example.com", id))
         assertNull(Presence.args(one(), IncidentDecision.CLEAR, "ok", "hr@example.com", id))
         assertEquals(Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed. "), Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed."))
+        // Another reason is another request.
+        assertNotEquals(Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed."), Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed by phone."))
     }
 
     @Test
@@ -74,5 +95,7 @@ class PresenceTest {
             assertNotNull(code, Presence.refusal(code))
         }
         assertEquals(Requests.sentence("request_id_used"), Presence.refusal("request_id_used"))
+        for (code in listOf("changed", "decided", "not_found")) assertTrue(code, Presence.stale(code))
+        for (code in listOf("phone_only", "reason_needed", null)) assertFalse(code, Presence.stale(code))
     }
 }

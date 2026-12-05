@@ -139,6 +139,8 @@ fun ServerInboxScreen(
     hrConfirms: Boolean = false,
     /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
     count: ReadOrder? = null,
+    /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
+    onPresence: ((String) -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -179,6 +181,11 @@ fun ServerInboxScreen(
         if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
+        if (found?.doctype == Approvals.PRESENCE && onPresence != null) {
+            onJumped()
+            onPresence(found.name)
+            return@LaunchedEffect
+        }
         open = found
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
@@ -200,7 +207,7 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
@@ -281,7 +288,7 @@ private fun ItemView(
     }
 
     // A tap no browser took says so ([NO_BROWSER]), never nothing.
-    val web: (@Composable () -> Unit)? = onOpenItem?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
+    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)

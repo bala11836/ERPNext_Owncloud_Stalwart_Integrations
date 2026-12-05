@@ -153,7 +153,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
         # Away-day incidents (P173): only with the server's list, never a stand-in.
-        self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('(it != Tool.PRESENCE || state.presence != null)', frame)
         for tool in tools:
             if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE'):

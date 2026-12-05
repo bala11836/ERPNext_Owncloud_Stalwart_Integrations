@@ -317,7 +317,9 @@ fun AppFrame(
     val place = chosen.takeIf { it in places } ?: places.first()
     val tool = chosenTool?.takeIf { it in tools }
     fun go(to: Place) { chosen = to }
-    fun open(to: Tool?, records: Boolean = false, from: Tool? = null) { chosenTool = to; teamRecords = records; facesFrom = from }
+    // The away-day incident an Inbox row or an alert asked for (P173); forgotten when anything else behind More opens.
+    var incident by remember { mutableStateOf<String?>(null) }
+    fun open(to: Tool?, records: Boolean = false, from: Tool? = null, about: String? = null) { chosenTool = to; teamRecords = records; facesFrom = from; incident = about }
     // Where a Cockpit card may lead: only to a place that is shown (B43).
     val leads = setOfNotNull(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
@@ -429,7 +431,7 @@ fun AppFrame(
                     testState, unreadMail = mailCount(counts),
                     mail = { leave -> MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) } },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
-                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp,
+                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident,
                 )
             }
             val onLead = { lead: Lead ->
@@ -454,7 +456,8 @@ fun AppFrame(
                 Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, count = inboxOrder)
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, count = inboxOrder,
+                        onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
@@ -498,6 +501,7 @@ private fun MoreScreen(
     openFaces: () -> Unit = {},
     /** Someone is signed in: the stand-in screens say they are made up (walk R3). */
     madeUp: Boolean = false,
+    incident: String? = null,
 ) {
     if (tool == null) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -531,7 +535,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PRESENCE) {
-        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }) }
+        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.ATTENDANCE) {

@@ -318,6 +318,9 @@ object Approvals {
         )
     }?.sortedBy { it.since ?: LocalDateTime.MAX }
 
+    /** P173: an away-day incident is decided in the app's own tool (HR and the admin), never on the web. */
+    const val PRESENCE = "Presence Incident"
+
     /** W2, W3: only an attendance entry to approve or to verify (or, H1, to confirm) is opened and decided on the phone. */
     fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE
 
@@ -328,6 +331,7 @@ object Approvals {
     fun heading(item: WaitingItem): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
+        if (item.doctype == PRESENCE) return "Away-day incident to decide"
         item.hr?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         val noun = item.about?.noun ?: return "Approval waiting"
         return when (item.reason) {
@@ -342,6 +346,7 @@ object Approvals {
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
         item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        item.doctype == PRESENCE -> "Only HR decides this, in the app."
         !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
         page != null && choices(item, page).isEmpty() -> "You cannot decide this one here. Open it on the web if you think you should."
         else -> null

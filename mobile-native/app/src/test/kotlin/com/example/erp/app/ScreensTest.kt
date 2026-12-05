@@ -630,6 +630,8 @@ class ScreensTest {
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
         for (item in Tool.entries - Tool.FACES - Tool.PRESENCE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         absent(Tool.FACES.title)
+        // Away-day incidents is not listed without the server's answer for HR or a manager (state.presence).
+        absent(Tool.PRESENCE.title)
     }
 
     @Test

@@ -479,7 +479,7 @@ class MainActivity : FragmentActivity() {
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
-                        person = (now as? Door.In)?.person?.employeeName,
+                        person = (now as? Door.In)?.person?.shownName,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(

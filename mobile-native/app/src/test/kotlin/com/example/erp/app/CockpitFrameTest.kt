@@ -336,8 +336,8 @@ class CockpitFrameTest {
 
     /**
      * The first row as the owner's picture has it: the site and the date in a small line over the title "Cockpit"; at
-     * the right the account button with the real person's letters, which opens More. Signing in on a computer is in
-     * no build, so its button is not drawn.
+     * the right the QR button (the owner wants it seen, 5 Dec: it says that computer sign-in comes in a later build, and
+     * nothing else happens) and the account button with the real person's letters, which opens More.
      */
     @Test
     fun theFirstRowIsThePicturesAndTheAccountButtonOpensMore() {
@@ -346,8 +346,13 @@ class CockpitFrameTest {
         reach(compose.onNode(hasText("Cockpit") and !isSelectable())).assertIsDisplayed()
         shown("Pretend Site · ${Format.date(today)}")
         absent("Good ")
-        assertEquals(0, compose.onAllNodesWithContentDescription("Computer sign-in").fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        shown(COMPUTER_LATER)
+        place(Place.COCKPIT).assertIsSelected()
+        tap("Close")
+        absent(COMPUTER_LATER)
         // The letters are a picture of the name: the name itself is what is read out.
+        absent("Not yet")
         absent("VD")
         compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
         place(Place.MORE).assertIsSelected()
@@ -357,11 +362,10 @@ class CockpitFrameTest {
     @Test
     fun theFirstRowAtDoubleFontSizeKeepsItsButtonsAndNothingOverlaps() {
         var name by mutableStateOf<String?>("Vasu Dev")
-        var computer by mutableStateOf(true)
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
-                    TodayScreen("A long site name, Another site", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, person = name, onAccount = {}, onComputer = if (computer) ({}) else null)
+                    TodayScreen("A long site name, Another site", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, person = name, onAccount = {})
                 }
             }
         }
@@ -372,12 +376,15 @@ class CockpitFrameTest {
         val account = compose.onNodeWithContentDescription("Your account, Vasu Dev").fetchSemanticsNode().boundsInRoot
         for (button in listOf(qr, account)) assertTrue("$button", button.width >= px - 1 && button.height >= px - 1 && button.width <= px + 1)
         assertTrue("$title $qr $account $root", title.width > 0 && title.right <= qr.left && qr.right <= account.left && account.right <= root.right)
-        // Without that route the account button is alone, at the right edge; without a name it has a glyph and no letters.
-        compose.runOnUiThread { computer = false; name = "person@example.com" }
+        // Without a name (only the sign-in address, or a user ID such as "EMP-0042" that the frame never hands here): a glyph, no letters, "Your account" alone.
+        compose.runOnUiThread { name = "person@example.com" }
         compose.waitForIdle()
-        assertEquals(0, compose.onAllNodesWithContentDescription("Computer sign-in").fetchSemanticsNodes().size)
         val alone = compose.onNodeWithContentDescription("Your account").fetchSemanticsNode().boundsInRoot
         assertTrue("$alone", alone.width >= px - 1 && alone.right >= root.right - 24 * compose.density.density - 1)
+        compose.runOnUiThread { name = null }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Your account").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithContentDescription("Your account,", substring = true).fetchSemanticsNodes().size)
     }
 
     /** B-1: the connection is lost while the frame holds a list: the vault keeps the count the bar keeps, said as last read. */
@@ -392,7 +399,8 @@ class CockpitFrameTest {
         place(Place.COCKPIT).performClick()
         waitFor("Offline")
         assertEquals(1, compose.onAllNodesWithText("3 waiting").fetchSemanticsNodes().size)
-        shown("As last read. No connection.")
+        shown("3 to decide, the oldest")
+        shown(" · no connection, as last read")
         shown("Waiting for fingerprint")
         absent("Not known")
         assertEquals("Inbox: 3", badge(Place.INBOX))
@@ -401,7 +409,7 @@ class CockpitFrameTest {
         waitFor("Not known")
         assertEquals(null, badge(Place.INBOX))
         absent("3 waiting")
-        absent("As last read")
+        absent("as last read")
     }
 
     /** S-1: Inbox is left before its own reading answered (a decision, then away): the frame reads again, so the old list does not stay. */
@@ -612,9 +620,10 @@ class CockpitFrameTest {
         show()
         waitFor("2 need you")
         shown("Needs you now")
-        shown("Rejected: 2 entries came back. Correct and send again.")
+        shown("2 rejected to correct")
         absent("entries were rejected")
         absent("Open Inbox")
+        absent("urgent")
         // One pill, white, to the sent records (drawn over Cockpit: the bar stays on it).
         tap("Correct rejected")
         waitFor("My sent records")

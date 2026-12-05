@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -99,14 +100,12 @@ private fun icon(kind: CardKind) = when (kind) {
  * @param figuresQuiet the figures were all read and there are none: only then may "nothing is waiting" be said.
  * @param person the signed-in person's name, for the letters on the account button; null: a person glyph.
  * @param onAccount what the account button opens (More). Null: it is drawn but is not a button.
- * @param onComputer signing in on a computer. Null (every build today): its button is not drawn, since a button that
- *   leads nowhere is not allowed; the account button then stays at the right edge.
  */
 @Composable
 fun TodayScreen(
     who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
     figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true,
-    person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null,
+    person: String? = null, onAccount: (() -> Unit)? = null,
 ) = CockpitType {
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
@@ -122,11 +121,11 @@ fun TodayScreen(
     val top = @Composable {
         if (hero != null) {
             VaultCard(
-                hero.label, hero.figure, hero.lines, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
+                hero.label, hero.figure, hero.line, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
                 // The main pill leads to the most pressing kind's place; nothing known (the list could not be read): it reads again.
                 action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),
-                actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_person },
-                second = hero.second?.let { it.label to { onOpen(it.lead) } },
+                actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_tasks },
+                chips = hero.chips.map { it.label to { onOpen(it.lead) } },
             )
         }
         if (first.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (card in first) TodayCard(card, onOpen, open, facts) }
@@ -139,7 +138,7 @@ fun TodayScreen(
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(Look.Section)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CockpitHeader("$who · ${Format.date(now.toLocalDate())}", person, onAccount, onComputer)
+                CockpitHeader("$who · ${Format.date(now.toLocalDate())}", person, onAccount)
                 // Directly under the first row, on one line where they fit: whether the phone reaches the server, and the status.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     if (facts.online) Pill(StatusKind.OK, "Online") else Pill(StatusKind.NONE, "Offline")
@@ -169,16 +168,28 @@ fun TodayScreen(
 /** The design's outer margin of Cockpit: 16 on a phone, 24 from a tablet's width (600 dp) on. */
 private fun cockpitMargin(width: Dp): Dp = if (width >= 600.dp) 24.dp else 16.dp
 
+/** What the QR button says until the computer sign-in route is in the app (the owner, 5 Dec; cleanup row 2.15). */
+const val COMPUTER_LATER = "Sign in on a computer comes in a later build."
+
 /**
  * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date) over the
  * large bold title "Cockpit"; at the right, centred on the two lines, the round buttons, 48 dp each: signing in on a
- * computer (a card-coloured circle with the code glyph; drawn only when [onComputer] is given) and the account (a dark
+ * computer (a card-coloured circle with the code glyph; its route is not in the build yet, so it says [COMPUTER_LATER]
+ * and nothing else: the owner wants it seen, 5 Dec; a cleanup row) and the account (a dark
  * green circle with the person's letters in white, or a person glyph when no name is held; it opens More, where
  * signing out and This phone are). With large text the title shrinks to stay on its line; the buttons stay 48 dp, and
  * the letters keep their size, as a glyph does (the name is read out in full).
  */
 @Composable
-private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)?, onComputer: (() -> Unit)?) {
+private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)?) {
+    var computer by remember { mutableStateOf(false) }
+    if (computer) {
+        AlertDialog(
+            onDismissRequest = { computer = false },
+            text = { Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+            confirmButton = { SmallAction("Close", { computer = false }) },
+        )
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(line, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
@@ -190,10 +201,8 @@ private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)
         }
         val round = Modifier.size(48.dp)
         val edge = BorderStroke(Look.LineWidth, Look.Line)
-        if (onComputer != null) {
-            Surface(onComputer, round.semantics { contentDescription = "Computer sign-in" }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
-                Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null) }
-            }
+        Surface({ computer = true }, round.semantics { contentDescription = "Computer sign-in" }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
+            Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null) }
         }
         val letters = Today.initials(person)
         val account = round.semantics { contentDescription = if (letters != null && person != null) "Your account, ${person.trim()}" else "Your account" }
@@ -309,7 +318,7 @@ fun ServerCockpitScreen(
         CockpitType {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CockpitHeader(Format.date(now.toLocalDate()), person, onAccount, null)
+                    CockpitHeader(Format.date(now.toLocalDate()), person, onAccount)
                     Status(StatusKind.WAIT, "Reading your day from the server.")
                 }
             }
@@ -326,7 +335,7 @@ fun ServerCockpitScreen(
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
     TodayScreen(
         who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open,
-        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet,
+        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen) } }, figuresQuiet = quiet,
         person = person, onAccount = onAccount,
     )
 }

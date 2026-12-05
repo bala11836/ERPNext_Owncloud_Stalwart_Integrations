@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -433,31 +434,25 @@ fun Tag(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * The vault card (design stage 2): the one dark card of a page. A small [label] with, when something is urgent, a
- * [chip] (a mark and words) at its right; the large [figure]; the [lines] under it; one button, a white pill as
- * wide as the card (the design's own shape for it); and, when the card leads to two places, a [second], smaller pill
- * in the card's own white under it, 48 dp high. It shows
- * counts and urgency only. With large text the chip moves under the label. Its line makes it stand off the page in
- * the night look, where the vault and the page are both dark.
+ * The green card (design C1, the owner's shape of 5 Dec): the label, the big figure, one summary [line], the small
+ * chip row ("! N urgent" and one chip per other kind with a place of its own, [chips]), and one white pill as wide as
+ * the card ([action]). The card's own numbers: 24 dp corners, 20 dp padding, 12 dp between rows, the pill 48 dp.
  */
 @Composable
-fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modifier = Modifier, chip: String? = null, action: Pair<String, () -> Unit>? = null, actionIcon: Int? = null, second: Pair<String, () -> Unit>? = null) {
+fun VaultCard(label: String, figure: String, line: String, modifier: Modifier = Modifier, chip: String? = null, action: Pair<String, () -> Unit>? = null, actionIcon: Int? = null, chips: List<Pair<String, () -> Unit>> = emptyList()) {
     val shape = RoundedCornerShape(Look.Vault)
     Surface(modifier.fillMaxWidth(), shape = shape, color = Look.VaultTop, contentColor = Look.OnVault, border = BorderStroke(Look.LineWidth, Look.Line), shadowElevation = Look.Shadow * 2) {
         Column(Modifier.background(Brush.verticalGradient(listOf(Look.VaultTop, Look.VaultBottom))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelMedium, color = Look.OnVaultMuted)
-                if (chip != null) {
-                    Surface(shape = RoundedCornerShape(50), color = Look.VaultChip, contentColor = Look.OnVaultChip, border = BorderStroke(Look.LineWidth, Look.OnVaultChip)) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(StatusKind.WARN.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                            Text(chip, style = MaterialTheme.typography.labelMedium)
-                        }
-                    }
+            Text(label, style = MaterialTheme.typography.labelMedium, color = Look.OnVaultMuted)
+            Text(figure, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp))
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.OnVaultMuted)
+            if (chip != null || chips.isNotEmpty()) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (chip != null) VaultChip(StatusKind.WARN.mark, chip)
+                    // A chip that leads somewhere: the chip's look, a 48 dp tap target around it.
+                    for ((words, go) in chips) Box(Modifier.heightIn(min = Look.Touch).clickable(onClick = go), contentAlignment = Alignment.Center) { VaultChip(null, words, R.drawable.ic_forward) }
                 }
             }
-            Text(figure, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp))
-            for (line in lines) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.OnVaultMuted)
             if (action != null) {
                 Button(
                     action.second, Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(50),
@@ -468,13 +463,18 @@ fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modi
                     Text(action.first, style = MaterialTheme.typography.labelLarge)
                 }
             }
-            if (second != null) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    OutlinedButton(second.second, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(50), border = BorderStroke(Look.LineWidth, Look.OnVault), colors = ButtonDefaults.outlinedButtonColors(contentColor = Look.OnVault)) {
-                        Text(second.first, style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
+        }
+    }
+}
+
+/** The small chip on the green card: an optional bold [mark] before the [words], an optional glyph after them. */
+@Composable
+private fun VaultChip(mark: String?, words: String, icon: Int? = null) {
+    Surface(shape = RoundedCornerShape(50), color = Look.VaultChip, contentColor = Look.OnVaultChip, border = BorderStroke(Look.LineWidth, Look.OnVaultChip)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (mark != null) Text(mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            Text(words, style = MaterialTheme.typography.labelMedium)
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 14.sp.toDp() }))
         }
     }
 }

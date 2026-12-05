@@ -632,7 +632,15 @@ class MobileNativeTests(unittest.TestCase):
         # Signed in: the server's attendance cards and the person's figures on one page; otherwise the stand-in; a tool
         # opened from a card is drawn over Cockpit.
         self.assertIn('Place.COCKPIT -> when {\n                    tool != null -> more()', frame)
-        self.assertIn('state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit)', frame)
+        # Design stage 2: the vault card counts the server's Inbox list (the bar's number) and the tasks card the server's tasks.
+        self.assertIn('state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit, inbox = state.inbox?.let { it to inboxOrder }, tasks = state.tasks?.let { it.first to settings.tasksCount })', frame)
+        # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
+        vault = rules.split('fun vault(')[1].split('\n    }')[0]
+        self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
+        self.assertIn('"Open Inbox" to { onOpen(Lead.INBOX) }', screen)
+        self.assertNotRegex(screen, r'"[^"]*\bSign\b[^"]*"')
+        # Tasks on Cockpit: counts by kind, never a task's own words.
+        self.assertNotRegex(rules.split('data class TasksDay(')[1].split(')')[0], r'String')
         self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead)', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
 

@@ -103,7 +103,7 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}) {
     // N4: a tap that no browser took is said, never dropped.
     var noBrowser by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Eyebrow("My figures")
+        SectionHeader("My figures")
         when (val read = list) {
             null -> Status(StatusKind.WAIT, "Reading your figures from the server.")
             is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = again)

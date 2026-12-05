@@ -15,6 +15,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.heading
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -350,4 +357,104 @@ fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
     TextButton(onClick, modifier.heightIn(min = Look.Touch).then(if (says != null) Modifier.semantics { contentDescription = says } else Modifier), enabled = enabled) {
         Text(label, style = MaterialTheme.typography.labelLarge, color = if (!enabled) Look.Muted else if (danger) Look.Bad else Look.Accent)
     }
+}
+
+/**
+ * The heading of a group of cards on a page: the title at the left and, when there is one, a count at the right. Never
+ * in capitals (the design's rule for Cockpit). Read out as a heading.
+ */
+@Composable
+fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? = null) {
+    Row(modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        if (count != null) Text(count, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
+    }
+}
+
+/** A capsule that names where a card leads. A picture of a button only: the card around it is the one tap target. */
+@Composable
+fun Capsule(label: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(50), color = Look.Soft, contentColor = Look.Accent, border = BorderStroke(Look.LineWidth, Look.Accent)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/**
+ * The vault card (design stage 2): the one dark card of a page. A small [label] with, when something is urgent, a
+ * [chip] (a mark and words) at its right; the large [figure]; the [lines] under it; and one wide button. It shows
+ * counts and urgency only. With large text the chip moves under the label. Its line makes it stand off the page in
+ * the night look, where the vault and the page are both dark.
+ */
+@Composable
+fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modifier = Modifier, chip: String? = null, action: Pair<String, () -> Unit>? = null, actionIcon: Int? = null) {
+    val shape = RoundedCornerShape(Look.Vault)
+    Surface(modifier.fillMaxWidth(), shape = shape, color = Look.VaultTop, contentColor = Look.OnVault, border = BorderStroke(Look.LineWidth, Look.Line), shadowElevation = Look.Shadow * 2) {
+        Column(Modifier.background(Brush.verticalGradient(listOf(Look.VaultTop, Look.VaultBottom))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelMedium, color = Look.OnVaultMuted)
+                if (chip != null) {
+                    Surface(shape = RoundedCornerShape(50), color = Look.VaultChip, contentColor = Look.OnVaultChip, border = BorderStroke(Look.LineWidth, Look.OnVaultChip)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(StatusKind.WARN.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                            Text(chip, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+            Text(figure, style = MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp, lineHeight = 38.sp))
+            for (line in lines) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.OnVaultMuted)
+            if (action != null) {
+                Button(
+                    action.second, Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(containerColor = Look.VaultAction, contentColor = Look.OnVaultAction),
+                ) {
+                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 10.dp))
+                    Text(action.first, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A white card of the page with a title, a large [figure] at its right, a line under the title and, when [progress]
+ * (0 to 1) is given, a thick bar. Under a divider: the state as a pill and, when the card leads somewhere, a capsule
+ * that names the place. The whole card is one tap target. With large text the figure moves under the title, so
+ * nothing is squeezed; [rows] are drawn between the line and the divider.
+ */
+@Composable
+fun ProgressCard(
+    title: String, line: String, modifier: Modifier = Modifier, figure: String? = null, progress: Float? = null,
+    pill: Pair<StatusKind, String>? = null, action: String? = null, onClick: (() -> Unit)? = null, rows: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(Look.Corner)
+    val border = BorderStroke(Look.LineWidth, Look.Line)
+    val inside = @Composable {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
+                if (figure != null) Text(figure, style = MaterialTheme.typography.headlineMedium, color = Look.Accent)
+            }
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (progress != null) {
+                Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(Look.Track).border(Look.LineWidth, Look.Line, RoundedCornerShape(50))) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(8.dp).background(Look.Accent, RoundedCornerShape(50)))
+                }
+            }
+            rows?.invoke(this)
+            if (pill != null || (action != null && onClick != null)) {
+                HorizontalDivider(color = Look.Line, thickness = Look.LineWidth)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (pill != null) Pill(pill.first, pill.second, Modifier.padding(end = 8.dp)) else Box(Modifier)
+                    if (action != null && onClick != null) Capsule(action)
+                }
+            }
+        }
+    }
+    val size = modifier.fillMaxWidth().heightIn(min = Look.Touch)
+    if (onClick != null) Surface(onClick, size, shape = shape, border = border, color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow, content = inside)
+    else Surface(size, shape = shape, border = border, color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow, content = inside)
 }

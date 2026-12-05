@@ -48,6 +48,16 @@ class PaletteTest {
             assertTrue("${look.name}: the chip on the vault", Contrast.ratio(look.onVaultChip, look.vaultChip) >= strong)
             assertTrue("${look.name}: the vault's button", Contrast.ratio(look.onVaultAction, look.vaultAction) >= strong)
             assertTrue("${look.name}: the vault's button stands off the vault", Contrast.ratio(look.vaultAction, look.vaultTop) >= 3.0)
+            // Design stage 2, the pairs the bar and Cockpit draw. The vault's line on the page (the night look's vault
+            // and page are both dark); its chip's line; the number on a place's badge; the bar's selected icon on its
+            // pill; the progress bar's fill on its track; a capsule's words on its tint.
+            assertTrue("${look.name}: the vault's line on the page", Contrast.ratio(look.line, look.ground) >= 3.0)
+            for (vault in listOf(look.vaultTop, look.vaultBottom)) assertTrue("${look.name}: the chip's line on the vault", Contrast.ratio(look.onVaultChip, vault) >= 3.0)
+            assertTrue("${look.name}: the number on a badge", Contrast.ratio(look.ground, look.bad) >= strong)
+            assertTrue("${look.name}: a badge on the bar", Contrast.ratio(look.bad, look.navSurface) >= 3.0)
+            assertTrue("${look.name}: the selected icon on its pill", Contrast.ratio(look.accent, look.soft) >= strong)
+            assertTrue("${look.name}: the progress bar on its track", Contrast.ratio(look.accent, look.track) >= 3.0)
+            assertTrue("${look.name}: the muted place names on the bar", Contrast.ratio(look.muted, look.navSurface) >= strong)
         }
     }
 

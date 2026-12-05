@@ -47,6 +47,20 @@ object Look {
     val WarnSoft: Color @Composable get() = LocalPalette.current.warnSoft.color
     val BadSoft: Color @Composable get() = LocalPalette.current.badSoft.color
 
+    /** The bar of places, and a track or neutral chip a step off the card. */
+    val Nav: Color @Composable get() = LocalPalette.current.navSurface.color
+    val Track: Color @Composable get() = LocalPalette.current.track.color
+
+    /** The vault card: its gradient, its words, its chip and its one button (contrast-tested as pairs in the rules module). */
+    val VaultTop: Color @Composable get() = LocalPalette.current.vaultTop.color
+    val VaultBottom: Color @Composable get() = LocalPalette.current.vaultBottom.color
+    val OnVault: Color @Composable get() = LocalPalette.current.onVault.color
+    val OnVaultMuted: Color @Composable get() = LocalPalette.current.onVaultMuted.color
+    val VaultChip: Color @Composable get() = LocalPalette.current.vaultChip.color
+    val OnVaultChip: Color @Composable get() = LocalPalette.current.onVaultChip.color
+    val VaultAction: Color @Composable get() = LocalPalette.current.vaultAction.color
+    val OnVaultAction: Color @Composable get() = LocalPalette.current.onVaultAction.color
+
     /** Thin lines; heavy ones in Outdoor mode. */
     val LineWidth: Dp @Composable get() = if (LocalPalette.current == Palettes.OUTDOOR) 2.dp else 1.dp
 
@@ -59,6 +73,9 @@ object Look {
     /** The corner of a small control inside a card (an icon tile), and of a status chip. */
     val Control = 12.dp
     val Chip = 8.dp
+
+    /** The corner of the vault card. */
+    val Vault = 24.dp
 
     /** Touch targets are at least this tall (gloves, one hand). */
     val Touch = 56.dp

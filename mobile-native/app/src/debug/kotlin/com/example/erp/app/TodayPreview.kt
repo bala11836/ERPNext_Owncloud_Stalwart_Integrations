@@ -1,6 +1,20 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import com.example.erp.core.AppSettings
+import com.example.erp.core.TasksDay
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -66,10 +80,23 @@ private fun standInSupervisor(now: LocalDateTime): TodayFacts {
         returned = team.records.orEmpty().count { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED },
         // Walk R4: a supervisor has no Faces screen (P159), so no faces card; walk R12: Chat's number is the bar's.
         chatUnread = standInUnreadChats(now),
+        // The vault card says the bar's Inbox number: the Inbox stand-in's own list.
+        toApprove = Waiting(standInWaiting(now)),
     )
 }
 
-private fun facts(day: Day, now: LocalDateTime): TodayFacts {
+/** The tasks card's numbers: the tasks stand-in's own, counted as the bar counts them before a setting is changed (B51). */
+private fun standInTasksDay(now: LocalDateTime): TasksDay {
+    fun part(name: String) = if (name in AppSettings.DEFAULTS.tasksCount) standInTasksWaiting(now, listOf(name)) else null
+    return TasksDay(part("overdue"), part("today"), part("to_confirm"))
+}
+
+private fun facts(day: Day, now: LocalDateTime): TodayFacts = madeUp(day, now).let {
+    // A new person, a holiday and the quiet day have no tasks; everyone else has the stand-in's.
+    if (day in setOf(Day.NEW_PERSON, Day.HOLIDAY, Day.QUIET)) it else it.copy(tasks = standInTasksDay(now))
+}
+
+private fun madeUp(day: Day, now: LocalDateTime): TodayFacts {
     val checkedIn = OwnAttendance(AttendanceState.IN, LocalTime.of(8, 57))
     val supervisor = standInSupervisor(now)
     // The unread numbers are the stand-in lists' own, as the bar counts them (walk R12, F6). Only HR has the Faces
@@ -83,7 +110,7 @@ private fun facts(day: Day, now: LocalDateTime): TodayFacts {
     return when (day) {
         Day.SUPERVISOR -> supervisor
         Day.ENGINEER -> TodayFacts(
-            attendance = checkedIn, toVerify = Waiting(12, sites = 2, deadline = now.toLocalDate().atTime(23, 30)), sites = SitesDay(notSent = 1, sent = 1), chatUnread = chat, mailUnread = mail,
+            attendance = checkedIn, toVerify = Waiting(12, sites = 2, deadline = now.toLocalDate().atTime(23, 30), urgent = 12), sites = SitesDay(notSent = 1, sent = 1), chatUnread = chat, mailUnread = mail,
         )
         Day.PROJECT_MANAGER -> manager
         Day.HR -> TodayFacts(attendance = checkedIn, toApprove = Waiting(3, oldestSince = now.minusHours(26)), facesMissing = 14, mailUnread = mail)
@@ -92,7 +119,7 @@ private fun facts(day: Day, now: LocalDateTime): TodayFacts {
         Day.STAFF -> TodayFacts(attendance = OwnAttendance(AttendanceState.NOT_IN, outsideSite = true), myRequest = MyRequest(RequestKind.LEAVE, RequestState.WAITING), chatUnread = chat)
         Day.EVENING -> TodayFacts(attendance = OwnAttendance(AttendanceState.OUT, LocalTime.of(17, 32)), team = TeamDay(24, 24, TeamState.APPROVED))
         Day.NEW_PERSON -> TodayFacts(setUp = false)
-        Day.HOLIDAY -> supervisor.copy(holiday = true, returned = 0, chatUnread = 0)
+        Day.HOLIDAY -> supervisor.copy(holiday = true, returned = 0, chatUnread = 0, toApprove = null)
         Day.OFFLINE -> supervisor.copy(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3)
         Day.FAILED -> manager.copy(failed = listOf(Source.PURCHASES, Source.LEAVE))
         Day.QUIET -> TodayFacts(attendance = null, clockOffMinutes = -12)
@@ -104,11 +131,21 @@ fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTim
     var day by rememberSaveable { mutableStateOf(Day.SUPERVISOR) }
     var retried by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        OutlineButton(
-            "Role: ${day.label}",
-            { day = Day.entries[(day.ordinal + 1) % Day.entries.size]; retried = false },
-            Modifier.padding(horizontal = Look.Gap, vertical = 8.dp),
-        )
+        // The design's test-build marker, and its strip of roles and situations: one capsule each, scrolled sideways.
+        Pill(StatusKind.INFO, "Test build data", Modifier.padding(start = Look.Gap, top = 8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Look.Gap, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (each in Day.entries) {
+                val chosen = each == day
+                Surface(
+                    selected = chosen, onClick = { day = each; retried = false }, modifier = Modifier.heightIn(min = Look.Touch), shape = RoundedCornerShape(50),
+                    color = if (chosen) Look.Soft else Look.Surface, contentColor = if (chosen) Look.Accent else Look.Ink, border = BorderStroke(if (chosen) 2.dp else Look.LineWidth, if (chosen) Look.Accent else Look.Line),
+                ) {
+                    Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                        Text(each.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (chosen) FontWeight.Bold else FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
         // "Try again" asks no server here: the stand-in shows the same made-up day with every check answered.
         val shown = facts(day, now).let { if (retried) it.copy(failed = emptyList()) else it }
         Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open) }

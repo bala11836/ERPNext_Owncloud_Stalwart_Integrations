@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -148,11 +149,11 @@ class ScreensTest {
         // Every made-up day on Today: each role and each situation.
         place(Place.COCKPIT).performClick()
         for (day in Day.entries) {
-            compose.onNodeWithText("Role: ${day.label}").assertIsDisplayed()
+            role(day).performClick()
+            role(day).assertIsSelected()
             checkLayout("$name / today, ${day.label}")
-            compose.onNodeWithText("Role: ${day.label}").performClick()
         }
-        compose.onNodeWithText("Role: ${Day.SUPERVISOR.label}").assertIsDisplayed()
+        role(Day.SUPERVISOR).performClick()
         // Inbox: the three views; every waiting item opens, and so do "Reject" and "Decide later"; all lead back.
         place(Place.INBOX).performClick()
         for (view in listOf("Done", "Sent", "Waiting")) {
@@ -1306,17 +1307,23 @@ class ScreensTest {
         audio.ringerMode = android.media.AudioManager.RINGER_MODE_NORMAL
     }
 
+    /** One capsule of the stand-in's strip of roles and situations. */
+    private fun role(day: Day) = reach(compose.onNode(hasText(day.label) and androidx.compose.ui.test.isSelectable()))
+
     private fun day(day: Day) {
         place(Place.COCKPIT).performClick()
-        while (compose.onAllNodesWithText("Role: ${day.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Role:", substring = true).performClick()
+        role(day).performClick()
     }
 
     /** The engineer's deadline in words, at a fixed time: the frame's own test runs at whatever time it is. */
     @Test
     fun theEngineersDeadlineSaysItsTimeToday() {
         compose.setContent { ErpTheme(Palettes.LIGHT) { TodayPreviewScreen(onOpen = {}, now = java.time.LocalDateTime.of(2026, 11, 30, 9, 0)) } }
-        while (compose.onAllNodesWithText("Role: ${Day.ENGINEER.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Role:", substring = true).performClick()
-        shown("12 entries at 2 sites. Due today, 23:30.")
+        role(Day.ENGINEER).performClick()
+        // On the vault card: the count, the line of its kind with the deadline, and how many are urgent.
+        heading("12 waiting")
+        shown("To verify: 12 entries at 2 sites. Due today, 23:30.")
+        shown("12 urgent")
     }
 
     @Test
@@ -1328,15 +1335,15 @@ class ScreensTest {
         shown("2 entries were rejected.")
         absent("To approve")
         // Walk F5: every card opens its place. My team today says what My team says.
-        val marked = Regex("Marked \\d+ of \\d+").find(compose.onNode(hasText("My team today") and hasClickAction()).fetchSemanticsNode().config.toString())!!.value
-        tap("My team today")
+        val marked = Regex("Marked \\d+ of \\d+").find(compose.onNode(hasText("Crew Attendance") and hasClickAction()).fetchSemanticsNode().config.toString())!!.value
+        tap("Crew Attendance")
         shown(marked)
         heading("My team")
         // Walk R8: opened from a card, the bar stays on Cockpit, and Back (on the screen or the phone's) returns to it.
         place(Place.COCKPIT).assertIsSelected()
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         heading("Cockpit")
-        shown("Role: ${Day.SUPERVISOR.label}")
+        role(Day.SUPERVISOR).assertIsSelected()
         tap("Rejected")
         heading("My sent records")
         place(Place.COCKPIT).assertIsSelected()
@@ -1363,8 +1370,10 @@ class ScreensTest {
         day(Day.ENGINEER)
         // The deadline's words depend on the clock (after 23:30 it is past): checked with a fixed time below.
         shown("12 entries at 2 sites.")
-        absent("My team today")
-        tap("To verify")
+        absent("Crew Attendance")
+        // The vault card's one button opens Inbox; nothing is signed by it.
+        tap("Open Inbox")
+        assertEquals(emptyList<String>(), signed)
         compose.onNode(hasText("Inbox") and !hasClickAction()).assertIsDisplayed()
         shown("Waiting for me")
         // The project manager: what waits, by count; the unread counts lead to Chat and Mail.
@@ -1409,7 +1418,7 @@ class ScreensTest {
         absent("Up to date.")
         absent("Nothing is waiting")
         tap("Try again") // the same day again, now with every check answered
-        compose.onNodeWithText("Role: ${Day.FAILED.label}").assertIsDisplayed()
+        role(Day.FAILED).assertIsSelected()
         absent("Could not check")
         shown("8 waiting, the oldest for 2 h.")
     }
@@ -1613,7 +1622,10 @@ class ScreensTest {
         show(Palettes.LIGHT, settings = standIn.with(AppSettings.MODULES, listOf("cockpit", "inbox"))!!)
         // The supervisor's day has a Chat card; with Chat off it is not shown at all (walk F5, R4: a card opens its place or is not shown).
         shown("Up to date.")
-        absent("My team today") // the hr module is off too
+        absent("Crew Attendance") // the hr module is off too
+        // Tasks is off: no tasks card; Inbox is on: the vault card says the bar's number.
+        absent("Tasks Today")
+        heading("${standInWaiting(java.time.LocalDateTime.now())} waiting")
         absent("unread.")
         // No made-up mail count on More, as a number or in words.
         assertEquals(0, compose.onAllNodesWithContentDescription("More:", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
@@ -1646,7 +1658,7 @@ class ScreensTest {
                 AppFrame(FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, line = line)
             }
         }
-        val role = compose.onNode(hasText("Role:", substring = true) and hasClickAction())
+        val role = compose.onNode(hasText(Day.SUPERVISOR.label) and androidx.compose.ui.test.isSelectable())
         val before = role.fetchSemanticsNode().boundsInRoot
         line = "An approval waits for you."
         compose.waitForIdle()
@@ -1743,8 +1755,13 @@ class ScreensTest {
         // The team's one rejected entry; the person's own rejected check-in is in My attendance (walk R9).
         shown("1 entry was rejected.")
         shown("Not checked in yet.")
-        absent("Role:")
+        absent("Test build data")
         absent("Faces missing")
+        // The vault card counts the server's Inbox list (the bar's number); the stand-in Tasks gives no tasks card.
+        heading("1 waiting")
+        shown("To decide: 1 waiting")
+        absent("urgent")
+        absent("Tasks Today")
         absent("Site A")
         // The bar's Inbox number is the server's one item, never the stand-in's (walk R2).
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Inbox: 1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -1776,6 +1793,85 @@ class ScreensTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("Own Person")
         place(Place.COCKPIT).assertIsSelected()
+    }
+
+    /**
+     * Design stage 2, the bar at double font size: each label stays on one line and is not cut, and a place's number
+     * sits at its icon's corner, clear of the icon's centre.
+     */
+    private fun theBarHoldsAtDoubleFont(palette: Palette) {
+        show(palette)
+        for (item in Place.entries) {
+            val label = compose.onNode(hasText(item.label) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isSelectable()), useUnmergedTree = true).fetchSemanticsNode()
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            label.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            assertEquals("${palette.name}: ${item.label} is one line", 1, layouts.single().lineCount)
+            assertFalse("${palette.name}: ${item.label} is cut", layouts.single().hasVisualOverflow)
+        }
+        for (item in listOf(Place.INBOX, Place.CHAT, Place.MORE)) {
+            val icon = compose.onNodeWithTag("bar-icon-${item.name}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val badge = compose.onNode(androidx.compose.ui.test.hasContentDescription("${item.label}:", substring = true), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertFalse("${palette.name}: the number covers the centre of ${item.label}'s icon", badge.contains(icon.center))
+            // It touches the icon's top-right corner, and no more than a third of the icon.
+            val over = badge.intersect(icon)
+            assertTrue("${palette.name}: ${item.label}'s number is at its icon's corner", over.width > 0 && over.height > 0 && over.right == icon.right && over.top == icon.top)
+            assertTrue("${palette.name}: ${item.label}'s number covers too much of the icon", over.width * over.height <= icon.width * icon.height / 3)
+        }
+    }
+
+    @Test @Config(fontScale = 2.0f) fun theBarHoldsAtDoubleFontSize() = theBarHoldsAtDoubleFont(Palettes.LIGHT)
+
+    @Test @Config(fontScale = 2.0f) fun theBarHoldsOutdoorAtDoubleFontSize() = theBarHoldsAtDoubleFont(Palettes.OUTDOOR)
+
+    /** Design stage 2: the selected place is told by more than colour (a filled icon, a bold label), and is read out as selected. */
+    @Test
+    fun theSelectedPlaceIsBoldAndTheOthersAreNot() {
+        show(Palettes.LIGHT)
+        fun weight(item: Place): androidx.compose.ui.text.font.FontWeight? {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNode(hasText(item.label) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isSelectable()), useUnmergedTree = true).fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            return layouts.single().layoutInput.style.fontWeight
+        }
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, weight(Place.COCKPIT))
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, weight(Place.INBOX))
+        place(Place.INBOX).performClick()
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, weight(Place.INBOX))
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, weight(Place.COCKPIT))
+    }
+
+    /** Design stage 2: the vault card in each state, in counts only; and the tasks card in counts by kind. */
+    @Test
+    fun theVaultCardSaysCountsOnlyInEveryStateAndTheTasksCardLeadsToTasks() {
+        show(Palettes.DARK)
+        // The supervisor's card says the bar's Inbox number (the stand-in's list).
+        shown("Waiting for fingerprint")
+        heading("${standInWaiting(java.time.LocalDateTime.now())} waiting")
+        // Staff decide nothing: the card says so plainly and has no button.
+        day(Day.STAFF)
+        heading("Nothing waiting") // the card's figure, not the stand-in's capsule of that name
+        shown("Nothing waits for your decision.")
+        assertEquals(0, compose.onAllNodes(hasText("Open Inbox") and hasClickAction()).fetchSemanticsNodes().size)
+        // Something waits: the count, its kind, the button. Never an amount (the Inbox stand-in has payments).
+        day(Day.PROJECT_MANAGER)
+        heading("8 waiting")
+        shown("To decide: 8 waiting, the oldest for 2 h.")
+        absent("₹")
+        absent("Sign")
+        // No connection: nothing is claimed.
+        day(Day.OFFLINE)
+        shown("Not known")
+        shown("No connection. The number shows when the phone is connected again.")
+        shown("Offline")
+        assertEquals(0, compose.onAllNodes(hasText("Open Inbox") and hasClickAction()).fetchSemanticsNodes().size)
+        // The tasks card: the bar's number at the right of its heading, and one tap to Tasks; Back returns to Cockpit.
+        day(Day.SUPERVISOR)
+        shown("Online")
+        reach(compose.onNode(hasText("Tasks Today"))).assertIsDisplayed()
+        tap("Open all tasks")
+        place(Place.TASKS).assertIsSelected()
+        phoneBack()
+        heading("Cockpit")
     }
 
     /** Walk R12: with the keyboard open on a phone the bottom bar goes, so the screen keeps its room; a rail stays. */

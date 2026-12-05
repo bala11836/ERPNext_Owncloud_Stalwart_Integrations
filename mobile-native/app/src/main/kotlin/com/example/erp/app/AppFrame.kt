@@ -11,6 +11,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -329,7 +344,7 @@ fun AppFrame(
     val leads = setOfNotNull(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
-        Lead.FACES.takeIf { Tool.FACES in tools },
+        Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -408,18 +423,22 @@ fun AppFrame(
     }
     // Back from Inbox or Chat opened from a Cockpit card goes back to Cockpit; their own inner views come first.
     BackHandler(enabled = fromCockpit && place != Place.COCKPIT) { fromCockpit = false; go(Place.COCKPIT) }
+    val barType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo()))
+    val barColors = barItemColors()
     NavigationSuiteScaffold(
-        layoutType = barWhileTyping(WindowInsets.isImeVisible, NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())),
+        layoutType = barType,
+        // The bar (and the rail) on its own surface, a step off the page (design stage 2).
+        navigationSuiteColors = NavigationSuiteDefaults.colors(navigationBarContainerColor = Look.Nav, navigationRailContainerColor = Look.Nav),
         navigationSuiteItems = {
             for (item in places) {
                 item(
                     selected = place == item,
                     // A tap on More always shows More's own list, also when one of its screens is open.
                     onClick = { go(item); open(null); fromCockpit = false },
-                    icon = { Icon(painterResource(item.icon), contentDescription = null) },
-                    label = { Text(item.label) },
-                    // The number is spoken with its place ("Inbox: 7"), not as a bare figure.
-                    badge = { (if (item == Place.MORE) mailCount(counts) else counts[item])?.takeIf { it > 0 }?.let { n -> Badge(Modifier.semantics { contentDescription = "${item.label}: $n" }) { Text(if (n > 99) "99+" else "$n") } } },
+                    // The number sits in the icon's slot, at the icon's corner (see [BarIcon]), not in Material's own badge slot.
+                    icon = { BarIcon(item, place == item, (if (item == Place.MORE) mailCount(counts) else counts[item])?.takeIf { it > 0 }) },
+                    label = { BarLabel(item.label, place == item) },
+                    colors = barColors,
                 )
             }
         },
@@ -448,6 +467,7 @@ fun AppFrame(
                     Lead.MY_TEAM -> open(Tool.TEAM)
                     Lead.TEAM_RECORDS -> open(Tool.TEAM, records = true)
                     Lead.FACES -> open(Tool.FACES)
+                    Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
                 }
             }
             when (place) {
@@ -455,7 +475,7 @@ fun AppFrame(
                 Place.COCKPIT -> when {
                     tool != null -> more()
                     // Signed in: the attendance cards from the server, nothing made up (walk R3).
-                    state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit)
+                    state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit, inbox = state.inbox?.let { it to inboxOrder }, tasks = state.tasks?.let { it.first to settings.tasksCount })
                     else -> TestParts.Today(open = leads, onOpen = onLead)
                 }
                 Place.TASKS -> {
@@ -484,7 +504,78 @@ fun AppFrame(
                     LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = if (open()) null else NO_BROWSER; missingTap++ } })
                 }
             }
+            // The thin line along the top of the bottom bar.
+            if (barType != NavigationSuiteType.None && barType != NavigationSuiteType.NavigationRail) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Look.LineWidth).background(Look.Line))
         }
+    }
+}
+
+/** The bar's text grows with the phone's font size only this far, so the five labels and a number stay on one line. */
+private const val BAR_FONT_SCALE = 1.15f
+
+/** A part of the bar, with the phone's font size set to [scale] (the bar caps it itself). */
+@Composable
+private fun BarScale(scale: Float, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale), content = content)
+}
+
+private fun Place.filledIcon() = when (this) {
+    Place.COCKPIT -> R.drawable.ic_cockpit_filled
+    Place.TASKS -> R.drawable.ic_tasks_filled
+    Place.INBOX -> R.drawable.ic_inbox_filled
+    Place.CHAT -> R.drawable.ic_chat_filled
+    Place.MORE -> R.drawable.ic_more
+}
+
+/** The selected place: the accent on a pale pill (icon and label); the others muted. The same on the rail. */
+@Composable
+private fun barItemColors() = NavigationSuiteDefaults.itemColors(
+    navigationBarItemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = Look.Accent, selectedTextColor = Look.Accent, indicatorColor = Look.Soft, unselectedIconColor = Look.Muted, unselectedTextColor = Look.Muted,
+    ),
+    navigationRailItemColors = NavigationRailItemDefaults.colors(
+        selectedIconColor = Look.Accent, selectedTextColor = Look.Accent, indicatorColor = Look.Soft, unselectedIconColor = Look.Muted, unselectedTextColor = Look.Muted,
+    ),
+)
+
+/**
+ * A place's icon in the bar: filled when selected, outlined otherwise. Its number ([count]) is a round badge whose
+ * centre sits on the icon's top edge, beginning 8 dp inside the icon's right side, so it touches only the icon's
+ * corner whatever its width ("99+") and the font size. The number is spoken with its place ("Inbox: 7").
+ */
+@Composable
+private fun BarIcon(item: Place, selected: Boolean, count: Int?) {
+    Box {
+        Icon(painterResource(if (selected) item.filledIcon() else item.icon), contentDescription = null, modifier = Modifier.testTag("bar-icon-${item.name}"))
+        if (count != null) {
+            BarScale(minOf(LocalDensity.current.fontScale, BAR_FONT_SCALE)) {
+                Badge(
+                    Modifier.align(Alignment.TopEnd)
+                        .layout { measurable, _ ->
+                            val badge = measurable.measure(Constraints())
+                            layout(0, 0) { badge.place(-8.dp.roundToPx(), -badge.height / 2) }
+                        }
+                        .semantics { contentDescription = "${item.label}: $count" },
+                ) { Text(if (count > 99) "99+" else "$count") }
+            }
+        }
+    }
+}
+
+/**
+ * A place's name in the bar: always one line, bold when selected. It follows the phone's font size up to
+ * [BAR_FONT_SCALE] where the bar has the room, and on a narrow bar shrinks to fit, never below 15 at the usual font
+ * size; only then is it cut.
+ */
+@Composable
+private fun BarLabel(label: String, selected: Boolean) {
+    val grow = minOf(LocalDensity.current.fontScale, BAR_FONT_SCALE)
+    BarScale(1f) {
+        val style = MaterialTheme.typography.labelMedium
+        Text(
+            label, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            style = style, autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = maxOf(15f, style.fontSize.value * grow).sp, stepSize = 0.5.sp),
+        )
     }
 }
 

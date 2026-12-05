@@ -177,4 +177,77 @@ class TodayTest {
         // No connection: said as such.
         assertFalse(Today.fromServer(own.copy(online = false), team).online)
     }
+
+    /** Design stage 2: the vault card says counts and urgency only, and claims nothing it does not know. */
+    @Test
+    fun theVaultCardInEveryState() {
+        val waits = Today.vault(TodayFacts(toVerify = Waiting(12, sites = 2, deadline = now.withHour(23).withMinute(30), urgent = 12), toApprove = Waiting(8, oldestSince = now.minusHours(2))), now)
+        assertEquals("20 waiting", waits.figure)
+        assertEquals(listOf("To verify: 12 entries at 2 sites. Due today, 23:30.", "To decide: 8 waiting, the oldest for 2 h."), waits.lines)
+        assertEquals(12, waits.urgent)
+        assertTrue(waits.open)
+        // A holiday hides the day's own cards, never what waits for a decision.
+        assertEquals("8 waiting", Today.vault(TodayFacts(toApprove = Waiting(8), holiday = true), now).figure)
+        for (nothing in listOf(TodayFacts(), TodayFacts(toVerify = Waiting(0), toApprove = Waiting(0)))) {
+            assertEquals(Vault("Waiting for fingerprint", "Nothing waiting", listOf("Nothing waits for your decision."), 0, false), Today.vault(nothing, now))
+        }
+        // Not read, or no connection: no number, no all-clear, no button; also when an older count is at hand.
+        val failed = Today.vault(TodayFacts(toApprove = Waiting(3), failed = listOf(Source.APPROVALS)), now)
+        assertEquals("Could not be read" to listOf("What waits for you could not be read just now."), failed.figure to failed.lines)
+        val offline = Today.vault(TodayFacts(toApprove = Waiting(3, urgent = 3), online = false), now)
+        assertEquals("Not known" to listOf("No connection. The number shows when the phone is connected again."), offline.figure to offline.lines)
+        for (unknown in listOf(failed, offline)) assertTrue(!unknown.open && unknown.urgent == 0)
+        // Another source that failed does not hide the count.
+        assertEquals("3 waiting", Today.vault(TodayFacts(toApprove = Waiting(3), failed = listOf(Source.LEAVE)), now).figure)
+        // Never an amount, a rupee sign or "sign" on the card, whatever the state.
+        for (card in listOf(waits, failed, offline)) assertTrue((card.lines + card.figure).none { "₹" in it || "sign" in it.lowercase() })
+    }
+
+    @Test
+    fun theServersInboxListBecomesCountsTheOldestWaitAndWhatIsUrgent() {
+        fun item(reason: String, since: LocalDateTime? = null, deadline: LocalDateTime? = null) = WaitingItem("m", reason, null, "Doc", "private-name-1", since, deadline)
+        val facts = Today.withInbox(
+            TodayFacts(),
+            listOf(
+                item("verify", deadline = now.minusDays(1)), item("verify", deadline = now.plusDays(2)), item("approval", since = now.minusHours(5)),
+                item("hr_confirm", since = now.minusHours(1), deadline = now.withHour(23).withMinute(0)), item("returned"),
+            ),
+            now,
+        )
+        assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1), facts.toVerify)
+        assertEquals(Waiting(3, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1), facts.toApprove)
+        val card = Today.vault(facts, now)
+        assertEquals("5 waiting", card.figure)
+        assertEquals(2, card.urgent)
+        // Nothing of an item but its reason, its wait and its deadline reaches the card.
+        assertTrue(card.lines.none { "private-name-1" in it || "Doc" in it })
+        // An empty list is "nothing", a list that could not be read is named and never zero.
+        assertEquals("Nothing waiting", Today.vault(Today.withInbox(TodayFacts(), emptyList(), now), now).figure)
+        val unread = Today.withInbox(TodayFacts(), null, now)
+        assertEquals(listOf(Source.APPROVALS), unread.failed)
+        assertEquals("Could not be read", Today.vault(unread, now).figure)
+        assertEquals(null, Today.emptyLine(unread))
+    }
+
+    @Test
+    fun theTasksCardCountsByKindAsTheBarDoes() {
+        val none = TaskLists(emptyList(), emptyList(), emptyList(), null)
+        assertEquals(TasksDay(0, 0, 0), Today.withTasks(TodayFacts(), none, now, listOf("overdue", "today", "to_confirm")).tasks)
+        // A part the setting leaves out of the bar's number is not counted here either (B51).
+        assertEquals(TasksDay(overdue = 0), Today.withTasks(TodayFacts(), none, now, listOf("overdue")).tasks)
+        val unread = Today.withTasks(TodayFacts(), null, now, listOf("overdue"))
+        assertEquals(null to listOf(Source.TASKS), unread.tasks to unread.failed)
+        assertEquals("Could not check: tasks. What is shown may be incomplete.", Today.failedLine(unread))
+        val day = TasksDay(overdue = 2, dueToday = 1, toConfirm = 3)
+        assertEquals(6, day.count)
+        assertEquals(
+            listOf(
+                TaskRow("Overdue", "2 tasks are past the due date.", Tone.WRONG, "2 late"),
+                TaskRow("Due today", "1 task to finish today.", Tone.CARE, "1 today"),
+                TaskRow("To confirm", "3 tasks wait for your confirmation.", Tone.WAITING, "3"),
+            ),
+            Today.taskRows(day),
+        )
+        assertEquals(emptyList<TaskRow>(), Today.taskRows(TasksDay(overdue = 0, dueToday = null)))
+    }
 }

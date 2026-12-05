@@ -23,7 +23,19 @@ enum class TeamState { NOT_SENT, WITH_ENGINEER, SENT, SOME_REJECTED, APPROVED }
 data class TeamDay(val marked: Int, val total: Int, val state: TeamState)
 
 /** Things of one kind that wait for this person's decision. [deadline] is a day and a time, so an old copy never says "today" wrongly. */
-data class Waiting(val count: Int, val sites: Int = 1, val oldestSince: LocalDateTime? = null, val deadline: LocalDateTime? = null)
+data class Waiting(
+    val count: Int, val sites: Int = 1, val oldestSince: LocalDateTime? = null, val deadline: LocalDateTime? = null,
+    /** How many of them are due today or were due already; zero when that is not known. */
+    val urgent: Int = 0,
+)
+
+/**
+ * The person's tasks that need them today, as the bar counts them (B51): each part is null when the setting leaves
+ * it out of the count. Counts only: a task's title is written by people and never reaches Cockpit.
+ */
+data class TasksDay(val overdue: Int? = null, val dueToday: Int? = null, val toConfirm: Int? = null) {
+    val count: Int get() = (overdue ?: 0) + (dueToday ?: 0) + (toConfirm ?: 0)
+}
 
 /**
  * My own open request and what the server may be asked about. Both are fixed lists with the words written here:
@@ -39,7 +51,7 @@ enum class RequestState(val sentence: String, val word: String, val tone: Tone) 
 
 data class MyRequest(val kind: RequestKind, val state: RequestState)
 
-enum class Source(val label: String) { ATTENDANCE("attendance"), APPROVALS("approvals"), PURCHASES("purchases"), PAYMENTS("payments"), LEAVE("leave"), FACES("faces"), CHAT("chat"), MAIL("mail") }
+enum class Source(val label: String) { ATTENDANCE("attendance"), APPROVALS("approvals"), PURCHASES("purchases"), PAYMENTS("payments"), LEAVE("leave"), FACES("faces"), CHAT("chat"), MAIL("mail"), TASKS("tasks") }
 
 data class SitesDay(val notSent: Int = 0, val sent: Int = 0, val verified: Int = 0, val approved: Int = 0) {
     val total: Int get() = notSent + sent + verified + approved
@@ -56,6 +68,8 @@ data class TodayFacts(
     val sites: SitesDay? = null,
     val facesMissing: Int = 0,
     val myRequest: MyRequest? = null,
+    /** Null: the person has no Tasks place, or the tasks could not be read ([failed] then names them). */
+    val tasks: TasksDay? = null,
     val chatUnread: Int = 0,
     /** Null: this person has no mailbox. */
     val mailUnread: Int? = null,
@@ -78,9 +92,19 @@ enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERI
  * Where a card leads (walk F5: every card opens its place). Null on a card: its screen is not built yet, so the card
  * is not a button. [TEAM_RECORDS]: My team at "My sent records".
  */
-enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES }
+enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS }
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
+
+/**
+ * The card at the top of Cockpit: how much waits for this person's decision. Counts and urgency only, never an amount
+ * or a name (owner, 5 Dec 2026): those are shown inside Inbox, after the fingerprint. [open]: it has the button that
+ * opens Inbox (nothing is signed by that tap).
+ */
+data class Vault(val label: String, val figure: String, val lines: List<String>, val urgent: Int, val open: Boolean)
+
+/** One line of the tasks card: a kind of task and how many, never a task's own words. */
+data class TaskRow(val title: String, val line: String, val tone: Tone, val word: String)
 
 data class Card(val kind: CardKind, val title: String, val line: String, val tone: Tone, val word: String, val lead: Lead? = null, val deadline: LocalDateTime? = null)
 
@@ -200,6 +224,59 @@ object Today {
             online = own?.online != false && team?.online != false,
         )
     }
+
+    /**
+     * [facts] with what waits in the server's Inbox ([items]; null: the list could not be read, which is named as
+     * failed and never shown as zero). To verify: the entries that wait for the person's check; to decide: everything
+     * else the list holds. Counts, the oldest wait and the nearest deadline only.
+     */
+    fun withInbox(facts: TodayFacts, items: List<WaitingItem>?, now: LocalDateTime): TodayFacts {
+        if (items == null) return facts.copy(failed = facts.failed + Source.APPROVALS)
+        fun waiting(of: List<WaitingItem>) = of.takeIf { it.isNotEmpty() }?.let { list ->
+            Waiting(
+                list.size, sites = 0, oldestSince = list.mapNotNull { it.since }.minOrNull(), deadline = list.mapNotNull { it.deadline }.minOrNull(),
+                urgent = list.count { it.deadline != null && !it.deadline.toLocalDate().isAfter(now.toLocalDate()) },
+            )
+        }
+        val (verify, decide) = items.partition { it.reason == "verify" }
+        return facts.copy(toVerify = waiting(verify), toApprove = waiting(decide))
+    }
+
+    /** [facts] with the person's tasks ([lists]; null: they could not be read), counted as the bar counts them ([parts], B51). */
+    fun withTasks(facts: TodayFacts, lists: TaskLists?, now: LocalDateTime, parts: List<String>): TodayFacts {
+        if (lists == null) return facts.copy(failed = facts.failed + Source.TASKS)
+        fun part(name: String) = if (name in parts) Tasks.count(lists, now.toLocalDate(), listOf(name)) else null
+        return facts.copy(tasks = TasksDay(part("overdue"), part("today"), part("to_confirm")))
+    }
+
+    /**
+     * The vault card, in each state: something waits (the count, one line per kind, how many are urgent, the button);
+     * nothing waits; the list could not be read; no connection. Without a count nothing is claimed and there is no
+     * button. The lines are those of the two Inbox cards, so they hold counts, waits and deadlines only.
+     */
+    fun vault(facts: TodayFacts, now: LocalDateTime): Vault {
+        val label = "Waiting for fingerprint"
+        val waiting = listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 }
+        val count = waiting.sumOf { it.count }
+        return when {
+            !facts.online -> Vault(label, "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false)
+            Source.APPROVALS in facts.failed -> Vault(label, "Could not be read", listOf("What waits for you could not be read just now."), 0, false)
+            count == 0 -> Vault(label, "Nothing waiting", listOf("Nothing waits for your decision."), 0, false)
+            else -> Vault(
+                label, "$count waiting",
+                cards(facts.copy(holiday = false), now).filter { it.kind == CardKind.TO_VERIFY || it.kind == CardKind.TO_APPROVE }
+                    .map { (if (it.kind == CardKind.TO_VERIFY) "To verify: " else "To decide: ") + it.line },
+                waiting.sumOf { it.urgent }, true,
+            )
+        }
+    }
+
+    /** The lines of the tasks card, the most pressing first; none when no task needs the person today. */
+    fun taskRows(day: TasksDay): List<TaskRow> = listOfNotNull(
+        day.overdue?.takeIf { it > 0 }?.let { TaskRow("Overdue", many(it, "task is", "tasks are") + " past the due date.", Tone.WRONG, "$it late") },
+        day.dueToday?.takeIf { it > 0 }?.let { TaskRow("Due today", many(it, "task", "tasks") + " to finish today.", Tone.CARE, "$it today") },
+        day.toConfirm?.takeIf { it > 0 }?.let { TaskRow("To confirm", many(it, "task waits", "tasks wait") + " for your confirmation.", Tone.WAITING, "$it") },
+    )
 
     /** The one status line under the date. */
     fun status(facts: TodayFacts, now: LocalDateTime): Pair<Tone, String> = when {

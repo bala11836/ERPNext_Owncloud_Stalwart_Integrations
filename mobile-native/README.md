@@ -57,7 +57,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
   owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
   while someone is signed in, Tasks, Inbox and Cockpit are finished (a real build then opens on Cockpit), the others are in test builds
-  only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
+  only, against stand-ins, and a real build shows no made-up number on the bar). The bar is on its own surface with a thin
+  line along its top; the selected place has a pale pill behind a filled icon and a bold label in the accent, the others
+  an outlined icon and a muted label (told by more than colour); a place's number is a round badge at its icon's top
+  right corner, clear of the icon. The bar's text follows the phone's font size up to 1.15 times only, and a label is
+  always one line (it shrinks to 15 before it is cut), so the five places and a number fit a small phone at double font
+  size (tested). More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
@@ -236,8 +241,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the server at all); a deadline today (or a missed one) comes first and
   says its time. One status line (up to date, no connection with the age of the numbers, a phone clock that is off), and
   "nothing is waiting" is never said when a check failed (the failed check is named) or without a connection. A card is a button only when
-  its screen exists. **Not live:** it runs against a stand-in (`TodayPreview.kt`) with made-up days for seven
-  roles and six situations, in test builds only; nothing is asked from a server.
+  its screen exists. **The page (design stage 2):** the site and the date over the title, with "Online" or "Offline"; then
+  **the vault card**, the one dark card: how much waits for the person's decision, as a count ("5 waiting"), one line
+  per kind (to verify, to decide: counts, the oldest wait, the deadline) and a chip with how many are due today or
+  overdue. Never an amount or a name: those are inside Inbox, after the fingerprint. Its one button, "Open Inbox",
+  opens Inbox and signs nothing. Nothing waiting, a list that could not be read and no connection are each said
+  plainly, without a number and without the button. In the night look its line makes it stand off the dark page.
+  Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total, a bar, the state and
+  where it leads), **Tasks Today** (the bar's number and one row per kind: overdue, due today, to confirm; counts only,
+  never a task's words; one tap to Tasks) and the other cards. On a tablet: two columns, 55 to 45. Signed in, the
+  vault card counts the server's Inbox list (the same reading as the bar's number) and the tasks card the server's
+  tasks. **The stand-in** (`TodayPreview.kt`) has made-up days for seven roles and six situations, chosen from a strip
+  of capsules under "Test build data", in test builds only; nothing is asked from a server.
 - **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
   person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
@@ -452,7 +467,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (555), Android lint with warnings as errors, the app's screen, connection and sign-in tests (568) and a
+runs the rules module's unit tests (559), Android lint with warnings as errors, the app's screen, connection and sign-in tests (572) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

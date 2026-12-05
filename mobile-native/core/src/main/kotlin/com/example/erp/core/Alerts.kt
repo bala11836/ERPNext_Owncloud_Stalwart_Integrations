@@ -86,8 +86,9 @@ data class AlertState(
     /** Work given or overdue, by the server's mark, so its `remove` clears it. */
     val work: Set<String> = emptySet(),
     /**
-     * The `seq` of each shown alert that came with one, by its mark (sir's S5, 2 Dec): a `remove` with a lower one is a
-     * late removal of an earlier alert for the same thing, and is ignored. An alert shown without `seq` has none here.
+     * The highest `seq` of the shown alerts that came with one, by their mark (sir's S5, 2 Dec): a `remove` with a lower
+     * one is a late removal of an earlier alert for the same thing, and is ignored. It never goes down while the alert
+     * is shown: an older alert that arrives late, or one without a usable `seq`, leaves it (second review, 5 Dec).
      */
     val seqs: Map<String, Long> = emptyMap(),
 )
@@ -132,14 +133,14 @@ object Alerts {
         return text.toLongOrNull()?.let { Seq.Of(it) } ?: Seq.Damaged
     }
 
-    /** The shown alert's `seq` kept for [mark], or dropped when this one came without a usable one. */
+    /**
+     * The highest `seq` kept for [mark]. It never goes down: an older alert arriving late would otherwise let a late
+     * removal take away the alert of a decision that still waits. An alert without a usable `seq` leaves what is kept.
+     */
     private fun seqs(state: AlertState, mark: String?, data: Map<String, String>): Map<String, Long> {
-        if (mark == null) return state.seqs
-        return when (val seq = seq(data)) {
-            is Seq.Of -> state.seqs + (mark to seq.value)
-            // Shown without one (or with a damaged one): its removal applies as before.
-            else -> state.seqs - mark
-        }
+        val seq = seq(data) as? Seq.Of
+        if (mark == null || seq == null) return state.seqs
+        return state.seqs + (mark to maxOf(seq.value, state.seqs[mark] ?: seq.value))
     }
 
     private fun number(text: String?, max: Int): Int? = text?.takeIf { it.length <= 6 && it.all { c -> c in '0'..'9' } && it.isNotEmpty() }?.toInt()?.coerceIn(0, max)

@@ -280,6 +280,11 @@ object AlertCenter {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val before = state(context)
         val (after, action) = Alerts.handle(data, before)
+        // An alert arrived for a mark (anything but its removal): Inbox's reading under way must not take it away.
+        data["mark"]?.let { mark ->
+            if (mark !in after.deciding && mark !in after.rejected && mark !in after.work) changedAt.remove(mark)
+            else if (data["kind"] != "remove") changedAt[mark] = ++generation
+        }
         if (after != before) prefs.edit(commit = true) {
             putStringSet("deciding", after.deciding); putStringSet("rejected", after.rejected); putStringSet("chats", after.chats)
             putInt("mails", after.mails); putInt("notices", after.notices); putStringSet("work", after.work)
@@ -420,16 +425,33 @@ object AlertCenter {
         return false
     }
 
-    /** The marks of what this phone has an alert for that "what waits for me" lists: decisions and what came back. */
-    fun waitingMarks(context: Context): Set<String> = state(context).let { it.deciding + it.rejected }
+    /**
+     * Goes up with every arriving alert that has a mark; [changedAt] is the number of each shown mark's last arrival.
+     * In memory only: a reading of Inbox does not outlive the app's process. Never the server's `seq`.
+     */
+    private var generation = 0L
+    private val changedAt = HashMap<String, Long>()
+
+    /**
+     * The marks of what this phone has an alert for that "what waits for me" lists (decisions and what came back),
+     * with the count of arrivals and the kept `seq`s at this moment, for [noLongerWaiting].
+     */
+    @Synchronized
+    fun waitingMarks(context: Context): KnownAlerts = state(context).let { KnownAlerts(it.deciding + it.rejected, generation, it.seqs) }
 
     /**
      * Inbox read "what waits for me" and these marks, which the phone had alerts for before that reading began, were
      * not in it: decided elsewhere, and their removal was lost. Each goes as its removal would (the owner's answer to
-     * a lost removal, cleanup 2.33c), so counts and taps stay right.
+     * a lost removal, cleanup 2.33c), so counts and taps stay right. A mark whose alert arrived again after the reading
+     * began is skipped: that alert is newer than the list (second review, 5 Dec). The removal carries the `seq` kept
+     * when the reading began, so the ordering rule applies to it too.
      */
-    fun noLongerWaiting(context: Context, marks: Set<String>) {
-        for (mark in marks) receive(context, mapOf("kind" to "remove", "mark" to mark), tell = false)
+    @Synchronized // with receive(): no alert can arrive between the check and the removal
+    fun noLongerWaiting(context: Context, known: KnownAlerts) {
+        for (mark in known.marks) {
+            if ((changedAt[mark] ?: 0L) > known.generation) continue
+            receive(context, listOfNotNull("kind" to "remove", "mark" to mark, known.seqs[mark]?.let { "seq" to it.toString() }).toMap(), tell = false)
+        }
     }
 
     /** Whether Android's battery optimisation leaves this app alone, so a closed app can be woken for an alert. */
@@ -496,6 +518,7 @@ object AlertCenter {
         context.getSystemService(AlarmManager::class.java).cancel(reminder(context))
         NotificationManagerCompat.from(context).cancelAll()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        changedAt.clear()
     }
 
     /**

@@ -729,18 +729,25 @@ class MobileNativeTests(unittest.TestCase):
         inbox = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
         center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
         # The three bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open.
-        self.assertIn('AlertCenter.inApp = { alert -> runOnUiThread { line = alert; inboxChanged++ } }', main)
-        self.assertIn('AlertCenter.inAppGone = { runOnUiThread { inboxChanged++ } }', main)
+        self.assertIn('private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }', main)
+        self.assertIn('private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }', main)
+        self.assertIn('AlertCenter.inApp = inApp\n', main)
+        self.assertIn('AlertCenter.inAppGone = inAppGone\n', main)
         self.assertIn('if (Session.isOpen) inboxChanged++', main)
         self.assertEqual(main.count('inboxChanged++'), 3)
         # Both hooks go when the app leaves the front, and the counter reaches the frame.
-        self.assertIn('AlertCenter.inApp = null', main)
-        self.assertIn('AlertCenter.inAppGone = null', main)
+        # Only its own: an older activity instance stopping late cannot clear a newer one's hooks.
+        self.assertIn('if (AlertCenter.inApp === inApp) AlertCenter.inApp = null', main)
+        self.assertIn('if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null', main)
+        self.assertEqual(main.count('AlertCenter.inApp = null'), 1)
+        self.assertEqual(main.count('AlertCenter.inAppGone = null'), 1)
         self.assertIn('inboxChanged = inboxChanged,', main)
         # AlertCenter tells the open app only while it is unlocked, and never for Inbox's own reconciling.
         self.assertIn('val inside = inApp?.takeIf { Session.isOpen }', center)
         self.assertIn('if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()', center)
-        self.assertIn('receive(context, mapOf("kind" to "remove", "mark" to mark), tell = false)', center)
+        self.assertIn('receive(context, listOfNotNull("kind" to "remove", "mark" to mark, known.seqs[mark]?.let { "seq" to it.toString() }).toMap(), tell = false)', center)
+        # A mark whose alert arrived again after the reading began is skipped.
+        self.assertIn('if ((changedAt[mark] ?: 0L) > known.generation) continue', center)
         # The frame reads the number on every change, after a short wait so a burst is one reading, in order ...
         self.assertIn('LaunchedEffect(state.inbox, inboxChanged) {', frame)
         self.assertIn('if (inboxChanged != 0) delay(INBOX_BURST_MS)', frame)
@@ -748,7 +755,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(frame.index('if (inboxChanged != 0) delay(INBOX_BURST_MS)'), frame.index('val ticket = inboxOrder.start()'))
         # ... and Inbox's list is read again on the same changes, so the bar and the list agree.
         self.assertIn('count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,\n', frame)
-        self.assertIn('LaunchedEffect(refresh) { if (refresh != 0) version++ }', inbox)
+        # After the same short wait (a burst is one reading), and not for a change from before Inbox was opened.
+        self.assertIn('val initial = remember { refresh }', inbox)
+        self.assertIn('if (refresh != initial) {\n            delay(INBOX_BURST_MS)\n            version++', inbox)
+        # A failed re-read keeps the list on screen.
+        self.assertIn('val kept = items == null && list != null', inbox)
         # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
         self.assertLess(inbox.index('val known = alertMarks()'), inbox.index('server.list().also'))
 

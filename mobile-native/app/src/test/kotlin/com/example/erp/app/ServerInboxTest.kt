@@ -223,7 +223,7 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { alertMarks.also { marksAsked?.invoke() } }, noLongerWaiting = { gone += it }), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
@@ -804,7 +804,7 @@ class ServerInboxTest {
         gone.clear()
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
-        waitFor("Nothing could be read")
+        waitFor("could not be read again")
         assertEquals(emptyList<Set<String>>(), gone.toList())
     }
 
@@ -863,7 +863,7 @@ class ServerInboxTest {
         compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
-        waitFor("Nothing could be read")
+        waitFor("could not be read again")
         compose.waitUntil(WAIT_MS) { badges().isEmpty() }
     }
 
@@ -904,8 +904,84 @@ class ServerInboxTest {
         listReply = Reply.NoConnection("no signal")
         arrives("Attendance to approve")
         compose.waitUntil(WAIT_MS) { badges().isEmpty() }
-        // The list on screen is read again too (b11): it says it could not be read, as the bar shows no number.
-        waitFor("Nothing could be read")
+        // The list on screen is read again too (b11), and stays as it was read: only the number, which could not be
+        // checked, goes (poor signal must not take away a list the person is reading).
+        waitFor("could not be read again")
+        shown("Attendance to verify")
+        absent("Nothing could be read")
+    }
+
+    /** Second review (5 Dec): a failed re-read keeps the list and says so; "Read it again" reads, and the notice goes. */
+    @Test
+    fun n1_aFailedReReadKeepsTheListWithANoticeAndReadItAgainReads() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        absent("could not be read again")
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        shown("Attendance to verify")
+        // An alert tapped now is not looked up in the older list: its item opens only from a list read after the tap.
+        val reads = waitingReads()
+        tapAlert(approve)
+        compose.waitUntil(WAIT_MS) { waitingReads() > reads }
+        settle()
+        shown("could not be read again")
+        absent("Worker Two")
+        listReply = null
+        tap("Read it again")
+        waitFor("Worker Two")
+        phoneBack()
+        waitFor("Waiting for me")
+        absent("could not be read again")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+    }
+
+    /** Lets the frame's and Inbox's short waits pass and their readings begin, so a count of readings is final. */
+    private fun settle() = repeat(4) {
+        compose.mainClock.advanceTimeBy(INBOX_BURST_MS * 2)
+        compose.waitForIdle()
+        Thread.sleep(100)
+    }
+
+    /** Second review (5 Dec): a burst of signals with Inbox on screen is one reading of the list and one of the number. */
+    @Test
+    fun s1_aBurstOfSignalsWithInboxOpenIsOneReadingOfTheListAndOneOfTheNumber() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { waitingReads() == 2 }
+        settle()
+        val before = waitingReads()
+        repeat(3) { arrives("Attendance to approve") }
+        compose.waitUntil(WAIT_MS) { waitingReads() > before }
+        settle()
+        assertTrue("readings after three arrivals: ${waitingReads() - before}", waitingReads() - before <= 2)
+    }
+
+    /** Second review (5 Dec): Inbox opened after something had changed reads its list once, not twice. */
+    @Test
+    fun s1_openingInboxAfterAChangeReadsTheListOnce() {
+        show()
+        // Away from Inbox (the frame opens on it): only the bar's number is read for an arrival.
+        waitFor("Attendance to verify")
+        goTo = Place.MORE
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Waiting for me").fetchSemanticsNodes().isEmpty() }
+        settle()
+        val before = waitingReads()
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { waitingReads() > before }
+        settle()
+        assertEquals(before + 1, waitingReads())
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        settle()
+        assertEquals(before + 2, waitingReads())
     }
 
     /** Review of 460c9ba: of two readings, an older answer never overwrites a newer one; a reading that never answers blocks nothing. */

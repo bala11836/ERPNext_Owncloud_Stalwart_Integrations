@@ -44,6 +44,7 @@ import com.example.erp.core.WaitingItem
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -149,8 +150,8 @@ fun ServerInboxScreen(
     /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
     count: ReadOrder? = null,
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
-    alertMarks: () -> Set<String> = { emptySet() },
-    noLongerWaiting: (Set<String>) -> Unit = {},
+    alertMarks: () -> KnownAlerts = { KnownAlerts() },
+    noLongerWaiting: (KnownAlerts) -> Unit = {},
     /** The frame's `inboxChanged`: Inbox may have changed while the app is open; the list is read again (b11). */
     refresh: Int = 0,
     /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
@@ -164,6 +165,8 @@ fun ServerInboxScreen(
     var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
     var hrFailed by remember { mutableStateOf(false) }
+    // A reading after the first failed: the list on screen stays as it was read, and a notice says so (poor signal).
+    var stale by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
@@ -183,17 +186,25 @@ fun ServerInboxScreen(
         val ticket = count?.start()
         val (items, failed) = withContext(Dispatchers.IO) {
             // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
-            // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept: it may be newer.
+            // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept, also for
+            // a mark known before: it may be newer.
             // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
             // of things that still wait on another page.
             val known = alertMarks()
-            server.list().also { (read, _) -> read?.let { listed -> noLongerWaiting(known - listed.map { it.mark }.toSet()) } }
+            server.list().also { (read, _) -> read?.let { listed -> noLongerWaiting(known.copy(marks = known.marks - listed.map { it.mark }.toSet())) } }
         }
-        hrFailed = failed
-        list = items
+        // A list is on screen and this reading failed: it stays, with HR's part and the details as they were read.
+        val kept = items == null && list != null
+        stale = kept
+        if (!kept) {
+            hrFailed = failed
+            list = items
+        }
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.size?.takeIf { !failed })
         loaded = true
+        // Not read after the tap either: an alert's item opens after "Read it again", never from the older list.
+        if (kept) return@LaunchedEffect
         readFor = after
         readings++
         // P118: the other approvals' details for their rows, read after the list shows.
@@ -201,8 +212,15 @@ fun ServerInboxScreen(
         if (items?.any(OtherApprovals::opensHere) == true) other = withContext(Dispatchers.IO) { server.other.list() }
     }
     // Inbox may have changed while it is on screen (an arrival, a removal, a return to the app): the list is read again,
-    // with the bar's number, so the two agree.
-    LaunchedEffect(refresh) { if (refresh != 0) version++ }
+    // with the bar's number, so the two agree. After the frame's short wait, so a burst of signals is one reading; and
+    // not for a change from before Inbox was opened: its first reading is already after that.
+    val initial = remember { refresh }
+    LaunchedEffect(refresh) {
+        if (refresh != initial) {
+            delay(INBOX_BURST_MS)
+            version++
+        }
+    }
     // A new tap: the list is read again, unless the reading under way already began after it.
     LaunchedEffect(jump) {
         if (jump != null && startedFor !== jump) {
@@ -235,6 +253,7 @@ fun ServerInboxScreen(
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         Text("Waiting for me", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         note?.let { Notice(StatusKind.INFO, it) }
+        if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
         val items = list
         when {
             !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")

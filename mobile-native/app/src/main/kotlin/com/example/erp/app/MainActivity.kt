@@ -182,6 +182,10 @@ class MainActivity : FragmentActivity() {
 
     /** Up by one at each arrival while the app is open and when it comes back to the front: the frame reads Inbox's number again. */
     private var inboxChanged by mutableIntStateOf(0)
+
+    /** What AlertCenter tells the open app: an arrival (its line) and, quietly, a `remove` of an Inbox alert (b11). */
+    private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
+    private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }
     private var askedForAlerts = false
 
     private fun readAlerts() {
@@ -321,9 +325,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
-        AlertCenter.inApp = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
-        // b11: a `remove` of an Inbox alert while the app is open, quietly: the same reading again.
-        AlertCenter.inAppGone = { runOnUiThread { inboxChanged++ } }
+        AlertCenter.inApp = inApp
+        AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
         readSafeNote()
         readAlerts()
@@ -339,8 +342,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        AlertCenter.inApp = null
-        AlertCenter.inAppGone = null
+        // Only this activity's own hooks: an older instance stopping late must not clear a newer one's (as onAccount).
+        if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
+        if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
         line = null
         Session.left()
     }
@@ -442,7 +446,7 @@ class MainActivity : FragmentActivity() {
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
                         waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
-                        noLongerWaiting = { marks -> AlertCenter.noLongerWaiting(applicationContext, marks) },
+                        noLongerWaiting = { known -> AlertCenter.noLongerWaiting(applicationContext, known) },
                     ),
                     goTo = goTo,
                     goTool = goTool,

@@ -300,4 +300,22 @@ class AlertsTest {
         // A newer alert for the same mark replaces the kept seq.
         assertEquals(mapOf(mark(1) to 3000L), run(decide("2000"), decide("3000")).first.seqs)
     }
+
+    /** Second review (5 Dec): an older alert that arrives late, or one without `seq`, never lowers the kept `seq`. */
+    @Test
+    fun theKeptSeqNeverGoesDownSoALateRemovalNeverTakesAWaitingDecisionsAlert() {
+        fun decide(seq: String?) = signal("approval", *listOfNotNull("v" to "2", "mark" to mark(1), "about" to "attendance", seq?.let { "seq" to it }).toTypedArray())
+        fun gone(seq: String) = signal("remove", "v" to "2", "mark" to mark(1), "seq" to seq)
+        // The older alert (2000) arrives after the newer (3000); between them one without seq, or with a damaged one.
+        for (between in listOf(listOf(decide("2000")), listOf(decide(null), decide("2000")), listOf(decide(null)), listOf(decide("x")))) {
+            val (state, actions) = run(decide("3000"), *between.toTypedArray(), gone("2000"))
+            assertEquals("$between", AlertAction.Ignore, actions.last())
+            assertEquals("$between", setOf(mark(1)), state.deciding)
+            assertEquals("$between", mapOf(mark(1) to 3000L), state.seqs)
+            // Each alert message was still shown as it came.
+            assertTrue("$between", actions.dropLast(1).all { it is AlertAction.Show })
+            // A removal not lower than the kept maximum still removes.
+            for (seq in listOf("3000", "3001")) assertEquals("$between $seq", AlertState() to AlertAction.Remove(Slot.DECIDE), Alerts.handle(gone(seq), state))
+        }
+    }
 }

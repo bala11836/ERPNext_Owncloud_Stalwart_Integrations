@@ -372,10 +372,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   web, other kinds offer the web); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a
   normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
   that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
-  the Inbox list also takes away the alerts of marks it no longer lists (a lost removal), and a removal while the app
+  the Inbox list also takes away the alerts of marks it no longer lists (a lost removal; never one whose alert arrived
+  again while the list was being read), and a removal while the app
   is open makes the frame read Inbox's number (and, with Inbox on screen, its list) again, as an arrival and a return
-  to the app do, after half a second so a burst is one reading. A `remove` whose `seq` is lower than the shown
-  alert's (a late removal of an earlier alert for the same thing) is ignored; a damaged `seq` never removes an alert;
+  to the app do, after half a second so a burst is one reading. When such a later reading fails, the list on screen
+  stays with a notice that it could not be read again and "Read it again" (the bar shows no number); only a first
+  reading that fails says "Nothing could be read". A `remove` whose `seq` is lower than the highest kept for the shown
+  alert (a late removal of an earlier alert for the same thing) is ignored; the kept `seq` never goes down (an older
+  alert arriving late, or one without `seq`, leaves it); a damaged `seq` never removes an alert;
   a new alert is always shown. Sign-out clears every alert, the reminder and what they remembered.
   The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
   while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
@@ -468,7 +472,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (560), Android lint with warnings as errors, the app's screen, connection and sign-in tests (594) and a
+runs the rules module's unit tests (561), Android lint with warnings as errors, the app's screen, connection and sign-in tests (598) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -17,6 +17,12 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.Alerts
 import com.example.erp.core.AppSettings
 
+/**
+ * What the phone had alerts for at one moment ([AlertCenter.waitingMarks]): the marks Inbox lists, the count of
+ * arrivals up to then, and each mark's kept `seq`. Inbox takes it before a reading and hands back those not listed.
+ */
+data class KnownAlerts(val marks: Set<String> = emptySet(), val generation: Long = 0L, val seqs: Map<String, Long> = emptyMap())
+
 /** Every tap on the Alerts screen. All are required. */
 class AlertActions(
     /** Does the one thing that unblocks alerts: asks the phone's permission, or opens the right phone setting. */
@@ -31,9 +37,9 @@ class AlertActions(
     /** The person is looking at a place ("chat", "notice", "mail"): its alert has done its work and goes. */
     val seen: (what: String) -> Unit,
     /** The marks this phone has alerts for that Inbox lists ([AlertCenter.waitingMarks]). Blocks: off the main thread. */
-    val waitingMarks: () -> Set<String> = { emptySet() },
+    val waitingMarks: () -> KnownAlerts = { KnownAlerts() },
     /** Those Inbox's reading showed are no longer waiting: their alerts go ([AlertCenter.noLongerWaiting]). Blocks. */
-    val noLongerWaiting: (Set<String>) -> Unit = {},
+    val noLongerWaiting: (KnownAlerts) -> Unit = {},
     /** "Try again": Google is asked for the address again if it gave none, and the server is told again. */
     val registerAgain: () -> Unit = {},
 )

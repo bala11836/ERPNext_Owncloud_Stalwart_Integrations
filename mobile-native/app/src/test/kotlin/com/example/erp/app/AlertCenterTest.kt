@@ -33,6 +33,9 @@ class AlertCenterTest {
     private fun shown(): Map<Int, String?> =
         shadowOf(app.getSystemService(NotificationManager::class.java)).activeNotifications.associate { it.id to it.notification.extras.getString(Notification.EXTRA_TITLE) }
 
+    /** Inbox's reading, begun now, did not list these marks. */
+    private fun notListed(vararg marks: String) = AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = marks.toSet()))
+
     private fun reminders() = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.size
 
     private fun key(present: Boolean) {
@@ -275,17 +278,49 @@ class AlertCenterTest {
         val leave = approval(STAND_IN_LEAVE, "leave")
         AlertCenter.receive(app, payment)
         AlertCenter.receive(app, leave)
-        assertEquals(setOf(STAND_IN_PAYMENT, STAND_IN_LEAVE), AlertCenter.waitingMarks(app))
+        assertEquals(setOf(STAND_IN_PAYMENT, STAND_IN_LEAVE), AlertCenter.waitingMarks(app).marks)
         assertEquals("2 approvals waiting", shown()[1])
         // Inbox read the list: the payment was decided elsewhere and its removal was lost.
-        AlertCenter.noLongerWaiting(app, setOf(STAND_IN_PAYMENT))
-        assertEquals(setOf(STAND_IN_LEAVE), AlertCenter.waitingMarks(app))
+        notListed(STAND_IN_PAYMENT)
+        assertEquals(setOf(STAND_IN_LEAVE), AlertCenter.waitingMarks(app).marks)
         assertEquals("Approval waiting", shown()[1])
-        AlertCenter.noLongerWaiting(app, setOf(STAND_IN_LEAVE))
+        notListed(STAND_IN_LEAVE)
         assertEquals(emptyMap<Int, String?>(), shown())
         // Work is not in "what waits for me", so Inbox never takes it away.
         AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "mark" to "000000000000000000000000000000e5"))
-        assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app))
+        assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
+    }
+
+    /** Second review (5 Dec): an alert that arrives again for a known mark during Inbox's reading is newer than the list. */
+    @Test
+    fun anAlertThatArrivesAgainForAKnownMarkDuringInboxsReadingIsKeptAndStillRingsAndReminds() {
+        val leave = approval(STAND_IN_LEAVE, "leave")
+        AlertCenter.receive(app, payment)
+        AlertCenter.receive(app, leave)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        assertEquals(mapOf(1 to "2 approvals waiting"), shown())
+        // The reading begins; a new alert for the payment arrives; the reading ends with neither in its list.
+        val known = AlertCenter.waitingMarks(app)
+        AlertCenter.receive(app, payment)
+        assertEquals(mapOf(1 to "2 approvals waiting", 101 to "2 approvals waiting"), shown())
+        AlertCenter.noLongerWaiting(app, known)
+        // The leave, unchanged since the reading began, goes; the payment's alert is still shown, rings and reminds.
+        assertEquals(setOf(STAND_IN_PAYMENT), AlertCenter.waitingMarks(app).marks)
+        assertEquals(setOf(1, 101), shown().keys)
+        assertEquals(1, reminders())
+        AlertCenter.remindDue(app)
+        assertEquals(mapOf(1 to "Reminder: an approval is still waiting", 101 to "Reminder: an approval is still waiting"), shown())
+        assertEquals(1, reminders())
+        // The next reading, begun after that arrival, does take it away when the list does not have it.
+        notListed(STAND_IN_PAYMENT)
+        assertEquals(emptyMap<Int, String?>(), shown())
+        assertEquals(0, reminders())
+        // The made-up removal carries the seq kept when the reading began: a newer alert's higher seq outranks it.
+        AlertCenter.receive(app, payment + ("seq" to "3000"))
+        AlertCenter.noLongerWaiting(app, KnownAlerts(setOf(STAND_IN_PAYMENT), Long.MAX_VALUE, mapOf(STAND_IN_PAYMENT to 2000L)))
+        assertEquals(setOf(1, 101), shown().keys)
+        AlertCenter.noLongerWaiting(app, KnownAlerts(setOf(STAND_IN_PAYMENT), Long.MAX_VALUE, mapOf(STAND_IN_PAYMENT to 3000L)))
+        assertEquals(emptyMap<Int, String?>(), shown())
     }
 
     @Test
@@ -330,7 +365,7 @@ class AlertCenterTest {
         AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "mark" to "000000000000000000000000000000e5"))
         AlertCenter.receive(app, mapOf("v" to "2", "kind" to "remove", "mark" to "000000000000000000000000000000e5"))
         AlertCenter.receive(app, payment)
-        AlertCenter.noLongerWaiting(app, setOf(STAND_IN_PAYMENT))
+        notListed(STAND_IN_PAYMENT)
         assertEquals(2, gone)
         assertEquals(emptyMap<Int, String?>(), shown())
     }

@@ -3826,3 +3826,16 @@ check themselves in keep their existing workflows.
   `tools/coolify_proxy_image.py --restart` on each host. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/operations-release-and-promotion.md`; no manual step: the promotion plan names the step.
 
+### The website's nginx moves to 1.30.8 (P163, 2 December 2026)
+
+- **Found:** the public website ran `nginx:1.28.3-alpine`. The 1.28 line reached end of life on 14 April 2026, and
+  1.28.3 is in the vulnerable range of nginx's six newest advisories (CVE-2026-132779, -123634, -123007, -121810,
+  -123633, -118899; nginx.org security advisories, checked 2 December 2026). "Not vulnerable" for all six is 1.30.8 and
+  later. Behind Traefik the website speaks plain HTTP/1.1, so the TLS 1.3, HTTP/2 and HTTP/3 flaws do not reach it.
+  The resolver flaw and the end of life still do.
+- **Decision:** `nginx:1.30.8-alpine`, pinned by its index digest (`sha256:8eb04fe3…c0d3`). It is the same Alpine
+  variant the website already used, in the supported 1.30 line. `default.conf` is unchanged (register NGINX-1
+  re-checked on the test site).
+- **Where:** `deployment/stacks/website.compose.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/insights-and-website.md`; no manual step: the stack carries the pin.
+

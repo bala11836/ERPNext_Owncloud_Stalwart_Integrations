@@ -98,6 +98,23 @@ def deliver(records, text=None):
         if channel:
             frappe.db.set_value(RECORD, name, {'channel': channel, 'sent_at': frappe.utils.now_datetime()},
                                 update_modified=False)
+            if channel == rules.PHONE and rules.waits(record.kind):
+                _remove_if_closed_meanwhile(name, record)
+
+
+def _remove_if_closed_meanwhile(name, record):
+    """The thing was decided while its alert was on its way to the phone (N28 on #225, 5 December 2026): the
+    closing found no channel on the record yet, so it sent no removal, and the alert would stay on the phone until
+    the Inbox list is read. The record is read again as it is now (a locking read, so not this job's earlier
+    picture of it), and a closed one gets its removal here, with the same mark and sequence."""
+    now = frappe.db.get_value(RECORD, name, FIELDS, as_dict=True, for_update=True)
+    if now and now.open_key:
+        return
+    sender = _sender()
+    if sender:
+        sender.send([record.user], rules.REMOVE,
+                    marks={record.user: _mark(record.user, record.reference_doctype, record.reference_name)},
+                    include_actor=True, seqs={record.user: rules.sequence(record.waiting_since)})
 
 
 def _send(record):

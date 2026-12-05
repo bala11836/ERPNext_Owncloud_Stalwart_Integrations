@@ -28,6 +28,18 @@ discussion that led to a decision is not repeated here.
   only makes them type something else.
 - **Where:** `docs/guides/sign-in.md` (guide; no manual step: a check of what is typed); `phone_app/signup_rules.py`
   (`name_ok`), `custom_hr/API.md`, `tests/test_phone_signup.py`. AI-assisted by Claude Code.
+### An alert whose thing was decided while it was being sent is removed again (P158, N28 on #225)
+
+- **Found on 5 December 2026** while answering the developer's N28: closing a waiting record sends the removal only
+  to records that already say they went to a phone. A record closed during the moments its alert was on the way to
+  Google had no channel yet, so no removal followed and the alert stayed until the Inbox list was read.
+- **Decision (owner's go of 5 December 2026: keep building the agreed plan):** after an alert went to a phone, the
+  sending job reads the record again as it is now (a locking read) and, when it is closed, sends the removal
+  itself, with the same mark and sequence.
+- **Where:** `docs/guides/notifications-and-phone-alerts.md` (guide; no manual step: the server sends one more
+  message); `notifications/service.py` (`deliver`, `_remove_if_closed_meanwhile`),
+  `tests/test_notification_service.py`. Unit tests only: the locking read on the real database is not tried.
+  AI-assisted by Claude Code.
 
 ### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
 

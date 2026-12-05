@@ -708,9 +708,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
                       '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n                    )', frame)
-        # The button for signing in on a computer is in no real build: the frame never hands Cockpit one, so it is not drawn.
+        # The QR button is drawn in every build (the owner, 5 Dec) and, until its route exists, says one fixed sentence and
+        # nothing else (cleanup row 2.15): no navigation, no call, no made-up page.
         self.assertNotIn('onComputer', frame)
-        self.assertIn('if (onComputer != null) {', screen)
+        self.assertNotIn('onComputer', screen)
+        self.assertIn('const val COMPUTER_LATER = "Sign in on a computer comes in a later build."', screen)
+        self.assertIn('Surface({ computer = true }, round.semantics { contentDescription = "Computer sign-in" }', screen)
+        self.assertIn('text = { Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },\n            confirmButton = { SmallAction("Close", { computer = false }) },', screen)
         # The letters on the account button are the name the server gave at sign-in, never the user ID.
         self.assertIn('person = (now as? Door.In)?.person?.shownName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         self.assertIn("val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }", (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8'))
@@ -730,11 +734,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
         self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),', screen)
         self.assertIn('fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)', rules)
-        self.assertNotRegex(screen, r'"[^"]*\bSign\b[^"]*"')
+        # The QR notice is the owner's fixed sentence (5 Dec, cleanup row 2.15); no other text of the page says "Sign".
+        self.assertNotRegex(screen.replace('"Sign in on a computer comes in a later build."', ''), r'"[^"]*\bSign\b[^"]*"')
         # Tasks on Cockpit: counts by kind, never a task's own words.
         self.assertNotRegex(rules.split('data class TasksDay(')[1].split(')')[0], r'String')
         self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore)', frame)
-        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount, onComputer = { computer = true })', preview)
+        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount) }', preview)
+        # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of at most two kinds, one pill, chips for the rest.
+        self.assertIn('return Vault(label, figure, pieces.take(2).joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)', rules)
+        self.assertIn('chips = hero.chips.map { it.label to { onOpen(it.lead) } },', screen)
+        self.assertNotIn('second =', screen.split('VaultCard(')[1].split(')\n')[0])
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')

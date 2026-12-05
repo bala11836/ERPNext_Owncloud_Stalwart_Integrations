@@ -183,7 +183,7 @@ class TodayTest {
     fun theVaultCardInEveryState() {
         val waits = Today.vault(TodayFacts(toVerify = Waiting(12, sites = 2, deadline = now.withHour(23).withMinute(30), urgent = 12), toApprove = Waiting(8, oldestSince = now.minusHours(2))), now)!!
         assertEquals("20 waiting", waits.figure)
-        assertEquals(listOf("To verify: 12 entries at 2 sites. Due today, 23:30.", "To decide: 8 waiting, the oldest for 2 h."), waits.lines)
+        assertEquals("12 to verify, due 23:30 · 8 to decide, the oldest 2 h", waits.line)
         assertEquals(12, waits.urgent)
         assertTrue(waits.open)
         // A holiday hides the day's own cards, never what waits for a decision.
@@ -196,13 +196,13 @@ class TodayTest {
         // Not read, or no connection: no number, no all-clear, no button; also when an older count is at hand.
         // Under a plain label, never "Waiting for fingerprint": nothing is known to wait.
         val failed = Today.vault(TodayFacts(toApprove = Waiting(3), failed = listOf(Source.APPROVALS)), now)!!
-        assertEquals(Vault("Approvals", "Could not be read", emptyList(), 0), failed)
+        assertEquals(Vault("Approvals", "Could not be read", "", 0), failed)
         // No connection and no list held: nothing is claimed.
         val offline = Today.vault(TodayFacts(toApprove = Waiting(3, urgent = 3), online = false, failed = listOf(Source.APPROVALS)), now)!!
-        assertEquals(Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0), offline)
+        assertEquals(Vault("Offline", "Not known", "No connection. The number shows when the phone is connected again.", 0), offline)
         // No connection while a list is held (the bar still shows its number): the same count, said as last read.
         val kept = Today.vault(TodayFacts(toApprove = Waiting(3, urgent = 1), online = false), now)!!
-        assertEquals(Vault("Waiting for fingerprint", "3 waiting", listOf("To decide: 3 waiting.", "As last read. No connection."), 1, VaultAction("Open Inbox", Lead.INBOX)), kept)
+        assertEquals(Vault("Waiting for fingerprint", "3 waiting", "3 to decide · no connection, as last read", 1, VaultAction("Open Inbox", Lead.INBOX)), kept)
         assertEquals(null, Today.vault(TodayFacts(toApprove = Waiting(0), online = false), now))
         // "Fingerprint" only when everything counted waits for one here; otherwise the plain label.
         assertEquals("Needs you now", Today.vault(TodayFacts(toVerify = Waiting(2), toApprove = Waiting(1, signed = false)), now)!!.label)
@@ -214,7 +214,7 @@ class TodayTest {
         // Another source that failed does not hide the count.
         assertEquals("3 waiting", Today.vault(TodayFacts(toApprove = Waiting(3), failed = listOf(Source.LEAVE)), now)?.figure)
         // Never an amount, a rupee sign or "sign" on the card, whatever the state.
-        for (card in listOf(waits, failed, offline)) assertTrue((card.lines + card.figure).none { "₹" in it || "sign" in it.lowercase() })
+        for (card in listOf(waits, failed, offline)) assertTrue(listOf(card.line, card.figure).none { "₹" in it || "sign" in it.lowercase() })
     }
 
     @Test
@@ -246,7 +246,7 @@ class TodayTest {
         assertEquals("5 waiting", card.figure)
         assertEquals(2, card.urgent)
         // Nothing of an item but its reason, its wait and its deadline reaches the card.
-        assertTrue(card.lines.none { "private-name-1" in it || "Doc" in it })
+        assertTrue(card.line, "private-name-1" !in card.line && "Doc" !in card.line)
         // An empty list is "nothing", a list that could not be read is named and never zero.
         assertEquals(null, Today.vault(Today.withInbox(TodayFacts(), emptyList(), now), now))
         val unread = Today.withInbox(TodayFacts(), null, now)
@@ -298,40 +298,40 @@ class TodayTest {
         val inbox = VaultAction("Open Inbox", Lead.INBOX)
         val team = VaultAction("Correct rejected", Lead.TEAM_RECORDS)
         // Decisions alone (approvers, managers, HR): "waiting", the fingerprint label, one pill.
-        assertEquals(Vault("Waiting for fingerprint", "8 waiting", listOf("To decide: 8 waiting, the oldest for 2 h."), 0, inbox), Today.vault(TodayFacts(toApprove = Waiting(8, oldestSince = now.minusHours(2))), now))
+        assertEquals(Vault("Waiting for fingerprint", "8 waiting", "8 to decide, the oldest 2 h", 0, inbox), Today.vault(TodayFacts(toApprove = Waiting(8, oldestSince = now.minusHours(2))), now))
         // Verifying alone, due today: urgent, with its time.
         assertEquals(
-            Vault("Waiting for fingerprint", "12 waiting", listOf("To verify: 12 entries at 2 sites. Due today, 23:30."), 12, inbox),
+            Vault("Waiting for fingerprint", "12 waiting", "12 to verify, due 23:30", 12, inbox),
             Today.vault(TodayFacts(toVerify = Waiting(12, sites = 2, deadline = now.withHour(23).withMinute(30), urgent = 12)), now),
         )
         // Rejected alone (a supervisor whose team entries came back): "need you", not a fingerprint, the pill to My sent records.
-        assertEquals(Vault("Needs you now", "3 need you", listOf("Rejected: 3 entries came back. Correct and send again."), 0, team), Today.vault(TodayFacts(returned = 3), now))
-        assertEquals("1 needs you" to listOf("Rejected: 1 entry came back. Correct and send again."), Today.vault(TodayFacts(returned = 1), now)!!.let { it.figure to it.lines })
-        // Mixed: to decide, to verify, rejected, in that order; the total; both pills.
+        assertEquals(Vault("Needs you now", "3 need you", "3 rejected to correct", 0, team), Today.vault(TodayFacts(returned = 3), now))
+        assertEquals("1 needs you" to "1 rejected to correct", Today.vault(TodayFacts(returned = 1), now)!!.let { it.figure to it.line })
+        // Mixed: to decide, to verify, rejected, in that order; the total; the first two kinds on the line, the third in the
+        // figure only; one pill to Inbox and a chip to the sent records.
         val mixed = Today.vault(TodayFacts(toVerify = Waiting(2, sites = 0), toApprove = Waiting(5), returned = 1), now)!!
-        assertEquals(Vault("Needs you now", "8 need you", listOf("To decide: 5 waiting.", "To verify: 2 entries.", "Rejected: 1 entry came back. Correct and send again."), 0, inbox, team), mixed)
-        // A kind due today or already goes first, whatever it is; the pills follow.
+        assertEquals(Vault("Needs you now", "8 need you", "5 to decide · 2 to verify", 0, inbox, listOf(VaultAction("1 rejected", Lead.TEAM_RECORDS))), mixed)
+        // A kind due today or already goes first, whatever it is; the pill and the chip follow.
         val soon = Today.vault(TodayFacts(toVerify = Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 2), toApprove = Waiting(5), returned = 1), now)!!
-        assertEquals(listOf("To verify: 2 entries. Was due yesterday, 09:15.", "To decide: 5 waiting.", "Rejected: 1 entry came back. Correct and send again."), soon.lines)
-        assertEquals(inbox to team, soon.action to soon.second)
+        assertEquals("2 to verify, was due yesterday, 09:15 · 5 to decide", soon.line)
+        assertEquals(inbox to listOf(VaultAction("1 rejected", Lead.TEAM_RECORDS)), soon.action to soon.chips)
         assertEquals(2, soon.urgent)
-        // Rejected first when only it and something not urgent? No: decisions before corrections unless a deadline says otherwise.
-        assertEquals(team to inbox, Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now)!!.let { it.second to it.action })
-        // A line never appears for a place the person lacks: without My team no rejected, without Inbox no decisions.
-        assertEquals(Vault("Waiting for fingerprint", "5 waiting", listOf("To decide: 5 waiting."), 0, inbox), Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now, setOf(Lead.INBOX)))
-        assertEquals(Vault("Needs you now", "1 needs you", listOf("Rejected: 1 entry came back. Correct and send again."), 0, team), Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now, setOf(Lead.TEAM_RECORDS)))
+        // Two kinds with a place each: the pill to Inbox, the rejected as a chip; the line says both.
+        assertEquals(Vault("Needs you now", "6 need you", "5 to decide · 1 rejected to correct", 0, inbox, listOf(VaultAction("1 rejected", Lead.TEAM_RECORDS))), Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now))
+        // A deadline not today: said with its day; the oldest wait only without a deadline.
+        assertEquals("5 to decide, due ${Format.inSentence(now.plusDays(2), now)}", Today.vault(TodayFacts(toApprove = Waiting(5, oldestSince = now.minusHours(2), deadline = now.plusDays(2))), now)!!.line)
+        // A kind never appears for a place the person lacks: without My team no rejected, without Inbox no decisions.
+        assertEquals(Vault("Waiting for fingerprint", "5 waiting", "5 to decide", 0, inbox), Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now, setOf(Lead.INBOX)))
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, team), Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now, setOf(Lead.TEAM_RECORDS)))
         assertEquals(null, Today.vault(TodayFacts(toApprove = Waiting(5), returned = 1), now, emptySet()))
         // Nothing to act on: no card.
         assertEquals(null, Today.vault(TodayFacts(), now))
-        // More kinds than lines: the first ones and "and N more".
-        assertEquals(listOf("a", "b", "and 2 more"), Today.vaultLines(listOf("a", "b", "c", "d")))
-        assertEquals(listOf("a", "b", "c"), Today.vaultLines(listOf("a", "b", "c")))
         // The Inbox list unreadable while the rejected are known: what is known is shown; the page names the rest.
         val partly = Today.vault(TodayFacts(returned = 2, failed = listOf(Source.APPROVALS)), now)!!
-        assertEquals(Vault("Needs you now", "2 need you", listOf("Rejected: 2 entries came back. Correct and send again."), 0, team), partly)
+        assertEquals(Vault("Needs you now", "2 need you", "2 rejected to correct", 0, team), partly)
         assertEquals("Could not check: approvals. What is shown may be incomplete.", Today.failedLine(TodayFacts(returned = 2, failed = listOf(Source.APPROVALS))))
-        // Never a name, a title or an amount in the lines, whatever the state.
-        for (card in listOf(mixed, soon, partly)) assertTrue(card.lines.none { line -> line.contains("₹") || line.contains(Regex("[a-z]+@|private")) })
+        // Never a name, a title or an amount on the line, whatever the state; one line, never a second.
+        for (card in listOf(mixed, soon, partly)) assertTrue(card.line, !card.line.contains("₹") && !card.line.contains(Regex("[a-z]+@|private|\\n")) && card.line.split(" · ").size <= 2)
     }
 
     @Test

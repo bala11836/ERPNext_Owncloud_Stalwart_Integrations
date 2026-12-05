@@ -1509,7 +1509,7 @@ class ScreensTest {
         role(Day.ENGINEER).performClick()
         // On the vault card: the count, the line of its kind with the deadline, and how many are urgent.
         heading("12 waiting")
-        shown("To verify: 12 entries at 2 sites. Due today, 23:30.")
+        shown("12 to verify, due 23:30")
         shown("12 urgent")
     }
 
@@ -1520,7 +1520,7 @@ class ScreensTest {
         shown("Site supervisor · Site A")
         shown("Up to date.")
         // The team's entries that came back are on the green card, with the decisions, and nowhere else on the page.
-        shown("Rejected: 2 entries came back. Correct and send again.")
+        shown("2 rejected to correct")
         absent("entries were rejected")
         shown("Needs you now")
         absent("To approve")
@@ -1537,8 +1537,8 @@ class ScreensTest {
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         heading("Cockpit")
         role(Day.SUPERVISOR).assertIsSelected()
-        // The green card's second pill: My team at the sent records.
-        tap("Correct rejected")
+        // The green card's chip for the rejected: My team at the sent records.
+        tap("2 rejected")
         heading("My sent records")
         place(Place.COCKPIT).assertIsSelected()
         phoneBack()
@@ -1563,7 +1563,7 @@ class ScreensTest {
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.
         day(Day.ENGINEER)
         // The deadline's words depend on the clock (after 23:30 it is past): checked with a fixed time below.
-        shown("12 entries at 2 sites.")
+        shown("12 to verify, due 23:30")
         absent("Crew Attendance")
         // The vault card's one button opens Inbox; nothing is signed by it.
         tap("Open Inbox")
@@ -1572,7 +1572,7 @@ class ScreensTest {
         shown("Waiting for me")
         // The project manager: what waits, by count; the unread counts lead to Chat and Mail.
         day(Day.PROJECT_MANAGER)
-        shown("8 waiting, the oldest for 2 h.")
+        shown("8 to decide, the oldest 2 h")
         shown("3 sites: 1 approved, 1 verified, 1 not sent yet.")
         // No face queue or access request card: Inbox holds neither (walk F5).
         absent("Face queue")
@@ -1618,7 +1618,7 @@ class ScreensTest {
         tap("Try again") // the same day again, now with every check answered
         role(Day.FAILED).assertIsSelected()
         absent("Could not check")
-        shown("8 waiting, the oldest for 2 h.")
+        shown("8 to decide, the oldest 2 h")
     }
 
     @Test
@@ -1960,10 +1960,14 @@ class ScreensTest {
         heading("2 need you")
         shown("Needs you now")
         absent("Waiting for fingerprint")
-        shown("To decide: 1 waiting")
-        shown("Rejected: 1 entry came back. Correct and send again.")
+        // The one line: the server's item (with how long it has waited) and the rejected entry, joined.
+        shown("1 to decide, the oldest")
+        shown(" · 1 rejected to correct")
         absent("1 entry was rejected.")
-        reach(compose.onNode(hasText("Correct rejected") and hasClickAction())).assertIsDisplayed()
+        // One pill, to Inbox; the rejected as a small chip that leads to the sent records.
+        reach(compose.onNode(hasText("Open Inbox") and hasClickAction())).assertIsDisplayed()
+        absent("Correct rejected")
+        reach(compose.onNode(hasText("1 rejected") and hasClickAction())).assertIsDisplayed()
         absent("urgent")
         absent("Tasks Today")
         absent("Site A")
@@ -1989,10 +1993,10 @@ class ScreensTest {
         // Inbox is the server's here, which has no made-up delegated item (walk R14).
         shown("delegated one approval to you.")
         absent("It is in Inbox.")
-        // My sent records from the green card's second pill: the team's only, and Back returns to Cockpit (walk R8, R9).
+        // My sent records from the green card's chip for the rejected: the team's only, and Back returns to Cockpit (walk R8, R9).
         place(Place.COCKPIT).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Rejected: 1 entry came back. Correct and send again.").fetchSemanticsNodes().isNotEmpty() }
-        tap("Correct rejected")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 rejected to correct", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        tap("1 rejected")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("My sent records").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("Own Person")
@@ -2051,7 +2055,8 @@ class ScreensTest {
         // The supervisor's card: the bar's Inbox number (the stand-in's list) and the team's two rejected entries, as one total.
         shown("Needs you now")
         heading("${standInWaiting(java.time.LocalDateTime.now()) + 2} need you")
-        shown("To decide: ${standInWaiting(java.time.LocalDateTime.now())} waiting.")
+        shown("${standInWaiting(java.time.LocalDateTime.now())} to decide")
+        shown(" · 2 rejected to correct")
         // The engineer: verifying alone, every one of them a fingerprint decision.
         day(Day.ENGINEER)
         shown("Waiting for fingerprint")
@@ -2067,14 +2072,15 @@ class ScreensTest {
         // Something waits: the count, its kind, the button. Never an amount (the Inbox stand-in has payments).
         day(Day.PROJECT_MANAGER)
         heading("8 waiting")
-        shown("To decide: 8 waiting, the oldest for 2 h.")
+        shown("8 to decide, the oldest 2 h")
         absent("₹")
         absent("Sign")
         // No connection while a count is held (the bar still shows it): the same count, said as last read, nothing newer claimed.
         day(Day.OFFLINE)
         val kept = standInWaiting(java.time.LocalDateTime.now())
         heading("${kept + 2} need you")
-        shown("As last read. No connection.")
+        shown("$kept to decide")
+        shown(" · no connection, as last read")
         shown("Offline")
         absent("Not known")
         assertEquals("Inbox: $kept", compose.onAllNodesWithContentDescription("Inbox:", substring = true, useUnmergedTree = true).fetchSemanticsNodes().single().config[SemanticsProperties.ContentDescription].first())
@@ -2101,7 +2107,7 @@ class ScreensTest {
         shown("Site supervisor · Site A · ${com.example.erp.core.Format.date(java.time.LocalDate.now())}")
         absent("Good ")
         compose.onNodeWithContentDescription("Computer sign-in").performClick()
-        shown(COMPUTER_NOT_YET)
+        shown(COMPUTER_LATER)
         place(Place.COCKPIT).assertIsSelected()
         compose.onNodeWithContentDescription("Your account, $STAND_IN_PERSON").performClick()
         place(Place.MORE).assertIsSelected()

@@ -4,7 +4,7 @@
  "module": "Outside Chat",
  "engine": "InnoDB",
  "creation": "2026-12-05 22:00:00.000000",
- "modified": "2026-12-05 22:00:00.000000",
+ "modified": "2026-12-05 23:30:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "autoname": "hash",
@@ -28,6 +28,8 @@
   "section_choice",
   "current_room",
   "current_until",
+  "assigned_room",
+  "assigned_at",
   "first_seen_at"
  ],
  "fields": [
@@ -112,6 +114,20 @@
    "fieldname": "current_until",
    "fieldtype": "Datetime",
    "label": "Chosen until",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_room",
+   "fieldtype": "Link",
+   "label": "Department a member moved them to",
+   "options": "Outside Chat Room",
+   "description": "Set when a member moves this person's thread (from the front desk: assigns a department). Their next message goes there. Cleared when the business system's records about the number change, or the person chooses from the menu.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "assigned_at",
+   "fieldtype": "Datetime",
+   "label": "Moved at",
    "read_only": 1
   },
   {

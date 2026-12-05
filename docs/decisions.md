@@ -252,6 +252,77 @@ discussion that led to a decision is not repeated here.
   `erpnext_drive_integrations/file_links/` (README: every setting, call and refusal code),
   `erpnext_drive_integrations/www/file_link.html`, `deployment/config/proxy/cloud-native-clients.yaml`,
   `tests/test_file_links.py`; register entries DRIVE-7b, FRAPPE-14 and FRAPPE-37.
+### The company Telegram bot, second part: consent buttons, moving a thread, messages from the ERP with mail as the fallback, the waiting alert, edits and deletions, the monthly review (P178)
+
+- **Owner's go of 5 December 2026: keep building the agreed plan.** This builds the second part of the decision of
+  3 December 2026 ("A company Telegram bot is the channel for short communication with outsiders"), on the first
+  part below. **Built, not deployed;** the feature stays off unless a site switches it on.
+- **Decision (what is built):**
+  1. **Consent and approval by buttons.** A module of the business system asks an outsider one question about one
+     record, with two to four fixed answers. The exact wording sent, the answer, its time and the verified
+     Telegram account are kept against the record in a record of their own (Outside Chat Consent), written only
+     by the service, fixed once asked, answered once, never deleted. The press counts only from the account the
+     question was sent to, on the message it was sent in, while its time lasts; an account that has not verified
+     its number cannot answer. The bot's message then loses its buttons and shows the choice, and the
+     department's room is told. **It is a record of consent, not a signature,** and the wording sent says so.
+  2. **Moving a thread.** A member of the room where a thread is types `!move <department>` in the thread. The
+     outsider is told with the departments' names only; the thread is closed in the old room with where it went,
+     who moved it and when; the outsider's next message goes to the new room. No message goes along unless the
+     mover asks for the outsider's last few (`+N`). From the front desk this is how a person is given a department.
+  3. **Messages from the business system.** One call for every module (`notify_outsider`): through the bot when one
+     Telegram account verified a number of that supplier or customer; otherwise by mail with the bot's link, the
+     message kept as not delivered on Telegram; by mail too when the bot is blocked (at once) or Telegram cannot
+     be reached (after the tries). A text with a word of the admin's sensitive list is refused; with a link to a
+     secure page only the link is sent, on Telegram and by mail. The department's room is told what was sent,
+     whose action sent it, and how it ended. A room's member can send one from a record through a signed-in call.
+  4. **The front desk's waiting alert.** One alert to the admin for each thread that has waited at the front desk
+     longer than a setting of working minutes (working hours and days are settings); it closes when a member
+     answers or the thread is moved.
+  5. **Employees' edits and deletions.** Inside a window (a setting, 15 minutes) a member's edit of their own
+     message reaches the outsider as an edit and a deletion removes it for the outsider. Both are new rows of the
+     log, with who and when; the earlier versions stay. After the window, or for someone else's message, nothing
+     changes for the outsider and the bot says in the room that a correction must be sent.
+  6. **The monthly review.** One item in the admin inbox a month, on or after a setting's day.
+- **Why these shapes:**
+  - *Everything still goes through the one log and the one job.* An edit, a deletion, a consent message losing its
+    buttons and the word to an outsider about a move are rows like any other; nothing is sent from a request, and
+    nothing is sent that is not in the log first. So the second part adds no second way out to Telegram.
+  - *A move is typed in the thread, not clicked on a screen.* The members work in the chat room, the business
+    system already reads it every minute, and no screen had to be built. A line that starts with `!` is never
+    sent to an outsider, also when it is mistyped.
+  - *Nothing goes along with a move by default.* What a department was told stays with it; the mover decides what
+    the next one needs. A copy in the new room names the row it copies; the first row is never changed.
+  - *The front desk may send a person the business system does not know to any department; a known contact goes
+    only where the admin's routes let their kind go.* Without the first the front desk could not do its work;
+    without the second a move would be the way around the routes.
+  - *A consent is bound to the message it was sent in and to the account it was sent to.* A button's data can be
+    copied; with these two checks a press from anyone else, or on another message, records nothing, and the
+    outsider is told nothing about whether such a consent exists.
+  - *Mail is not safer than Telegram for sensitive words,* so the fallback mail of a refused text carries the link
+    only, too.
+  - *Several verified accounts of one supplier are not guessed between.* The caller names the number, or the
+    message goes by mail.
+  - *The room is told after the message has arrived or failed, in one line,* and that telling is tried again while
+    the chat server is away, so members are not left believing something was delivered.
+- **Settled by a default while building** (each with its alternative in the guide's table "Settled while building
+  the second part", for the owner to change), and the new settings with their defaults and ranges: the hours a
+  consent can be answered (72), the front desk's working minutes (30), working hours (9 to 18) and days (Monday to
+  Saturday), the edit window (15 minutes), the most messages that go along with a move (10), a member's messages
+  from records in an hour (30), the day of the monthly review (1), and the sensitive words.
+- **Not built:** the wiring into specific documents (no purchase order acknowledgement, no onboarding step: the
+  calls exist and nothing uses them yet); any screen; files, photos and voice; the website link and QR code; the
+  sign-up check of P82; the agreed wording; holidays in the working hours. **Still not built: the public route
+  Telegram needs to reach the address** (see the first part).
+- **Not tested:** the real Telegram Bot API (buttons and presses, `editMessageText`, `deleteMessage`) and the real
+  chat server (edits and removals as it gives them, the `!move` line as the chat app sends it), the mail queue,
+  and two presses at the same moment on a real database. Listed in the module README, to try on the test site.
+- **Where:** `erpnext_drive_integrations/outside_chat/` (`rules.py`, `service.py`, `rooms.py`, `telegram.py`,
+  `api.py`, `hooks.py`, the record Outside Chat Consent; README: calls, settings, refusal codes),
+  `erpnext_drive_integrations/chat_rooms/matrix.py` (the kinds of room entry read),
+  `tests/test_outside_chat_second.py`, `tests/test_outside_chat.py`, `docs/guides/outside-communication.md`,
+  `docs/sop/outside-communication.md` (moving a thread, the monthly review, the waiting alert), register CHAT-12
+  and TELEGRAM-1, P178. AI-assisted by Claude Code.
+
 ### The company Telegram bot, first part: connection, first contact, landing, outside rooms and the log (P178)
 
 - **Owner's go of 5 December 2026: keep building the agreed plan.** This builds the first part of the decision of

@@ -4,7 +4,7 @@
  "module": "Outside Chat",
  "engine": "InnoDB",
  "creation": "2026-12-05 22:00:00.000000",
- "modified": "2026-12-05 22:00:00.000000",
+ "modified": "2026-12-05 23:30:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "autoname": "hash",
@@ -20,11 +20,14 @@
   "room",
   "state",
   "moved_to",
+  "moved_at",
+  "moved_by",
   "column_times",
   "opened_at",
   "last_in_at",
   "last_out_at",
   "waiting_since",
+  "waiting_alerted_at",
   "root_event"
  ],
  "fields": [
@@ -63,6 +66,20 @@
    "fieldtype": "Link",
    "label": "Moved to",
    "options": "Outside Chat Thread",
+   "read_only": 1,
+   "description": "A thread moved to another department is closed here; a member moved it (who and when are beside it)."
+  },
+  {
+   "fieldname": "moved_at",
+   "fieldtype": "Datetime",
+   "label": "Moved at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "moved_by",
+   "fieldtype": "Link",
+   "label": "Moved by",
+   "options": "User",
    "read_only": 1
   },
   {
@@ -93,7 +110,16 @@
    "fieldtype": "Datetime",
    "label": "Waiting for an answer since",
    "in_list_view": 1,
-   "description": "Set by the outsider's first unanswered message, cleared by a member's answer.",
+   "description": "Set by the outsider's first unanswered message, cleared by a member's answer or a move.",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "waiting_alerted_at",
+   "fieldtype": "Datetime",
+   "label": "Admin alerted about the wait at",
+   "search_index": 1,
+   "description": "Front desk only: set when the admin was alerted, cleared when a member answered or the thread was moved.",
    "read_only": 1
   },
   {

@@ -10,6 +10,10 @@ minute reads what was written in each outside room since the last run (`pull`).
   joined a project or changed department is taken off the list and out of the room, and reported.
 * `pull` (every minute): a listed member's text in an outsider's thread is saved in the log and sent to the
   outsider under the department's name. Anything else typed in the room is not sent, and the bot says so there.
+  Second part: a member's edit or removal of their own message inside the window changes or removes it for the
+  outsider (after the window the bot says a correction must be sent); a line `!move <department>` in a thread
+  moves the thread (`service.move_thread`) and is never sent to the outsider.
+* `tell`: the room is told about a message the business system sent by itself (an alert, a consent, a move).
 * `post_inbound`: an outsider's message goes into their one thread of the room; the thread's first line says who
   Telegram says they are, the verified number and what the business system knows.
 
@@ -17,7 +21,7 @@ A room is found by its fixed address (`#outside-<record name>`), which the chat 
 is used only when the bot itself made it.
 """
 import frappe
-from frappe.utils import now_datetime
+from frappe.utils import get_datetime, now_datetime
 
 from erpnext_drive_integrations.chat_rooms import rules as chat_rules
 from erpnext_drive_integrations.chat_rooms import sync as chat_sync
@@ -151,7 +155,18 @@ def post_inbound(doc):
     if not doc.thread or not doc.room:
         raise rules.OutsideChatError('The message has no thread.', 'room_not_made')
     room_id = _room_id(doc.room)
-    thread = frappe.get_doc(rules.THREAD, doc.thread, for_update=True)
+    root = _root(chat, room_id, doc.thread)
+    text = doc.text if int(doc.version or 1) == 1 else rules.EDITED.format(text=doc.text)
+    event = chat.send(room_id, 'oc-' + doc.name, rules.thread_content(text, root))
+    if not event:
+        raise rules.OutsideChatError('The chat server gave no ID for the message.', 'chat_failed')
+    return event
+
+
+def _root(chat, room_id, thread):
+    """The first line of an outsider's thread in the room, posted the first time it is needed: who Telegram says
+    they are, the verified number and what the business system knows. Answers the chat server's ID of it."""
+    thread = frappe.get_doc(rules.THREAD, thread, for_update=True)
     if not thread.root_event:
         who = frappe.db.get_value(rules.CONTACT, thread.outsider,
                                   ['shown_name', 'username', 'number', 'match_state', 'parties'], as_dict=True)
@@ -161,11 +176,20 @@ def post_inbound(doc):
         if not thread.root_event:
             raise rules.OutsideChatError('The chat server gave no ID for the thread.', 'chat_failed')
         service._save(thread)
-    text = doc.text if int(doc.version or 1) == 1 else rules.EDITED.format(text=doc.text)
-    event = chat.send(room_id, 'oc-' + doc.name, rules.thread_content(text, thread.root_event))
-    if not event:
+    return thread.root_event
+
+
+def tell(room, text, key, thread=None):
+    """Tell the members about a message the business system sent by itself: in the outsider's thread, or in the
+    room when there is none (nobody to write to on Telegram). Unlike `notice` it fails loudly, so the job tries
+    again. A repeat posts nothing twice."""
+    chat = bot()
+    if not chat:
+        raise rules.OutsideChatError('Chat is not set up on this site.', 'chat_not_configured')
+    room_id = _room_id(room)
+    content = rules.thread_content(text, _root(chat, room_id, thread)) if thread else {'body': text}
+    if not chat.send(room_id, key, dict(content, msgtype='m.notice')):
         raise rules.OutsideChatError('The chat server gave no ID for the message.', 'chat_failed')
-    return event
 
 
 def notice(room, text, key, thread=None, chat=None):
@@ -191,7 +215,7 @@ def pull():
     if not chat:
         return None
     values = service.settings()
-    done = {'taken': 0, 'refused': 0, 'failed': 0}
+    done = {'taken': 0, 'refused': 0, 'failed': 0, 'changed': 0, 'moved': 0}
     for room in service.rooms_list():
         if not (room['enabled'] and room.get('matrix_room_id') and room.get('pull_position')):
             continue
@@ -220,7 +244,7 @@ def _pull_room(chat, room, values, done):
     position, left = room['pull_position'], values['pull_events_per_run']
     members = _members(room['name'])
     while left > 0:
-        events, after = chat.messages(room['matrix_room_id'], position, min(PAGE, left))
+        events, after = chat.messages(room['matrix_room_id'], position, min(PAGE, left), rules.ROOM_TYPES)
         for event in events:
             _member_event(chat, room, members, event, values, done)
         left -= len(events)
@@ -233,28 +257,45 @@ def _pull_room(chat, room, values, done):
         _set(room['name'], {'pull_position': position})
 
 
+THREAD_FIELDS = ['name', 'outsider', 'state']
+TARGET_FIELDS = ['name', 'thread', 'written_by', 'at', 'kind', 'version']
+
+
 def _member_event(chat, room, members, event, values, done):
     found = rules.room_event(event, chat.user_id)
     if not found or frappe.db.exists(rules.MESSAGE, {'matrix_event_id': found['event_id']}):
         return
     key = 'oc-n-' + found['event_id']
-    thread = None
-    if found['how'] == 'thread':
+    thread, target, change = None, None, found['how'] in ('edit', 'delete')
+    if change:
+        # The message being edited or removed: one a member sent to an outsider from this room, as first sent.
+        target = found['root'] and frappe.db.get_value(
+            rules.MESSAGE, {'matrix_event_id': found['root'], 'room': room['name'], 'direction': rules.OUT,
+                            'kind': rules.KIND_MESSAGE, 'version': 1}, TARGET_FIELDS, as_dict=True)
+        thread = target and frappe.db.get_value(rules.THREAD, target.get('thread'), THREAD_FIELDS, as_dict=True)
+    elif found['how'] == 'thread':
         thread = frappe.db.get_value(rules.THREAD, {'room': room['name'], 'root_event': found['root']},
-                                     ['name', 'outsider'], as_dict=True)
+                                     THREAD_FIELDS, as_dict=True)
 
     def say(text):
         done['refused'] += 1
         notice(room['name'], text, key, thread and thread.get('name'), chat)
 
     user = members.get(rules.chat_name_of(found['sender'], chat.server))
+    if found['how'] == 'delete' and not (user and target):
+        return   # a removal of something that never went to an outsider, or by nobody on the list: nothing to do
     if not user:
         _intruder(room, 1, 'wrote in the room; the message was not sent to anyone')
         return say(rules.NOT_A_MEMBER)
-    if found['how'] == 'edit':
-        return say(rules.EDIT_NOT_SENT)
+    if change:
+        return _change(room, found, target, user, values, say, done)
     if not thread:
         return say(rules.NOT_IN_THREAD)
+    command = rules.room_command(found['text']) if found['text_message'] else None
+    if command:
+        return _command(room, found, thread, command, user, say, done, chat)
+    if thread.get('state') == rules.MOVED:
+        return say(rules.THREAD_CLOSED)
     if not found['text_message']:
         return say(rules.ONLY_TEXT_OUT)
     try:
@@ -268,3 +309,39 @@ def _member_event(chat, room, members, event, values, done):
     doc.last_out_at, doc.waiting_since = now_datetime(), None
     service._save(doc)
     done['taken'] += 1
+
+
+def _change(room, found, target, user, values, say, done):
+    """A member edited or removed a message. Inside the window, and by its writer, it is changed or removed for
+    the outsider; otherwise nothing changes for the outsider and the bot says why in the thread."""
+    window = values['member_edit_minutes']
+    last = service.last_version(target['name']) if target else None
+    minutes = (now_datetime() - get_datetime(target['at'])).total_seconds() / 60 if target else 0
+    code = rules.change_problem(bool(target), bool(target) and target.get('written_by') == user,
+                                bool(last) and last.get('kind') == rules.KIND_DELETED, minutes, window)
+    if code:
+        return say(rules.CHANGE_REFUSED[code].format(minutes=window))
+    if found['how'] == 'delete':
+        service.delete_for_outsider(last, user, found['event_id'])
+    else:
+        if not found['text_message']:
+            return say(rules.ONLY_TEXT_EDIT)
+        try:
+            text = rules.outgoing(room['label'], found['text'], values['text_max_chars'])
+        except rules.OutsideChatError as error:
+            return say(str(error) if error.code == 'text_too_long' else rules.ONLY_TEXT_EDIT)
+        service.edit_for_outsider(last, text, user, found['event_id'])
+    done['changed'] += 1
+
+
+def _command(room, found, thread, command, user, say, done, chat):
+    """A line that starts with `!` in a thread: a command to the bot, never sent to the outsider."""
+    if command.get('command') != 'move':
+        return say(rules.COMMAND_UNKNOWN)
+    try:
+        moved = service.move_thread(thread.get('name'), command['target'], user, command['take'], found['event_id'])
+    except rules.OutsideChatError as error:
+        return say(str(error))
+    done['moved'] += 1
+    notice(room['name'], rules.MOVED_AWAY.format(new=moved['label'], who=service.person_name(user)),
+           'oc-n-' + found['event_id'], thread.get('name'), chat)

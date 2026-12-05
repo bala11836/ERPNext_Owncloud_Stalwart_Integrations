@@ -6,7 +6,11 @@ library is ever put into an error, a log line or an answer here: only our own fi
 
 Site config (private, from the deployment profile, never in Git), under `cloud_outside_chat`:
 `bot_token_file` or `bot_token`, `webhook_secret_file` or `webhook_secret`, and on a test site `test_recipients`
-(the Telegram user ids the bot may write to and hear from; everyone else is ignored).
+(the Telegram user ids the bot may write to and hear from; everyone else is ignored). `bot_username` (the bot's
+public name, not a secret) makes the link that a fallback mail carries.
+
+Second part: `edit_message` (a member's edit inside the window; a consent message once it is answered or has
+ended, without its buttons) and `delete_message` (a member's deletion inside the window).
 """
 import hmac
 import re
@@ -18,7 +22,11 @@ API = 'https://api.telegram.org'
 HEADER = 'X-Telegram-Bot-Api-Secret-Token'
 TOKEN = re.compile(r'\d{5,20}:[A-Za-z0-9_-]{30,80}')
 SECRET = re.compile(r'[A-Za-z0-9_-]{32,256}')   # Telegram allows 1 to 256 of these; we take no short one
+USERNAME = re.compile(r'[A-Za-z][A-Za-z0-9_]{4,31}')
 TIMEOUT = 10
+# Telegram's own words for "there is nothing left to do": an edit that changes nothing (the same edit sent again
+# after an answer was lost), a message that is already gone.
+NOT_MODIFIED, ALREADY_GONE = 'message is not modified', 'message to delete not found'
 UPDATES = ['message', 'edited_message', 'callback_query']
 BLOCKED, UNREACHABLE, FAILED, NOT_CONFIGURED, NOT_TEST_RECIPIENT = (
     'telegram_blocked', 'telegram_unreachable', 'telegram_failed', 'not_configured', 'not_test_recipient')
@@ -67,11 +75,19 @@ def config():
     recipients = None
     if only is not None:
         recipients = {int(v) for v in only if isinstance(v, int) and not isinstance(v, bool)} if isinstance(only, list) else set()
-    return {'token': token, 'secret': secret, 'test_recipients': recipients}
+    name = conf.get('bot_username')
+    return {'token': token, 'secret': secret, 'test_recipients': recipients,
+            'username': name if isinstance(name, str) and USERNAME.fullmatch(name) else None}
 
 
 def configured():
     return config() is not None
+
+
+def bot_link():
+    """The public link that opens the bot, or None when the bot's name is not in the site config."""
+    conf = config()
+    return 'https://t.me/' + conf['username'] if conf and conf['username'] else None
 
 
 def secret_matches(given):
@@ -104,8 +120,9 @@ def http(url, payload, timeout):
     return answer.status_code, data if isinstance(data, dict) else {}
 
 
-def call(method, payload):
-    """One Bot API method; its `result`, or a TelegramError with our own code."""
+def call(method, payload, done=()):
+    """One Bot API method; its `result`, or a TelegramError with our own code. `done`: answers of Telegram that
+    mean the thing asked for is already so (compared with Telegram's description, which is never kept)."""
     conf = config()
     if not conf:
         raise TelegramError(NOT_CONFIGURED)
@@ -117,7 +134,10 @@ def call(method, payload):
         raise TelegramError(UNREACHABLE) from None
     if status == 200 and data.get('ok') is True:
         return data.get('result')
-    if status == 403 or (status == 400 and 'chat not found' in str(data.get('description') or '').lower()):
+    description = str(data.get('description') or '').lower()
+    if status == 400 and any(words in description for words in done):
+        return True
+    if status == 403 or (status == 400 and 'chat not found' in description):
         raise TelegramError(BLOCKED, status)
     if status >= 500 or status == 429:
         raise TelegramError(UNREACHABLE, status)
@@ -136,6 +156,27 @@ def send_message(chat_id, text, markup=None):
     if not isinstance(message_id, int):
         raise TelegramError(FAILED)
     return message_id
+
+
+def _reachable(chat_id):
+    if not may_reach(chat_id):
+        raise TelegramError(NOT_TEST_RECIPIENT if configured() else NOT_CONFIGURED)
+
+
+def edit_message(chat_id, message_id, text, markup=None):
+    """Change the text of a message the bot sent; Telegram shows it as edited. `markup` replaces its buttons (an
+    empty set of buttons removes them). The same edit sent twice counts as done."""
+    _reachable(chat_id)
+    payload = {'chat_id': chat_id, 'message_id': message_id, 'text': text, 'disable_web_page_preview': True}
+    if markup is not None:
+        payload['reply_markup'] = markup
+    call('editMessageText', payload, done=(NOT_MODIFIED,))
+
+
+def delete_message(chat_id, message_id):
+    """Remove a message the bot sent from the outsider's chat. One that is already gone counts as done."""
+    _reachable(chat_id)
+    call('deleteMessage', {'chat_id': chat_id, 'message_id': message_id}, done=(ALREADY_GONE,))
 
 
 def answer_callback(callback_id):

@@ -177,11 +177,12 @@ class Bot:
         answer = self.call('GET', self._room(room_id, '/messages?dir=b&limit=1'))
         return answer.get('start') if isinstance(answer, dict) else None
 
-    def messages(self, room_id, since, limit=100):
+    def messages(self, room_id, since, limit=100, types=('m.room.message',)):
         """The room's messages after the mark `since`, oldest first: (events, the next mark). The next mark is
-        `since` again when there is nothing new."""
+        `since` again when there is nothing new. `types`: the kinds of entry asked for (an edit is a message; a
+        removal is `m.room.redaction`)."""
         query = urllib.parse.urlencode({'dir': 'f', 'from': since, 'limit': int(limit),
-                                        'filter': json.dumps({'types': ['m.room.message']}, separators=(',', ':'))})
+                                        'filter': json.dumps({'types': list(types)}, separators=(',', ':'))})
         answer = self.call('GET', self._room(room_id, '/messages?' + query))
         if not isinstance(answer, dict):
             return [], since

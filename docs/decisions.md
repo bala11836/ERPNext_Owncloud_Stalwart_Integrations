@@ -29,28 +29,27 @@ discussion that led to a decision is not repeated here.
   `custom_hr/hooks.py` (hourly `expire`), `custom_hr/API.md`, `custom_hr/README.md`,
   `tests/test_phone_requests.py`. AI-assisted by Claude Code.
 
-### One alert for several documents approved together (P183, third part)
+### Several documents approved together send two alerts, not one each (P183, fourth part)
 
 - **Owner's go of 5 December 2026.** Selecting several documents in a list and approving them together on a
   computer sent one alert each, so the phone buzzed once per document.
 - **Decision:** each document keeps its own Phone Approval Request and its own item in `phone_pending`, decided
-  separately as before. Requests of one person offered within `BUNDLE_SECONDS` (5, fixed in code, a mechanism and
-  not an admin setting) make one alert. The first job of a window takes a short lock in the cache (`set` with `nx`,
-  running out with the window), waits the window out (plus one second for a request at the edge to be saved) and
-  alerts once for every request sent in it; the other jobs only make their request. One document alone is alerted
-  as before, with its own mark, only about five seconds later. Two or more are alerted with `about` =
-  `approvals_<how many>` (for example `approvals_3`) and `mark` = the person's mark for the lead request's own name,
-  which stands for no document. The alert still carries only `kind`, `about`, `mark`, `seq`, `needs` and `sound`.
-  The app tells a bundle by the `approvals_` prefix and opens its pending list.
-- **Why this way:** no new field in the alert (`count` exists but is not one of the six, and a sentence in `about`
-  would break the code rule); the wait is in the queued job because the request's own transaction is rolled back
-  by the refusal and no commit is allowed in these functions. Without the cache every job leads, so at worst the
-  old behaviour (one alert each), never none. A request offered after the window starts a new alert.
+  separately as before. The person's requests are counted in a window of `BUNDLE_SECONDS` (10, fixed in code: a
+  mechanism, not an admin setting) from the first. The first is alerted at once, exactly as a single document
+  always was. The second sends one alert that says only that several wait: `about` = `approvals`, `mark` = the
+  person's mark for the word "several" (no document). The third and later send nothing. The alert still carries
+  only `kind`, `about`, `mark`, `seq`, `needs` and `sound`. The app opens its pending list for `approvals`.
+- **Why two alerts and not one:** one alert would mean holding the first back until the window ends. A first
+  version did that (the queued job slept, then read the other jobs' rows). It was replaced before it reached test:
+  a single document would arrive seconds late, a sleeping job holds a worker, and inside one database transaction
+  the job cannot see rows other jobs save later, so on the real database it would have counted one. A counter in
+  the cache needs none of that. Without the cache each document is alerted, as before this rule, never none; a
+  counter that lost its end time gets one again.
 - **Not changed:** the 30-second rule per document, `phone_request_resend` (one document, its own mark), cancel,
   the kill switch and expiry.
-- **Where:** `custom_hr/phone_requests.py` (`_lead`, `_alert`, `push_bundle`), `custom_hr/API.md`,
-  `tests/test_phone_requests.py`. No call changed shape; the contract fingerprint is unchanged. AI-assisted by
-  Claude Code.
+- **Where:** `custom_hr/phone_requests.py` (`_count`, `_alert`, `push_bundle`), `custom_hr/API.md`,
+  `tests/test_phone_requests.py`. No call changed shape; the contract fingerprint is unchanged. Unit tests only:
+  the real cache and a real phone are not tried. AI-assisted by Claude Code.
 
 ### The kill switch on the server: "End all other sessions" (P183, first part)
 

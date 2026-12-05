@@ -2138,23 +2138,23 @@ Each takes `doctype` and `name`, for the signed-in person's own request only. `p
 `resend_after_s`; the computer asks it to update by itself. `phone_request_resend` is "Send again" (`too_soon`
 within 30 seconds, `no_request` when nothing waits); `phone_request_cancel` closes the request (`no_request`).
 
-#### One alert for several documents approved together
+#### Several documents approved together
 
-Requests of the same person offered within 5 seconds of each other (several documents selected in a list and
-approved together) make **one** alert, sent after that window. Each document still has its own request and its own
-item in `phone_pending`; each is decided separately, exactly as before. The bundle alert has the kind
-`approve_on_phone` and the same six fields as every alert, and nothing else:
+Several documents selected in a list and approved together do not send one alert each. Counted from the person's
+first request, for 10 seconds:
 
-| Field | In a bundle |
+| Request | Alert |
 |---|---|
-| `about` | `approvals_<n>`, for example `approvals_3`: how many wait. Write "3 approvals wait on your phone" from it. A single document keeps its sort (`payment`, `purchase` and so on) |
-| `mark` | a mark for the bundle itself (it stands for no document and matches no item in `phone_pending`) |
-| `seq`, `needs`, `sound` | as for one document (`decide`, the ringing sound) |
+| the first | as for one document, at once: its sort in `about` (`payment`, `purchase` and so on) and its own `mark` |
+| the second | one alert with `about` = `approvals` and a `mark` that stands for no document (it matches no item in `phone_pending`); `seq`, `needs` (`decide`) and `sound` as always |
+| the third and later | none |
 
-The app tells a bundle by `about` starting with `approvals_`: on a tap it opens the `phone_pending` list instead of
-one item. A tap on an alert for one document opens that item as before. A document offered after the window starts
-a new alert (a single one, or another bundle). One document alone is alerted as before, about 5 seconds after the
-press. "Send again" (`phone_request_resend`) sends one document's own alert, with its own mark.
+So the phone gets at most two alerts, however many documents. **For `about` = `approvals` the app says "Several
+approvals wait on your phone" and opens the `phone_pending` list** instead of one item; the count comes from
+`phone_pending`, never from the alert. It is good to refresh `phone_pending` on every `approve_on_phone` alert.
+Each document still has its own item there and is decided separately, exactly as before. A document sent after
+the 10 seconds is alerted as a first one again. "Send again" (`phone_request_resend`) sends one document's own
+alert, with its own mark.
 
 Not built yet: the Desk's own "Sent to your phone" panel with Send again and Cancel (the refusal's sentence is shown for now).
 

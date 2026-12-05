@@ -264,6 +264,17 @@ class ServerInboxTest {
         absent("No other requests")
     }
 
+    /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
+    @Test
+    fun theFootDoesNotSayNothingElseWaitsOverAListTheServerMayHaveCut() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to (1..Approvals.WAITING_LIMIT).joinToString(",", "[", "]") { row("%032x".format(it), "verify", Approvals.ATTENDANCE, "FAE-$it", "attendance") }))
+        show()
+        waitFor("Attendance to verify")
+        assertEquals(Approvals.WAITING_LIMIT, compose.onAllNodesWithText("Attendance to verify", substring = true).fetchSemanticsNodes().size)
+        absent("No other requests")
+        reach(compose.onNode(hasText("Read it again") and hasClickAction())).assertIsDisplayed()
+    }
+
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()

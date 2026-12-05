@@ -318,6 +318,9 @@ object Approvals {
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
     const val RETURNED = "returned"
 
+    /** The server cuts the waiting list at this many items (`team_tasks/inbox_rules.py`): a list this long may not be all of it. */
+    const val WAITING_LIMIT = 50
+
     /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
     const val RETURNED_HEADING = "Returned: correct it"
     private val MARK = Regex("[0-9a-f]{32}")

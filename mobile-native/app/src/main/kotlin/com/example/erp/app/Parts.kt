@@ -442,12 +442,17 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
 /**
  * The design's segmented bar (Mine | Team; Waiting | Done | Sent): one capsule in equal parts, the chosen part filled
  * with the accent and carrying the mark (never colour alone), each part 48 dp high and read out as a tab, its word at
- * 15 sp. Above a font size of 1.3 the parts stand one above the other, so no word is broken.
+ * 15 sp. When a word would not fit its part on one line, and always from a font size of 1.3, the parts stand one
+ * above the other, so no word is broken.
  */
 @Composable
-fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) = androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxWidth()) {
     val style = MaterialTheme.typography.labelMedium
-    val stacked = LocalDensity.current.fontScale > 1.3f
+    // Side by side only while every word, with the mark beside it, fits its part on one line (measured, so it holds in
+    // every look and width); and never from a font size of 1.3.
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val room = constraints.maxWidth / words.size - with(LocalDensity.current) { 24.dp.roundToPx() }
+    val stacked = LocalDensity.current.fontScale >= 1.3f || words.any { measurer.measure("${StatusKind.OK.mark} $it", style.copy(fontWeight = FontWeight.Bold), maxLines = 1).size.width > room }
     val shape = if (stacked) RoundedCornerShape(Look.Corner) else RoundedCornerShape(50)
     val parts = @Composable { part: Modifier ->
         words.forEachIndexed { index, word ->
@@ -463,7 +468,7 @@ fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifi
             }
         }
     }
-    val frame = modifier.fillMaxWidth().clip(shape).border(Look.LineWidth, Look.Line, shape)
+    val frame = Modifier.fillMaxWidth().clip(shape).border(Look.LineWidth, Look.Line, shape)
     if (stacked) Column(frame) { parts(Modifier.fillMaxWidth()) }
     else Row(frame.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) { parts(Modifier.weight(1f).fillMaxHeight()) }
 }

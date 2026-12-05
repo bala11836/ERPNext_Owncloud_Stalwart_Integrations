@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.example.erp.core.About
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
@@ -417,6 +419,28 @@ class CockpitFrameTest {
         val text = layoutOf(Tool.ATTENDANCE.text)
         assertTrue("the row's words are cut", text.lineCount > 1 && (0 until text.lineCount).none { text.isLineEllipsized(it) } && text.size.height >= text.getLineBottom(text.lineCount - 1) - 1)
     }
+
+    /** The segmented bar inside a page's 16 dp margins on a 320 dp phone, in Outdoor (its larger text): no word is broken or cut, with the mark beside the chosen one. */
+    private fun theSegmentedBarKeepsItsWordsWhole(scale: Float) {
+        val words = listOf("Waiting", "Done", "Sent")
+        compose.setContent {
+            ErpTheme(Palettes.OUTDOOR) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { Segmented(words, 0, {}) }
+                }
+            }
+        }
+        for (word in words) {
+            val laid = layoutOf(word)
+            assertTrue("$word is broken or cut at $scale", laid.lineCount == 1 && !laid.isLineEllipsized(0) && laid.size.width >= laid.getLineRight(0) - 1)
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theSegmentedBarInOutdoorAtFontSize13On320() = theSegmentedBarKeepsItsWordsWhole(1.3f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theSegmentedBarInOutdoorAtNormalFontSizeOn320() = theSegmentedBarKeepsItsWordsWhole(1f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theSegmentedBarInOutdoorJustUnderFontSize13On320() = theSegmentedBarKeepsItsWordsWhole(1.29f)
 
     @Test @Config(qualifiers = "w360dp-h800dp") fun theDateIsWholeAtDoubleFontSizeOn360() = theDateIsWholeAndTheSiteIsThere(2f)
 

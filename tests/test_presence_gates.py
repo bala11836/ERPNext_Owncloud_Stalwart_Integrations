@@ -326,6 +326,26 @@ class TheDeviceOfARequest(Site):
         self.assertEqual(mobile.binding_last_seen(_Row(signed_in=1), 5000), 5000)  # a code: a first token
 
 
+class IncidentNames(Site):
+    """N19: HR reads whom a Suspend is for: the person's name and the site's label on every row."""
+
+    def test_the_rows_carry_the_name_and_the_site_label(self):
+        rows = [dict(name='INC-1', user='pm@x', employee='EMP-PM', site='SITE-1', day='2026-12-02', why='absent',
+                     state='Open', suspended=0, actions='', decided_by=None, decided_at=None, decision_reason=None,
+                     modified='2026-12-02 11:00:00'),
+                dict(name='INC-2', user='hr@x', employee=None, site=None, day='2026-12-02', why='on_leave',
+                     state='Open', suspended=0, actions='', decided_by=None, decided_at=None, decision_reason=None,
+                     modified='2026-12-02 11:05:00')]
+        values = {('Employee', 'EMP-PM', 'employee_name'): 'Asha Rao', ('Field Site', 'SITE-1', 'site_name'): 'North Yard',
+                  ('User', 'hr@x', 'full_name'): 'Hari K'}
+        with mock.patch.object(fake, 'get_all', new=lambda doctype, **kw: [dict(r) for r in rows]),                 mock.patch.object(fake.db, 'get_value', new=lambda d, n, f=None, **_: values.get((d, n, f))),                 mock.patch.object(presence, 'may_decide_incident', return_value=True):
+            found = presence.incidents()
+        self.assertEqual([(r['name'], r['employee_name'], r['site_label'], r['version']) for r in found],
+                         [('INC-1', 'Asha Rao', 'North Yard', '2026-12-02 11:00:00'),
+                          ('INC-2', 'Hari K', None, '2026-12-02 11:05:00')])
+        self.assertNotIn('modified', found[0])
+
+
 class _Row(dict):
     """A registry row as sqlite3.Row answers it: keys() and item access."""
 
@@ -614,6 +634,7 @@ class AwayToday(Site):
             self.refused('not_allowed', presence.decide_incident, name, 'Suspend', 'acted on leave')  # not oneself
             self.sign_in('phone', user='hr@x', sid='sid-hr')
             self.refused('reason_needed', presence.decide_incident, name, 'Suspend', 'no')
+            self.refused('reason_needed', presence.decide_incident, name, 'Suspend', '​' * 5)  # N19
             self.refused('decision_invalid', presence.decide_incident, name, 'Uphold', 'acted on leave')
             self.refused('decided', presence.decide_incident, name, 'Lift', 'no suspension yet')
             presence.decide_incident(name, 'Suspend', 'acted while absent, confirmed')

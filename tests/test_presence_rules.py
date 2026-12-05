@@ -202,5 +202,23 @@ class Signature(unittest.TestCase):
         self.assertEqual(len(r.photo_digest(b'jpeg')), 64)
 
 
+class TheReasonOfADecision(unittest.TestCase):
+    def test_five_characters_a_person_can_see(self):
+        self.assertFalse(r.reason_problem('acted on leave'))
+        self.assertFalse(r.reason_problem('  12345  '))
+        self.assertTrue(r.reason_problem('no'))
+        self.assertTrue(r.reason_problem(''))
+        self.assertTrue(r.reason_problem(None))
+        self.assertTrue(r.reason_problem('a b c'))            # three letters
+        self.assertTrue(r.reason_problem('​' * 5))       # five zero-width spaces (N19)
+        self.assertTrue(r.reason_problem('​ ⁠﻿‍ ok'))
+        self.assertTrue(r.reason_problem('x' * 1001))
+        self.assertFalse(r.reason_problem('x' * 1000))
+
+    def test_other_scripts_count_with_their_marks_and_joiners(self):
+        self.assertFalse(r.reason_problem('సెలవు'))          # Telugu: letters and vowel signs
+        self.assertFalse(r.reason_problem('क्‍ष ठीक'))  # Devanagari with a joiner
+
+
 if __name__ == '__main__':
     unittest.main()

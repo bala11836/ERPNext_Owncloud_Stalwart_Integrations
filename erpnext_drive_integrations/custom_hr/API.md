@@ -2070,11 +2070,13 @@ authenticates it until the owner chooses a stronger binding. Answers `rule_on`, 
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 
-The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `site`, `day`, `why`
+The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `employee_name`
+(the person's name; null when it is not known), `site`, `site_label` (the site's name as in bootstrap's
+`sites[].label`; null without a site), `day`, `why`
 (`absent`, `on_leave`), `state` (`Open`, `Suspended`, `Cleared`, `Lifted`), `suspended`, `actions`, `decided_by`,
 `decided_at`, `decision_reason`, `version`. `presence_incident_decide` takes `name`, `decision` (`Suspend`: HR
 confirms and the key is suspended; `Clear`: the activity was legitimate, the rest of the day passes; `Lift`: a
-suspension ends), `reason` (5 to 1,000 characters), `version` and `request_id`; on the key phone; never by the person.
+suspension ends), `reason` (5 to 1,000 characters; spaces and invisible characters do not count towards the 5), `version` and `request_id`; on the key phone; never by the person.
 Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
 `signin_service_error`, and the refusals above.
 

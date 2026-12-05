@@ -4,6 +4,20 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-05
+
+### Presence incidents carry the person's name and the site's label; a reason needs five visible characters (P173)
+
+- **Asked by the app's developer (N19, 5 December 2026):** a row gave only the Employee ID and the site's link name,
+  so HR could not check by eye whom a Suspend is for before signing it; and a reason of five invisible characters
+  passed the 5-character rule.
+- **Decision:** `presence_incidents` rows also carry `employee_name` (the user's full name when there is no employee
+  record) and `site_label` (the site's name, as bootstrap's `sites[].label`). A decision's reason needs five
+  characters a person can see; spaces and invisible characters do not count, and stay in the text as typed.
+- **Where:** `custom_hr/presence.py` (`incidents`, `decide_incident`), `custom_hr/presence_rules.py`
+  (`reason_problem`), `custom_hr/API.md`, `tests/test_presence_rules.py`, `tests/test_presence_gates.py`. Additive
+  for the app. AI-assisted by Claude Code.
+
 ## 2026-12-02
 
 ### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)

@@ -826,7 +826,7 @@ def decide_incident(name, decision, reason, version=None):
     if decision not in DECISIONS:
         refuse(_('Choose Suspend, Clear or Lift.'), 'decision_invalid', frappe.ValidationError)
     reason = str(reason or '').strip()
-    if not 5 <= len(reason) <= 1000:
+    if rules.reason_problem(reason):
         refuse(_('Give the reason in 5 to 1,000 characters.'), 'reason_needed', frappe.ValidationError)
     if not name or not frappe.db.exists(INCIDENT, name):
         refuse(_('There is no such incident.'), 'not_found', frappe.DoesNotExistError)
@@ -874,16 +874,26 @@ def decide_incident(name, decision, reason, version=None):
 
 
 def incidents(state=None):
-    """The incidents this person may decide (HR, the admin), newest first."""
+    """The incidents this person may decide (HR, the admin), newest first, each with the person's name
+    (`employee_name`) and the site's label (`site_label`)."""
     user = frappe.session.user
     filters = {'state': state} if state in (OPEN, SUSPENDED, CLEARED, LIFTED) else {}
     rows = frappe.get_all(INCIDENT, filters=filters, fields=[
         'name', 'user', 'employee', 'site', 'day', 'why', 'state', 'suspended', 'actions', 'decided_by', 'decided_at',
         'decision_reason', 'modified'], order_by='creation desc', limit=200)
-    out = []
+    out, names, labels = [], {}, {}
     for row in rows:
         if may_decide_incident(frappe._dict(row), user):
             row['version'] = str(row.pop('modified'))
+            # N19: the person's name and the site's label, so HR can check by eye whom a Suspend is for.
+            employee, site = row.get('employee'), row.get('site')
+            if employee and employee not in names:
+                names[employee] = frappe.db.get_value('Employee', employee, 'employee_name') or None
+            if site and site not in labels:
+                labels[site] = frappe.db.get_value('Field Site', site, 'site_name') or None
+            row['employee_name'] = names.get(employee) or (
+                frappe.db.get_value('User', row.get('user'), 'full_name') if not employee else None)
+            row['site_label'] = labels.get(site)
             out.append(row)
     return out
 

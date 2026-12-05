@@ -62,6 +62,19 @@ def phone_only_refused(action, device):
     return action in PHONE_ONLY_ACTIONS and device != PHONE
 
 
+REASON_MIN, REASON_MAX = 5, 1000
+
+
+def reason_problem(reason):
+    """Whether a decision's reason is unusable: fewer than 5 characters a person can see (letters, digits, marks,
+    punctuation, symbols), or more than 1,000 in all. Spaces and invisible characters do not count towards the 5,
+    so five zero-width spaces are no reason; they stay in the text as typed (some scripts need the joiners)."""
+    import unicodedata
+    text = str(reason or '').strip()
+    seen = sum(1 for ch in text if unicodedata.category(ch)[0] in ('L', 'N', 'M', 'P', 'S'))
+    return seen < REASON_MIN or len(text) > REASON_MAX
+
+
 def is_second_device(device):
     return device in SECOND_DEVICES
 

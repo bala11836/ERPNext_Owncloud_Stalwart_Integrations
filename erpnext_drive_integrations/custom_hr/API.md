@@ -2241,6 +2241,7 @@ From the key phone only (`phone_only`). Answers `items`, oldest first, and `coun
 | `action` | `verify`, `approve` or `pay`: what the person pressed on the computer |
 | `about` | the sort of thing, as in the alert |
 | `version` | the document's version **now**. If it differs from the version the app last showed, show "This item changed; review it again" before any button |
+| `pressed_version` | the document's version when the person pressed the button on the computer (U1-a, 5 December 2026). **When it differs from `version`, the document changed after the press: show "This item changed; review it again" also at the first look.** Null for an item sent before this field existed |
 | `pushed_at` | when it was last sent to the phone |
 | `from` | `qr` or `tablet`: where it was started |
 

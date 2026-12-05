@@ -63,7 +63,10 @@ class Account(
     private val boot: () -> Int = { -1 },
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
+        // b5014ac8 kept a clock offset; nothing reads it since bf3fcd47 (second review): it goes on the first start.
+        if (kept.contains(OLD_CLOCK_OFFSET)) kept.edit(commit = true) { remove(OLD_CLOCK_OFFSET) }
+    }
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
     private val http: HttpTransport? = if (config.ready) HttpTransport(config.server, appVersion) else null
@@ -499,7 +502,14 @@ class Account(
         // a restart the start answer that follows decides with the server's time (or, without one, the phone's clock).
         val last = lastUse()
         val now = mark()
-        if (last != null && SignIn.sameStart(last, now) && !stillUsed(now, prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return false
+        val days = prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default)
+        if (last != null && SignIn.sameStart(last, now) && !stillUsed(now, days)) return false
+        // After a restart, provisionally by the phone's clock (second review of bf3fcd47): too long unused, nothing kept
+        // is shown; the start answer that follows decides (the server's time), or without one the phone's clock.
+        if (last != null && !SignIn.sameStart(last, now) && SignIn.unusedTooLong(last, now, days)) {
+            show(Door.Busy)
+            return true
+        }
         if (door !is Door.In && door !is Door.Update) {
             val kept = freshStart ?: safe.get(START)
             // Signed in, but nothing says as whom yet (the first start never came): the server is asked now.
@@ -619,6 +629,9 @@ class Account(
         internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
         internal const val LAST_USED_BOOT = "last-used-boot"
         private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT)
+
+        /** The key of b5014ac8's stored clock offset, removed on upgrade. */
+        internal const val OLD_CLOCK_OFFSET = "clock-offset"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

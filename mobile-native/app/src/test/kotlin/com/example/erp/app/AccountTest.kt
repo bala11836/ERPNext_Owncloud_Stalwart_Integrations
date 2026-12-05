@@ -1250,11 +1250,14 @@ class AccountTest {
         assertEquals(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true), account.door)
         assertNull(account.user)
         assertEquals(nothing, plain(Account.FILE))
+        assertFalse("S34: no use for a sign-in nobody confirmed", plain(Account.FILE).containsKey(Account.LAST_USED_WALL))
         assertEquals(Welcome.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true), screen(KeyState.NONE, false, account))
         // Even an open safe takes nothing while nobody is named.
         Session.open(ByteArray(32) { 7 })
         account.opened()
         assertEquals(nothing, storedRaw())
+        account.start()
+        assertFalse("still no use after another start without an answer", plain(Account.FILE).containsKey(Account.LAST_USED_WALL))
         Session.lock()
         server.bootstrapStatus = 200
         account.retry()
@@ -1516,4 +1519,53 @@ class AccountTest {
         assertEquals(1, server.revoked)
     }
 
+
+    /** Second review of bf3fcd47: after a restart the phone's clock says too long: nothing kept is shown until the start answer decides. */
+    @Test
+    fun s34AfterARestartNothingKeptIsShownUntilTheStartAnswerDecides() = Pretend().use { server ->
+        boot = 1
+        var serverMs = 1_800_000_000_000L
+        server.serverNow = { serverMs }
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Session.lock()
+        // A new process after a restart; the phone's clock (corrected) says 5 days, the server one hour.
+        val again = account(server)
+        boot = 2
+        running = 1_000L
+        wall += 5 * 86_400_000L
+        serverMs += 3_600_000L
+        assertTrue(open(again))
+        assertEquals("nothing kept is shown yet", Door.Busy, again.door)
+        again.start()
+        assertTrue("the server's time decides: in", again.door is Door.In)
+    }
+
+    /** Second review of bf3fcd47: the stale clock offset of b5014ac8 goes on upgrade. */
+    @Test
+    fun theOldClockOffsetGoesOnUpgrade() = Pretend().use { server ->
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putLong(Account.OLD_CLOCK_OFFSET, 5L).commit()
+        account(server)
+        assertFalse(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.OLD_CLOCK_OFFSET))
+    }
+
+    /** SF1, 401: the server ended the access token before the phone's expiry: one renewal, then the address and the revoke with it. */
+    @Test
+    fun signOutRenewsOnceWhenTheServerRefusesTheTokenEarly() = Pretend().use { server ->
+        server.clock = { wall }
+        val account = account(server)
+        account.alertsAt("delivery-address-1")
+        signIn(account, server)
+        assertTrue(open(account))
+        until("registered") { server.phones.isNotEmpty() }
+        server.expires["access-1"] = wall - 1 // the server ended it; the phone still thinks it is good
+        server.requests.clear()
+        account.signOut()()
+        assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.TOKEN, SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
+        assertEquals("access-2", server.requests[2].bearer)
+        assertTrue(server.phones.isEmpty())
+        assertEquals("access-2", server.requests[3].form["token"])
+        assertEquals(1, server.revoked)
+    }
 }

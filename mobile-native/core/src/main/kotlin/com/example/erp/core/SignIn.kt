@@ -405,6 +405,8 @@ object SignIn {
      * S34: not used for more than [days] days since [last]. Within one start of the phone the time since boot tells
      * it, whatever the clock did. After a restart: the server's own time when both uses have it (a start answer), else
      * the phone's clock (offline). No stored offset and no ratchet (second review of b5014ac8). Never used yet: false.
+     * The phone's clock decides only offline, and offline the app locks after `offline_lock_hours` (at most 24), so
+     * that fallback spans at most a day of the person's own use.
      */
     fun unusedTooLong(last: UseMark?, now: UseMark, days: Int): Boolean {
         if (last == null) return false

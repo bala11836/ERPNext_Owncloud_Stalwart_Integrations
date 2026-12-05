@@ -670,6 +670,17 @@ def end_other_sessions(request_id=None):
     return request_log.once('end_other_sessions', request_id, kill_switch.end, content={})
 
 
+@frappe.whitelist(methods=['POST'])
+def tablet_allow(user, reason, request_id=None):
+    """The admin allows a person's tablet again after their kill switch blocked it, with a reason (5 to 1,000
+    characters). On the admin's key phone; never one's own. Refusals: not_allowed, own_request, reason_needed,
+    not_found, signin_service_error, phone_only, no_check_in."""
+    from erpnext_drive_integrations.custom_hr import kill_switch
+    require_user()
+    return request_log.once('tablet_allow', request_id, lambda: kill_switch.allow_tablet(user, reason), user,
+                            content=dict(user=user, reason=reason))
+
+
 # Approve on the phone, started on a computer (P183): see phone_requests.py.
 @frappe.whitelist(methods=['GET'])
 def phone_pending():

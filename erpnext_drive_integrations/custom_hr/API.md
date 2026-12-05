@@ -2091,6 +2091,13 @@ A repeat with the same `request_id` gets the first answer; `request_status` answ
 sessions are signed out at their next request; their app tokens are revoked by a job within moments. It is recorded in the Activity Log (subject `kill-switch`) and the admin gets an alert without the
 person's name. With no signal the app shows "Not done yet" and sends the same ID again; it never queues it silently.
 
+#### `tablet_allow` (POST): the admin allows a tablet again
+
+Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. The admin only, on their key phone, never for
+their own tablet. Answers `code` `done`, `user` and `tablet_blocked` false. Refusals: `not_allowed`, `own_request`,
+`reason_needed`, `not_found`, `signin_service_error`, and the refusals of every approval. Recorded in the Activity
+Log (subject `kill-switch`).
+
 ### Approve on the phone, started on a computer (P183)
 
 Owner, 4 December 2026. When a person presses verify, approve or pay on a laptop, desktop, thin client or tablet

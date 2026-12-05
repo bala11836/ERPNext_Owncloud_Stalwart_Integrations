@@ -13,7 +13,11 @@ by the phone's QR code, tablets, an Apple sign-in, and any session with no devic
   they expire), `other_apps` (the sign-in service ended the second devices only, because its policy does not know
   the kill switch yet), `tablet_block` (the tablet's key is not blocked).
 
-**Refusal codes:** `phone_only` (not the key phone; an Apple sign-in never counts here).
+* `allow_tablet` (the app's `tablet_allow`): the admin allows a person's tablet again, with a reason; an approval,
+  so on the admin's key phone, and never for oneself.
+
+**Refusal codes:** `phone_only` (not the key phone; an Apple sign-in never counts here); for `allow_tablet` also
+`not_allowed`, `own_request`, `reason_needed`, `not_found`, `signin_service_error` and the refusals of every approval.
 
 The rules are in `docs/guides/phone-approvals.md`; a lost phone is the admin's SOP `lost-phone-end-all-sessions`.
 """
@@ -123,6 +127,36 @@ def record(user, ended, not_ended):
                            severity='warning')
     except Exception:  # noqa: BLE001
         frappe.log_error(title=f'{RECORD} alert not sent')
+
+
+def allow_tablet(user, reason):
+    """The admin allows a person's tablet again after their kill switch blocked it. An approval: on the admin's key
+    phone, after the day's check-in; never one's own tablet. Recorded in the Activity Log."""
+    from erpnext_drive_integrations.custom_hr import access, signin_service
+    presence.guard(rules.APPROVE)
+    admin = frappe.session.user
+    if not access.is_manager(admin):
+        presence.refuse(_('Only the admin allows a tablet again.'), 'not_allowed')
+    user = str(user or '').strip()
+    if not user or not frappe.db.exists('User', user):
+        presence.refuse(_('There is no such person.'), 'not_found', frappe.DoesNotExistError)
+    if user == admin:
+        presence.refuse(_('Another admin allows your own tablet.'), 'own_request')
+    reason = str(reason or '').strip()
+    if rules.reason_problem(reason) if hasattr(rules, 'reason_problem') else not 5 <= len(reason) <= 1000:
+        presence.refuse(_('Give the reason in 5 to 1,000 characters.'), 'reason_needed', frappe.ValidationError)
+    try:
+        signin_service.allow_tablet(user, reason)
+    except signin_service.Unavailable as error:
+        presence.refuse(_('The sign-in service could not allow the tablet: {0}').format(error),
+                        'signin_service_error', frappe.ValidationError)
+    try:
+        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: tablet allowed again for {user}'[:140],
+                        'content': reason, 'operation': '', 'status': 'Success', 'user': admin}).insert(
+            ignore_permissions=True)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title=f'{RECORD}: tablet allowed, not recorded')
+    return {'code': 'done', 'user': user, 'tablet_blocked': False}
 
 
 def end_job(user):

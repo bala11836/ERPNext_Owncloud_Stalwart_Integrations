@@ -9,7 +9,9 @@ before_install = "erpnext_drive_integrations.custom_hr.setup.roles"
 after_install = "erpnext_drive_integrations.custom_hr.setup.install"
 after_migrate = "erpnext_drive_integrations.custom_hr.setup.install"
 after_request = ["erpnext_drive_integrations.custom_hr.web.after_request"]
-app_include_js = ["/assets/erpnext_drive_integrations/custom_hr/launcher.js?v=013"]
+app_include_js = ["/assets/erpnext_drive_integrations/custom_hr/launcher.js?v=013",
+                  # P183: the Desk's "Sent to your phone" panel
+                  "/assets/erpnext_drive_integrations/custom_hr/phone-request-20261205.js?v=1"]
 web_include_js = ["/assets/erpnext_drive_integrations/custom_hr/launcher.js?v=013"]
 boot_session = "erpnext_drive_integrations.custom_hr.web.boot_session"
 doc_events = {

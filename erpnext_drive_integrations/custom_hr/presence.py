@@ -181,6 +181,7 @@ def require_phone(action, doctype=None, name=None, amount=None):
     # here.
     from erpnext_drive_integrations.custom_hr import phone_requests
     if phone_requests.offer(action, doctype, name, request_device(), _session_mark()):
+        phone_requests.name_document(doctype, name)  # the Desk's panel asks about this document
         refuse(_('Sent to your phone. Open it there and confirm with your fingerprint.'), phone_requests.SENT)
     refuse(_(rules.PHONE_ONLY_TEXT[action]) + ' ' + _('It cannot be done on this device.'), rules.PHONE_ONLY)
 

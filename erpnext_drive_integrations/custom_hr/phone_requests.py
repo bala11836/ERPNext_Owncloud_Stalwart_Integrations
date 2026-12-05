@@ -66,6 +66,14 @@ def offer(action, doctype, name, device, session=None):
     return True
 
 
+def name_document(doctype, name):
+    """Beside the refusal's `code`, the answer carries `phone_request` (`doctype`, `name`), so the Desk's panel
+    "Sent to your phone" knows which document to ask about. The same two words the person already sees on the page."""
+    response = getattr(getattr(frappe, 'local', None), 'response', None)
+    if isinstance(response, dict):
+        response['phone_request'] = {'doctype': doctype, 'name': name}
+
+
 def _row(user, doctype, name):
     return frappe.db.get_value(REQUEST, {'open_key': open_key(user, doctype, name)},
                                ['name', 'pushed_at', 'pushes', 'state'], as_dict=True)

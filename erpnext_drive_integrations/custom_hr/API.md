@@ -2223,8 +2223,16 @@ Each takes `doctype` and `name`, for the signed-in person's own request only. `p
 `resend_after_s`; the computer asks it to update by itself. `phone_request_resend` is "Send again" (`too_soon`
 within 30 seconds, `no_request` when nothing waits); `phone_request_cancel` closes the request (`no_request`).
 
-Not built yet: one alert for several documents selected together on the computer (each still goes one by one);
-the Desk's own "Sent to your phone" panel with Send again and Cancel (the refusal's sentence is shown for now).
+**The Desk's "Sent to your phone" panel.** The refusal `sent_to_phone` carries, beside `code`, `phone_request`
+(`doctype`, `name`): the document the action was for (only with this code). The Desk script
+`public/custom_hr/phone-request-20261205.js` (in `app_include_js`) reacts to that code alone: it shows the panel with
+the sentence to open the app on the phone and decide there, the state (waiting, done, cancelled, expired) asked of
+`phone_request_status` every 5 seconds while the panel is open and the request waits, "Send again"
+(`phone_request_resend`; the server's own answer, for example `too_soon`, is shown in the panel) and "Cancel"
+(`phone_request_cancel`). When the state becomes done the panel closes and the document is reloaded. One panel per
+document; closing it stops the asking. It decides nothing.
+
+Not built yet: one alert for several documents selected together on the computer (each still goes one by one).
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 

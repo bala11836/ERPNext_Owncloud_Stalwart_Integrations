@@ -100,17 +100,22 @@ def open_job(user, action, doctype, name, device=None, session=None):
     or None when nothing was sent (sent moments ago)."""
     now = frappe.utils.now_datetime()
     found = _row(user, doctype, name)
+    # The document's version at this press (U1-a on #225, 5 December 2026): the phone warns when the document was
+    # changed between the press on the computer and the look on the phone.
+    pressed = _stamp(frappe.db.get_value(doctype, name, 'modified'))
     if found:
         if _too_soon(found.pushed_at, now):
             return None
         frappe.db.set_value(REQUEST, found.name, {'pushed_at': now, 'pushes': (found.pushes or 0) + 1,
+                                                  'pressed_version': pressed,
                                                   'action': action, 'source_device': device,
                                                   'source_session': session}, update_modified=True)
         made = found.name
     else:
         doc = frappe.get_doc(dict(doctype=REQUEST, user=user, action=action, reference_doctype=doctype,
                                   reference_name=name, state=WAITING, source_device=device, source_session=session,
-                                  pushed_at=now, pushes=1, open_key=open_key(user, doctype, name)))
+                                  pushed_at=now, pushes=1, pressed_version=pressed,
+                                  open_key=open_key(user, doctype, name)))
         doc.flags.field_service = True
         try:
             made = doc.insert(ignore_permissions=True).name
@@ -219,7 +224,8 @@ def pending():
         presence.refuse(_('Only your phone can do this.'), rules.PHONE_ONLY)
     user = frappe.session.user
     rows = frappe.get_all(REQUEST, filters={'user': user, 'state': WAITING}, fields=[
-        'name', 'action', 'reference_doctype', 'reference_name', 'pushed_at', 'source_device'],
+        'name', 'action', 'reference_doctype', 'reference_name', 'pushed_at', 'source_device',
+        'pressed_version'],
         order_by='pushed_at asc', limit=200)
     items, gone = [], []
     for row in rows:
@@ -230,6 +236,7 @@ def pending():
         items.append({'mark': notices._mark(user, row['reference_doctype'], row['reference_name']),
                       'doctype': row['reference_doctype'], 'name': row['reference_name'], 'action': row['action'],
                       'about': notice_rules.about(row['reference_doctype']), 'version': _stamp(modified),
+                      'pressed_version': row.get('pressed_version') or None,
                       'pushed_at': _stamp(row['pushed_at']), 'from': row.get('source_device') or None})
     if gone:
         _close(gone, CANCELLED, 'the document is gone')

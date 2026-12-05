@@ -16,6 +16,7 @@
     "source_device",
     "source_session",
     "pushed_at",
+    "pressed_version",
     "pushes",
     "closed_at",
     "closed_because",
@@ -84,6 +85,12 @@
       "fieldname": "pushed_at",
       "label": "Sent to the phone at",
       "fieldtype": "Datetime",
+      "read_only": 1
+    },
+    {
+      "fieldname": "pressed_version",
+      "label": "The document's version when it was pressed",
+      "fieldtype": "Data",
       "read_only": 1
     },
     {

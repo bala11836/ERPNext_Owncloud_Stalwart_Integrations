@@ -223,11 +223,24 @@ class PhoneRequests(gates.Site):
         self.assertEqual(answer['items'][0]['about'], 'payment')
         self.assertTrue(answer['items'][0]['pushed_at'])
 
-    def test_a_changed_item_shows_its_new_version(self):
+    def test_a_changed_item_shows_its_new_version_beside_the_one_that_was_pressed(self):
         self.press('qr')
         self.documents[('Payment Entry', 'PAY-1')] = '2026-12-02 11:30:00.000000'
         self.sign_in('phone', sid='phone')
-        self.assertEqual(phone_requests.pending()['items'][0]['version'], '2026-12-02 11:30:00.000000')
+        item = phone_requests.pending()['items'][0]
+        self.assertEqual((item['pressed_version'], item['version']),
+                         ('2026-12-02 10:00:00.000000', '2026-12-02 11:30:00.000000'),
+                         'the phone can tell it changed before its first look')
+
+    def test_pressing_again_after_a_change_takes_the_new_version_as_pressed(self):
+        self.press('qr')
+        self.documents[('Payment Entry', 'PAY-1')] = '2026-12-02 11:30:00.000000'
+        gates.NOW[0] += datetime.timedelta(seconds=31)
+        self.sign_in('qr', sid='again')
+        self.press('qr')
+        self.sign_in('phone', sid='phone')
+        item = phone_requests.pending()['items'][0]
+        self.assertEqual(item['pressed_version'], item['version'])
 
     def test_a_deleted_document_leaves_the_list(self):
         self.press('qr')

@@ -6,6 +6,17 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### An approval sent to the phone carries the document's version at the press (P183, U1-a on #225)
+
+- **The developer's point (5 December 2026):** `phone_pending` gave the document's version now, so the app could
+  not see a change made between the press on the computer and its first look on the phone.
+- **Decision (owner's go of 5 December 2026: keep building the agreed plan):** each item also carries
+  `pressed_version`, taken when the button was pressed (and again at a repeated press). The app warns when it
+  differs from `version`. The server's own check is unchanged: a decision on an older version is refused.
+- **Where:** `docs/guides/device-and-presence.md` (guide; no manual step: one more field in an answer);
+  `custom_hr/phone_requests.py` (`open_job`, `pending`), the record Phone Approval Request, `custom_hr/API.md`,
+  `tests/test_phone_requests.py`. AI-assisted by Claude Code.
+
 ### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
 
 - **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it

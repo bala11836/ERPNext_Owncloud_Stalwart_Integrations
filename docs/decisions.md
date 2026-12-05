@@ -3839,3 +3839,20 @@ check themselves in keep their existing workflows.
 - **Where:** `deployment/stacks/website.compose.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/insights-and-website.md`; no manual step: the stack carries the pin.
 
+### Grafana 13.3.2 and Loki 3.7.11 for monitoring (P163, 2 December 2026)
+
+- **Why:** Grafana 13.3.2 fixes CVE-2026-107561 and CVE-2026-88960 (release notes). Loki 3.7.11 updates containerd in
+  its build (high). Both are within the lines we run.
+- **Advisories checked (2 December 2026):**
+  - GitHub's advisory database: the Grafana advisories of 2026 (GHSA-3w66-95m3-8jxg, -9493-h4f5-633x,
+    -9g84-39mm-q4p3, -f74p-cwhp-x2wx, -3q27-7qjq-p9c5) are all fixed by 13.0.2 or earlier, so none is open for 13.3.2.
+    OSV lists them against 13.x only because its 13.x ranges have no fixed version.
+  - Loki 3.7.11: none (OSV, GitHub).
+- **No test copy:** monitoring runs only on the production VPS (central stack). The test VM gets a start-up check of
+  the new images with our own `loki.yml`, provisioning and dashboards on a throwaway network: Loki's
+  `-verify-config` and `/ready`; Grafana's health, provisioned data sources, dashboards and its Loki data source
+  health. Production gets a dashboard check right after promotion.
+- **Where:** `integrations/monitoring/observability/compose.yml`, `deployment/upstream-watch.json`, the About list
+  (`components.json`). Register MONITORING-1 re-checked. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-monitoring-and-alerts.md`; no manual step: the compose file carries the pins.
+

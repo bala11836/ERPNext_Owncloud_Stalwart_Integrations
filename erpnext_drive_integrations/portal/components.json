@@ -92,7 +92,7 @@
     },
     {
       "name": "Grafana Loki",
-      "version": "3.7.10",
+      "version": "3.7.11",
       "repository": "https://github.com/grafana/loki"
     },
     {
@@ -102,7 +102,7 @@
     },
     {
       "name": "Grafana",
-      "version": "13.3.1",
+      "version": "13.3.2",
       "repository": "https://github.com/grafana/grafana"
     },
     {

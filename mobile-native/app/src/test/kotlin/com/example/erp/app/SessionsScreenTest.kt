@@ -355,9 +355,13 @@ class SessionsScreenTest {
         // Not known: Try again is the same request.
         answers += Reply.Answer(200, fields = mapOf("code" to "done"))
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        val asked = signed.size
         tap("Try again")
         shown(Sessions.TABLET_DONE)
         assertEquals(sent[2].id, sent[3].id)
+        assertEquals(sent[2].args, sent[3].args)
+        assertEquals("the fingerprint is asked again", asked + 1, signed.size)
+        assertEquals(signed[asked - 1], signed[asked])
     }
 
     @Test

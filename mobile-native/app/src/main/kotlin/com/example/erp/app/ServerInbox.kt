@@ -216,13 +216,13 @@ fun ServerInboxScreen(
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
         val ticket = count?.start()
+        val known = withContext(Dispatchers.IO) { alertMarks() }
         val (items, failed) = withContext(Dispatchers.IO) {
             // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
             // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept, also for
             // a mark known before: it may be newer.
             // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
             // of things that still wait on another page.
-            val known = alertMarks()
             server.list().also { (read, _) -> read?.let { listed -> noLongerWaiting(known.copy(marks = known.marks - listed.map { it.mark }.toSet())) } }
         }
         // A list is on screen and this reading failed: it stays, with HR's part and the details as they were read.
@@ -246,6 +246,10 @@ fun ServerInboxScreen(
             val sent = withContext(Dispatchers.IO) { server.phonePending() }
             pending = sent
             list = Approvals.fromComputer(items, sent.orEmpty())
+            // P183: nothing sent from a computer waits: the "Several approvals" alert the phone had before this
+            // reading goes, as its removal would. Unreadable: it stays.
+            val several = known.several
+            if (several != null && sent != null && sent.isEmpty()) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = setOf(several))) }
         }
         // P118: the other approvals' details for their rows, read after the list shows.
         other = OtherList.PENDING
@@ -300,7 +304,7 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, changed = changed)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, changed = changed)
         return
     }
     InboxPage {
@@ -352,6 +356,8 @@ private fun ItemView(
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** PP3: drawn above the decisions once the item has loaded. */
     above: @Composable () -> Unit = {},
+    /** PP3: whether that notice shows; when it comes late, "I have looked" must be switched on again. */
+    changed: Boolean = false,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
@@ -384,7 +390,7 @@ private fun ItemView(
         LaunchedEffect(item.mark) { sites = withContext(Dispatchers.IO) { server.sites() } }
     }
     // "I have looked" belongs to one version of one entry.
-    var seen by remember(item.mark, page?.revision) { mutableStateOf(false) }
+    var seen by remember(item.mark, page?.revision, changed) { mutableStateOf(false) }
 
     fun decide(verdict: Verdict) {
         val entry = page ?: return

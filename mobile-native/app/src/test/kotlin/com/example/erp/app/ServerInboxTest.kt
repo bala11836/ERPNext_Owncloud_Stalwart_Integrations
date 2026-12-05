@@ -199,7 +199,8 @@ class ServerInboxTest {
     @Volatile
     private var paymentOpens = false
 
-    private fun pendingItems(version: String, mark: String = payment) = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "doctype": "Payment Entry", "name": "ACC-PAY-0001", "action": "pay", "about": "payment",
+    private fun pendingItems(version: String, mark: String = payment, doctype: String = "Payment Entry", name: String = "ACC-PAY-0001", action: String = "pay", about: String = "payment") =
+        Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "doctype": "$doctype", "name": "$name", "action": "$action", "about": "$about",
         "version": "$version", "pushed_at": "2026-12-05 10:01:00", "from": "qr"}]""", "count" to "1"))
 
     /** The top of the text [text] on the page. */
@@ -222,6 +223,10 @@ class ServerInboxTest {
     @Volatile
     private var alertMarks = emptySet<String>()
     private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+
+    /** Set: the phone shows the "Several approvals" alert under this mark (P183). */
+    @Volatile
+    private var severalShown: String? = null
 
     /** Runs while the server reads `waiting`: something that happens during the reading. */
     @Volatile
@@ -268,7 +273,7 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
@@ -1220,8 +1225,8 @@ class ServerInboxTest {
     }
 
     /** Opens the row [heading] once on version v1, comes back, and opens it again on v2: the notice is on its page. */
-    private fun changedOnThePageOf(mark: String, heading: String, loaded: String) {
-        pendingReply = pendingItems("v1", mark)
+    private fun changedOnThePageOf(mark: String, heading: String, loaded: String, item: (String) -> Reply) {
+        pendingReply = item("v1")
         show()
         waitFor("From your computer")
         tap(heading)
@@ -1229,7 +1234,7 @@ class ServerInboxTest {
         absent(Approvals.CHANGED_SINCE)
         phoneBack()
         waitFor("Read it again")
-        pendingReply = pendingItems("v2", mark)
+        pendingReply = item("v2")
         tap("Read it again")
         waitFor(Approvals.CHANGED_SINCE)
         tap(heading)
@@ -1240,7 +1245,7 @@ class ServerInboxTest {
     /** Second review (5 Dec): the notice on an attendance entry's page, above "I have looked". */
     @Test
     fun pp3_theChangedNoticeIsAboveTheDecisionsOfAnAttendanceEntry() {
-        changedOnThePageOf(approve, "Attendance to approve", "Worker Two")
+        changedOnThePageOf(approve, "Attendance to approve", "Worker Two") { pendingItems(it, approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance") }
         assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
         absent("with your fingerprint")
     }
@@ -1249,7 +1254,48 @@ class ServerInboxTest {
     @Test
     fun pp3_theChangedNoticeIsAboveTheDecisionOfAPhoneSignUp() {
         signupWaits = true
-        changedOnThePageOf(signup, "Phone sign-up waiting", "New Person")
+        changedOnThePageOf(signup, "Phone sign-up waiting", "New Person") { pendingItems(it, signup, com.example.erp.core.SignupChecks.DOCTYPE, "PSR-1", "approve", "signup") }
         assertTrue(y(Approvals.CHANGED_SINCE) < y("Approve with fingerprint"))
+    }
+
+    /** P183: the Several alert goes only when `phone_pending` reads empty; with rows, or unreadable, it stays. */
+    @Test
+    fun pp1_theSeveralAlertGoesWhenPhonePendingReadsEmpty_andStaysOtherwise() {
+        val several = "c".repeat(32)
+        severalShown = several
+        // Rows still wait from the computer: it stays (the list's own reading never names it).
+        pendingReply = pendingItems("v1")
+        show()
+        waitFor("From your computer")
+        compose.waitForIdle()
+        assertTrue(gone.none { several in it })
+        // Unreadable: it stays.
+        pendingReply = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$payment"}]"""))
+        tap("Read it again")
+        waitFor("Which approvals were sent from your computer could not be read.")
+        compose.waitForIdle()
+        assertTrue(gone.none { several in it })
+        // Read, and empty: it goes.
+        pendingReply = Reply.Answer(200, fields = mapOf("items" to "[]", "count" to "0"))
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isEmpty() && gone.any { it == setOf(several) } }
+    }
+
+    /** A changed-version notice that comes while an attendance entry is open switches "I have looked" off again. */
+    @Test
+    fun pp3_aLateChangedNoticeOnAnAttendanceEntryAsksToLookAgain() {
+        pendingReply = pendingItems("v1", approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance")
+        show()
+        waitFor("From your computer")
+        tap("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Worker Two").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(approve) == "v1" }
+        look()
+        waitFor("Approve with your fingerprint")
+        // The document moved on while the page is open; Inbox reads again (an alert, a return to the app).
+        pendingReply = pendingItems("v2", approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance")
+        changed++
+        waitFor(Approvals.CHANGED_SINCE)
+        absent("with your fingerprint")
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
     }
 }

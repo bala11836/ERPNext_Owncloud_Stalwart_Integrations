@@ -39,7 +39,8 @@ class PhoneRequests(gates.Site):
         super().setUp()
         self.rows, self.sender = {}, Sender()
         self.documents = {('Payment Entry', 'PAY-1'): '2026-12-02 10:00:00.000000',
-                          ('Purchase Order', 'PO-1'): '2026-12-02 10:05:00.000000'}
+                          ('Purchase Order', 'PO-1'): '2026-12-02 10:05:00.000000',
+                          ('Purchase Order', 'PO-2'): '2026-12-02 10:06:00.000000'}
         self.phones = {'pm@x'}
         gates.SETTINGS['phone_request_keep_hours'] = 24
         fake.UniqueValidationError = getattr(fake, 'UniqueValidationError', type('UniqueValidationError', (Exception,), {}))
@@ -54,10 +55,26 @@ class PhoneRequests(gates.Site):
             mock.patch.object(notices, '_sender', side_effect=lambda: self.sender),
             mock.patch.object(notices, '_mark', side_effect=lambda user, doctype, name: f'mark-{user}-{name}'),
             mock.patch.object(kill_switch, 'record'),
+            mock.patch.object(phone_requests, '_wait', side_effect=self.wait),
+            mock.patch.object(fake.cache, 'set', side_effect=self.lock),
         ]
+        self.waited, self.during, self.locks = [], [], {}
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
+
+    # ---------- the window: what happens while the lead waits, and a lock that runs out ----------
+    def wait(self, seconds):
+        self.waited.append(seconds)
+        later, self.during = self.during, []
+        for doctype, name in later:  # the other presses of the same moment, each in its own job
+            phone_requests.open_job('pm@x', 'approve', doctype, name, 'qr')
+
+    def lock(self, key, value, ex=None, nx=False):
+        if nx and self.locks.get(key, (None, datetime.datetime.min))[1] > gates.NOW[0]:
+            return None
+        self.locks[key] = (value, gates.NOW[0] + datetime.timedelta(seconds=ex))
+        return True
 
     # ---------- the small table ----------
     def match(self, row, filters):
@@ -65,6 +82,8 @@ class PhoneRequests(gates.Site):
             have = row.get(key)
             if isinstance(want, (list, tuple)):
                 if want[0] == '<' and not (have < want[1]):
+                    return False
+                if want[0] == '>=' and not (have >= want[1]):
                     return False
             elif have != want:
                 return False
@@ -268,6 +287,72 @@ class PhoneRequests(gates.Site):
         offer = text.split('def offer(')[1].split('\ndef ')[0]
         self.assertIn('enqueue_after_commit=False', offer)
         self.assertNotIn('db.commit(', text)
+
+    # ---------- one alert for several documents approved together ----------
+    def press_together(self, *more):
+        self.during = list(more)
+        return self.press('qr')
+
+    def test_several_documents_approved_together_send_one_alert(self):
+        self.assertEqual(self.press_together(('Purchase Order', 'PO-1'), ('Purchase Order', 'PO-2')), 'sent_to_phone')
+        self.assertEqual(len(self.sender.sent), 1, 'one alert, not one for each document')
+        self.assertEqual(self.waited, [phone_requests.BUNDLE_SECONDS + phone_requests.BUNDLE_GRACE_SECONDS])
+        self.assertEqual(self.waiting(), ['PAY-1', 'PO-1', 'PO-2'], 'each document keeps its own request')
+        self.assertEqual(len({r['open_key'] for r in self.rows.values()}), 3)
+
+    def test_each_document_is_still_its_own_item_in_the_list(self):
+        self.press_together(('Purchase Order', 'PO-1'), ('Purchase Order', 'PO-2'))
+        self.sign_in('phone', sid='phone')
+        answer = phone_requests.pending()
+        self.assertEqual(answer['count'], 3)
+        self.assertEqual([(i['doctype'], i['name'], i['mark']) for i in answer['items']],
+                         [('Payment Entry', 'PAY-1', 'mark-pm@x-PAY-1'), ('Purchase Order', 'PO-1', 'mark-pm@x-PO-1'),
+                          ('Purchase Order', 'PO-2', 'mark-pm@x-PO-2')])
+
+    def test_a_bundle_alert_names_no_document_and_says_how_many(self):
+        self.press_together(('Purchase Order', 'PO-1'), ('Purchase Order', 'PO-2'))
+        sent = self.sender.sent[0]
+        self.assertEqual((sent['users'], sent['kind'], sent['about']), (['pm@x'], 'approve_on_phone', 'approvals_3'))
+        self.assertEqual(set(sent['extra']), {'needs', 'sound'})
+        self.assertEqual(sent['extra']['needs'], 'decide')
+        mark = sent['marks']['pm@x']
+        self.assertNotIn(mark, {f'mark-pm@x-{n}' for n in ('PAY-1', 'PO-1', 'PO-2')}, 'the mark of no document')
+        self.assertIsInstance(sent['seqs']['pm@x'], int)
+        text = str(sent).replace(mark, '')
+        for leak in ('PAY-1', 'PO-1', 'PO-2', 'Payment Entry', 'Purchase Order', 'payment', 'purchase'):
+            self.assertNotIn(leak, text)
+        # What reaches the phone is only the six fields, with the real message builder.
+        from erpnext_drive_integrations.mobile_push import rules as push_rules
+        data = push_rules.message('t' * 120, sent['kind'], sent['about'], mark, sent['extra'], sent['seqs']['pm@x'])
+        self.assertEqual(set(data['message']['data']), {'v', 'kind', 'about', 'mark', 'seq', 'needs', 'sound'})
+
+    def test_a_single_document_is_alerted_as_before(self):
+        self.press('qr')
+        self.assertEqual(len(self.sender.sent), 1)
+        sent = self.sender.sent[0]
+        self.assertEqual((sent['about'], sent['marks'], sent['extra']['needs']),
+                         ('payment', {'pm@x': 'mark-pm@x-PAY-1'}, 'decide'))
+        self.assertFalse(sent['about'].startswith(phone_requests.BUNDLE_ABOUT))
+
+    def test_presses_after_the_window_are_a_new_alert(self):
+        self.press_together(('Purchase Order', 'PO-1'))
+        gates.NOW[0] += datetime.timedelta(seconds=phone_requests.BUNDLE_SECONDS + 1)
+        self.press('qr', 'Purchase Order', 'PO-2')
+        self.assertEqual([s['about'] for s in self.sender.sent], ['approvals_2', 'purchase'])
+
+    def test_the_same_press_inside_a_bundle_and_a_resend_stay_per_document(self):
+        self.press_together(('Purchase Order', 'PO-1'))
+        self.press('qr')  # the same press again within 30 seconds
+        self.assertEqual(len(self.sender.sent), 1)
+        gates.NOW[0] += datetime.timedelta(seconds=31)
+        fake.enqueue = lambda method, queue=None, enqueue_after_commit=True, **kw: phone_requests.push(**kw)
+        self.addCleanup(setattr, fake, 'enqueue', gates.enqueue)
+        phone_requests.resend('Purchase Order', 'PO-1')
+        self.assertEqual([s['about'] for s in self.sender.sent], ['approvals_2', 'purchase'])
+        self.assertEqual(self.sender.sent[1]['marks'], {'pm@x': 'mark-pm@x-PO-1'})
+
+    def test_the_bundle_window_is_a_short_fixed_mechanism(self):
+        self.assertTrue(1 <= phone_requests.BUNDLE_SECONDS <= 10)
 
 
 def code_of(test, call, *args):

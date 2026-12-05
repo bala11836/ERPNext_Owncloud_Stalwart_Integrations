@@ -2138,8 +2138,25 @@ Each takes `doctype` and `name`, for the signed-in person's own request only. `p
 `resend_after_s`; the computer asks it to update by itself. `phone_request_resend` is "Send again" (`too_soon`
 within 30 seconds, `no_request` when nothing waits); `phone_request_cancel` closes the request (`no_request`).
 
-Not built yet: one alert for several documents selected together on the computer (each still goes one by one);
-the Desk's own "Sent to your phone" panel with Send again and Cancel (the refusal's sentence is shown for now).
+#### One alert for several documents approved together
+
+Requests of the same person offered within 5 seconds of each other (several documents selected in a list and
+approved together) make **one** alert, sent after that window. Each document still has its own request and its own
+item in `phone_pending`; each is decided separately, exactly as before. The bundle alert has the kind
+`approve_on_phone` and the same six fields as every alert, and nothing else:
+
+| Field | In a bundle |
+|---|---|
+| `about` | `approvals_<n>`, for example `approvals_3`: how many wait. Write "3 approvals wait on your phone" from it. A single document keeps its sort (`payment`, `purchase` and so on) |
+| `mark` | a mark for the bundle itself (it stands for no document and matches no item in `phone_pending`) |
+| `seq`, `needs`, `sound` | as for one document (`decide`, the ringing sound) |
+
+The app tells a bundle by `about` starting with `approvals_`: on a tap it opens the `phone_pending` list instead of
+one item. A tap on an alert for one document opens that item as before. A document offered after the window starts
+a new alert (a single one, or another bundle). One document alone is alerted as before, about 5 seconds after the
+press. "Send again" (`phone_request_resend`) sends one document's own alert, with its own mark.
+
+Not built yet: the Desk's own "Sent to your phone" panel with Send again and Cancel (the refusal's sentence is shown for now).
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 

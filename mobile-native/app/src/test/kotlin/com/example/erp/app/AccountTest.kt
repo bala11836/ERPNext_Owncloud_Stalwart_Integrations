@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import com.example.erp.core.AppSettings
+import com.example.erp.core.CrashReport
 import com.example.erp.core.Door
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockNumbers
@@ -25,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,7 +46,7 @@ import org.robolectric.annotation.Config
 class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
-    private var wall = 1_000_000L
+    private var wall = START_MS
     private var running = 50_000L
     private val ping = "frappe.ping"
     private val callId = "req_0123456789abcdef"
@@ -55,11 +57,11 @@ class AccountTest {
     }
 
     /** A server that answers every request by its script and keeps what it was sent. */
-    private class Pretend : AutoCloseable {
+    private inner class Pretend : AutoCloseable {
         private val socket = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<Request>()
         val base: String = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
-        val config = SignInConfig(base, "client-1", "erp.example.com", "/app/signed-in")
+        val config = SignInConfig(base, "client-1", "erp.example.com", "/signed-in")
 
         // The script: what this server says. Changed by a test to play a path.
         @Volatile var user = "a@example.com"
@@ -67,6 +69,10 @@ class AccountTest {
         @Volatile var contract: String? = SignIn.KNOWN_CONTRACTS.first()
         @Volatile var settings: String? = null
         @Volatile var bootstrapStatus = 200
+
+        /** How `report_crash` answers (P150): its status and refusal code. */
+        @Volatile var crashStatus = 200
+        @Volatile var crashCode: String? = null
 
         /** Set: the whole `bootstrap` answer (its "message"), shaped as the test needs. */
         @Volatile var boot: String? = null
@@ -97,9 +103,17 @@ class AccountTest {
         val owners = java.util.concurrent.ConcurrentHashMap<String, String>()
         val phones = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+        /** SF1: the pretend server's clock (the test's `wall`); each access token lives an hour, as Frappe's do. */
+        @Volatile var clock: () -> Long = { 0L }
+        val expires = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+        /** S34: the server's own time for `bootstrap`'s `server_now_utc` (by default the test's `wall`); null: not sent. */
+        @Volatile var serverNow: (() -> Long)? = { wall }
+
         private fun issue(): String {
             issued++
             owners["access-$issued"] = user
+            expires["access-$issued"] = clock() + 3_600_000L
             valid.clear()
             if (acceptsWhatItIssues) valid += "access-$issued"
             return """{"access_token": "access-$issued", "refresh_token": "refresh-$issued", "token_type": "Bearer", "expires_in": 3600, "scope": "all openid"}"""
@@ -128,14 +142,14 @@ class AccountTest {
             }
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // A held call was accepted when it arrived; it is answered when the gate opens.
-            val accepted = request.bearer in valid
+            val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
             gate?.let { (held, latch) -> if (method == held) latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
-                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}}}"""
+                    "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
                 SignIn.REVOKE -> {
                     revoked++
                     valid -= request.form["token"].orEmpty() // that token only, as the server does
@@ -156,6 +170,9 @@ class AccountTest {
                     }
                     200 to """{"message": {"ok": true}}"""
                 }
+                // As phone_app.api.report_crash answers (P150): {ok, report_id, repeated, group}, or a refusal with its code.
+                CrashReport.METHOD -> if (crashStatus != 200) crashStatus to """{"exc_type": "ValidationError", "code": ${crashCode?.let { "\"$it\"" }}}"""
+                    else 200 to """{"message": {"ok": true, "report_id": "${org.json.JSONObject(org.json.JSONObject(request.body).getString("report")).getString("report_id")}", "repeated": false, "group": "0123456789abcdef"}}"""
                 else -> 200 to """{"message": "pong"}"""
             }
         }
@@ -205,8 +222,22 @@ class AccountTest {
         }
     }
 
+    private companion object {
+        /** The test's clock at its start, a plausible time (2026-12-01): the server's own time is read only within 2020-2200. */
+        const val START_MS = 1_796_083_200_000L
+        const val MAILBOXES = """["office@example.com", "site-a@example.com"]"""
+        const val DOWNLOAD = "https" + "://erp.example.com/app-download"
+        const val OFFICE = "\"office@example.com\""
+    }
+
+    /** S34: which start of the phone this is; -1: the phone does not say. */
+    private var boot = -1
+
+    /** B46: the phone's automatic time (`Settings.Global.AUTO_TIME`). */
+    private var autoTime = true
+
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress)
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime })
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -283,7 +314,9 @@ class AccountTest {
         assertTrue(stored(Account.START).orEmpty().contains("a@example.com"))
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
-        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours"), plain(Account.FILE).keys)
+        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
+        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -633,6 +666,9 @@ class AccountTest {
         val team = ServerTeamDraft.id("EMP-W1")
         // An Inbox decision whose answer was lost: its request ID waits for the retry.
         val decision = InboxIds.of("FAE-1 approve")
+        // A new task and a task action of the real Tasks whose answers were lost.
+        val serverTask = ServerTaskDraft.requestId
+        val taskAction = TaskIds.of("TASK-1|3|start")
         assertTrue(tracer.all().isNotEmpty())
         server.requests.clear()
 
@@ -654,6 +690,8 @@ class AccountTest {
         assertNotEquals("the unsent own attendance", own, ServerOwnDraft.id("check-in"))
         assertNotEquals("the unsent team attendance", team, ServerTeamDraft.id("EMP-W1"))
         assertNotEquals("the next Inbox decision is a new request", decision, InboxIds.of("FAE-1 approve"))
+        assertNotEquals("the unsent new task of the real Tasks", serverTask, ServerTaskDraft.requestId)
+        assertNotEquals("the next task action is a new request", taskAction, TaskIds.of("TASK-1|3|start"))
         assertEquals("the settings in use", AppSettings.DEFAULTS.remindHours, SettingsInUse.now.remindHours)
         assertFalse(account.waiting)
         assertEquals("the phone's own Outdoor switch stays", mapOf("outdoor-forced" to true), plain("display"))
@@ -662,7 +700,7 @@ class AccountTest {
         tellServer()
         assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
         assertEquals("access-1", server.requests[0].bearer)
-        assertEquals("""{"token":"delivery-address-1"}""", server.requests[0].body)
+        assertEquals("""{"token":"delivery-address-1","request_id":"${requestId(server.requests[0])}"}""", server.requests[0].body)
         assertEquals("the gateway lets the revoke through only with the token as a header", "access-1", server.requests[1].bearer)
         assertEquals(mapOf("token" to "access-1", "client_id" to "client-1"), server.requests[1].form)
         assertEquals(1, server.revoked)
@@ -686,7 +724,11 @@ class AccountTest {
         assertEquals("told right after the start answer", listOf(SignIn.TOKEN, SignIn.BOOTSTRAP, SignIn.REGISTER_PHONE), server.asked)
         val register = server.requests[2]
         assertEquals("through the signed connection", "access-1", register.bearer)
-        assertEquals(mapOf("token" to "delivery-address-1", "platform" to "android"), org.json.JSONObject(register.body).let { json -> json.keys().asSequence().associateWith { json.getString(it) } })
+        assertEquals(
+            "P157: its request ID as the argument, the same as the header",
+            mapOf("token" to "delivery-address-1", "platform" to "android", "request_id" to requestId(register)),
+            org.json.JSONObject(register.body).let { json -> json.keys().asSequence().associateWith { json.getString(it) } },
+        )
         assertTrue("with its own request ID", requestId(register).orEmpty().length >= 16)
         assertFalse("the address is never part of an address", server.requests.any { "delivery" in it.path })
         val saved = tracer.all().single { it.action == "Alerts on this phone" }
@@ -716,7 +758,7 @@ class AccountTest {
         assertEquals(emptyList<String>(), server.asked)
         tellServer()
         assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
-        assertEquals("""{"token":"delivery-address-3"}""", server.requests[0].body)
+        assertEquals("""{"token":"delivery-address-3","request_id":"${requestId(server.requests[0])}"}""", server.requests[0].body)
         assertEquals("access-1", server.requests[0].bearer)
         assertTrue(requestId(server.requests[0]).orEmpty().length >= 16)
         assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
@@ -741,7 +783,7 @@ class AccountTest {
 
     /** `bootstrap` as api.py answers it at 39177a27 (P159: `hr` and `hr_head` yes/no fields, no `roles`), with the given [sites]. */
     private fun serverBoot(user: String, hr: Boolean, sites: String, checkIn: String = "[]") = """{"user": "$user", "full_name": "Person A", "manager": false, "hr": $hr, "hr_head": $hr,
-        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "employee": "EMP-1", "version": "0.2.0+39177a27aaaa",
+        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "server_now_utc": "2026-12-01T03:30:00+00:00", "employee": "EMP-1", "version": "0.2.0+39177a27aaaa",
         "contract": "f146733e58b8", "minimum_app_version": "0.0.0"}"""
 
     private val supervisorSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": true, "approver": false, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": [],
@@ -798,6 +840,152 @@ class AccountTest {
         val (account, kept) = faceFolderAfter("""{"full_name": "Nobody", "sites": []}""", readable = false)
         assertFalse(account.door is Door.In)
         assertTrue("an unreadable answer wipes nothing", kept)
+    }
+
+    /** `bootstrap` as api.py and app_start.py answer it at #218 1dd261c8 (contract 64089e43b406): P141-P143 and M3. */
+    private fun bootAt1dd261c8(mailbox: Boolean) = """{"user": "sup@example.com", "full_name": "User A", "manager": false, "hr": false, "hr_head": false,
+        "sites": $supervisorSite, "check_in_sites": $ownSite, "server_now": "2026-12-01 09:00:00", "server_now_utc": "2026-12-01T03:30:00+00:00",
+        "time_zone": "Asia/Kolkata", "data_epoch": 0, "employee": "EMP-1", "version": "0.2.0+1dd261c8aaaa", "contract": "64089e43b406", "minimum_app_version": "0.0.0",
+        "settings": {"modules": ["cockpit", "tasks", "inbox", "chat", "mail", "hr"], "lock_away_minutes": 3, "lock_misses": 5, "offline_lock_hours": 12,
+            "remind_hours": 4, "language": "en", "attendance_unapproved_shown_as": "waiting", "own_request_fingerprint": "no", "leave_apply": "no",
+            "payslips": "yes", "tasks_small_step_fingerprint": "no", "tasks_count": ["overdue", "today", "to_confirm"], "chat_one_to_one": "yes",
+            "chat_announcement_posters": ["HR User"], "chat_pin_announcements": "yes", "chat_pinned_rooms": [], "chat_own_site_first": "yes",
+            "chat_archive_hours": 72, "chat_keep_days": 7, "chat_make_task": "managers", "mail_save_attachments": "no", "auto_check_out_hours": 12,
+            "location_max_age_minutes": 5, "photo_max_side_px": 1280, "key_unused_days": 7, "trace_visible_to": "admin", "date_format": "d MMM yyyy",
+            "time_format": "24h", "match_line": 0.45, "picks_before_block": 5, "days_without_sync_stop": 2, "failed_checks_mark_by_hand": 5,
+            "hand_marks_before_reregistration": 3, "hand_mark_review_percent": 10},
+        "settings_version": 3, "employee_name": "Worker A", "roles": ["Employee", "Field Supervisor"], "role_word": "Supervisor", "role_words": ["Supervisor"],
+        "app_download_url": "$DOWNLOAD", "has_mailbox": $mailbox,
+        "mailboxes": ${if (mailbox) MAILBOXES else "[]"}, "office_mailbox": ${if (mailbox) OFFICE else "null"},
+        "latest_app_version": "0.2.0"}"""
+
+    /** S31, S32: the real start path (the connection, the safe's kept copy, the rules) with a server-shaped answer. */
+    @Test
+    fun s31TheStartAnswerAt1dd261c8IsReadThroughTheRealStartPath() = Pretend().use { server ->
+        server.boot = bootAt1dd261c8(mailbox = true)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val door = account.door as Door.In
+        val person = door.person
+        assertEquals("Worker A (Supervisor)", person.label)
+        assertEquals(listOf("Supervisor"), person.roleWords)
+        assertEquals(listOf("office@example.com", "site-a@example.com"), person.mailboxes)
+        assertEquals("office@example.com", person.officeMailbox)
+        assertEquals(3, person.settingsVersion)
+        assertFalse("a known contract", door.newerServer)
+        // The settings as the server sends them: yes/no as words, numbers, lists; its own keys are no problem.
+        assertEquals(emptyList<String>(), door.problems)
+        assertFalse(SettingsInUse.now.leaveApply)
+        assertTrue(SettingsInUse.now.chatOneToOne)
+        assertEquals(4, SettingsInUse.now.remindHours)
+        assertTrue("Mail with a mailbox (R9)", com.example.erp.core.Screen.MAIL in com.example.erp.core.Access.screens(door.facts, faceFiles = false, modules = SettingsInUse.now.modules.toSet()))
+        assertEquals(
+            "A newer version of the app is ready (0.2.0). Download it in the phone's browser from $DOWNLOAD",
+            SignIn.updateNotice("0.1.0", person, "https" + "://erp.example.com"),
+        )
+        // `bootstrap` is read with GET (API.md), and every call names the app's version (P158).
+        val boot = server.requests.first { it.path.endsWith(SignIn.BOOTSTRAP) }
+        assertEquals("a GET has no body", "", boot.body)
+        assertTrue(boot.head, boot.head.contains("X-App-Version: 0.1.0"))
+        assertTrue(server.requests.all { it.head.contains("X-App-Version: 0.1.0") })
+        // The copy kept in the safe reads back the same (the lists were text on the way: the LISTS lesson).
+        Session.lock()
+        val again = account(server)
+        assertTrue(open(again))
+        assertEquals(person, (again.door as Door.In).person)
+    }
+
+    @Test
+    fun s31WithoutAMailboxThereIsNoMail() = Pretend().use { server ->
+        server.boot = bootAt1dd261c8(mailbox = false)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val door = account.door as Door.In
+        assertEquals(emptyList<String>(), door.person.mailboxes)
+        assertNull(door.person.officeMailbox)
+        assertFalse(com.example.erp.core.Screen.MAIL in com.example.erp.core.Access.screens(door.facts, faceFiles = false, modules = SettingsInUse.now.modules.toSet()))
+    }
+
+    private fun crashes(server: Pretend) = server.requests.filter { it.path.endsWith(CrashReport.METHOD) }
+
+    /** P150, C1-C4, C6, C10: a report kept from an earlier run goes once, after the start answer, with nothing personal. */
+    @Test
+    fun crashAReportFromAnEarlierRunGoesOnceForTheSignedInPersonOnly() = Pretend().use { server ->
+        Crashes.keep(app, IllegalStateException("Worker A at Site A, +91 98765 43210").apply { stackTrace = arrayOf(StackTraceElement("com.example.erp.app.TeamScreen", "saveMark", "TeamScreen.kt", 212)) })
+        val account = account(server)
+        account.alertsAt("delivery-address-1")
+        assertEquals("nobody signed in: nothing is sent", emptyList<String>(), server.asked)
+        signIn(account, server)
+        until("the report is sent") { crashes(server).isNotEmpty() }
+        val sent = crashes(server).single()
+        assertEquals("through the signed connection", "access-1", sent.bearer)
+        val report = org.json.JSONObject(org.json.JSONObject(sent.body).getString("report"))
+        assertTrue(report.keys().asSequence().toSet().containsAll(setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "occurred_at", "stack")))
+        assertTrue("only the server's fields", setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "device", "occurred_at", "stack").containsAll(report.keys().asSequence().toSet()))
+        assertEquals("its report ID is the request's", report.getString("report_id"), requestId(sent))
+        assertEquals("crash", report.getString("kind"))
+        assertEquals(BuildConfig.VERSION_NAME, report.getString("app_version"))
+        assertEquals(BuildConfig.VERSION_CODE, report.getInt("app_build"))
+        assertEquals(android.os.Build.VERSION.SDK_INT, report.getInt("android_sdk"))
+        assertEquals("java.lang.IllegalStateException\n\tat com.example.erp.app.TeamScreen.saveMark(TeamScreen.kt:212)", report.getString("stack"))
+        for (personal in listOf("Worker A", "Site A", "98765", "a@example.com")) assertFalse(personal, sent.body.contains(personal))
+        assertNull("sent: gone from the phone", Crashes.kept(app))
+        assertTrue(open(account))
+        account.start()
+        assertEquals("once", 1, crashes(server).size)
+    }
+
+    /** Second review of 04187cb: writing the report can never stop the phone's own handler, which ends the app. */
+    @Test
+    fun crashThePhonesOwnHandlerRunsEvenWhenWritingTheReportFails() {
+        Crashes.armAgain()
+        var handedOn = 0
+        Crashes.handler({ _, _ -> handedOn++ }) { error("no space left") }.uncaughtException(Thread.currentThread(), RuntimeException("x"))
+        assertEquals(1, handedOn)
+        // A second crash while the app ends writes nothing more, and still reaches the phone's handler.
+        var written = 0
+        Crashes.handler({ _, _ -> handedOn++ }) { written++ }.uncaughtException(Thread.currentThread(), RuntimeException("y"))
+        assertEquals(0, written)
+        assertEquals(2, handedOn)
+        Crashes.armAgain()
+    }
+
+    /** The report lives in the no-backup folder, and goes with everything else at sign-out. */
+    @Test
+    fun crashTheReportIsInTheNoBackupFolderAndGoesAtSignOut() = Pretend().use { server ->
+        Crashes.keep(app, RuntimeException("x"))
+        assertTrue(java.io.File(app.noBackupFilesDir, "crash-report.txt").isFile)
+        server.crashStatus = 503
+        val account = signedInAndOpen(server)
+        until("the report is tried") { crashes(server).isNotEmpty() }
+        assertTrue("no answer: kept", Crashes.kept(app) != null)
+        account.signOut()
+        assertNull("sign-out: gone", Crashes.kept(app))
+        assertFalse(java.io.File(app.noBackupFilesDir, "crash-report.txt").exists())
+    }
+
+    /** C7, C8, C9: kept while it may still go, the same report under the same ID; gone once refused for good. */
+    @Test
+    fun crashAReportThatCouldNotGoIsKeptAndOneRefusedForGoodGoes() = Pretend().use { server ->
+        Crashes.keep(app, RuntimeException("first"))
+        Crashes.keep(app, IllegalStateException("second"))
+        val kept = Crashes.kept(app)!!
+        assertTrue("one report kept, the newest", kept.second.contains("java.lang.IllegalStateException"))
+        server.crashStatus = 503
+        val account = signedInAndOpen(server)
+        until("the report is tried") { crashes(server).isNotEmpty() }
+        assertEquals("no answer: kept", kept, Crashes.kept(app))
+        server.crashStatus = 417
+        server.crashCode = "crash_rate_limited"
+        account.start()
+        assertEquals("rate limited: kept", kept, Crashes.kept(app))
+        server.crashCode = "crash_invalid"
+        account.start()
+        assertNull("refused for good: gone", Crashes.kept(app))
+        assertEquals(3, crashes(server).size)
+        assertEquals("every try the same request", listOf(kept.first), crashes(server).map { requestId(it) }.distinct())
+        account.start()
+        assertEquals("nothing more", 3, crashes(server).size)
     }
 
     private fun until(what: String, check: () -> Boolean) {
@@ -859,7 +1047,7 @@ class AccountTest {
         server.requests.clear()
         later.signOut()()
         assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
-        assertEquals("""{"token":"delivery-address-1"}""", server.requests[0].body)
+        assertEquals("""{"token":"delivery-address-1","request_id":"${requestId(server.requests[0])}"}""", server.requests[0].body)
         assertEquals(Door.Out(Account.SIGNED_OUT), later.door)
     }
 
@@ -1074,11 +1262,14 @@ class AccountTest {
         assertEquals(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true), account.door)
         assertNull(account.user)
         assertEquals(nothing, plain(Account.FILE))
+        assertFalse("S34: no use for a sign-in nobody confirmed", plain(Account.FILE).containsKey(Account.LAST_USED_WALL))
         assertEquals(Welcome.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true), screen(KeyState.NONE, false, account))
         // Even an open safe takes nothing while nobody is named.
         Session.open(ByteArray(32) { 7 })
         account.opened()
         assertEquals(nothing, storedRaw())
+        account.start()
+        assertFalse("still no use after another start without an answer", plain(Account.FILE).containsKey(Account.LAST_USED_WALL))
         Session.lock()
         server.bootstrapStatus = 200
         account.retry()
@@ -1168,5 +1359,317 @@ class AccountTest {
         assertEquals("Person of b@example.com", account.shownAs)
         account.signOut(null)
         assertNull("wiped at sign-out", account.shownAs)
+    }
+
+    /** S34 (`key_unused_days`): the boot count unknown and no server time: the phone's clock decides, at the start answer. */
+    @Test
+    fun s34TheAppUnusedForTooLongSignsInAgain() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertEquals(3, prefs.getInt(Account.UNUSED_DAYS, 0))
+        assertEquals("the use is remembered", wall, prefs.getLong(Account.LAST_USED_WALL, -1))
+        Session.lock()
+        wall += 3 * 86_400_000L
+        assertTrue(open(account))
+        account.start()
+        assertTrue("within the days: in", account.door is Door.In)
+        Session.lock()
+        wall += 3 * 86_400_000L + 1
+        assertTrue(open(account))
+        account.start()
+        assertEquals("unused for longer: signed out", Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        assertNull("the tokens go", stored(Account.TOKENS))
+    }
+
+    /** B1: after the sign-out for too long unused, signing in again lets the person in for good. */
+    @Test
+    fun s34AfterTheUnusedSignOutSigningInAgainKeepsThePersonIn() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Session.lock()
+        wall += 4 * 86_400_000L
+        open(account)
+        account.start()
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        until("the token is revoked") { server.revoked >= 1 }
+        signIn(account, server)
+        until("in again") { account.door is Door.In }
+        Session.lock()
+        assertTrue(open(account))
+        account.start()
+        assertTrue("in, and not signed out again", account.door is Door.In)
+    }
+
+    /** S4: any ending of a sign-in (here S13) clears the last use: a sign-in days later is not too long unused. */
+    @Test
+    fun s34AnyEndingClearsTheLastUse() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        serverEndsIt(server, account)
+        assertFalse(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.LAST_USED_WALL))
+        wall += 10 * 86_400_000L
+        signIn(account, server)
+        until("in again") { account.door is Door.In }
+    }
+
+    /** S1: within one start of the phone the time since boot decides, whatever the clock did. */
+    @Test
+    fun s34AClockCorrectedOrSetBackIsJudgedByTheTimeSinceBoot() = Pretend().use { server ->
+        boot = 7
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Session.lock()
+        wall += 10 * 86_400_000L
+        running += 60_000L
+        assertTrue("corrected forward: in", open(account))
+        Session.lock()
+        wall -= 10 * 86_400_000L
+        running += 4 * 86_400_000L
+        assertFalse("set back, but 4 days unused: out", open(account))
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+    }
+
+    /** SF2, SF3: after a restart of the phone the start answer decides with the server's own time; no stored offset. */
+    @Test
+    fun s34AfterARestartTheServersOwnTimeDecides() = Pretend().use { server ->
+        boot = 1
+        var serverMs = 1_800_000_000_000L
+        server.serverNow = { serverMs }
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertEquals("the server's own time is kept", serverMs, prefs.getLong(Account.LAST_USED, -1))
+        // An honest restart: the phone's clock corrected 5 days forward, one hour on the server's clock: in (SF3).
+        Session.lock()
+        boot = 2
+        running = 1_000L
+        wall += 5 * 86_400_000L
+        serverMs += 3_600_000L
+        assertTrue(open(account))
+        account.start()
+        assertTrue("an honest restart: in", account.door is Door.In)
+        // A restart with the phone's clock set back 10 days, 4 days later on the server's clock: out (SF2: no ratchet).
+        Session.lock()
+        boot = 3
+        running = 1_000L
+        wall -= 10 * 86_400_000L
+        serverMs += 4 * 86_400_000L
+        assertTrue(open(account))
+        account.start()
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+    }
+
+    /** S34 with B46: after a restart without a connection past the offline hours nothing is shown; the server then decides. */
+    @Test
+    fun s34AfterARestartOfflineNothingIsShownUntilTheServerDecides() = Pretend().use { server ->
+        boot = 1
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        server.bootstrapStatus = 503
+        server.boot = null
+        Session.lock()
+        boot = 2
+        running = 1_000L
+        wall += 2 * 86_400_000L
+        assertTrue(open(account))
+        account.start()
+        assertEquals("2 days offline: nothing shown", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true), account.door)
+        server.bootstrapStatus = 200
+        account.retry()
+        assertTrue("2 days on the server's clock: in", account.door is Door.In)
+        Session.lock()
+        boot = 3
+        wall += 4 * 86_400_000L
+        assertTrue(open(account))
+        account.start()
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+    }
+
+    /** SF1: the unused sign-out tells the server with a renewed pair when the old one has run out: the alert address goes, the pair is revoked. */
+    @Test
+    fun s34TheUnusedSignOutRenewsAnExpiredTokenToTellTheServer() = Pretend().use { server ->
+        server.clock = { wall }
+        boot = 7
+        server.settings = """{"key_unused_days": 3}"""
+        val account = account(server)
+        account.alertsAt("delivery-address-1")
+        signIn(account, server)
+        assertTrue(open(account))
+        until("registered") { server.phones.isNotEmpty() }
+        Session.lock()
+        wall += 4 * 86_400_000L
+        running += 4 * 86_400_000L
+        assertFalse(open(account))
+        until("revoked") { server.revoked >= 1 }
+        val forget = server.requests.last { it.path.endsWith(SignIn.FORGET_PHONE) }
+        assertEquals("the renewed access token", "access-2", forget.bearer)
+        assertTrue("the alert address is removed", server.phones.isEmpty())
+        val revoke = server.requests.last { it.path.endsWith(SignIn.REVOKE) }
+        assertEquals("access-2", revoke.form["token"])
+    }
+
+    /** SF1: a normal Sign out after the app sat open past the token's life takes the same path. */
+    @Test
+    fun signOutAfterTheTokensLifeRenewsOnceToTellTheServer() = Pretend().use { server ->
+        server.clock = { wall }
+        val account = account(server)
+        account.alertsAt("delivery-address-1")
+        signIn(account, server)
+        assertTrue(open(account))
+        until("registered") { server.phones.isNotEmpty() }
+        wall += 2 * 3_600_000L
+        server.requests.clear()
+        account.signOut()()
+        assertEquals(listOf(SignIn.TOKEN, SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
+        assertEquals("access-2", server.requests[1].bearer)
+        assertTrue(server.phones.isEmpty())
+        assertEquals("access-2", server.requests[2].form["token"])
+        assertEquals(1, server.revoked)
+    }
+
+
+    /** Second review of bf3fcd47: after a restart the phone's clock says too long: nothing kept is shown until the start answer decides. */
+    @Test
+    fun s34AfterARestartNothingKeptIsShownUntilTheStartAnswerDecides() = Pretend().use { server ->
+        boot = 1
+        var serverMs = 1_800_000_000_000L
+        server.serverNow = { serverMs }
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertNotNull("a start answer is kept", stored(Account.START))
+        Session.lock()
+        // A new process after a restart; the phone's clock (corrected) says 5 days, the server one hour.
+        val again = account(server)
+        boot = 2
+        running = 1_000L
+        wall += 5 * 86_400_000L
+        serverMs += 3_600_000L
+        assertTrue(open(again))
+        assertEquals("nothing kept is shown yet", Door.Busy, again.door)
+        again.start()
+        assertTrue("the server's time decides: in", again.door is Door.In)
+    }
+
+    /** Second review of bf3fcd47: the stale clock offset of b5014ac8 goes on upgrade. */
+    @Test
+    fun theOldClockOffsetGoesOnUpgrade() = Pretend().use { server ->
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putLong(Account.OLD_CLOCK_OFFSET, 5L).commit()
+        account(server)
+        assertFalse(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.OLD_CLOCK_OFFSET))
+    }
+
+    /** SF1, 401: the server ended the access token before the phone's expiry: one renewal, then the address and the revoke with it. */
+    @Test
+    fun signOutRenewsOnceWhenTheServerRefusesTheTokenEarly() = Pretend().use { server ->
+        server.clock = { wall }
+        val account = account(server)
+        account.alertsAt("delivery-address-1")
+        signIn(account, server)
+        assertTrue(open(account))
+        until("registered") { server.phones.isNotEmpty() }
+        server.expires["access-1"] = wall - 1 // the server ended it; the phone still thinks it is good
+        server.requests.clear()
+        account.signOut()()
+        assertEquals(listOf(SignIn.FORGET_PHONE, SignIn.TOKEN, SignIn.FORGET_PHONE, SignIn.REVOKE), server.asked)
+        assertEquals("access-2", server.requests[2].bearer)
+        assertTrue(server.phones.isEmpty())
+        assertEquals("access-2", server.requests[3].form["token"])
+        assertEquals(1, server.revoked)
+    }
+
+    /** B46 (second review of 77597a1b, S1): a person signed in, then the phone offline; [offline_lock_hours] is 3. */
+    private fun offlineAfterAnAnswer(server: Pretend): Account {
+        boot = 1
+        server.settings = """{"offline_lock_hours": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Session.lock()
+        server.bootstrapStatus = 503
+        return account
+    }
+
+    private val offlineStuck = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true)
+
+    @Test
+    fun b46TheSameStartPastTheOfflineHoursShowsNothingKept() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 2 * 3_600_000L
+        assertTrue(open(account))
+        assertTrue("within the hours: in", account.door is Door.In)
+        Session.lock()
+        running += 3_600_000L + 1
+        assertTrue(open(account))
+        assertEquals("nothing kept is shown", Door.Busy, account.door)
+        account.start()
+        assertEquals(offlineStuck, account.door)
+        assertNotNull("the sign-in stays for the next answer", stored(Account.TOKENS))
+    }
+
+    @Test
+    fun b46ARestartWithTheClockSetBackShowsNothingKept() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        boot = 2
+        running = 1_000L
+        wall -= 3_600_000L
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+        account.start()
+        assertEquals(offlineStuck, account.door)
+    }
+
+    @Test
+    fun b46ARestartWithoutAutomaticTimeShowsNothingKept() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        boot = 2
+        running = 1_000L
+        wall += 60_000L
+        autoTime = false
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+        account.start()
+        assertEquals(offlineStuck, account.door)
+    }
+
+    @Test
+    fun b46AnHonestRestartWithinTheHoursOpens() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        boot = 2
+        running = 1_000L
+        wall += 2 * 3_600_000L
+        assertTrue(open(account))
+        assertTrue("within the hours: in", account.door is Door.In)
+        account.start()
+        assertTrue("no answer: what was kept stays", account.door is Door.In)
+        // Past the hours on the phone's clock after another restart: nothing kept.
+        Session.lock()
+        boot = 3
+        wall += 3_600_000L + 1
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+    }
+
+    @Test
+    fun b46OnlineTheServersTimeStillWins() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 5 * 3_600_000L
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+        server.bootstrapStatus = 200
+        account.start()
+        assertTrue("a new start answer: in", account.door is Door.In)
+        // The hours count again from that answer.
+        Session.lock()
+        server.bootstrapStatus = 503
+        running += 2 * 3_600_000L
+        assertTrue(open(account))
+        assertTrue(account.door is Door.In)
     }
 }

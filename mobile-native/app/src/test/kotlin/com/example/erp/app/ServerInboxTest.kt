@@ -87,6 +87,10 @@ class ServerInboxTest {
     @Volatile
     private var revision: Int? = 3
 
+    /** 4.5 (ead47fb): HR's days wait in `waiting` once each, with reason `hr_confirm` (FAE-8, FAE-9). */
+    @Volatile
+    private var hrWaiting = false
+
     /** Set: the answer to `hr_confirmations` (null: the two rows). */
     @Volatile
     private var hrReply: Reply? = null
@@ -99,6 +103,8 @@ class ServerInboxTest {
         row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance"),
         row(payment, "approval", "Payment Entry", "ACC-PAY-0001", "payment"),
         row(fresh, "approval", Approvals.ATTENDANCE, "FAE-4", "attendance").takeIf { withNew },
+        row("88888888888888888888888888888888", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-8", "attendance").takeIf { hrWaiting },
+        row("99999999999999999999999999999999", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-9", "attendance").takeIf { hrWaiting },
     ).joinToString(",") + "]"
 
     private val sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": true, "shift_now": null, "assets": [],
@@ -175,7 +181,7 @@ class ServerInboxTest {
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null, hrConfirms = hr),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null),
                     { what, done ->
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
@@ -460,6 +466,7 @@ class ServerInboxTest {
     @Test
     fun h1_h3_hrConfirmsAPmsCheckOutAwayFromTheSite() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAE-8", "state" to "Approved", "revision" to "7", "checkout_confirmed" to "true"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -480,6 +487,7 @@ class ServerInboxTest {
     @Test
     fun h1_h3_hrRejectsAPmsCheckInOutsideTheSite() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAE-9", "state" to "Rejected", "revision" to "3", "exception" to "FAX-1"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -499,6 +507,7 @@ class ServerInboxTest {
     @Test
     fun h4_noLongerWaitingForHr_readsTheListAgainAndOffersOnlyBack() {
         answers += Reply.Answer(417, "Already decided.", mapOf("code" to "already_decided"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -519,6 +528,7 @@ class ServerInboxTest {
     @Test
     fun h5_hrsPartFailing_keepsTheWaitingRowsAndSaysSo() {
         hrReply = Reply.Answer(500, "Server error")
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -542,6 +552,7 @@ class ServerInboxTest {
     @Test
     fun h6_notNamedByTheApprovalScreen_noConfirmationsAndNoFailure() {
         hrReply = Reply.Answer(403, "Not permitted", mapOf("code" to "not_allowed"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -553,6 +564,7 @@ class ServerInboxTest {
     /** Second review, 4: the person's own day (`can_confirm` false) is never "waiting for me" (walk F6). */
     @Test
     fun h7_ownDayIsNotWaitingForMe() {
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -560,6 +572,40 @@ class ServerInboxTest {
         absent("My Own Day")
         // S1: exactly the one check-in of someone else to confirm.
         assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** 4.5 (ead47fb): each HR day is listed once, from `waiting`; `hr_confirmations` never adds a second row. */
+    @Test
+    fun h1_anHrDayIsListedOnceFromWaiting() {
+        hrWaiting = true
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertEquals(1, compose.onAllNodesWithText("Check-out to confirm", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** 4.5: nothing waits for HR in `waiting`: `hr_confirmations` is not even asked, and nothing is listed from it. */
+    @Test
+    fun h1_noHrDayWaiting_noConfirmationsAreAsked() {
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        assertTrue(read.none { it.method == Approvals.HR_CONFIRMATIONS })
+        absent("to confirm")
+    }
+
+    /** Q2 (second review): an `hr_confirm` item for a person the app did not take for HR is still opened from its row. */
+    @Test
+    fun q2_anHrItemIsOpenedForWhoeverTheServerGaveIt() {
+        hrWaiting = true
+        show(hr = false)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertTrue(read.any { it.method == Approvals.HR_CONFIRMATIONS })
     }
 
     @Test

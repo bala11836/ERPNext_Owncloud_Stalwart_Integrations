@@ -73,6 +73,8 @@ data class WelcomeFacts(
     val server: String = "",
     /** Make your key: a test build without a server, where nobody signs in and everything inside is made up. */
     val standIn: Boolean = false,
+    /** Working: a signed-in person with a key is checked with the server (after a restart, past the offline hours). */
+    val checking: Boolean = false,
 )
 
 /**
@@ -99,7 +101,7 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         // The sign-in's own screens carry no "How it works": that page describes the access request, which the
         // server does not have yet.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
-        Welcome.Working -> Working()
+        Welcome.Working -> Working(facts.checking)
         is Welcome.Stuck -> Stuck(welcome, actions)
         is Welcome.UpdateApp -> UpdateApp(welcome)
     }
@@ -137,12 +139,13 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
 }
 
 @Composable
-private fun Working() {
+private fun Working(checking: Boolean) {
     Page(
         content = {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
-            Title("Signing you in", centre = true)
+            // A signed-in person opening the app (after a restart, past the offline hours) is checked, not signed in.
+            Title(if (checking) "Checking with the server…" else "Signing you in", centre = true)
             Lead("The server is asked who you are and what you may do. This takes a few seconds.", centre = true)
         },
         buttons = {},

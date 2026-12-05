@@ -49,6 +49,8 @@ fun checkPhone(context: Context): PhoneCheck {
 fun PhoneScreen(
     check: PhoneCheck, model: String, version: String, safeNote: String? = null, onSafeNote: (() -> Unit)? = null,
     signedIn: String? = null, newerServer: Boolean = false, onSignOut: (() -> Unit)? = null,
+    /** S32: the server offers a newer release; its download address is text to read, never a link the app opens. */
+    updateNotice: String? = null,
 ) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     // One centred column, so text lines stay readable on a tablet.
@@ -69,6 +71,7 @@ fun PhoneScreen(
                 OutlineButton("Save a test note in the safe", onSafeNote)
             }
             Text("App version $version", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            updateNotice?.let { Notice(StatusKind.INFO, it) }
             if (onSignOut != null) {
                 OutlineButton("Sign out", { confirm = true }, danger = true)
                 if (confirm) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })

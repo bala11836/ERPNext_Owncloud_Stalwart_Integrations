@@ -454,6 +454,8 @@ object AlertCenter {
 class ErpApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        // First: a crash anywhere after this is written down for the next start (P150, `Crashes`).
+        Crashes.install(this)
         // ponytail: until 31 Jan 2027 only: a photo the camera-app path of the #212 build may have left behind
         // (the app ended while the camera app was open). The in-app camera writes no file (cleanup list).
         java.io.File(cacheDir, "photos").deleteRecursively()

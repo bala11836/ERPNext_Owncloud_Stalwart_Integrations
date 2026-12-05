@@ -36,7 +36,6 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 const val POINTS = 468 // MediaPipe's face points without the iris
@@ -1263,10 +1262,8 @@ internal fun checkTitle(title: String, failTitle: String?, template: Boolean, st
 }
 
 /** The longest side at most [PHOTO_SIDE] px: the size of the photo kept for the server's re-check (addition 6). */
-internal fun photoSize(width: Int, height: Int): Pair<Int, Int> {
-    val scale = minOf(1.0, PHOTO_SIDE.toDouble() / maxOf(width, height))
-    return if (scale >= 1.0) width to height else (width * scale).roundToInt() to (height * scale).roundToInt()
-}
+internal fun photoSize(width: Int, height: Int, side: Int = com.example.erp.app.SettingsInUse.now.photoMaxSidePx): Pair<Int, Int> =
+    com.example.erp.core.PhotoCheck.fit(width, height, side)
 
 /** The server's names of the live step's moves (`face.LIVE_ACTIONS`: blink, turn_left, turn_right), at most 3. */
 internal fun liveActionsOf(plan: List<Step>): List<String> = plan.mapNotNull {

@@ -76,6 +76,7 @@ class HttpTransportTest {
             val sent = server.request
             assertTrue(sent, sent.startsWith("POST /api/method/custom_hr.api.self_check_in HTTP/1.1"))
             assertTrue(sent, sent.contains("X-Request-ID: $id"))
+            assertTrue("the app's own client names its version (P158)", sent.contains("X-App-Version: ${BuildConfig.VERSION_NAME}"))
             assertTrue(sent, sent.contains("Authorization: Bearer token-abc"))
             assertTrue(sent, sent.endsWith("""{"site":"SITE-0001","remarks":null}"""))
             assertFalse("the token is never part of an address", sent.lineSequence().first().contains("token"))
@@ -287,7 +288,22 @@ class HttpTransportTest {
             assertTrue(server.request.contains("Authorization: Bearer token-1"))
             assertFalse("the token is never in the address", first.contains("token-1"))
             assertFalse("a GET has no body", server.request.contains("Content-Length:"))
+            assertTrue("a read names the app's version too", server.request.contains("X-App-Version: ${BuildConfig.VERSION_NAME}"))
         }
+    }
+
+    /** P158: `X-App-Version` on every call of the app's own client: a save, a read and the sign-in's own calls. */
+    @Test
+    fun everyCallNamesTheAppVersionAndOnlyAValidOne() {
+        Pretend(200, """{"access_token": "a"}""").use { server ->
+            HttpTransport(server.base, "1.4.0+ab12-x_y").form("frappe.integrations.oauth2.get_token", "grant_type=refresh_token", id)
+            assertTrue(server.request, server.request.contains("X-App-Version: 1.4.0+ab12-x_y"))
+        }
+        // API.md: at most 40 of A-Z a-z 0-9 . _ + -. Anything else is a fault of the build, refused at once.
+        for (bad in listOf("", "1.0 beta", "1.0/2", "x".repeat(41), "1.0\r\nX-Other: y")) {
+            assertThrows(bad, IllegalArgumentException::class.java) { HttpTransport(address("https", "erp.example.com"), bad) }
+        }
+        HttpTransport(address("https", "erp.example.com"), "x".repeat(40))
     }
 
     /** Each reading call answered by its own pretend server, through the real connection (GET), as the server answers. */
@@ -359,6 +375,36 @@ class HttpTransportTest {
         assertEquals("{Worker} A", fields["employee_name"])
         // A damaged list is unreadable, not empty.
         assertNull(ServerAttendance.nested("[{\"name\": ").let { it as? List<*> })
+    }
+
+    /** P157: `request_status` through the real connection, as GET, read as the server answers it (fields as text). */
+    @Test
+    fun requestStatusIsAGetOfTheKeyAndItsAnswerIsRead() {
+        Pretend(200, """{"message": {"request_id": "$id:pick", "received": true, "state": "done", "keep_days": 120, "found": [{"what": "call", "method": "face_identify"}]}}""").use { pretend ->
+            val reader = com.example.erp.core.Transport { method, args, tracking -> HttpTransport(pretend.base).callAs("token-1", method, args, tracking, read = true) }
+            val server = ServerAttendance(reader, com.example.erp.core.Transport { _, _, _ -> Reply.NoConnection("x") }, Tracer())
+            assertEquals(com.example.erp.core.RequestStatus(true, com.example.erp.core.RequestProgress.DONE, 120), server.requestStatus(com.example.erp.core.Requests.pickKey(id)))
+            val first = pretend.request.lineSequence().first()
+            assertEquals("GET /api/method/erpnext_drive_integrations.custom_hr.api.request_status?request_id=${id}%3Apick HTTP/1.1", first)
+        }
+    }
+
+    /** P158 6(b): `face_capture_states` is a POST of the IDs as one JSON list; its `captures[]` arrive as JSON text. */
+    @Test
+    fun captureStatesIsAPostOfTheIdsAndEachStateIsRead() {
+        val other = "capture-0123456789ab"
+        val body = """{"message": {"captures": [{"capture_id": "$id", "name": "FAE-1", "result": "accepted", "state": "Checking", "entry": "FAE-1", "employee": "EMP-1", "reason": null},
+            {"capture_id": "$other", "state": "unknown"}]}}"""
+        Pretend(200, body).use { pretend ->
+            val server = ServerAttendance(com.example.erp.core.Transport { _, _, _ -> Reply.NoConnection("x") }, HttpTransport(pretend.base) { "token-1" }, Tracer())
+            assertEquals(mapOf(id to "Checking", other to "unknown"), server.captureStates(listOf(id, other)))
+            assertTrue(pretend.request, pretend.request.startsWith("POST /api/method/erpnext_drive_integrations.custom_hr.face_api.face_capture_states HTTP/1.1"))
+            assertTrue(pretend.request, pretend.request.endsWith("""{"capture_ids":"[\"$id\",\"$other\"]"}"""))
+        }
+        // Nothing valid to ask: nothing is sent.
+        val nothing = ServerAttendance(com.example.erp.core.Transport { _, _, _ -> error("not called") }, com.example.erp.core.Transport { _, _, _ -> error("not called") }, Tracer())
+        assertNull(nothing.captureStates(emptyList()))
+        assertNull(nothing.captureStates(List(101) { "capture-0123456789-$it" }))
     }
 
     /** A save goes through the one Saver and hands on the refusal's code. */

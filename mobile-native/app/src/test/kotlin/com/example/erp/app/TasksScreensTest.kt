@@ -28,6 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.erp.core.Level
+import com.example.erp.core.NO_ANSWER
+import com.example.erp.core.Opened
 import com.example.erp.core.TaskAction
 import com.example.erp.core.TaskLists
 import com.example.erp.core.TaskPerson
@@ -92,6 +94,10 @@ class TasksScreensTest {
     private var held: ((Boolean, String?) -> Unit)? = null
 
     /** Tasks against a pretend server that is online but can lose answers; [here] false plays "in another place". */
+    /** Each action the pretend server received, as it was sent (task, version, action, input). */
+    private val acts = mutableListOf<List<Any?>>()
+    private val actAnswers = ArrayDeque<TaskResult>()
+
     private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
             if (here) {
@@ -99,8 +105,9 @@ class TasksScreensTest {
                     TaskPerson("worker-a", Level.MEMBER), lists, mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
                     TasksActions(
                         sign = { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
-                        act = { _, _, _, _ -> act },
-                        add = { ids += it.requestId; sentTasks += it; answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.") },
+                        act = { name, revision, action, input, done -> acts += listOf(name, revision, action, input); done(actAnswers.removeFirstOrNull() ?: act) },
+                        add = { new, done -> ids += new.requestId; sentTasks += new; done(answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.")) },
+                        open = { name, done -> done(lists.all().firstOrNull { it.name == name }?.let { Opened.Task(it) } ?: Opened.Failed("That task is no longer in your list.", retry = false)) },
                     ),
                     draft,
                     smallStepsSigned,
@@ -259,6 +266,19 @@ class TasksScreensTest {
         for (action in TaskAction.entries) assertEquals(action.label, 0, buttons(action.label))
     }
 
+    /** R74 (#218 1dd261c8): a task whose trail the server keeps from this person says so, never "Nothing yet". */
+    @Test
+    fun aHiddenHistoryIsSaidAndNeverShownAsEmpty() {
+        val hidden = com.example.erp.core.TeamTask(
+            "TASK-00009", "Clear the drain at the Site A gate", com.example.erp.core.TaskState.OPEN, now.toLocalDate().plusDays(2),
+            responsible = "worker-a", assignedBy = "worker-a", trailHidden = com.example.erp.core.Tasks.trailHidden("true"),
+        )
+        direct(TaskDraft(), TaskLists(listOf(hidden), emptyList(), emptyList(), null))
+        tap("Clear the drain at the Site A gate")
+        shown("The history of this task is not shown to you.")
+        absent("Nothing yet.")
+    }
+
     @Test
     fun aTaskChangedSinceItWasOpenedIsRefusedAndLookedAtAgain() {
         show()
@@ -403,7 +423,7 @@ class TasksScreensTest {
     @Test
     fun aNewTaskWhoseAnswerWasLostIsLockedKeptWhileAwayAndTriedAgainAsTheSameRequest() {
         val draft = sequenced()
-        answers += TaskResult.NoConnection
+        answers += TaskResult.Lost(NO_ANSWER)
         direct(draft)
         tap("New task")
         type("What is to be done (needed)", "Sweep the store room")
@@ -411,11 +431,8 @@ class TasksScreensTest {
         tap("Do not add")
         tap("New task")
         tap("Add with your fingerprint") // online, but the answer is lost
-        shown("No answer from the server, so this task may already have been added.")
-        // Main checks the request ID since #202, but the screens still run against a stand-in: no promise yet that a
-        // retry is safe, only where to look first.
-        shown("Look in Mine before you try again: if it is there, discard this one.")
-        absent("not added twice")
+        // The server knows the request by its ID (P157): Try again is the same request, and the page says so.
+        shown("No answer came back, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once.")
         shown("Sweep the store room")
         assertEquals("the sent task cannot be changed", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         assertEquals(0, buttons("Add with your fingerprint"))
@@ -425,7 +442,7 @@ class TasksScreensTest {
         here = true
         compose.waitForIdle()
         tap("New task")
-        shown("No answer from the server")
+        shown("No answer came back")
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
         tap("Try again with your fingerprint")
         shown("Added.")
@@ -442,7 +459,7 @@ class TasksScreensTest {
     @Test
     fun aLostNewTaskCanBeDiscardedWithAWarningAndTheNextOneIsANewRequest() {
         val draft = sequenced()
-        answers += TaskResult.NoConnection
+        answers += TaskResult.Lost(NO_ANSWER)
         direct(draft)
         tap("New task")
         type("What is to be done (needed)", "Sweep the store room")
@@ -471,15 +488,34 @@ class TasksScreensTest {
         shown("Added. It is in the list of Supervisor B.")
     }
 
+    /** R80: an action without its answer may have been done; Try again sends exactly the same request, signed again. */
     @Test
-    fun anActionWithoutAnAnswerSaysItMayHaveBeenSaved() {
-        val task = com.example.erp.core.TeamTask("TASK-1", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
-        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null))
+    fun anActionWithoutAnAnswerIsTriedAgainAsTheSameRequest() {
+        val task = com.example.erp.core.TeamTask("TASK-1", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", revision = 3, can = setOf(TaskAction.WAIT))
+        actAnswers += TaskResult.Lost(NO_ANSWER)
+        direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null), act = TaskResult.Saved(task.copy(state = com.example.erp.core.TaskState.WAITING), "Saved. The task is now Waiting."))
         tap("Clear the drain")
-        tap("Start")
-        tap("Start with your fingerprint")
-        shown("No connection, so it may not have been saved. Look at the task again when you have signal.")
+        tap("Set to waiting")
+        type("Reason (needed)", "Supplier is late")
+        tap("Set to waiting with your fingerprint")
+        shown(NO_ANSWER)
         absent("Nothing was changed")
+        // A tap right after the lost answer is the same tap twice: nothing is sent.
+        tap("Try again with your fingerprint")
+        assertEquals(1, acts.size)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again with your fingerprint")
+        shown("Saved. The task is now Waiting.")
+        assertEquals("the same task, version, action and input", acts[0], acts[1])
+        assertEquals(listOf("Set to waiting: Clear the drain", "Set to waiting: Clear the drain"), signed)
+        // No connection at all: nothing was sent, and Try again is offered too.
+        tap("Back to the task")
+        tap("Set to waiting")
+        type("Reason (needed)", "Again")
+        actAnswers += TaskResult.NoConnection
+        tap("Set to waiting with your fingerprint")
+        shown("No connection, so it was not sent.")
+        assertEquals(1, buttons("Try again with your fingerprint"))
     }
 
     @Test
@@ -553,13 +589,13 @@ class TasksScreensTest {
     @Test
     fun twoQuickTapsOnTryAgainSendTheLostTaskOnce() {
         val draft = sequenced()
-        answers += TaskResult.NoConnection
-        answers += TaskResult.NoConnection
+        answers += TaskResult.Lost(NO_ANSWER)
+        answers += TaskResult.Lost(NO_ANSWER)
         direct(draft)
         tap("New task")
         type("What is to be done (needed)", "Sweep the store room")
         tap("Add with your fingerprint") // the answer is lost: locked
-        shown("No answer from the server")
+        shown("No answer came back")
         val retry = reach(compose.onNode(hasText("Try again with your fingerprint") and hasClickAction()))
         val tapRetry = retry.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
@@ -573,7 +609,7 @@ class TasksScreensTest {
     @Test
     fun aTapOnTryAgainRightAfterTheLostAnswerSendsNothing() {
         val draft = sequenced()
-        answers += TaskResult.NoConnection
+        answers += TaskResult.Lost(NO_ANSWER)
         direct(draft)
         tap("New task")
         type("What is to be done (needed)", "Sweep the store room")
@@ -590,14 +626,14 @@ class TasksScreensTest {
     @Test
     fun aLostTaskDueTodayTriedAgainAfterMidnightIsSentAsItWas() {
         val draft = sequenced()
-        answers += TaskResult.NoConnection
+        answers += TaskResult.Lost(NO_ANSWER)
         direct(draft)
         tap("New task")
         type("What is to be done (needed)", "Sweep the store room")
         repeat(8) { tap("1 day earlier") }
         shown("30 Nov 2026")
         tap("Add with your fingerprint")
-        shown("No answer from the server")
+        shown("No answer came back")
         shownNow = now.plusDays(1).withHour(0).withMinute(5)
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
         tap("Try again with your fingerprint")

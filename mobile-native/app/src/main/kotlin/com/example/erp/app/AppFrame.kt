@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
@@ -282,6 +283,8 @@ class FrameState(
     val markByFace: Boolean = false,
     /** P142, P143: "A newer version of the app is ready" with the download page's address as text (core SignIn S32). */
     val updateNotice: String? = null,
+    /** The signed-in person's name as the server gave it at sign-in, for the letters on Cockpit's account button; null: none is held. */
+    val person: String? = null,
 )
 
 /**
@@ -340,6 +343,8 @@ fun AppFrame(
     onOpenWeb: (() -> Boolean)? = null,
     /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
     onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
+    /** The phone's day, asked once a minute: when it changes, the tasks are read again so "due today" turns to "overdue". */
+    today: () -> LocalDate = LocalDate::now,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -396,18 +401,32 @@ fun AppFrame(
     // Inbox may have changed while the app is open ([inboxChanged]); never the stand-in's. Not all readable: no number.
     // The frame's readings and Inbox's share one order, so an older answer never overwrites a newer one.
     // The list itself is kept and handed to Cockpit: its vault card counts the very list the bar's number is the size of.
-    var inboxRead by remember { mutableStateOf(Reading<List<WaitingItem>>()) }
-    val inboxOrder = remember { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }
-    var firstRead by remember { mutableStateOf(true) }
+    // Kept for one sign-in only: with another server's Inbox (sign-out, another person) the list, its order and the
+    // number start empty. (Locked or signed out, the frame itself is not drawn, so nothing kept is on screen.)
+    var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }
+    val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }
+    var firstRead by remember(state.inbox) { mutableStateOf(true) }
+    // Inbox was open and is left: its own reading may never answer (a decision, then away at once), so the frame reads again.
+    val onInbox = place == Place.INBOX
+    var wasOnInbox by remember { mutableStateOf(false) }
+    var inboxLeft by remember { mutableIntStateOf(0) }
+    LaunchedEffect(onInbox) {
+        if (onInbox) wasOnInbox = true
+        else if (wasOnInbox) {
+            wasOnInbox = false
+            inboxLeft++
+        }
+    }
     // Cockpit's "Try again": Inbox and the tasks are read again.
     var reload by remember { mutableIntStateOf(0) }
     // A person without the place (roles, a module that is off) has no number and no card for it: nothing is read.
     val inboxShown = Place.INBOX in places
     val tasksShown = Place.TASKS in places
-    LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload) {
+    LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload, inboxLeft) {
         val server = state.inbox
         if (server == null) {
             if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.INBOX]?.let { counts[Place.INBOX] = it }
+            else counts.remove(Place.INBOX)
             return@LaunchedEffect
         }
         if (!inboxShown) return@LaunchedEffect
@@ -423,19 +442,30 @@ fun AppFrame(
     LaunchedEffect(settings.tasksCount) { if (state.testBuild && state.tasks == null) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
     // With the server's Tasks the bar's number is counted from the person's own tasks (`mine` alone, never the team's
     // board): read once here, again when Tasks was left (a task may have been done there), when something arrived or
-    // the app came back ([inboxChanged]) and at "Try again"; not on every return to Cockpit. While Tasks is on screen
-    // its own reading says the number. The same reading goes to Cockpit's "Tasks Today": one reading, one number.
-    var tasksRead by remember { mutableStateOf(Reading<TaskBook>()) }
+    // the app came back ([inboxChanged]), when the day changes (the book is counted on the server's day of its
+    // reading, so "due today" turns to "overdue" only with a new one) and at "Try again"; not on every return to
+    // Cockpit. While Tasks is on screen its own reading says the number. The same reading goes to Cockpit's "Tasks
+    // Today": one reading, one number. Kept for one sign-in only, as the Inbox list is.
+    var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }
     val onTasks = place == Place.TASKS
-    LaunchedEffect(state.tasks, tasksShown, onTasks, inboxChanged, reload) {
+    val countsTasks = state.tasks != null && tasksShown
+    var day by remember { mutableStateOf(today()) }
+    LaunchedEffect(countsTasks) {
+        while (countsTasks) {
+            delay(60_000)
+            day = today()
+        }
+    }
+    LaunchedEffect(state.tasks, tasksShown, onTasks, inboxChanged, reload, day) {
+        if (state.tasks == null && !state.testBuild) counts.remove(Place.TASKS)
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
     }
-    // Not readable: no number, never an older one.
+    // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
     LaunchedEffect(tasksRead, settings.tasksCount) {
         val book = tasksRead.value
-        if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (tasksRead.done) counts.remove(Place.TASKS)
+        if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)
     }
     // Looking at a place is what its alert asked for: the alert goes. Approvals stay until they are decided.
     LaunchedEffect(place, tool) {
@@ -524,6 +554,8 @@ fun AppFrame(
                     Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
                 }
             }
+            // Cockpit's account button: More's own list, where signing out and This phone are.
+            val toMore = { go(Place.MORE); open(null); fromCockpit = false }
             when (place) {
                 // A screen opened from a card is drawn here, so Back returns to Cockpit and the bar stays on it (walk R8).
                 Place.COCKPIT -> when {
@@ -533,9 +565,9 @@ fun AppFrame(
                     state.attendance != null -> ServerCockpitScreen(
                         state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,
                         inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },
-                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ },
+                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,
                     )
-                    else -> TestParts.Today(open = leads, onOpen = onLead)
+                    else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore)
                 }
                 Place.TASKS -> {
                     val server = state.tasks

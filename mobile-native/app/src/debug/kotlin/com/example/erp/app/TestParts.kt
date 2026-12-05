@@ -42,7 +42,7 @@ object TestParts {
     fun sampleTraces(tracer: Tracer): Trace? = madeUpTraces(tracer)
 
     @Composable
-    fun Today(open: Set<Lead>, onOpen: (Lead) -> Unit) = TodayPreviewScreen(open = open, onOpen = onOpen)
+    fun Today(open: Set<Lead>, onOpen: (Lead) -> Unit, onAccount: () -> Unit) = TodayPreviewScreen(open = open, onOpen = onOpen, onAccount = onAccount)
 
     @Composable
     fun Tasks(sign: (String, (Boolean, String?) -> Unit) -> Unit, onCount: (Int) -> Unit, settings: AppSettings) =

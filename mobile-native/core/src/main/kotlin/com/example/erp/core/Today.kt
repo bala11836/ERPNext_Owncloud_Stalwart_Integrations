@@ -27,6 +27,8 @@ data class Waiting(
     val count: Int, val sites: Int = 1, val oldestSince: LocalDateTime? = null, val deadline: LocalDateTime? = null,
     /** How many of them are due today or were due already; zero when that is not known. */
     val urgent: Int = 0,
+    /** Every one of them waits for this person's fingerprint on the phone (`Approvals.signedHere`). */
+    val signed: Boolean = true,
 )
 
 /**
@@ -130,13 +132,15 @@ object Today {
     }
 
     /** The line of Cockpit's crew card, beside its figure ("24 / 28"): what the figure counts and where the sheet is, never the figure again. */
-    fun crewLine(team: TeamDay): String = "Workers marked. " + sent(team.state).first
+    fun crewLine(team: TeamDay): String = "Marked so far. " + sent(team.state).first
 
-    /** Cockpit's greeting, by the phone's clock: morning until noon, afternoon until five, then evening. */
-    fun greeting(now: LocalDateTime): String = when (now.hour) {
-        in 0..11 -> "Good morning"
-        in 12..16 -> "Good afternoon"
-        else -> "Good evening"
+    /**
+     * The letters on Cockpit's round account button: the first letters of the first two words of the person's name, in
+     * capitals; one letter for one word. Null (a person glyph is drawn): no name is held, or only the sign-in address.
+     */
+    fun initials(name: String?): String? {
+        val words = name?.takeIf { '@' !in it }?.split(Regex("\\s+"))?.filter { it.firstOrNull()?.isLetter() == true }.orEmpty()
+        return words.take(2).joinToString("") { it.take(1).uppercase() }.ifEmpty { null }
     }
 
     /**
@@ -250,6 +254,7 @@ object Today {
             Waiting(
                 list.size, sites = 0, oldestSince = list.mapNotNull { it.since }.minOrNull(), deadline = list.mapNotNull { it.deadline }.minOrNull(),
                 urgent = list.count { it.deadline != null && !it.deadline.toLocalDate().isAfter(now.toLocalDate()) },
+                signed = list.all(Approvals::signedHere),
             )
         }
         val (verify, decide) = items.partition { it.reason == "verify" }
@@ -265,23 +270,28 @@ object Today {
 
     /**
      * The vault card, only when it has something to say: something waits (the count, one line per kind, how many are
-     * urgent, the button to Inbox); or the count is not known, under a plain label and never as zero: no connection
-     * ("Offline"), or the list could not be read ("Approvals"), each with the button that reads again. Nothing waits: no
-     * card at all (null); the status line and the empty line say it. The lines are those of the two Inbox cards, so
-     * they hold counts, waits and deadlines only.
+     * urgent, the button to Inbox); or the count is not known, under a plain label and never as zero: the list could
+     * not be read, without a connection ("Offline") or with one ("Approvals"), each with the button that reads again.
+     * Nothing waits: no card at all (null); the status line and the empty line say it. The lines are those of the two
+     * Inbox cards, so they hold counts, waits and deadlines only.
+     *
+     * A list that is held is always counted, also without a connection: it is the list the bar's number is the size
+     * of, so the card and the bar never differ; the card then says it is as last read and claims nothing newer.
+     * The label says "fingerprint" only when everything counted waits for one here; otherwise "Waiting for you".
      */
     fun vault(facts: TodayFacts, now: LocalDateTime): Vault? {
         val waiting = listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 }
         val count = waiting.sumOf { it.count }
         return when {
-            !facts.online -> Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false)
+            Source.APPROVALS in facts.failed && !facts.online -> Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false)
             // Said once, here: the card names what could not be read and carries "Try again" itself.
             Source.APPROVALS in facts.failed -> Vault("Approvals", "Could not be read", emptyList(), 0, false)
             count == 0 -> null
             else -> Vault(
-                "Waiting for fingerprint", "$count waiting",
+                if (waiting.all { it.signed }) "Waiting for fingerprint" else "Waiting for you", "$count waiting",
                 cards(facts.copy(holiday = false), now).filter { it.kind == CardKind.TO_VERIFY || it.kind == CardKind.TO_APPROVE }
-                    .map { (if (it.kind == CardKind.TO_VERIFY) "To verify: " else "To decide: ") + it.line },
+                    .map { (if (it.kind == CardKind.TO_VERIFY) "To verify: " else "To decide: ") + it.line } +
+                    listOfNotNull("As last read. No connection.".takeIf { !facts.online }),
                 waiting.sumOf { it.urgent }, true,
             )
         }

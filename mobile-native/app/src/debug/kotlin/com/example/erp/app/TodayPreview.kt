@@ -63,6 +63,12 @@ enum class Day(val label: String, val who: String) {
     QUIET("Nothing waiting", "Staff · Site A"),
 }
 
+/** The made-up person of the stand-in's Cockpit (the letters on its account button). */
+const val STAND_IN_PERSON = "Test Person"
+
+/** What the stand-in's button for signing in on a computer says: no build offers that yet. */
+const val COMPUTER_NOT_YET = "Signing in on a computer is not in this build yet."
+
 /**
  * The supervisor's own day, team and rejected entries as the attendance stand-in has them now, so Cockpit says what My
  * attendance and My team show (walk F16). The other roles stay made up.
@@ -127,9 +133,11 @@ private fun madeUp(day: Day, now: LocalDateTime): TodayFacts {
 }
 
 @Composable
-fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTime.now(), open: Set<Lead> = Lead.entries.toSet()) {
+fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTime.now(), open: Set<Lead> = Lead.entries.toSet(), onAccount: (() -> Unit)? = null) {
     var day by rememberSaveable { mutableStateOf(Day.SUPERVISOR) }
     var retried by rememberSaveable { mutableStateOf(false) }
+    // The stand-in shows the button for signing in on a computer, which no build offers yet: its tap says so.
+    var computer by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         // The design's test-build marker, and its strip of roles and situations: one capsule each, scrolled sideways.
         Pill(StatusKind.INFO, "Test build data", Modifier.padding(start = Look.Gap, top = 8.dp))
@@ -148,6 +156,7 @@ fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTim
         }
         // "Try again" asks no server here: the stand-in shows the same made-up day with every check answered.
         val shown = facts(day, now).let { if (retried) it.copy(failed = emptyList()) else it }
-        Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open) }
+        if (computer) Notice(StatusKind.INFO, COMPUTER_NOT_YET, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount, onComputer = { computer = true }) }
     }
 }

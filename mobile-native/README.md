@@ -249,27 +249,34 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the server at all); a deadline today (or a missed one) comes first and
   says its time. One status line (up to date, no connection with the age of the numbers, a phone clock that is off), and
   "nothing is waiting" is never said when a check failed (the failed check is named) or without a connection. A card is a button only when
-  its screen exists. **The page (design stage 2):** the first row greets by the phone's clock ("Good morning",
-  "Good afternoon", "Good evening"), with the site, the date and the time under it and "Online" or "Offline" beside
-  it (no role beside the greeting: the server sends facts about the person, never a title to print; the design's
-  button to sign in on a computer is left out until that route is offered). Then
+  its screen exists. **The page (design stage 2):** the first row as the owner's picture of 5 December 2026 has it:
+  a small muted line (the site and the date) over the title "Cockpit"; at the right, 48 dp round buttons: the
+  account button (dark green, the signed-in person's initials from the name the server gave at sign-in, a person
+  glyph without one; it opens More, where signing out and This phone are) and, only when signing in on a computer
+  is in the build (no build yet; the stand-in shows it and says so), the button for that. Under it "Online" or
+  "Offline" and the status line. The page's clock moves on every minute: the date turns at midnight and what is due
+  that day becomes urgent without a new reading. Then
   **the vault card**, the one dark card, only when something waits for the person's decision: a count ("5 waiting"), one line
   per kind (to verify, to decide: counts, the oldest wait, the deadline) and a chip with how many are due today or
-  overdue. Never an amount or a name: those are inside Inbox, after the fingerprint. Its one button, a white pill as
+  overdue. Its label says "Waiting for fingerprint" only when everything counted is decided with the fingerprint on
+  the phone (an entry to approve or verify, a day HR may confirm, the other approvals the phone opens); a returned
+  entry, an away-day incident or an HR row the person cannot confirm make it "Waiting for you". Never an amount or a name: those are inside Inbox, after the fingerprint. Its one button, a white pill as
   wide as the card, "Open Inbox", opens Inbox and signs nothing. Nothing waits: no card (the status line says "Up to
-  date."). No connection, or a list that could not be read: the card stays under a plain label ("Offline",
-  "Approvals"), without a number, with "Try again", and the unreadable list is said there once. In the night look its line makes it stand off the dark page.
-  Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total once, as the figure, a
-  bar, the state and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
+  date."). Without a connection the card keeps the count the bar keeps and says "As last read. No connection."; the
+  bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
+  a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. In the night look its line makes it stand off the dark page.
+  Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total once, as the figure,
+  "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
   mark that looks like a box to tick; one tap to Tasks) and the other cards. Titles are 17 and headlines 26 on
   Cockpit, as the design has them (the other screens keep 19 and 30 until they are redrawn); a capsule that names
-  where a card leads is 48 dp high. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns, 55 to 45. Signed in, the
+  where a card leads is 48 dp high. Sections are 20 dp apart (the design: 20 to 24), the cards of one section 12. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns, 55 to 45. Signed in, the
   frame reads the server's Inbox list and the person's own tasks (`mine` alone, never the team's board) once for the
   bar's numbers and hands the same readings to Cockpit, so the vault card and "Tasks Today" always say the bar's
   numbers; Cockpit reads neither itself. They are read again when something arrives, when the app comes back, after
-  Tasks was open and at "Try again", not on every return to Cockpit; a person without Inbox or Tasks causes no
-  reading of them. Left out of the design for want of server data: the queue of unsent work, the warning across
+  Inbox or Tasks was open (a decision there may not have been read back before the person left), when the day turns
+  (tasks are counted on the server's day of their reading) and at "Try again", not on every return to Cockpit; a
+  person without Inbox or Tasks causes no reading of them; what is kept is one sign-in's. Left out of the design for want of server data: the queue of unsent work, the warning across
   teams, the count of face captures and the time of the last reading. **The stand-in** (`TodayPreview.kt`) has made-up days for seven roles and six situations, chosen from a strip
   of capsules under "Test build data", in test builds only; nothing is asked from a server.
 - **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
@@ -527,7 +534,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (635), Android lint with warnings as errors, the app's screen, connection and sign-in tests (692, one of them skipped) and a
+runs the rules module's unit tests (635), Android lint with warnings as errors, the app's screen, connection and sign-in tests (703, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

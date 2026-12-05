@@ -197,8 +197,15 @@ class TodayTest {
         // Under a plain label, never "Waiting for fingerprint": nothing is known to wait.
         val failed = Today.vault(TodayFacts(toApprove = Waiting(3), failed = listOf(Source.APPROVALS)), now)!!
         assertEquals(Vault("Approvals", "Could not be read", emptyList(), 0, false), failed)
-        val offline = Today.vault(TodayFacts(toApprove = Waiting(3, urgent = 3), online = false), now)!!
+        // No connection and no list held: nothing is claimed.
+        val offline = Today.vault(TodayFacts(toApprove = Waiting(3, urgent = 3), online = false, failed = listOf(Source.APPROVALS)), now)!!
         assertEquals(Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false), offline)
+        // No connection while a list is held (the bar still shows its number): the same count, said as last read.
+        val kept = Today.vault(TodayFacts(toApprove = Waiting(3, urgent = 1), online = false), now)!!
+        assertEquals(Vault("Waiting for fingerprint", "3 waiting", listOf("To decide: 3 waiting.", "As last read. No connection."), 1, true), kept)
+        assertEquals(null, Today.vault(TodayFacts(toApprove = Waiting(0), online = false), now))
+        // "Fingerprint" only when everything counted waits for one here; otherwise the plain label.
+        assertEquals("Waiting for you", Today.vault(TodayFacts(toVerify = Waiting(2), toApprove = Waiting(1, signed = false)), now)!!.label)
         // The unreadable list is said once: by the card, so the line of failed checks leaves it out and names the rest.
         val two = TodayFacts(failed = listOf(Source.APPROVALS, Source.TASKS))
         assertEquals(null, Today.failedLine(TodayFacts(failed = listOf(Source.APPROVALS)), said = setOf(Source.APPROVALS)))
@@ -221,8 +228,20 @@ class TodayTest {
             ),
             now,
         )
-        assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1), facts.toVerify)
-        assertEquals(Waiting(3, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1), facts.toApprove)
+        assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1, signed = false), facts.toVerify)
+        // "returned" is corrected on the web and the HR row has no "can confirm": not everything here waits for a fingerprint.
+        assertEquals(Waiting(3, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1, signed = false), facts.toApprove)
+        assertEquals("Waiting for you", Today.vault(facts, now)!!.label)
+        fun entry(reason: String, hr: HrRow? = null) = WaitingItem("m", reason, About.ATTENDANCE, Approvals.ATTENDANCE, "n", null, null, hr = hr)
+        assertEquals(
+            listOf(true, true, true, false, false, false, false),
+            listOf(
+                entry("approval"), entry("verify"), entry(Approvals.HR_REASON, HrRow(checkoutOnly = false, canConfirm = true)),
+                entry(Approvals.HR_REASON, HrRow(checkoutOnly = false, canConfirm = false)), entry(Approvals.HR_REASON), entry("returned"),
+                entry("approval").copy(doctype = Approvals.PRESENCE, about = null),
+            ).map(Approvals::signedHere),
+        )
+        assertEquals("Waiting for fingerprint", Today.vault(Today.withInbox(TodayFacts(), listOf(entry("approval"), entry("verify")), now), now)!!.label)
         val card = Today.vault(facts, now)!!
         assertEquals("5 waiting", card.figure)
         assertEquals(2, card.urgent)
@@ -274,16 +293,15 @@ class TodayTest {
     }
 
     @Test
-    fun theGreetingFollowsTheClockAndTheCrewLineNeverRepeatsTheFigure() {
-        val day = now.toLocalDate()
-        assertEquals(
-            listOf("Good morning", "Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening"),
-            listOf(0 to 0, 11 to 59, 12 to 0, 16 to 59, 17 to 0, 23 to 59).map { (h, m) -> Today.greeting(day.atTime(h, m)) },
-        )
+    fun theCrewLineNeverRepeatsTheFigureAndTheInitialsAreTheNamesOwn() {
         for (state in TeamState.entries) {
             val line = Today.crewLine(TeamDay(24, 28, state))
-            assertTrue(line, line.startsWith("Workers marked. ") && line.none { it.isDigit() })
+            assertTrue(line, line.startsWith("Marked so far. ") && line.none { it.isDigit() })
         }
-        assertEquals("Workers marked. Sent, with the engineer.", Today.crewLine(TeamDay(24, 28, TeamState.WITH_ENGINEER)))
+        assertEquals("Marked so far. Sent, with the engineer.", Today.crewLine(TeamDay(24, 28, TeamState.WITH_ENGINEER)))
+        assertEquals(
+            listOf("VD", "V", "AB", "ÉL", null, null, null, null),
+            listOf("Vasu Dev", "vasu", "  anil   b. chandra ", "élan lee", null, "", "  ", "person@example.com").map(Today::initials),
+        )
     }
 }

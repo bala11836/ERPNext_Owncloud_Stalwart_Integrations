@@ -376,6 +376,18 @@ object Approvals {
     /** W2, W3: only an attendance entry to approve or to verify (or, H1, to confirm) is opened and decided on the phone. */
     fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE
 
+    /**
+     * Whether the row waits for this person's fingerprint on the phone: an attendance entry to approve or to verify, a
+     * day HR confirms and the server lets this person confirm, or one of the other approvals the phone opens. Not: an
+     * entry returned before 1 December (corrected on the web), an attendance exception or a phone sign-up (opened on the
+     * web), an HR row this person cannot confirm, and an away-day incident (only HR decides it, with its own tool,
+     * which Cockpit does not know about).
+     */
+    fun signedHere(item: WaitingItem): Boolean = when {
+        item.reason == HR_REASON -> opensHere(item) && item.hr?.canConfirm == true
+        else -> opensHere(item) || OtherApprovals.opensHere(item)
+    }
+
     /** W4: the row an alert's mark stands for. */
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 

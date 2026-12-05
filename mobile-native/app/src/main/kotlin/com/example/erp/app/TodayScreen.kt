@@ -6,7 +6,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
@@ -72,24 +83,30 @@ private fun icon(kind: CardKind) = when (kind) {
 
 /**
  * Cockpit, the home screen (design stage 2). What is shown is decided by core `Today` from what the server says
- * exists for this person. From the top: the greeting by the phone's clock, with the site, the date and the time under
- * it and "Online" or "Offline" beside it; the vault card, only when something waits for the person's decision (counts
- * and urgency only, and the button to Inbox) or when that count is not known; the attendance cards (the person's own
- * day, the team's with its bar); "Tasks Today" (counts by kind, never a task's words: the owner, 5 December 2026);
- * then the other cards. A card is one tap to one place; a card whose screen is not built yet is shown but is not a
- * button. Phone: one column. Tablet: two (the vault and attendance at the left, tasks and the rest at the right).
+ * exists for this person. From the top: the first row as the owner's picture of 5 December 2026 has it (the site and
+ * the date in a small line over the title "Cockpit"; at the right the round account button and, where signing in on a
+ * computer is in the build, the round button for it); "Online" or "Offline" and the status line; the vault card, only
+ * when something waits for the person's decision (counts and urgency only, and the button to Inbox) or when that
+ * count is not known; the attendance cards (the person's own day, the team's with its bar); "Tasks Today" (counts by
+ * kind, never a task's words: the owner, 5 December 2026); then the other cards. A card is one tap to one place; a
+ * card whose screen is not built yet is shown but is not a button. Phone: one column. Tablet: two (the vault and
+ * attendance at the left, tasks and the rest at the right). Sections are 20 dp apart, the cards of one section 12.
  * The titles and headlines here are the design's own sizes ([CockpitType]).
  *
- * @param who the person's site, shown under the greeting with the date and the time. No role is shown: the server
- *   gives the app facts about the person (supervises, verifies, approves), never a title to print.
+ * @param who the person's site, in the small line with the date.
  * @param figures the person's figures from the server (`CockpitFigures`), under the cards on the same page.
  * @param figuresQuiet the figures were all read and there are none: only then may "nothing is waiting" be said.
  * @param vault false: this page has no count of what waits (signed in beside a stand-in Inbox), so no vault card.
+ * @param person the signed-in person's name, for the letters on the account button; null: a person glyph.
+ * @param onAccount what the account button opens (More). Null: it is drawn but is not a button.
+ * @param onComputer signing in on a computer. Null (every build today): its button is not drawn, since a button that
+ *   leads nowhere is not allowed; the account button then stays at the right edge.
  */
 @Composable
 fun TodayScreen(
     who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
     figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true, vault: Boolean = true,
+    person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null,
 ) = CockpitType {
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
@@ -100,29 +117,32 @@ fun TodayScreen(
     val tasksOpen = Lead.TASKS in open
     val taskRows = facts.tasks?.takeIf { tasksOpen }?.let(Today::taskRows)
     val tasksUnread = tasksOpen && Source.TASKS in facts.failed
+    // Each of these is one section of the page.
     val top = @Composable {
         if (hero != null) {
             VaultCard(
                 hero.label, hero.figure, hero.lines, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
-                // The count is not known (no connection, or the list could not be read): the card's button reads again.
+                // The count is not known (the list could not be read): the card's button reads again.
                 action = if (hero.open) ("Open Inbox" to { onOpen(Lead.INBOX) }) else ("Try again" to onRefresh), actionIcon = R.drawable.ic_inbox.takeIf { hero.open },
             )
         }
-        for (card in first) TodayCard(card, onOpen, open, facts)
+        if (first.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (card in first) TodayCard(card, onOpen, open, facts) }
     }
     val below = @Composable {
         if (taskRows != null || tasksUnread) TasksCard(taskRows, count = facts.tasks?.takeIf { taskRows != null }?.count, online = facts.online) { onOpen(Lead.TASKS) }
-        for (card in others) TodayCard(card, onOpen, open, facts)
+        if (others.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (card in others) TodayCard(card, onOpen, open, facts) }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
-        // The design's outer margin: 16 on a phone, 24 from a tablet's width on.
-        val margin = if (maxWidth >= 600.dp) 24.dp else Look.Gap
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(margin), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(Look.Section)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CockpitHeader(who, now, facts.online)
-                val (tone, line) = Today.status(facts, now)
-                Status(kind(tone), line)
+                CockpitHeader("$who · ${Format.date(now.toLocalDate())}", person, onAccount, onComputer)
+                // Directly under the first row, on one line where they fit: whether the phone reaches the server, and the status.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    if (facts.online) Pill(StatusKind.OK, "Online") else Pill(StatusKind.NONE, "Offline")
+                    val (tone, line) = Today.status(facts, now)
+                    Status(kind(tone), line)
+                }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let { ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) }
@@ -131,8 +151,8 @@ fun TodayScreen(
             }
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
-                    Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(12.dp)) { top() }
-                    Column(Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(12.dp)) { below() }
+                    Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(Look.Section)) { top() }
+                    Column(Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(Look.Section)) { below() }
                 }
             } else {
                 top()
@@ -143,19 +163,45 @@ fun TodayScreen(
     }
 }
 
+/** The design's outer margin of Cockpit: 16 on a phone, 24 from a tablet's width (600 dp) on. */
+private fun cockpitMargin(width: Dp): Dp = if (width >= 600.dp) 24.dp else 16.dp
+
 /**
- * Cockpit's first row, as the design lays it out: the greeting by the phone's clock (the page's heading); under it the
- * site, the date and the time; and whether the phone reaches the server (a mark and a word). The design's role beside
- * the greeting is left out (the server sends none), and so is its button to sign in on a computer (not offered yet).
+ * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date) over the
+ * large bold title "Cockpit"; at the right, centred on the two lines, the round buttons, 48 dp each: signing in on a
+ * computer (a card-coloured circle with the code glyph; drawn only when [onComputer] is given) and the account (a dark
+ * green circle with the person's letters in white, or a person glyph when no name is held; it opens More, where
+ * signing out and This phone are). With large text the title shrinks to stay on its line; the buttons stay 48 dp, and
+ * the letters keep their size, as a glyph does (the name is read out in full).
  */
 @Composable
-private fun CockpitHeader(who: String, now: LocalDateTime, online: Boolean) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(Today.greeting(now), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Text(listOf(who, Format.date(now.toLocalDate()), Format.time(now)).filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)?, onComputer: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(line, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
+            val title = MaterialTheme.typography.headlineMedium.let { it.copy(fontSize = (it.fontSize.value + 2).sp, lineHeight = (it.lineHeight.value + 3).sp) }
+            Text(
+                "Cockpit", Modifier.semantics { heading() }, style = title, color = Look.Ink, maxLines = 1, softWrap = false,
+                autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = title.fontSize, stepSize = 1.sp),
+            )
         }
-        if (online) Pill(StatusKind.OK, "Online") else Pill(StatusKind.NONE, "Offline")
+        val round = Modifier.size(48.dp)
+        val edge = BorderStroke(Look.LineWidth, Look.Line)
+        if (onComputer != null) {
+            Surface(onComputer, round.semantics { contentDescription = "Computer sign-in" }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
+                Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null) }
+            }
+        }
+        val letters = Today.initials(person)
+        val account = round.semantics { contentDescription = if (letters != null && person != null) "Your account, ${person.trim()}" else "Your account" }
+        val face = @Composable {
+            Box(contentAlignment = Alignment.Center) {
+                if (letters == null) Icon(painterResource(R.drawable.ic_person), contentDescription = null)
+                else Text(letters, Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, maxLines = 1, softWrap = false)
+            }
+        }
+        if (onAccount != null) Surface(onAccount, account, shape = CircleShape, color = Look.VaultTop, contentColor = Look.OnVault, border = edge, content = face)
+        else Surface(account, shape = CircleShape, color = Look.VaultTop, contentColor = Look.OnVault, border = edge, content = face)
     }
 }
 
@@ -189,7 +235,7 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tasks Today", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                if (count != null) Text("$count", style = MaterialTheme.typography.labelMedium, color = Look.Muted)
+                if (count != null) Text("$count", Modifier.semantics { contentDescription = "Tasks that need you today: $count" }, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
             }
             when {
                 rows == null -> Status(if (online) StatusKind.BAD else StatusKind.NONE, "Your tasks could not be read just now.")
@@ -222,11 +268,14 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
  * @param tasks the frame's reading of the person's own tasks and what the bar's Tasks number counts (B51). Null: this
  *   person has no Tasks, so no tasks card.
  * @param onReload "Try again": the frame reads Inbox and Tasks again, as this screen reads the attendance again.
+ * @param person the signed-in person's name and [onAccount] what the account button opens (see [TodayScreen]).
+ * @param clock the phone's clock, asked again every minute.
  */
 @Composable
 fun ServerCockpitScreen(
     server: ServerAttendance, onOpen: (Lead) -> Unit, open: Set<Lead>, figures: ServerCockpit? = null,
     inbox: Reading<List<WaitingItem>>? = null, tasks: Pair<Reading<TaskBook>, List<String>>? = null, onReload: () -> Unit = {},
+    person: String? = null, onAccount: (() -> Unit)? = null, clock: () -> LocalDateTime = LocalDateTime::now,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -241,14 +290,24 @@ fun ServerCockpitScreen(
             }
         }
     }
+    // The clock moves on while the page is open: the date turns at midnight, and what is due today becomes urgent, without a new reading.
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            tick++
+        }
+    }
     val shown = read
-    val now = LocalDateTime.now()
+    val now = remember(tick, shown, inbox, tasks) { clock() }
     // Until the frame's readings have answered too: never a card that says "could not be read" for a reading still on its way.
     if (shown == null || inbox?.done == false || tasks?.first?.done == false) {
         CockpitType {
-            Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(Today.greeting(now), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                Status(StatusKind.WAIT, "Reading your day from the server.")
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CockpitHeader(Format.date(now.toLocalDate()), person, onAccount, null)
+                    Status(StatusKind.WAIT, "Reading your day from the server.")
+                }
             }
         }
         return
@@ -264,5 +323,6 @@ fun ServerCockpitScreen(
     TodayScreen(
         who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open,
         figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet, vault = inbox != null,
+        person = person, onAccount = onAccount,
     )
 }

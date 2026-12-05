@@ -80,6 +80,9 @@ object Look {
     /** Touch targets are at least this tall (gloves, one hand). */
     val Touch = 56.dp
     val Gap = 16.dp
+
+    /** Between the sections of a page (the design: 20 to 24); cards of one section stay 12 apart. */
+    val Section = 20.dp
 }
 
 /**
@@ -112,7 +115,7 @@ private fun type(outdoor: Boolean): Typography {
 @Composable
 fun CockpitType(content: @Composable () -> Unit) {
     val type = MaterialTheme.typography
-    val more = type.bodyMedium.fontSize.value - 15
+    val more = if (LocalPalette.current == Palettes.OUTDOOR) 2 else 0
     MaterialTheme(
         typography = type.copy(
             titleMedium = type.titleMedium.copy(fontSize = (17 + more).sp, lineHeight = (23 + more).sp),

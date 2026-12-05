@@ -47,6 +47,12 @@ class PaletteTest {
             }
             assertTrue("${look.name}: the chip on the vault", Contrast.ratio(look.onVaultChip, look.vaultChip) >= strong)
             assertTrue("${look.name}: the vault's button", Contrast.ratio(look.onVaultAction, look.vaultAction) >= strong)
+            // Cockpit's round account button: the person's letters in the vault's white on its dark green, and its
+            // edge on the page; the button beside it: the ink on a card.
+            assertTrue("${look.name}: the letters on the account button", Contrast.ratio(look.onVault, look.vaultTop) >= strong)
+            assertTrue("${look.name}: the account button's edge on the page", Contrast.ratio(look.line, look.ground) >= 3.0)
+            assertTrue("${look.name}: the glyph on the round button", Contrast.ratio(look.text, look.surface) >= strong)
+            assertTrue("${look.name}: the small line over Cockpit's title", Contrast.ratio(look.muted, look.ground) >= strong)
             assertTrue("${look.name}: the vault's button stands off the vault", Contrast.ratio(look.vaultAction, look.vaultTop) >= 3.0)
             // Design stage 2, the pairs the bar and Cockpit draw. The vault's line on the page (the night look's vault
             // and page are both dark); its chip's line; the number on a place's badge; the bar's selected icon on its

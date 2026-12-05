@@ -233,10 +233,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
         # The frame keeps the list it read: the bar's number is its size, and Cockpit's vault card counts the same list.
-        self.assertIn('val inboxOrder = remember { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }', frame)
+        self.assertIn('val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }', frame)
+        # What the frame keeps is one sign-in's: another server's Inbox or Tasks starts with nothing kept.
+        self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
+        self.assertIn('var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }', frame)
         # Tasks: the frame's one light reading (`mine` alone) is the bar's number and Cockpit's; unreadable: no number.
         self.assertIn('tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })', frame)
-        self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (tasksRead.done) counts.remove(Place.TASKS)', frame)
+        self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)', frame)
         self.assertIn('val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect', frame)
         tasks_server = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
         self.assertIn('fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))', tasks_server)
@@ -693,7 +696,13 @@ class MobileNativeTests(unittest.TestCase):
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
         self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
-                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ },\n                    )', frame)
+                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n                    )', frame)
+        # The button for signing in on a computer is in no real build: the frame never hands Cockpit one, so it is not drawn.
+        self.assertNotIn('onComputer', frame)
+        self.assertIn('if (onComputer != null) {', screen)
+        # The letters on the account button are the name the server gave at sign-in, never the user ID.
+        self.assertIn('person = (now as? Door.In)?.person?.employeeName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn("name?.takeIf { '@' !in it }", rules)
         # Cockpit itself reads neither Inbox nor Tasks.
         self.assertNotRegex(screen, r'ServerInbox|ServerTasks|\.list\(\)|\.book\(\)|ReadOrder')
         # The vault card only when something waits or the count is not known; never "Waiting for fingerprint" then.
@@ -706,8 +715,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(screen, r'"[^"]*\bSign\b[^"]*"')
         # Tasks on Cockpit: counts by kind, never a task's own words.
         self.assertNotRegex(rules.split('data class TasksDay(')[1].split(')')[0], r'String')
-        self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead)', frame)
-        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
+        self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore)', frame)
+        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount, onComputer = { computer = true })', preview)
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -819,7 +828,7 @@ class MobileNativeTests(unittest.TestCase):
         # A mark whose alert arrived again after the reading began is skipped.
         self.assertIn('if ((changedAt[mark] ?: 0L) > known.generation) continue', center)
         # The frame reads the number on every change, after a short wait so a burst is one reading, in order ...
-        self.assertIn('LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload) {', frame)
+        self.assertIn('LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload, inboxLeft) {', frame)
         self.assertIn('if (inboxChanged != 0) delay(INBOX_BURST_MS)', frame)
         self.assertIn('internal const val INBOX_BURST_MS = 500L', frame)
         self.assertLess(frame.index('if (inboxChanged != 0) delay(INBOX_BURST_MS)'), frame.index('val ticket = inboxOrder.start()'))

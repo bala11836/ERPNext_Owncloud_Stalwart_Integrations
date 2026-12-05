@@ -8,24 +8,33 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.example.erp.core.About
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Approvals
+import com.example.erp.core.Format
 import com.example.erp.core.Lead
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Screen
 import com.example.erp.core.TaskBook
+import com.example.erp.core.TodayFacts
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +88,24 @@ class CockpitFrameTest {
     @Volatile
     private var connected = true
 
+    /** Set: one more thing waits, a day for HR to confirm, whose rows (`hr_confirmations`) the server does not answer. */
+    @Volatile
+    private var hrItem = false
+
+    /** Set: `waiting` and `mine` wait until the test lets them go (a reading on its way). */
+    @Volatile
+    private var gate: CountDownLatch? = null
+
+    /** The server's day (`mine`'s `today`) and the phone's, as the frame asks it every minute. */
+    @Volatile
+    private var serverDay: LocalDate = today
+
+    @Volatile
+    private var phoneDay: LocalDate = today
+
+    /** Set: another person signed in, with their own servers (one thing waits, no task). */
+    private var other by mutableStateOf(false)
+
     private fun task(name: String, due: LocalDate) = """
         {"name": "$name", "title": "private-title-$name", "state": "Open", "due_date": "$due", "project": null, "department": "Civil",
          "responsible": "$ME", "responsible_name": "Supervisor B", "assigned_by": "$ME", "assigned_by_name": "$ME", "needs_proof": "", "needs_check": false,
@@ -91,6 +118,7 @@ class CockpitFrameTest {
     private val reader = Transport { method, _, _ ->
         val name = method.substringAfterLast('.')
         calls += name
+        if (name == "waiting" || name == "mine") gate?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         if (!connected) return@Transport Reply.NoConnection("test")
         when (name) {
             "bootstrap" -> Reply.Answer(200, fields = mapOf(
@@ -103,11 +131,11 @@ class CockpitFrameTest {
                 "workers" to (1..28).joinToString(",", "[", "]") { """{"employee": "W$it", "employee_name": "fake-staff$it", "state": "${if (it <= 24) "Draft" else "Not recorded"}", "can_capture": true}""" },
                 "total" to "28", "missing" to "28", "attendance_date" to "$today",
             ))
-            "waiting" -> waitingReply ?: Reply.Answer(200, fields = mapOf("items" to (1..waiting).joinToString(",", "[", "]") {
-                """{"mark": "${"%032x".format(it)}", "reason": "returned", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "private-doc-$it", "waiting_since": "2026-11-28 21:20:00"}"""
-            }))
+            "waiting" -> waitingReply ?: Reply.Answer(200, fields = mapOf("items" to ((1..waiting).map {
+                """{"mark": "${"%032x".format(it)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "private-doc-$it", "waiting_since": "2026-11-28 21:20:00"}"""
+            } + listOfNotNull("""{"mark": "${"%032x".format(99)}", "reason": "hr_confirm", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "private-doc-hr", "waiting_since": "2026-11-28 21:20:00"}""".takeIf { hrItem })).joinToString(",", "[", "]")))
             "mine" -> mineReply ?: Reply.Answer(200, fields = mapOf(
-                "ok" to "true", "level" to "member", "today" to "$today", "counts" to "{}",
+                "ok" to "true", "level" to "member", "today" to "$serverDay", "counts" to "{}",
                 "groups" to """{"overdue": ${(1..overdue).joinToString(",", "[", "]") { task("LATE-$it", today.minusDays(it.toLong())) }}, "today": [${task("NOW-1", today)}], "this_week": [], "later": [], "to_confirm": []}""",
                 "given_by_me" to "[]",
             ))
@@ -122,17 +150,35 @@ class CockpitFrameTest {
 
     private fun reads(name: String) = calls.count { it == name }
 
+    /** The other person's server: one thing waits and no task is theirs. */
+    private val otherReader = Transport { method, args, id ->
+        when (method.substringAfterLast('.')) {
+            "waiting" -> {
+                gate?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Reply.Answer(200, fields = mapOf("items" to """[{"mark": "${"%032x".format(7)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "private-doc-other", "waiting_since": "2026-11-28 21:20:00"}]"""))
+            }
+            "mine" -> {
+                gate?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                Reply.Answer(200, fields = mapOf("ok" to "true", "level" to "member", "today" to "$today", "counts" to "{}", "groups" to """{"overdue": [], "today": [], "this_week": [], "later": [], "to_confirm": []}""", "given_by_me" to "[]"))
+            }
+            else -> reader.call(method, args, id)
+        }
+    }
+
     private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS) {
         forgetServerTasks()
         val attendance = ServerAttendance(reader, none, Tracer())
         val inbox = ServerInbox(reader, none, Tracer())
         val tasks = ServerTasks(reader, none, Tracer())
+        val otherInbox = ServerInbox(otherReader, none, Tracer())
+        val otherTasks = ServerTasks(otherReader, none, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = settings,
-                        attendance = attendance, inbox = inbox, tasks = tasks to ME, screens = screens),
-                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed,
+                        attendance = attendance, inbox = if (other) otherInbox else inbox, tasks = if (other) otherTasks to "other@example.com" else tasks to ME, screens = screens,
+                        person = if (other) null else "Vasu Dev"),
+                    { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed, today = { phoneDay },
                 )
             }
         }
@@ -277,12 +323,213 @@ class CockpitFrameTest {
         show()
         waitFor("Crew Attendance")
         val crew = card("Crew Attendance")
-        assertTrue(crew, "24 / 28" in crew && "Workers marked. Not sent yet." in crew)
+        assertTrue(crew, "24 / 28" in crew && "Marked so far. Not sent yet." in crew)
         assertFalse(crew, "24 of 28" in crew)
-        // The first row: the greeting by the clock, then the site, the date and the time; no title "Cockpit" on the page.
-        reach(compose.onNode(hasText("Good ", substring = true) and !hasClickAction())).assertIsDisplayed()
-        shown("Pretend Site · ${com.example.erp.core.Format.date(today)} · ")
-        assertEquals(0, compose.onAllNodes(hasText("Cockpit") and !isSelectable()).fetchSemanticsNodes().size)
+    }
+
+    /**
+     * The first row as the owner's picture has it: the site and the date in a small line over the title "Cockpit"; at
+     * the right the account button with the real person's letters, which opens More. Signing in on a computer is in
+     * no build, so its button is not drawn.
+     */
+    @Test
+    fun theFirstRowIsThePicturesAndTheAccountButtonOpensMore() {
+        show()
+        waitFor("Crew Attendance")
+        reach(compose.onNode(hasText("Cockpit") and !isSelectable())).assertIsDisplayed()
+        shown("Pretend Site · ${Format.date(today)}")
+        absent("Good ")
+        assertEquals(0, compose.onAllNodesWithContentDescription("Computer sign-in").fetchSemanticsNodes().size)
+        // The letters are a picture of the name: the name itself is what is read out.
+        absent("VD")
+        compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
+        place(Place.MORE).assertIsSelected()
+    }
+
+    /** At double font size the round buttons stay 48 dp and nothing lies over anything; without a name: a person glyph, no letters. */
+    @Test
+    fun theFirstRowAtDoubleFontSizeKeepsItsButtonsAndNothingOverlaps() {
+        var name by mutableStateOf<String?>("Vasu Dev")
+        var computer by mutableStateOf(true)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
+                    TodayScreen("A long site name, Another site", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, person = name, onAccount = {}, onComputer = if (computer) ({}) else null)
+                }
+            }
+        }
+        val px = 48 * compose.density.density
+        val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        val title = compose.onNode(hasText("Cockpit")).fetchSemanticsNode().boundsInRoot
+        val qr = compose.onNodeWithContentDescription("Computer sign-in").fetchSemanticsNode().boundsInRoot
+        val account = compose.onNodeWithContentDescription("Your account, Vasu Dev").fetchSemanticsNode().boundsInRoot
+        for (button in listOf(qr, account)) assertTrue("$button", button.width >= px - 1 && button.height >= px - 1 && button.width <= px + 1)
+        assertTrue("$title $qr $account $root", title.width > 0 && title.right <= qr.left && qr.right <= account.left && account.right <= root.right)
+        // Without that route the account button is alone, at the right edge; without a name it has a glyph and no letters.
+        compose.runOnUiThread { computer = false; name = "person@example.com" }
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithContentDescription("Computer sign-in").fetchSemanticsNodes().size)
+        val alone = compose.onNodeWithContentDescription("Your account").fetchSemanticsNode().boundsInRoot
+        assertTrue("$alone", alone.width >= px - 1 && alone.right >= root.right - 24 * compose.density.density - 1)
+    }
+
+    /** B-1: the connection is lost while the frame holds a list: the vault keeps the count the bar keeps, said as last read. */
+    @Test
+    fun withoutAConnectionTheVaultKeepsTheCountTheBarKeeps() {
+        waiting = 3
+        show()
+        waitFor("3 waiting")
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" }
+        connected = false
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
+        waitFor("Offline")
+        assertEquals(1, compose.onAllNodesWithText("3 waiting").fetchSemanticsNodes().size)
+        shown("As last read. No connection.")
+        shown("Waiting for fingerprint")
+        absent("Not known")
+        assertEquals("Inbox: 3", badge(Place.INBOX))
+        // A reading that fails without a connection: neither says a number any more.
+        arrives()
+        waitFor("Not known")
+        assertEquals(null, badge(Place.INBOX))
+        absent("3 waiting")
+        absent("As last read")
+    }
+
+    /** S-1: Inbox is left before its own reading answered (a decision, then away): the frame reads again, so the old list does not stay. */
+    @Test
+    fun leavingInboxReadsTheListAgain() {
+        waiting = 3
+        show()
+        waitFor("3 waiting")
+        place(Place.INBOX).performClick()
+        waitFor("Attendance to approve")
+        compose.waitForIdle()
+        val before = reads("waiting")
+        // One was decided; the screen's own reading after it never answers (the person is away at once).
+        waiting = 2
+        place(Place.COCKPIT).performClick()
+        waitFor("2 waiting")
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 2" }
+        assertEquals(before + 1, reads("waiting"))
+        // Only leaving Inbox reads: More and back reads nothing.
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
+        waitFor("2 waiting")
+        assertEquals(before + 1, reads("waiting"))
+    }
+
+    /** S-3: a reading the Inbox screen made (after a decision there) is the list Cockpit's vault counts, before any other reading. */
+    @Test
+    fun aReadingOfTheInboxScreenReachesTheVault() {
+        waiting = 3
+        show()
+        waitFor("3 waiting")
+        // One fewer waits (as after a decision); Inbox's own reading says so to the frame.
+        waiting = 2
+        place(Place.INBOX).performClick()
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 2" }
+        compose.waitForIdle()
+        // Every later reading is held back: what Cockpit shows now can only be the Inbox screen's reading.
+        val held = CountDownLatch(1)
+        gate = held
+        try {
+            place(Place.COCKPIT).performClick()
+            waitFor("2 waiting")
+            assertEquals("Inbox: 2", badge(Place.INBOX))
+            absent("3 waiting")
+        } finally {
+            gate = null
+            held.countDown()
+        }
+    }
+
+    /** S-3: HR's part of the list unreadable: no number on the bar, and the vault claims none ("Approvals", "Could not be read"). */
+    @Test
+    fun hrsPartUnreadableMeansNoNumberOnTheBarAndNoneOnTheVault() {
+        hrItem = true
+        show()
+        waitFor("Could not be read")
+        shown("Approvals")
+        assertEquals(null, badge(Place.INBOX))
+        absent("waiting")
+        absent("Waiting for fingerprint")
+        assertTrue(reads("hr_confirmations") >= 1)
+    }
+
+    /** S-3: the kept list and tasks are one sign-in's: another person's servers start with nothing kept. */
+    @Test
+    fun theKeptReadingsAreDroppedWhenAnotherPersonIsSignedIn() {
+        waiting = 3
+        show()
+        waitFor("3 waiting")
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" && badge(Place.TASKS) == "Tasks: 3" }
+        val held = CountDownLatch(1)
+        gate = held
+        try {
+            compose.runOnUiThread { other = true }
+            compose.waitForIdle()
+            // The other person's readings are on their way: nothing of the first person's is shown meanwhile.
+            waitFor("Reading your day from the server.")
+            absent("3 waiting")
+            assertEquals(listOf(null, null), listOf(badge(Place.INBOX), badge(Place.TASKS)))
+            assertEquals(0, compose.onAllNodesWithContentDescription("Your account, Vasu Dev").fetchSemanticsNodes().size)
+        } finally {
+            gate = null
+            held.countDown()
+        }
+        waitFor("1 waiting")
+        compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 1" }
+        assertEquals(null, badge(Place.TASKS))
+        absent("3 waiting")
+    }
+
+    /** S-4: at midnight the tasks are read again (the book is counted on the server's day), so "due today" turns to "overdue". */
+    @Test
+    fun atMidnightTheTasksAreCountedOnTheNewDay() {
+        show()
+        waitFor("2 late")
+        shown("1 today")
+        assertEquals(1, reads("mine"))
+        // A minute passes on the same day: nothing is read.
+        compose.mainClock.advanceTimeBy(61_000)
+        compose.waitForIdle()
+        assertEquals(1, reads("mine"))
+        // The day turns, on the server and on the phone.
+        serverDay = today.plusDays(1)
+        phoneDay = today.plusDays(1)
+        compose.mainClock.advanceTimeBy(61_000)
+        waitFor("3 late")
+        absent("1 today")
+        compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3" }
+        assertEquals(2, reads("mine"))
+    }
+
+    /** S-2: the page's clock moves on every minute: the date turns, and what is due that day becomes urgent, without a reading. */
+    @Test
+    fun theDateAndTheUrgentCountFollowTheClock() {
+        var clock = today.atTime(23, 59)
+        val due = WaitingItem("m", "approval", About.ATTENDANCE, Approvals.ATTENDANCE, "private-doc", null, today.plusDays(1).atTime(9, 0))
+        val attendance = ServerAttendance(reader, none, Tracer())
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ServerCockpitScreen(attendance, onOpen = {}, open = Lead.entries.toSet(), inbox = Reading(true, listOf(due)), clock = { clock }) } }
+        waitFor("1 waiting")
+        shown("Pretend Site · ${Format.date(today)}")
+        absent("urgent")
+        val before = calls.size
+        clock = today.plusDays(1).atTime(0, 0)
+        compose.mainClock.advanceTimeBy(61_000)
+        waitFor("1 urgent")
+        shown("Pretend Site · ${Format.date(today.plusDays(1))}")
+        assertEquals(before, calls.size)
+    }
+
+    /** The count beside "Tasks Today" says what it counts to a screen reader. */
+    @Test
+    fun theCountBesideTasksTodaySaysWhatItCounts() {
+        show()
+        waitFor("Tasks Today")
+        assertEquals(1, compose.onAllNodesWithContentDescription("Tasks that need you today: 3", useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     private fun cockpit(inbox: Reading<List<WaitingItem>>? = null, tasks: Reading<TaskBook>? = null, onOpen: (Lead) -> Unit = {}, onReload: () -> Unit = {}) {

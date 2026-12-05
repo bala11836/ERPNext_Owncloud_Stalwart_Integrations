@@ -151,8 +151,13 @@ class ServerTasksTest {
         show()
         compose.waitForIdle()
         absent("Tasks")
-        signedIn = true
-        // Signed in: Tasks is in the bar (the frame stays where it was, on More).
+        compose.runOnUiThread { signedIn = true }
+        compose.waitForIdle()
+        // Signed in: Tasks is in the bar (the frame stays where it was, on More), and the frame reads the person's own
+        // tasks once for the bar's number (`mine` alone).
+        compose.waitUntil(WAIT_MS) { read.isNotEmpty() }
+        compose.waitForIdle()
+        assertEquals(listOf(Tasks.MINE), read.map { it.method })
         tap("Tasks")
         shown("Order safety helmets")
         // R87: names, never the mail address a user ID is.
@@ -160,9 +165,7 @@ class ServerTasksTest {
         absent("@example.com")
         // The Tasks screen's book: `mine`, `board`, `people`, once each. The frame's own light reading for the bar's
         // number (`mine` alone, made at sign-in while More was shown) is the only other call.
-        assertEquals(listOf(Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE), read.map { it.method }.distinct())
-        assertEquals(listOf(1, 1), listOf(Tasks.BOARD, Tasks.PEOPLE).map { method -> read.count { it.method == method } })
-        assertTrue(read.count { it.method == Tasks.MINE } in 1..2)
+        assertEquals(listOf(Tasks.MINE, Tasks.MINE, Tasks.BOARD, Tasks.PEOPLE), read.map { it.method })
     }
 
     @Test

@@ -419,7 +419,8 @@ fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modi
                     action.second, Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(containerColor = Look.VaultAction, contentColor = Look.OnVaultAction),
                 ) {
-                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(20.dp))
+                    // As large as the words beside it, also at a large font size (a size in sp, not dp).
+                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
                     Text(action.first, style = MaterialTheme.typography.labelLarge)
                 }
             }

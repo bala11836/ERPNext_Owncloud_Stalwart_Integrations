@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -137,12 +138,12 @@ fun ServerInboxScreen(
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
     /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
     hrConfirms: Boolean = false,
-    /** The number of what the list shows, each time it is read (the bar's Inbox number, walk R2); null: not all read. */
-    onCount: (Int?) -> Unit = {},
+    /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
+    count: ReadOrder? = null,
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
     alertMarks: () -> Set<String> = { emptySet() },
     noLongerWaiting: (Set<String>) -> Unit = {},
-    /** Changes when a `remove` took an Inbox alert away while the app is open: the list is read again (b11). */
+    /** The frame's `inboxChanged`: Inbox may have changed while the app is open; the list is read again (b11). */
     refresh: Int = 0,
 ) {
     var version by remember { mutableIntStateOf(0) }
@@ -156,12 +157,17 @@ fun ServerInboxScreen(
     var sending by remember { mutableStateOf(false) }
     // The tap the reading in progress began after, and the one the list on screen was read after.
     val tap by rememberUpdatedState(jump)
-    var startedFor by remember { mutableStateOf<InboxJump?>(null) }
-    var readFor by remember { mutableStateOf<InboxJump?>(null) }
+    // Compared by identity: the same alert tapped again (a reminder twice, or after Back) is an equal jump, and a state
+    // that compares by value would keep the older one, so the new tap would never count as read after it (b13).
+    var startedFor by remember { mutableStateOf<InboxJump?>(null, referentialEqualityPolicy()) }
+    var readFor by remember { mutableStateOf<InboxJump?>(null, referentialEqualityPolicy()) }
+    // Goes up with every reading: the list read for an equal tap is equal to the last one, so it is no key by itself.
+    var readings by remember { mutableIntStateOf(0) }
     LaunchedEffect(version) {
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
+        val ticket = count?.start()
         val (items, failed) = withContext(Dispatchers.IO) {
             // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
             // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept: it may be newer.
@@ -173,11 +179,13 @@ fun ServerInboxScreen(
         hrFailed = failed
         list = items
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
-        onCount(items?.size?.takeIf { !failed })
+        if (ticket != null) count.answer(ticket, items?.size?.takeIf { !failed })
         loaded = true
         readFor = after
+        readings++
     }
-    // Something in Inbox was decided elsewhere while it is on screen: the list is read again, not only the bar's number.
+    // Inbox may have changed while it is on screen (an arrival, a removal, a return to the app): the list is read again,
+    // with the bar's number, so the two agree.
     LaunchedEffect(refresh) { if (refresh != 0) version++ }
     // A new tap: the list is read again, unless the reading under way already began after it.
     LaunchedEffect(jump) {
@@ -187,7 +195,7 @@ fun ServerInboxScreen(
         }
     }
     // Once a reading that began after the tap is in: the row with its mark opens; a mark no longer listed is said.
-    LaunchedEffect(jump, readFor, list, sending) {
+    LaunchedEffect(jump, readings, sending) {
         val asked = jump ?: return@LaunchedEffect
         if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"

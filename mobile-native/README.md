@@ -308,7 +308,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
   that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
   the Inbox list also takes away the alerts of marks it no longer lists (a lost removal), and a removal while the app
-  is open makes the frame read Inbox's number again. Sign-out clears every alert, the reminder and what they remembered.
+  is open makes the frame read Inbox's number (and, with Inbox on screen, its list) again, as an arrival and a return
+  to the app do, after half a second so a burst is one reading. A `remove` whose `seq` is lower than the shown
+  alert's (a late removal of an earlier alert for the same thing) is ignored; a damaged `seq` never removes an alert;
+  a new alert is always shown. Sign-out clears every alert, the reminder and what they remembered.
   The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
   while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
   (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on

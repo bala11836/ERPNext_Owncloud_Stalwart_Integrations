@@ -163,11 +163,11 @@ class MainActivity : FragmentActivity() {
     private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
-    /** Counts the removals of Inbox alerts that came while the app is open: the frame reads Inbox's number again. */
-    private var inboxGone by mutableIntStateOf(0)
-
     /** An alert that arrived while the app is open and unlocked: shown as a line at the top. */
     private var line by mutableStateOf<AlertAction.Show?>(null)
+
+    /** Up by one at each arrival while the app is open and when it comes back to the front: the frame reads Inbox's number again. */
+    private var inboxChanged by mutableIntStateOf(0)
     private var askedForAlerts = false
 
     private fun readAlerts() {
@@ -307,8 +307,9 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
-        AlertCenter.inApp = { alert -> runOnUiThread { line = alert } }
-        AlertCenter.inAppGone = { runOnUiThread { inboxGone++ } }
+        AlertCenter.inApp = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
+        // b11: a `remove` of an Inbox alert while the app is open, quietly: the same reading again.
+        AlertCenter.inAppGone = { runOnUiThread { inboxChanged++ } }
         if (!asking) readLock()
         readSafeNote()
         readAlerts()
@@ -316,6 +317,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Back in front with the app still open: what waits may have changed meanwhile.
+        if (Session.isOpen) inboxChanged++
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -428,7 +431,7 @@ class MainActivity : FragmentActivity() {
                     goItem = goItem,
                     onWent = { goTo = null; goTool = null; goItem = null },
                     line = line?.words,
-                    inboxGone = inboxGone,
+                    inboxChanged = inboxChanged,
                     onLine = { open ->
                         val alert = line
                         line = null

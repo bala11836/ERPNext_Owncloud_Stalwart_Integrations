@@ -198,9 +198,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(".filterKeys { it != Place.INBOX || state.inbox == null }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }\n        inboxCount(items?.size?.takeIf { !failed })', frame)
+        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }\n        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
-        self.assertIn('fun inboxCount(n: Int?) { if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n }', frame)
+        self.assertIn('val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }', frame)
+        # An older answer never overwrites a newer one (review of 460c9ba).
+        self.assertIn('        if (ticket <= used) return\n        used = ticket\n        use(n)', frame)
         # A real build's TestParts has no numbers at all.
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
         # Any other number comes from a screen that only a test build shows.
@@ -209,7 +211,7 @@ class MobileNativeTests(unittest.TestCase):
             self.assertEqual(len(lines), 1, place)
             self.assertIn(owner, lines[0])
         # Inbox's other number is the server's own list (walk R2).
-        self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'onCount = ::inboxCount' in line]), 1)
+        self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'count = inboxOrder' in line]), 1)
         self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 7)
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):
@@ -674,6 +676,37 @@ class MobileNativeTests(unittest.TestCase):
         # Only an attendance entry opens on the phone; no amount is read anywhere.
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
+
+    def test_inbox_follows_every_change_while_the_app_is_open(self):
+        """b9 and b11 (reviews of 460c9ba, d98318e, b87ff11): an arrival, a removal and a return to the app each read
+        Inbox's number and, with Inbox on screen, its list; only while the app is open; a burst is one reading."""
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        inbox = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
+        center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        # The three bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open.
+        self.assertIn('AlertCenter.inApp = { alert -> runOnUiThread { line = alert; inboxChanged++ } }', main)
+        self.assertIn('AlertCenter.inAppGone = { runOnUiThread { inboxChanged++ } }', main)
+        self.assertIn('if (Session.isOpen) inboxChanged++', main)
+        self.assertEqual(main.count('inboxChanged++'), 3)
+        # Both hooks go when the app leaves the front, and the counter reaches the frame.
+        self.assertIn('AlertCenter.inApp = null', main)
+        self.assertIn('AlertCenter.inAppGone = null', main)
+        self.assertIn('inboxChanged = inboxChanged,', main)
+        # AlertCenter tells the open app only while it is unlocked, and never for Inbox's own reconciling.
+        self.assertIn('val inside = inApp?.takeIf { Session.isOpen }', center)
+        self.assertIn('if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()', center)
+        self.assertIn('receive(context, mapOf("kind" to "remove", "mark" to mark), tell = false)', center)
+        # The frame reads the number on every change, after a short wait so a burst is one reading, in order ...
+        self.assertIn('LaunchedEffect(state.inbox, inboxChanged) {', frame)
+        self.assertIn('if (inboxChanged != 0) delay(INBOX_BURST_MS)', frame)
+        self.assertIn('internal const val INBOX_BURST_MS = 500L', frame)
+        self.assertLess(frame.index('if (inboxChanged != 0) delay(INBOX_BURST_MS)'), frame.index('val ticket = inboxOrder.start()'))
+        # ... and Inbox's list is read again on the same changes, so the bar and the list agree.
+        self.assertIn('count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged)', frame)
+        self.assertIn('LaunchedEffect(refresh) { if (refresh != 0) version++ }', inbox)
+        # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
+        self.assertLess(inbox.index('val known = alertMarks()'), inbox.index('server.list(hrConfirms).also'))
 
     def test_an_alert_shows_only_the_apps_own_words_and_decides_nothing(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')

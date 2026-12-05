@@ -228,7 +228,8 @@ fun TasksScreen(
 
     fun add(new: NewTask, again: Boolean = false) {
         // A second tap: while the fingerprint is asked, after the page was left, or on "Add" once the task is locked as sent.
-        if (busy || sending || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
+        // Also while a send from before the place was left still runs: a second one beside it would clear its flag early.
+        if (busy || sending || draft.inFlight || step != TasksStep.ADD || (draft.unanswered != null && !again)) return
         if (again && gap.tooSoon()) return
         // "Try again" sends what was sent, unchecked: a task due "today" retried after midnight is the server's to answer.
         val missing = if (again) null else Tasks.missingNew(me.level, new, today)
@@ -282,10 +283,12 @@ fun TasksScreen(
         step == TasksStep.ADD -> {
             BackHandler(onBack = toList)
             val unanswered = draft.unanswered
+            // A send still running after the place was left counts as sending: read here, so the page redraws when it ends.
+            val adding = sending || draft.inFlight
             if (unanswered != null) {
-                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, sending, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { if (!sending && !draft.inFlight) { draft.done(); toList() } })
+                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, adding, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { if (!adding) { draft.done(); toList() } })
             } else {
-                AddPage(me, people, names, today, online, draft, trouble, busy, sending, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
+                AddPage(me, people, names, today, online, draft, trouble, busy, adding, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
             }
         }
         (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> {

@@ -115,6 +115,8 @@ class ServerTasksTest {
     private var signedIn by androidx.compose.runtime.mutableStateOf(true)
 
     private fun show() {
+        // The draft is one object for all tests: a send an earlier (failed) test left running ends first (its hold ends by itself).
+        while (ServerTaskDraft.inFlight) Thread.sleep(10)
         forgetServerTasks()
         val server = ServerTasks(reader, writer, Tracer())
         compose.setContent {
@@ -330,16 +332,24 @@ class ServerTasksTest {
         assertTrue("locked before the answer", ServerTaskDraft.unanswered != null)
         tap("Tasks")
         tap("New task")
-        shown(NO_ANSWER)
+        // The first request is still on its way: the page says so, and neither Try again nor Discard does anything.
+        shown("Sending. Wait for the answer.")
+        absent(NO_ANSWER)
         assertEquals("nothing to type in", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         absent("Add with your fingerprint")
-        // The first request is still on its way: Discard waits.
+        pastTheGap()
+        tap("Try again with your fingerprint")
         tap("Discard")
         compose.waitForIdle()
+        assertEquals("no second send beside the first", 1, sent.size)
+        assertEquals("no fingerprint asked for it", 1, signed.size)
         assertTrue("not discarded while on its way", ServerTaskDraft.unanswered != null)
-        shown(NO_ANSWER)
+        shown("Sending. Wait for the answer.")
         release.countDown()
-        compose.waitUntil(WAIT_MS) { !ServerTaskDraft.inFlight }
+        // The send ends: the page turns by itself to "no answer", and Try again is the same request.
+        shown(NO_ANSWER)
+        absent("Sending. Wait for the answer.")
+        assertTrue("the send ended", !ServerTaskDraft.inFlight)
         pastTheGap()
         tap("Try again with your fingerprint")
         shown("Added. It is in the list of Worker A.")

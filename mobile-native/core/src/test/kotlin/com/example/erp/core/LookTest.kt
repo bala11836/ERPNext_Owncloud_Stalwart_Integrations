@@ -13,7 +13,7 @@ class PaletteTest {
         assertEquals(21.0, Contrast.ratio(0x000000, 0xFFFFFF), 0.01)
         assertEquals(1.0, Contrast.ratio(0x777777, 0x777777), 0.001)
         assertEquals(4.54, Contrast.ratio(0x767676, 0xFFFFFF), 0.01) // the well-known "just passes AA" grey
-        assertEquals(Contrast.ratio(0x0B4F9E, 0xFFFFFF), Contrast.ratio(0xFFFFFF, 0x0B4F9E), 0.0)
+        assertEquals(Contrast.ratio(0x0D3B2E, 0xFFFFFF), Contrast.ratio(0xFFFFFF, 0x0D3B2E), 0.0)
     }
 
     /** Every text and status colour against every background it can sit on, in every look. */
@@ -25,6 +25,8 @@ class PaletteTest {
                 assertTrue("${look.name}: $name on the page", Contrast.ratio(ink, look.ground) >= strong)
                 assertTrue("${look.name}: $name on a card", Contrast.ratio(ink, look.surface) >= strong)
                 assertTrue("${look.name}: $name on a highlight", Contrast.ratio(ink, look.soft) >= 4.5)
+                assertTrue("${look.name}: $name on the bar of places", Contrast.ratio(ink, look.navSurface) >= strong)
+                assertTrue("${look.name}: $name on a track", Contrast.ratio(ink, look.track) >= strong)
             }
             // A status on its own tint (pills and notices) stays as readable as on the page.
             for ((ink, tint) in listOf(look.ok to look.okSoft, look.warn to look.warnSoft, look.bad to look.badSoft)) {
@@ -36,7 +38,26 @@ class PaletteTest {
             assertTrue("${look.name}: the selected bar label", Contrast.ratio(look.accent, look.surface) >= strong)
             assertTrue("${look.name}: lines on the page", Contrast.ratio(look.line, look.ground) >= 3.0)
             assertTrue("${look.name}: lines on a card", Contrast.ratio(look.line, look.surface) >= 3.0)
+            assertTrue("${look.name}: lines on the bar of places", Contrast.ratio(look.line, look.navSurface) >= 3.0)
+            assertTrue("${look.name}: lines on a track", Contrast.ratio(look.line, look.track) >= 3.0)
+            // The vault is a gradient: its words must be readable at both ends of it.
+            for (vault in listOf(look.vaultTop, look.vaultBottom)) {
+                assertTrue("${look.name}: text on the vault", Contrast.ratio(look.onVault, vault) >= strong)
+                assertTrue("${look.name}: the second line on the vault", Contrast.ratio(look.onVaultMuted, vault) >= strong)
+            }
+            assertTrue("${look.name}: the chip on the vault", Contrast.ratio(look.onVaultChip, look.vaultChip) >= strong)
+            assertTrue("${look.name}: the vault's button", Contrast.ratio(look.onVaultAction, look.vaultAction) >= strong)
+            assertTrue("${look.name}: the vault's button stands off the vault", Contrast.ratio(look.vaultAction, look.vaultTop) >= 3.0)
         }
+    }
+
+    /** The values the design's own colours failed with, replaced by ones that pass; a change back fails here by name. */
+    @Test
+    fun theReplacedDesignColoursStay() {
+        assertEquals(0x525A66, Palettes.LIGHT.line)
+        assertEquals(0x7B8596, Palettes.DARK.line)
+        assertEquals(listOf<Long>(0x0D372B, 0x472400, 0x5A0E0E), listOf(Palettes.DARK.okSoft, Palettes.DARK.warnSoft, Palettes.DARK.badSoft))
+        assertEquals(0xFCE0E0, Palettes.OUTDOOR.badSoft)
     }
 
     /** Ok and failed must differ in lightness too, so they are told apart without seeing red and green. */

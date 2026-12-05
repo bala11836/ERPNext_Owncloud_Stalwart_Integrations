@@ -1,6 +1,8 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -9,9 +11,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
@@ -45,26 +49,48 @@ object Look {
 
     /** Thin lines; heavy ones in Outdoor mode. */
     val LineWidth: Dp @Composable get() = if (LocalPalette.current == Palettes.OUTDOOR) 2.dp else 1.dp
-    val Corner = 16.dp
+
+    /** Cards lift off the page by a soft shadow in the day look only; night and Outdoor rely on the line. */
+    val Shadow: Dp @Composable get() = if (LocalPalette.current == Palettes.LIGHT) 2.dp else 0.dp
+
+    /** The corner of a card. */
+    val Corner = 22.dp
+
+    /** The corner of a small control inside a card (an icon tile), and of a status chip. */
+    val Control = 12.dp
+    val Chip = 8.dp
 
     /** Touch targets are at least this tall (gloves, one hand). */
     val Touch = 56.dp
     val Gap = 16.dp
 }
 
-/** Sizes in sp, so every text also follows the font size the person set on the phone. Outdoor is a step larger and heavier. */
+/**
+ * Sizes in sp, so every text also follows the font size the person set on the phone. Outdoor is a step larger and heavier.
+ * The phone's own sans-serif, nothing bundled; digits of one width, so amounts and counts line up.
+ */
 private fun type(outdoor: Boolean): Typography {
     val more = if (outdoor) 2 else 0
     val body = if (outdoor) FontWeight.Medium else FontWeight.Normal
+    val base = TextStyle(fontFamily = FontFamily.SansSerif, fontFeatureSettings = "tnum")
     return Typography(
-        headlineMedium = TextStyle(fontSize = (30 + more).sp, lineHeight = (36 + more).sp, fontWeight = FontWeight.ExtraBold),
-        titleMedium = TextStyle(fontSize = (19 + more).sp, lineHeight = (26 + more).sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = TextStyle(fontSize = (17 + more).sp, lineHeight = (25 + more).sp, fontWeight = body),
-        bodyMedium = TextStyle(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),
-        labelLarge = TextStyle(fontSize = (18 + more).sp, lineHeight = (24 + more).sp, fontWeight = FontWeight.SemiBold),
-        labelMedium = TextStyle(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold),
+        headlineMedium = base.copy(fontSize = (30 + more).sp, lineHeight = (36 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.025).em),
+        titleMedium = base.copy(fontSize = (19 + more).sp, lineHeight = (26 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em),
+        bodyLarge = base.copy(fontSize = (17 + more).sp, lineHeight = (25 + more).sp, fontWeight = body),
+        bodyMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),
+        labelLarge = base.copy(fontSize = (18 + more).sp, lineHeight = (24 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em),
+        labelMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.01.em),
     )
 }
+
+/** Material's own parts (dialogs, fields, menus) take their corners from here: chip, control, card, vault, sheet. */
+private val shapes = Shapes(
+    extraSmall = RoundedCornerShape(Look.Chip),
+    small = RoundedCornerShape(Look.Control),
+    medium = RoundedCornerShape(Look.Corner),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
 
 /** Wallpaper colours are deliberately not used: a status colour must mean the same, with the same contrast, on every phone. */
 @Composable
@@ -72,6 +98,8 @@ fun ErpTheme(palette: Palette, content: @Composable () -> Unit) {
     val scheme = (if (palette == Palettes.DARK) darkColorScheme() else lightColorScheme()).copy(
         primary = palette.accent.color,
         onPrimary = palette.onAccent.color,
+        primaryContainer = palette.soft.color,
+        onPrimaryContainer = palette.text.color,
         // The bar's selected label is drawn in "secondary": the accent, which LookTest holds to 7:1 (10:1 outdoors) on a
         // card; Material's own purple-grey failed outdoors (walk F15).
         secondary = palette.accent.color,
@@ -84,12 +112,18 @@ fun ErpTheme(palette: Palette, content: @Composable () -> Unit) {
         onSurface = palette.text.color,
         surfaceVariant = palette.surface.color,
         onSurfaceVariant = palette.muted.color,
+        surfaceContainerLow = palette.navSurface.color,
         surfaceContainer = palette.surface.color,
+        surfaceContainerHigh = palette.track.color,
         outline = palette.line.color,
+        // Material's hairlines too: the design's own pale hairline fails 3:1, so they take the tested line.
+        outlineVariant = palette.line.color,
         error = palette.bad.color,
         onError = palette.ground.color,
+        errorContainer = palette.badSoft.color,
+        onErrorContainer = palette.text.color,
     )
     CompositionLocalProvider(LocalPalette provides palette) {
-        MaterialTheme(colorScheme = scheme, typography = type(palette == Palettes.OUTDOOR), content = content)
+        MaterialTheme(colorScheme = scheme, typography = type(palette == Palettes.OUTDOOR), shapes = shapes, content = content)
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -94,8 +95,8 @@ fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
 /** A short status word in a rounded tint, always with its mark, so it never depends on colour alone. */
 @Composable
 fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(50), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = kind.color()) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(modifier, shape = RoundedCornerShape(Look.Chip), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = kind.color()) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(kind.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Text(word, style = MaterialTheme.typography.labelMedium)
         }
@@ -109,7 +110,7 @@ fun Pill(kind: StatusKind, word: String, modifier: Modifier = Modifier) {
 @Composable
 fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), color = kind.tint(), border = BorderStroke(Look.LineWidth, kind.color()), contentColor = Look.Ink) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+        Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
             Text(text, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
         }
@@ -191,8 +192,8 @@ fun RowCard(
     val border = BorderStroke(if (selected) 2.dp else Look.LineWidth, if (selected) Look.Accent else Look.Line)
     val color = if (selected) Look.Soft else Look.Surface
     val inside = @Composable {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(46.dp).background(if (selected) Look.Surface else Look.Soft, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+        Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).background(if (selected) Look.Surface else Look.Soft, RoundedCornerShape(Look.Control)), contentAlignment = Alignment.Center) {
                 Icon(painterResource(icon), contentDescription = null, tint = Look.Accent)
             }
             // The title keeps the card's full width; the pill shares the smaller second line.
@@ -202,8 +203,10 @@ fun RowCard(
                     if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                     if (pill != null) Pill(pill.first, pill.second)
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                    // The pill sits at the right of the line; when the two do not fit side by side it moves under the text,
+                    // so a long pill never squeezes the text away.
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                        Text(text, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                         Pill(pill.first, pill.second)
                     }
                 }
@@ -211,8 +214,8 @@ fun RowCard(
         }
     }
     val size = modifier.fillMaxWidth().heightIn(min = Look.Touch)
-    if (onClick != null) Surface(onClick, size, shape = shape, border = border, color = color, contentColor = Look.Ink, content = inside)
-    else Surface(size, shape = shape, border = border, color = color, contentColor = Look.Ink, content = inside)
+    if (onClick != null) Surface(onClick, size, shape = shape, border = border, color = color, contentColor = Look.Ink, shadowElevation = Look.Shadow, content = inside)
+    else Surface(size, shape = shape, border = border, color = color, contentColor = Look.Ink, shadowElevation = Look.Shadow, content = inside)
 }
 
 /**
@@ -229,15 +232,15 @@ fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: ()
 
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink) {
-        Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }
 
 /** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
 @Composable
 fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Corner)) {
+    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = CircleShape) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         if (forward) Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.padding(start = 10.dp))
     }
@@ -250,7 +253,7 @@ fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
     OutlinedButton(
         onClick,
         modifier.fillMaxWidth().heightIn(min = Look.Touch),
-        shape = RoundedCornerShape(Look.Corner),
+        shape = CircleShape,
         border = BorderStroke(2.dp, ink),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
     ) {

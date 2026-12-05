@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
@@ -94,6 +95,7 @@ class ScreensTest {
                         removeAll = { alertCalls += "remove all" },
                         remind = { alertCalls += "remind" },
                         seen = { seenCalls += it },
+                        registerAgain = { alertCalls += "register again" },
                     ),
                     goTo = goTo,
                     goTool = goTool,
@@ -1218,6 +1220,115 @@ class ScreensTest {
         shown("Machinery working waiting")
         checkLayout("ring page, outdoor, double font")
         reach(compose.onNode(hasText("Remind me in 2 hours") and hasClickAction())).assertIsDisplayed()
+    }
+
+    /** b11: a real build has no "Remind me" yet (handbook 4.13): its full page stops the ringing instead. */
+    @Test
+    fun theFullPageOfARealBuildOffersOpenAndStopButNoReminder() {
+        val taps = mutableListOf<String>()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { RingPage("Attendance waiting", remind = false, onOpen = { taps += "open" }, onRemind = { taps += "stop" }) } }
+        shown("Attendance waiting")
+        absent("Remind me")
+        absent("Approve")
+        tap("Stop")
+        tap("Open")
+        assertEquals(listOf("stop", "open"), taps)
+        checkLayout("ring page, real build")
+    }
+
+    /** b11: whether the server took this phone for the person's alerts; never the address. */
+    @Test
+    fun aRealBuildsAlertsScreenSaysThisPhoneIsNotRegisteredYetAndNeverShowsTheAddress() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, address = "delivery-address-for-tests", registered = false))
+        tool(Tool.ALERTS)
+        shown(NOT_REGISTERED)
+        absent(REGISTERED)
+        absent("delivery-address-for-tests")
+        // No "Remind me" in a real build yet, so the screen promises none.
+        absent("Remind me")
+        shown("While something waits, you are reminded of it.")
+        checkLayout("alerts, real build, not registered")
+    }
+
+    @Test
+    fun notRegisteredYetOffersTryAgain() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, address = "delivery-address-for-tests", registered = false))
+        tool(Tool.ALERTS)
+        tap("Try again")
+        assertEquals(listOf("register again"), alertCalls)
+    }
+
+    /** Second review of b87ff11: Google gave no address at all: its own words, and "Try again" asks once more. */
+    @Test
+    fun aPhoneThatGetsNoAlertAddressFromGoogleSaysSoAndOffersTryAgain() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, registered = false, noAddress = true))
+        tool(Tool.ALERTS)
+        shown(NO_ADDRESS)
+        absent(NOT_REGISTERED)
+        absent(REGISTERED)
+        tap("Try again")
+        assertEquals(listOf("register again"), alertCalls)
+        checkLayout("alerts, no address from Google")
+    }
+
+    /** A settings page that did not open is said under the part whose button it was, nowhere else. */
+    @Test
+    fun aSettingsPageThatDidNotOpenIsSaidUnderItsOwnPart() {
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, onTop = false, noPage = Fix.ON_TOP))
+        tool(Tool.ALERTS)
+        compose.onAllNodesWithText("did not open a settings page", substring = true).assertCountEquals(1)
+    }
+
+    /** The note belongs to its part: where that part is not shown, neither is the note. */
+    @Test
+    fun aSettingsPageNoteGoesWithItsPart() {
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, onTop = true, noPage = Fix.ON_TOP))
+        tool(Tool.ALERTS)
+        absent("did not open a settings page")
+    }
+
+    @Test
+    fun theAlertsScreenSaysThisPhoneGetsTheAlertsOnceRegistered() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, registered = true))
+        tool(Tool.ALERTS)
+        shown(REGISTERED)
+        absent(NOT_REGISTERED)
+    }
+
+    /** Nobody signed in: neither line (a build without the alert service already says it is not connected). */
+    @Test
+    fun theAlertsScreenSaysNothingOfRegistrationWhileNobodyIsSignedIn() {
+        show(Palettes.LIGHT, testBuild = false, alerts = AlertsView(connected = true, registered = null))
+        tool(Tool.ALERTS)
+        absent(REGISTERED)
+        absent(NOT_REGISTERED)
+    }
+
+    /** b11: the maker's own battery rules: its steps, whether optimisation is on, and the closest settings page. */
+    @Test
+    fun theAlertsScreenGivesASamsungItsStepsForAClosedAppAndTheBatteryState() {
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, maker = com.example.erp.core.Maker.SAMSUNG, batteryFree = false))
+        tool(Tool.ALERTS)
+        shown("WHEN THE APP IS CLOSED")
+        shown("\"Deep sleeping apps\"")
+        shown("Battery: Android's battery optimisation is on for this app.")
+        absent("Autostart")
+        tap("Open this app's settings")
+        assertEquals(listOf("fix BATTERY"), alertCalls)
+        absent("did not open a settings page")
+        // Never a promise that alerts will arrive.
+        absent("will work")
+        checkLayout("alerts, Samsung, battery optimised")
+    }
+
+    @Test
+    fun theAlertsScreenGivesAXiaomiItsStepsAndSaysWhenNoSettingsPageOpened() {
+        show(Palettes.LIGHT, alerts = AlertsView(connected = true, maker = com.example.erp.core.Maker.XIAOMI, batteryFree = true, noPage = Fix.BATTERY))
+        tool(Tool.ALERTS)
+        shown("switch Autostart on")
+        shown("Battery: Android's battery optimisation is off for this app.")
+        shown("This phone did not open a settings page. Open Settings, then Apps, then this app, by hand.")
+        absent("Deep sleeping apps")
     }
 
     @Test

@@ -549,9 +549,12 @@ class MobileNativeTests(unittest.TestCase):
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
         # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
         # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
-        # clock, the time since boot, the boot count): numbers only.
+        # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
+        # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+        self.assertIn('putString(ALERTS_FOR, told(address))', account)
+        self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
         # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
         self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
@@ -559,7 +562,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
         # Fingerprints of what waits and of chats with something unread, and two plain counts: nothing readable.
-        self.assertEqual(sorted(set(re.findall(r'put\w+\("(\w+)"', kotlin['AlertCenter.kt']))), ['chats', 'deciding', 'mails', 'notices', 'rejected'])
+        self.assertEqual(sorted(set(re.findall(r'put\w+\("(\w+)"', kotlin['AlertCenter.kt']))), ['chats', 'deciding', 'mails', 'notices', 'rejected', 'seqs', 'work'])
         self.assertEqual(re.findall(r'getSharedPreferences\("(\w+)"', kotlin['MainActivity.kt']), ['display'])
         seal = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Seal.kt').read_text(encoding='utf-8')
         self.assertIn('"AES/GCM/NoPadding"', seal)
@@ -772,6 +775,48 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
 
+    def test_inbox_follows_every_change_while_the_app_is_open(self):
+        """b9 and b11 (reviews of 460c9ba, d98318e, b87ff11): an arrival, a removal and a return to the app each read
+        Inbox's number and, with Inbox on screen, its list; only while the app is open; a burst is one reading."""
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        inbox = (KOTLIN / 'ServerInbox.kt').read_text(encoding='utf-8')
+        center = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        # The three bumps, in MainActivity: an arrival, a removal (b11), a return with the app still open.
+        self.assertIn('private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }', main)
+        self.assertIn('private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }', main)
+        self.assertIn('AlertCenter.inApp = inApp\n', main)
+        self.assertIn('AlertCenter.inAppGone = inAppGone\n', main)
+        self.assertIn('if (Session.isOpen) inboxChanged++', main)
+        self.assertEqual(main.count('inboxChanged++'), 3)
+        # Both hooks go when the app leaves the front, and the counter reaches the frame.
+        # Only its own: an older activity instance stopping late cannot clear a newer one's hooks.
+        self.assertIn('if (AlertCenter.inApp === inApp) AlertCenter.inApp = null', main)
+        self.assertIn('if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null', main)
+        self.assertEqual(main.count('AlertCenter.inApp = null'), 1)
+        self.assertEqual(main.count('AlertCenter.inAppGone = null'), 1)
+        self.assertIn('inboxChanged = inboxChanged,', main)
+        # AlertCenter tells the open app only while it is unlocked, and never for Inbox's own reconciling.
+        self.assertIn('val inside = inApp?.takeIf { Session.isOpen }', center)
+        self.assertIn('if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()', center)
+        self.assertIn('receive(context, listOfNotNull("kind" to "remove", "mark" to mark, known.seqs[mark]?.let { "seq" to it.toString() }).toMap(), tell = false)', center)
+        # A mark whose alert arrived again after the reading began is skipped.
+        self.assertIn('if ((changedAt[mark] ?: 0L) > known.generation) continue', center)
+        # The frame reads the number on every change, after a short wait so a burst is one reading, in order ...
+        self.assertIn('LaunchedEffect(state.inbox, inboxChanged) {', frame)
+        self.assertIn('if (inboxChanged != 0) delay(INBOX_BURST_MS)', frame)
+        self.assertIn('internal const val INBOX_BURST_MS = 500L', frame)
+        self.assertLess(frame.index('if (inboxChanged != 0) delay(INBOX_BURST_MS)'), frame.index('val ticket = inboxOrder.start()'))
+        # ... and Inbox's list is read again on the same changes, so the bar and the list agree.
+        self.assertIn('count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,\n', frame)
+        # After the same short wait (a burst is one reading), and not for a change from before Inbox was opened.
+        self.assertIn('val initial = remember { refresh }', inbox)
+        self.assertIn('if (refresh != initial) {\n            delay(INBOX_BURST_MS)\n            version++', inbox)
+        # A failed re-read keeps the list on screen.
+        self.assertIn('val kept = items == null && list != null', inbox)
+        # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
+        self.assertLess(inbox.index('val known = alertMarks()'), inbox.index('server.list().also'))
+
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).
         screen = (KOTLIN / 'ServerApprovals.kt').read_text(encoding='utf-8')
@@ -812,8 +857,13 @@ class MobileNativeTests(unittest.TestCase):
         # A test build's reminder waits minutes, and its button says so (walk F8): AlertCenter's own remindShort().
         remind = 'remindShort()'
         self.assertEqual(re.findall(r'\.addAction\(0, ("[\w ]+"|[\w.]+\([\w.]*\)), (\w+)\(', center),
-                         [('"Stop"', 'tap'), ('"Open"', 'open'), ('"Approve"', 'open'), ('"Reject"', 'open'), (remind, 'tap'), ('"Open"', 'open'), (remind, 'tap')])
-        self.assertEqual(center.count('.addAction('), 7)
+                         [('"Stop"', 'tap'), ('"Open"', 'open'), ('"Approve"', 'open'), ('"Reject"', 'open'), (remind, 'tap'), ('"Open"', 'open'), (remind, 'tap'),
+                          ('"Open"', 'open'), ('"Stop"', 'tap')])
+        self.assertEqual(center.count('.addAction('), 9)
+        # A real build offers no reminder yet (handbook 4.13; cleanup 2.27a, 2.33c): its banner and page say "Stop".
+        self.assertIn('fun remindOffered(): Boolean = offerRemind', center)
+        self.assertIn('internal var offerRemind = BuildConfig.DEBUG', center)
+        self.assertIn('remindOffered() -> builder.addAction(0, "Open"', center)
         # The reminder's button is the rules' own sentence with the set hours: "Remind in 2 hours" by default.
         self.assertIn('fun remindShort(hours: Int = AppSettings.DEFAULTS.remindHours): String = "Remind in ${hours(hours)}"', rules)
         self.assertIn('private fun hours(n: Int) = if (n == 1) "1 hour" else "$n hours"', rules)
@@ -864,9 +914,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (goTo in places && (goTool == null || goTool in tools)) {', frame)
         # Mail lives under More: a mail alert names More and its Mail screen, and only these fixed places are named.
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertIn('Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL }', main)
-        self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null)', main))), ['Place.CHAT', 'Place.INBOX', 'Place.MORE', 'null'])
-        self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null)', main))), ['Tool.MAIL', 'null'])
+        # b11: one map from an alert's lead to its place, in the frame; MainActivity only follows it.
+        self.assertIn('Lead.MAIL -> Place.MORE to Tool.MAIL', frame)
+        self.assertIn('val (place, tool) = alertPlace(lead)', main)
+        self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null|place)', main))), ['Place.INBOX', 'null', 'place'])
+        self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null|tool)', main))), ['null', 'tool'])
         self.assertIn('tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8') + (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8')

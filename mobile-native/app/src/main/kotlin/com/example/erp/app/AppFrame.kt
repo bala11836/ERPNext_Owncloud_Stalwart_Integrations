@@ -96,6 +96,20 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
 /** Whether a build of this kind has the place at all (modules and roles aside). */
 fun Place.shownIn(testBuild: Boolean) = !testOnly || testBuild
 
+/**
+ * Where a tapped alert leads ([Lead] of its slot): the place and, for a screen behind More, that screen. Mail lives
+ * under More (owner, 29 Nov). The frame then opens it, or says why it cannot ([WEB_FOR_NOW], [NOT_FOR_YOU]).
+ */
+fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
+    Lead.INBOX -> Place.INBOX to null
+    Lead.CHAT -> Place.CHAT to null
+    Lead.TASKS -> Place.TASKS to null
+    Lead.MAIL -> Place.MORE to Tool.MAIL
+    Lead.MY_ATTENDANCE -> Place.MORE to Tool.ATTENDANCE
+    Lead.MY_TEAM, Lead.TEAM_RECORDS -> Place.MORE to Tool.TEAM
+    Lead.FACES -> Place.MORE to Tool.FACES
+}
+
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
 const val WEB_FOR_NOW = "Open this on the web for now."
 
@@ -273,6 +287,9 @@ internal fun markByFace(door: com.example.erp.core.Door?): Boolean = (door as? c
 /** How long the line of an alert stays at the top of the open app. */
 private const val LINE_MS = 15_000L
 
+/** How long the frame waits after a change in Inbox before reading its number, so a burst of signals is one reading. */
+internal const val INBOX_BURST_MS = 500L
+
 /**
  * The frame around every screen: a bottom bar on a phone, a side rail on a tablet or a phone turned sideways,
  * chosen by the window's width.
@@ -303,7 +320,8 @@ fun AppFrame(
     onLine: (open: Boolean) -> Unit = {},
     /**
      * Goes up by one each time Inbox may have changed while the app is open: something arrived ([line]'s alert, by
-     * each arrival, never by its words) or the app came back to the front. The bar's Inbox number is read again.
+     * each arrival, never by its words), a `remove` took an Inbox alert away (b11), or the app came back to the front.
+     * The bar's Inbox number and, with Inbox on screen, its list are read again.
      */
     inboxChanged: Int = 0,
     onSettings: (AppSettings) -> Unit = {},
@@ -375,6 +393,8 @@ fun AppFrame(
             if (state.testBuild) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.INBOX]?.let { counts[Place.INBOX] = it }
             return@LaunchedEffect
         }
+        // A burst of signals (several arrivals or removals at once) is one reading: each new one restarts this wait.
+        if (inboxChanged != 0) delay(INBOX_BURST_MS)
         if (firstRead) counts.remove(Place.INBOX)
         firstRead = false
         val ticket = inboxOrder.start()
@@ -485,7 +505,7 @@ fun AppFrame(
                 }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder,
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                     )

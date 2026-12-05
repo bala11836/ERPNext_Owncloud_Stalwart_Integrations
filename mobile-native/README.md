@@ -385,8 +385,28 @@ tap leads to a finished screen. This folder currently holds the foundation every
   entry, the in-app line, the full page) says "Open this on the web for now." with "Open the web" (the server in the
   phone's browser) and "OK", instead of opening nothing; a place this person's roles or modules hide says "This is
   not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
-  The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
-  reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
+  The tests arrive through the phone's alarm service, so they also come when the app was closed. The phone cannot ask
+  "what waits for me" before a reminder rings again, so "Remind me" stays in test builds: a real build's full page and
+  banner offer "Open" and "Stop" (stop the ringing; the alert stays in the list), and the server's own reminders come.
+  **Where each kind of signal leads (b11):** `approval`, `verify` and `returned` with one thing waiting open that item
+  in Inbox by its mark (an attendance entry opens on the phone, "Returned: correct it" explains itself and offers the
+  web, other kinds offer the web); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a
+  normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
+  that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
+  the Inbox list also takes away the alerts of marks it no longer lists (a lost removal; never one whose alert arrived
+  again while the list was being read), and a removal while the app
+  is open makes the frame read Inbox's number (and, with Inbox on screen, its list) again, as an arrival and a return
+  to the app do, after half a second so a burst is one reading. When such a later reading fails, the list on screen
+  stays with a notice that it could not be read again and "Read it again" (the bar shows no number); only a first
+  reading that fails says "Nothing could be read". A `remove` whose `seq` is lower than the highest kept for the shown
+  alert (a late removal of an earlier alert for the same thing) is ignored; the kept `seq` never goes down (an older
+  alert arriving late, or one without `seq`, leaves it); a damaged `seq` never removes an alert;
+  a new alert is always shown. Sign-out clears every alert, the reminder and what they remembered.
+  The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
+  while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
+  (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on
+  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings; the restricted
+  battery question is not used). It never promises that alerts will arrive.
 - **The app's own sign-in key (P82, sir's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
   data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
   `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
@@ -494,7 +514,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (626), Android lint with warnings as errors, the app's screen, connection and sign-in tests (648, one of them skipped) and a
+runs the rules module's unit tests (634), Android lint with warnings as errors, the app's screen, connection and sign-in tests (682, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

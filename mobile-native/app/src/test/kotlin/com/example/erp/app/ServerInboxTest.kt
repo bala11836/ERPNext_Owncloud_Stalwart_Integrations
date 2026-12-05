@@ -18,6 +18,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.About
+import com.example.erp.core.AlertAction
+import com.example.erp.core.AlertState
+import com.example.erp.core.Alerts
 import com.example.erp.core.Approvals
 import com.example.erp.core.NO_ANSWER
 import com.example.erp.core.Palettes
@@ -131,7 +134,7 @@ class ServerInboxTest {
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
-            Approvals.WAITING -> listReply ?: Reply.Answer(200, fields = mapOf("items" to items(newOneFromRead?.let { n -> read.count { it.method == Approvals.WAITING } >= n } == true), "count" to "3"))
+            Approvals.WAITING -> run { duringWaiting?.invoke(); listReply } ?: Reply.Answer(200, fields = mapOf("items" to items(newOneFromRead?.let { n -> read.count { it.method == Approvals.WAITING } >= n } == true), "count" to "3"))
             Approvals.ENTRY -> when (args["name"]) {
                 "FAE-2" -> entry("FAE-2", "Worker Two", review = true, verifies = false, revision = revision)
                 "FAE-3" -> entry("FAE-3", "Worker Three", review = false, verifies = true, revision = 5)
@@ -168,16 +171,35 @@ class ServerInboxTest {
     }
 
     private var goTo by mutableStateOf<Place?>(null)
+    private var goTool by mutableStateOf<Tool?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
+
+    /** The marks the phone has alerts for, as Inbox asks before each reading; and what it said no longer waits. */
+    @Volatile
+    private var alertMarks = emptySet<String>()
+    private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+
+    /** Runs while the server reads `waiting`: something that happens during the reading. */
+    @Volatile
+    private var duringWaiting: (() -> Unit)? = null
+
+    /** Runs when Inbox asks for the phone's alert marks, just before its reading. */
+    @Volatile
+    private var marksAsked: (() -> Unit)? = null
 
     /** An alert's line while the app is open, and the count of arrivals (what MainActivity hands the frame). */
     private var line by mutableStateOf<String?>(null)
     private var changed by mutableStateOf(0)
 
-    /** One arrival while the app is open, as MainActivity hands it: the line and one more arrival. */
+    /** One arrival while the app is open, as MainActivity hands it (on the UI thread): the line and one more arrival. */
     private fun arrives(words: String) {
-        line = words
-        changed += 1
+        compose.runOnUiThread {
+            line = words
+            changed += 1
+        }
+        // The frame must see the change before the clock is driven on: with the write alone, waitUntil's frames
+        // passed without a recomposition and the frame's half-second wait never began (the merge of 5 Dec).
+        compose.waitForIdle()
     }
 
     private fun waitingReads() = read.count { it.method == Approvals.WAITING }
@@ -192,6 +214,7 @@ class ServerInboxTest {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
+            backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
@@ -200,8 +223,8 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
@@ -714,6 +737,122 @@ class ServerInboxTest {
         ring.finish()
     }
 
+    /** b11: a tap on the phone's entry for this signal, as the app makes it: the rule's slot, its place, its one thing. */
+    private fun tapSignal(data: Map<String, String>) {
+        val show = Alerts.handle(data, AlertState()).second as AlertAction.Show
+        val (place, tool) = alertPlace(show.slot.lead)
+        goTo = place
+        goTool = tool
+        goItem = show.item?.let { InboxJump(it, about = show.about) }
+        compose.waitForIdle()
+    }
+
+    /**
+     * b11: every kind of sir's signal shape `v: 2` lands somewhere real in a real build, signed in: a decision or what
+     * came back opens that item in Inbox, a reminder the list, and work, mail and chat, which a real build has no
+     * screen for yet, say "Open this on the web for now." with the way there. A removal or a "read" opens nothing.
+     */
+    @Test
+    fun everyKindOfAlertLandsOnItsItemTheListOrTheWebInARealBuild() {
+        val back = "55555555555555555555555555555555"
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + listOf(
+            row(approve, "approval", Approvals.ATTENDANCE, "FAE-2", "attendance"),
+            row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance"),
+            row(back, "returned", Approvals.ATTENDANCE, "FAE-5", "attendance"),
+        ).joinToString(",") + "]"))
+        show()
+        fun signal(kind: String, mark: String? = null, vararg more: Pair<String, String>) = listOfNotNull("v" to "2", "kind" to kind, mark?.let { "mark" to it }).toMap() + more
+        tapSignal(signal("approval", approve, "needs" to "decide", "about" to "attendance"))
+        waitFor("Worker Two")
+        shown("Attendance to approve")
+        tapSignal(signal("verify", verify, "needs" to "decide", "about" to "attendance"))
+        waitFor("Worker Three")
+        shown("Attendance to verify")
+        tapSignal(signal("returned", back, "needs" to "decide", "about" to "attendance"))
+        waitFor(Approvals.RETURNED_HEADING)
+        shown("correct it on the web")
+        shown("Open it on the web")
+        phoneBack()
+        tapSignal(signal("reminder", null, "count" to "3", "oldest_hours" to "8"))
+        waitFor("Waiting for me")
+        absent(WEB_FOR_NOW)
+        for (kind in listOf(signal("given", "66666666666666666666666666666666", "needs" to "work", "about" to "task"), signal("overdue", "66666666666666666666666666666666", "about" to "task"), signal("mail", null, "count" to "2"), signal("message", null, "room" to "!r1"))) {
+            tapSignal(kind)
+            shown(WEB_FOR_NOW)
+            tap("Open the web")
+            absent(WEB_FOR_NOW)
+            shown("Waiting for me") // Inbox stays where it was
+        }
+        assertEquals(4, webOpened)
+        for (quiet in listOf(signal("remove", approve), signal("read", null, "what" to "mail"), signal("remove", null), signal("pay-now", approve))) {
+            assertTrue(quiet.toString(), Alerts.handle(quiet, AlertState()).second !is AlertAction.Show)
+        }
+    }
+
+    /** b11, cleanup 2.33c: an alert for something the list no longer has goes; one that came during the reading stays. */
+    @Test
+    fun aReadingOfTheListTakesAwayTheAlertsOfWhatNoLongerWaits() {
+        val stale = "77777777777777777777777777777777"
+        alertMarks = setOf(approve, stale)
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { gone.any { it.isNotEmpty() } }
+        assertEquals(listOf(setOf(stale)), gone.filter { it.isNotEmpty() })
+        // A list that could not be read takes nothing away.
+        gone.clear()
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("could not be read again")
+        assertEquals(emptyList<Set<String>>(), gone.toList())
+    }
+
+    // The phone's own Back, as the frame hears it.
+    private var backs: androidx.activity.OnBackPressedDispatcher? = null
+
+    private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
+
+    /** Second review of b87ff11: an alert that arrives while the list is being read is kept, whatever the list says. */
+    @Test
+    fun anAlertThatArrivesDuringTheReadingIsKept() {
+        val stale = "77777777777777777777777777777777"
+        val arriving = "88888888888888888888888888888888"
+        alertMarks = setOf(approve, stale)
+        // The new alert lands after Inbox asked for the phone's marks, while the list is read: the list does not have it.
+        // (The bar's own reading of the number asks for no marks: armed only by Inbox's question.)
+        val armed = java.util.concurrent.atomic.AtomicBoolean(false)
+        marksAsked = { armed.set(true) }
+        duringWaiting = { if (armed.getAndSet(false)) alertMarks = alertMarks + arriving }
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { gone.any { it.isNotEmpty() } }
+        assertTrue(gone.none { arriving in it })
+        assertEquals(setOf(stale), gone.first { it.isNotEmpty() })
+    }
+
+    /** A removal told to the open app reads the bar's number and, with Inbox on screen, the list again. */
+    @Test
+    fun aRemovalWhileInboxIsOpenReadsTheNumberAndTheListAgain() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        // Read by the list and once for the bar's number (walk R2).
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } == 2 }
+        // The approval was decided elsewhere: the server's list no longer has it.
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        changed++
+        compose.waitForIdle()
+        // The bar's number and the list on screen are both read again.
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.WAITING } >= 4 }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Attendance to approve", substring = true).fetchSemanticsNodes().isEmpty() }
+        shown("Attendance to verify")
+        compose.onNodeWithContentDescription("Inbox: 1", useUnmergedTree = true).assertExists()
+    }
+
     /** Walk R2, review of e1bcfd5: the bar's number is the list's, and goes when a reading of the list fails. */
     @Test
     fun r2_theBarsNumberIsTheListsAndGoesWhenAReadingFails() {
@@ -724,7 +863,7 @@ class ServerInboxTest {
         compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
-        waitFor("Nothing could be read")
+        waitFor("could not be read again")
         compose.waitUntil(WAIT_MS) { badges().isEmpty() }
     }
 
@@ -741,15 +880,17 @@ class ServerInboxTest {
         newOneFromRead = before + 1
         arrives("Attendance to approve")
         compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 4") }
-        assertEquals(before + 1, waitingReads())
+        // With Inbox on screen each arrival reads the number and the list (b11: they agree).
+        compose.waitUntil(WAIT_MS) { waitingReads() == before + 2 }
         // The same words again, by a second arrival (review of 460c9ba): each arrival reads, not each new text.
         arrives("Attendance to approve")
-        compose.waitUntil(WAIT_MS) { waitingReads() == before + 2 }
+        compose.waitUntil(WAIT_MS) { waitingReads() == before + 4 }
         // As on the phone: the line goes by itself after its time, then the same words arrive once more.
         compose.waitUntil(WAIT_MS) { line == null }
         arrives("Attendance to approve")
-        runCatching { compose.waitUntil(WAIT_MS) { waitingReads() >= before + 3 } }
-        assertEquals("reads before=$before changed=$changed line=$line", before + 3, waitingReads())
+        compose.waitUntil(WAIT_MS) { waitingReads() >= before + 6 }
+        compose.waitForIdle()
+        assertEquals("reads before=$before changed=$changed line=$line", before + 6, waitingReads())
     }
 
     /** Review of 460c9ba: a reading made for an arrival that fails takes the number away. */
@@ -763,8 +904,84 @@ class ServerInboxTest {
         listReply = Reply.NoConnection("no signal")
         arrives("Attendance to approve")
         compose.waitUntil(WAIT_MS) { badges().isEmpty() }
-        // The list on screen stays as it was read; only the number, which could not be checked, goes.
+        // The list on screen is read again too (b11), and stays as it was read: only the number, which could not be
+        // checked, goes (poor signal must not take away a list the person is reading).
+        waitFor("could not be read again")
         shown("Attendance to verify")
+        absent("Nothing could be read")
+    }
+
+    /** Second review (5 Dec): a failed re-read keeps the list and says so; "Read it again" reads, and the notice goes. */
+    @Test
+    fun n1_aFailedReReadKeepsTheListWithANoticeAndReadItAgainReads() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        absent("could not be read again")
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        shown("Attendance to verify")
+        // An alert tapped now is not looked up in the older list: its item opens only from a list read after the tap.
+        val reads = waitingReads()
+        tapAlert(approve)
+        compose.waitUntil(WAIT_MS) { waitingReads() > reads }
+        settle()
+        shown("could not be read again")
+        absent("Worker Two")
+        listReply = null
+        tap("Read it again")
+        waitFor("Worker Two")
+        phoneBack()
+        waitFor("Waiting for me")
+        absent("could not be read again")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+    }
+
+    /** Lets the frame's and Inbox's short waits pass and their readings begin, so a count of readings is final. */
+    private fun settle() = repeat(4) {
+        compose.mainClock.advanceTimeBy(INBOX_BURST_MS * 2)
+        compose.waitForIdle()
+        Thread.sleep(100)
+    }
+
+    /** Second review (5 Dec): a burst of signals with Inbox on screen is one reading of the list and one of the number. */
+    @Test
+    fun s1_aBurstOfSignalsWithInboxOpenIsOneReadingOfTheListAndOneOfTheNumber() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { waitingReads() == 2 }
+        settle()
+        val before = waitingReads()
+        repeat(3) { arrives("Attendance to approve") }
+        compose.waitUntil(WAIT_MS) { waitingReads() > before }
+        settle()
+        assertTrue("readings after three arrivals: ${waitingReads() - before}", waitingReads() - before <= 2)
+    }
+
+    /** Second review (5 Dec): Inbox opened after something had changed reads its list once, not twice. */
+    @Test
+    fun s1_openingInboxAfterAChangeReadsTheListOnce() {
+        show()
+        // Away from Inbox (the frame opens on it): only the bar's number is read for an arrival.
+        waitFor("Attendance to verify")
+        goTo = Place.MORE
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Waiting for me").fetchSemanticsNodes().isEmpty() }
+        settle()
+        val before = waitingReads()
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { waitingReads() > before }
+        settle()
+        assertEquals(before + 1, waitingReads())
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        settle()
+        assertEquals(before + 2, waitingReads())
     }
 
     /** Review of 460c9ba: of two readings, an older answer never overwrites a newer one; a reading that never answers blocks nothing. */
@@ -786,5 +1003,21 @@ class ServerInboxTest {
         assertEquals(listOf<Int?>(4, null), used)
         order.answer(order.start(), 6)
         assertEquals(listOf<Int?>(4, null, 6), used)
+    }
+
+    /** b13: the same alert tapped again after Back opens its item again (an equal jump and an equal list). */
+    @Test
+    fun theSameAlertTappedAgainAfterBackOpensItsItemAgain() {
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        phoneBack()
+        waitFor("Waiting for me")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Worker Two").fetchSemanticsNodes().isEmpty() }
+        val before = waitingReads()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        // Looked up in a list read after this tap, as the first time.
+        assertTrue(waitingReads() > before)
     }
 }

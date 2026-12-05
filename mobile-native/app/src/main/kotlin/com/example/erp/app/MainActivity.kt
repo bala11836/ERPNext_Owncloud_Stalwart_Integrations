@@ -39,8 +39,8 @@ import com.example.erp.core.Door
 import com.example.erp.core.Format
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
-import com.example.erp.core.Lead
 import com.example.erp.core.LockRules
+import com.example.erp.core.Maker
 import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
 import com.example.erp.core.Point
@@ -154,8 +154,12 @@ class MainActivity : FragmentActivity() {
             door = account.door
             traces = tracer.all()
             if (!asking) readLock()
+            alerts = alerts.copy(registered = registered())
         }
     }
+
+    /** Whether the server took this phone for the signed-in person's alerts; null when nobody is signed in. */
+    private fun registered(): Boolean? = if (account.door is Door.In) account.alertsRegistered else null
 
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
@@ -219,29 +223,51 @@ class MainActivity : FragmentActivity() {
 
     /** Up by one at each arrival while the app is open and when it comes back to the front: the frame reads Inbox's number again. */
     private var inboxChanged by mutableIntStateOf(0)
+
+    /** What AlertCenter tells the open app: an arrival (its line) and, quietly, a `remove` of an Inbox alert (b11). */
+    private val inApp: (AlertAction.Show) -> Unit = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
+    private val inAppGone: () -> Unit = { runOnUiThread { inboxChanged++ } }
     private var askedForAlerts = false
 
     private fun readAlerts() {
         val blocked = AlertCenter.blocked(this)
         val connected = AlertCenter.connect(this)
-        alerts = alerts.copy(blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected)
+        alerts = alerts.copy(
+            blocked = blocked?.first, fix = blocked?.second, fullPage = AlertCenter.fullPageAllowed(this), onTop = AlertCenter.onTop(this), connected = connected,
+            registered = registered(), maker = Maker.of(Build.MANUFACTURER, Build.BRAND), batteryFree = AlertCenter.batteryFree(this),
+        )
         // The delivery address goes to the server for the signed-in person (the account says when). Test builds
         // also show it on the Alerts screen, for one test signal from the owner.
         if (connected && alerts.address == null) AlertCenter.address { address ->
-            if (address != null) {
-                alerts = alerts.copy(address = address)
-                work { account.alertsAt(address) }
-            }
+            // None: Google gave this phone no address (no Google Play services, or it failed); the screen says so.
+            alerts = alerts.copy(address = address, noAddress = address == null)
+            if (address != null) work { account.alertsAt(address) }
         }
     }
 
-    /** Some phones lack one of the detailed settings pages; the app's own alert settings are always there. */
-    private fun openSetting(page: Intent) {
+    /** "Try again" on the Alerts screen: Google is asked again when it gave no address; the server is told again. */
+    private fun registerAgain() {
+        alerts = alerts.copy(noPage = null, noAddress = false)
+        val address = alerts.address
+        if (address == null) readAlerts() else work { account.alertsAt(address) }
+    }
+
+    /**
+     * Some phones lack one of the detailed settings pages; the app's own alert settings are always there. When none
+     * opens, the screen says so under [part], the part whose button it was.
+     */
+    private fun openSetting(page: Intent, part: Fix) {
         val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-        runCatching { startActivity(page) }.onFailure { runCatching { startActivity(appSetting) } }
+        opened(listOf(page, appSetting), part)
+    }
+
+    /** The first page that opens; none: the screen's note under [part]. Any later button clears an earlier note. */
+    private fun opened(pages: List<Intent>, part: Fix) {
+        alerts = alerts.copy(noPage = if (AlertCenter.openFirst(pages, ::startActivity)) null else part)
     }
 
     private fun fixAlerts(fix: Fix) {
+        alerts = alerts.copy(noPage = null)
         val appSetting = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         when {
             // The phone shows its own question once or twice; after that only its settings can switch alerts on.
@@ -251,12 +277,13 @@ class MainActivity : FragmentActivity() {
                 // would work too; this one is kept because it works and is tested.
                 ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_ALERTS)
             }
-            fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))
-            fix == Fix.FULL_PAGE -> if (Build.VERSION.SDK_INT >= 34) openSetting(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()))
+            fix == Fix.BATTERY -> opened(batteryPages(packageName), Fix.BATTERY)
+            fix == Fix.ON_TOP -> openSetting(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()), fix)
+            fix == Fix.FULL_PAGE -> if (Build.VERSION.SDK_INT >= 34) openSetting(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:$packageName".toUri()), fix)
             fix == Fix.KIND_SETTING -> openSetting(
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, AlertKind.APPROVALS.id),
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, AlertKind.APPROVALS.id), fix,
             )
-            else -> openSetting(appSetting)
+            else -> opened(listOf(appSetting), fix)
         }
     }
 
@@ -271,11 +298,11 @@ class MainActivity : FragmentActivity() {
             intent.dataString?.let { link -> if (!desk.link(link, keys)) work { account.returned(link) } }
             return
         }
-        when (intent?.getStringExtra(AlertCenter.OPEN_PLACE)) {
-            Lead.INBOX.name -> { goTo = Place.INBOX; goTool = null }
-            Lead.CHAT.name -> { goTo = Place.CHAT; goTool = null }
-            Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL } // mail lives under More (owner, 29 Nov)
-            else -> Unit
+        // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
+        AlertCenter.placeAsked(this, intent)?.let { lead ->
+            val (place, tool) = alertPlace(lead)
+            goTo = place
+            goTool = tool
         }
         // A shortcut of an alert: one thing to open. It only chooses the screen; the lock and the signing stay as they are.
         AlertCenter.asked(this, intent)?.let { goItem = it }
@@ -340,7 +367,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
-        AlertCenter.inApp = { alert -> runOnUiThread { line = alert; inboxChanged++ } }
+        AlertCenter.inApp = inApp
+        AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
         readSafeNote()
         readAlerts()
@@ -356,7 +384,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        AlertCenter.inApp = null
+        // Only this activity's own hooks: an older instance stopping late must not clear a newer one's (as onAccount).
+        if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
+        if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
         line = null
         Session.left()
     }
@@ -450,14 +480,18 @@ class MainActivity : FragmentActivity() {
                     alertActions = AlertActions(
                         fix = ::fixAlerts,
                         openKind = { kind ->
-                            openSetting(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id))
+                            alerts = alerts.copy(noPage = null)
+                            openSetting(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName).putExtra(Settings.EXTRA_CHANNEL_ID, kind.id), Fix.KIND_SETTING)
                         },
                         // A test arrives after a short wait and through the phone's alarm service, so the phone can be
                         // locked or the app closed first, as with a real signal.
-                        signal = { data -> AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
+                        signal = { data -> alerts = alerts.copy(noPage = null); AlertCenter.schedule(applicationContext, data, TEST_WAIT_SECONDS) },
+                        registerAgain = ::registerAgain,
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
                         seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
+                        waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
+                        noLongerWaiting = { known -> AlertCenter.noLongerWaiting(applicationContext, known) },
                     ),
                     goTo = goTo,
                     goTool = goTool,
@@ -542,3 +576,15 @@ class MainActivity : FragmentActivity() {
 
 private const val TEST_NOTE = "test-note"
 private const val ASK_ALERTS = 7
+
+/**
+ * The closest pages to a closed app's battery and autostart switches, in order (b11): the app's own page (Battery,
+ * and Autostart on Xiaomi), the battery optimisation list, Settings. The standard battery question
+ * (REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) is not used: Google Play allows it only for a few kinds of app, and alerts
+ * come through Google's messaging.
+ */
+internal fun batteryPages(packageName: String): List<Intent> = listOf(
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()),
+    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+    Intent(Settings.ACTION_SETTINGS),
+)

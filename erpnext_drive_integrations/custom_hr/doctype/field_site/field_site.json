@@ -15,10 +15,8 @@
     "maximum_accuracy_m",
     "enabled",
     "approval_required",
-    "self_photo_optional",
     "team_photo_required",
     "face_live_step_required",
-    "own_checkin_face",
     "poor_gps_site",
     "engineer_verification",
     "members",
@@ -95,13 +93,6 @@
       "description": "Ticked (project sites): the site's approvers approve every attendance. Unticked (for example head office): an online check-in inside the fence becomes HR attendance at once; offline check-ins still go to the approvers."
     },
     {
-      "fieldname": "self_photo_optional",
-      "label": "Own check-in without a selfie",
-      "fieldtype": "Check",
-      "default": "0",
-      "description": "Unticked: a person checking in themselves takes a selfie. Ticked: place and time are enough. Supervisors still photograph their workers."
-    },
-    {
       "fieldname": "team_photo_required",
       "label": "A worker marked present needs a photograph",
       "fieldtype": "Check",
@@ -114,14 +105,6 @@
       "fieldtype": "Check",
       "default": "0",
       "description": "Face identification, face captures and enrolment at this site need the phone app's live-person step (a random blink or head turn). Off: older apps keep working."
-    },
-    {
-      "fieldname": "own_checkin_face",
-      "label": "Face check at own check-in",
-      "fieldtype": "Select",
-      "options": "Not required\nRequired",
-      "default": "Not required",
-      "description": "Required: a person's own check-in selfie must match their own registered face on the server; a selfie is then always needed. Not required: as before."
     },
     {
       "fieldname": "poor_gps_site",

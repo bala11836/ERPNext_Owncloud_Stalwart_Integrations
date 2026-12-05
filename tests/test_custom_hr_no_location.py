@@ -84,7 +84,9 @@ class Rule(More):
             body = source('service', name)
             self.assertIn('domain.no_location_rule', body, name)
             self.assertLess(body.index('domain.no_location_rule'), body.index(before), name)
-        self.assertIn("own_face=face_service.own_face_required(site) or no_location", source('service', 'self_capture'))
+        # P172: every own check-in's selfie is checked against the person's own face (no site switch).
+        self.assertIn("photo,proof,own_score=own_photo_proof(data,employee)", source('service', 'self_capture'))
+        self.assertIn("own_score=face_service.check_own_face(employee,photo)", source('service', 'own_photo_proof'))
         self.assertIn('doc=lock_entry_for_submission(', source('service', 'self_checkout'),
                       'the employee before the entry, as every other writer')
         correct = source('service', 'self_correct')
@@ -117,7 +119,6 @@ class OwnCheckIn(More):
         self.patch(s, 'notify_approvers', lambda *a, **k: None)
         self.patch(s, 'decode_photo', lambda data: '')  # nothing to store in this fake
         fs = self.m.face_service
-        self.patch(fs, 'own_face_required', lambda site: False)  # "Face check at own check-in": Not required
         self.patch(fs, 'check_own_face', face or (lambda employee, jpeg: self.face_checked.append(employee) or 0.9))
         self.patch(self.m.exception, 'no_location_check', lambda doc, user: self.reviews.append((doc['employee'], user)))
         return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=photo, latitude=latitude, longitude=78,
@@ -147,10 +148,13 @@ class OwnCheckIn(More):
                          'own_face_not_matched')
         self.assertEqual((self.saved, self.reviews), ([], []))
 
-    def test_with_a_location_nothing_changes(self):
-        out = self.check_in(no_location=0, latitude=17)
+    def test_with_a_location_nothing_is_counted(self):
+        out = self.check_in(no_location=0, latitude=17, photo='data:image/jpeg;base64,AA')
         self.assertFalse(out['location_missing'])
-        self.assertEqual((self.face_checked, self.reviews), ([], []), 'no face check and nothing counted')
+        # P172: the selfie is checked at every site now; nothing is counted for the no-location review
+        self.assertEqual((self.face_checked, self.reviews), (['EMP-1'], []))
+        self.assertEqual(self.code(lambda: self.check_in(no_location=0, latitude=17)), 'photo_needed',
+                         'P172: a selfie, always')
 
 
 class OwnCheckOut(More):

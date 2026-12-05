@@ -8,7 +8,9 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
 - **Cockpit cards**: which of ERPNext's own Number Cards each role sees on the phone's Cockpit. The figures are read
   through ERPNext's own call, as the signed-in person.
 - **Phone sign-up** (P82; owner, 26 November and 2 December 2026): "Request access" in the app, the project manager's
-  identity check, the admin's approval, and the single-use invitation the app enrols its key with.
+  identity check, the admin's approval, and the single-use invitation the app enrols its key with; and the **re-key**
+  (P172, owner, 2 December 2026) for a person who had a key: the server's live face check, then the project manager's
+  confirmation.
 
 ## Contents
 
@@ -16,7 +18,8 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
 - `crash_rules.py` and `cockpit_rules.py`: the rules without Frappe, with every default and range in one place.
 - `crash.py` and `cockpit.py`: storing, counting, alerting and cleaning up, and the card list, on the site.
 - `mobile_signup.py`: the sign-up calls (`request`, `status`, `pending`, `detail`, `confirm_identity`, `approve`,
-  `refuse`), also part of the contract fingerprint; `signup.py` (on the site), `signup_rules.py` (the rules without
+  `refuse`, and the re-key's `rekey_request`, `rekey_cue`, `rekey_face`, `confirm_rekey`), also part of the contract
+  fingerprint; `signup.py` (on the site), `signup_rules.py` (the rules without
   Frappe, with every default and range) and `signup_authentik.py` (the sign-in service's API).
 - `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**;
   **Phone Sign-up Request** and **Phone Sign-up Settings**.
@@ -198,13 +201,27 @@ short:
    (`https://<ERP host>/erp-mobile-invite#itoken=<token>&flow=erp-mobile-enrollment`, the token in the fragment;
    `www/erp_mobile_invite` is the static page a browser sees): once, only for the install ID that asked. The business
    system keeps only the invitation's name, never the link, so nobody can read a usable link out of it (an admin's
-   `frappe.client.get_password` included). A lost link: the admin approves again, until the request's expiry.
+   `frappe.client.get_password` included). A lost answer (the owner's P1): the same install fetches the same link once
+   more within `link_refetch_minutes`, read back from the sign-in service by its name; both fetches are logged on the
+   request. After that, the admin approves again, until the request's expiry.
 5. **Enrolment** is found by reading the person's keys in the sign-in service: a key of ERP Mobile (by its AAGUID)
    that was not there at the approval and that the sign-in service's rule accepted (its entry in the person's
    `attributes.app_keys`; CONTRACT.md 5.8). Checked on the app's `status` (at most every 30 seconds) and every 5 minutes.
-6. **Replacement phone:** the same steps. The app's keys the person had at the approval are recorded as the old
-   keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert if
-   it cannot).
+6. **Re-key** (P172; owner, 2 December 2026; it replaces "the same steps again" for a person who had a key: a
+   fingerprint was added, a new phone, a lost key). Online only, decided by the server: `rekey_request` (open, the
+   same answer for everyone; a request only for a person with a registered face who had a key through the sign-up), `rekey_cue` (a random head turn,
+   left or right, with a nonce, kept by the server for one answer), `rekey_face` (a straight photo and one following
+   the cue: the server checks on its own reading that both are live, that the head turned as asked, and that the
+   straight photo matches the face **registered** at enrolment, never the self-update templates, at a stricter line
+   than the crowd search), then the project manager's `confirm_rekey` in the app (the line manager or the HR Head when
+   the project manager is not available; never the person; the role recorded). Then `status` hands the invitation as
+   in 4, with the fixed data mark `rekey: true` (`signup_rules.fixed_data` and `invitation_flow`: the one place to
+   change when the sign-in service's CONTRACT.md names its own re-key call). No admin approval: `approve` refuses a
+   re-key. Several re-keys of one person in the window alert HR. The full sign-up stays open to them as the stricter
+   way.
+7. **The old keys:** the app's keys the person had at the approval (or the re-key's confirmation) are recorded as the
+   old keys; the enrolment flow removes them when the new key enrols, and the ERP removes any it left (an admin alert
+   if it cannot).
 
 **The face photo** serves only the identity check: kept as a private file with a random name and without the camera's
 metadata, shown only through `detail` to whoever may check the identity while the request waits for that check (the
@@ -238,15 +255,31 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `requests_per_person_day`: requests for one person in a day | 3 | 1 to 10 | more are answered as usual and make nothing |
 | `status_per_install_hour`: status checks from one install in an hour | 360 | 60 to 3600 | one check every 10 seconds |
 | `check_code_tries`: wrong check codes before the request is refused (**owner only**) | 5 | 3 to 10 | a typo or two, never a guess |
+| `rekey_match_percent`: the re-key's match line against the registered face, in hundredths (**owner only**) | 55 | 50 to 95, and never below the crowd search's line (Field Face Settings) + 5, on save and at use | the right person's straight photos scored mostly 0.42 to 0.86 in the phone trial, other real people at most 0.19: 0.55 is well clear of others and keeps most of the person's photos |
+| `rekey_turn_percent`: the head turn the cue needs, in hundredths of the eye distance (**owner only**) | 15 | 8 to 40 | a plain head turn moves the nose a quarter of the eye distance or more; a straight photo stays within half of it |
+| `rekey_cue_seconds`: seconds a cue may be answered | 120 | 30 to 600 | time to read the cue and take two photos, too short to make a recording to order |
+| `rekey_face_tries_day`: face checks with a valid cue per request in a day, and (silently, answered as a face that does not match; counted only for live photos that followed the cue; the person is told by mail) per person (**owner only**) | 5 | 3 to 10 | bad light or a helmet once or twice; more goes to an in-person registration |
+| `rekeys_before_hr_alert`: re-keys of one person in the window that tell HR | 2 | 1 to 10 | a new phone a year is normal; a second re-key within the window is worth a word |
+| `rekey_window_days`: the days counted for that alert | 90 | 7 to 365 | a quarter |
+| `link_refetch_minutes`: minutes in which the same app install may fetch a lost answer's link once more (**owner only**; P1, owner, 2 December 2026) | 10 | 1 to 30 | the owner's choice: long enough to retry after a dropped answer, short enough that a link does not linger |
+| `rekey_fallback_hours`: hours the project manager has to confirm a re-key before the line manager and the HR Head may (they are told then; **owner only**) | 24 | 1 to 72 | a working day; sooner when the person has no project manager |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
-The two security numbers are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+The seven security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
+`rekey_face_tries_day`, `rekey_fallback_hours`, `link_refetch_minutes`) are changed only by the owner (`custom_hr.access.is_owner`); the admin changes the rest.
+Fixed in code (P172): the re-key's cues are head turns only (the server cannot check a blink from its detector's five
+points); both photos must reach the face engine's live line `live_ok` and never less than 0.80 (`REKEY_LIVE_FLOOR`,
+which the site config cannot lower); the turned photo must reach the crowd search's match line; a re-key is only for
+an account whose earlier sign-up enrolled. The re-key's straight photo is kept, as the sign-up's photo is, only for
+the one who confirms it (`detail`), and deleted at the confirmation, a refusal or an expiry.
 Fixed in code: every accepted request takes at least 1.5 seconds (`MIN_ANSWER_SECONDS`), found or not.
 
 **Alerts** (admin inbox, source `phone-app`): a request with nobody to check the identity; requests for one person
 over the day's limit (the person may be locked out until tomorrow, or someone asks in their name); an invitation the
 sign-in service could not remove yet (retried every 5 minutes); an old key it could not remove; a link handed but no
-enrolment found before it expired; a request that could not be made.
+enrolment found before it expired; a request that could not be made; a re-key whose face matched with nobody to confirm
+it; a re-key whose face check failed more often than `rekey_face_tries_day`; a person who re-keyed several times (HR
+is told too).
 
 ## Tests
 
@@ -267,8 +300,11 @@ on the test site:
 - the default cards being made at migrate;
 - a forced crash on a test phone arriving with nothing personal in it;
 - phone sign-up against the real test sign-in service: the invitation API, the key list's AAGUID field, the
-  enrolment flow (the other half of P82) and the old key's removal; the proxy route of the two open calls; Frappe's
-  File storage and the password store for the invitation.
+  enrolment flow (the other half of P82) and the old key's removal; the proxy route of the five open calls; Frappe's
+  File storage and the password store for the invitation;
+- the re-key against the real face engine (AuraFace's `examine_points`) with real photos from a phone: the live line,
+  the head-turn measure and its direction on photos the app sends unmirrored, the registered-face line; and whether
+  the sign-in service accepts the `rekey` mark in the invitation's fixed data (its CONTRACT.md does not name it yet).
 
 ## Licenses
 

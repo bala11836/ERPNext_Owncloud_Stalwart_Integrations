@@ -221,6 +221,9 @@ class SelfAttendanceSurface(unittest.TestCase):
     def test_self_check_in_rules_are_in_the_service(self):
         service = (HR / 'service.py').read_text(encoding='utf-8')
         body = service.split('def self_capture(')[1].split('\ndef ')[0]
+        # P172: the selfie, the key's proof and the face match are one helper, shared with the work-from-home check-in.
+        self.assertIn('photo,proof,own_score=own_photo_proof(data,employee)', body)
+        body += service.split('def own_photo_proof(')[1].split('\ndef ')[0]
         # The selfie and the fence are decided in domain.py (own_photo_needed, own_location; tests/test_own_check_in.py).
         for rule in ("domain.own_photo_needed", "Your supervisor records your attendance.", "domain.own_location",
                      "moment(data,with_gps=True)", "state='Submitted'", "entry_type='Self'", "notify_approvers(",

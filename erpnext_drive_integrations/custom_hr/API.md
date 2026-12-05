@@ -268,13 +268,15 @@ is marked too, flagged for the project manager; empty for a project manager).
 
 Each of `check_in_sites[]`: `name`, `label`, `project`, `latitude`, `longitude`, `radius_m`, `maximum_accuracy_m`,
 `shifts[]`, `shift_now` (the shift the server would take for a check-in now; null for a site without shifts),
-`self_photo_required` and `own_face_required` (P155: the selfie is checked against the person's own registered face;
-a selfie is then always required), and since 2 December 2026 `no_location_allowed` (the admin marked the site "Poor
+`self_photo_required` and `own_face_required` (since P172, 2 December 2026, **always true**: every own check-in is a
+selfie from the key phone, checked against the person's own registered face; the site switches are gone; kept in the
+shape for the apps that read them), and since 2 December 2026 `no_location_allowed` (the admin marked the site "Poor
 GPS site": a check-in or check-out without a location is taken here; everywhere else it is refused with
 `location_needed`) and `no_location_face_required` (true wherever `no_location_allowed` is: a check-in without a
 location always needs the selfie, checked against the person's own registered face with the live check, whatever
-`self_photo_required` and `own_face_required` say). The fence is there so the client can warn before sending; the
-server decides.
+`self_photo_required` and `own_face_required` say), and `work_from_home_today` (P174: today is a day of work from home
+approved with the person's leave application; the fence does not apply, the selfie and a location are needed, see
+`self_check_in`). The fence is there so the client can warn before sending; the server decides.
 
 Each of `shifts[]` (only the shifts the site has: a site with only a day shift has one; P134): `name`, `label`
 (`Day` or `Night`), `start`, `end` (`HH:MM`), `attendance_date` (the date an
@@ -327,6 +329,11 @@ each key by its type and never falls back to its own default for a value it mere
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
 | `date_format` | text | `"d MMM yyyy"`, `"dd-MM-yyyy"`, `"dd/MM/yyyy"`, `"yyyy-MM-dd"` | `"d MMM yyyy"` |
 | `time_format` | text | `"24h"`, `"12h"` | `"24h"` |
+| `check_in_grace_minutes` | whole number | 15 to 240 | `60` |
+| `check_in_cue_seconds` | whole number | 10 to 120 | `30` |
+| `check_in_offline_allowed` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
+| `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
+| `same_network_check_minutes` | whole number | 15 to 30 | `15` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -374,7 +381,9 @@ Takes `payload`:
 | `site` | yes | One of `check_in_sites[]` |
 | `shift` | no | Leave it out: the server chooses the shift from the time (P122). An older app's shift is still taken |
 | `request_id` | yes | Made by the client; the same one on a retry |
-| `photo` | when the site wants it | The selfie; `check_in_sites[].self_photo_required` says whether it is needed |
+| `photo` | yes | The selfie (P172: always; refused with `photo_needed` without it) |
+| `signed`, `signature` | yes (P172) | The check-in signed by the phone's key: `signed` is base64url of a UTF-8 JSON object with `user`, `site`, `request_id`, `latitude`, `longitude`, `accuracy_m`, `no_location`, `offline`, `device_captured_at`, `photo_sha256` (SHA-256, hex, of the photo's bytes exactly as sent in `photo`: base64-decoded, before any re-encoding; the server keeps a re-encoded copy, which is never what is signed), `cue_id`, `cue`, `cue_result`, each the same as sent in `payload` (an absent field is signed as absent or null); `signature` is ECDSA P-256 with SHA-256 by the key, base64url (DER or r‖s), over `unformat-check-in-v1` + a newline + the exact bytes of `signed` |
+| `cue_id`, `cue`, `cue_result` | yes (P172) | Online: the step `check_in_cue` gave (`cue_id`, `cue`) and `cue_result` `passed`. Offline: no `cue_id`; the app's own random step (`blink`, `turn_left`, `turn_right`) and its result, recorded for the approver |
 | `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` | yes, unless `no_location` | The place and its time |
 | `no_location` | no | `true` when the phone has no location at all; send no coordinates with it. Only where `check_in_sites[].no_location_allowed` (a "Poor GPS site"; owner, 2 December 2026), and then with `photo`; elsewhere refused with `location_needed` |
 | `mock_location` | no | `true` when the phone marks the location as made up; the check-in is then refused |
@@ -382,7 +391,8 @@ Takes `payload`:
 | `offline`, `device_captured_at`, `clock_offset_s` | offline only | See "A time" |
 
 Answers `name`, `state`, `check_in_time`, `captured_offline`, `shift` and `attendance_date` (the ones the server
-took), `location_missing`, and since 1 December 2026 `outside_fence` and `hr_confirmation_required`. The state is
+took), `location_missing`, since 1 December 2026 `outside_fence` and `hr_confirmation_required`, and since 2 December
+2026 `work_from_home` (P174). The state is
 `Submitted`, or `Approved` at once at a site that needs no approval or for the site's own approver (online only, and
 never without a location).
 
@@ -407,10 +417,51 @@ The location must still be accurate enough (`location_inaccurate`) and real (`mo
 check-in keeps the fence (`outside_fence`). Their own check-out works the same way since 1 December 2026 (see
 `self_check_out`); everyone else's check-out keeps the fence.
 
+**The selfie, the key phone and the cue (P172; owner, 2 December 2026).** At every site (the site switches "Own
+check-in without a selfie" and "Face check at own check-in" are gone), the selfie is checked against the person's own
+registered face on the server: refused with `face_not_registered` (no registered face), `own_face_not_matched`
+(below the match line), `not_live`, `no_clear_face`, `engine_off` or `engine_failed`. The entry keeps the score as
+`face_score`. The check-in comes only from the key phone (`phone_only` otherwise), signed by its key (`signature_needed`,
+`signature_invalid`, `signature_mismatch` when a field sent differs from the one signed, `key_check_unavailable`
+when the sign-in service cannot give the key); online with the server's cue from `check_in_cue`, used once and within
+`check_in_cue_seconds` (`cue_invalid`: unknown, used, someone else's or another step; `cue_expired`; `cue_failed`:
+not done). **Offline** (no signal at the photo; `offline: true`): taken with the app's own cue (`cue_needed` without
+one), kept as `cue_offline`, matched by the server when it arrives and counted by its capture time; one the server
+cannot match is kept with the reason in `own_face_problem` and goes to an approver; an offline check-in is never
+approved without one. The owner's switch `check_in_offline_allowed` (default yes) can refuse offline check-ins
+(`offline_check_in_off`). The entry keeps `key_signed`, `check_in_device`, `cue`, `cue_result`, `cue_offline` and
+`own_face_problem`.
+
+### `check_in_cue` (POST, P172)
+
+One random step for the person's next own check-in: answers `cue_id`, `cue` (`blink`, `turn_left` or `turn_right`) and
+`expires_in_s` (`check_in_cue_seconds`, default 30). Only from the key phone (`phone_only`). The step is used once.
+
 Where `check_in_sites[].own_face_required` (P155: the site's "Face check at own check-in" is Required and face
 attendance is on), the selfie is always needed and checked against the person's own registered face on the server:
-refused with `face_not_registered` (no registered face), `own_face_not_matched` (below the match line), `not_live`,
-`no_clear_face`, `engine_off` or `engine_failed`. The entry keeps the score as `face_score`.
+refused with `face_not_registered` (no registered face), `own_face_not_matched` (below the match line), `not_live`
+(below the live line, or, since 2 December 2026, no live reading at all, for every own-face check: a site that
+requires it, a check-in or correction without a location, a work-from-home check-in; never passed silently),
+`no_clear_face`,
+`engine_off` or `engine_failed`. The entry keeps the score as `face_score`.
+
+**On a day of approved work from home** (P174, part of P172; owner, 2 December 2026): when the shift's day lies within
+the work-from-home days of the person's approved leave application (Frappe HR's Leave Application, "Work from home",
+decided by their leave approver on record; see "Work from home" below), the check-in is taken **away from the site**:
+- a real location is needed (`no_location` is refused with `location_needed`, at a Poor GPS site too) and accurate
+  enough (`location_inaccurate`); it is recorded, never refused by the fence, and `outside_fence` says whether it was
+  outside;
+- the selfie is always needed (`photo_needed`) and checked against the person's own registered face with the live
+  check (`face_not_registered`, `own_face_not_matched`, `not_live`, `no_clear_face`, `engine_off`, `engine_failed`),
+  whatever the site's selfie and face settings say;
+- the entry is marked `work_from_home` with its `leave_application`, and goes to the site's approvers as any own
+  check-in ("Work-from-home check-in ready for review"; approved at once only where the site needs no approval), never
+  to HR's away confirmation (`hr_confirmation_required` false): the leave approver already approved the day away;
+- **a supervisor is refused** (`wfh_not_for_supervisors`), also when they became a supervisor after it was approved;
+- **everything else is as an own check-in at the site (P172):** from the key phone (`phone_only`), signed by its key
+  (`signed`, `signature`), with the cue (online the server's from `check_in_cue`, offline the app's own, matched on
+  arrival and sent to an approver when unmatched). Work from home skips only the fence. Its correction is signed the
+  same way, and its check-out comes only from the key phone.
 
 A retry with the same `request_id` answers `name` and `state` only, and changes nothing. A second check-in for the
 same shift and day is refused.
@@ -426,6 +477,14 @@ then with a new `photo` checked against the person's own registered face, as a c
 
 Answers `name`, `state` (`Submitted`), `revision`, `location_missing`. The check-in time stays the first one; the
 entry goes to the site's approvers again and is never approved without one.
+
+**A work-from-home entry** (P174; defensive, since nobody returns an entry from 1 December 2026, `return_off`) is
+corrected by the work-from-home check-in's rule while the day's work from home is
+still approved: a real location, recorded and never fenced (`location_needed`, `location_inaccurate`), a new selfie
+(`photo_needed`) checked against the person's own registered face with the live check, never for a supervisor
+(`wfh_not_for_supervisors`); the answer carries `work_from_home: true`. When the day's work from home is no longer
+approved (the leave was cancelled), the entry loses its marks (`work_from_home`, `leave_application`,
+`outside_fence`) and is corrected as any own check-in, with the fence.
 
 ### `self_check_out` (POST)
 
@@ -449,6 +508,63 @@ decided with its check-out; a day already approved stays approved and waits for 
 (`hr_confirm`; an earlier confirmation of the check-in is cleared, and kept in the entry's versions). Everyone else's
 check-out keeps the fence (`outside_fence`). A repeat answers the check-out already recorded. It is refused before the check-in time and after the automatic check-out
 12 hours later.
+
+**A work-from-home day's check-out** (P174): the entry's check-in was marked `work_from_home`, so the check-out is
+taken where the person is, located and recorded, never refused by the fence, and never waits for HR.
+
+### Work from home (P174; owner, 2 December 2026)
+
+Asked and decided on **Frappe HR's own Leave Application**, which gets a "Work from home" part (custom fields, made at
+migrate; `custom_hr/work_from_home.py`):
+
+| Field | Who | What |
+|:--|:--|:--|
+| `custom_work_from_home` | the person | tick to work from home on days of this leave |
+| `custom_wfh_from_date`, `custom_wfh_to_date` | the person | the first and last work-from-home day, within the leave; empty: the whole leave |
+| `custom_wfh_leave_only` | the approver | "Approve the leave only, not work from home" |
+| `custom_wfh_status` | the server | `Requested` on a draft (whatever is sent), then `Approved` or `Refused` at the submit, `Cancelled` with the leave |
+| `custom_wfh_decided_by`, `custom_wfh_decided_at` | the server | who submitted the decision, and when |
+
+The rules, checked by Frappe HR's own document events (`validate`, `before_submit`, `on_cancel`), so they hold in the
+Desk, the HR app, a workflow and the API alike:
+- **Supervisors cannot have it** (`wfh_not_for_supervisors`): a person who holds Field Supervisor or is a Supervisor
+  member of a site. Frappe HR's own **Attendance Request** with the reason "Work From Home" is refused for them too.
+- The application must name the person's **leave approver on record** (`wfh_approver_not_on_record`): the
+  Employee's Leave Approver, or when it has none, one of their department's leave approvers. Never the person
+  themselves under any account (`wfh_own_request`: the same user, employee record, mail address or mobile number).
+- **Decided with the leave, by that approver:** submitting the leave as Approved approves work from home only when the
+  one submitting is an approver on record and did not tick "leave only"; anyone else approving the leave with work from
+  home still asked is refused (`wfh_approver_only`): they tick "leave only", or the approver decides. A rejected leave
+  refuses it; a cancelled one cancels it.
+- Wrong days: `wfh_dates_invalid`.
+
+**The HR attendance of a work-from-home day:** Frappe HR makes an "On Leave" attendance for every day of an approved
+leave, and refuses a second attendance on a date. So an approved work-from-home check-in is linked to that day's
+attendance (`attendance` on the entry: only that leave's own submitted "On Leave" record), never a second one beside
+it; any other attendance on that day (Absent, Half Day, another shift) is refused with `attendance_exists`, for HR to
+put right. The day stays as Frappe HR's leave record says (counted as leave). Whether a work-from-home day should count as leave is for the owner and HR to decide.
+
+**Who is a supervisor here:** a person who holds Field Supervisor, is a Supervisor member of a site, or is an
+engineer who leads a team of their own (P159). **An approver the person set themselves** is not on record: the
+newest change of their Employee record's leave approver, or (when the department's approvers count) of their
+department, made by the same human (ERPNext keeps the Employee's versions). Department keeps no versions, so when its
+approvers count and the person may edit Departments (an HR Manager), they do not count either. Fail closed: such a
+person gets work from home only once someone else sets their leave approver on their Employee record.
+
+**A supervisor's work on a day of approved leave** (they have no work from home): every Field Attendance Entry they
+record that day (`captured_by`, their own check-in included) is marked `leave_day_flagged` with the
+`leave_application`, and the site's project managers are told once a day (bell and Inbox: "A supervisor is working on
+a day of approved leave: their work today is flagged"). A half day of leave on that day is not flagged. A leave
+approved **after** the supervisor recorded entries on its days flags those entries too, when it is submitted (and
+tells the project managers once for each day not told before, per approval: an amended leave tells again); a
+cancelled leave takes its flags back. Each such change leaves a note on the entry. **A work-from-home entry whose day
+is no longer approved** (the leave was cancelled while it waited) cannot be approved (`wfh_not_approved`): it was
+never fenced; the approver rejects it, and the day is put right in the attendance exception the rejection opens.
+When the leave was amended, the amendment's approval counts (the entry is linked to it). Nothing else is refused: the
+project
+manager and HR decide.
+
+No settings: the decision names none, and each rule is the owner's.
 
 ### `my_attendance` (GET)
 
@@ -1491,6 +1607,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `duplicate_face` | the face is registered as another employee |
 | `face_blocked` | a face found wrong before; blocked under every name |
 | `agreement_not_accepted`, `identity_not_checked` | the agreement was not accepted, or the identity not checked |
+| `agreement_outdated` | the worker accepted an older version of the face attendance agreement (P172: version 4, 2026-12-4, is in force from 2 December 2026): show the current one and record the acceptance again |
 | `not_allowed`, `not_your_worker` | the person may not do this, or not for this worker |
 | `not_active_employee`, `not_registered` | the worker is not active, or has no registered face |
 | `limit_reached` | the hourly limit (429), or the sync's captures in the last hour |
@@ -1556,13 +1673,16 @@ contract fingerprint:
 How a person gets ERP Mobile's key: they ask in the app, their project manager confirms their identity in person,
 an admin approves, and the app receives a single-use invitation of the sign-in service (made at that moment, for that
 install, so the business system never holds a usable link) with which it creates its key
-(the enrolment flow `erp-mobile-enrollment`, the sign-in service's half of P82). A new or replacement phone goes the
-same way. The calls are in the module `phone_app`:
+(the enrolment flow `erp-mobile-enrollment`, the sign-in service's half of P82). A person who **had** a key and lost it
+(a fingerprint was added, a new phone, a lost key) **re-keys** instead (P172, below): a live face check the server
+issues and checks itself, then their project manager's confirmation; the full sign-up stays open to them as the
+stricter way. The calls are in the module `phone_app`:
 `/api/method/erpnext_drive_integrations.phone_app.mobile_signup.<name>`. All of them are part of the contract
 fingerprint. The rules are in `phone_app/README.md`.
 
-**Two calls are open** (the person has no key yet): `request` and `status`, POST only. The proxy lets exactly these
-two paths past the sign-in gateway; send them without a Bearer header. The others are for signed-in people, as any
+**Five calls are open** (the person has no key yet): `request` and `status`, and the re-key's `rekey_request`,
+`rekey_cue` and `rekey_face`, POST only. The proxy lets exactly these five paths past the sign-in gateway; send them
+without a Bearer header. The others are for signed-in people, as any
 call on this page. Every refusal carries `code`.
 
 **From the app's own screens and HTTP client (#225 L10, K1 to K3).** The whole sign-up runs in the app's welcome
@@ -1635,7 +1755,9 @@ disabled user or an employee who left count as nobody.
 |:--|:--|
 | `pending_identity` | waiting for the project manager; show the check code |
 | `identity_confirmed` | waiting for the admin |
-| `approved` | the first answer in this state makes the invitation and carries `invitation_url`; `expires_at` is the link's end: open it at once. Later answers carry no link. When the sign-in service could not make it, the answer has no link and the next poll tries again |
+| `face_needed` | a re-key waiting for the face check (`rekey_cue`, `rekey_face`); a re-key's answers carry no `check_code` |
+| `face_matched` | a re-key whose face matched, waiting for the project manager's confirmation |
+| `approved` | the first answer in this state makes the invitation and carries `invitation_url`; `expires_at` is the link's end: open it at once. The same install may fetch it **once more within `link_refetch_minutes`** (10) of the first (the owner's P1, 2 December 2026: a lost answer); later answers carry no link. When the sign-in service could not make it, the answer has no link and the next poll tries again |
 | `enrolled` | the key is enrolled; sign in |
 | `refused` | refused after the identity check (by the admin); the person asks again only after speaking to them |
 | `expired` | not decided in time, the link not used in time, the person no longer active, or another request of theirs was approved; ask again |
@@ -1645,9 +1767,14 @@ manager confirmed the identity answers `pending_identity` until its own `expires
 request for nobody: otherwise a stranger who asked with someone's mail address would learn that it has an account.
 The real person hears the refusal from the project manager in person.
 
-The link is handed **once**, under a row lock, so two calls at once cannot both get it. A lost answer (the network
-dropped it) cannot be fetched again: the admin approves again, which replaces the invitation, and the next `status`
-hands the new link.
+The link is handed under a row lock, so two calls at once cannot both get it. **A lost answer** (the network dropped
+it; the owner's P1, 2 December 2026): the same install's `status` hands the link **once more**, within
+`link_refetch_minutes` (10 by default, 1 to 30, owner only) of the first fetch. It is the **same** single-use
+invitation, read back from the sign-in service by its name (CONTRACT.md 5.4 lets the ERP view invitations; it may not
+be allowed to delete one, so making a fresh one and removing the first could leave two), so no link is ever kept in
+the business system. Already used or past its end: no link. Both fetches are logged on the request (its timeline,
+and `link_handed_at`, `link_refetched_at`), never the link. After that, or another install: the admin approves again,
+which replaces the invitation, and the next `status` hands the new link.
 
 **Refusals:** `not_available`, `install_id_invalid`, `rate_limited` (status checks per install and hour),
 `not_found` (404: the sign-up ID is not one this install got; also for a changed ID).
@@ -1659,11 +1786,14 @@ those waiting for their identity check; an admin those waiting for the approval,
 approve again or refuse) and any waiting request (to refuse). The Inbox has them too: a `waiting` item with
 `about: "signup"`, reason `verify`, doctype `Phone Sign-up Request`.
 
-Each item: `name`, `state`, `kind` (`First phone` or `Replacement`, known at the approval), `employee`,
+Each item: `name`, `state`, `kind` (`First phone` or `Replacement`, known at the approval; `Re-key` from the start), `employee`,
 `employee_name`, `person_name`, `first_name`, `surname`, `email`, `mobile` (as entered), `requested_at`,
 `expires_at`, `checker_role` (`project_manager`, or `hr_head` when the person has no project manager), `identity_by`,
 `identity_at`, `id_document`, `approved_by`, `approved_at`, `link_handed`, `version`, `actions` (`confirm_identity`,
-`approve`, `refuse`). The check code is never in it: the project manager reads it from the person's phone.
+`approve`, `confirm_rekey`, `refuse`), and for a re-key `rekey_reason`, `face_passed_at`, `face_cue`, `face_score`,
+`rekey_confirmed_by`, `rekey_confirmer_role`, `rekey_confirmed_at`. The check code is never in it: the project manager
+reads it from the person's phone. A project manager's `pending` holds the re-keys whose face matched and that they may
+confirm; an admin's holds every waiting re-key (to refuse).
 
 `detail` (`name`) answers one item; for the project manager who checks the identity, while it waits for that check, it
 also carries `photo` (a data URL). **Refusals:** `not_found`, `not_allowed`, `not_signed_in`, `not_available`.
@@ -1713,8 +1843,8 @@ link that was lost), until the request's own `expires_at`; the old keys stay tho
 A System Manager who is a real person (never the user Administrator), not the person, and not the one who confirmed
 the identity, under any of their accounts (the same employee record, mail address or mobile number on record).
 
-**Refusals:** `not_found`, `version_needed`, `decided`, `changed`, `not_allowed` (not an admin),
-`own_request`, `second_approver_needed` (the caller confirmed this identity), `expired`, `person_inactive`,
+**Refusals:** `not_found`, `version_needed`, `decided`, `changed`, `not_allowed` (not an admin; or the request is a
+re-key, which the admin never approves: the project manager confirms it), `own_request`, `second_approver_needed` (the caller confirmed this identity), `expired`, `person_inactive`,
 `no_erp_user` (the person has no enabled ERP user yet: make it, with the full mail address, then approve),
 `account_changed` (the account linked to the person is not the one fixed at the identity check, or a user made
 afterwards does not carry the person's mail address on record), `no_signin_account` (the person has no active account
@@ -1737,9 +1867,81 @@ sign-in service first). The photo is deleted. Answers `{code: "done", name, stat
 issuing account may add and view invitations, not delete them) stays until its end (single use, at most a day): the
 refusal still holds, and the admin is alerted to remove it in the sign-in service.
 
-**`busy` (409), for `confirm_identity`, `approve` and `refuse`:** the database refused the decision because another
+**`busy` (409), for `confirm_identity`, `approve`, `confirm_rekey` and `refuse`:** the database refused the decision because another
 call changed the same records a moment before (for example the Inbox delivering the previous step). Nothing was
 done; send the same call again with the same request ID.
+
+### The re-key (P172; owner, 2 December 2026)
+
+Replaces "both approvals again" for a person who had a key. **Online only and decided by the server**: nothing of it
+runs on the phone alone, and the invitation is made only after the face check and the confirmation.
+
+1. `rekey_request` (POST, open): `email`, `mobile`, `install_id`, `reason` (`fingerprint_added`, `new_phone` or
+   `lost_key`), `confirmation_version` (the confirmation the person gave with their fingerprint: only their own
+   fingerprints and face are on the phone), `request_id`. **Answer:** `{signup_id, state: "face_needed", expires_at}`,
+   the same for everyone, after the same minimum time (1.5 seconds). A request (kind `Re-key`) is made only for a
+   person found as in `request` who has an enabled ERP user, a **registered face** and **had a key** (an enrolled sign-up of that account: a first key always goes through the full sign-up); they are told by mail at their
+   own address. Rate limited as `request`. **Refusals:** `not_available`, `install_id_invalid`, `request_id_needed`,
+   `request_id_invalid`, `request_id_mismatch`, `rate_limited`, `email_invalid`, `mobile_invalid`,
+   `rekey_reason_needed`, `confirmation_needed`.
+2. `rekey_cue` (POST, open): `signup_id`, `install_id`. **Answer:** `{nonce, action, expires_at}`: a random cue the
+   server keeps, `turn_left` or `turn_right` (the person turns their head to their own left or right), valid for
+   `rekey_cue_seconds` (120 by default) and for one answer; a new cue replaces the last. A blink is not issued: the
+   server's face detector gives five points (eyes, nose, mouth corners), from which it can tell a turned head but not
+   closed eyes, and a cue the server cannot check is no cue. **Refusals:** `not_available`, `install_id_invalid`,
+   `rate_limited` (per install and hour, as `status`), `not_found` (not a re-key this install got, or past its
+   expiry), `decided` (the face check was already passed).
+3. `rekey_face` (POST, open): `signup_id`, `install_id`, `nonce`, `photo` (straight at the camera), `cue_photo` (the
+   head turned as asked), both `data:image/jpeg;base64,...` as the camera took them, **not mirrored**, and
+   `request_id`. The server, on its own reading of both photos (the face engine's `examine_points`, never the
+   phone's points or scores):
+   - takes the cue once (`cue_expired` when none is waiting or it ran out, `cue_invalid` for another nonce);
+   - needs one clear face in each (`no_clear_face`, `photo_invalid`) and both live at the face engine's live line
+     `live_ok` (`not_live`; stricter than the crowd search's floor);
+   - checks the turn: the front photo straight (the nose within half of `rekey_turn_percent` of the eyes' middle) and
+     the cue photo turned the asked way by at least `rekey_turn_percent` hundredths of the eye distance
+     (`cue_not_followed`);
+   - matches the front photo against the person's **registered** face only (the templates of their registration,
+     never the self-update ones) at `rekey_match_percent` (0.55 by default, never at or below the crowd search's
+     line + 0.05), and the cue photo at the crowd search's line (`face_not_matched`).
+   **Answer:** `{signup_id, state: "face_matched"}`; a resend with the same request ID answers the same with
+   `repeated: true`. A request for nobody, or one refused before its face check, gets the same refusals in the same
+   order (the last one `face_not_matched`) after the same minimum time. Only answers with a valid cue are counted: at
+   most `rekey_face_tries_day` per request a day (`rekey_tries_exceeded`), and as many per person, counted only for
+   live photos that followed the cue (so photos sent to someone's request by another cannot use up their day) and
+   kept silently: over it, even the right face is answered `face_not_matched` (so the count tells nobody whether a
+   person exists), the person is told by mail at their own address, and the admin is alerted (the project manager and
+   HR register the face again in person). The live line is the face
+   engine's `live_ok` and never below 0.80 (fixed in code). The straight photo is kept for the one who confirms (in
+   `detail`) and deleted at the confirmation, a refusal or an expiry; the cue photo is never kept. The request keeps
+   the cue, both scores, the lower live chance and the measured turn. **Refusals:** `not_available`, `install_id_invalid`, `request_id_needed`,
+   `request_id_invalid`, `rate_limited`, `not_found`, `decided`, `rekey_tries_exceeded`, `cue_expired`, `cue_invalid`,
+   `photo_invalid`, `engine_off`, `rekey_not_available` (the face engine on this server cannot give its own points or
+   its live check), `no_clear_face`, `not_live`, `cue_not_followed`, `face_not_matched`.
+4. The project manager (signed in) gets it in the Inbox (`waiting`, `about: "signup"`) and calls
+   **`confirm_rekey`** (POST): `name`, `version`, `request_id`. Who may confirm: the project managers of the person's
+   sites; the person's line manager (Employee "Reports To") and the HR Head only when the person has no project
+   manager, or when the project manager has not decided within `rekey_fallback_hours` (24, owner only; they are then
+   told by the Inbox, once; the request's `version` changes then, so a project manager who had it open opens it
+   again); **never the person** under any account (`own_request`), and the role is recorded (`rekey_confirmer_role`:
+   `project_manager`, `line_manager` or `hr_head`). Only after the face check passed (`decided` before it). The
+   sign-in service is checked and the person's ERP Mobile keys are noted as the old keys, as at an approval.
+   **Answer:** `{code: "done", name, state: "Approved", kind: "Re-key", account, confirmer_role, version,
+   invitation_expires_at}`. The person's other waiting requests close, and the person is told by mail.
+   **Refusals:** `not_found`, `not_allowed` (not a re-key, not one who may confirm it, or the account never had a
+   key), `version_needed`,
+   `decided`, `changed`, `own_request`, `expired`, `person_inactive`, `account_changed`, `no_signin_account`,
+   `signin_admin_account`, `signin_service_not_configured`, `signin_service_error`, `request_id_needed`,
+   `request_id_mismatch`, `busy`.
+5. The app's next `status` makes the invitation and hands `invitation_url` once, as after an approval. The
+   invitation's fixed data carries the re-key mark: `{username, email, erp_signup_request, rekey: true}`, in the
+   enrolment flow `erp-mobile-enrollment` until the sign-in service's CONTRACT.md names its own re-key call and flow
+   (one function, `signup_rules.fixed_data` with `invitation_flow`). The enrolment and the removal of the old keys are
+   as below. The admin may refuse a re-key at any step until it enrolled (`refuse`), and never approves one.
+
+**Several re-keys:** when a person's re-keys that passed the face check within `rekey_window_days` (90) reach
+`rekeys_before_hr_alert` (2), the HR Head is told (bell) and the admin inbox has an alert: HR reviews it with the
+person (the SOP: sharing a phone or a fingerprint is a disciplinary matter).
 
 ### How the ERP learns that the phone enrolled
 
@@ -1748,7 +1950,7 @@ handed) and every 5 minutes, the ERP reads the person's keys as the sign-in serv
 (`integrations/authentik/app-keys/CONTRACT.md`, 5.8: `authenticators/admin/all/?user=`, each WebAuthn key's own record
 for its AAGUID, and the person's `attributes.app_keys`) and looks for a key of ERP Mobile (AAGUID
 `3afe8bda-553a-4a9d-bf07-f7a98be90bd6`) that was not there at the approval **and** that the sign-in service's rule
-accepted (its entry in `app_keys`; a key without one is from an unfinished step and does not count). Then the request is `Enrolled`, its invitation is removed, and for a replacement the
+accepted (its entry in `app_keys`; a key without one is from an unfinished step and does not count). Then the request is `Enrolled`, its invitation is removed, and for a replacement or a re-key the
 keys of ERP Mobile the person had at the approval (the old keys) are checked: the enrolment flow removes them when the
 new key enrols; any left are removed by the ERP, and an admin alert says so if that fails. Chosen over an event from
 the sign-in service because it needs no new open address on the ERP and no shared secret for a webhook, and because
@@ -1776,6 +1978,34 @@ What the app does with it:
   the list.
 - `waiting` stays the list that sets the app right when a message is lost: a mark not in its `items` no longer waits.
 
+## Site boundary (P177)
+
+Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`. A refusal answers HTTP 409 with
+`{"ok": false, "code": ..., "message": ...}`; the codes are in `docs/guides/site-boundary.md`.
+
+| Call | Who | Takes | Answers |
+|---|---|---|---|
+| `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app |
+| `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
+| `start` (POST) | admin, or the invited person | `site`, `token` (the invited person) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}` |
+| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`) |
+| `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused |
+| `cancel` (POST) | who started it | `session` | `{ok}` |
+| `boundary` (GET) | admin, the site's people | `site` | `{ok, points: [[lat, lon], ...], current, history, margin_m}` |
+
+- The app may record points by tap at corners or automatically as the person walks; send them in the order walked,
+  in batches. The closing side is implied; sending the first point again at the end is fine.
+- **One signature per recording, at close (N16)**, by the key phone's key (one fingerprint, not one per point):
+  - `signed` = base64url of UTF-8 JSON `{user, site, session, points: [[seq, latitude, longitude, accuracy_m,
+    device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`;
+  - `signature` = ECDSA P-256 / SHA-256, base64url, DER or r‖s, over `unformat-boundary-v1` + "
+" + the exact
+    bytes of `signed`;
+  - the server verifies it against the person's `public_key_spki` (CONTRACT 9) and compares every stored point with
+    the signed list: `signature_needed`, `signature_invalid`, `signature_mismatch`, or `signature_unavailable` (no
+    enrolled phone key, or the server's key check is not installed yet).
+- An invitation is single use: `start` with it uses it up, whether the recording is then accepted or not.
+
 ## Not on this page
 
 `move` and the admin's setup calls (`setup_options`, `create_shifts`, `save_site`, `unassigned`, `enroll`) are in
@@ -1797,3 +2027,54 @@ who is a project manager at one site and a supervisor or engineer at another. No
 between sites: every team change is a team request (P159), and `enroll` asks for a new worker's first team. `save_site` refuses a site where one person is the project manager and
 a supervisor or engineer (`pm_also_marks`). Other ERPNext approvals use Frappe's own
 `frappe.model.workflow.get_transitions` and `apply_workflow`; those take no request ID and no revision from us yet.
+
+## Device and presence security (P172; owner, 2 December 2026)
+
+The rules: [the guide](../../docs/guides/device-and-presence.md) and the SOPs
+[second devices](../../docs/sop/second-devices.md), [enrolment and re-keying](../../docs/sop/app-key-enrolment-and-rekey.md),
+[promoters exempt from check-in](../../docs/sop/promoters-check-in-exemption.md) and
+[work from home](../../docs/sop/work-from-home.md).
+
+**Which device a call comes from** is the sign-in service's claim `unformat_device` in the ERP's ID token, kept on the
+ERP session when it is made: `phone`, `tablet`, `qr` (a laptop, desktop or thin client signed in by the phone's QR
+code) or `apple`. The phone app's tokens carry the device of the sign-in they came from. Any other value, no claim, a
+password session, an API key or another OAuth client is no device.
+
+**Refusals of every verify, approve and pay** (attendance `verify`, `review`, `review_many`, `hr_confirm`,
+`attendance_exception_review`, `face_registration_decide`, `face_queue_resolve` and `face_queue_reject`,
+`team_request_decide`, `approval_decide`, the phone sign-up decisions, `presence_incident_decide`, and every workflow
+decision and payment through the Desk or REST), and of every submit:
+
+| Code | When |
+|---|---|
+| `apple_pay_limit` | an Apple sign-in (Apple group, owner's switch on) paying or approving a payment above `apple_pay_limit` (default ₹25,000), or one that is not one amount (a payroll, a payment order): the key phone is needed |
+| `phone_only` | verify, approve or pay not on the key phone (submit works on any signed-in device); also the payment apps' own paying calls (bulk pay and submit, a RazorpayX payout), and a decision in a leave application's, expense claim's or shift request's own approval field. A member of the Apple exception group signed in with Apple counts as their phone while the owner's `apple_signin_approvals` is on; each such action is recorded as `apple-signin` |
+| `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
+| `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
+| `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
+
+**A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for
+`second_device_idle_minutes`), `session_expired` (`second_device_max_hours` from its sign-in) or `network_mismatch`
+(the network rule is on and the phone's last heartbeat is older than twice `same_network_check_minutes` or from
+another network).
+
+### `phone_heartbeat` (POST)
+
+Takes `network` (optional: the app's own fingerprint of its network, 1 to 200 characters, kept for the review). The
+app sends it every `same_network_check_minutes` while the network rule is on. The server keeps the address **its own
+proxy** sees for the phone's request (never an address the phone reports; every other request of the key phone
+counts too) and compares each second device's address with it at once. Only from the key phone; it is not signed by
+the key (every signature needs a fingerprint, the sign-in service's CONTRACT.md 8.5): the phone's own sign-in
+authenticates it until the owner chooses a stronger binding. Answers `rule_on`, `check_minutes` and `ended`
+(second-device sessions signed out because they were on another network). Refusals: `phone_only`, `network_needed`.
+
+### `presence_incidents` (GET) and `presence_incident_decide` (POST)
+
+The incidents (a person away today who acted) for HR and the admin: `name`, `user`, `employee`, `site`, `day`, `why`
+(`absent`, `on_leave`), `state` (`Open`, `Suspended`, `Cleared`, `Lifted`), `suspended`, `actions`, `decided_by`,
+`decided_at`, `decision_reason`, `version`. `presence_incident_decide` takes `name`, `decision` (`Suspend`: HR
+confirms and the key is suspended; `Clear`: the activity was legitimate, the rest of the day passes; `Lift`: a
+suspension ends), `reason` (5 to 1,000 characters), `version` and `request_id`; on the key phone; never by the person.
+Refusals: `decision_invalid`, `reason_needed`, `not_found`, `not_allowed`, `changed`, `decided`,
+`signin_service_error`, and the refusals above.
+

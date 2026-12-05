@@ -438,6 +438,9 @@ def review(name, cause=None, action_taken=None, state=None, revision=None, atten
     """Record the review: the cause, the action taken, Under review or Closed, and for a rejection the HR
     Attendance that HR recorded with its reason. `None` keeps what is there. Decided on the revision the person
     opened, when they send it."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user = require_reviewer()
     _get(name)
     doc = service.lock_doc(DOCTYPE, name)

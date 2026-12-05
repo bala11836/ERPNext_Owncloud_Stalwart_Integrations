@@ -398,6 +398,42 @@ DocTypes are synced; it renames "Cloud Field" to "Custom HR". When Frappe has al
 the new module for this app, the patch merges the old module's links into that record. Records and
 tables are not touched. The scheduled checkout job moves to its new name during the same migrate.
 
+### Work from home with the leave application (P174, part of P172; owner, 2 December 2026)
+
+`work_from_home.py` (on a site) and `wfh_rules.py` (the rules, without Frappe). The calls, fields and refusal codes are
+in [`API.md`](API.md), "Work from home" and `self_check_in`.
+
+- **Asked and decided on Frappe HR's own Leave Application**, which gets a "Work from home" part at migrate (custom
+  fields: the tick, the first and last day within the leave, "Approve the leave only" for the approver, and the
+  server's state, decided by and at). Frappe HR's Attendance Request "Work From Home" is not used for it: Frappe HR
+  skips every day of approved leave there.
+- **The approver on record decides:** the Employee's Leave Approver, else their department's leave approvers, never
+  the person (any account of theirs). The state is written only by the server: Requested on a draft, Approved only
+  when that approver submits the leave as Approved without "leave only", Refused otherwise, Cancelled with the leave.
+  HR approving the leave with work from home still asked is refused (`wfh_approver_only`).
+- **Never for supervisors** (`wfh_not_for_supervisors`): on the leave application, on Frappe HR's Attendance Request
+  "Work From Home", and at check-in.
+- **On an approved day** the own check-in is taken away from the site: located, recorded, not fenced, the selfie
+  checked against the registered face, marked `work_from_home` on the entry; its check-out is not fenced either. Its
+  approval links Frappe HR's "On Leave" attendance of that day (Frappe HR allows one attendance a date); the day stays
+  leave, an open point for the owner and HR.
+- **A supervisor** here also means an engineer who leads a team of their own; an approver on record that the person
+  set themselves (Frappe's version log of their Employee record or department) does not count.
+  `bootstrap` says `check_in_sites[].work_from_home_today`.
+- **A supervisor's work on a day of approved leave** is flagged on each entry they record (`leave_day_flagged`) and
+  the project managers of the site are told once that day; a leave approved after the entries exist flags them at its
+  submit, and a cancelled leave takes its flags back.
+- **A returned work-from-home entry** is corrected by the same rule as its check-in (`self_correct`), while the day is
+  still approved (defensive: nobody returns entries since 1 December 2026). A work-from-home entry whose day is no
+  longer approved cannot be approved (`wfh_not_approved`; rejected, the day is put right in its attendance
+  exception).
+- **Every own-face check** (a site that requires it, a check-in or correction without a location, a work-from-home
+  check-in) refuses a photograph without a live reading (`not_live`), never passes it.
+- Document events in `hooks.py` (Leave Application `validate`, `before_submit`, `on_submit`, `on_cancel`; Attendance Request
+  `validate`; Field Attendance Entry `before_insert`, `after_insert`); the custom fields are made by `setup.install`.
+  Register entry: `docs/upstream-customizations.md`, HRMS-7.
+- No settings: the decision names none and each rule is the owner's.
+
 ### Face attendance for field teams (P95, in progress)
 
 The supervisor photographs each worker without choosing them first; the server recognises the face among the
@@ -837,6 +873,16 @@ list.
 | `latest_app_version` | empty | up to 40 letters, digits, . + - | The current app release: shown on the download page, and to the app (bootstrap's latest_app_version) only while its file is there and matches; empty: no release offered yet. Not in `settings`. |
 | `latest_app_sha256` (owner) | empty | 64 hexadecimal characters | SHA-256 of the current release file: the download page serves the file only when it matches; empty: no release offered. Not in `settings`. |
 | `app_download_per_hour` | 300 | 30 to 3000 | Downloads of the release an hour from one address: a whole site behind one connection downloads at once on its first day. Not in `settings`. |
+| `check_in_grace_minutes` | 60 | 15 to 240 | P172: minutes after the shift start before work needs a check-in: after it, a person without a check-in today cannot submit, verify, approve or pay. |
+| `presence_day_start_hour` | 9 | 0 to 23 | P172: the hour the day starts for a person without a shift (no Shift Assignment, no default shift, no check-in site's day shift). Not in `settings`. |
+| `check_in_cue_seconds` (owner) | 30 | 10 to 120 | P172: seconds a check-in step (the server's random cue: blink, turn left or right) stays valid, once; the person does it in about a second. |
+| `check_in_offline_allowed` (owner) | yes | yes or no | P172: a check-in without signal, signed by the phone's key with the app's own step, matched by the server when it arrives; one it cannot match goes to an approver. |
+| `same_network_rule` | no | yes or no | P172: a second device works only on the phone's network (a phone hotspot counts); outside it the second device is signed out. |
+| `same_network_check_minutes` | 15 | 15 to 30 | P172: minutes between the phone's network checks (its heartbeat); one missed beat is allowed. |
+| `second_device_idle_minutes` (owner) | 30 | 15 to 60 | P172: minutes without use before a second device (laptop, desktop, thin client, tablet) is signed out. Not in `settings`. |
+| `second_device_max_hours` (owner) | 4 | 1 to 4 | P172: hours from its sign-in before a second device is signed out in any case. Not in `settings`. |
+| `apple_pay_limit` | 25000 | 0 to 1000000 | P172 AP1 (owner, 2 December 2026): the largest payment (rupees, the company's currency) an Apple sign-in may approve or pay; above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed. Not in `settings`. |
+| `apple_signin_approvals` (owner) | yes | yes or no | P172 (owner, 2 December 2026): members of the Apple exception group verify, approve and pay from their Apple sign-in until the iPhone app exists; each is recorded as `apple-signin`. An Apple Passwords key syncs to the person's iPad and Mac: the server cannot tell them apart. Not in `settings`. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
@@ -866,6 +912,21 @@ fetching it, keeping the challenge one-time and choosing the package, digests an
 Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. Attestation versions 3 (Keymaster
 4, Android 9) to 400 (KeyMint 4); older versions are refused. Not yet wired into the face functions.
 
+### Site boundary (P177)
+
+A site may carry a walked boundary (see `site_boundary.py`, the guide `docs/guides/site-boundary.md`). Settings in
+the site config `custom_hr_boundary`, each with its default and allowed range (a value outside it is refused):
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| `point_accuracy_m` | 20 | 3–50 | a walked point less accurate than this is refused |
+| `margin_m` | 25 | 0–200 | metres outside the edge still counted as inside |
+| `min_area_m2` | 100 | 10–1,000,000 | smaller is refused |
+| `max_area_m2` | 50,000,000 | 10,000–500,000,000 | larger is refused |
+| `max_points` | 500 | 3–2000 | points per boundary |
+| `token_hours` | 24 | 1–72 | how long an invitation lasts |
+| `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
+
 ## Tests
 
 - `tests/test_custom_hr.py` (offline)
@@ -877,6 +938,8 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 - `tests/test_custom_hr_roles_and_moves.py` (offline: who moves workers, the face queue's suggestion, a project
   manager's own check-in away from the site, the admin role, one person per place at a site)
 - `tests/test_own_check_in.py` (offline: the person's own check-in)
+- `tests/test_work_from_home.py` (offline, P174: the leave application's work-from-home rules, who decides, never a
+  supervisor, the away check-in, a supervisor's leave-day flag; the services run for real on a faked Frappe)
 - `tests/test_native_bootstrap.py` (offline, `bootstrap` run for real on a fake Frappe: one-shift sites, 403 for an
   account without access, `team_photo_required`, GET for the reading calls; P134)
 - `tests/test_custom_hr_exception.py` (offline, P156: Return refused, a rejection without a reason, one exception

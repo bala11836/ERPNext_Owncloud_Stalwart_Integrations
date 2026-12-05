@@ -260,6 +260,9 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     only approve the server's suggestion or reject; never choose another worker by name). `employee`, when sent,
     must be that worker (`not_suggested`); a capture without a suggestion is refused (`no_suggestion`): reject it.
     The work mode and the machine complete what a rule needed (a machine allocation)."""
+    # P172: verify only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('verify')
     user = require_user()
     doc = _decide(name, user)
     suggested = suggestion(doc)
@@ -285,6 +288,9 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
 
 
 def reject(name, reason):
+    # P172: verify only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('verify')
     user = require_user()
     doc = _decide(name, user)
     reason = str(reason or '').strip()

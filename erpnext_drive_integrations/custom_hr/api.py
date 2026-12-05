@@ -57,16 +57,22 @@ def bootstrap():
             assets=[dict(name=r.asset,label=frappe.db.get_value('Asset',r.asset,'asset_name') or r.asset) for r in doc.assets]))
     # Sites for the person's own check-in, with the fence so the app can warn before sending (the server decides).
     check_in_sites=[]
+    # P174: an approved work-from-home day (with the leave application): the fence does not apply today. A hint for
+    # the app; the server decides at the check-in from the shift's day.
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    wfh_today=bool(own_names and work_from_home.approved_day(employee,nowdate()))
     for name in own_names:
         doc=frappe.get_doc('Field Site',name)
         check_in_sites.append(dict(name=name,label=doc.site_name,project=doc.project,latitude=doc.latitude,longitude=doc.longitude,
             radius_m=doc.radius_m,maximum_accuracy_m=doc.maximum_accuracy_m,
-            shift_now=service.current_shift(doc),self_photo_required=not doc.get('self_photo_optional') or face_service.own_face_required(doc),
-            own_face_required=face_service.own_face_required(doc),
+            # P172 (owner, 2 December 2026): photo self check-in everywhere, checked against the person's own face;
+            # the site switches are gone. Both flags stay in the shape, always true, for the apps that read them.
+            shift_now=service.current_shift(doc),self_photo_required=True,own_face_required=True,
             # Owner, 2 December 2026 (1.10, 1.11): whether a check-in without a location is taken here (a "Poor GPS
             # site"), and that it then always needs the selfie checked against the person's own face.
             no_location_allowed=bool(doc.get('poor_gps_site')),
             no_location_face_required=bool(doc.get('poor_gps_site')),
+            work_from_home_today=wfh_today,
             shifts=service.site_shifts(doc)))
     return dict(user=user,full_name=frappe.db.get_value('User',user,'full_name'),manager=manager,hr=hr,
         hr_head=teams.is_hr_head(user),
@@ -451,7 +457,7 @@ def save_site(payload):
     for f in ('site_name','company','project','day_shift','night_shift','latitude','longitude','radius_m','maximum_accuracy_m'):
         doc.set(f,p.get(f))
     # Only when sent: a client that does not know the setting must not switch it off by saving the site.
-    if 'self_photo_optional' in p:doc.self_photo_optional=cint(p.get('self_photo_optional'))
+    # P172: `self_photo_optional` is gone (photo self check-in everywhere); a client that still sends it is ignored.
     if 'engineer_verification' in p:doc.engineer_verification=cint(p.get('engineer_verification'))
     if 'team_photo_required' in p:doc.team_photo_required=cint(p.get('team_photo_required'))
     if 'poor_gps_site' in p:doc.poor_gps_site=cint(p.get('poor_gps_site'))  # owner, 2 December 2026
@@ -618,3 +624,44 @@ def face_queue_reject(name,reason,request_id=None):
     from erpnext_drive_integrations.custom_hr import face_queue
     return request_log.once('face_queue_reject', request_id, lambda: face_queue.reject(name,reason),
                             content=dict(name=name,reason=reason))
+
+
+# Device and presence security (P172; owner, 2 December 2026): see presence.py and docs/guides/device-and-presence.md.
+@frappe.whitelist(methods=['POST'])
+def check_in_cue():
+    """One random step (blink, turn_left or turn_right) for the next own check-in, from the key phone only; valid for
+    `expires_in_s` (setting check_in_cue_seconds), once. Refusals: phone_only."""
+    from erpnext_drive_integrations.custom_hr import presence
+    require_user()
+    return presence.issue_cue()
+
+
+@frappe.whitelist(methods=['POST'])
+def phone_heartbeat(network=None):
+    """The key phone's heartbeat for the network rule, every check_minutes: the server keeps the address it sees for
+    the phone's request (every other request of the phone counts too) and signs out each second device of the person
+    on another network. `network`: optional, the app's own fingerprint of its network (1 to 200 characters), kept for
+    the review. Not signed by the key (every signature needs a fingerprint): the phone's own sign-in authenticates it
+    until the owner chooses a stronger binding. Refusals: phone_only, network_needed."""
+    from erpnext_drive_integrations.custom_hr import presence
+    require_user()
+    return presence.heartbeat(network)
+
+
+@frappe.whitelist(methods=['GET'])
+def presence_incidents(state=None):
+    """The incidents (a person away today who acted) this person may decide: HR and the admin."""
+    from erpnext_drive_integrations.custom_hr import presence
+    require_user()
+    return presence.incidents(state)
+
+
+@frappe.whitelist(methods=['POST'])
+def presence_incident_decide(name, decision, reason, version=None, request_id=None):
+    """Suspend (HR confirms: the key is suspended), Clear (legitimate) or, later, Lift an incident, with a reason; HR or the admin, never the person; on the key
+    phone. Refusals: decision_invalid, reason_needed, not_found, not_allowed, changed, decided, signin_service_error,
+    phone_only, no_check_in."""
+    from erpnext_drive_integrations.custom_hr import presence
+    return request_log.once('presence_incident_decide', request_id,
+                            lambda: presence.decide_incident(name, decision, reason, version), name,
+                            content=dict(name=name, decision=decision, reason=reason, version=version))

@@ -35,7 +35,7 @@ from erpnext_drive_integrations.custom_hr.domain import CLOCK_TOLERANCE, GPS_FRE
 CODES = (
     'face_off', 'engine_off', 'engine_failed', 'no_clear_face', 'not_live', 'live_step_missing', 'live_step_failed',
     'live_step_invalid', 'angles_missing', 'not_same_person', 'duplicate_face', 'face_blocked', 'photos_invalid',
-    'agreement_not_accepted', 'identity_not_checked', 'not_allowed', 'not_active_employee', 'limit_reached',
+    'agreement_not_accepted', 'agreement_outdated', 'identity_not_checked', 'not_allowed', 'not_active_employee', 'limit_reached',
     'phone_not_attested', 'phone_not_registered', 'phone_revoked', 'face_part_not_granted', 'attestation_not_configured',
     'challenge_expired', 'phone_key_unsupported', 'reregistration_not_open', 'reregistration_reason',
     'hr_identity_check_needed', 'pick_blocked', 'mark_by_hand', 'not_your_worker', 'deletion_reason',

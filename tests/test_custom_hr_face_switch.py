@@ -75,15 +75,9 @@ class NoSwitch(unittest.TestCase):
         self.assertIn('face_on=True', boot)
         self.assertIn('face_on=face_on', boot)
 
-    def test_own_check_in_follows_the_site_setting_alone(self):
-        self.assertTrue(face_service.own_face_required({'own_checkin_face': 'Required'}))
-        self.assertFalse(face_service.own_face_required({'own_checkin_face': 'Not required'}))
-        self.assertFalse(face_service.own_face_required({}))
-        FRAPPE.conf['custom_hr_face'] = {'enabled': False}  # the old setting changes nothing
-        try:
-            self.assertTrue(face_service.own_face_required({'own_checkin_face': 'Required'}))
-        finally:
-            FRAPPE.conf.pop('custom_hr_face', None)
+    def test_the_own_check_in_has_no_switch_either(self):
+        # P172 (owner, 2 December 2026): photo self check-in everywhere, checked against the person's own face.
+        self.assertFalse(hasattr(face_service, 'own_face_required'))
 
 
 class EveryCallIsMapped(unittest.TestCase):

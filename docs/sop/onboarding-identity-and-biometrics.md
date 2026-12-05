@@ -1,8 +1,8 @@
 # Onboarding to UNformat ERP: phone sign-up, identity check, biometrics and re-onboarding
 
-**Status:** the server side is built (P82, on test from 2 December 2026); it applies to real people when the phone
-app's key and the sign-in service's enrolment flow are released with it · **Owner of this SOP:** HR · **Last
-reviewed:** 2 December 2026
+**Status:** the server side is built (P82, on test from 2 December 2026; the re-key, P172, built for test on
+2 December 2026); it applies to real people when the phone app's key and the sign-in service's enrolment flow are
+released with it · **Owner of this SOP:** HR · **Last reviewed:** 2 December 2026
 
 ## Purpose
 
@@ -24,9 +24,13 @@ message, a mail or a call: always the person and their phone in front of the pro
 ## When
 
 - A new employee needs the app.
-- **Re-onboarding:** after the app erased the key (5 wrong fingerprints in a row), after the sign-in server removed
-  a key that was not used for 7 days (for example after leave or illness), or for a new, lost or replacement phone.
-  The steps are the same; the old key is removed when the new one enrols.
+- **Re-key** (P172, owner, 2 December 2026; it replaces "the same steps again"): an employee who **had** a key and lost
+  it: a fingerprint was added to the phone (which destroys the key), the app erased the key (5 wrong fingerprints in a
+  row), the sign-in server removed a key not used for 7 days (after leave or illness), or a new, lost or replacement
+  phone. The steps are under "Re-key" below; the old key is removed when the new one enrols. The full steps 1 to 7
+  stay open to them as the stricter way (for example when their face is not recognised). A re-key is only for an
+  employee whose earlier key came through this sign-up (an Enrolled request); a key made any other way (for example by
+  a sign-in administrator) needs steps 1 to 7.
 
 ## Steps
 
@@ -56,10 +60,42 @@ message, a mail or a call: always the person and their phone in front of the pro
 7. **The app creates the key** in the phone's secure hardware when it next checks (it does so by itself while the
    screen is open) and signs the employee in. The request shows **Enrolled**.
 
-**Re-onboarding and a replacement phone:** the same steps 1 to 7. The request shows **Replacement**, lists the old
-keys of the app at the approval, and after the new key enrolls shows how the old keys were removed ("by the
-enrolment flow", or "by the ERP"). For a lost or stolen phone, the employee first tells the admin, who removes the
-key and ends the sessions at once; the new phone then goes through steps 1 to 7.
+## Re-key (a fingerprint added, a new phone, a lost key)
+
+Online only and decided by the server; never decided on the phone alone, never offline (P172, owner, 2 December
+2026).
+
+1. **The employee asks in the app** ("I need a new key"): their work mail address and mobile number, why (a
+   fingerprint was added, a new phone, a lost key), and the confirmation text below with their own fingerprint. The
+   app shows "check your face". The employee gets a mail at their own address on record.
+2. **The live face check:** the app shows the cue the server sent (turn your head left, or right). The employee
+   takes a straight photo and one following the cue, without a helmet or mask, in good light. The server checks both
+   are a live face, that the head turned as asked, and that the face matches the one **registered at enrolment**
+   (never later self-updates), at a stricter line than everyday attendance.
+3. **The project manager confirms** in their app (Inbox, "sign-up waiting", **Confirm re-key**). Before confirming,
+   they speak to the employee: for an added fingerprint, **why** it was added; a fingerprint that is not the
+   employee's is removed from the phone first. They see the straight photo the employee took (deleted at the
+   decision); a photo of a photo or of someone else is refused. When the project manager is not available (the
+   employee has none, or no decision within a day, the setting `rekey_fallback_hours`), the employee's **line
+   manager** or the **HR Head** is told and confirms instead; the request records who and as what. Nobody confirms
+   their own re-key.
+4. **The app makes the new key** with the employee's fingerprint when it next checks; the request shows **Enrolled**,
+   and the old key is removed ("by the enrolment flow", or "by the ERP").
+
+For a lost or stolen phone, the employee first tells the admin, who removes the key and ends the sessions at once;
+then the new phone re-keys as above.
+
+**When the re-key goes wrong:**
+- **Face not recognised** (helmet, mask, injury, poor light): try again in good light. After 5 failed checks in a day
+  (the setting `rekey_face_tries_day`) the checks stop until tomorrow, the employee gets a mail, the admin is alerted, and the project manager and HR register the
+  face again in person, as at enrolment (or the employee goes through steps 1 to 7).
+- **"The movement was not followed":** ask for a new cue and turn the head clearly, as shown.
+- **The project manager is not available:** after a day without their decision (or at once when the employee has
+  none), the line manager or the HR Head is told and confirms; the record says who.
+- **Several re-keys** (two within 90 days, the settings `rekeys_before_hr_alert` and `rekey_window_days`): the HR Head
+  is told and reviews the record with the employee; sharing a phone or a fingerprint is a disciplinary matter.
+- **A re-key the employee did not ask for** (the mail): they tell HR at once; HR tells the project manager and the
+  admin, who refuse it.
 
 ## Checks
 
@@ -78,7 +114,11 @@ approved a phone):
   not on paper);
 - who checked the identity and when, the **type** of document, and that the phone's list was checked;
 - who approved and when; for a replacement, the old keys and how they were removed; or who refused and why, or why
-  it expired.
+  it expired;
+- for a re-key: why, the cue the server asked for, the face scores against the registered face, the live chance, the
+  measured head turn, when the face check passed, and who confirmed it, as what (project manager, line manager or HR
+  Head) and when. The straight photo is kept only until the decision (for the one who confirms); the cue photo is
+  never kept.
 
 **Not kept:** no copy of the identity document, no document number, and no face photo after the identity check (a
 refusal or an expiry deletes it too). The check code is kept only as a keyed fingerprint, so nobody who can read the
@@ -102,8 +142,9 @@ request can confirm without the phone.
   - "no account in the business system yet" (`no_erp_user`): HR makes the employee's user (the full mail address)
     and links it to the employee record, then the admin approves.
   - "the sign-in service is not set up" or "did not make the invitation": tell the operator; nothing was approved.
-- **The link was lost** (the app never got it, for example the network dropped): the admin approves the same
-  request again, which replaces the invitation; the app gets the new one.
+- **The link was lost** (the app never got it, for example the network dropped): the app fetches it once more by
+  itself within 10 minutes (the setting `link_refetch_minutes`); after that, the admin approves the same request
+  again, which replaces the invitation, and the app gets the new one.
 - **Too late:** a request not decided within 3 days, or an invitation not used within a day (the settings), expires;
   the employee asks again.
 - **The employee left** before the phone enrolled: the request expires by itself and no link is handed.

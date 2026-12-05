@@ -139,6 +139,29 @@ SETTINGS = (
             'file only when it matches; empty: no release offered', pattern=SHA256, owner_only=True, phone=False),
     Setting('app_download_per_hour', 300, 'number', 'Downloads of the release an hour from one address',
             'a whole site behind one connection downloads at once on its first day', 30, 3000, phone=False),
+    # Device and presence security (P172; owner, 2 December 2026; docs/guides/device-and-presence.md).
+    Setting('check_in_grace_minutes', 60, 'number', 'Minutes after the shift start before work needs a check-in',
+            'after it, a person without a check-in today cannot submit, verify, approve or pay', 15, 240),
+    Setting('presence_day_start_hour', 9, 'number', 'Hour the day starts for a person without a shift',
+            'the grace window counts from it when no shift is assigned', 0, 23, phone=False),
+    Setting('check_in_cue_seconds', 30, 'number', 'Seconds a check-in step stays valid',
+            'the server gives the step (blink or turn); the person does it in about a second', 10, 120,
+            owner_only=True),
+    Setting('check_in_offline_allowed', 'yes', 'yes_no', 'Check-in without signal',
+            "signed by the phone's key, with the app's own step; always reviewed by an approver", owner_only=True),
+    Setting('same_network_rule', 'no', 'yes_no', "A second device works only on the phone's network",
+            'a phone hotspot counts; outside it the second device is signed out'),
+    Setting('same_network_check_minutes', 15, 'number', "Minutes between the phone's network checks",
+            'for the network rule', 15, 30),
+    Setting('second_device_idle_minutes', 30, 'number', 'Minutes without use before a second device is signed out',
+            'laptops, desktops, thin clients and tablets', 15, 60, owner_only=True, phone=False),
+    Setting('second_device_max_hours', 4, 'number', 'Hours before a second device is signed out in any case',
+            'the hard cap, from its sign-in', 1, 4, owner_only=True, phone=False),
+    Setting('apple_pay_limit', 25000, 'number', 'Largest payment an Apple sign-in may approve (rupees)',
+            'above it, or when the amount is not one number, the key phone is needed', 0, 1000000, phone=False),
+    Setting('apple_signin_approvals', 'yes', 'yes_no', 'Apple sign-in approvals (until the iPhone app)',
+            'members of the Apple exception group verify, approve and pay from their Apple sign-in; turn it off the '
+            'day the iPhone app ships', owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}

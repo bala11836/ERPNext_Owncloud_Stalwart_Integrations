@@ -27,6 +27,8 @@ def install():
     },update=True)
     integrate_hr_navigation()
     one_attendance_path()
+    from erpnext_drive_integrations.custom_hr import work_from_home
+    work_from_home.install()  # P174: the work-from-home part of Frappe HR's Leave Application
     from erpnext_drive_integrations.custom_hr import face_settings
     face_settings.materialise()  # P135: the face limits in force, shown on the settings screen
     from erpnext_drive_integrations.custom_hr import app_settings

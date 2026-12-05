@@ -180,6 +180,9 @@ def upload_document(document_type, file_url, document_number=None, expiry_date=N
 
 @frappe.whitelist(methods=['POST'])
 def review_document(employee, document_type, status, remarks=None):
+    # P172: verify only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('verify')
     return strip_bank(_profile_page().review_document(employee, document_type, status, remarks), employee)
 
 
@@ -196,6 +199,9 @@ def remove_document(document_type, employee=None):
 
 @frappe.whitelist(methods=['POST'])
 def review_request(doctype, name, status, reason=None):
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     employee = frappe.db.get_value(doctype, name, 'employee') if doctype and name else None
     return strip_bank(_profile_page().review_request(doctype, name, status, reason), employee)
 

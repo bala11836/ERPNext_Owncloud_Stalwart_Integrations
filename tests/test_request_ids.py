@@ -524,6 +524,8 @@ class Review(unittest.TestCase):
         jobs = {('face_sync.py', 'drain_site'), ('face_sync.py', 'check_capture'), ('face_sync.py', '_move_on')}
         # P144 (joined on #218): load_test is a bench-only tool for made-up accounts, never whitelisted, never a request.
         jobs |= {('load_test.py', name) for name in ('make_accounts', '_make', 'remove_keys')}
+        # P172: the presence rules' background jobs, queued with enqueue_after_commit=False, never run in a request.
+        jobs |= {('presence.py', name) for name in ('end_sessions_job', 'record_incident_job')}
         import ast
         for path in files:
             if path.exists():

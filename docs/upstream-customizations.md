@@ -918,6 +918,47 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_app_approvals.py`, `tests/test_notification_service.py` (offline; Frappe's side only on the
   test site).
 
+### FRAPPE-36 Verify, approve and pay only on the key phone; work tied to the day's check-in (P172, P173)
+
+- **What:** (1) **`doc_events["*"]`** (`custom_hr/presence_hooks.py`, loaded always): on `validate`,
+  `before_update_after_submit` and `before_cancel`, a workflow state moved by this save (compared with
+  `get_doc_before_save`; a new document made in a later state than the first counts too) is an approve unless a
+  transition between the two states is marked "Sends for approval" or "Withdraws the request" (FRAPPE-35's fields);
+  on `before_submit`, a Payment Entry, Payment Order, Payroll Entry, Salary Slip or a bank or cash Journal Entry is a
+  pay, any other document a submit. Relies on `frappe.model.workflow.get_workflow_name`, the cached Workflow, and on
+  `frappe.local.request` being unset in background jobs and the scheduler (checked where their request queued them).
+  (2) **`override_whitelisted_methods`** for `frappe.model.workflow.bulk_workflow_approval` (it queues 20 or more
+  documents for a job): checked, then Frappe's own is called with the same arguments. (3) **`doc_events`** on
+  `Submission Queue` (`before_insert`: Frappe's `queue_submission` for `queue_in_background` types), `Auto Repeat`
+  (`validate`: `submit_on_creation` of a payment type) and `Data Import` (`validate`, and P118's `data_import_start`).
+  (4) **An `auth_hooks` entry** after FRAPPE-11's: the device of the request comes from the native token binding
+  that FRAPPE-11 checked, or the cookie session's registry row; any other `Authorization` header is no device.
+  Ends sessions through `frappe.sessions.clear_sessions(user, force=True)` and the registry, and revokes OAuth Bearer
+  Tokens by `status`. (5) **Activity Log** rows (subject `apple-signin: <action>`, `content`, `reference_doctype`,
+  `reference_name`, `user`; its `operation` field is not used, being a Select of Login, Logout, Impersonate), read back
+  by a daily job; and a **Notification Log** to the person who acted (Frappe's bell; our push relay sends it to the
+  phone).
+  (6) P118's `entry_points` and, when that feature is off, stand-ins in `presence_hooks` check the routes that queue
+  work: bulk submit and update (a workflow state or an approval field set in bulk is a decision), `run_doc_method`,
+  `savedocs` (a `queue_in_background` submit), Data Import (update of a workflow type, submit after import); the
+  paying document methods (`PAY_METHODS`) through REST are checked in the `auth_hooks` entry. (7) **The payment
+  apps:** `override_whitelisted_methods` for `payment_integration_utils`'s `bulk_pay_and_submit` (it queues 20 or
+  more) and `razorpayx_integration`'s `make_payout_with_razorpayx` (a payout on a submitted Payment Entry, no
+  document hook): checked, then their own called with the same arguments. (8) Frappe HR's own approval fields
+  (Leave Application `status`, Expense Claim `approval_status`, Shift Request `status`) read as decisions.
+- **Made against:** Frappe v16 as in the test ERP image of `79f4f99` (read in the image: `bulk_workflow_approval`
+  queues at 20 documents, `before_request` runs before `validate_auth`, `queue_submission` inserts the queue row in the
+  request).
+- **Upgrade action:** **re-check**: `bulk_workflow_approval`'s signature and its queueing; the payment apps' paying
+  calls (their paths and arguments, and any new one); Frappe HR's approval fields; any new Frappe route that
+  submits, cancels or moves a workflow state in a background job from a request (it must be checked in that request);
+  Activity Log's fields.
+- **Test:** on the test site, from a QR laptop session: the Desk's workflow Approve button, bulk approval of 25
+  documents, a Payment Entry submit, `run_doc_method` `submit_salary_slips` and a REST v2 document method are each
+  refused `phone_only`; the same from the phone session works; a Data Import of Payment Entries is refused on the
+  laptop.
+- **Tests:** `tests/test_presence_gates.py`, `tests/test_presence_rules.py` (offline).
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.
@@ -1094,6 +1135,26 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
   share or an assignment; the HR Head and the admin list all; the Employee form hides the pay fields from everyone but
   the HR Head and the admin.
 - **Tests:** `tests/test_custom_hr_load_and_payslips.py` (offline; Frappe's side only on the test site).
+### HRMS-7 Work from home on the Leave Application (P174)
+
+- **What and why:** work from home is asked and decided with the leave application (P174, part of P172; owner,
+  2 December 2026). Custom fields on Leave Application after `description` (`custom_wfh_section`,
+  `custom_work_from_home`, `custom_wfh_from_date`, `custom_wfh_to_date`, `custom_wfh_column`,
+  `custom_wfh_leave_only`, `custom_wfh_status`, `custom_wfh_decided_by`, `custom_wfh_decided_at`); document events on
+  Leave Application (`validate`, `before_submit`, `on_submit`: a supervisor's entries on the leave's days flagged,
+  `on_cancel`: those flags taken back) and on Attendance Request (`validate`: "Work From Home" refused for
+  supervisors).
+- **Relies on:** HRMS's approval being the submit with `status` Approved or Rejected (`on_submit` refuses Open and
+  Cancelled); `leave_approver` on the application; the Employee's `leave_approver` and the Department's
+  `leave_approvers` (Department Approver rows, `parentfield` `leave_approvers`) as the approvers on record; that
+  `validate` runs before `before_submit` at a submit, also through a workflow; Attendance Request's `reason` value
+  "Work From Home"; the Leave Application fields `half_day` and `half_day_date`.
+- **How:** `custom_hr/work_from_home.py` (fields made by `custom_hr/setup.py` on every migrate), `custom_hr/hooks.py`.
+- **Upgrade:** **re-check** on test: the anchor `description`, a leave application with work from home approved by the
+  leave approver and refused for HR, an Attendance Request "Work From Home" for a supervisor. **Loud** if HRMS adds a
+  way to approve a leave without a submit, or renames the approver fields.
+- **Tests:** `tests/test_work_from_home.py`.
+
 ## India Compliance
 
 Made against: v16.11.1 (`6898239`).

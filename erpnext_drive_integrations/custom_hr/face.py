@@ -218,6 +218,14 @@ def validate_consent(consent):
     return {'agreement_version': version, 'language': language}
 
 
+def current_agreement_accepted(accepted, current):
+    """The worker accepted the agreement now in force (P172: version 4 replaced version 3 on 2 December 2026). An
+    acceptance of an older version is refused; the worker reads and accepts the current one first."""
+    if str(accepted.get('agreement_version') or '').strip() != str(current or '').strip():
+        raise RuleError('The worker accepted an older version of the face attendance agreement. Show the current '
+                        'version and record their acceptance again.', 'agreement_outdated')
+
+
 # P125: the live-person step the phone app runs before it sends a face (a random blink or head turn, checked on the
 # phone). The server cannot see the step; it records what the app reports and, where a site requires it, refuses
 # a face sent without a passed step. No video is sent or kept.
@@ -275,7 +283,7 @@ def validate_override_reason(reason):
 # version and its text per language come from the server, so a phone never shows an old one. The text is the
 # deployment's (site config `custom_hr_face` -> `agreement`), because it names the company; the version below is the
 # draft in docs/sop/face-attendance-agreement.md, used until the site config names one.
-AGREEMENT_VERSION = '2026-11-3'
+AGREEMENT_VERSION = '2026-12-4'  # version 4, approved by the owner on 2 December 2026 (P172); version 3 was 2026-11-3
 AGREEMENT_LANGUAGE = 'English'  # the English text governs where a translation differs (owner, 27 November 2026)
 
 

@@ -306,6 +306,9 @@ def _plain(text):
 def decide(doctype, name, action, version, state=None):
     """Take one of the workflow's actions on the document, as the signed-in person, on the version they saw.
     `decide_once` checks the request ID and carries this out once."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     user = _me()
     action = str(action or '').strip()
     if not action:

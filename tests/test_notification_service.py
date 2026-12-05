@@ -756,11 +756,15 @@ class Surface(unittest.TestCase):
         self.assertNotIn('mobile_push.events.on_notification', composed)
         self.assertIn(base + 'events.on_user_update', hooks.doc_events['User']['on_update'])
         guard = [base + 'approvals.guard_own_approval']
+        presence = 'erpnext_drive_integrations.custom_hr.presence.'  # P172, loaded always, after the features
         self.assertEqual(hooks.doc_events['*'], dict(
             {'on_update': [base + 'events.on_document_update'], 'on_trash': [base + 'events.on_document_trash']},
-            **{event: guard for event in ('validate', 'before_update_after_submit', 'before_cancel')},
-            before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit']))
-        self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import'])
+            **{event: guard + [presence + 'on_save'] for event in ('validate', 'before_update_after_submit',
+                                                                    'before_cancel')},
+            before_submit=guard + [base + 'entry_points.hold_submit', base + 'entry_points.refuse_import_submit',
+                                   presence + 'on_submit'], on_submit=[presence + 'on_submit']))
+        self.assertEqual(hooks.doc_events['Data Import']['validate'], [base + 'entry_points.check_data_import',
+                                                                       presence + 'on_data_import'])
         bank = 'erpnext.accounts.doctype.bank_reconciliation_tool.bank_reconciliation_tool.'
         for name in ('create_journal_entry_bts', 'create_payment_entry_bts', 'create_internal_transfer',
                      'create_bulk_internal_transfer'):

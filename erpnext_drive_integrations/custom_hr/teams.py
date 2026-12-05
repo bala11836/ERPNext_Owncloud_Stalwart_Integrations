@@ -284,6 +284,9 @@ def decide(name, decision, remarks='', version=None):
     `version` (the revision the person opened) is required (review L3): a request that changed since is not decided
     (`changed`). Approved, the worker's team is set or changed at once. Locks: the employee, then the request (then,
     when approved, the site and the supervisor's user, as `request`; review L4)."""
+    # P172: approve only on the key phone, after the day's check-in; nobody away today.
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     from erpnext_drive_integrations.custom_hr import service
     user = require_user()
     employee = frappe.db.get_value(REQUEST, name, 'employee') if name else None

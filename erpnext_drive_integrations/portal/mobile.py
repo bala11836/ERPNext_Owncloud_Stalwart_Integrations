@@ -90,6 +90,10 @@ def init_state():
         # registry gets the columns at the migrate (portal hooks); two workers adding one at once is harmless.
         for table in ('mobile_codes','mobile_tokens'):
             add_column(db,table,'signed_in INTEGER')
+            # P172: the device of the browser sign-in the app's sign-in came from (sso.claim_device), carried from
+            # code to token to every refresh; a row without it is no device, never the key phone.
+            add_column(db,table,'device TEXT')
+        add_column(db,'mobile_tokens','last_seen INTEGER')
 
 def add_column(db,table,column):
     """ALTER TABLE ... ADD COLUMN, once: a column another worker added a moment earlier is not an error."""
@@ -141,10 +145,11 @@ def code_created(doc,method=None):
         frappe.local.response['code']='sign_in_expired'
         raise frappe.AuthenticationError('Sign in again with your passkey, then open the app')
     init_state()
+    device=record['device'] if 'device' in record.keys() and record['device'] in sso.DEVICES else None
     with sso.registry() as db:
-        db.execute('''INSERT OR REPLACE INTO mobile_codes (hash,site,client,user,browser,oidc_sid,created,signed_in)
-            VALUES(?,?,?,?,?,?,?,?)''',
-            (digest(doc.authorization_code),frappe.local.site,doc.client,doc.user,record['browser'],record['oidc_sid'],now,signed_in))
+        db.execute('''INSERT OR REPLACE INTO mobile_codes (hash,site,client,user,browser,oidc_sid,created,signed_in,device)
+            VALUES(?,?,?,?,?,?,?,?,?)''',
+            (digest(doc.authorization_code),frappe.local.site,doc.client,doc.user,record['browser'],record['oidc_sid'],now,signed_in,device))
 
 def token_binding():
     init_state();form=frappe.form_dict
@@ -164,11 +169,46 @@ def token_created(doc,method=None):
     # A code or refresh grant issued to one app can never mint tokens for another.
     if not active(binding) or binding['user']!=doc.user or binding['client']!=doc.client:
         raise frappe.AuthenticationError('Mobile authorization has expired or was signed out; start again')
+    now=int(time.time())
     with sso.registry() as db:
         db.execute('''INSERT OR REPLACE INTO mobile_tokens
-            (hash,refresh_hash,site,client,user,browser,oidc_sid,created,signed_in) VALUES(?,?,?,?,?,?,?,?,?)''',
+            (hash,refresh_hash,site,client,user,browser,oidc_sid,created,signed_in,device,last_seen)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
             (digest(doc.access_token),digest(doc.refresh_token) if doc.refresh_token else None,frappe.local.site,
-             doc.client,doc.user,binding['browser'],binding['oidc_sid'],int(time.time()),int(signed_in_at(binding))))
+             doc.client,doc.user,binding['browser'],binding['oidc_sid'],now,int(signed_in_at(binding)),
+             binding_device(binding),binding_last_seen(binding,now)))
+
+def binding_device(binding):
+    """The device a code or token row carries (P172), or None."""
+    value=binding['device'] if binding is not None and 'device' in binding.keys() else None
+    return value if value in sso.DEVICES else None
+
+def binding_last_seen(binding,now):
+    """A refresh keeps the last use of the token it replaces (P172: a second device's idle time is not reset by the
+    app refreshing in the background); a first token starts now."""
+    keys=binding.keys() if binding is not None else ()
+    if 'refresh_hash' in keys and 'last_seen' in keys and binding['last_seen']:
+        return int(binding['last_seen'])
+    return now
+
+def touch(binding):
+    """A tablet's native token was used now (P172: idle time); written at most once a minute."""
+    now=int(time.time())
+    if 'last_seen' in binding.keys() and binding['last_seen'] and now-int(binding['last_seen'])<sso.TOUCH_EVERY:return
+    with sso.registry() as db:
+        db.execute('UPDATE mobile_tokens SET last_seen=? WHERE hash=? AND site=?',(now,binding['hash'],binding['site']))
+
+def end_tokens(user,devices=None):
+    """Revoke this person's native tokens on this site: all, or those on `devices` (P172). Answers how many."""
+    if not clients():return 0
+    init_state();ended=0
+    for token in frappe.get_all('OAuth Bearer Token',filters={'client':['in',sorted(clients())],'status':'Active',
+                                                             'user':user},pluck='name'):
+        with sso.registry() as db:
+            binding=db.execute('SELECT * FROM mobile_tokens WHERE hash=? AND site=?',(digest(token),frappe.local.site)).fetchone()
+        if devices is None or (binding is not None and binding_device(binding) in devices):
+            frappe.db.set_value('OAuth Bearer Token',token,'status','Revoked',update_modified=False);ended+=1
+    return ended
 
 def refuse_expired_refresh():
     """before_request, on the token endpoint only: a refresh of a native sign-in older than the maximum age is refused
@@ -234,7 +274,12 @@ def validate():
     if owner in clients():
         # The retired Suite role guard was re-applied here; Suite is gone and the
         # remaining before_request hooks are host / browser-navigation checks only.
-        checked_token()
+        # P172: the checked binding is kept for this request, so the device rules read the token's device from it.
+        frappe.local.cloud_native_binding=checked_token()
+
+def token_binding_now():
+    """The checked native-app binding of this request (validate), or None for any other request."""
+    return getattr(frappe.local,'cloud_native_binding',None)
 
 @frappe.whitelist(methods=['GET','POST'])
 def check_access():

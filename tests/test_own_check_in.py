@@ -60,12 +60,12 @@ class Selfie(unittest.TestCase):
         self.assertIsNone(code_of(lambda: domain.own_photo_needed(False, True)))
         self.assertIsNone(code_of(lambda: domain.own_photo_needed(True, False)))
 
-    def test_the_setting_is_off_by_default(self):
+    def test_the_setting_is_gone(self):
+        # P172 (owner, 2 December 2026): photo self check-in everywhere; the site setting is removed.
         import json
         site = json.loads((HR / 'doctype/field_site/field_site.json').read_text(encoding='utf-8'))
-        field = next(f for f in site['fields'] if f['fieldname'] == 'self_photo_optional')
-        self.assertEqual((field['fieldtype'], field['default']), ('Check', '0'))
-        self.assertIn('self_photo_optional', site['field_order'])
+        self.assertNotIn('self_photo_optional', {f['fieldname'] for f in site['fields']})
+        self.assertNotIn('self_photo_optional', site['field_order'])
 
 
 class Location(unittest.TestCase):
@@ -192,8 +192,8 @@ class Service(unittest.TestCase):
     def test_a_refusal_inside_a_bulk_approval_does_not_mark_the_whole_answer(self):
         self.assertIn("frappe.local.response.pop('code',None)", self.body('review_many'))
 
-    def test_saving_a_site_without_the_setting_leaves_it_alone(self):
-        self.assertIn("if 'self_photo_optional' in p:", self.API)
+    def test_saving_a_site_ignores_the_removed_setting(self):
+        self.assertNotIn("doc.self_photo_optional=", self.API)  # P172: a client that still sends it is ignored
 
 
 class Refused(Exception):

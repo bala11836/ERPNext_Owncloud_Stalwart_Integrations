@@ -80,6 +80,11 @@ private fun type(outdoor: Boolean): Typography {
         bodyMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),
         labelLarge = base.copy(fontSize = (18 + more).sp, lineHeight = (24 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em),
         labelMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.01.em),
+        // Material's own parts (a dialog's title, small print, the number on the bar) use these: never below 15.
+        headlineSmall = base.copy(fontSize = (24 + more).sp, lineHeight = (32 + more).sp, fontWeight = body),
+        titleLarge = base.copy(fontSize = (22 + more).sp, lineHeight = (28 + more).sp, fontWeight = body),
+        bodySmall = base.copy(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),
+        labelSmall = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.01.em),
     )
 }
 

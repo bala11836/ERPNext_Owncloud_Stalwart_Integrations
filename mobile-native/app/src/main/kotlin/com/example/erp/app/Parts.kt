@@ -240,7 +240,7 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 /** The one main button of a screen. [forward] adds the arrow of a step that leads on. */
 @Composable
 fun MainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, forward: Boolean = false, enabled: Boolean = true) {
-    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = CircleShape) {
+    Button(onClick, modifier.fillMaxWidth().heightIn(min = Look.Touch), enabled = enabled, shape = RoundedCornerShape(Look.Touch / 2)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         if (forward) Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.padding(start = 10.dp))
     }
@@ -253,7 +253,7 @@ fun OutlineButton(label: String, onClick: () -> Unit, modifier: Modifier = Modif
     OutlinedButton(
         onClick,
         modifier.fillMaxWidth().heightIn(min = Look.Touch),
-        shape = CircleShape,
+        shape = RoundedCornerShape(Look.Touch / 2),
         border = BorderStroke(2.dp, ink),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = ink),
     ) {

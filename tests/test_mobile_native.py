@@ -839,6 +839,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(theme, r'fontSize = [^,]*\.dp', 'text sizes are in sp so they follow the font size set on the phone')
         sizes = [int(n) for n in re.findall(r'fontSize = \((\d+) \+ more\)\.sp', theme)]
         self.assertTrue(sizes and min(sizes) >= 15, 'no text smaller than 15')
+        self.assertTrue(all(f'{style} = base.copy(' in theme for style in ('labelSmall', 'bodySmall', 'titleLarge', 'headlineSmall')), 'the styles Material uses by default are set too')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
         robot = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/ScreensTest.kt').read_text(encoding='utf-8')

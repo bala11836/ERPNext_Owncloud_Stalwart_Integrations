@@ -24,7 +24,7 @@ class PaletteTest {
             for ((name, ink) in look.inks) {
                 assertTrue("${look.name}: $name on the page", Contrast.ratio(ink, look.ground) >= strong)
                 assertTrue("${look.name}: $name on a card", Contrast.ratio(ink, look.surface) >= strong)
-                assertTrue("${look.name}: $name on a highlight", Contrast.ratio(ink, look.soft) >= 4.5)
+                assertTrue("${look.name}: $name on a highlight", Contrast.ratio(ink, look.soft) >= strong)
                 assertTrue("${look.name}: $name on the bar of places", Contrast.ratio(ink, look.navSurface) >= strong)
                 assertTrue("${look.name}: $name on a track", Contrast.ratio(ink, look.track) >= strong)
             }

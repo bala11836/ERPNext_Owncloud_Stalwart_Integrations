@@ -62,7 +62,7 @@ object Palettes {
     /** Follows the phone in night mode: a near-black ground and softened colours, so it does not glare. */
     val DARK = Palette(
         "dark", ground = 0x0E1117, surface = 0x191F2B, text = 0xF4F6FA, muted = 0xBDC5D1, accent = 0x7EE2C3, onAccent = 0x04261C,
-        line = 0x7B8596, soft = 0x124B3B, ok = 0x7EE2C3, warn = 0xFFB978, bad = 0xFFB4AB,
+        line = 0x7B8596, soft = 0x0F3A2E, ok = 0x7EE2C3, warn = 0xFFB978, bad = 0xFFB4AB,
         okSoft = 0x0D372B, warnSoft = 0x472400, badSoft = 0x5A0E0E, navSurface = 0x141821, track = 0x232A38,
         vaultTop = 0x124536, vaultBottom = 0x0C3126, onVault = 0xF4FBF8, onVaultMuted = 0xC2EDE0,
         vaultChip = 0x08211A, onVaultChip = 0xFFD9A0, vaultAction = 0x7EE2C3, onVaultAction = 0x04261C,

@@ -100,8 +100,8 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK29 | the server names a new key (a key it holds is not yet enrolled: contract 5.8) | nothing is confirmed or deleted here: a confirmed key named with it signs; only the new key named: it signs, and the old key stays until the route calls [confirmed] |
  * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
- * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered |
- * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key |
+ * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
+ * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
  * | PK35 | sign a payload for one of two fixed purposes (the signed check-in of P172, a boundary) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the payload, never over the caller's bytes alone (so never over bytes shaped like a sign-in); no confirmed key: Gone; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
@@ -196,23 +196,36 @@ class AppKey internal constructor(
     /** P173: what a sign-in's counter says (contract section 3). */
     enum class Route { OWN, COMPUTER }
 
-    /** PK34: the next odd counter of the key [name] (the app's own sign-in), kept already; null when it could not be kept. */
-    internal fun nextOdd(name: String): Long? = nextCounter(name, Route.OWN)
+    /** PK34: what asking for a key's next counter gave. */
+    private sealed interface Count {
+        /** The number to sign with, kept already. */
+        class Next(val value: Long) : Count
 
-    /** PK34: the next even counter of the key [name] (a computer through the phone), kept already; null when it could not be kept. */
-    internal fun nextEven(name: String): Long? = nextCounter(name, Route.COMPUTER)
+        /** The key has no count any more (missing, damaged, or used up): it can never sign in again ([NO_COUNT]). */
+        data object Lost : Count
+
+        /** The count file could not be read or written this time (a full phone): the key and its count stay ([NOT_KEPT]). */
+        data object NotKept : Count
+    }
 
     /**
-     * The smallest number above the last one kept for [name] with the route's parity, written before it is used: a
-     * sign-in that fails or a stop after the signing can only skip numbers, never send one twice or go back.
+     * PK34: the smallest number above the last one kept for [name] with the route's parity (odd: the app's own
+     * sign-in; even: a computer through the phone), written before it is used: a sign-in that fails or a stop after
+     * the signing can only skip numbers, never send one twice or go back.
      */
-    private fun nextCounter(name: String, route: Route): Long? = synchronized(Counters) {
-        // A key without its count (a lost or damaged file) never guesses: it cannot sign until a new key is made.
-        val last = counters.read()?.get(name) ?: return null
+    private fun nextCounter(name: String, route: Route): Count = synchronized(Counters) {
+        // A key without its count (a file read well that has no entry for it, or damaged content) never guesses: it
+        // cannot sign until a new key is made. A file that could not be read this time says nothing about the count.
+        val last = try {
+            counters.read()?.get(name)
+        } catch (e: java.io.IOException) {
+            return Count.NotKept
+        } ?: return Count.Lost
         var next = last + 1
         if ((next % 2L == 1L) != (route == Route.OWN)) next++
-        if (next > 0xFFFFFFFFL) return null
-        next.takeIf { counters.put(name, it) && counters.read()?.get(name) == it }
+        if (next > 0xFFFFFFFFL) return Count.Lost
+        val kept = counters.put(name, next) && runCatching { counters.read()?.get(name) }.getOrNull() == next
+        if (kept) Count.Next(next) else Count.NotKept
     }
 
     private fun asker(activity: FragmentActivity): AskFingerprint = { title, signature, done, onMatch ->
@@ -228,8 +241,9 @@ class AppKey internal constructor(
         if (!request.takesEs256) return done(KeyOutcome.NotSupported)
         // PK28, PK29: a key held here that the server names as registered refuses (the spec), and nothing is confirmed
         // or deleted on that word alone. PK32: the app's own enrolment (contract 2) for the same person goes ahead,
-        // because the server removes that person's old key when it accepts the new one (5.7) and confirmed() then
-        // removes it here; every other route keeps the spec's refusal.
+        // and the old key stays here until confirmed(); every other route keeps the spec's refusal. The server removes
+        // a person's old key when it accepts a new one only in a re-key (contract 5.7 and 9; not built in the app
+        // yet): a first-enrolment invitation for a person who has an enrolled key is refused there (`already-enrolled`).
         val excludedHere = stored().filter { !it.damaged && it.rpId == request.rpId && request.excludes(it.credentialId) }
         val ownReKey = request.enrolment && excludedHere.all { it.userHandle.contentEquals(request.userHandle) }
         if (excludedHere.isNotEmpty() && !ownReKey) return done(KeyOutcome.AlreadyRegistered)
@@ -333,7 +347,11 @@ class AppKey internal constructor(
             forgetOne(record.name)
             return done(KeyOutcome.Gone)
         }
-        val counter = (if (route == Route.OWN) nextOdd(record.name) else nextEven(record.name)) ?: return done(KeyOutcome.Trouble(NO_COUNT))
+        val counter = when (val count = nextCounter(record.name, route)) {
+            is Count.Next -> count.value
+            Count.Lost -> return done(KeyOutcome.Trouble(NO_COUNT))
+            Count.NotKept -> return done(KeyOutcome.Trouble(NOT_KEPT))
+        }
         val authData = WebAuthn.assertionData(request.rpId, counter)
         var signed: Asserted? = null
         ask(title, signer, { result ->
@@ -437,7 +455,7 @@ class AppKey internal constructor(
         const val WRONG_SERVICE = "This sign-in is not for this app's sign-in service, so the key was not used."
         const val NOT_MADE = "This phone could not lock a sign-in key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."
         const val NO_COUNT = "This phone lost the count of its sign-in key, so it cannot sign in with it. Ask for a new key."
-        const val NOT_KEPT = "This phone could not keep your sign-in key. Free some space on the phone and try again."
+        const val NOT_KEPT = "This phone could not keep your sign-in key. Free some space on the phone and try again." // also: its count could not be read or kept this time
         const val CHIP = "The phone's secure chip did not answer. Restart the phone and try again."
         const val MANY = "This phone holds sign-in keys of more than one person. Sign out, then sign in again."
         const val DAMAGED = "This phone's sign-in key record is damaged. Ask for a new key."
@@ -498,15 +516,11 @@ internal class KeystoreChip(context: Context) : KeyChip {
 internal class Counters(private val file: java.io.File) {
     companion object
 
-    /** Null when the file is damaged; empty when there is none. */
+    /** Null when the file's content is damaged; empty when there is none. Throws when it could not be read this time. */
+    @Throws(java.io.IOException::class)
     fun read(): Map<String, Long>? {
         if (!file.exists()) return emptyMap()
-        val text = try {
-            file.readText()
-        } catch (e: java.io.IOException) {
-            return null
-        }
-        return text.lines().filter { it.isNotEmpty() }.associate { line ->
+        return file.readText().lines().filter { it.isNotEmpty() }.associate { line ->
             val parts = line.split(' ')
             val count = parts.getOrNull(1)?.toLongOrNull()
             if (parts.size != 2 || parts[0].isEmpty() || count == null || count !in 0..0xFFFFFFFFL) return null
@@ -514,9 +528,13 @@ internal class Counters(private val file: java.io.File) {
         }
     }
 
-    fun put(name: String, count: Long): Boolean {
-        val all = read() ?: return false
-        return write(all + (name to count))
+    fun put(name: String, count: Long): Boolean = change { all -> all?.plus(name to count) }
+
+    /** Reads, changes and writes; false (and nothing written) when the file could not be read this time, or [to] gave null. */
+    private fun change(to: (Map<String, Long>?) -> Map<String, Long>?): Boolean = try {
+        to(read())?.let(::write) ?: false
+    } catch (e: java.io.IOException) {
+        false
     }
 
     /**
@@ -524,9 +542,9 @@ internal class Counters(private val file: java.io.File) {
      * new key's name is new, so no existing key's count restarts; the other keys' counts were unreadable already and
      * stay missing ([AppKey.NO_COUNT]).
      */
-    fun start(name: String): Boolean = write((read() ?: emptyMap()) + (name to 0L))
+    fun start(name: String): Boolean = change { all -> all.orEmpty() + (name to 0L) }
 
-    fun remove(name: String): Boolean = write((read() ?: emptyMap()) - name)
+    fun remove(name: String): Boolean = change { all -> all.orEmpty() - name }
 
     fun clear(): Boolean = !file.exists() || file.delete()
 
@@ -550,7 +568,7 @@ internal class Counters(private val file: java.io.File) {
     private fun syncFolder() {
         try {
             java.nio.channels.FileChannel.open(file.parentFile!!.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
-        } catch (e: java.io.IOException) {
+        } catch (e: Exception) {
             // Some systems (the test computer) do not open a folder this way.
         }
     }

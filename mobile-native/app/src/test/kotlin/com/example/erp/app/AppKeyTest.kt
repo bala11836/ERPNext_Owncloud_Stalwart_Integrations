@@ -61,6 +61,7 @@ class AppKeyTest {
     fun clean() {
         app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().clear().commit()
         java.io.File(app.noBackupFilesDir, AppKey.COUNTERS).delete()
+        java.io.File(app.noBackupFilesDir, AppKey.COUNTERS + ".new").delete()
     }
 
     private fun create(user: ByteArray = byteArrayOf(1), algorithms: List<Long> = listOf(-7L), excluded: List<ByteArray> = emptyList()) =
@@ -161,6 +162,35 @@ class AppKeyTest {
         assertEquals(AppKey.NO_COUNT, (signIn(get(made.credentialId)) as KeyOutcome.Trouble).sentence)
         file.writeText("garbage\n")
         assertEquals(AppKey.NO_COUNT, (signIn(get(made.credentialId)) as KeyOutcome.Trouble).sentence)
+    }
+
+    /** S-a: a count that could not be written this time (a full phone) is not a lost count: the key and its count stay. */
+    @Test
+    fun pk34ACountThatCannotBeWrittenIsNotALostCount() {
+        val made = registered()
+        assertEquals(1L, counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value))
+        // Nothing can be written: the place of the file's next copy is taken by a folder.
+        val blocked = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS + ".new")
+        assertTrue(blocked.mkdir())
+        val before = asked
+        assertEquals(AppKey.NOT_KEPT, (signIn(get(made.credentialId)) as KeyOutcome.Trouble).sentence)
+        assertEquals("no fingerprint asked, nothing signed", before, asked)
+        assertTrue(blocked.delete())
+        assertEquals("the count went on from where it was", 3L, counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value))
+    }
+
+    /** S-a: a count file that could not be read this time is not a lost count either. */
+    @Test
+    fun pk34ACountFileThatCannotBeReadIsNotALostCount() {
+        val file = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS)
+        val made = registered()
+        val kept = file.readText()
+        // Reading fails: a folder stands where the file was.
+        assertTrue(file.delete() && file.mkdir())
+        assertEquals(AppKey.NOT_KEPT, (signIn(get(made.credentialId)) as KeyOutcome.Trouble).sentence)
+        assertTrue(file.delete())
+        file.writeText(kept)
+        assertEquals(1L, counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value))
     }
 
     @Test

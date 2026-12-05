@@ -187,9 +187,10 @@ class SignupDesk internal constructor(
 
     /**
      * The last sign-in showed that the key on this phone can never sign in again (its count or its record is lost:
-     * [AppKey.NO_COUNT], [AppKey.DAMAGED]), so "Ask for a new key" is offered. Never after a failure the key
-     * survives (no connection, suspended, an ended session, a rejected step): giving up an enrolled key locks the
-     * person out until an administrator removes it at the sign-in service (second review, B1).
+     * [AppKey.NO_COUNT], [AppKey.DAMAGED]), or the sign-in service said the account has no key it accepts
+     * ([FlowRefusal.NO_KEY]), so "Ask for a new key" is offered and the person decides. Never after a failure the key
+     * survives (no connection, suspended, an ended session, a rejected step, a full phone: [AppKey.NOT_KEPT]): giving
+     * up an enrolled key locks the person out until an administrator removes it at the sign-in service (second review, B1).
      */
     var newKey by mutableStateOf(false)
         private set
@@ -398,6 +399,25 @@ class SignupDesk internal constructor(
         form = true
     }
 
+    /**
+     * K1: the lock's key was erased (the set misses, a new fingerprint), and every sign-in key with it
+     * (`PhoneLock.erase`, which also drops the store's record of it): nothing here still says a key is enrolled, no
+     * sign-in or enrolment with the lost key goes on, and the person asks for access again.
+     */
+    fun keyLost() {
+        store.forgetKey()
+        keyChanged++
+        newKey = false
+        flow = null // an answer still on its way is dropped ([run])
+        step = null
+        invitation = null
+        enrolling = false
+        enrolName = null
+        erases = null
+        busy = null
+        trouble = null
+    }
+
     private fun run(keys: KeyAsk, work: (KeyFlow) -> KeyFlow.Step) {
         val session = flow ?: return
         busy = WORKING
@@ -515,9 +535,16 @@ class SignupDesk internal constructor(
             }
             return
         }
-        if (stop.refusal?.signUpAgain == true) {
-            store.forgetKey()
-            keyChanged++
+        when (stop.refusal) {
+            // The contract's own word that the service no longer accepts this key: it is forgotten at once.
+            FlowRefusal.SIGN_IN -> {
+                store.forgetKey()
+                keyChanged++
+            }
+            // The service's generic text, which it also says for other reasons than a dead key: the key is kept, and
+            // giving it up is the person's own, confirmed choice ("Ask for a new key").
+            FlowRefusal.NO_KEY -> newKey = true
+            else -> Unit
         }
         flow = null
         stopSignIn(stop.sentence)
@@ -536,7 +563,10 @@ class SignupDesk internal constructor(
      */
     private fun wiped() {
         sent = null
-        main { record = store.record }
+        main {
+            record = store.record
+            newKey = false
+        }
     }
 
     private fun keyTaken() {
@@ -577,7 +607,7 @@ class SignupDesk internal constructor(
         const val NO_SPACE = "This phone could not keep the app's own number. Free some space on the phone and try again."
         const val NOT_SUPPORTED = "The sign-in service does not take the kind of key this phone makes. Ask your admin."
         const val NOT_SIGNED = "The phone's key could not sign this. Try again; if it stays, ask your admin."
-        const val KEY_GONE = "Your sign-in key on this phone is gone (a fingerprint was added, or it was erased). Ask for access again. An administrator has to remove the old key from your account before this phone can get a new one."
+        const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. Ask for access again. An administrator has to remove the old key from your account before this phone can get a new one."
 
         /** The picture's own size, read from the data URL without making a bitmap. (0, 0) when it is not a picture. */
         fun photoSize(photo: String?): Pair<Int, Int> {

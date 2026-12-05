@@ -558,8 +558,33 @@ class ScreensTest {
         shown("Who you are")
         go(Situation.GONE)
         shown("not recognised too many times in a row")
+        shown("An administrator has to remove the old key from your account before this phone can get a new one.")
         tap("Ask for a new key")
         shown("Your phone becomes your key.")
+    }
+
+    /** The erase warning on the sign-in screen compares user IDs only, never the shown name; the dialog needs [WelcomeFacts.newKey]. */
+    @Test
+    fun theSignInScreenWarnsOfTheEraseOnlyForADifferentPerson() {
+        val same = WelcomeFacts(account = "Person A", user = "a@example.com", keyFor = "a@example.com", now = java.time.LocalDateTime.of(2026, 12, 5, 9, 0), newKey = true)
+        var facts by mutableStateOf(same)
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(com.example.erp.core.Welcome.NeedsSignIn(), facts, actions) } }
+        // The same person, shown by a name that differs from the address: nothing of theirs would be erased.
+        shown("This phone's key signs in as a@example.com.")
+        absent("it is erased first")
+        // A different person whose shown name equals the key's user name: the warning is not hidden by the name.
+        facts = same.copy(account = "a@example.com", user = "b@example.com")
+        compose.waitForIdle()
+        shown("This phone holds the work of a@example.com. If someone else signs in, it is erased first.")
+        // The question is open, then the key turns out usable after all (newKey is memory only): the question goes.
+        tap("Ask for a new key")
+        shown(NEW_KEY_QUESTION)
+        facts = facts.copy(newKey = false)
+        compose.waitForIdle()
+        absent(NEW_KEY_QUESTION)
+        absent("Ask for a new key")
     }
 
     @Test fun everyLinkLight() = walk(Palettes.LIGHT, wide = false)

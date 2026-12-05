@@ -167,7 +167,8 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
                 welcome.started -> Notice(StatusKind.INFO, "A sign-in was started. Start it again here.")
             }
             if (facts.keyFor != null) Small("This phone's key signs in as ${facts.keyFor}.")
-            if (facts.account.isNotBlank() && !facts.account.equals(facts.keyFor, ignoreCase = true) && !facts.user.equals(facts.keyFor, ignoreCase = true)) {
+            // By the user ID only: a display name that equals another person's user name must not hide this.
+            if (facts.account.isNotBlank() && !facts.user.equals(facts.keyFor, ignoreCase = true)) {
                 Small("This phone holds the work of ${facts.account}. If someone else signs in, it is erased first.")
             }
         },
@@ -176,7 +177,7 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
             // Only when this phone's key can never sign in again (facts.newKey), and only after the person said yes:
             // never after a failure the key survives (no connection, suspended), where giving it up locks them out.
             if (facts.canSignIn && facts.newKey && facts.busy == null) OutlineButton("Ask for a new key", { confirm = true }, danger = true)
-            if (confirm) NewKeyDialog(onGiveUp = { confirm = false; actions.requestAccess() }, onCancel = { confirm = false })
+            if (confirm && facts.newKey) NewKeyDialog(onGiveUp = { confirm = false; actions.requestAccess() }, onCancel = { confirm = false })
             actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }
             if (facts.canSignIn && facts.server.isNotBlank()) Small("You sign in to ${facts.server}.", centre = true)
         },
@@ -471,7 +472,7 @@ private fun KeyGone(gone: Welcome.KeyGone, actions: WelcomeActions, onHelp: () -
             Eyebrow("This phone")
             Title("Your key is gone")
             Notice(StatusKind.BAD, gone.why.sentence)
-            Lead("What you already sent is safe on the server. To use the app on this phone again, ask for a new key.")
+            Lead("What you already sent is safe on the server. To use the app on this phone again, ask for a new key. An administrator has to remove the old key from your account before this phone can get a new one.")
         },
         buttons = { MainButton("Ask for a new key", actions.requestAgain, forward = true) },
     )

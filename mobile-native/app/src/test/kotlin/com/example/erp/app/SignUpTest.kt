@@ -704,6 +704,81 @@ class SignUpTest {
         assertFalse(desk.newKey)
     }
 
+    /** S-a: a count that could not be kept this time (a full phone) is no reason to give up a working key. */
+    @Test
+    fun aKeyWhoseCountCouldNotBeKeptThisTimeStaysAndOffersNoNewOne() {
+        keys.signTrouble = AppKey.NOT_KEPT
+        approve()
+        assertEquals(AppKey.NOT_KEPT, desk.trouble)
+        theKeyStays()
+    }
+
+    /**
+     * S-b: the service's generic "no key configured" text is not proof of a dead key: the key is kept, the refusal
+     * said, and the new key offered, given up only by the person ([SignupDesk.startOver] after the question).
+     */
+    @Test
+    fun aServiceThatNamesNoKeyKeepsTheKeyAndOffersANewOne() {
+        enrolledThenRefused("No (allowed) MFA authenticator configured.")
+        assertEquals(com.example.erp.core.FlowRefusal.NO_KEY.sentence, desk.trouble)
+        assertTrue("kept until the person says so", desk.hasKey)
+        assertTrue(desk.newKey)
+        desk.startOver()
+        assertFalse(desk.hasKey)
+        assertTrue(desk.form)
+        assertFalse(desk.newKey)
+    }
+
+    /** What the signed-out phone shows (`MainActivity`'s rule for a build that can sign up). */
+    private fun front(of: SignupDesk = desk) =
+        com.example.erp.core.signedOut(com.example.erp.core.Welcome.NeedsSignIn(), of.hasKey, of.record, of.enrolling, of.form, of.words)
+
+    /** The lock's key is erased by the set number of misses in a row (5), as at the door or at a sign-in. */
+    private fun eraseTheLock(): PhoneLock {
+        SettingsInUse.now = com.example.erp.core.AppSettings.DEFAULTS
+        app.getSharedPreferences("lock", Context.MODE_PRIVATE).edit().clear().commit()
+        val lock = PhoneLock(app)
+        repeat(4) { assertFalse(lock.countMiss()) }
+        assertTrue("the fifth miss erases", lock.countMiss())
+        assertEquals(com.example.erp.core.KeyLoss.MISSES, lock.loss)
+        return lock
+    }
+
+    /** K1: an erased lock takes the enrolled key with it, so "Ask for a new key" leads to Request access, not to a sign-in that cannot work. */
+    @Test
+    fun afterTheLockIsErasedAskForANewKeyLeadsToRequestAccess() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        assertTrue(desk.hasKey)
+        assertTrue("signed out with a key: the sign-in", front() is com.example.erp.core.Welcome.NeedsSignIn)
+        val lock = eraseTheLock()
+        // "Ask for a new key" on "Your key is gone" (`MainActivity`'s requestAgain).
+        lock.forgetLoss()
+        desk.keyLost()
+        assertFalse(desk.hasKey)
+        assertNull(desk.name)
+        assertFalse(desk.newKey)
+        assertNull(desk.trouble)
+        assertEquals(com.example.erp.core.Welcome.RequestAccess, front())
+        desk.startOver()
+        assertTrue("and the form opens", desk.form)
+    }
+
+    /** K1: the same when the app's process ended between the erase and the tap: the erase itself dropped the record. */
+    @Test
+    fun afterTheLockIsErasedAndTheAppRestartedTheNextScreenIsRequestAccess() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        assertTrue(desk.hasKey)
+        val lock = eraseTheLock()
+        // A new process: a new desk reads what the phone kept; nobody tapped anything yet.
+        val restarted = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        assertFalse(restarted.hasKey)
+        assertEquals(com.example.erp.core.Welcome.RequestAccess, front(restarted))
+        lock.forgetLoss()
+        restarted.keyLost()
+        assertFalse(restarted.hasKey)
+        assertEquals(com.example.erp.core.Welcome.RequestAccess, front(restarted))
+    }
+
     /** N4: a wipe (sign-out, another person) clears what the desk holds in memory of the request. */
     @Test
     fun aWipeClearsTheRequestInTheDesksMemory() {

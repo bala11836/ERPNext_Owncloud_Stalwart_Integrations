@@ -521,7 +521,7 @@ class MainActivity : FragmentActivity() {
                 takePhoto = { done -> senses.photo.take(selfie = true, done) },
                 checkAgain = { desk.poll(keys) },
                 startAgain = desk::startOver,
-                requestAgain = { lock.forgetLoss(); readLock() },
+                requestAgain = { lock.forgetLoss(); desk.keyLost(); readLock() },
                 makeKey = { touch(lock::make) },
                 makeAppKey = { desk.makeAgain(keys) },
                 unlock = { touch(lock::open) },

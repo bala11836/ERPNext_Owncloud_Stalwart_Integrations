@@ -89,6 +89,9 @@ class PhoneLock(context: Context) {
         Session.lock() // also when the key went while the app was open
         com.example.erp.face.FaceKit.forget(app) // the face files were sealed with it too; after the lock, so none is written again (plan of 1 Dec)
         AppKey.forget(app) // the sign-in key too: after 5 misses the person onboards again (owner, 26 Nov, P82)
+        // And the sign-up's word that a key is enrolled, here and not only at the person's tap: else a stop of the app
+        // in between would leave "Sign in with fingerprint" for a key that is gone, with no way on (second review, K1).
+        SignupStore(app).forgetKey()
         val first = loss ?: why // a later look at the empty store must not replace the real reason
         prefs.edit(commit = true) { clear(); putString(LOSS, first.name) }
         // After the key is marked gone, so a signal arriving now is refused: no alert stays behind for a key that is gone.

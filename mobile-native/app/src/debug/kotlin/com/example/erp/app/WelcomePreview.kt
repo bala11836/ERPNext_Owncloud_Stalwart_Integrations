@@ -71,6 +71,7 @@ fun WelcomePreviewScreen(now: LocalDateTime = LocalDateTime.now()) {
     }
     val facts = WelcomeFacts(
         account = "name@example.com",
+        user = "name@example.com",
         now = now,
         triesLeft = if (situation == Situation.MISS) 3 else null,
         offlineHours = if (situation == Situation.UNLOCK_OFFLINE) 8 else null,

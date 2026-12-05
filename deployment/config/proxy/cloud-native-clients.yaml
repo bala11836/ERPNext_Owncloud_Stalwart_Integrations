@@ -105,6 +105,35 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P184: a vendor's number check from a web page, before the vendor has any account. The page (GET, this exact
+    # path) and its two calls (POST, these exact paths); the calls limit themselves per address and per number.
+    cloud-native-vendor-check-page:
+      rule: Host(`erp.example.com`) && Path(`/verify-my-number`) && Method(`GET`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
+    cloud-native-vendor-check-start:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.phone_app.vendor_check.start`) && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
+    cloud-native-vendor-check-status:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.phone_app.vendor_check.status`) && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

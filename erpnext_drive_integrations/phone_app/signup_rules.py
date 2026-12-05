@@ -151,6 +151,25 @@ SETTINGS = (
      'low': 1, 'high': 10},
     {'key': 'number_check_receiver_beat_minutes', 'label': 'Number check: minutes between the receiver phone\'s check-ins',
      'default': 5, 'low': 1, 'high': 30},
+    # P184, the vendor's number check from a web page (owner, 4 December 2026: "vendors ... the same reverse SMS from a
+    #   web page"). The page is open to the internet, so every number is a limit:
+    #   vendor_check_tries_day: checks that may be started for one typed number in a day (a person typing a number
+    #   cannot be told apart from someone typing another's, so it is the number that is limited).
+    #   vendor_check_per_address_hour: checks that may be started from one internet address in an hour (an office
+    #   shares one address).
+    #   vendor_check_status_per_address_hour: status polls from one address in an hour (the page polls every few
+    #   seconds while it waits).
+    #   vendor_check_token_minutes: how long after the match the verified number may be attached to an onboarding
+    #   record; after it the vendor verifies again.
+    {'key': 'vendor_check_tries_day', 'label': 'Vendor number check: checks per typed number in a day', 'default': 5,
+     'low': 3, 'high': 10},
+    {'key': 'vendor_check_per_address_hour', 'label': 'Vendor number check: checks per internet address in an hour',
+     'default': 20, 'low': 5, 'high': 200},
+    {'key': 'vendor_check_status_per_address_hour',
+     'label': 'Vendor number check: status polls per internet address in an hour', 'default': 600, 'low': 120,
+     'high': 3600},
+    {'key': 'vendor_check_token_minutes', 'label': 'Vendor number check: minutes a verified number may be attached',
+     'default': 60, 'low': 10, 'high': 1440},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
 # how many check codes may be guessed, and the re-key's face line, head turn and face tries.

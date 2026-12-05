@@ -54,7 +54,7 @@ RECEIVER = rules.RECEIVER
 ALERT_KEY = 'number_check_receiver_alert'   # set while the admin's alert "no receiver is checking in" is open
 ALERT = 'number-check-receiver'
 WAKE_JOB = 'erpnext_drive_integrations.phone_app.number_check.wake'
-RECEIVER_FIELDS = ['name', 'user', 'number', 'enabled', 'state', 'last_heard', 'battery_pct', 'charging',
+RECEIVER_FIELDS = ['name', 'user', 'number', 'enabled', 'for_outsiders', 'state', 'last_heard', 'battery_pct', 'charging',
                    'last_used_at', 'alerted', 'test_seed', 'test_digest']
 SERVICE_FIELDS = ('state', 'confirmed_at', 'last_heard', 'battery_pct', 'charging', 'last_used_at', 'alerted',
                   'test_seed', 'test_digest')
@@ -83,13 +83,15 @@ def _heard_at(row):
     return get_datetime(row['last_heard']) if row.get('last_heard') else None
 
 
-def choose_receiver(user):
+def choose_receiver(user, outsiders=False):
     """The receiver a new check of this person is sent to, or a refusal when no number is confirmed yet. Not the
-    one their last check went to, when another is as good."""
-    rows = receivers(state=rules.CONFIRMED)
+    one their last check went to, when another is as good. For an outsider (a vendor on the public page) only a
+    receiver the admin marked "may be shown to outsiders": a person's own number is not handed to the internet
+    unless the admin said so."""
+    rows = receivers(state=rules.CONFIRMED, **({'for_outsiders': 1} if outsiders else {}))
     if not rows:
         refuse('The number check is not set up on this site. Tell the admin.', 'number_check_not_configured')
-    last = latest(user)
+    last = latest(user) if user else None   # a vendor's check has no person: nothing to avoid
     now = now_datetime()
     options = [dict(row, last_heard=_heard_at(row),
                     last_used_at=get_datetime(row['last_used_at']) if row.get('last_used_at') else None)
@@ -471,7 +473,7 @@ def receive(sender, text, received_at=None, receiver=None):
         elif outcome == rules.WRONG_NUMBER:
             doc.sender_seen = rules.mask(sender)
         _save(doc)
-        if outcome == rules.MATCHED:
+        if outcome == rules.MATCHED and doc.user:   # a vendor's check has no person and no Inbox item
             settle(doc.user)
         return outcome
     return None
@@ -532,8 +534,8 @@ def pending():
     for row in frappe.get_all(DOCTYPE, filters={'state': ['in', [rules.EXPIRED, rules.WRONG_NUMBER, rules.WAITING]],
                                                 'requested_at': ['>=', since]},
                               fields=['name', 'user', 'requested_at']):
-        user = row['user']
-        if user in seen:
+        user = row.get('user')
+        if not user or user in seen:   # a vendor's check has no person to call
             continue
         seen.add(user)
         employee, number = person(user)

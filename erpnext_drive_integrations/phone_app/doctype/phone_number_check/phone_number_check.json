@@ -14,8 +14,9 @@
  "states": [],
  "title_field": "user",
  "show_title_field_in_link": 0,
- "description": "A check of a person's mobile number (P184): the person's own phone sends an SMS with a one-time code to the company's receiving number, and the server matches the code and the sender with the number on record; or the project manager verifies it in person. It proves control of the number only. Changed only by its own calls (phone_app/number_check.py); the admin may read it. The code itself is never kept.",
+ "description": "A check of a person's (or, for a vendor, a typed) mobile number (P184): the person's own phone sends an SMS with a one-time code to the company's receiving number, and the server matches the code and the sender with the number on record; or the project manager verifies it in person. It proves control of the number only. Changed only by its own calls (phone_app/number_check.py); the admin may read it. The code itself is never kept.",
  "field_order": [
+  "kind",
   "state",
   "user",
   "employee",
@@ -29,6 +30,9 @@
   "matched_at",
   "received_at",
   "sender_seen",
+  "vendor_section",
+  "attached_to",
+  "attached_at",
   "in_person_section",
   "verified_in_person_by",
   "in_person_role",
@@ -36,7 +40,8 @@
   "hidden_section",
   "request_id",
   "code_seed",
-  "code_digest"
+  "code_digest",
+  "token_digest"
  ],
  "fields": [
   {
@@ -54,7 +59,6 @@
    "fieldtype": "Link",
    "label": "User",
    "options": "User",
-   "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
    "search_index": 1,
@@ -70,8 +74,8 @@
   {
    "fieldname": "number",
    "fieldtype": "Data",
-   "label": "Number on record",
-   "description": "The number on the person's record when the check started; the SMS must come from it.",
+   "label": "Number checked",
+   "description": "The number on the person's record when the check started (a vendor: the number typed on the page); the SMS must come from it.",
    "read_only": 1
   },
   {
@@ -177,6 +181,43 @@
    "fieldname": "code_digest",
    "fieldtype": "Data",
    "label": "Code (keyed hash)",
+   "hidden": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Staff\nVendor",
+   "default": "Staff",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Staff: a person of ours, the number on their record. Vendor: a number typed on the public page, with no user."
+  },
+  {
+   "fieldname": "vendor_section",
+   "fieldtype": "Section Break",
+   "label": "Vendor check (P184)"
+  },
+  {
+   "fieldname": "attached_to",
+   "fieldtype": "Link",
+   "label": "Attached to",
+   "options": "Vendor Onboarding",
+   "read_only": 1
+  },
+  {
+   "fieldname": "attached_at",
+   "fieldtype": "Datetime",
+   "label": "Attached at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "token_digest",
+   "fieldtype": "Data",
+   "label": "Token (keyed hash)",
    "hidden": 1,
    "search_index": 1,
    "read_only": 1

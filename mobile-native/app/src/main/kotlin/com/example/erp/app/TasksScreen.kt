@@ -1,21 +1,31 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -24,8 +34,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Format
@@ -110,6 +127,23 @@ private enum class TasksView(val word: String) { MINE("Mine"), TEAM("Team") }
 
 private enum class TasksStep { LIST, TASK, ACTION, ADD, RESULT }
 
+/**
+ * The design's filter chips over the list (D1). Each keeps the tasks it names, in Mine (its groups) and in Team alike;
+ * "Done" is not here, since the server sends open work only (finished tasks are not in the app yet). [empty] is said
+ * when the chip keeps nothing.
+ */
+private enum class TaskChip(val label: String, val empty: String, private val keeps: (TeamTask, LocalDate) -> Boolean) {
+    ALL("All", "", { _, _ -> true }),
+    OVERDUE("Overdue", "Nothing here is overdue.", { task, today -> Tasks.daysLate(task, today) > 0 }),
+    TODAY("Today", "Nothing here is due today.", { task, today -> task.state.pending && task.dueDate == today }),
+    TO_CONFIRM("To confirm", "Nothing here waits for confirmation.", { task, _ -> Tasks.waitsForCheck(task) }),
+    ;
+
+    fun cut(lists: TaskLists, today: LocalDate): TaskLists = if (this == ALL) lists else TaskLists(
+        lists.mine.filter { keeps(it, today) }, lists.toConfirm.filter { keeps(it, today) }, lists.givenByMe.filter { keeps(it, today) }, lists.team?.filter { keeps(it, today) },
+    )
+}
+
 private fun kind(tone: Tone) = when (tone) {
     Tone.GOOD -> StatusKind.OK
     Tone.CARE -> StatusKind.WARN
@@ -138,6 +172,11 @@ private class Sent(val task: TeamTask, val action: TaskAction, val input: TaskIn
  * connection nothing is changed; nothing is shown as saved before the server said so; a lost answer is tried again as
  * the same request; a task changed since it was opened is refused and looked at again.
  *
+ * Drawn to the owner's design of 5 December 2026 (group D): the title with the "New task" capsule beside it, the Mine |
+ * Team switch, the filter chips, the tasks as cards with a status pill, the task's page in one grouped card with its
+ * pills, and the design's sizes ([CockpitType]). From 840 dp of width the list stays at the left (40%) and the open
+ * page is at the right.
+ *
  * @param me the person's user, level and scope as the server sends them (`mine` and `board`).
  * @param names each user's name as people know it.
  * @param people the users this person may give a task to (`people`).
@@ -149,9 +188,10 @@ fun TasksScreen(
     draft: TaskDraft = remember { TaskDraft() },
     settings: AppSettings = AppSettings.DEFAULTS,
     onReload: (() -> Unit)? = null,
-) {
+) = CockpitType {
     val today = now.toLocalDate()
     var view by rememberSaveable { mutableStateOf(TasksView.MINE) }
+    var chip by rememberSaveable { mutableStateOf(TaskChip.ALL) }
     var step by rememberSaveable { mutableStateOf(TasksStep.LIST) }
     var openName by rememberSaveable { mutableStateOf<String?>(null) }
     var action by rememberSaveable { mutableStateOf<TaskAction?>(null) }
@@ -265,22 +305,23 @@ fun TasksScreen(
 
     val chosen = action
     val shown = result
-    when {
-        step == TasksStep.RESULT && shown != null -> {
+    // The page over the list: a result, an action, the new task, a task. Null: nothing is open, the list alone.
+    val page: (@Composable () -> Unit)? = when {
+        step == TasksStep.RESULT && shown != null -> ({
             BackHandler(onBack = toList)
             val each = sent
             ResultPage(
                 resultTitle, shown, signs(each != null && smallStep(each.task, each.action)), busy || sending, online,
                 onBack = toList, onTask = reread, onRetry = ::again,
             )
-        }
+        })
         // Without a connection an open action falls back to the task, which says that nothing can be changed now.
-        step == TasksStep.ACTION && task != null && chosen != null && online && chosen in task.can -> {
+        step == TasksStep.ACTION && task != null && chosen != null && online && chosen in task.can -> ({
             BackHandler(onBack = toTask)
             ActionPage(task, chosen, people, names, today, trouble, signs(smallStep(task, chosen)), busy, sending, onBack = toTask) { send(task, chosen, it) }
-        }
+        })
         // The page stays without a connection too; what was typed and its request ID are in the draft.
-        step == TasksStep.ADD -> {
+        step == TasksStep.ADD -> ({
             BackHandler(onBack = toList)
             val unanswered = draft.unanswered
             // A send still running after the place was left counts as sending: read here, so the page redraws when it ends.
@@ -290,78 +331,137 @@ fun TasksScreen(
             } else {
                 AddPage(me, people, names, today, online, draft, trouble, busy, adding, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
             }
-        }
-        (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> {
+        })
+        (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> ({
             BackHandler(onBack = toList)
-            when (val page = detail) {
+            when (val opened = detail) {
                 null -> TasksPage {
                     TopBar(onBack = toList)
                     Status(StatusKind.WAIT, "Reading the task.")
                 }
                 is Opened.Failed -> TasksPage {
                     TopBar(onBack = toList)
-                    Notice(StatusKind.NONE, page.sentence)
-                    if (page.retry) MainButton("Try again", { detailVersion++ })
+                    Notice(StatusKind.NONE, opened.sentence)
+                    if (opened.retry) MainButton("Try again", { detailVersion++ })
                     OutlineButton("Back to the list", toList)
                 }
-                is Opened.Task -> TaskPage(page.task, names + page.task.names, now, online, onBack = toList) { trouble = null; action = it; step = TasksStep.ACTION }
+                is Opened.Task -> TaskPage(opened.task, names + opened.task.names, now, online, onBack = toList) { trouble = null; action = it; step = TasksStep.ACTION }
             }
-        }
-        else -> TasksPage {
-            Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        })
+        else -> null
+    }
+    val list = @Composable {
+        TasksPage {
+            // The design's first row: the title and, while there is a connection, the "New task" capsule at its right.
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text("Tasks", Modifier.padding(end = 12.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                if (online) CapsuleButton("New task", toAdd, icon = R.drawable.ic_add)
+            }
             val team = lists.team
             if (team != null) ViewSwitch(view) { view = it }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (each in TaskChip.entries) ChoiceChip(each.label, each == chip, { chip = each })
+            }
             if (!online) Notice(StatusKind.NONE, NO_CONNECTION)
+            val kept = chip.cut(lists, today)
             if (view == TasksView.TEAM && team != null) {
                 Notice(StatusKind.INFO, "As ${me.level.label.lowercase()} you see ${me.level.sees}, besides your own.")
-                if (team.isEmpty()) Notice(StatusKind.OK, "Nothing is open in your team.")
-                for (row in team) TaskRow(row, today, names, withPerson = true) { open(row.name) }
+                val rows = kept.team.orEmpty()
+                if (rows.isEmpty()) Notice(StatusKind.OK, if (chip == TaskChip.ALL) "Nothing is open in your team." else chip.empty)
+                for (row in rows) TaskCard(row, today, names, withPerson = true, selected = row.name == openName) { open(row.name) }
             } else {
-                val sections = Tasks.sections(lists, today)
-                if (sections.isEmpty()) {
-                    val empty = "Nothing is given to you now. Work given to you appears here, overdue first."
-                    if (online) ActionMessage(StatusKind.OK, empty, "New task", toAdd) else Notice(StatusKind.OK, empty)
-                } else if (online) {
-                    OutlineButton("New task", toAdd)
-                }
+                val sections = Tasks.sections(kept, today)
+                if (sections.isEmpty()) Notice(StatusKind.OK, if (chip == TaskChip.ALL) "Nothing is given to you now. Work given to you appears here, overdue first." else chip.empty)
+                // Sections 20 apart (the header's own top space makes up the difference), the cards of one section 12.
                 for (section in sections) {
-                    Eyebrow(section.heading)
-                    for (row in section.tasks) TaskRow(row, today, names, withPerson = row.responsible != me.user) { open(row.name) }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SectionHeader(section.heading)
+                        for (row in section.tasks) TaskCard(row, today, names, withPerson = row.responsible != me.user, selected = row.name == openName) { open(row.name) }
+                    }
                 }
             }
             onReload?.let { OutlineButton("Read it again", it) }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= 840.dp) {
+            // A tablet: the list at the left, what is open at the right (the design's 40 / 60).
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(0.4f).fillMaxHeight()) { list() }
+                VerticalDivider(color = Look.Line, thickness = Look.LineWidth)
+                Box(Modifier.weight(0.6f).fillMaxHeight()) {
+                    if (page != null) page() else TasksPage { Text("A task you open is shown here.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
+                }
+            }
+        } else if (page != null) {
+            page()
+        } else {
+            list()
         }
     }
 }
 
 /** A new task that could not be sent because no connection opened. */
 private const val NOT_SENT = "No connection, so it was not sent. Try again when you have signal: it is the same request, so it is added once."
-/** Every Tasks screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
+/**
+ * Every Tasks screen is one scrolling page in one readable column, so nothing is squeezed at any size. The design's
+ * margin: 16 on a phone, 24 from a tablet's width (600 dp) on.
+ */
 @Composable
-private fun TasksPage(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
+private fun TasksPage(content: @Composable ColumnScope.() -> Unit) = BoxWithConstraints {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(if (maxWidth >= 600.dp) 24.dp else Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
-/** Mine | Team, side by side; one under the other with large text. */
+/**
+ * Mine | Team as the design's segmented switch: one capsule in two halves, the chosen half filled with the accent and
+ * carrying the mark (never colour alone), each half 48 dp high and read out as a tab.
+ */
 @Composable
 private fun ViewSwitch(current: TasksView, onChoose: (TasksView) -> Unit) {
-    @Composable
-    fun button(view: TasksView, modifier: Modifier) {
-        if (view == current) MainButton(view.word, { onChoose(view) }, modifier) else OutlineButton(view.word, { onChoose(view) }, modifier)
-    }
-    if (LocalDensity.current.fontScale > 1.3f) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (view in TasksView.entries) button(view, Modifier) }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (view in TasksView.entries) button(view, Modifier.weight(1f)) }
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.fillMaxWidth().clip(shape).border(Look.LineWidth, Look.Line, shape)) {
+        for (view in TasksView.entries) {
+            val on = view == current
+            Surface(
+                selected = on, onClick = { onChoose(view) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RectangleShape,
+                color = if (on) Look.Accent else Look.Surface, contentColor = if (on) MaterialTheme.colorScheme.onPrimary else Look.Ink,
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    if (on) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                    Text(view.word, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
     }
 }
 
+/**
+ * One task in the list (the design's ledger row, 56 dp or more): the title on up to two lines with the status pill at
+ * its right, and under it the project, when the task has one, with the due date and the person. With large text the
+ * pill moves under the title. The whole card is one tap; the open one is marked.
+ */
 @Composable
-private fun TaskRow(task: TeamTask, today: LocalDate, names: Map<String, String>, withPerson: Boolean, onOpen: () -> Unit) {
+private fun TaskCard(task: TeamTask, today: LocalDate, names: Map<String, String>, withPerson: Boolean, selected: Boolean, onOpen: () -> Unit) {
     val (tone, word) = Tasks.badge(task, today)
-    RowCard(R.drawable.ic_today, task.title, Tasks.rowLine(task, today, names, withPerson), pill = kind(tone) to word, onClick = onOpen)
+    val line = listOfNotNull(task.project, Tasks.rowLine(task, today, names, withPerson).ifEmpty { null }).joinToString(" · ")
+    val pillBelow = LocalDensity.current.fontScale > 1.3f
+    Surface(
+        onOpen, Modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(Look.Corner),
+        border = BorderStroke(if (selected) 2.dp else Look.LineWidth, if (selected) Look.Accent else Look.Line),
+        color = if (selected) Look.Soft else Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow,
+    ) {
+        Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val title = @Composable { modifier: Modifier -> Text(task.title, modifier, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            if (pillBelow) title(Modifier) else Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                title(Modifier.weight(1f))
+                Pill(kind(tone), word)
+            }
+            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (pillBelow) Pill(kind(tone), word)
+        }
+    }
 }
 
 @Composable
@@ -374,24 +474,31 @@ internal fun Fact(label: String, value: String) {
 private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, onAction: (TaskAction) -> Unit) = TasksPage {
     val today = now.toLocalDate()
     TopBar(onBack = onBack)
-    Text(task.title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     val (tone, word) = Tasks.badge(task, today)
-    val due = Tasks.dueLine(task, today)
-    Status(kind(tone), if (due == word) word else "$word · $due")
-    task.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    task.waitingReason?.takeIf { task.state == TaskState.WAITING }?.let { Notice(StatusKind.WAIT, "Waiting for: $it") }
+    // The design's task card: the pills (how urgent it is, with its state where that says more; its kind; its
+    // priority), the title, who gave it to whom, where and when, then what it is about and what finishing it needs.
     Panel {
-        Fact("State", task.state.wire)
-        Fact("Responsible", Tasks.name(task.responsible, names))
-        Fact("Given by", Tasks.name(task.assignedBy, names))
-        Fact("Project", task.project ?: "None (head-office work)")
-        Fact("Department", task.department ?: "None")
-        Fact("Kind and priority", "${task.kind} · ${task.priority}")
-        Fact("To finish it", listOfNotNull(task.needsProof.words ?: "Nothing more is needed.", "A second person confirms it.".takeIf { task.needsCheck }).joinToString(" "))
-        task.completedBy?.let { Fact("Finished by", Tasks.name(it, names) + task.completionNote?.let { note -> ": $note" }.orEmpty()) }
-        task.checkedBy?.let { Fact("Confirmed by", Tasks.name(it, names)) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(kind(tone), word)
+            if (task.state.wire != word) Tag(task.state.wire)
+            Tag(task.kind)
+            Tag("${task.priority} priority")
+        }
+        Text(task.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        Text("Given by ${Tasks.name(task.assignedBy, names)} → ${Tasks.name(task.responsible, names)}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        // The pill already says "Due today": the line does not say it again.
+        Text(
+            listOfNotNull(task.project ?: "No project (head-office work)", task.department, Tasks.dueLine(task, today).takeIf { it != word }).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium, color = Look.Muted,
+        )
+        HorizontalDivider(color = Look.Line, thickness = Look.LineWidth)
+        task.description?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+        task.waitingReason?.takeIf { task.state == TaskState.WAITING }?.let { Notice(StatusKind.WAIT, "Waiting for: $it") }
+        Text("To finish it: " + listOfNotNull(task.needsProof.words ?: "Nothing more is needed.", "A second person confirms it.".takeIf { task.needsCheck }).joinToString(" "), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        task.completedBy?.let { Text("Finished by " + Tasks.name(it, names) + task.completionNote?.let { note -> ": $note" }.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
+        task.checkedBy?.let { Text("Confirmed by ${Tasks.name(it, names)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     }
-    Eyebrow("What happened so far")
+    SectionHeader("What happened so far")
     Panel {
         Tasks.historyNote(task)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
         if (!task.trailHidden) for (line in task.trail) {
@@ -427,22 +534,26 @@ private fun ActionPage(task: TeamTask, action: TaskAction, people: List<String>,
     // The person who has it now is not a choice, so "nobody" is said of what is left, and then nothing can be signed.
     val choices = people.filter { it != task.responsible }
     val nothingToSign = action == TaskAction.ASSIGN && choices.isEmpty()
+    // What the step asks for, in one grouped card as the design has it; a step that asks for nothing has none.
+    val asks = action == TaskAction.DONE || action == TaskAction.ASSIGN || action == TaskAction.MOVE_DUE || action.needsReason
     TasksPage {
         TopBar(onBack = onBack)
-        Text(action.label, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        Text(action.label, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         Text(task.title, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         Notice(StatusKind.INFO, Tasks.explain(action))
-        when (action) {
-            TaskAction.DONE -> ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, if (task.needsProof == Proof.NOTE) "What was done (needed)" else "What was done (optional)")
-            TaskAction.ASSIGN -> {
-                Eyebrow("Who does it")
-                if (choices.isEmpty()) Notice(StatusKind.INFO, "There is nobody else you may give this task to.")
-                for (user in choices) Choice(Tasks.name(user, names), user == toUser, { toUser = user })
+        if (asks) Panel {
+            when (action) {
+                TaskAction.DONE -> ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, if (task.needsProof == Proof.NOTE) "What was done (needed)" else "What was done (optional)")
+                TaskAction.ASSIGN -> {
+                    SectionHeader("Who will do it")
+                    if (choices.isEmpty()) Notice(StatusKind.INFO, "There is nobody else you may give this task to.")
+                    for (user in choices) Choice(Tasks.name(user, names), user == toUser, { toUser = user })
+                }
+                TaskAction.MOVE_DUE -> Stepper("New due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today)) due = due.minusDays(1) }, { due = due.plusDays(1) })
+                else -> Unit
             }
-            TaskAction.MOVE_DUE -> Stepper("New due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today)) due = due.minusDays(1) }, { due = due.plusDays(1) })
-            else -> Unit
+            if (action.needsReason) ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, "Reason (needed)")
         }
-        if (action.needsReason) ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, "Reason (needed)")
         if (trouble != null) Notice(StatusKind.WARN, trouble)
         if (sending) Status(StatusKind.WAIT, TASK_SENDING)
         if (!nothingToSign) MainButton(if (signs) "${action.label} with your fingerprint" else action.label, {
@@ -473,29 +584,42 @@ private fun AddPage(
     val due = form.dueDate ?: today
     TasksPage {
         TopBar(onBack = onBack)
-        Text("New task", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-        OutlinedTextField(form.title, { edit(form.copy(title = it.take(140))) }, Modifier.fillMaxWidth(), label = { Text("What is to be done (needed)") }, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
-        ReasonField(form.description.orEmpty(), { edit(form.copy(description = it.take(Tasks.MAX_TEXT))) }, "More about it (optional)")
-        Stepper("Due date", Format.date(due), "1 day earlier", "1 day later", { if (due.isAfter(today)) edit(form.copy(dueDate = due.minusDays(1))) }, { edit(form.copy(dueDate = due.plusDays(1))) })
-        Eyebrow("Who does it")
-        for (user in people) Choice(if (user == me.user) "You" else Tasks.name(user, names), form.responsible == user, { edit(form.copy(responsible = user)) })
-        // Only supervisors and above leave a task without a person, and then it needs a place where someone sees it.
-        if (me.level.leads && places) Choice("No person yet", form.responsible == null, { edit(form.copy(responsible = null)) })
-        if (me.projects.isNotEmpty()) {
-            Eyebrow("Project")
-            Choice("None (head-office work)", form.project == null, { edit(form.copy(project = null)) })
-            for (each in me.projects.sorted()) Choice(each, form.project == each, { edit(form.copy(project = each)) })
+        Text("New task", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+        // The form in one grouped card, as the design has it.
+        Panel {
+            OutlinedTextField(form.title, { edit(form.copy(title = it.take(140))) }, Modifier.fillMaxWidth(), label = { Text("What is to be done (needed)") }, textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner))
+            ReasonField(form.description.orEmpty(), { edit(form.copy(description = it.take(Tasks.MAX_TEXT))) }, "Notes (optional)")
+            // The design's date chips, then a day at a time either way; the date itself under them.
+            Text("Due date", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceChip("Today", due == today, { edit(form.copy(dueDate = today)) })
+                ChoiceChip("Tomorrow", due == today.plusDays(1), { edit(form.copy(dueDate = today.plusDays(1))) })
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlineButton("1 day earlier", { if (due.isAfter(today)) edit(form.copy(dueDate = due.minusDays(1))) }, Modifier.weight(1f))
+                OutlineButton("1 day later", { edit(form.copy(dueDate = due.plusDays(1))) }, Modifier.weight(1f))
+            }
+            Text(Format.date(due), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            SectionHeader("Who will do it")
+            for (user in people) Choice(if (user == me.user) "You" else Tasks.name(user, names), form.responsible == user, { edit(form.copy(responsible = user)) })
+            // Only supervisors and above leave a task without a person, and then it needs a place where someone sees it.
+            if (me.level.leads && places) Choice("No person yet", form.responsible == null, { edit(form.copy(responsible = null)) })
+            if (me.projects.isNotEmpty()) {
+                SectionHeader("Project")
+                Choice("None (head-office work)", form.project == null, { edit(form.copy(project = null)) })
+                for (each in me.projects.sorted()) Choice(each, form.project == each, { edit(form.copy(project = each)) })
+            }
+            if (me.departments.isNotEmpty()) {
+                SectionHeader("Department")
+                Choice("None", form.department == null, { edit(form.copy(department = null)) })
+                for (each in me.departments.sorted()) Choice(each, form.department == each, { edit(form.copy(department = each)) })
+            }
+            SectionHeader("To finish it")
+            Choice("Nothing more", form.needsProof == Proof.NONE, { edit(form.copy(needsProof = Proof.NONE)) })
+            Choice("A note of what was done", form.needsProof == Proof.NOTE, { edit(form.copy(needsProof = Proof.NOTE)) })
+            Choice("A file or a photo", form.needsProof == Proof.FILE, { edit(form.copy(needsProof = Proof.FILE)) })
+            SwitchRow("A second person confirms it", "Someone who manages the task checks it after it is done.", form.needsCheck, { edit(form.copy(needsCheck = it)) })
         }
-        if (me.departments.isNotEmpty()) {
-            Eyebrow("Department")
-            Choice("None", form.department == null, { edit(form.copy(department = null)) })
-            for (each in me.departments.sorted()) Choice(each, form.department == each, { edit(form.copy(department = each)) })
-        }
-        Eyebrow("To finish it")
-        Choice("Nothing more", form.needsProof == Proof.NONE, { edit(form.copy(needsProof = Proof.NONE)) })
-        Choice("A note of what was done", form.needsProof == Proof.NOTE, { edit(form.copy(needsProof = Proof.NOTE)) })
-        Choice("A file or a photo", form.needsProof == Proof.FILE, { edit(form.copy(needsProof = Proof.FILE)) })
-        SwitchRow("A second person confirms it", "Someone who manages the task checks it after it is done.", form.needsCheck, { edit(form.copy(needsCheck = it)) })
         if (trouble != null) Notice(StatusKind.WARN, trouble)
         if (sending) Status(StatusKind.WAIT, TASK_SENDING)
         if (online) {
@@ -513,12 +637,14 @@ private fun AddPage(
 @Composable
 private fun UnansweredPage(sent: NewTask, why: String, me: TaskPerson, names: Map<String, String>, online: Boolean, trouble: String?, signs: Boolean, busy: Boolean, sending: Boolean, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = TasksPage {
     TopBar(onBack = onBack)
-    Text("New task", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+    Text("New task", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     if (!sending) Notice(StatusKind.WARN, why)
+    // The task as it was sent, frozen, with the request ID the server knows it by (the design's D5).
     Panel {
         Fact("What is to be done", sent.title)
-        Fact("Who does it", if (sent.responsible == me.user) "You" else Tasks.name(sent.responsible, names))
+        Fact("Who will do it", if (sent.responsible == me.user) "You" else Tasks.name(sent.responsible, names))
         Fact("Due date", sent.dueDate?.let { Format.date(it) } ?: "No due date")
+        Fact("Request ID", sent.requestId)
     }
     if (trouble != null) Notice(StatusKind.WARN, trouble)
     if (sending) Status(StatusKind.WAIT, TASK_SENDING)
@@ -530,7 +656,7 @@ private fun UnansweredPage(sent: NewTask, why: String, me: TaskPerson, names: Ma
 @Composable
 private fun ResultPage(title: String, result: TaskResult, signs: Boolean, busy: Boolean, online: Boolean, onBack: () -> Unit, onTask: () -> Unit, onRetry: () -> Unit) = TasksPage {
     TopBar(onBack = onBack)
-    Text(title, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     val changed = result is TaskResult.Refused && result.refusal.code == RefusalCode.CHANGED
     when (result) {
         is TaskResult.Saved -> Notice(StatusKind.OK, result.sentence)

@@ -222,6 +222,60 @@ class TasksScreensTest {
 
     @Test @Config(fontScale = 2.0f) fun everyLinkOutdoorAtDoubleFontSize() = walk(Palettes.OUTDOOR)
 
+    /** The design's filter chips (D1): each keeps only what it names, in Mine and in Team, and says when that is nothing. */
+    @Test
+    fun theChipsCutTheListToWhatTheyNameAndSayWhenThatIsNothing() {
+        show()
+        heading("Today (1)")
+        heading("Given by you (3)")
+        // Nothing of the supervisor's own is late; one task they gave is.
+        tap("Overdue")
+        heading("Given by you (1)")
+        shown("Clear the drain at the Site A gate")
+        absent("Today (1)")
+        absent("Order safety helmets")
+        tap("To confirm")
+        heading("To confirm (1)")
+        absent("Given by you (1)")
+        shown("Fix the site office door")
+        tap("Today")
+        heading("Today (1)")
+        heading("Given by you (1)")
+        shown("Send the cement stock count")
+        absent("To confirm (1)")
+        tap("Team")
+        shown("Order safety helmets")
+        shown("Send the cement stock count")
+        absent("Clear the drain at the Site A gate")
+        tap("Overdue")
+        shown("Clear the drain at the Site A gate")
+        absent("Send the cement stock count")
+        tap("All")
+        shown("Fix the site office door")
+        // Someone with nothing: the chip says so, in words.
+        for (person in listOf("Supervisor B", "Worker A", "Department head D")) tap("Person: $person (stand-in)")
+        tap("Overdue")
+        shown("Nothing here is overdue.")
+        absent("Nothing is given to you now.")
+        checkLayout("chips")
+    }
+
+    /** From 840 dp the list stays at the left and the open task is at its right (D1 on a tablet). */
+    @Test @Config(qualifiers = "w1100dp-h800dp")
+    fun onATabletTheListStaysBesideTheOpenTask() {
+        show()
+        shown("A task you open is shown here.")
+        tap("Order safety helmets")
+        heading("Order safety helmets")
+        heading("Tasks")
+        tap("Fix the site office door")
+        heading("Fix the site office door")
+        absent("A task you open is shown here.")
+        back()
+        shown("A task you open is shown here.")
+        checkLayout("tablet")
+    }
+
     @Test
     fun finishingAsksForTheNoteFirstAndTheFingerprintSaysWhatIsSigned() {
         show()
@@ -305,7 +359,7 @@ class TasksScreensTest {
         tap("Person: Supervisor B (stand-in)")
         shown("Person: Worker A")
         assertEquals("a team member has no Team view", 0, buttons("Team"))
-        shown("OVERDUE (1)")
+        heading("Overdue (1)")
         tap("Clear the drain at the Site A gate")
         shown("2 days late")
         for (allowed in listOf("Start", "Set to waiting", "Mark as done")) assertEquals(allowed, 1, buttons(allowed))
@@ -323,7 +377,7 @@ class TasksScreensTest {
         compose.waitForIdle()
         assertEquals(2, counts.last())
         assertEquals(2, standInTasksWaiting(now))
-        shown("TO CONFIRM (1)")
+        heading("To confirm (1)")
         tap("Fix the site office door")
         shown("Worker C: New hinges fitted")
         tap("Confirm it is done")
@@ -395,7 +449,7 @@ class TasksScreensTest {
         assertEquals(listOf("Add a task for Worker A: Sweep the store room"), signed)
         shown("Added. It is in the list of Worker A.")
         tap("Back to the list")
-        shown("GIVEN BY YOU (4)")
+        heading("Given by you (4)")
         shown("Sweep the store room")
     }
 

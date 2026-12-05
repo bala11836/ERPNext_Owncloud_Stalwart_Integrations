@@ -236,6 +236,17 @@ Made against: frappe_docker `0ad1a11`, bench 5.31.1, Node 24.22.1, Yarn 1.22.22
 
 Made against: v16.60.2 (`2df0425`).
 
+### FRAPPE-MCP Frappe's MCP endpoint kept off (P187)
+
+- **What and why:** Frappe's own data patch switches `System Settings` > `Enable MCP` on, which lets a desk user, or a
+  token acting for one, drive ERP from an AI tool at `/api/v2/mcp`, general method calls included. We do not use it and
+  have no rules or monitoring for it (owner, 5 December 2026).
+- **How:** `erpnext_drive_integrations/bootstrap.py` sets `enable_mcp` to 0 after install and after every migrate, so an
+  administrator who switches it on by hand loses it at the next release.
+- **Upgrade:** **re-check:** after migrate, signed in as a desk user, a POST to `/api/v2/mcp` with the page's request
+  token answers 404. Look for new switches or new entry points for AI tools (16.63.1 adds extra MCP roles, none unless
+  set, and chat for people not signed in, only with a Flow agent marked Public).
+
 ### FRAPPE-1 Sign-in callback replaced (high priority)
 
 - **What and why:** overrides `frappe.integrations.oauth2_logins.custom` with our
@@ -1249,8 +1260,8 @@ configuration we write (`integrations/chat/configure.py`).
 ### CHAT-7 The chat screen for browsers: Element Web with our configuration
 
 - **What and why:** the unchanged Element Web image with one configuration file that names only our chat
-  server and switches off everything that calls an outside service (integration manager, calls, identity
-  server, link previews, location sharing, feedback). No file of theirs is replaced; our module is mounted next to
+  server and switches off everything that calls an outside service (integration manager, identity server, link
+  previews, location sharing, feedback). Calls go only to our own call server (CHAT-11, P140). No file of theirs is replaced; our module is mounted next to
   them (CHAT-8).
 - **How:** `integrations/chat/element-config.json` (mounted as `/app/config.json`),
   `deployment/stacks/chat.compose.json` (`web`), `tools/prepare_ingress.py` (its own host, not frameable).
@@ -1353,6 +1364,49 @@ configuration we write (`integrations/chat/configure.py`).
   client's field in the template. **Retire** when MAS lets trusted clients skip consent (#6199): remove the copy,
   the mount and `templates.path`.
 - **Tests:** `tests/test_chat_mas_templates.py`; live: a fresh sign-in inside the Desk frame shows neither page.
+
+### CHAT-11 Calls: Element Call with our own call server (LiveKit) and its token service (P140)
+
+- **What and why (owner, 1 December 2026):** voice and video calls with screen sharing in chat, on our own call
+  server, reachable both over the tailnet or the office network (direct, best quality) and from anywhere through a
+  relay on port 443 (slower). A switch for the administrator (`CI_CHAT_CONFIGURE_CALLS`, off by default).
+- **How:**
+  - `integrations/chat/configure.py`: Synapse names the call server (`matrix_rtc`, type `livekit` with
+    `livekit_service_url`; the same in the client discovery file as `org.matrix.msc4143.rtc_foci`), turns on
+    `msc4143_enabled`, delayed events (`max_event_delay_duration`) and their rate limits, serves the `openid`
+    resource and `/.well-known/matrix/server` (lk-jwt-service checks a person's OpenID token there; other servers
+    stay refused). It also writes the call server's file (`livekit.yaml`).
+  - `deployment/stacks/chat.compose.json`: `call` (LiveKit, **host network**, so it offers the addresses of the
+    interfaces in `CI_CHAT_CONFIGURE_CALL_INTERFACES`) and `call-auth` (lk-jwt-service, only our server's people
+    may start a call), compose profile `calls`. Its plain signalling port (7880) listens only on the host's address on
+    Docker's default bridge (`bind_addresses`, `CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS`), where the proxy reaches it,
+    not on the office network or the tailnet (2 December 2026).
+  - `integrations/chat/element-config.json`: `UIFeature.voip` and `UIFeature.widgets` on (Element hides the call
+    buttons in rooms of more than two people without widgets), `element_call.use_exclusively`.
+  - `tools/prepare_ingress.py`: the call host's `/livekit/jwt/` and `/livekit/sfu/`, and the relay name as a TCP
+    route whose TLS the proxy ends; `tools/prepare_test_relay.py`: behind the test relay, the relay host ends it and
+    sends the plain stream over the tailnet to port 5349.
+  - The bot's room rules allow `org.matrix.msc3401.call.member` at the members' level (new rooms, and older rooms
+    at the next sync); the Desk's chat frame may use camera, microphone and screen sharing.
+- **Against:** Synapse 1.166.0, Element Web 1.12.36 (Element Call 0.28.2 inside), LiveKit 1.13.11,
+  lk-jwt-service 0.10.0.
+- **Upgrade:** **re-check** at every Element Web, Element X or Synapse upgrade:
+  - the transport kind: Element Call 0.29 understands `m.livekit` through Synapse (lk-jwt-service as an
+    application service, MSC4502/MSC4512). Once the Element Call inside Element Web and Element X can use it in
+    a chat app, move to it and drop the deprecated `livekit` kind and the `openid`/server discovery file;
+  - **silent** if `UIFeature.widgets` stops being needed or `feature_*` names change (calls button gone);
+  - the `rtc_foci` key may stop being read (Element Call 0.24 already did); keep it while any app reads it.
+  - at every LiveKit upgrade: `bind_addresses` still covers only the signalling port (and not the media ports or the
+    relay, which have their own listeners); **silent** if it changes, so check with `ss -lntup` on the test host
+    that 7880 listens only on the bridge address.
+- **Tests:** `tests/test_chat_stack.py` (class `Calls`), `tests/test_chat_rooms.py`, `tests/test_desk_top_bar.py`;
+  live: a call of two and of three people in the Desk's chat, over the tailnet and through the relay, with a screen
+  shared (SOP [calls in chat](sop/chat-calls.md)).
+- **Upstream links:** https://github.com/element-hq/element-call/blob/main/docs/self_hosting.md,
+  https://github.com/element-hq/lk-jwt-service, https://github.com/livekit/livekit/blob/v1.13.11/config-sample.yaml.
+- **Known limit:** lk-jwt-service in this mode lets any Matrix server's people ask for a ticket to a call that
+  already exists (it checks their own server's OpenID answer); only our people can start one. Our server talks to
+  no other server, and call rooms have names nobody outside sees. The application-service mode above closes it.
 
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
@@ -1709,7 +1763,7 @@ re-checked on the test site from main before that release, and again for the fin
   Drive's router (vue-router 4) keeps for each page (`back`, `current`, `forward`, `position`; an empty record made
   the router's next change go to `<Drive>undefined`, P138). The Desk opens
   Drive at `/files/spaces/projects`. The script's file name carries a date
-  (`workspace-20261202-desk10.js` in `web-with-picker.json`); change it whenever the script changes, or
+  (`workspace-20261205-desk11.js` in `web-with-picker.json`); change it whenever the script changes, or
   browsers keep the old one. **Upgrade: re-check** each of the five points on a space's top level, a
   folder and the account page, and a search from the Desk. **Silent** if an ID or class above changes
   (the band would show again, a button would be missing). Test: `tests/test_desk_top_bar.py` (static).
@@ -1821,6 +1875,18 @@ re-checked on the test site from main before that release, and again for the fin
   `/graph/v1.0/me`, `/me/drives`, tags; WebDAV; `/app/list`.
 - **Upgrade:** **re-check.** Loud (errors in worker logs).
 - **Tests:** `tests/test_drive_store.py`, `tests/test_retarget_worker.py` (mocked).
+
+### DRIVE-7a Downloads from a thin client saved into the person's Personal space (P190)
+
+- **What and why:** a thin client has no disk, so a download would be lost at the next start. Our Drive page script
+  (`integrations/drive/workspace.js`, `saveDownload`) accepts a file from the Desk and saves it in the person's own
+  Personal space, folder `Downloads`, with the person's own sign-in token (never overwriting: a taken name gets
+  " (2)", " (3)"). It uses Graph `/graph/v1.0/me/drive` for the space id and WebDAV `MKCOL`, `HEAD` and `PUT` under
+  `/dav/spaces/<id>/Downloads/`. oCIS ignores `If-None-Match: *` (tried on the test site: the second file with the same
+  name overwrote the first), so the name is looked for with `HEAD` first.
+- **Upgrade:** **re-check** on the test site with a made-up person: a file handed over appears in Personal, Downloads;
+  a second file of the same name becomes "name (2)"; the page's own token location (`oc_oAuth.user:`) is unchanged.
+- **Tests:** `tests/test_downloads_to_drive.py`.
 
 ### DRIVE-8 Settings that override oCIS defaults
 
@@ -1941,9 +2007,33 @@ on the pinned image 26 November 2026).
   interfaces), and that `/info/` returns 403 through the proxy.
 - **Tests:** `tests/test_rebuild_templates.py::test_ingress_references_and_narrow_public_response_routes`.
 
+### OFFICE-8 A date filter copied into a sheet view makes the save fail (one-statement correction, re-check)
+
+- **What and why:** in 10.0.0 build 169, when a sheet has an active date filter (`dateGroupItem`), a new sheet view
+  makes the server's save fail (`Cannot read property 'xh' of undefined`, exit 86, callback status 3). It happens in
+  a stock editor when a person creates the view; our private view keeper (OFFICE-1) creates one on every sheet
+  visited, so with it opening such a file is enough. Our empty-filter guard (OFFICE-2) neither causes nor prevents it.
+- **Cause:** `Filters.Read_FromBinary2` (`cell/model/WorkbookElems.js`) stores the return value of
+  `AutoFilterDateElem.Read_FromBinary2`, which returns nothing, so a date filter read back from a change record
+  becomes an empty entry; writing it again throws. Still so in upstream `master` on 3 December 2026.
+- **How:** `integrations/onlyoffice/patch_sdkjs.py`, mounted into the editor and run before it starts: it reads the
+  element and then stores it, in the built `sdkjs/cell/sdk-all.js` (browser and server use the same file), only when
+  the faulty statement appears exactly once, and rebuilds the script cache. The editor's own start script gives
+  browsers a new cache address at every start. The [upload SOP](sop/spreadsheet-upload.md) applies until the
+  correction is on the server in question.
+- **Second correction, same file:** `AutoFilterDateElem` wrote start and end as whole numbers in the change record,
+  so a date filter by hour, minute or second lost its time in a view's copy. Both are now written and read as full
+  numbers. It changes the record, so server and browsers must run the same script (they do; a restart gives
+  browsers a new cache address; an open tab should be reloaded).
+- **Upgrade:** **re-check, enforced:** run `tools/onlyoffice_filter_check.py` (without and with `--corrected`) on the test host and record the result
+  in `integrations/onlyoffice/filter-view-check.json`; the tests fail on a new image until then. When it reports
+  fixed on the version we run, bring the owner the result to retire the practice.
+- **Tests:** `tests/test_onlyoffice_filter_check.py`; the check itself needs a Docker host.
+- **Upstream:** reported on ONLYOFFICE/DocumentServer#3954 (comment, 3 December 2026).
+
 ## Stalwart mail
 
-Made against: 1.1.1; re-checked on 1.2.2 (P163).
+Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
 
 ### MAIL-1 Set-up through Stalwart's admin JMAP API
 
@@ -1986,6 +2076,27 @@ Made against: 1.1.1; re-checked on 1.2.2 (P163).
   Stalwart wrote no logs (fixed by P69, MAIL-7: the tracer writes to the data volume). `dnsZoneFile` regenerates itself;
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
+
+### MAIL-4b The webmail's failed sign-in leads back to the Desk (P189)
+
+- **What and why:** when sign-in fails (a person with no mailbox, say) the callback page offers **Back to the Desk** and,
+  if the Desk started the sign-in, returns to it after 8 seconds. Before, the whole window stayed on the webmail's
+  error page, with no way back on a thin client.
+- **How:** overlay `integrations/mail/overlay/app/(main)/[locale]/auth/callback/page.tsx` (the hook sits above the early
+  returns). English text only.
+- **Upgrade:** **re-apply**; **re-check**: sign in to Mail as a person without a mailbox from the Desk: the error page
+  shows the button and returns to the Desk.
+
+### MAIL-4a The mail server waits for the sign-in service (P57)
+
+- **What and why:** Stalwart sets up its sign-in directory from the provider's metadata once, at start, and does not try
+  again: started beside the sign-in service after a host restart (test, 5 December 2026) it got HTTP 503 and refused
+  every mail sign-in until restarted.
+- **How:** the `stalwart` service's entrypoint in `deployment/stacks/mail.compose.json` waits for
+  `.well-known/openid-configuration` up to `MAIL_SIGNIN_WAIT_SECONDS` (300). After that it starts anyway, so mail keeps
+  flowing, and ends the server once the metadata answers; the restart policy starts it again.
+- **Upgrade:** **re-check** the image's entrypoint and command (`/usr/local/bin/stalwart --config
+  /etc/stalwart/config.json`) and that `curl` is in the image.
 
 ### MAIL-5 Mail store backed up as an opaque database
 
@@ -2054,7 +2165,7 @@ Made against: 1.1.1; re-checked on 1.2.2 (P163).
 
 ## Bulwark webmail
 
-Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
+Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `integrations/mail/upstream.json`.
 
 ### MAIL-8 Webhook to the ERP for mail alerts, and the ERP's account-listing login (P149; made against Stalwart 1.1.1)
 
@@ -2112,10 +2223,20 @@ Made against: commit `933bc18` (1.21.2), `integrations/mail/upstream.json`.
   button and `lib/cloud-session.ts`.
 - **Automatic sign-in after a sign-out (P139, owner, 1 December 2026; made against the pinned Bulwark commit):** in
   the login page's automatic SSO, upstream's rule "after a sign-out, show the login page" (#905, `consumeSignedOut`)
-  is kept only outside the Desk: inside it the Desk's sign-out also ends the sign-in service's session (P133). And
-  the redirect-loop guard `sso_attempted` holds the attempt's time and refuses only for 30 s: as a flag it stayed set
-  once the page had left, so every later visit in that tab stopped at "Sign in with SSO" (an upstream bug to post).
+  is kept only outside the Desk: inside it the Desk's sign-out also ends the sign-in service's session (P133). Since
+  1.22.1 the same rule covers upstream's second automatic path (the Lite sign-in with a login hint, #1860).
+  The redirect-loop guard was ours too until 1.22.1: upstream fixed the stuck `sso_attempted` flag itself (#1819,
+  `claimAutoSsoAttempt` in `lib/auto-sso-guards.ts`: the attempt's time, refused for 30 s), so that part of our change
+  is **retired** (P163, 2 December 2026).
   **Upgrade: re-apply** with the file; **re-check** a Desk sign-out, then sign-in: Mail opens by itself.
+- **No sign-in from a hidden page (P180, 5 December 2026; made against 1.22.1):** inside the Desk, neither automatic
+  path starts, or notes its attempt, while the frame is 0 wide (the Desk loads Mail hidden for the unread number);
+  a page that loaded hidden does not start one later either: the Desk reloads a signed-out Mail frame when it is
+  opened, and that page signs in. Before, a Desk reload between the hidden page's request and the person
+  opening Mail lost the request while upstream's 30 s guard refused another, and Mail stayed on its sign-in page
+  (same with 1.21.2 and 1.22.1). Relies on a hidden frame reporting `innerWidth` 0 and on the Desk reloading it when shown (`wake` in
+  `place_holder.html`).
+  **Upgrade: re-apply**; **re-check**: open the Desk, wait 5 s, reload, wait 20 s, open Mail: signed in by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
   packs the matching source for the AGPL.
 - **Upgrade:** **re-apply** by a three-way merge of each file against the new commit:
@@ -2323,11 +2444,13 @@ Made against: 3.4.2.
   **Re-check.**
 - **REDIS-1** Redis: broker with `--appendonly yes`; restore runs `FLUSHALL`. **None.**
 - **NGINX-1** nginx: our own full `nginx.conf` for the identity gateway and invitation
-  companion (Docker DNS `127.0.0.11`) and the website `default.conf`. **Re-check** (low).
+  companion (Docker DNS `127.0.0.11`) and the website `default.conf` (the website on `1.30.8-alpine` since
+  P163, 2 December 2026, re-checked on the test site). **Re-check** (low).
 - **MONITORING-1** Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor
   (`integrations/monitoring/observability/compose.yml`): pinned and, since P91, in
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
-  **Re-check** at upgrade.
+  **Re-check** at upgrade. Grafana 13.3.2 and Loki 3.7.11 (P163, 2 December 2026): a start-up check with our config on
+  the test VM (there is no test copy), then a dashboard check on production.
 
 ## Traefik (Coolify's proxy)
 
@@ -2376,7 +2499,7 @@ Made against: 3.4.2.
     challenge (proxy flags from `tools/coolify_proxy_tls_resolver.py`; it shares the
     ACME storage), so their port-80 challenges keep reaching the test host.
   - **Relies on:** Traefik skips any name that a loaded certificate covers, without
-    checking its expiry date (`getUncheckedDomains` in 3.7.20). So no copied
+    checking its expiry date (`getUncheckedDomains` in 3.7.20, unchanged in 3.8.0). So no copied
     certificate may be loaded for these names. The challenge handler answers only its
     own tokens.
   - The manual live item, removing the copied wildcard from production, is in the

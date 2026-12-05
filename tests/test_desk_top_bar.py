@@ -514,6 +514,15 @@ class InsideTheDesk(unittest.TestCase):
         self.assertIn("if(find)find.hidden=!own||!!own.offsetParent;", header, 'never twice, never without a search behind it')
 
 
+    def test_only_the_chat_frame_may_use_camera_microphone_and_screen_sharing(self):
+        # P140, owner, 1 December 2026: calls in chat. The browser still asks the person first.
+        self.assertIn("frame.setAttribute('allow','fullscreen; clipboard-read; clipboard-write'"
+                      "+(app.calls?'; camera; microphone; display-capture; autoplay':''));", PAGE)
+        desk = (ROOT / 'erpnext_drive_integrations/www/place_holder.py').read_text(encoding='utf-8')
+        self.assertEqual(desk.count("'calls': True"), 1, 'chat only')
+        self.assertIn("apps.append({'id': 'chat', 'name': 'Chat', 'url': chat, 'calls': True,", desk)
+
+
 class ModuleHeaderRework(unittest.TestCase):
     """P170 rework (owner, 2 December 2026, with screenshots): the Frappe app's five Desk controls move to this top
     bar as icons with their names on hover, Reload first, only while a Frappe app is open and only on a desktop

@@ -90,13 +90,15 @@
         "erpnext_drive_integrations/public/plain-background.svg",
         "tests/test_hook_composition.py",
         "tests/test_hook_asset_paths.py",
-        "tests/test_js_call_methods.py"
+        "tests/test_js_call_methods.py",
+        "tests/test_frappe_mcp_off.py"
       ],
       "depends_on": [],
       "tests": [
         "tests/test_hook_composition.py",
         "tests/test_hook_asset_paths.py",
-        "tests/test_js_call_methods.py"
+        "tests/test_js_call_methods.py",
+        "tests/test_frappe_mcp_off.py"
       ],
       "upstream": [
         {
@@ -470,14 +472,16 @@
         "deployment/drive-clients.example.json",
         "deployment/native-clients-lock.json",
         "tools/prepare_native_drive_clients.py",
-        "tests/test_mail_picker.py"
+        "tests/test_mail_picker.py",
+        "tests/test_downloads_to_drive.py"
       ],
       "depends_on": [
         "authentik-identity"
       ],
       "tests": [
         "tests/test_rebuild_templates.py",
-        "tests/test_mail_picker.py"
+        "tests/test_mail_picker.py",
+        "tests/test_downloads_to_drive.py"
       ],
       "upstream": [
         {
@@ -506,7 +510,10 @@
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
         "tests/test_mail_clients_only.py",
-        "tests/test_webmail_signin_after_signout.py"
+        "tests/test_webmail_signin_after_signout.py",
+        "tests/test_mail_waits_for_signin.py",
+        "tests/test_webmail_back_to_desk.py",
+        "tests/test_desk_app_access.py"
       ],
       "depends_on": [
         "authentik-identity",
@@ -517,7 +524,10 @@
         "tests/test_webmail_overlay_base.py",
         "tests/test_mail_retention.py",
         "tests/test_mail_clients_only.py",
-        "tests/test_webmail_signin_after_signout.py"
+        "tests/test_webmail_signin_after_signout.py",
+        "tests/test_mail_waits_for_signin.py",
+        "tests/test_webmail_back_to_desk.py",
+        "tests/test_desk_app_access.py"
       ],
       "upstream": [
         {
@@ -597,6 +607,16 @@
           "name": "Element Web",
           "license": "AGPL-3.0",
           "url": "https://github.com/element-hq/element-web"
+        },
+        {
+          "name": "LiveKit server",
+          "license": "Apache-2.0",
+          "url": "https://github.com/livekit/livekit"
+        },
+        {
+          "name": "lk-jwt-service",
+          "license": "AGPL-3.0",
+          "url": "https://github.com/element-hq/lk-jwt-service"
         }
       ]
     },
@@ -823,6 +843,8 @@
         "tests/test_client_identity.py",
         "tools/check_foreign_commits.py",
         "tests/test_foreign_commits.py",
+        "tools/check_decisions_documented.py",
+        "tests/test_decisions_documented.py",
         ".client-identity-fingerprints",
         "tests/test_check_imports.py",
         "tools/run_unit_tests.py",
@@ -889,7 +911,8 @@
         "tests/test_licence_policy.py",
         "tests/test_findings_decisions.py",
         "tests/test_open_source.py",
-        "tests/test_upstream_posts.py"
+        "tests/test_upstream_posts.py",
+        "tests/test_decisions_documented.py"
       ],
       "upstream": [
         {

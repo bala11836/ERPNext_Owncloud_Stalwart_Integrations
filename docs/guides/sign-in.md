@@ -1,5 +1,7 @@
 # Sign-in: single sign-on with passkeys
 
+> **Planned change (owner, 3 December 2026, P178, not built):** the sign-up code over WhatsApp is replaced; the new check of the mobile number is open. See [Outside communication](outside-communication.md).
+
 **State:** live for the Desk and every web application; the phone app's sign-in is live on the native-client
 route. The phone-held keys (P82): the business system's half of the approved phone sign-up is built and on test
 (2 December 2026, branch `p82/erp-signup`); the app's key and the sign-in service's enrolment flow are built

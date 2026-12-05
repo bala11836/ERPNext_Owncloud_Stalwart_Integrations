@@ -1,6 +1,6 @@
 # ERP: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 1 December 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -17,18 +17,6 @@ Part of the P list: back to the [index and priority order](../p-list.md). Items 
 **Status:** official source staged; app not installed in production. No Digio account is ready.
 
 Confirm compatibility with the running Frappe/ERP versions, install and configure eKYC India, establish the provider account/credentials and any required commercial approval, then verify the employee identity workflow and access controls. Do not describe staged source as an installed or usable integration.
-
-### P04 — WhatsApp onboarding and vendor/PO replies
-
-**App:** erp · **Also touches:** none · **State:** blocked
-
-**Status:** official source staged; WhatsApp app/connector not installed. No Meta WhatsApp Business account or business number is ready.
-
-Set up the provider/business number, deploy/configure the connector, prepare approved message templates and webhooks, and implement authenticated reply-to-record mapping.
-
-**Also (owner, 27 November 2026):** a WhatsApp verification flow for onboarding (P82): a 6-digit code to the mobile number the person gave, valid 10 minutes, 5 tries, a new code after 60 seconds; an authentication message template approved by Meta. No SMS and no Firebase for phone checks; mail codes stay on our own mail server.
-
-**Official API only (owner, 27 November 2026, evening):** the owner asked whether a Matrix-WhatsApp bridge could replace Meta's API now that Matrix is the chat. No: the usual bridge (mautrix-whatsapp) acts as an unofficial WhatsApp Web client on an ordinary number, which WhatsApp's terms forbid for automated messages, and such numbers get banned, sometimes for good (agent's reading of public sources, not of Meta's current terms text). P04 stays on Meta's WhatsApp Business API; mail is the fallback until the Meta number exists. A bridge between Matrix rooms and WhatsApp for staff-to-vendor chats could come later, and then on the official API. Verify sending onboarding links and recording vendor yes/no responses against the intended response request or PO with an audit trail. No live sending is currently established.
 
 ### P05 — Live GSTIN lookup and form prefill
 
@@ -1029,3 +1017,226 @@ be renewed in whichever merges second (done in the test combination: `fd6d98812d
 **Tested by:** unit tests; the joint test with #212 on the test site.
 
 **Related:** P95, P122, P134; public #212.
+
+### P155 — Field attendance fully by face; marking by hand only as a small, watched allowance
+
+**App:** erp · **Also touches:** mobile · **State:** open
+
+**Why (owner, 1 December 2026):** "my objective is to fully automate field attendance so manual errors or lapses can be minimized. at the same time a small allowance is given to supervisor to avoid workers suffering from a genuine issues." The MD's points 1 to 3 on #225 (comments 7307632157 and 7307724598) were answered by the owner with these rules.
+
+**What (business rules in code; numbers as admin settings in P141's list, each checked on save):**
+- **Team marking is always by face, at every site, from day one** (owner, 1 December 2026: "go with what my colleague wanted"; the MD). There is no per-site switch and no photo-only rollout. **The server-wide face switch is removed too** (owner, 1 December 2026, the legal opinion done: "remove it. Face is always on, and a company-wide failure is handled by a code fix and a new release"; built in `c27242c`). The only admin switch left is `own_checkin_face` per project. There is no attendance system today, so the first registration day is day one: one release, no rollout plan (owner, 1 December 2026).
+- **A project manager anywhere counts as one everywhere** (owner, 1 December 2026, "yes"; `c27242c`): no face registration of them, no team marking and no face files at any site.
+- **Marks by a supervisor removed from a site while offline** are accepted, labelled with who made them, and go to the project manager (owner, 1 December 2026, "yes"; `c27242c`).
+- **Superseded by P159 (owner, 1 December 2026):** the face is never removed by hand; it is removed automatically when the employee is set to Left (resignation or termination), and the "wrong face" reason is dropped. Team moves are requests by the HR Exec, approved per the approval screen.
+- ~~**A face is removed only on set conditions (employment ended, wrong face), and only by HR and Admin** (owner, 1 December 2026).~~ Re-registration removes nothing by hand: the confirmed new face replaces the earlier one automatically. **A project manager, as the approving authority, never enrols or removes**; this applies across the whole organisation and every module.
+- **No "Field Attendance Manager" role** (owner, 1 December 2026: the organisation has no such designation; "all as recommended"): the role is retired from the code, and its rights go to the admin (System Manager). At release we check which production users hold it, and the owner decides their roles.
+- **A site's project manager cannot also be its supervisor or engineer** (owner, 1 December 2026), so the person who approves never marks. Checked when a site is saved; existing sites that break it are listed before release.
+- **Approvers never transact, applied** (owner, 1 December 2026):
+  - (a) only HR and the admin move workers between sites or teams;
+  - (b) in the face queue, the project manager only approves the server's suggestion or rejects the capture (no choosing a worker by name). A capture with no suggestion is rejected, and the supervisor marks the worker again under the hand-marking rules;
+  - (c) a project manager's own check-in is still self-approved inside the fence. Outside the fence it is accepted, because they go out on official work, and is marked as needing HR's confirmation; HR or the admin confirm or reject it. **The check-out is treated the same way** (owner, 1 December 2026, "yes"; `c27242c`). Who confirms is the HR Head by default, on P159's approval screen.
+  - (a) is superseded by P159: team setup and changes are requests by the HR Exec, approved per the approval screen; nobody moves workers directly.
+- **Second registrations and look-alikes are confirmed by the project manager only** (owner, 1 December 2026), never by the person who registered them.
+- **No mark at all for a worker whose face is not registered.** Hand marking is only for registered workers (new workers start after onboarding).
+- **A phone that has not synced for `sync_limit_days` marks nobody**, by face or by hand. Default **2** (owner, 1 December 2026: a site without signal needs a day of slack), range **1 to 3**. This replaces `face_stop_days` (3, 1 to 14); `face_wipe_days` must stay above it.
+- **Hand marking only after `hand_mark_after_failures` failed face checks in a row** for that worker, with a photo sent to the project manager. Default **5**, range **1 to 5**. This replaces "5 failed checks within 10 minutes".
+- **`hand_marks_before_reregistration` hand marks of one worker within a week open re-registration of the face.** Default **3**, range **3 to 5**. This is added to the existing re-registration triggers.
+- **`hand_mark_review_percent` of a supervisor's marks done by hand in a week puts the supervisor on review.** Default **10 %**, range **5 to 15**. The alert goes to HR and the project manager, through the existing supervisor watch, which so far counts picks only.
+- **(a) Each hand-mark photo is compared afterwards** with the worker's registered face on the server. If it is not the same person, the project manager is told (owner, 1 December 2026: "yes").
+- **Picking a name is part of the same allowance** (owner, 1 December 2026, "all as recommended"): it is allowed only after the failed checks in a row. It is then treated as a hand mark: the photo is checked, the entry waits for the project manager, and it counts towards the weekly limits.
+- **At the hourly limit of face checks there is no hand marking**; the supervisor waits.
+- **How the counts work** (settled by the owner's agent, 1 December 2026): "in a row" means per capture session, one supervisor capturing one person, ended by a recognition or by moving to the next person; the hand mark or pick carries the session's failed checks by their attempt IDs. "A week" means a rolling 7 days.
+- **Owner, 1 December 2026 ("all as recommended", with one change):**
+  - One supervisor review replaces the older picks watch, and it opens a "Supervisor review" exception (P156).
+  - A recognition clears only the run of failed checks; the pick block and the weekly counts stay.
+  - **A first face registration also needs the project manager's approval** before the worker starts work (the owner's change).
+  - A rejected day is not counted; HR records corrected attendance in HR's own screen, with the reason, linked to the exception.
+  - The engineer's check has no send-back either: the engineer confirms or flags, and the project manager decides.
+- **(b) A hand-marked entry always waits for the project manager's approval**, even at a site that approves automatically (owner, 1 December 2026: "yes").
+- **Own check-in:** the admin setting per project, `own_checkin_face`: `not_required` (the owner's default) or `required`. Where it is required, the server refuses a check-in without the face.
+- **No return for correction anywhere:** the `return_for_correction` site switch and the Return decision are removed. The project manager approves or rejects, and **a rejection needs no reason** (owner, 1 December 2026; this replaces the rule of 30 November 2026 that it needed one). A rejection opens an exception (P156).
+
+**Tested by:** offline tests per rule and per range (refused out of range, owner-only); on the test site: an unregistered worker refused; a phone past its sync limit refused; hand marking offered only after the failures; the re-registration and the supervisor review alert triggered with made-up data; an own check-in with and without the face under both settings.
+
+**Related:** P95, P122, P135, P141, P156; public #218, #225.
+
+### P156 — A rejected attendance opens an exception, investigated and corrected by HR and the admin
+
+**App:** erp · **Also touches:** mobile · **State:** open
+
+**Why (owner, 1 December 2026, "yes, a new work item for investigation and correction"; the MD's point 4 on #225):** a rejection is a lapse somewhere (the supervisor, the process, or a technical fault). It is reviewed so it does not repeat. The project manager makes no exception themself.
+
+**What:**
+- A record of its own for each rejection: the entry, who marked it, who rejected it and when, any remark, then the review: the cause (supervisor, process, technical, other), what was done, who reviewed it and when, and its state (open, under review, closed).
+- An alert to HR and the admin (the alert roles from the deployment settings), with no names in the alert text; open exceptions in their Inbox (P108) and in the app's Inbox.
+- A review page in the Desk for HR and the admin, with filters by site, supervisor and cause, and a weekly count per cause.
+- Who may review, and how long an exception may stay open before a reminder, are admin settings.
+- The app shows "Rejected. HR and the admin will review it."
+
+**Tested by:** offline tests of the record and its states; on the test site: reject a made-up entry, see the alert and the Inbox item, review and close it.
+
+**Related:** P108, P122, P155; public #225. Only rejected attendance entries open an exception (owner, 1 December 2026); a rejected face registration already goes to HR or the project manager.
+
+### P157 — Every save happens once
+
+**App:** erp · **Also touches:** mobile · **State:** in progress (first part)
+
+**Why (owner, 1 December 2026, "all as recommended"; the developer's point I on #225, the MD: "like how Razorpay works"):** a phone on a weak signal resends. A resend must never save twice, and must get the first answer back.
+
+**What:**
+- **First, for the first release:**
+  - `face_enrol` takes a `request_id`. Today a resend after a lost answer makes a second registration and replaces the consent.
+  - `request_log.once` is safe when two identical calls arrive at the same moment. After the unique-index error it re-reads with a plain read, which under MariaDB's REPEATABLE READ may not see the first row, so a save that worked can come back as "already used". The fix: a locking read, or `in_progress` (409) while the first call still runs.
+- **Then (S-I1 to S-I9 on #225):**
+  - every write takes the number (`request_id`, and the `X-Request-ID` header);
+  - the content fingerprint and the full first answer are kept for at least 90 days;
+  - a repeat gets the full first answer with `repeated: true`, `self_check_in` and `save_capture` included;
+  - the same number with different content is refused (`request_id_mismatch`);
+  - "already used" carries a code;
+  - `request_status` covers every write;
+  - the writes without a number today get one: `face_registration_decide` (done in `392c120`), the face queue, `upload_photo`, workflow approvals (P119), leave (P145), delegation (P110), crash reports (P150) and the exception review (P156);
+  - a test on the test site with two identical calls at once, for `submit` and `self_check_in`.
+
+**Tested by:** offline tests per call; on the test site, two simultaneous identical calls.
+
+**Related:** P103, P110, P119, P135, P145, P150, P156; public #218, #225.
+
+### P159 — Teams by department, the HR Exec, and an approval screen
+
+**App:** erp · **Also touches:** mobile · **State:** in progress
+
+**Why (owner, 1 December 2026, answering questions 6, 7 and A to E):** the field organisation works by departments (mechanical, civil, support, survey, crusher and others), each with its own supervisors and engineers; HR has two levels; and who approves what must be set by the admin, not fixed in code, except where it is the project manager's authority. Owner: "unless we've all of this in record, setting up will become a hit & try", so every rule here has an SOP.
+
+**What:**
+- **One geofence per project** for this deployment (one Field Site per project; a project's several work sites are not used now).
+- **Roles:** HR Head = HR Manager, all projects. HR Exec = HR User, named on the project's member list, that project only; executes registrations and team work at site level, and may also mark attendance for a few support employees (it goes to the project manager like any mark). A project's project manager is never its HR Exec. Admin as before.
+- **Teams per department:** a supervisor or engineer marks for the team in their department. The team and supervisor binding is set up once by the HR Exec and approved by the project manager or the HR Head. When a worker changes teams, the HR Exec changes it and the project manager or the HR Head approves. While it waits, the worker stays in the old team.
+- **Marking another supervisor's worker in the same department** is allowed and stays a face mark: it is not a hand mark and does not count towards the hand-mark limits. It reaches the project manager flagged, presented like a hand mark for attention, until the team is re-matched. Another department is refused. The supervisor's own "move for this shift" is removed.
+- **Attendance is the project manager's only** (owner: "PM is the only authority because he resides in the project and runs the project"): approving, rejecting and attendance exceptions, fixed in code and not on the screen. Only the delegation matrix (P110) can change it later.
+- **Face registration and re-registration:** done by the HR Exec, approved by the project manager only (fixed in code). Nobody registers their own face.
+- **No removal of a face by hand:** it is removed automatically when the employee is set to Left (resignation or termination). The "wrong face" reason is dropped; a wrong face is fixed by re-registration.
+- **Engineer verification** stays an admin setting per project (`engineer_verification`, default off; small projects leave it off). An engineer never checks their own marks: their own team's marks go to the project manager's bulk report.
+- **The approval screen** (admin only), choosing per item between the project manager, the HR Head, or either: team setup (default either), team change (default either), a project manager's check-in or check-out away from the site (default HR Head), supervisor review under the 10% rule (default either). Fixed in code: every item has an approver, nobody approves their own request, every change to the screen is logged (owner: "PERFECT").
+- **SOPs, in the same change:** project setup from scratch, teams, the roles table, and updates to attendance approval, exception review, leavers and onboarding. The face-registration SOP and "how we use the system" are the developer's (#212) and get the new rules from us.
+
+**Tested by:** offline tests per rule; on the test site: a team set up and changed through approval, a mark of another supervisor's worker flagged, another department refused, a leaver's face removed, the approval screen's choices and its fixed rules.
+
+**Related:** P110 (the delegation matrix, which the owner will write), P141, P155, P156; public #212, #218, #225.
+
+### P178 — Telegram bot: the default channel for short communication with outsiders, built into the ERP
+
+**App:** erp · **Also touches:** general, signin, mobile, test-site · **State:** open
+
+**Why (owner, 3 December 2026):** a priority before the trial run. One channel for short communication with everyone
+outside the company, built into the ERP's workflows, answered by selected head-office staff in the company's chat.
+It replaces WhatsApp (P04, closed as superseded).
+
+**The final agreement (owner, 3 December 2026; recorded on the owner's "go"):**
+1. **Only a company Telegram bot.** Outsiders must use Telegram. No linked employee or company Telegram accounts
+   (no `mautrix-telegram`), no Telegram Business account, no web chat or website login. The website carries a link
+   and a QR code that open the bot.
+2. **The default channel for short communication with all outsiders,** built into the ERP workflow: automatic alerts,
+   consents and notifications go through the bot; the department's room members are alerted and can respond.
+3. **Matrix stays the internal chat** (P73). Employees do not use personal numbers for outside communication.
+4. **Project people do not engage outsiders.**
+5. **Two rooms for each head-office department that deals with outsiders:** the internal room (as before) and an
+   outside room with a few selected employees. Any member of the outside room may respond.
+6. **An outsider's phone number is authenticated at first contact** (shared through the bot, accepted only when
+   Telegram shows it is the sender's own), and the conversation is **one permanent thread**.
+7. **A proper control of who gets into which room,** so an outsider does not land in the wrong department.
+8. **The outsider does not see which employee wrote;** inside the company everyone in the room does.
+
+**How it works (the agent's proposals, accepted with the owner's "go"; the numbers are settings):**
+- **Where an outsider lands:** a reply about an ERP alert or consent goes to the department that owns the record; a
+  known contact with one relationship goes straight to its department; one with several gets a menu of only the
+  departments allowed for them; an unknown number, a duplicate match or any doubt goes to a **front desk room**,
+  where a person assigns the department. The admin sets which contact type may reach which department. A wrong
+  landing is moved by a member: the outsider is told, the move is logged, and only the messages the mover selects go
+  along (what the first department saw cannot be unseen). Someone dealing with two departments has one thread in
+  each.
+- **Front desk:** two or three head-office people chosen by the admin; the admin is alerted when a message waits
+  more than 30 working minutes.
+- **Room members:** one list, kept by the admin in the ERP; the rooms follow it. Members cannot invite; anyone added
+  by another route is removed and the admin alerted; project staff are refused; leavers and department changes are
+  removed automatically; every change is logged; the admin reviews the lists monthly. Top management and department
+  heads are **not** added to outside rooms automatically (unlike internal rooms, P121). The notices room has no
+  outside twin.
+- **Writing:** everything typed in an outside thread goes to the outsider; internal discussion happens in the
+  internal room, with a link to the thread. The outside room says so in its name and on screen. Outside threads are
+  never archived (internal threads: 72 hours).
+- **Names:** the outsider sees only the department's name; the room and the ERP record show the employee and the
+  time, and for an automatic alert whose action triggered it. The bot adds no names; a name typed by hand goes out.
+- **Edit and delete by employees:** within 15 minutes; an edit shows to the outsider as edited; a deletion removes it
+  for the outsider and stays in our log with who deleted it. Later, a correction is sent instead.
+- **The record:** everything sent and received is saved on arrival in an ERP log nobody can edit (the chat room alone
+  is not enough). Outsiders' edits keep both versions. An outsider can delete on both sides; as far as known the bot
+  is not told, so our copy stays without a mark (**to prove on the test site**). Anything important (for example a
+  purchase order) also goes by mail or stays reachable through a secure link.
+- **Consent and approval:** buttons in the bot; answer, time, exact wording and verified account are stored against
+  the record. A record of consent, not a signature.
+- **Limits:** the bot cannot message anyone who has not pressed Start, so the ERP mails them the bot link and shows
+  the message as not delivered on Telegram; Telegram can read bot chats, so salary, bank and identity details are
+  not sent in a message, only a link to a secure page; if Telegram or the bot is blocked, the ERP falls back to mail.
+- **Staff with personal phones or other mail** cannot be stopped by code: covered by the SOP.
+
+**Alternatives discussed and set aside (3 December 2026):** WhatsApp through Meta's API (27 November; the owner said
+earlier on 3 December to stay with it, then replaced it); `mautrix-telegram` with every employee's own account;
+one shared Telegram Business account bridged with `mautrix-telegram` (one chat-room per outsider, so it cannot give
+one department room with threads); a website chat with Telegram login; a web chat or mail for people without
+Telegram (SMS codes). Facts behind it: Telegram was blocked in India for some days in June 2026 and the High Court
+upheld it; as far as outside guides report, a new Telegram account can only be made in the official mobile app (not
+tried by us).
+
+**Open:**
+- which departments get an outside room, their members, and the front desk people;
+- which approvals need more than a button press (legal adviser);
+- P82: the WhatsApp sign-up code is replaced; the new check (proposed: the joiner shares the number with the bot) and
+  how the phone app uses it are to be designed. The mail code stays;
+- which software the bot and connector are built with ("Choosing a tool" before any library is adopted);
+- room and memory on production, since chat is not there yet.
+
+**Before the trial run (to do; each build step waits for the owner's "go"):**
+1. Design: bot, connector to the chat rooms, ERP records, settings; compare libraries; security check.
+2. Create a production bot and a separate test bot (owner's Telegram account; tokens in the secret store).
+3. Chat on production (P146, P70).
+4. Name the departments with outside rooms, their members and the front desk (owner).
+5. Build: first contact and number check; routing and front desk; outside rooms and membership control; threads;
+   the append-only log; edit and delete rules.
+6. Build the ERP part, first for **onboarding** and **purchase order acknowledgement** (the two uses of P04): alerts,
+   consent buttons, mail fallback.
+7. Website link and QR code; wording of messages and consents.
+8. Write the SOP and bring the guide up to date with what is built.
+9. Test site: only enrolled test recipients (P63); prove several members replying with each sender recorded, what
+   the bot is told on edits and deletions, and a first sign-up on a phone that never had Telegram.
+10. Add it to the launch test round (P144).
+
+**Acceptance:** a made-up outsider opens the bot, shares their own number, lands in the right department, gets an ERP
+alert, answers a consent, is answered by a room member without seeing a name; a stranger lands at the front desk; a
+project user cannot be added; the log keeps edited and deleted messages; with Telegram off the ERP sends mail.
+
+**Related:** P04 (superseded), P63, P70, P73, P82, P92, P108, P121, P144, P146.
+
+### P179 — Frappe apps inside the Desk: the left pane stays, the module list can be clicked, one section open
+
+**App:** erp · **Also touches:** portal · **State:** in progress
+
+**Why (owner, 4 December 2026):** a form in India Compliance opens without the left pane, leaving no way back; the
+entries of the module list drop down but do not respond; opening one menu section should close the others.
+
+**What:** inside the Desk on a computer the left pane stays on every page (the account page never makes a standard
+page, so the framework hid the pane); the module list is rebuilt only when it changes (it was rebuilt every frame
+while open, so no click landed: our own defect from P170); one foldable section open at a time, a module opening with
+only the section of the page shown.
+
+**State:** built (branch `p179/desk-pane-menus`, on P170); not yet on the test site.
+
+**Acceptance:** on test, with real mouse clicks: every module in the list opens; the account page shows the pane;
+opening a section closes the others; phones unchanged.
+
+**Related:** P170, P153.
+
+**4 December 2026, module homes (owner):** Accounts, CRM and Setup open their own home page, headed with the menu
+name. Why: every other ERPNext module's home carries the module's name; Accounts showed "Accounting", which is
+not in its menu (why ERPNext named it so is not known). Setup's home was "Home"; CRM opened on Lead. Display and
+landing only (register FRAPPE-5). Tried on test with the new script swapped in; not yet deployed.

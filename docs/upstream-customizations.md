@@ -1603,6 +1603,17 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
 
+### MAIL-4a The mail server waits for the sign-in service (P57)
+
+- **What and why:** Stalwart sets up its sign-in directory from the provider's metadata once, at start, and does not try
+  again: started beside the sign-in service after a host restart (test, 5 December 2026) it got HTTP 503 and refused
+  every mail sign-in until restarted.
+- **How:** the `stalwart` service's entrypoint in `deployment/stacks/mail.compose.json` waits for
+  `.well-known/openid-configuration` up to `MAIL_SIGNIN_WAIT_SECONDS` (300). After that it starts anyway, so mail keeps
+  flowing, and ends the server once the metadata answers; the restart policy starts it again.
+- **Upgrade:** **re-check** the image's entrypoint and command (`/usr/local/bin/stalwart --config
+  /etc/stalwart/config.json`) and that `curl` is in the image.
+
 ### MAIL-5 Mail store backed up as an opaque database
 
 - **What:** stopped and copied for backup and export; not scrambled on test.

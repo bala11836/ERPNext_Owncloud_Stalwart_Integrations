@@ -18,6 +18,15 @@ discussion that led to a decision is not repeated here.
   reload and the loop guard refused the second page). The loop guard itself is unchanged.
 - **Where (SOP, guide):** `docs/guides/mail.md`; register WEBMAIL-1; no manual step: nothing to operate.
 
+### The mail server waits for the sign-in service when it starts (P57)
+
+- **Owner (5 December 2026):** "go for mail server start-up fix".
+- **Why:** after a restart of the test host the mail server asked the sign-in service two seconds before it was up, and
+  no one could sign in to mail until it was restarted by hand.
+- **Decision:** wait up to five minutes, then start anyway (mail must keep arriving) and restart once the sign-in
+  service answers. Container start order cannot say this: the two run as separate stacks.
+- **Where:** `deployment/stacks/mail.compose.json`; register MAIL-4a; no manual step: it happens at every start.
+
 ## 2026-12-04
 
 ### Phone title arrow, editor corner and file name, Insights upgrade tour (P179, P180)

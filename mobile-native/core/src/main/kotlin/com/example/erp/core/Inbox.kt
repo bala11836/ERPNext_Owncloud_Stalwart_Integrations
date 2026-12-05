@@ -264,6 +264,10 @@ object Inbox {
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <`captured_by_name` (3.5), else the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
+ * | PP1 | `phone_pending` (P183): `items` with mark, doctype, name, action (verify, approve, pay), about, version, pushed_at, from (qr, tablet) | mark, version and action read strictly, in the server's order (oldest first); a damaged row or an unknown action: the list is unreadable, never shorter; `from` null or unknown: no source, the row stays |
+ * | PP2 | a `waiting` row whose mark `phone_pending` lists         | shown first in Waiting, in `phone_pending`'s order, with the chip "From your computer"; the rest as before |
+ * | PP3 | its `version` differs from the version last shown for it | "This item changed; review it again." under the row and on the item's own page, above its buttons, by a row's tap and by an alert's; the version counts as shown once that page has loaded (deciding happens only on the open item, which is read live) |
+ * | PP4 | never shown yet, or the same version                     | no notice                                                           |
  */
 data class WaitingItem(
     /** The mark the alert carried: how a tap finds its thing. */
@@ -287,6 +291,23 @@ data class WaitingItem(
  */
 data class HrRow(val checkoutOnly: Boolean, val canConfirm: Boolean, val found: Boolean = true)
 
+/**
+ * PP1 (P183): one approval pressed on a computer (a `qr` or `tablet` session) and sent to this phone. [version] is the
+ * document's version now; [pushedAt] when it was last sent; [from] where it was started. Decided with the usual calls.
+ */
+data class PhonePending(
+    val mark: String,
+    val doctype: String,
+    val name: String,
+    /** `verify`, `approve` or `pay`: what the person pressed on the computer. */
+    val action: String,
+    val about: About?,
+    val version: String,
+    val pushedAt: LocalDateTime?,
+    /** `qr` or `tablet`; null: the server named no source, or one this app does not know. */
+    val from: String?,
+)
+
 /** The decisions on an attendance entry, each with the call it goes to and the word the server takes. */
 enum class Verdict(val word: String, val server: String, val method: String) {
     APPROVE("Approve", "Approve", Approvals.REVIEW),
@@ -309,6 +330,17 @@ object Approvals {
     const val VERIFY = "erpnext_drive_integrations.custom_hr.api.verify"
     const val HR_CONFIRMATIONS = "erpnext_drive_integrations.custom_hr.api.hr_confirmations"
     const val HR_CONFIRM = "erpnext_drive_integrations.custom_hr.api.hr_confirm"
+
+    /** P183: the approvals pressed on a computer and sent to this phone (GET, the key phone only). */
+    const val PHONE_PENDING = "erpnext_drive_integrations.custom_hr.api.phone_pending"
+
+    /** PP2: the chip on a row that came from the person's computer. */
+    const val FROM_COMPUTER = "From your computer"
+
+    /** PP3: the row's version moved on since the item was last shown here. */
+    const val CHANGED_SINCE = "This item changed; review it again."
+    private val PHONE_ACTIONS = setOf("verify", "approve", "pay")
+    private val PHONE_FROM = setOf("qr", "tablet")
 
     /** H1: the reason of an `hr_confirmations` row; its mark is never an alert's (those are 32 hex digits). */
     const val HR_REASON = "hr_confirm"
@@ -349,6 +381,28 @@ object Approvals {
             )
         }.sortedBy { it.since ?: LocalDateTime.MAX }
     }
+
+    /** PP1: `phone_pending`'s items in the server's order (oldest first); null when the answer or any row cannot be read. */
+    fun phonePending(answer: Map<String, Any?>): List<PhonePending>? {
+        val rows = answer["items"] as? List<*> ?: return null
+        return rows.map { row ->
+            row as? Map<*, *> ?: return null
+            PhonePending(
+                row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("doctype") ?: return null, row.text("name") ?: return null,
+                row.text("action")?.takeIf { it in PHONE_ACTIONS } ?: return null, About.of(row.text("about")),
+                row.text("version") ?: return null, Attendance.time(row.text("pushed_at")), row.text("from")?.takeIf { it in PHONE_FROM },
+            )
+        }
+    }
+
+    /** PP2: the rows the computer sent first, in `phone_pending`'s order; then the rest in their own order. */
+    fun fromComputer(items: List<WaitingItem>, pending: List<PhonePending>): List<WaitingItem> {
+        val first = pending.mapNotNull { p -> items.firstOrNull { it.mark == p.mark } }.distinct()
+        return first + items.filter { it !in first }
+    }
+
+    /** PP3, PP4: the notice is due only when the item was shown here before, on another version. */
+    fun changedSince(pending: PhonePending, lastShown: String?): Boolean = lastShown != null && lastShown != pending.version
 
     /** H1: `hr_confirmations`' rows (plain values), oldest first; null when the answer or any row cannot be read. */
     fun hrRows(rows: Any?): List<WaitingItem>? = (rows as? List<*>)?.map { row ->

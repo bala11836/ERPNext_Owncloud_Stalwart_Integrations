@@ -194,6 +194,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
+
+    /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
+    SESSIONS("Sign out other devices", "Your other sign-ins: computers, tablets, Apple. End them all; this phone stays.", R.drawable.ic_computer, Group.APP),
     DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
     /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
@@ -279,6 +282,10 @@ class FrameState(
     val cockpit: ServerCockpit? = null,
     /** Presence incidents against the server, for HR and the admin while signed in; null otherwise (never a stand-in). */
     val presence: ServerPresence? = null,
+    /** The kill switch (P183) against the server, while someone is signed in; null otherwise (never a stand-in). */
+    val sessions: ServerSessions? = null,
+    /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen. */
+    val sessionsAdmin: Boolean = false,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
@@ -363,7 +370,8 @@ fun AppFrame(
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
-            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.NUMBER || state.numberCheck != null)
+            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
+            (it != Tool.NUMBER || state.numberCheck != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -744,6 +752,10 @@ private fun MoreScreen(
         state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
     }
+    if (tool == Tool.SESSIONS) {
+        state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.NUMBER) {
         state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }
         return
@@ -778,7 +790,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.NUMBER, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

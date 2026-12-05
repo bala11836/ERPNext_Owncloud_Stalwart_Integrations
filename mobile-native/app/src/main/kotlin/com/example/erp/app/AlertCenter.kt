@@ -226,7 +226,7 @@ object AlertCenter {
             val mark = entry.substringBefore('=')
             (Alerts.seq(mapOf("seq" to entry.substringAfter('=', "")) ) as? Alerts.Seq.Of)?.takeIf { MARK.matches(mark) }?.let { mark to it.value }
         }.toMap()
-        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"), seqs)
+        return AlertState(serverMarks("deciding"), serverMarks("rejected"), marks("chats"), prefs.getInt("mails", 0), prefs.getInt("notices", 0), serverMarks("work"), seqs, prefs.getString("several", null)?.takeIf { MARK.matches(it) })
     }
 
     /**
@@ -282,13 +282,14 @@ object AlertCenter {
         val (after, action) = Alerts.handle(data, before)
         // An alert arrived for a mark (anything but its removal): Inbox's reading under way must not take it away.
         data["mark"]?.let { mark ->
-            if (mark !in after.deciding && mark !in after.rejected && mark !in after.work) changedAt.remove(mark)
+            if (mark !in after.deciding && mark !in after.rejected && mark !in after.work && mark != after.several) changedAt.remove(mark)
             else if (data["kind"] != "remove") changedAt[mark] = ++generation
         }
         if (after != before) prefs.edit(commit = true) {
             putStringSet("deciding", after.deciding); putStringSet("rejected", after.rejected); putStringSet("chats", after.chats)
             putInt("mails", after.mails); putInt("notices", after.notices); putStringSet("work", after.work)
             putStringSet("seqs", after.seqs.map { (mark, seq) -> "$mark=$seq" }.toSet())
+            putString("several", after.several)
         }
         val manager = NotificationManagerCompat.from(context)
         when (action) {
@@ -299,7 +300,7 @@ object AlertCenter {
                 if (action.slot == Slot.DECIDE) stopReminding(context) // nothing waits any more
             }
             // Over a phone in use only for an approval the phone did not know yet, or the phone's own test.
-            is AlertAction.Show -> show(context, action, page = action.test || after.deciding.size > before.deciding.size)
+            is AlertAction.Show -> show(context, action, page = action.test || after.deciding.size > before.deciding.size || (after.several != null && after.several != before.several))
             AlertAction.Ignore -> Unit
         }
         // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
@@ -437,7 +438,7 @@ object AlertCenter {
      * with the count of arrivals and the kept `seq`s at this moment, for [noLongerWaiting].
      */
     @Synchronized
-    fun waitingMarks(context: Context): KnownAlerts = state(context).let { KnownAlerts(it.deciding + it.rejected, generation, it.seqs) }
+    fun waitingMarks(context: Context): KnownAlerts = state(context).let { KnownAlerts(it.deciding + it.rejected + setOfNotNull(it.several), generation, it.seqs) } // P183: the Several alert's mark is in no list, so a full reading takes it away
 
     /**
      * Inbox read "what waits for me" and these marks, which the phone had alerts for before that reading began, were
@@ -500,7 +501,7 @@ object AlertCenter {
         show(context, alert, page = true) // the person asked for this reminder
         // What the phone knows to be waiting is reminded of again and again. A reminder asked for inside the app for
         // something the phone had no alert for comes once: the phone cannot learn when that thing is decided.
-        if (waiting.deciding.isEmpty()) stopReminding(context) else setReminder(context, System.currentTimeMillis() + remindMs())
+        if (waiting.deciding.isEmpty() && waiting.several == null) stopReminding(context) else setReminder(context, System.currentTimeMillis() + remindMs())
     }
 
     /** The phone forgets its alarms when it restarts: a reminder that was running is set again. */

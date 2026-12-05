@@ -78,7 +78,7 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
  * never shown here (the server never sends it).
  */
 @Composable
-fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit) {
+fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var readAgain by remember(row.mark) { mutableIntStateOf(0) }
     var loaded by remember(row.mark) { mutableStateOf(false) }
@@ -160,6 +160,8 @@ fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boo
                         }
                     }
                     now.photo?.let { Photo(it) }
+                    // PP3: a changed version is said above the decisions.
+                    above()
                     val choices = SignupChecks.choices(now)
                     if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
                     if (SignupDecision.CONFIRM in choices) {

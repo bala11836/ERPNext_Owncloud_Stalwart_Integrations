@@ -156,6 +156,12 @@ class AlertCenterTest {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
         assertEquals(2, told.size)
+        // P183: every `approve_on_phone` alert tells the app (Inbox then reads its list and `phone_pending` again):
+        // one document's, and the one for several, which names no item.
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to "7".repeat(32), "about" to "payment", "seq" to "5"))
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to "8".repeat(32), "about" to "approvals", "seq" to "6"))
+        assertEquals(4, told.size)
+        assertEquals(AlertAction.Show(com.example.erp.core.Slot.DECIDE, com.example.erp.core.Alerts.SEVERAL_WORDS, com.example.erp.core.Strength.RING), told[3])
     }
 
     @Test
@@ -451,5 +457,22 @@ class AlertCenterTest {
         AlertCenter.receive(app, payment + ("seq" to "5"))
         PhoneLock(app).forget()
         assertEquals(emptyMap<String, Any?>(), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).all)
+    }
+
+    /** Second review (5 Dec): the Several alert stays when the first document is removed; a full reading of what waits takes it away. */
+    @Test
+    fun theSeveralAlertStaysAfterTheFirstRemoval_andGoesWithAFullReadingOfWhatWaits() {
+        val first = "7".repeat(32)
+        val several = "8".repeat(32)
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to first, "about" to "payment"))
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to several, "about" to "approvals"))
+        AlertCenter.receive(app, mapOf("kind" to "remove", "mark" to first))
+        assertEquals(true, 1 in shown().keys)
+        // Inbox read all that waits: the Several mark is in no list, so it goes like a lost removal.
+        val known = AlertCenter.waitingMarks(app)
+        assertEquals(setOf(several), known.marks)
+        AlertCenter.noLongerWaiting(app, known)
+        assertEquals(false, 1 in shown().keys)
+        assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
     }
 }

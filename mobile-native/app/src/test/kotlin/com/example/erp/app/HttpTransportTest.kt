@@ -131,6 +131,16 @@ class HttpTransportTest {
             assertEquals(Outcome.REFUSED, result.outcome)
             assertEquals("outside_fence", codes.take(id))
         }
+        // P183 (5 Dec): `sent_to_phone` may carry `phone_request` (for the Desk's panel): ignored, the code is read all the same.
+        for (extra in listOf("", """, "phone_request": {"doctype": "Payment Entry", "name": "ACC-PAY-0001"}""")) {
+            Pretend(409, """{"exc_type": "ValidationError", "code": "sent_to_phone"$extra, "_server_messages": "[\"{\\\"message\\\": \\\"Sent to your phone.\\\"}\"]"}""").use { server ->
+                val codes = com.example.erp.core.RefusalCodes(HttpTransport(server.base))
+                val result = Saver(Tracer(), codes).save(id, "Approve", "custom_hr.api.review", mapOf("name" to "FAE-1"))
+                assertEquals(Outcome.REFUSED, result.outcome)
+                assertEquals("sent_to_phone", codes.take(id))
+                assertEquals(null, result.fields["phone_request"])
+            }
+        }
         // A decision on an entry that changed since it was opened (Inbox, A4) carries only its kind: read as "changed".
         Pretend(417, """{"exc_type": "TimestampMismatchError", "_server_messages": "[\"{\\\"message\\\": \\\"This record changed after you opened it.\\\"}\"]"}""").use { server ->
             val codes = com.example.erp.core.RefusalCodes(HttpTransport(server.base))

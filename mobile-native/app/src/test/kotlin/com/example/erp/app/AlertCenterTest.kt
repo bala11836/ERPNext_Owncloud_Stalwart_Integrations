@@ -458,4 +458,21 @@ class AlertCenterTest {
         PhoneLock(app).forget()
         assertEquals(emptyMap<String, Any?>(), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).all)
     }
+
+    /** Second review (5 Dec): the Several alert stays when the first document is removed; a full reading of what waits takes it away. */
+    @Test
+    fun theSeveralAlertStaysAfterTheFirstRemoval_andGoesWithAFullReadingOfWhatWaits() {
+        val first = "7".repeat(32)
+        val several = "8".repeat(32)
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to first, "about" to "payment"))
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to several, "about" to "approvals"))
+        AlertCenter.receive(app, mapOf("kind" to "remove", "mark" to first))
+        assertEquals(true, 1 in shown().keys)
+        // Inbox read all that waits: the Several mark is in no list, so it goes like a lost removal.
+        val known = AlertCenter.waitingMarks(app)
+        assertEquals(setOf(several), known.marks)
+        AlertCenter.noLongerWaiting(app, known)
+        assertEquals(false, 1 in shown().keys)
+        assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
+    }
 }

@@ -91,6 +91,12 @@ data class AlertState(
      * is shown: an older alert that arrives late, or one without a usable `seq`, leaves it (second review, 5 Dec).
      */
     val seqs: Map<String, Long> = emptyMap(),
+    /**
+     * P183: the mark of the "Several approvals wait on your phone" alert while it is shown (it stands for no document).
+     * While set, the alert stays when the counted documents are all removed; it goes with its own removal, which
+     * Inbox's full reading of what waits also gives.
+     */
+    val several: String? = null,
 )
 
 object Alerts {
@@ -167,6 +173,8 @@ object Alerts {
      * more: nothing is shown and the repeat ends.
      */
     fun remind(state: AlertState, asked: Boolean = false): AlertAction = when {
+        // P183: how many wait is not known from the alert: never "an approval" in the singular, never a number.
+        state.several != null -> AlertAction.Show(Slot.DECIDE, SEVERAL_REMINDER, Strength.RING)
         state.deciding.isNotEmpty() -> AlertAction.Show(Slot.DECIDE, reminderWords(state.deciding.size, null), Strength.RING)
         // Asked for inside the app, on something the phone had no alert for: reminded of all the same.
         asked -> AlertAction.Show(Slot.DECIDE, reminderWords(1, null), Strength.RING)
@@ -222,6 +230,10 @@ object Alerts {
      * from `phone_pending`); the tap opens Inbox's list, never one item; the mark is not counted among what waits.
      */
     const val SEVERAL_WORDS = "Several approvals wait on your phone"
+    const val SEVERAL_REMINDER = "Reminder: several approvals are still waiting"
+
+    /** The Several alert's mark when its signal carried none that can be used. */
+    private val NO_ITEM = "0".repeat(32)
 
     /**
      * One signal in, the new state and what to do out. The server's kinds (the owner's shapes of 28 November 2026,
@@ -244,7 +256,12 @@ object Alerts {
         when (kind) {
             "approval", "verify", "approve_on_phone" -> {
                 // Several at once: its mark is no item's, so nothing is counted or opened by it.
-                if (kind == "approve_on_phone" && data["about"] == "approvals") return state to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
+                if (kind == "approve_on_phone" && data["about"] == "approvals") {
+                    val mark = mark(data)
+                    // The same alert sent twice rings once.
+                    if (mark != null && mark == state.several) return state to AlertAction.Ignore
+                    return state.copy(several = mark ?: NO_ITEM) to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
+                }
                 val mark = mark(data)
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark
                 // A signal without a usable mark still rings: a real approval is never dropped for a missing field.
@@ -290,9 +307,16 @@ object Alerts {
                 }
                 val seqs = state.seqs - mark
                 return when (mark) {
+                    // P183: the Several alert goes; what is counted stays as it is.
+                    state.several -> state.copy(several = null) to if (state.deciding.isEmpty()) AlertAction.Remove(Slot.DECIDE) else AlertAction.Show(Slot.DECIDE, waitingWords(state.deciding.size), Strength.QUIET)
                     in state.deciding -> {
                         val left = state.deciding - mark
-                        state.copy(deciding = left, seqs = seqs) to if (left.isEmpty()) AlertAction.Remove(Slot.DECIDE) else AlertAction.Show(Slot.DECIDE, waitingWords(left.size), Strength.QUIET)
+                        // P183: the first of several was decided; the others still wait, so the Several alert stays.
+                        state.copy(deciding = left, seqs = seqs) to when {
+                            left.isNotEmpty() -> AlertAction.Show(Slot.DECIDE, waitingWords(left.size), Strength.QUIET)
+                            state.several != null -> AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.QUIET)
+                            else -> AlertAction.Remove(Slot.DECIDE)
+                        }
                     }
                     in state.rejected -> {
                         val left = state.rejected - mark

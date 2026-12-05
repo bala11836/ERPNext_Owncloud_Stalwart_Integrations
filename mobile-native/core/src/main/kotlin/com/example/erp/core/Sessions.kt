@@ -26,7 +26,7 @@ import java.time.format.DateTimeParseException
  * |     |                      | "This was your earlier request." first                      |                                                     |
  * | KS5 | `end`'s refusals     | phone_only, in_progress (same ID again), request-ID codes   | signed out, no connection, a server failure         |
  * | KS6 | `tablet_allow` fields| user (no blanks), reason 5 to 1,000 characters, request_id  | no user, a short reason: not sent                   |
- * | KS7 | `tablet_allow` answer| `code` `done` only (another 2xx: not known); not_allowed, own_request, reason_needed, not_found, | an unknown code: a fixed sentence                   |
+ * | KS7 | `tablet_allow` answer| `code` `done` only (another 2xx: not known, the same request again); not_allowed, own_request, reason_needed, not_found, | an unknown code: a fixed sentence                   |
  * |     |                      | signin_service_error, the approval refusals, request-ID codes|                                                    |
  */
 
@@ -186,7 +186,7 @@ object Sessions {
     /** KS7: `tablet_allow`'s answer. */
     fun tabletSaid(result: SaveResult, code: String?): Said = when {
         // Done only when the answer says so; any other 2xx is not known, and never said as done.
-        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> if (result.fields["code"] == "done") Said(TABLET_DONE, done = true) else Said(TABLET_UNREAD, false)
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> if (result.fields["code"] == "done") Said(TABLET_DONE, done = true) else Said(TABLET_UNREAD, false, keepId = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         code != null && tabletRefusal(code) != null -> Said(tabletRefusal(code)!!, false)
         result.outcome == Outcome.NOT_SIGNED_IN -> Said(SIGNED_OUT, false)

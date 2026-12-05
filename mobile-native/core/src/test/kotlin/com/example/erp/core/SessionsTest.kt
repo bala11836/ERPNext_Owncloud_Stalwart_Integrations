@@ -108,7 +108,7 @@ class SessionsTest {
     fun ks7_tabletAllowsAnswers() {
         assertEquals(Said(Sessions.TABLET_DONE, true), Sessions.tabletSaid(result(Outcome.SAVED, fields = mapOf("code" to "done", "tablet_blocked" to "false")), null))
         // Done only when the answer says `done`: any other 2xx is not known, never said as done.
-        for (other in listOf(emptyMap(), mapOf("code" to "queued"), mapOf<String, String?>("code" to null))) assertEquals(Said(Sessions.TABLET_UNREAD, false), Sessions.tabletSaid(result(Outcome.SAVED, fields = other), null))
+        for (other in listOf(emptyMap(), mapOf("code" to "queued"), mapOf<String, String?>("code" to null))) assertEquals(Said(Sessions.TABLET_UNREAD, false, keepId = true), Sessions.tabletSaid(result(Outcome.SAVED, fields = other), null))
         val expected = mapOf(
             "not_allowed" to "Only the admin allows a tablet again, on their key phone. Nothing was changed.",
             "own_request" to "You cannot allow your own tablet. Ask another admin. Nothing was changed.",

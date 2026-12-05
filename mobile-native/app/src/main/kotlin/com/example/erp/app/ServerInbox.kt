@@ -294,12 +294,12 @@ fun ServerInboxScreen(
         // row's tap, an alert's tap). Each page draws this only once it has loaded, and only then does the version
         // count as shown; `phone_pending` may answer after the page: the notice comes then.
         val sent = pending?.firstOrNull { it.mark == item.mark }
+        val changed = remember(item.mark, sent?.version) { sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(item.mark)) }
         val above: @Composable () -> Unit = {
-            val changed = remember(item.mark, sent?.version) { sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(item.mark)) }
             LaunchedEffect(item.mark, sent?.version) { if (sent != null) InboxIds.noteShown(item.mark, sent.version) }
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
-        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above)
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, changed = changed)
         else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above)
         return
     }

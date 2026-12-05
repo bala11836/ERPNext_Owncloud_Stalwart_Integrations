@@ -352,5 +352,30 @@ class AlertsTest {
         val (none, only) = run(several)
         assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), only.single())
         assertEquals(emptySet<String>(), none.deciding)
+        assertEquals(mark(8), none.several)
+    }
+
+    /** Second review (5 Dec): the Several alert stays while the others wait, and goes with its own removal. */
+    @Test
+    fun theSeveralAlertStaysWhenTheFirstDocumentIsRemoved_andGoesWithItsOwnRemoval() {
+        val first = signal("approve_on_phone", "v" to "2", "mark" to mark(7), "about" to "payment")
+        val several = signal("approve_on_phone", "v" to "2", "mark" to mark(8), "about" to "approvals")
+        val (state, actions) = run(first, several, remove(7))
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.QUIET), actions[2])
+        assertEquals(mark(8), state.several)
+        // The reminder never says one approval, and never a number.
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Reminder: several approvals are still waiting", Strength.RING), Alerts.remind(state))
+        assertEquals(Alerts.SEVERAL_REMINDER, (Alerts.remind(run(first, several).first) as AlertAction.Show).words)
+        // Its own removal (Inbox's full reading of what waits gives it): the flag clears and the alert goes.
+        val (cleared, gone) = run(first, several, remove(7), remove(8))
+        assertEquals(AlertAction.Remove(Slot.DECIDE), gone[3])
+        assertEquals(null, cleared.several)
+        assertEquals(AlertAction.Ignore, Alerts.remind(cleared))
+        // With a document still counted, the count is said again.
+        val (_, counted) = run(first, several, remove(8))
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), counted[2])
+        // The same alert sent twice rings once; after it went, it rings again.
+        assertEquals(AlertAction.Ignore, run(several, several).second[1])
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), run(several, remove(8), several).second[2])
     }
 }

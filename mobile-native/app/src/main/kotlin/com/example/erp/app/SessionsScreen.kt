@@ -47,14 +47,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** `my_sessions` as read; [phoneOnly]: the server said this is not the key phone. */
+class SessionsRead(val part: Part<List<OtherSession>>, val phoneOnly: Boolean = false)
+
 /**
  * The kill switch against the server (P183; rules in core `Sessions`): [reader] for `my_sessions` (GET), [writer] for
  * `end_other_sessions` and the admin's `tablet_allow` through the one [Saver] with its trace and request ID. Blocks:
  * off the main thread. Nothing is kept.
  */
-/** `my_sessions` as read; [phoneOnly]: the server said this is not the key phone. */
-class SessionsRead(val part: Part<List<OtherSession>>, val phoneOnly: Boolean = false)
-
 class ServerSessions(private val reader: Transport, writer: Transport, tracer: Tracer) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
@@ -173,7 +173,7 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
                 answer?.keepId == true -> MainButton("Try again (the earlier request)", { signed(Sessions.END_QUESTION, END_KEY, server::end, { trouble = it }) { answer = it } })
                 // The kill switch is offered also when the list could not be read (no connection, a failure, a damaged
                 // answer): only an account that may not, or a signed-out one, has no button.
-                part !is Part.Missing || part.why !in NO_END -> OutlineButton("End other sessions with your fingerprint", { answer = null; signed(Sessions.END_QUESTION, END_KEY, server::end, { trouble = it }) { answer = it } }, danger = true)
+                read?.phoneOnly != true && (part !is Part.Missing || part.why !in NO_END) -> OutlineButton("End other sessions with your fingerprint", { answer = null; signed(Sessions.END_QUESTION, END_KEY, server::end, { trouble = it }) { answer = it } }, danger = true)
             }
             if (admin) {
                 SectionHeader("Allow a tablet again")

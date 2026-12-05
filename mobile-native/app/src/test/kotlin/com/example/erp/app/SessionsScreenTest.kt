@@ -258,6 +258,11 @@ class SessionsScreenTest {
         tap("Try again")
         shown("Not available for your account.")
         absent("End other sessions with your fingerprint")
+        // Not the key phone, whatever the status: no button.
+        list = Reply.Answer(409, fields = mapOf("code" to "phone_only"))
+        tap("Try again")
+        shown(Sessions.PHONE_ONLY)
+        absent("End other sessions with your fingerprint")
         list = Reply.Answer(403, message = "<b>Server words</b>", fields = mapOf("code" to "phone_only"))
         tap("Try again")
         shown(Sessions.PHONE_ONLY)
@@ -347,6 +352,12 @@ class SessionsScreenTest {
         tap("Allow the tablet")
         shown(Sessions.TABLET_UNREAD)
         assertEquals(3, sent.size)
+        // Not known: Try again is the same request.
+        answers += Reply.Answer(200, fields = mapOf("code" to "done"))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        tap("Try again")
+        shown(Sessions.TABLET_DONE)
+        assertEquals(sent[2].id, sent[3].id)
     }
 
     @Test

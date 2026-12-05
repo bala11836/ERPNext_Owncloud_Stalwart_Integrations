@@ -13,8 +13,9 @@ discussion that led to a decision is not repeated here.
 - **Why:** the Desk loads Mail hidden for the unread number. The hidden page asked to sign in and the Desk held the
   request; a reload lost it, while the webmail's 30 s guard against sign-in loops refused another. Reproduced on the
   test site with webmail 1.21.2 and 1.22.1.
-- **What:** inside the Desk the webmail's automatic sign-in waits until its frame is on screen, and only then counts
-  as an attempt. The loop guard itself is unchanged.
+- **What:** inside the Desk a webmail page that loads hidden starts no automatic sign-in and does not start one when shown
+  (the Desk reloads it when opened, and that page signs in; a first version that woke on being shown raced the
+  reload and the loop guard refused the second page). The loop guard itself is unchanged.
 - **Where (SOP, guide):** `docs/guides/mail.md`; register WEBMAIL-1; no manual step: nothing to operate.
 
 ## 2026-12-04

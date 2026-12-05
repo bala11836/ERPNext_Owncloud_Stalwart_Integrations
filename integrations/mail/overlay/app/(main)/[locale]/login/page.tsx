@@ -838,18 +838,14 @@ function LoginPageContent() {
   const autoSsoTriggered = useRef(false);
   // Read once per mount: a ref survives the effect re-runs, the flag does not.
   const signedOutOnPurpose = useRef<boolean | null>(null);
-  // Ours (P180): the Desk loads Mail hidden for its unread number. A hidden page does not start a sign-in: the Desk
-  // would only hold the request, and reloading the Desk before Mail is opened lost it while the loop guard (#1819)
-  // refused a second one, leaving Mail on this page. A frame the Desk hides is 0 wide; opening it resizes it.
+  // Ours (P180): the Desk loads Mail hidden for its unread number. A page that loads hidden (0 wide) starts no
+  // sign-in, and is not woken by being shown: the Desk reloads a signed-out Mail frame when it is opened, and that
+  // page starts the sign-in. Waking this one as well made two attempts at once; the loop guard (#1819) then refused
+  // the reloaded page and left Mail on this page.
   const [frameShown, setFrameShown] = useState(false);
   useEffect(() => {
     const inDesk = (() => { try { return window.self !== window.top; } catch { return true; } })();
-    const look = () => setFrameShown(!inDesk || window.innerWidth > 0);
-    look();
-    if (!inDesk) return;
-    window.addEventListener('resize', look);
-    const timer = window.setInterval(look, 500);
-    return () => { window.removeEventListener('resize', look); window.clearInterval(timer); };
+    setFrameShown(!inDesk || window.innerWidth > 0);
   }, []);
 
   const startServerSideSso = useCallback(async () => {

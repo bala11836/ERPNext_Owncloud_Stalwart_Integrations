@@ -33,8 +33,10 @@ class HiddenInTheDesk(unittest.TestCase):
     """P180: the Desk loads Mail hidden for its unread number; a hidden page starts no sign-in."""
 
     def test_a_hidden_frame_is_recognised_and_watched(self):
-        self.assertIn("const look = () => setFrameShown(!inDesk || window.innerWidth > 0);", LOGIN)
-        self.assertIn("window.addEventListener('resize', look);", LOGIN)
+        self.assertIn("setFrameShown(!inDesk || window.innerWidth > 0);", LOGIN)
+        # Looked at once, at load: being shown later does not start a second sign-in beside the Desk's reload.
+        self.assertNotIn("window.addEventListener('resize'", LOGIN.split('const [frameShown')[1][:600])
+        self.assertNotIn('setInterval', LOGIN.split('const [frameShown')[1][:600])
 
     def test_neither_automatic_path_notes_an_attempt_while_hidden(self):
         parts = LOGIN.split('if (!claimAutoSsoAttempt()) return;')

@@ -52,7 +52,7 @@ class WelcomeActions(
 
 /** What the Welcome screens show besides the situation itself. */
 data class WelcomeFacts(
-    /** The mail address the request or key belongs to. */
+    /** Who the request or key belongs to: the person's name, else the sign-in address (MD hand test, 1 Dec). */
     val account: String,
     val mobile: String,
     val now: LocalDateTime,
@@ -73,6 +73,8 @@ data class WelcomeFacts(
     val server: String = "",
     /** Make your key: a test build without a server, where nobody signs in and everything inside is made up. */
     val standIn: Boolean = false,
+    /** Working: a signed-in person with a key is checked with the server (after a restart, past the offline hours). */
+    val checking: Boolean = false,
 )
 
 /**
@@ -99,7 +101,7 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         // The sign-in's own screens carry no "How it works": that page describes the access request, which the
         // server does not have yet.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
-        Welcome.Working -> Working()
+        Welcome.Working -> Working(facts.checking)
         is Welcome.Stuck -> Stuck(welcome, actions)
         is Welcome.UpdateApp -> UpdateApp(welcome)
     }
@@ -137,12 +139,13 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
 }
 
 @Composable
-private fun Working() {
+private fun Working(checking: Boolean) {
     Page(
         content = {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
-            Title("Signing you in", centre = true)
+            // A signed-in person opening the app (after a restart, past the offline hours) is checked, not signed in.
+            Title(if (checking) "Checking with the server…" else "Signing you in", centre = true)
             Lead("The server is asked who you are and what you may do. This takes a few seconds.", centre = true)
         },
         buttons = {},
@@ -224,7 +227,6 @@ private fun RequestAccess(actions: WelcomeActions, onHelp: () -> Unit) {
             Title("ERP Mobile", centre = true)
             Lead("Your phone becomes your key.", centre = true)
             RowCard(R.drawable.ic_fingerprint, "Opens with your fingerprint", "No password to remember or share.")
-            RowCard(R.drawable.ic_offline, "Works at site without signal", "What you record is kept safe and sent later.")
             RowCard(R.drawable.ic_computer, "Opens your computer too", "Scan a code on the screen with this phone.")
             Notice(StatusKind.INFO, "To start you need: this phone, your ID, and a meeting with your project manager.")
         },

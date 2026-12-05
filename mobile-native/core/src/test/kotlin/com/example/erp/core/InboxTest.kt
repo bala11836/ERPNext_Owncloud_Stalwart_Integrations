@@ -143,8 +143,16 @@ class ApprovalsTest {
     fun w3_everyOtherKindIsShownAndOpensOnTheWeb() {
         for (other in listOf(item(doctype = "Payment Entry", about = About.PAYMENT), item(doctype = "Leave Application", about = About.LEAVE), item("verify", Approvals.EXCEPTION), item("returned"), item(doctype = "Team Task", about = About.TASK))) {
             assertFalse(other.doctype, Approvals.opensHere(other))
-            assertEquals("This kind cannot be opened in the app yet. Open it on the web.", Approvals.notHere(other, null))
+            // Walk R1: in plain words what it is, never the record's name.
+            val why = Approvals.notHere(other, null)!!
+            assertTrue(why, why.endsWith(" on the web.") && other.name !in why)
         }
+        assertEquals("The app cannot open a payment approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Payment Entry", about = About.PAYMENT), null))
+        assertEquals("The app cannot open an attendance exception yet. Open it on the web.", Approvals.notHere(item("verify", Approvals.EXCEPTION), null))
+        assertEquals("The app cannot open this kind of approval yet. Open it on the web.", Approvals.notHere(item(doctype = "Sales Order", about = null), null))
+        // An entry returned before 1 Dec (sir 4.7): its maker may still correct it, on the web; no record name.
+        assertEquals("Returned: correct it", Approvals.heading(item("returned")))
+        assertEquals("This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web.", Approvals.notHere(item("returned"), null))
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
@@ -256,7 +264,7 @@ class ApprovalsTest {
     @Test
     fun a1_acceptedSaysWhatHappenedAndSpendsTheId() {
         assertEquals(Said("Approved.", done = true), Approvals.said(Verdict.APPROVE, result(Outcome.SAVED), null))
-        assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.REJECT, result(Outcome.SAVED), null).sentence)
+        assertEquals("Rejected. The day is not counted. The project manager reviews it.", Approvals.said(Verdict.REJECT, result(Outcome.SAVED), null).sentence)
         assertEquals("Verified. It goes on to the project manager.", Approvals.said(Verdict.VERIFY, result(Outcome.SAVED), null).sentence)
         assertEquals("Flagged. The project manager is told to look at it.", Approvals.said(Verdict.FLAG, result(Outcome.STORED_DIFFERENTLY), null).sentence)
     }
@@ -311,6 +319,42 @@ class ApprovalsTest {
         assertEquals(Said("Approved.", done = true), Approvals.said(Verdict.APPROVE, SaveResult(Outcome.SAVED, SAVED_BEFORE, Trace("t", "a", 0L, emptyList()), mapOf("repeated" to "true")), null))
     }
 
+    /** H1 (4.5, ead47fb): `waiting` lists each HR day once; `hr_confirmations` only gives it its row, never a second one. */
+    @Test
+    fun h1_anHrDayWaitsOnceAndTakesItsRowFromHrConfirmations() {
+        val waiting = Approvals.waiting(mapOf("items" to listOf(
+            mapOf("mark" to "a".repeat(32), "reason" to "hr_confirm", "about" to "attendance", "doctype" to Approvals.ATTENDANCE, "docname" to "FAE-9", "waiting_since" to "2026-12-02 08:00:00"),
+            mapOf("mark" to "b".repeat(32), "reason" to "approval", "about" to "attendance", "doctype" to Approvals.ATTENDANCE, "docname" to "FAE-2", "waiting_since" to "2026-12-02 09:00:00"),
+        )))!!
+        val rows = Approvals.hrRows(listOf(hrRow("FAE-9", checkoutOnly = true), hrRow("FAE-77", checkoutOnly = false)))
+        val listed = Approvals.withHr(waiting, rows)
+        assertEquals("never a second listing", listOf("FAE-9", "FAE-2"), listed.map { it.name })
+        assertEquals(HrRow(checkoutOnly = true, canConfirm = true), listed[0].hr)
+        assertEquals("Check-out to confirm", Approvals.heading(listed[0]))
+        assertNull(listed[1].hr)
+        // hr_confirmations unreadable: listed, said so, nothing decided here.
+        val unread = Approvals.withHr(waiting, null)[0]
+        assertEquals("Attendance to confirm", Approvals.heading(unread))
+        assertTrue(Approvals.notHere(unread, null)!!.startsWith("The check-ins waiting for HR could not be read"))
+        // Read, but no row of mine (`not_allowed`, or `can_confirm` false and so left out): "You cannot decide this one here."
+        val notMine = Approvals.withHr(waiting, emptyList())[0]
+        assertEquals("Attendance to confirm", Approvals.heading(notMine))
+        assertEquals("You cannot decide this one here.", Approvals.notHere(notMine, null))
+        assertTrue(Approvals.choices(notMine, Attendance.entryPage(mapOf("name" to "FAE-9", "employee_name" to "PM", "site" to "S", "attendance_date" to "2026-12-02", "state" to "Submitted"))!!).isEmpty())
+    }
+
+    /** L3 (3.5, ead47fb): who marked, by the server's `captured_by_name`; never an ID or a mail address. */
+    @Test
+    fun l3_whoMarkedIsTheServersName() {
+        val page = Attendance.entryPage(mapOf(
+            "name" to "FAE-5", "employee_name" to "Worker Five", "site" to "SITE-A", "attendance_date" to "2026-12-02", "state" to "Approved",
+            "captured_by" to "gone@example.com", "captured_by_name" to "Supervisor Gone", "captured_by_removed" to "true",
+        ))!!
+        assertTrue(Approvals.cautions(page).contains("Marked by Supervisor Gone, who no longer marks at this site."))
+        assertTrue(Approvals.cautions(page.copy(capturedByName = null)).contains("Marked by someone who no longer marks here."))
+        assertTrue(Approvals.cautions(page.copy(capturedByName = "gone@example.com")).contains("Marked by someone who no longer marks here."))
+    }
+
     private fun hrRow(name: String, checkoutOnly: Boolean, canConfirm: Boolean = true) = mapOf(
         "name" to name, "employee" to "E1", "employee_name" to "PM A", "site" to "SITE-A", "state" to if (checkoutOnly) "Approved" else "Submitted",
         "check_in_time" to "2026-12-01 08:00:00", "check_out_time" to if (checkoutOnly) "2026-12-01 18:00:00" else null,
@@ -352,7 +396,7 @@ class ApprovalsTest {
         assertEquals("Check-out not accepted. The day stays approved; HR puts it right in the exception opened for it.",
             Approvals.said(Verdict.HR_REJECT, done("state" to "Approved", "checkout_confirmed" to "false", "exception" to "FAX-1"), null).sentence)
         assertEquals("Confirmed. The day is counted.", Approvals.said(Verdict.HR_APPROVE, done("state" to "Approved"), null).sentence)
-        assertEquals("Rejected. The day is not counted; HR and the admin will review it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
+        assertEquals("Rejected. The day is not counted. An exception is opened for it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
         for (code in listOf("not_for_hr", "already_decided"))
             assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
     }

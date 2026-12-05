@@ -122,10 +122,10 @@ class ChatScreensTest {
         }
     }
 
-    private val rooms = mapOf("Head office" to listOf("Engineering", "Notices-Announcements"), "Project 1" to listOf("Site A", "Stores"))
+    private val rooms = mapOf("Head office" to listOf("Engineering", "Site rules"), "Project 1" to listOf("Site A", "Stores"))
     private val threads = mapOf(
         "Engineering" to listOf("Revised drawings for block B"),
-        "Notices-Announcements" to listOf("The office is closed on Friday"),
+        "Site rules" to listOf("Helmets and safety shoes"),
         "Site A" to listOf("The concrete arrives at 11:00", "Incident: a worker slipped", "Water tanker comes on Monday"),
     )
 
@@ -197,7 +197,11 @@ class ChatScreensTest {
     fun onlyTheRoomsThePersonIsInAreShownAndUnreadFollowsWhatIsRead() {
         show()
         compose.waitForIdle()
-        assertEquals("the bar: 2 in Site A and 1 announcement; a room the person is not in does not count", 3, count)
+        // Walk R12: the bar's number is what the spaces show added up (no notices room, walk R14).
+        assertEquals("the bar: 2 in Site A; a room the person is not in does not count", 2, count)
+        absent("Notices")
+        reach(compose.onNode(hasText("Head office") and hasClickAction())).assertIsDisplayed()
+        assertEquals("Head office has nothing new", 1, compose.onAllNodes(hasText("new", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         absent("Project 2")
         tap("Head office")
         absent("Accounts")
@@ -213,7 +217,7 @@ class ChatScreensTest {
         back()
         compose.waitForIdle()
         absent("2 new")
-        assertEquals(1, count)
+        assertEquals(0, count)
     }
 
     @Test
@@ -257,13 +261,13 @@ class ChatScreensTest {
     }
 
     @Test
-    fun announcementsCanBeReadButNotWrittenWhenTheServerSaysSo() {
+    fun aRoomCanBeReadButNotWrittenWhenTheServerSaysSo() {
         show()
         tap("Head office")
-        tap("Notices-Announcements")
+        tap("Site rules")
         shown("Only the company posts in this room.")
         assertEquals(0, nodes("Start a new conversation"))
-        tap("The office is closed on Friday", substring = true)
+        tap("Helmets and safety shoes", substring = true)
         shown("Only the company posts in this room.")
         assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         // A department room the person may write in has the writing line.
@@ -581,12 +585,13 @@ class ChatScreensTest {
 
     @Test
     fun thePinnedRoomAndTheOwnSiteComeFirstAndFollowTheirSettings() {
-        showWith(AppSettings.DEFAULTS)
+        // Nothing is pinned by default (the stand-in has no announcements room, walk R14): a room named by the server.
+        showWith(AppSettings.DEFAULTS.with(AppSettings.CHAT_PINNED_ROOMS, listOf("ho-rules"))!!)
         shown("PINNED")
-        // The pinned announcements room first, then the person's own site, then the rest in the server's order.
-        assertEquals(listOf("Notices-Announcements", "Project 1", "Head office"), titles().filter { it in setOf("Notices-Announcements", "Project 1", "Head office") })
-        tap("Notices-Announcements")
-        heading("Notices-Announcements")
+        // The pinned room first, then the person's own site, then the rest in the server's order.
+        assertEquals(listOf("Site rules", "Project 1", "Head office"), titles().filter { it in setOf("Site rules", "Project 1", "Head office") })
+        tap("Site rules")
+        heading("Site rules")
         // Walk F14: Back from a pinned room returns to the list it was opened from, not into its space.
         back()
         shown("PINNED")
@@ -597,8 +602,7 @@ class ChatScreensTest {
     fun withNothingPinnedAndTheServersOrderTheListIsAsTheServerSentIt() {
         showWith(AppSettings.DEFAULTS.with(AppSettings.CHAT_PIN_ANNOUNCEMENTS, false)!!.with(AppSettings.CHAT_OWN_SITE_FIRST, false)!!)
         absent("PINNED")
-        absent("Notices-Announcements")
-        assertEquals(listOf("Head office", "Project 1"), titles().filter { it in setOf("Notices-Announcements", "Project 1", "Head office") })
+        assertEquals(listOf("Head office", "Project 1"), titles().filter { it in setOf("Project 1", "Head office") })
     }
 
     @Test

@@ -12,6 +12,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.example.erp.core.OwnFacts
+import com.example.erp.core.TeamFacts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Card
@@ -51,7 +61,8 @@ private fun icon(kind: CardKind) = when (kind) {
  */
 @Composable
 fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet()) {
-    val cards = Today.cards(facts, now)
+    // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
+    val cards = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -84,4 +95,27 @@ private fun TodayCard(card: Card, onOpen: (Lead) -> Unit, open: Set<Lead>) {
     // A card is a button only when its place is shown: a module that is off (B43) leads nowhere.
     val lead = card.lead?.takeIf { it in open }
     RowCard(icon(card.kind), card.title, card.line, pill = kind(card.tone) to card.word, onClick = if (lead != null) ({ onOpen(lead) }) else null)
+}
+
+/**
+ * Cockpit while someone is signed in (walk R3): the attendance cards from the same server reads as My attendance and
+ * My team (core `Today.fromServer`), so its numbers are those of the screens behind them. Read each time it is shown.
+ */
+@Composable
+fun ServerCockpitScreen(server: ServerAttendance, onOpen: (Lead) -> Unit, open: Set<Lead>) {
+    var version by remember { mutableIntStateOf(0) }
+    var read by remember { mutableStateOf<Pair<OwnFacts, TeamFacts>?>(null) }
+    LaunchedEffect(version) { read = withContext(Dispatchers.IO) { server.own() to server.team() } }
+    val shown = read
+    if (shown == null) {
+        Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Cockpit", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            Status(StatusKind.WAIT, "Reading your day from the server.")
+        }
+        return
+    }
+    val (own, team) = shown
+    // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
+    val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
+    TodayScreen(who, Today.fromServer(own, team), LocalDateTime.now(), onOpen, onRefresh = { read = null; version++ }, open = open)
 }

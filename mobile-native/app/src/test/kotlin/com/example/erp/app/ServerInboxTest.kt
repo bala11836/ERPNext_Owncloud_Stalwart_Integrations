@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -86,6 +87,10 @@ class ServerInboxTest {
     @Volatile
     private var revision: Int? = 3
 
+    /** 4.5 (ead47fb): HR's days wait in `waiting` once each, with reason `hr_confirm` (FAE-8, FAE-9). */
+    @Volatile
+    private var hrWaiting = false
+
     /** Set: the answer to `hr_confirmations` (null: the two rows). */
     @Volatile
     private var hrReply: Reply? = null
@@ -98,6 +103,8 @@ class ServerInboxTest {
         row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance"),
         row(payment, "approval", "Payment Entry", "ACC-PAY-0001", "payment"),
         row(fresh, "approval", Approvals.ATTENDANCE, "FAE-4", "attendance").takeIf { withNew },
+        row("88888888888888888888888888888888", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-8", "attendance").takeIf { hrWaiting },
+        row("99999999999999999999999999999999", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-9", "attendance").takeIf { hrWaiting },
     ).joinToString(",") + "]"
 
     private val sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": true, "shift_now": null, "assets": [],
@@ -150,19 +157,38 @@ class ServerInboxTest {
     private var goTo by mutableStateOf<Place?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
+    /** An alert's line while the app is open, and the count of arrivals (what MainActivity hands the frame). */
+    private var line by mutableStateOf<String?>(null)
+    private var changed by mutableStateOf(0)
+
+    /** One arrival while the app is open, as MainActivity hands it: the line and one more arrival. */
+    private fun arrives(words: String) {
+        line = words
+        changed += 1
+    }
+
+    private fun waitingReads() = read.count { it.method == Approvals.WAITING }
+
+    /** The bar's Inbox number as it is spoken ("Inbox: 3"); none when the bar shows none. */
+    private fun badges() = compose.onAllNodes(
+        androidx.compose.ui.test.SemanticsMatcher("an Inbox number") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.ContentDescription)?.any { d -> d.startsWith("Inbox:") } == true },
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() }
+
     private fun show(signedIn: Boolean = true, hr: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null, hrConfirms = hr),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null),
                     { what, done ->
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
+                    line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
         }
@@ -243,13 +269,14 @@ class ServerInboxTest {
         goTo = Place.INBOX
         compose.waitForIdle()
         waitFor("Attendance to verify")
-        assertEquals(1, read.count { it.method == Approvals.WAITING })
+        // Read by the list and once more for the bar's number (walk R2).
+        compose.waitUntil(5_000) { read.count { it.method == Approvals.WAITING } == 2 }
         // Now an approval rings that only the next reading has.
-        newOneFromRead = 2
+        newOneFromRead = 3
         tapAlert(fresh)
         waitFor("Worker Four")
         absent("already decided")
-        assertEquals(2, read.count { it.method == Approvals.WAITING })
+        assertEquals(3, read.count { it.method == Approvals.WAITING })
     }
 
     @Test
@@ -424,8 +451,9 @@ class ServerInboxTest {
         show()
         tapAlert(payment, About.PAYMENT)
         waitFor("Payment to approve")
-        shown("Reference: ACC-PAY-0001")
-        shown("cannot be opened in the app yet")
+        // Walk R1: what it is in plain words; never the bare record name.
+        shown("The app cannot open a payment approval yet. Open it on the web.")
+        absent("ACC-PAY-0001")
         absent("with your fingerprint")
         tap("Open it on the web")
         // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
@@ -438,6 +466,7 @@ class ServerInboxTest {
     @Test
     fun h1_h3_hrConfirmsAPmsCheckOutAwayFromTheSite() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAE-8", "state" to "Approved", "revision" to "7", "checkout_confirmed" to "true"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -458,6 +487,7 @@ class ServerInboxTest {
     @Test
     fun h1_h3_hrRejectsAPmsCheckInOutsideTheSite() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAE-9", "state" to "Rejected", "revision" to "3", "exception" to "FAX-1"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -477,6 +507,7 @@ class ServerInboxTest {
     @Test
     fun h4_noLongerWaitingForHr_readsTheListAgainAndOffersOnlyBack() {
         answers += Reply.Answer(417, "Already decided.", mapOf("code" to "already_decided"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -497,22 +528,31 @@ class ServerInboxTest {
     @Test
     fun h5_hrsPartFailing_keepsTheWaitingRowsAndSaysSo() {
         hrReply = Reply.Answer(500, "Server error")
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
         waitFor("Check-ins waiting for HR could not be read.")
         shown("Attendance to verify")
         absent("No connection, or the server did not answer")
+        // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
+        // frame's reading and the screen's were made.
+        compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.HR_CONFIRMATIONS } >= 2 }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), badges())
         hrReply = null
         tap("Try again")
         waitFor("Check-out to confirm")
         absent("could not be read")
+        // Three waiting rows and HR's two that this person may confirm (their own day is not counted).
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 5") }
     }
 
     /** P159: whom the approval screen does not name is refused (403 `not_allowed`): nothing waits, nothing failed. */
     @Test
     fun h6_notNamedByTheApprovalScreen_noConfirmationsAndNoFailure() {
         hrReply = Reply.Answer(403, "Not permitted", mapOf("code" to "not_allowed"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -524,6 +564,7 @@ class ServerInboxTest {
     /** Second review, 4: the person's own day (`can_confirm` false) is never "waiting for me" (walk F6). */
     @Test
     fun h7_ownDayIsNotWaitingForMe() {
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -531,6 +572,40 @@ class ServerInboxTest {
         absent("My Own Day")
         // S1: exactly the one check-in of someone else to confirm.
         assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** 4.5 (ead47fb): each HR day is listed once, from `waiting`; `hr_confirmations` never adds a second row. */
+    @Test
+    fun h1_anHrDayIsListedOnceFromWaiting() {
+        hrWaiting = true
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertEquals(1, compose.onAllNodesWithText("Check-out to confirm", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** 4.5: nothing waits for HR in `waiting`: `hr_confirmations` is not even asked, and nothing is listed from it. */
+    @Test
+    fun h1_noHrDayWaiting_noConfirmationsAreAsked() {
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        assertTrue(read.none { it.method == Approvals.HR_CONFIRMATIONS })
+        absent("to confirm")
+    }
+
+    /** Q2 (second review): an `hr_confirm` item for a person the app did not take for HR is still opened from its row. */
+    @Test
+    fun q2_anHrItemIsOpenedForWhoeverTheServerGaveIt() {
+        hrWaiting = true
+        show(hr = false)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertTrue(read.any { it.method == Approvals.HR_CONFIRMATIONS })
     }
 
     @Test
@@ -582,5 +657,79 @@ class ServerInboxTest {
         val ring = Robolectric.buildActivity(RingActivity::class.java, page).setup().get()
         assertEquals(InboxJump(approve, about = About.ATTENDANCE), AlertCenter.asked(app, ring.openIntent(InboxJump.Start.ITEM)))
         ring.finish()
+    }
+
+    /** Walk R2, review of e1bcfd5: the bar's number is the list's, and goes when a reading of the list fails. */
+    @Test
+    fun r2_theBarsNumberIsTheListsAndGoesWhenAReadingFails() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("Nothing could be read")
+        compose.waitUntil(WAIT_MS) { badges().isEmpty() }
+    }
+
+    /** Review of e1bcfd5: something to decide that arrives while the app is open brings the bar's number up to date. */
+    @Test
+    fun r2_anAlertWhileTheAppIsOpenReadsTheNumberAgain() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+        // The server has a new one from the next reading on; an arrival reads the number again.
+        val before = waitingReads()
+        newOneFromRead = before + 1
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 4") }
+        assertEquals(before + 1, waitingReads())
+        // The same words again, by a second arrival (review of 460c9ba): each arrival reads, not each new text.
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { waitingReads() == before + 2 }
+        // As on the phone: the line goes by itself after its time, then the same words arrive once more.
+        compose.waitUntil(WAIT_MS) { line == null }
+        arrives("Attendance to approve")
+        runCatching { compose.waitUntil(WAIT_MS) { waitingReads() >= before + 3 } }
+        assertEquals("reads before=$before changed=$changed line=$line", before + 3, waitingReads())
+    }
+
+    /** Review of 460c9ba: a reading made for an arrival that fails takes the number away. */
+    @Test
+    fun r2_aFailedReadingAfterAnArrivalTakesTheNumberAway() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        compose.waitUntil(WAIT_MS) { badges() == listOf("Inbox: 3") }
+        listReply = Reply.NoConnection("no signal")
+        arrives("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { badges().isEmpty() }
+        // The list on screen stays as it was read; only the number, which could not be checked, goes.
+        shown("Attendance to verify")
+    }
+
+    /** Review of 460c9ba: of two readings, an older answer never overwrites a newer one; a reading that never answers blocks nothing. */
+    @Test
+    fun r2_anOlderAnswerNeverOverwritesANewerOne() {
+        val used = mutableListOf<Int?>()
+        val order = ReadOrder { used += it }
+        val first = order.start()
+        val second = order.start()
+        order.answer(second, 4)
+        order.answer(first, 3)
+        assertEquals(listOf<Int?>(4), used)
+        // In order, both are used; a lost reading (never answered) leaves the next one free.
+        val lost = order.start()
+        val next = order.start()
+        order.answer(next, null)
+        assertEquals(listOf<Int?>(4, null), used)
+        order.answer(lost, 9)
+        assertEquals(listOf<Int?>(4, null), used)
+        order.answer(order.start(), 6)
+        assertEquals(listOf<Int?>(4, null, 6), used)
     }
 }

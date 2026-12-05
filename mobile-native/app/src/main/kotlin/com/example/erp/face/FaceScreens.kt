@@ -82,9 +82,6 @@ import com.example.erp.app.TopBar
 import com.example.erp.app.buzzNo
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /*
  * The face trial's screens, copied from its `MainActivity` (MD, 1 Dec 2026: "exactly like the face trial"). Changed
@@ -218,7 +215,7 @@ fun FaceCapture(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(if (dark) Color(0xE60E1512) else Color.White).padding(20.dp)) {
             Text(if (card != null && ui.result != null) outcomeText ?: "Checking" else ui.text, color = ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Step ${ui.step} of ${ui.steps} · " + (if (s.register) "Registration of ${s.label}" else "Attendance check · ${s.tag}") +
+                stepLine(ui.step, ui.steps, if (s.register) "Registration of ${s.label}" else "Attendance check · ${s.tag}") +
                     if (lit) lightNote(s.light) else "",
                 color = if (dark) Color(0xFFDDDDDD) else Color.DarkGray, fontSize = 16.sp,
             )
@@ -355,6 +352,13 @@ private fun intrinsics(hold: CameraHold, w: Int, h: Int, rot: Int): DoubleArray?
 internal fun failedNote(label: String, failures: List<Failure>, now: Long): String =
     Rules.attempts(Rules.recentFailures(label, failures, now)).size.let { n -> if (n > 0) " · failed checks $n of $FAILS_NEEDED" else "" }
 
+/**
+ * The panel's second line. A step count only where there is more than one step: an attendance check has one, and its
+ * "Hold still (1 of 4)" already counts the frames, so "Step 1 of 1" beside it read as a second, contradicting count
+ * (MD hand test, 1 Dec).
+ */
+internal fun stepLine(step: Int, steps: Int, what: String): String = (if (steps > 1) "Step $step of $steps · " else "") + what
+
 /** The panel's light note from the light the session really added, so a phone without a torch never says
  *  "torch on" (plan of 1 Dec, fix 2). */
 internal fun lightNote(light: String): String = when (light) {
@@ -369,4 +373,5 @@ internal fun resultGood(title: String): Boolean =
     title.startsWith("Recognised") || title.startsWith("Registration complete") ||
         ((title.startsWith("Registration of ") || title.startsWith("Re-registration of ")) && title.endsWith(" sent to the PM for approval."))
 
-private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date(t))
+// The app's date and time formats (S2: `date_format`, `time_format`).
+private fun clock(t: Long): String = com.example.erp.core.Format.dayTime(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t), java.time.ZoneId.systemDefault()))

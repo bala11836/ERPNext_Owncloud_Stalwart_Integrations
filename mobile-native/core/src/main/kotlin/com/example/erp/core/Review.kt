@@ -6,7 +6,7 @@ package com.example.erp.core
  *
  * All workers are to be approved unless the person marks one for rejection. The rest are approved in the same
  * signed step. A rejection is final and needs no reason; there is no return for correction, and every rejection opens
- * an exception that HR and the admin review (the MD and the owner, 1 December 2026; P155, P156).
+ * an exception that the site's project manager reviews (the MD and the owner, 1 December 2026; P155, P156, P159).
  */
 data class Entry(
     val id: String,
@@ -24,7 +24,7 @@ data class Entry(
 object Reviews {
     /** The reasons offered for a rejection fit what is being rejected. */
     fun reasons(kind: ItemKind): List<String> = when (kind) {
-        // Attendance: no reason (P155); HR and the admin find the cause in the exception's review (P156).
+        // Attendance: no reason (P155); the project manager finds the cause in the exception's review (P156, P159).
         ItemKind.ATTENDANCE_VERIFY, ItemKind.ATTENDANCE_APPROVE -> emptyList()
         ItemKind.PURCHASE -> listOf("Quantity is wrong", "Price is wrong", "A document is missing", "Not needed now")
         ItemKind.PAYMENT -> listOf("Amount is wrong", "A document is missing", "Wrong party", "Already paid")
@@ -79,7 +79,7 @@ object Reviews {
         val done = if (item.kind == ItemKind.ATTENDANCE_VERIFY) "verified" else "approved"
         return listOfNotNull(
             "$approved $done.".takeIf { approved > 0 },
-            "$rejected rejected. HR and the admin will review ${if (rejected == 1) "it" else "them"}.".takeIf { rejected > 0 },
+            "$rejected rejected. The project manager reviews ${if (rejected == 1) "it" else "them"}.".takeIf { rejected > 0 },
             "$failed could not be done and ${if (failed == 1) "is" else "are"} still in the list.".takeIf { failed > 0 },
         ).joinToString(" ").ifEmpty { "Nothing was done." }
     }

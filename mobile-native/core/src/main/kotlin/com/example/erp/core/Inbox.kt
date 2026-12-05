@@ -1,7 +1,6 @@
 package com.example.erp.core
 
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /**
  * Inbox: what waits for a person's decision (plan of 28 November 2026, decided by the developer that day).
@@ -95,7 +94,6 @@ sealed interface DecisionResult {
 data class Section(val heading: String, val items: List<Item>)
 
 object Inbox {
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
     const val MAX_REASON = 500
     private const val MAX_TITLE = 80
 
@@ -161,7 +159,7 @@ object Inbox {
         val deadline = item.deadline ?: return null
         return when {
             now.isAfter(deadline) -> Tone.WRONG to "Was due ${Format.dateTime(deadline, now)}"
-            deadline.toLocalDate() == now.toLocalDate() -> Tone.CARE to "Due ${deadline.format(CLOCK)}"
+            deadline.toLocalDate() == now.toLocalDate() -> Tone.CARE to "Due ${Format.time(deadline)}"
             else -> Tone.PLAIN to "Due ${Format.dateTime(deadline, now)}"
         }
     }
@@ -214,13 +212,13 @@ object Inbox {
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
  * | A9  | `request_id_mismatch`, `request_id_needed` (P157)          | Requests' plain sentence; the ID is spent: a new one next time      |
  * | A10 | a repeat (`repeated: true`, P157)                          | the first answer: the decision's own sentence, as A1                |
- * | H1  | HR or the admin: `hr_confirmations`                        | one row each, beside `waiting`: "Check-in to confirm", or "Check-out to confirm" for `checkout_only` |
+ * | H1  | a `waiting` item with reason `hr_confirm` (4.5, ead47fb)   | listed once, from `waiting` only: "Check-in to confirm", or "Check-out to confirm" for `checkout_only`, from the matching `hr_confirmations` row (the same `name` as the item's `docname`); the rows are never listed a second time; no matching row: "Attendance to confirm", nothing to decide here |
  * | H2  | a row and the server's `can_confirm`                       | Approve, Reject (`hr_confirm`); without it no button                |
  * | H3  | `hr_confirm`'s answer                                      | `checkout_confirmed` true: "Check-out confirmed."; false: kept approved, an exception opened |
  * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
  * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
  * | L4  | `other_team_mark` (P159)                                   | "Marked from another team: waits for the PM."                       |
- * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
+ * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <`captured_by_name` (3.5), else the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
  */
@@ -236,12 +234,15 @@ data class WaitingItem(
     val deadline: LocalDateTime?,
     /** The server's own place of the thing on its web (`/desk/...`, `team_tasks/inbox.py` `path()`), when it sends one. */
     val path: String? = null,
-    /** H1: a row of `hr_confirmations` (reason [Approvals.HR_REASON]); null for every row of `waiting`. */
+    /** H1: the matching row of `hr_confirmations` for an item with reason [Approvals.HR_REASON]; null otherwise. */
     val hr: HrRow? = null,
 )
 
-/** H1, H2: what `hr_confirmations` says of one row beside the entry: only the check-out waits, and whether I may decide. */
-data class HrRow(val checkoutOnly: Boolean, val canConfirm: Boolean)
+/**
+ * H1, H2: what `hr_confirmations` says of one row beside the entry: only the check-out waits, and whether I may decide.
+ * [found] false: the list was read and has no row for me to decide (`not_allowed`, or `can_confirm` false).
+ */
+data class HrRow(val checkoutOnly: Boolean, val canConfirm: Boolean, val found: Boolean = true)
 
 /** The decisions on an attendance entry, each with the call it goes to and the word the server takes. */
 enum class Verdict(val word: String, val server: String, val method: String) {
@@ -270,6 +271,12 @@ object Approvals {
     const val HR_REASON = "hr_confirm"
     const val ATTENDANCE = "Field Attendance Entry"
     const val EXCEPTION = "Field Attendance Exception"
+
+    /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
+    private const val RETURNED = "returned"
+
+    /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
+    const val RETURNED_HEADING = "Returned: correct it"
     private val MARK = Regex("[0-9a-f]{32}")
     private val HERE = setOf("approval", "verify", HR_REASON)
     private val SERVER = Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?")
@@ -278,6 +285,9 @@ object Approvals {
     private const val REMARK_SHOWN = 60
     private const val DESK = "/desk/"
     private val PATH = Regex("/desk/[a-z0-9-]{1,80}/[A-Za-z0-9._%-]{1,200}")
+
+    /** A rejection's words (P159, 1 Dec): the site's project manager reviews the exception it opens. */
+    const val REJECTED = "Rejected. The day is not counted. The project manager reviews it."
 
     /** B4: what the detail says when the entry came without the version a decision must name. */
     const val NO_VERSION = "This entry came without its version, so it cannot be decided now. Read it again."
@@ -309,6 +319,15 @@ object Approvals {
         )
     }?.sortedBy { it.since ?: LocalDateTime.MAX }
 
+    /**
+     * H1 (4.5, ead47fb): each `waiting` item with reason `hr_confirm` gets its matching `hr_confirmations` row (by name);
+     * nothing else is added. [rows] null (not readable): the items stay without one, and cannot be decided here.
+     */
+    fun withHr(items: List<WaitingItem>, rows: List<WaitingItem>?): List<WaitingItem> = items.map { item ->
+        if (item.reason != HR_REASON) item
+        else item.copy(hr = rows?.let { read -> read.firstOrNull { it.name == item.name }?.hr ?: HrRow(checkoutOnly = false, canConfirm = false, found = false) })
+    }
+
     /** W2, W3: only an attendance entry to approve or to verify (or, H1, to confirm) is opened and decided on the phone. */
     fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE
 
@@ -317,12 +336,13 @@ object Approvals {
 
     /** What a row is, in the app's own words. */
     fun heading(item: WaitingItem): String {
+        if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
-        item.hr?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
+        item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
+        if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
         return when (item.reason) {
             "verify" -> "$noun to verify"
-            "returned" -> "$noun returned to you"
             else -> "$noun to approve"
         }
     }
@@ -332,9 +352,18 @@ object Approvals {
 
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
-        !opensHere(item) -> "This kind cannot be opened in the app yet. Open it on the web."
+        item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
+        item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
+        item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."
         page != null && choices(item, page).isEmpty() -> "You cannot decide this one here. Open it on the web if you think you should."
         else -> null
+    }
+
+    /** W3 (walk R1): what a row the phone does not open is, in plain words; never its record name. */
+    private fun what(item: WaitingItem): String = when {
+        item.doctype == EXCEPTION -> "an attendance exception"
+        else -> item.about?.noun?.lowercase()?.let { (if (it.first() in "aeiou") "an " else "a ") + "$it approval" } ?: "this kind of approval"
     }
 
     /** B1 to B3: the buttons are the server's word for this person, never the app's guess. */
@@ -375,8 +404,10 @@ object Approvals {
      * L3: who made it, by the name in the site's `supervisors[]`; never the user ID itself. A supervisor or an engineer
      * no longer listed: "someone who no longer marks here".
      */
-    private fun madeBy(page: EntryPage, sites: List<TeamSite>): String = page.capturedBy
-        ?.let { user -> sites.firstOrNull { it.name == page.site }?.supervisors?.get(user)?.takeIf { it != user } }
+    private fun madeBy(page: EntryPage, sites: List<TeamSite>): String = (page.capturedByName ?: page.capturedBy
+        ?.let { user -> sites.firstOrNull { it.name == page.site }?.supervisors?.get(user)?.takeIf { it != user } })
+        // 3.5: a name the server sends is a name, never an ID; one that looks like a mail address is not shown.
+        ?.takeIf { '@' !in it }
         ?.let { "Marked by ${Inbox.short(it)}, who no longer marks at this site." } ?: "Marked by someone who no longer marks here."
 
     /** L3: a check-in or check-out outside the site (a PM's own day, which HR confirms). */
@@ -443,13 +474,14 @@ object Approvals {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
             when (verdict) {
                 Verdict.APPROVE -> "Approved."
-                Verdict.REJECT -> "Rejected. The day is not counted; HR and the admin will review it."
+                Verdict.REJECT -> REJECTED
                 Verdict.VERIFY -> "Verified. It goes on to the project manager."
                 Verdict.FLAG -> "Flagged. The project manager is told to look at it."
                 // H3: `checkout_confirmed` comes only for a day already approved (`checkout_only`).
                 Verdict.HR_APPROVE -> if (result.fields["checkout_confirmed"] == "true") "Check-out confirmed." else "Confirmed. The day is counted."
                 Verdict.HR_REJECT -> if (result.fields["checkout_confirmed"] == "false") "Check-out not accepted. The day stays approved; HR puts it right in the exception opened for it."
-                    else "Rejected. The day is not counted; HR and the admin will review it."
+                    // The PM's own day: nobody reviews an exception about their own attendance (API.md), so no reviewer is named.
+                    else "Rejected. The day is not counted. An exception is opened for it."
             },
             done = true,
         )

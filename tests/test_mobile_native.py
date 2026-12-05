@@ -147,14 +147,15 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertIn(tool, test_tools)
         # Mail and HR bring their own way back, so they are drawn before the others; every other tool has its branch.
         self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
-        self.assertIn('mail = { leave -> TestParts.Mail(', frame)
-        self.assertIn('if (tool == Tool.HR) {\n        TestParts.Hr(', frame)
+        self.assertIn('mail = { leave -> MadeUp(madeUp) { TestParts.Mail(', frame)
+        self.assertIn('if (tool == Tool.HR) {\n        MadeUp(madeUp) { TestParts.Hr(', frame)
         self.assertIn('if (tool == Tool.ATTENDANCE) {', frame)
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
         for tool in tools:
             if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES'):
-                self.assertRegex(frame, rf'Tool\.{tool} -> (\w+Screen|TestParts\.\w+)\(')
+                # A stand-in may be wrapped in its made-up label (walk R3).
+                self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
         # so it always stays.
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
@@ -217,18 +218,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(counts.index('if (!state.testBuild) mutableStateMapOf()'), counts.index('else mutableStateMapOf'))
         # Every made-up number in the frame is behind the test-build question, and comes from TestParts.
         made_up = [line.strip() for line in frame.splitlines() if 'TestParts.counts(' in line and not line.strip().startswith(('//', '*'))]
-        self.assertEqual(len(made_up), 2)
+        self.assertEqual(len(made_up), 3)
         self.assertTrue(made_up[0].startswith('else mutableStateMapOf'), made_up[0])
-        self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[1])
+        # Walk R2: with the server's Inbox the stand-in's Inbox number is never put in.
+        self.assertIn(".filterKeys { it != Place.INBOX || state.inbox == null }", made_up[0])
+        self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
+        self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[2])
+        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })', frame)
+        # Not all of the list read: no number at all (review of e1bcfd5).
+        self.assertIn('val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }', frame)
+        # An older answer never overwrites a newer one (review of 460c9ba).
+        self.assertIn('        if (ticket <= used) return\n        used = ticket\n        use(n)', frame)
         # A real build's TestParts has no numbers at all.
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
         # Any other number comes from a screen that only a test build shows, or (Tasks) from the server's own lists.
         for place, owners in (('TASKS', ['ServerTasksScreen(', 'TestParts.Tasks(']), ('INBOX', ['TestParts.Inbox(']), ('CHAT', ['TestParts.Chat(']), ('MORE', ['TestParts.Mail('])):
-            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line]
+            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line and 'ServerInboxScreen(' not in line]
             self.assertEqual(len(lines), len(owners), place)
             for owner, line in zip(owners, lines):
                 self.assertIn(owner, line)
-        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 6)
+        # Inbox's other number is the server's own list (walk R2).
+        self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'count = inboxOrder' in line]), 1)
+        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 8)
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):
         # Two settings may switch the fingerprint off: for a person's own request (B33) and for small task steps (B50).
@@ -358,7 +369,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertTrue(places)
         for place in places:
             # Inbox: the server's screen while signed in, else the stand-in (test builds).
-            self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) )?(\w+Screen|TestParts\.\w+)\(', f'{place} has no screen')
+            # A stand-in may be wrapped in its made-up label; Cockpit chooses between the server's and the stand-in.
+            self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) |MadeUp\(madeUp\) \{{ |when \{{\n(?:.*\n)*?\s+else -> )?(\w+Screen|TestParts\.\w+|more)\(', f'{place} has no screen')
+        self.assertIn('val more = @Composable {\n                MoreScreen(', main)
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -440,7 +453,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
         self.assertIn('fun nearest(raw: Any): Int? = whole(raw)?.takeIf { toNearestLimit && it !in min..max }?.coerceIn(min.toLong(), max.toLong())?.toInt()', settings)
         self.assertIn('val toNearestLimit: Boolean = false)', settings)
-        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours'])
+        # And `key_unused_days` (owner-only, S2): a number outside 1 to 90 is the nearest limit, never the default.
+        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours', 'key_unused_days'])
         parse = settings.split('fun parse(')[1]
         self.assertLess(parse.index('if (value == null && nearest != null) {'), parse.index('values[setting.key] = nearest'))
         self.assertEqual(re.findall(r'values\[setting\.key\] = (\w+)', parse), ['nearest', 'value'])
@@ -482,7 +496,14 @@ class MobileNativeTests(unittest.TestCase):
         # the fingerprint. The tokens and the server's start answer go only through the safe.
         account = kotlin['Account.kt']
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
-        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'AWAY', 'MISSES', 'OFFLINE'])
+        # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
+        # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
+        # clock, the time since boot, the boot count): numbers only.
+        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
+                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+        self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
+        # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
+        self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
@@ -603,7 +624,10 @@ class MobileNativeTests(unittest.TestCase):
         # Every card opens its place (walk F5), and only a place this person is shown.
         self.assertIn('Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools }', leads)
         self.assertIn('Lead.FACES.takeIf { Tool.FACES in tools }', leads)
-        self.assertIn('Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {', frame)
+        # Signed in: the server's attendance cards; otherwise the stand-in; a tool opened from a card is drawn over Cockpit.
+        self.assertIn('Place.COCKPIT -> when {\n                    tool != null -> more()', frame)
+        self.assertIn('state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads)', frame)
+        self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead)', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
@@ -755,7 +779,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL }', main)
         self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null)', main))), ['Place.CHAT', 'Place.INBOX', 'Place.MORE', 'null'])
         self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null)', main))), ['Tool.MAIL', 'null'])
-        self.assertIn('place == Place.MORE && tool == Tool.MAIL -> alertActions.seen("mail")', frame)
+        self.assertIn('tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8') + (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('implementation("com.google.firebase:firebase-messaging:26.0.2")', build)
@@ -777,9 +801,14 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return', tell)
         # One lock: the registration's check and send, and sign-out's removal, never overlap.
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
-        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
+        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
-        self.assertIn('if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }', out)
+        # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
+        self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
+        self.assertIn('http.callAs(p.access, SignIn.FORGET_PHONE, args, request)', out)
+        self.assertIn('pair?.let { p -> if (SignIn.renewDue(p, wall()) || p.expiresAt in 1..wall()) pair = renewed(p) ?: p }', out)
         # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
         # server. The order: wipe, then the alert address removed (best effort), then the token revoked. Google's
         # address is not dropped (second review, 1 Dec: a quick new sign-in would register a dead address).
@@ -919,7 +948,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (again is Reply.Answer && again.status == 401) ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
-        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
+        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',

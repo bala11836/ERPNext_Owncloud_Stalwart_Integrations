@@ -85,9 +85,10 @@ private fun icon(kind: CardKind) = when (kind) {
  * Cockpit, the home screen (design stage 2). What is shown is decided by core `Today` from what the server says
  * exists for this person. From the top: the first row as the owner's picture of 5 December 2026 has it (the site and
  * the date in a small line over the title "Cockpit"; at the right the round account button and, where signing in on a
- * computer is in the build, the round button for it); "Online" or "Offline" and the status line; the vault card, only
- * when something waits for the person's decision (counts and urgency only, and the button to Inbox) or when that
- * count is not known; the attendance cards (the person's own day, the team's with its bar); "Tasks Today" (counts by
+ * computer is in the build, the round button for it); "Online" or "Offline" and the status line; the green card
+ * (core `Today.vault`), only when something needs the person (what waits for their decision, what they verify, the
+ * team entries that came back: counts only, with a pill to each place) or when the Inbox count is not known; the
+ * attendance cards (the person's own day, the team's with its bar); "Tasks Today" (counts by
  * kind, never a task's words: the owner, 5 December 2026); then the other cards. A card is one tap to one place; a
  * card whose screen is not built yet is shown but is not a button. Phone: one column. Tablet: two (the vault and
  * attendance at the left, tasks and the rest at the right). Sections are 20 dp apart, the cards of one section 12.
@@ -96,7 +97,6 @@ private fun icon(kind: CardKind) = when (kind) {
  * @param who the person's site, in the small line with the date.
  * @param figures the person's figures from the server (`CockpitFigures`), under the cards on the same page.
  * @param figuresQuiet the figures were all read and there are none: only then may "nothing is waiting" be said.
- * @param vault false: this page has no count of what waits (signed in beside a stand-in Inbox), so no vault card.
  * @param person the signed-in person's name, for the letters on the account button; null: a person glyph.
  * @param onAccount what the account button opens (More). Null: it is drawn but is not a button.
  * @param onComputer signing in on a computer. Null (every build today): its button is not drawn, since a button that
@@ -105,14 +105,15 @@ private fun icon(kind: CardKind) = when (kind) {
 @Composable
 fun TodayScreen(
     who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
-    figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true, vault: Boolean = true,
+    figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true,
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null,
 ) = CockpitType {
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
-    // What waits for a decision is the vault card's; the person's own day and the team's are the cards under it.
-    val hero = if (vault && Lead.INBOX in open) Today.vault(facts, now) else null
-    val cards = all.filter { it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE }
+    // What needs the person (decisions, checks, entries that came back) is the green card's, said once: the person's
+    // own day and the team's are the cards under it.
+    val hero = Today.vault(facts, now, open)
+    val cards = all.filter { it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED }
     val (first, others) = cards.partition { it.kind == CardKind.MY_ATTENDANCE || it.kind == CardKind.MY_TEAM }
     val tasksOpen = Lead.TASKS in open
     val taskRows = facts.tasks?.takeIf { tasksOpen }?.let(Today::taskRows)
@@ -122,8 +123,10 @@ fun TodayScreen(
         if (hero != null) {
             VaultCard(
                 hero.label, hero.figure, hero.lines, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
-                // The count is not known (the list could not be read): the card's button reads again.
-                action = if (hero.open) ("Open Inbox" to { onOpen(Lead.INBOX) }) else ("Try again" to onRefresh), actionIcon = R.drawable.ic_inbox.takeIf { hero.open },
+                // The main pill leads to the most pressing kind's place; nothing known (the list could not be read): it reads again.
+                action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),
+                actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_person },
+                second = hero.second?.let { it.label to { onOpen(it.lead) } },
             )
         }
         if (first.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (card in first) TodayCard(card, onOpen, open, facts) }
@@ -264,7 +267,8 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
  * time it is shown. Inbox and Tasks are never read here: the frame reads them once for the bar and hands the same
  * readings down, so the vault card's count is the bar's Inbox number and "Tasks Today" the bar's Tasks number.
  *
- * @param inbox the frame's reading of the server's Inbox list. Null: this person has no Inbox, so no vault card.
+ * @param inbox the frame's reading of the server's Inbox list. Null: this person has no Inbox, so the green card has
+ *   nothing of it (only what came back, when there is any).
  * @param tasks the frame's reading of the person's own tasks and what the bar's Tasks number counts (B51). Null: this
  *   person has no Tasks, so no tasks card.
  * @param onReload "Try again": the frame reads Inbox and Tasks again, as this screen reads the attendance again.
@@ -322,7 +326,7 @@ fun ServerCockpitScreen(
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
     TodayScreen(
         who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open,
-        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet, vault = inbox != null,
+        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet,
         person = person, onAccount = onAccount,
     )
 }

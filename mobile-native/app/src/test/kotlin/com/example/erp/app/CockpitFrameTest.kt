@@ -78,6 +78,10 @@ class CockpitFrameTest {
     @Volatile
     private var overdue = 2
 
+    /** How many of the team's entries came back (My sent records). */
+    @Volatile
+    private var rejected = 0
+
     /** Set: the answer to `waiting` or to `mine` instead of the lists. */
     @Volatile
     private var waitingReply: Reply? = null
@@ -126,7 +130,10 @@ class CockpitFrameTest {
                 "check_in_sites" to """[{"name": "S1", "label": "Pretend Site", "shifts": $shift, "shift_now": "DAY"}]""",
                 "sites" to """[{"name": "S1", "label": "Pretend Site", "supervisor": true, "shifts": $shift, "shift_now": "DAY", "assets": []}]""",
             ))
-            "my_attendance", "my_records" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            "my_attendance" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            "my_records" -> Reply.Answer(200, fields = mapOf("value" to (1..rejected).joinToString(",", "[", "]") {
+                """{"name": "R$it", "employee": "W$it", "employee_name": "fake-staff$it", "site": "S1", "shift": "DAY", "attendance_date": "${today.minusDays(2)}", "state": "Rejected"}"""
+            }))
             "team" -> Reply.Answer(200, fields = mapOf(
                 "workers" to (1..28).joinToString(",", "[", "]") { """{"employee": "W$it", "employee_name": "fake-staff$it", "state": "${if (it <= 24) "Draft" else "Not recorded"}", "can_capture": true}""" },
                 "total" to "28", "missing" to "28", "attendance_date" to "$today",
@@ -595,6 +602,23 @@ class CockpitFrameTest {
         shown("Reading your day from the server.")
         absent("could not be read")
         absent("Could not be read")
+    }
+
+    /** The team's entries that came back: the green card alone says them, with its pill to My team's sent records. */
+    @Test
+    fun theRejectedEntriesAreOnTheGreenCardOnlyAndItsPillLeadsToTheSentRecords() {
+        rejected = 2
+        waiting = 0
+        show()
+        waitFor("2 need you")
+        shown("Needs you now")
+        shown("Rejected: 2 entries came back. Correct and send again.")
+        absent("entries were rejected")
+        absent("Open Inbox")
+        // One pill, white, to the sent records (drawn over Cockpit: the bar stays on it).
+        tap("Correct rejected")
+        waitFor("My sent records")
+        place(Place.COCKPIT).assertIsSelected()
     }
 
     /** B1: nothing waits: no vault card at all; "Up to date." covers it. */

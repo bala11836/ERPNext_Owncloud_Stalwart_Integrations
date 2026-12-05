@@ -1519,7 +1519,10 @@ class ScreensTest {
         // The supervisor: own attendance, the team, what came back, as the attendance stand-in has them (walk F16).
         shown("Site supervisor · Site A")
         shown("Up to date.")
-        shown("2 entries were rejected.")
+        // The team's entries that came back are on the green card, with the decisions, and nowhere else on the page.
+        shown("Rejected: 2 entries came back. Correct and send again.")
+        absent("entries were rejected")
+        shown("Needs you now")
         absent("To approve")
         // Walk F5: every card opens its place. My team today says what My team says.
         // The card has the figure once ("1 / 3"), and a line that says what it counts.
@@ -1534,7 +1537,8 @@ class ScreensTest {
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         heading("Cockpit")
         role(Day.SUPERVISOR).assertIsSelected()
-        tap("Rejected")
+        // The green card's second pill: My team at the sent records.
+        tap("Correct rejected")
         heading("My sent records")
         place(Place.COCKPIT).assertIsSelected()
         phoneBack()
@@ -1584,6 +1588,10 @@ class ScreensTest {
         shown("Leave: waiting for approval.")
         absent("To approve")
         absent("My sites today")
+        // Nothing to act on: no green card at all.
+        absent("Needs you now")
+        absent("Waiting for fingerprint")
+        absent("Correct rejected")
     }
 
     @Test
@@ -1943,17 +1951,19 @@ class ScreensTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Marked so far. Not sent yet.").fetchSemanticsNodes().isNotEmpty() }
         shown("0 / 10")
         shown("Mobile Attendance QA")
-        // The team's one rejected entry; the person's own rejected check-in is in My attendance (walk R9).
-        shown("1 entry was rejected.")
+        // The team's one rejected entry is on the green card (below); the person's own rejected check-in is in My attendance (walk R9).
         shown("Not checked in yet.")
         absent("Test build data")
         absent("Faces missing")
         // The vault card counts the server's Inbox list (the bar's number); the stand-in Tasks gives no tasks card.
-        heading("1 waiting")
-        // A returned entry is corrected on the web, not signed here: the plain label, never "fingerprint".
-        shown("Waiting for you")
+        // The server's one Inbox item and the team's one rejected entry, on the green card together, with a pill to each.
+        heading("2 need you")
+        shown("Needs you now")
         absent("Waiting for fingerprint")
         shown("To decide: 1 waiting")
+        shown("Rejected: 1 entry came back. Correct and send again.")
+        absent("1 entry was rejected.")
+        reach(compose.onNode(hasText("Correct rejected") and hasClickAction())).assertIsDisplayed()
         absent("urgent")
         absent("Tasks Today")
         absent("Site A")
@@ -1979,10 +1989,10 @@ class ScreensTest {
         // Inbox is the server's here, which has no made-up delegated item (walk R14).
         shown("delegated one approval to you.")
         absent("It is in Inbox.")
-        // My sent records from the Cockpit card: the team's only, and Back returns to Cockpit (walk R8, R9).
+        // My sent records from the green card's second pill: the team's only, and Back returns to Cockpit (walk R8, R9).
         place(Place.COCKPIT).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 entry was rejected.").fetchSemanticsNodes().isNotEmpty() }
-        tap("Rejected")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Rejected: 1 entry came back. Correct and send again.").fetchSemanticsNodes().isNotEmpty() }
+        tap("Correct rejected")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("My sent records").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("Own Person")
@@ -2038,9 +2048,14 @@ class ScreensTest {
     @Test
     fun theVaultCardSaysCountsOnlyInEveryStateAndTheTasksCardLeadsToTasks() {
         show(Palettes.DARK)
-        // The supervisor's card says the bar's Inbox number (the stand-in's list).
+        // The supervisor's card: the bar's Inbox number (the stand-in's list) and the team's two rejected entries, as one total.
+        shown("Needs you now")
+        heading("${standInWaiting(java.time.LocalDateTime.now()) + 2} need you")
+        shown("To decide: ${standInWaiting(java.time.LocalDateTime.now())} waiting.")
+        // The engineer: verifying alone, every one of them a fingerprint decision.
+        day(Day.ENGINEER)
         shown("Waiting for fingerprint")
-        heading("${standInWaiting(java.time.LocalDateTime.now())} waiting")
+        heading("12 waiting")
         // Staff decide nothing: no vault card at all (design C1: only when approvals are pending); "Up to date." covers it.
         day(Day.STAFF)
         shown("Up to date.")
@@ -2058,7 +2073,7 @@ class ScreensTest {
         // No connection while a count is held (the bar still shows it): the same count, said as last read, nothing newer claimed.
         day(Day.OFFLINE)
         val kept = standInWaiting(java.time.LocalDateTime.now())
-        heading("$kept waiting")
+        heading("${kept + 2} need you")
         shown("As last read. No connection.")
         shown("Offline")
         absent("Not known")

@@ -47,6 +47,11 @@ class PaletteTest {
             }
             assertTrue("${look.name}: the chip on the vault", Contrast.ratio(look.onVaultChip, look.vaultChip) >= strong)
             assertTrue("${look.name}: the vault's button", Contrast.ratio(look.onVaultAction, look.vaultAction) >= strong)
+            // The second pill on the vault: white words and a white line on the gradient.
+            for (vault in listOf(look.vaultTop, look.vaultBottom)) {
+                assertTrue("${look.name}: the second pill's words on the vault", Contrast.ratio(look.onVault, vault) >= strong)
+                assertTrue("${look.name}: the second pill's line on the vault", Contrast.ratio(look.onVault, vault) >= 3.0)
+            }
             // Cockpit's round account button: the person's letters in the vault's white on its dark green, and its
             // edge on the page; the button beside it: the ink on a card.
             assertTrue("${look.name}: the letters on the account button", Contrast.ratio(look.onVault, look.vaultTop) >= strong)

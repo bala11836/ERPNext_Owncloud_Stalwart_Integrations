@@ -256,15 +256,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   is in the build (no build yet; the stand-in shows it and says so), the button for that. Under it "Online" or
   "Offline" and the status line. The page's clock moves on every minute: the date turns at midnight and what is due
   that day becomes urgent without a new reading. Then
-  **the vault card**, the one dark card, only when something waits for the person's decision: a count ("5 waiting"), one line
-  per kind (to verify, to decide: counts, the oldest wait, the deadline) and a chip with how many are due today or
-  overdue. Its label says "Waiting for fingerprint" only when everything counted is decided with the fingerprint on
-  the phone (an entry to approve or verify, a day HR may confirm, the other approvals the phone opens); a returned
-  entry, an away-day incident or an HR row the person cannot confirm make it "Waiting for you". Never an amount or a name: those are inside Inbox, after the fingerprint. Its one button, a white pill as
-  wide as the card, "Open Inbox", opens Inbox and signs nothing. Nothing waits: no card (the status line says "Up to
-  date."). Without a connection the card keeps the count the bar keeps and says "As last read. No connection."; the
+  **the green card** (the owner, 5 December 2026), the one dark card, only when something needs the person: at most
+  three lines, the most pressing first (a kind due today or already, then "To decide: 8 waiting, the oldest for 2 h.",
+  "To verify: 12 entries at 2 sites. Due today, 23:30.", "Rejected: 3 entries came back. Correct and send again."; more
+  kinds end in "and N more"), the total as the figure ("20 waiting" for decisions alone, "11 need you" once something
+  is to correct), a chip with how many decisions are due today or overdue, a white pill as wide as the card to the
+  first kind's place ("Open Inbox", or "Correct rejected" to My team's sent records) and, with two kinds, a smaller
+  white-lined pill to the other. What it holds follows from what the server gives the person and which places they
+  have, never from a role's name: staff and a supervisor see what came back, a verifier what to verify, an approver
+  or a manager what to decide, HR both. Its label says "Waiting for fingerprint" only when everything counted is
+  decided with the fingerprint on the phone (an entry to approve or verify, a day HR may confirm, the other approvals
+  the phone opens); an entry to correct, a returned entry, an away-day incident or an HR row the person cannot
+  confirm make it "Needs you now". Never an amount, a name or a title: those are inside the place it leads to, after the fingerprint. The pills
+  sign nothing. Nothing needs the person: no card (the status line says "Up to date."). The small "Rejected" card is
+  gone from the page: the green card says it once. Without a connection the card keeps the count the bar keeps and says "As last read. No connection."; the
   bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
-  a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. In the night look its line makes it stand off the dark page.
+  a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. When the
+  rejected are known meanwhile, the card shows them and the page's own line names what could not be read. In the night look its line makes it stand off the dark page.
   Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total once, as the figure,
   "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
@@ -534,7 +542,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (635), Android lint with warnings as errors, the app's screen, connection and sign-in tests (703, one of them skipped) and a
+runs the rules module's unit tests (636), Android lint with warnings as errors, the app's screen, connection and sign-in tests (704, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

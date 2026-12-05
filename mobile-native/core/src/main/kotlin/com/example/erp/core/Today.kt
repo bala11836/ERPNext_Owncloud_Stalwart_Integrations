@@ -99,12 +99,22 @@ enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 
+/** One pill of the vault card: its words and where it leads. */
+data class VaultAction(val label: String, val lead: Lead)
+
 /**
- * The card at the top of Cockpit: how much waits for this person's decision. Counts and urgency only, never an amount
- * or a name (owner, 5 Dec 2026): those are shown inside Inbox, after the fingerprint. [open]: it has the button that
- * opens Inbox (nothing is signed by that tap); otherwise the count is not known, and its button reads again.
+ * The green card at the top of Cockpit (the owner, 5 Dec 2026): the few things this person must act on, as counts
+ * only, never an amount, a name or a title (those are inside the place it leads to, after the fingerprint). [lines]
+ * are at most [VAULT_LINES], the most pressing first; [action] is the main white pill, to the most pressing kind's
+ * place, and [second] the smaller pill to the other kind's, when there are two. Without an [action] nothing is known
+ * to need the person: the count could not be read, and the card's pill reads again ([open] false).
  */
-data class Vault(val label: String, val figure: String, val lines: List<String>, val urgent: Int, val open: Boolean)
+data class Vault(val label: String, val figure: String, val lines: List<String>, val urgent: Int, val action: VaultAction? = null, val second: VaultAction? = null) {
+    val open: Boolean get() = action != null
+}
+
+/** The most lines on the vault card; more kinds than that end in "and N more". */
+const val VAULT_LINES = 3
 
 /** One line of the tasks card: a kind of task and how many, never a task's own words. */
 data class TaskRow(val title: String, val line: String, val tone: Tone, val word: String)
@@ -121,6 +131,10 @@ object Today {
         deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${Format.time(deadline)}."
         else -> " Due ${Format.inSentence(deadline, now)}."
     }
+
+    private fun verifyLine(it: Waiting, now: LocalDateTime) = many(it.count, "entry", "entries") + (if (it.sites > 0) " at " + many(it.sites, "site", "sites") else "") + "." + due(it.deadline, now)
+
+    private fun decideLine(it: Waiting, now: LocalDateTime) = "${it.count} waiting" + it.oldestSince?.let { since -> ", the oldest for ${Format.waiting(since, now)}" }.orEmpty() + "." + due(it.deadline, now)
 
     /** Where the team's sheet is: the sentence, its tone and the pill's word. */
     private fun sent(state: TeamState): Triple<String, Tone, String> = when (state) {
@@ -170,13 +184,8 @@ object Today {
         if (facts.waitingToSend > 0) {
             cards += Card(CardKind.WAITING_TO_SEND, "Waiting to send", many(facts.waitingToSend, "thing is", "things are") + " saved on this phone and not sent yet.", Tone.WAITING, "${facts.waitingToSend}")
         }
-        facts.toVerify?.takeIf { it.count > 0 }?.let {
-            cards += Card(CardKind.TO_VERIFY, "To verify", many(it.count, "entry", "entries") + (if (it.sites > 0) " at " + many(it.sites, "site", "sites") else "") + "." + due(it.deadline, now), Tone.CARE, "${it.count}", Lead.INBOX, it.deadline)
-        }
-        facts.toApprove?.takeIf { it.count > 0 }?.let {
-            val oldest = it.oldestSince?.let { since -> ", the oldest for ${Format.waiting(since, now)}" }.orEmpty()
-            cards += Card(CardKind.TO_APPROVE, "To approve", "${it.count} waiting$oldest." + due(it.deadline, now), Tone.CARE, "${it.count}", Lead.INBOX, it.deadline)
-        }
+        facts.toVerify?.takeIf { it.count > 0 }?.let { cards += Card(CardKind.TO_VERIFY, "To verify", verifyLine(it, now), Tone.CARE, "${it.count}", Lead.INBOX, it.deadline) }
+        facts.toApprove?.takeIf { it.count > 0 }?.let { cards += Card(CardKind.TO_APPROVE, "To approve", decideLine(it, now), Tone.CARE, "${it.count}", Lead.INBOX, it.deadline) }
         // Face queue and access requests get no card until their own lists exist: Inbox holds neither (walk F5).
         facts.sites?.takeIf { it.total > 0 && !facts.holiday }?.let { sites ->
             val parts = listOfNotNull(
@@ -268,33 +277,50 @@ object Today {
         return facts.copy(tasks = TasksDay(part("overdue"), part("today"), part("to_confirm")))
     }
 
+    /** At most [VAULT_LINES] lines: with more kinds, the first ones and "and N more". */
+    fun vaultLines(lines: List<String>): List<String> = if (lines.size <= VAULT_LINES) lines else lines.take(VAULT_LINES - 1) + "and ${lines.size - (VAULT_LINES - 1)} more"
+
     /**
-     * The vault card, only when it has something to say: something waits (the count, one line per kind, how many are
-     * urgent, the button to Inbox); or the count is not known, under a plain label and never as zero: the list could
-     * not be read, without a connection ("Offline") or with one ("Approvals"), each with the button that reads again.
-     * Nothing waits: no card at all (null); the status line and the empty line say it. The lines are those of the two
-     * Inbox cards, so they hold counts, waits and deadlines only.
+     * The green card, by what the server gives this person and which places they have ([open]; a line never appears
+     * for a place the person lacks), never by a role's name:
+     * - "To decide": what waits for their decision in Inbox (approvals, HR's confirmations, away-day incidents);
+     * - "To verify": the entries that wait for their check;
+     * - "Rejected": the team entries that came back (the count of My sent records), to correct in My team.
+     * Most pressing first: a kind due today or already, then to decide, to verify, rejected. The figure is the total:
+     * "N waiting" for decisions alone, "N need you" once something is to correct. The label says "fingerprint" only
+     * when everything counted is decided with one on the phone (`Approvals.signedHere`); correcting an entry is not,
+     * so with it, or with an item that needs none, "Needs you now". The main pill leads to the first kind's place,
+     * the second pill to the other's. Nothing to act on: no card (null).
      *
-     * A list that is held is always counted, also without a connection: it is the list the bar's number is the size
-     * of, so the card and the bar never differ; the card then says it is as last read and claims nothing newer.
-     * The label says "fingerprint" only when everything counted waits for one here; otherwise "Waiting for you".
+     * The count of Inbox is the list the bar's number is the size of, also without a connection (then "As last read.
+     * No connection."), so the card and the bar never differ. The list not read: without a connection "Offline" and
+     * "Not known", with one "Approvals" and "Could not be read", each with the pill that reads again, and nothing
+     * claimed; what is known (the rejected) is still shown, and the page's own line then names what could not be read.
      */
-    fun vault(facts: TodayFacts, now: LocalDateTime): Vault? {
-        val waiting = listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 }
+    fun vault(facts: TodayFacts, now: LocalDateTime, open: Set<Lead> = Lead.entries.toSet()): Vault? {
+        val inbox = Lead.INBOX in open
+        val waiting = if (inbox) listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 } else emptyList()
         val count = waiting.sumOf { it.count }
-        return when {
-            Source.APPROVALS in facts.failed && !facts.online -> Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0, false)
-            // Said once, here: the card names what could not be read and carries "Try again" itself.
-            Source.APPROVALS in facts.failed -> Vault("Approvals", "Could not be read", emptyList(), 0, false)
-            count == 0 -> null
-            else -> Vault(
-                if (waiting.all { it.signed }) "Waiting for fingerprint" else "Waiting for you", "$count waiting",
-                cards(facts.copy(holiday = false), now).filter { it.kind == CardKind.TO_VERIFY || it.kind == CardKind.TO_APPROVE }
-                    .map { (if (it.kind == CardKind.TO_VERIFY) "To verify: " else "To decide: ") + it.line } +
-                    listOfNotNull("As last read. No connection.".takeIf { !facts.online }),
-                waiting.sumOf { it.urgent }, true,
-            )
+        val rejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0
+        if (inbox && Source.APPROVALS in facts.failed && rejected == 0) {
+            return if (!facts.online) Vault("Offline", "Not known", listOf("No connection. The number shows when the phone is connected again."), 0)
+            else Vault("Approvals", "Could not be read", emptyList(), 0)
         }
+        if (count + rejected == 0) return null
+        class Kind(val line: String, val lead: Lead, val urgent: Boolean, val rank: Int)
+        fun soon(w: Waiting) = w.deadline != null && !w.deadline.toLocalDate().isAfter(now.toLocalDate())
+        val kinds = listOfNotNull(
+            facts.toApprove?.takeIf { inbox && it.count > 0 }?.let { Kind("To decide: " + decideLine(it, now), Lead.INBOX, soon(it), 0) },
+            facts.toVerify?.takeIf { inbox && it.count > 0 }?.let { Kind("To verify: " + verifyLine(it, now), Lead.INBOX, soon(it), 1) },
+            rejected.takeIf { it > 0 }?.let { Kind("Rejected: " + many(it, "entry came", "entries came") + " back. Correct and send again.", Lead.TEAM_RECORDS, false, 2) },
+        ).sortedWith(compareBy<Kind> { !it.urgent }.thenBy { it.rank })
+        val total = count + rejected
+        val figure = if (rejected == 0) "$total waiting" else if (total == 1) "1 needs you" else "$total need you"
+        val label = if (rejected == 0 && waiting.all { it.signed }) "Waiting for fingerprint" else "Needs you now"
+        val lines = vaultLines(kinds.map { it.line }) + listOfNotNull("As last read. No connection.".takeIf { !facts.online && count > 0 })
+        val leads = kinds.map { it.lead }.distinct()
+        fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)
+        return Vault(label, figure, lines, waiting.sumOf { it.urgent }, pill(leads.first()), leads.getOrNull(1)?.let(::pill))
     }
 
     /** The lines of the tasks card, the most pressing first; none when no task needs the person today. */

@@ -706,12 +706,18 @@ class MobileNativeTests(unittest.TestCase):
         # Cockpit itself reads neither Inbox nor Tasks.
         self.assertNotRegex(screen, r'ServerInbox|ServerTasks|\.list\(\)|\.book\(\)|ReadOrder')
         # The vault card only when something waits or the count is not known; never "Waiting for fingerprint" then.
-        self.assertIn('count == 0 -> null', rules.split('fun vault(')[1].split('\n    }')[0])
+        vault_fn = rules.split('fun vault(')[1].split('\n    }')[0]
+        self.assertIn('if (count + rejected == 0) return null', vault_fn)
         self.assertEqual(rules.count('"Waiting for fingerprint"'), 1)
+        # A line never appears for a place the person lacks; the small Rejected card is gone (the green card says it once).
+        self.assertIn('val rejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0', vault_fn)
+        self.assertIn('val hero = Today.vault(facts, now, open)', screen)
+        self.assertIn('it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED', screen)
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
         vault = rules.split('fun vault(')[1].split('\n    }')[0]
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
-        self.assertIn('"Open Inbox" to { onOpen(Lead.INBOX) }', screen)
+        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),', screen)
+        self.assertIn('fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)', rules)
         self.assertNotRegex(screen, r'"[^"]*\bSign\b[^"]*"')
         # Tasks on Cockpit: counts by kind, never a task's own words.
         self.assertNotRegex(rules.split('data class TasksDay(')[1].split(')')[0], r'String')

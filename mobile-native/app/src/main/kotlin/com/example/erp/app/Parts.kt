@@ -391,13 +391,14 @@ fun Capsule(label: String, modifier: Modifier = Modifier) {
 
 /**
  * The vault card (design stage 2): the one dark card of a page. A small [label] with, when something is urgent, a
- * [chip] (a mark and words) at its right; the large [figure]; the [lines] under it; and one button, a white pill as
- * wide as the card (the design's own shape for it). It shows
+ * [chip] (a mark and words) at its right; the large [figure]; the [lines] under it; one button, a white pill as
+ * wide as the card (the design's own shape for it); and, when the card leads to two places, a [second], smaller pill
+ * in the card's own white under it, 48 dp high. It shows
  * counts and urgency only. With large text the chip moves under the label. Its line makes it stand off the page in
  * the night look, where the vault and the page are both dark.
  */
 @Composable
-fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modifier = Modifier, chip: String? = null, action: Pair<String, () -> Unit>? = null, actionIcon: Int? = null) {
+fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modifier = Modifier, chip: String? = null, action: Pair<String, () -> Unit>? = null, actionIcon: Int? = null, second: Pair<String, () -> Unit>? = null) {
     val shape = RoundedCornerShape(Look.Vault)
     Surface(modifier.fillMaxWidth(), shape = shape, color = Look.VaultTop, contentColor = Look.OnVault, border = BorderStroke(Look.LineWidth, Look.Line), shadowElevation = Look.Shadow * 2) {
         Column(Modifier.background(Brush.verticalGradient(listOf(Look.VaultTop, Look.VaultBottom))).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -422,6 +423,13 @@ fun VaultCard(label: String, figure: String, lines: List<String>, modifier: Modi
                     // As large as the words beside it, also at a large font size (a size in sp, not dp).
                     if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
                     Text(action.first, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (second != null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    OutlinedButton(second.second, Modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(50), border = BorderStroke(Look.LineWidth, Look.OnVault), colors = ButtonDefaults.outlinedButtonColors(contentColor = Look.OnVault)) {
+                        Text(second.first, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }

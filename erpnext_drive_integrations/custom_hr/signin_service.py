@@ -26,7 +26,7 @@ import frappe
 CONFIG_KEY = 'cloud_signup_authentik'
 KEY_CACHE_SECONDS = 600
 APPLICATION = 'app-keys-commands'
-ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions', 'end_other_sessions')
+ACTIONS = ('suspend', 'lift_suspension', 'end_second_device_sessions', 'end_other_sessions', 'allow_tablet')
 REASON_MAX = 280
 
 
@@ -148,6 +148,11 @@ def end_other_sessions(user, reason='kill-switch'):
     service's policy knows the action (its CONTRACT.md section 8): the caller then ends the second devices only and
     says so."""
     return command(user, 'end_other_sessions', reason)
+
+
+def allow_tablet(user, reason):
+    """The admin allows the person's tablet again after a kill switch (the sign-in service's `allow_tablet`)."""
+    return command(user, 'allow_tablet', reason)
 
 
 def phone_public_key(user):

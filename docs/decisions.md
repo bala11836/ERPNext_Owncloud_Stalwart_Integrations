@@ -24,6 +24,28 @@ discussion that led to a decision is not repeated here.
 - **Where:** `phone_app/signup.py` (`bootstrap_first_admin`, `bootstrap_open`, `_grant`), the Phone Sign-up Request
   fields `bootstrap` and `bootstrap_by`, `tests/test_phone_signup.py`, [SOP](sop/first-admin-phone-key.md),
   [guide](guides/sign-in.md) (sections 4 and 6). No new library. AI-assisted by Claude Code.
+### Approve pressed on a computer goes to the person's phone (P183, second part)
+
+- **Owner (4 December 2026):** pressing Approve on a computer sends a push to that person's phone; a tap opens
+  exactly that item, then the fingerprint; the computer updates by itself; "Send again" and Cancel on the computer;
+  a changed item is reviewed again; the lock screen names nothing. **Owner's go of 5 December 2026.**
+- **Decision:** the fixed rule still refuses the action on the computer, but for a person's own second device
+  (`qr`, `tablet`), one saved document and a phone registered for alerts, the refusal's code is `sent_to_phone` and
+  a Phone Approval Request is kept: one waiting request per person and document. The alert (`approve_on_phone`)
+  carries the item's mark only, as every alert does, never the document type or name; the app's `phone_pending`
+  gives the document behind each mark with its version now. The request closes when the decision passes on the
+  phone, on Cancel, with the kill switch, or after `phone_request_keep_hours` (a setting: default 24, 1 to 72). The
+  computer asks `phone_request_status`.
+- **Why the request is a record of its own:** the refusal rolls the request back, so it is written by a job queued
+  at once (as the presence incidents are), and the computer needs something to ask about, send again and cancel.
+- **Fixed in code, not settings:** which routes are offered (the product's rule) and the 30-second floor between
+  two alerts for the same item (against flooding a phone).
+- **Not built yet:** one alert for several documents selected together; the Desk's own panel; the sign-in
+  service's half of the kill switch.
+- **Where:** `custom_hr/phone_requests.py`, the DocType Phone Approval Request, `custom_hr/presence.py`
+  (`require_phone`, `guard`), `custom_hr/api.py`, `custom_hr/kill_switch.py`, `custom_hr/app_settings.py`,
+  `custom_hr/hooks.py` (hourly `expire`), `custom_hr/API.md`, `custom_hr/README.md`,
+  `tests/test_phone_requests.py`. AI-assisted by Claude Code.
 
 ### The kill switch on the server: "End all other sessions" (P183, first part)
 

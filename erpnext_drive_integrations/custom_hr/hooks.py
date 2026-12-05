@@ -50,7 +50,9 @@ scheduler_events = {"cron": {"* * * * *": ["erpnext_drive_integrations.custom_hr
                              # P158 6(b): synced captures whose background re-check was lost
                              "*/5 * * * *": ["erpnext_drive_integrations.custom_hr.face_sync.sweep_checking"]},
                     # P141 review: settings written around their pages, told to the admin once
-                    "hourly": ["erpnext_drive_integrations.custom_hr.app_settings.check_settings"],
+                    "hourly": ["erpnext_drive_integrations.custom_hr.app_settings.check_settings",
+                               # P183: approvals started on a computer that waited too long on the phone
+                               "erpnext_drive_integrations.custom_hr.phone_requests.expire"],
                     "daily": ["erpnext_drive_integrations.custom_hr.face_queue.purge_rejected",
                               "erpnext_drive_integrations.custom_hr.request_log.purge",
                               # P135: field attendance phones and the offline face rules

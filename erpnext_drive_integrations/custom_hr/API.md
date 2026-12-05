@@ -2085,10 +2085,61 @@ code; `tablet`; `apple`; `other`: a session with no device), `started` and `last
 | `ended` | the sessions ended on this site, as `my_sessions` gives them (empty when there were none) |
 | `not_ended` | what could not be ended, to show the person; the admin is alerted too. `signin_service`: the sign-in service could not be asked, so sessions of the other applications may live until they expire. `other_apps`: the sign-in service ended the second devices only. `tablet_block`: the tablet's key is not blocked |
 | `tablet_blocked` | the tablet's key is blocked at the sign-in service until the admin allows it again |
+| `cancelled_requests` | how many approvals sent to the phone from those devices were cancelled |
 
 A repeat with the same `request_id` gets the first answer; `request_status` answers for a lost one. The other
 sessions are signed out at their next request; their app tokens are revoked by a job within moments. It is recorded in the Activity Log (subject `kill-switch`) and the admin gets an alert without the
 person's name. With no signal the app shows "Not done yet" and sends the same ID again; it never queues it silently.
+
+#### `tablet_allow` (POST): the admin allows a tablet again
+
+Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. The admin only, on their key phone, never for
+their own tablet. Answers `code` `done`, `user` and `tablet_blocked` false. Refusals: `not_allowed`, `own_request`,
+`reason_needed`, `not_found`, `signin_service_error`, and the refusals of every approval. Recorded in the Activity
+Log (subject `kill-switch`).
+
+### Approve on the phone, started on a computer (P183)
+
+Owner, 4 December 2026. When a person presses verify, approve or pay on a laptop, desktop, thin client or tablet
+(a `qr` or `tablet` session) for one saved document, and has a phone registered for alerts, the action is refused
+there with the code **`sent_to_phone`** instead of `phone_only`, and the item is sent to their phone. Nothing is
+decided on the computer. Every other route (an API key, a session without a device, an Apple sign-in, an import, a
+document that is not saved) is refused `phone_only` as before and sends nothing.
+
+**The alert** has the kind `approve_on_phone` and carries, like every alert, only `about` (the sort of thing),
+`mark` (the person's own mark for the document, the same as in `waiting`), `seq`, `needs` (`decide`) and `sound`.
+It never carries a document type, a name or an amount, so nothing can be shown on a lock screen that the phone
+does not already hold. The same press within 30 seconds sends nothing more.
+
+#### `phone_pending` (GET), for the app
+
+From the key phone only (`phone_only`). Answers `items`, oldest first, and `count`:
+
+| Field | Meaning |
+|---|---|
+| `mark` | the alert's mark, to match the alert that was tapped |
+| `doctype`, `name` | the document; open it with `approval` (or the attendance and sign-up calls for those kinds) |
+| `action` | `verify`, `approve` or `pay`: what the person pressed on the computer |
+| `about` | the sort of thing, as in the alert |
+| `version` | the document's version **now**. If it differs from the version the app last showed, show "This item changed; review it again" before any button |
+| `pushed_at` | when it was last sent to the phone |
+| `from` | `qr` or `tablet`: where it was started |
+
+One alert tapped: open the item whose `mark` it carries. Several waiting: show this list. The decision itself is
+made with the usual calls (`approval_decide` and the others) and their `version` and `request_id`; when it passes,
+the request is closed and leaves this list. A request also leaves the list when it is cancelled on the computer,
+by the kill switch, when its document is deleted, or after `phone_request_keep_hours` (default 24, 1 to 72). The
+item itself then still waits in the Inbox as before.
+
+#### `phone_request_status` (GET), `phone_request_resend` (POST), `phone_request_cancel` (POST), for the computer
+
+Each takes `doctype` and `name`, for the signed-in person's own request only. `phone_request_status` answers `state`
+(`waiting`, `done`, `cancelled`, `expired`, or `none` when nothing was sent), `pushed_at`, `pushes`, `closed_at` and
+`resend_after_s`; the computer asks it to update by itself. `phone_request_resend` is "Send again" (`too_soon`
+within 30 seconds, `no_request` when nothing waits); `phone_request_cancel` closes the request (`no_request`).
+
+Not built yet: one alert for several documents selected together on the computer (each still goes one by one);
+the Desk's own "Sent to your phone" panel with Send again and Cancel (the refusal's sentence is shown for now).
 
 ### `presence_incidents` (GET) and `presence_incident_decide` (POST)
 

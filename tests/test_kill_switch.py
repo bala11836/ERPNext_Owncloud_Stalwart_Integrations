@@ -169,6 +169,42 @@ class KillSwitch(gates.Site):
             self.assertEqual(len(kill_switch.end()['ended']), 3)
         self.assertEqual(self.live(), ['phone'])
 
+    # ---------- the admin allows the tablet again ----------
+    def allow(self, user='pm@x', reason='seen by the admin', admin=True, claim='phone'):
+        from erpnext_drive_integrations.custom_hr import access
+        self.sign_in(claim, user='hr@x', sid=f'admin-{claim}')
+        fake.local.response = {}
+        with mock.patch.object(access, 'is_manager', return_value=admin), \
+                mock.patch.object(fake.db, 'exists', side_effect=lambda d, f=None: d == 'User' and f in ('pm@x', 'hr@x')), \
+                mock.patch.object(signin_service, 'allow_tablet',
+                                  side_effect=lambda u, r: self.calls.append(('allow_tablet', u, r))):
+            return kill_switch.allow_tablet(user, reason)
+
+    def test_the_admin_allows_a_tablet_again_on_their_phone_with_a_reason(self):
+        self.assertEqual(self.allow(), {'code': 'done', 'user': 'pm@x', 'tablet_blocked': False})
+        self.assertIn(('allow_tablet', 'pm@x', 'seen by the admin'), self.calls)
+        self.assertTrue(self.records[-1]['subject'].startswith('kill-switch: tablet allowed again'))
+
+    def test_not_from_a_computer_not_by_anyone_else_not_for_oneself_not_without_a_reason(self):
+        for kwargs, code in ((dict(claim='qr'), 'phone_only'), (dict(admin=False), 'not_allowed'),
+                             (dict(user='hr@x'), 'own_request'), (dict(reason='no'), 'reason_needed'),
+                             (dict(user='ghost@x'), 'not_found')):
+            with self.assertRaises(Exception):
+                self.allow(**kwargs)
+            self.assertEqual(fake.local.response.get('code'), code, kwargs)
+        self.assertFalse([c for c in self.calls if c[0] == 'allow_tablet'])
+
+    def test_a_sign_in_service_that_cannot_do_it_is_said(self):
+        from erpnext_drive_integrations.custom_hr import access
+        self.sign_in('phone', user='hr@x', sid='admin')
+        fake.local.response = {}
+        with mock.patch.object(access, 'is_manager', return_value=True), \
+                mock.patch.object(fake.db, 'exists', side_effect=lambda d, f=None: d == 'User'), \
+                mock.patch.object(signin_service, 'allow_tablet', side_effect=signin_service.Refused('refused')):
+            with self.assertRaises(Exception):
+                kill_switch.allow_tablet('pm@x', 'seen by the admin')
+        self.assertEqual(fake.local.response.get('code'), 'signin_service_error')
+
 
 if __name__ == '__main__':
     unittest.main()

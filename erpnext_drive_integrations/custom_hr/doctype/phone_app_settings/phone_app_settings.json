@@ -57,6 +57,7 @@
   "check_in_offline_allowed",
   "second_device_idle_minutes",
   "second_device_max_hours",
+  "phone_request_keep_hours",
   "apple_signin_approvals",
   "apple_pay_limit"
  ],
@@ -419,6 +420,13 @@
    "default": "4",
    "description": "Default 4; allowed 1 to 4. The hard cap, from its sign-in. Security setting (owner only).",
    "permlevel": 1
+  },
+  {
+   "fieldname": "phone_request_keep_hours",
+   "label": "Hours an approval started on a computer waits on the phone",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 1 to 72. After it the request is closed; the item still waits in the Inbox."
   },
   {
    "fieldname": "apple_signin_approvals",

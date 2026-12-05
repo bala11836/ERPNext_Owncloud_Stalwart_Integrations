@@ -177,7 +177,22 @@ def require_phone(action, doctype=None, name=None, amount=None):
                     rules.amount_text(limit)), 'apple_pay_limit')
         record_apple(action, doctype, name, amount)
         return
+    # P183 (owner, 4 December 2026): from a second device the item goes to the person's phone; it is still not done
+    # here.
+    from erpnext_drive_integrations.custom_hr import phone_requests
+    if phone_requests.offer(action, doctype, name, request_device(), _session_mark()):
+        refuse(_('Sent to your phone. Open it there and confirm with your fingerprint.'), phone_requests.SENT)
     refuse(_(rules.PHONE_ONLY_TEXT[action]) + ' ' + _('It cannot be done on this device.'), rules.PHONE_ONLY)
+
+
+def _session_mark():
+    '''The first 12 characters of this request's session in the sign-in registry (as the kill switch lists it), or
+    None.'''
+    try:
+        kind, row = _session()
+        return row['hash'][:12] if row is not None and 'hash' in row.keys() else None
+    except Exception:  # noqa: BLE001 - no registry: the request is still sent
+        return None
 
 
 def apple_daily_digest(day=None):
@@ -382,6 +397,10 @@ def guard(action, doctype=None, name=None, amount=None):
                                                    'pay. Ask HR.'), 'no_check_in')
     else:
         require_phone(action, doctype, name, amount)
+    if action in rules.PHONE_ONLY_ACTIONS and doctype and name and request_device() == rules.PHONE:
+        # P183: decided on the phone: a request the person started on a computer for this document is done.
+        from erpnext_drive_integrations.custom_hr import phone_requests
+        phone_requests.done(user, doctype, name)
     done.add(action)
     _set_local('p172_passed', done)
 

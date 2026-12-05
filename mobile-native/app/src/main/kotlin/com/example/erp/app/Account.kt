@@ -290,7 +290,7 @@ class Account(
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
         // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
-        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
+        val second = renew(first, mine, serverSaid = true) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
@@ -310,7 +310,7 @@ class Account(
         val first = usable(mine) ?: return Fetched.Refused(401, null)
         val got = http.fetch(first.access, method, args, part, size, id(), progress)
         if (got !is Fetched.Refused || got.status != 401) return got
-        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
+        val second = renew(first, mine, serverSaid = true) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress)
         if (again is Fetched.Refused && again.status == 401) ended(mine)
@@ -320,11 +320,16 @@ class Account(
     private fun usable(mine: Int): Tokens? {
         // Read, then checked: a bound call never goes out with a later person's token.
         val now = tokens()?.takeIf { generation == mine } ?: return null
-        return if (SignIn.renewDue(now, wall())) renew(now, mine) ?: tokens()?.takeIf { generation == mine } else now
+        // By the phone's clock only: no server has refused anything yet. ([SignIn.renewDue] is false without a
+        // renewal token, so the clock alone does not reach the ending in [renew] today; the flag keeps it so.)
+        return if (SignIn.renewDue(now, wall())) renew(now, mine, serverSaid = false) ?: tokens()?.takeIf { generation == mine } else now
     }
 
-    /** One renewal at a time: two calls must never both spend the same renewal token. Null: none was made. */
-    private fun renew(old: Tokens, mine: Int): Tokens? = synchronized(renewing) {
+    /**
+     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
+     * [serverSaid]: the server refused the token (a 401); false when only the phone's clock says the token is due.
+     */
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean): Tokens? = synchronized(renewing) {
         val http = http ?: return null
         // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
         if (generation != mine) return null
@@ -332,7 +337,8 @@ class Account(
         if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
         val refresh = now.refresh
         if (refresh == null) {
-            ended(mine)
+            // Nothing to renew with: the sign-in ends either way, but only the server's refusal takes the faces.
+            ended(mine, serverSaid = serverSaid)
             return null
         }
         when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
@@ -370,11 +376,11 @@ class Account(
     /**
      * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again, except
      * the workers' faces (P135): after the server's word a phone keeps no one's face numbers, its face key or
-     * registration. The ending for too long unused ([SignInFailure.UNUSED]) keeps them: see below.
+     * registration. An ending the server did not say ([serverSaid] false) keeps them: see below.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
-    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED) {
+    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, serverSaid: Boolean = true) {
         if (of != generation) return
         generation++
         fresh = null
@@ -383,11 +389,11 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
-        // The server's word ends face work on this phone (P135). Not the ending for too long unused: that one can be
-        // decided by the phone's own clock, and a clock never deletes faces or unsent work (rule 7); the downloaded
-        // faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of another person
-        // wipes everything.
-        if (why != SignInFailure.UNUSED) com.example.erp.face.FaceKit.withdraw(app)
+        // The server's word ends face work on this phone (P135). Not an ending the phone's own clock can decide (too
+        // long unused; a renewal entered by the clock alone): a clock never deletes faces or unsent work (rule 7); the
+        // downloaded faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of
+        // another person wipes everything.
+        if (serverSaid) com.example.erp.face.FaceKit.withdraw(app)
         // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
@@ -435,7 +441,7 @@ class Account(
         if (SignIn.unusedTooLong(last, now, days)) {
             val pair = tokens()
             val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
-            ended(generation, SignInFailure.UNUSED)
+            ended(generation, SignInFailure.UNUSED, serverSaid = false)
             val tell = tellServer(pair, null, registered)
             kotlin.concurrent.thread { tell() }
             return false

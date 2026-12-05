@@ -1514,6 +1514,56 @@ class AccountTest {
         }
     }
 
+    /** A sign-in without a renewal token, with a local face store, held faces and a wipe hook; [check] gets "the hook ran". */
+    private fun withFacesAndNoRenewalToken(server: Pretend, check: (Account, java.io.File, java.io.File, () -> Boolean) -> Unit) {
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(Safe(app).put(Account.TOKENS, Tokens("access-1", null, wall + 3_600_000).sealed()))
+        val people = java.io.File(com.example.erp.face.Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        var outbox = false
+        val hook: (Context) -> Unit = { outbox = true }
+        com.example.erp.face.PhoneFaces.onWipe += hook
+        try {
+            check(account, people, faces) { outbox }
+        } finally {
+            com.example.erp.face.PhoneFaces.onWipe -= hook
+            held.deleteRecursively()
+            people.delete()
+        }
+    }
+
+    /**
+     * Rule 7: with nothing to renew the token with, the phone's clock decides nothing ([SignIn.renewDue] is false then):
+     * a clock set ahead ends no sign-in and deletes nothing of the face part; the call goes out and the server decides.
+     */
+    @Test
+    fun aClockSetAheadWithoutARenewalTokenEndsNothingAndKeepsTheFaces() = Pretend().use { server ->
+        withFacesAndNoRenewalToken(server) { account, people, faces, outbox ->
+            wall += 2 * 3_600_000L // past the token's life by the phone's clock; the server said nothing
+            server.requests.clear()
+            assertEquals("the call goes out: the server decides", 200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertTrue("still signed in", account.door is Door.In)
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+            assertEquals("the local face store stays", "the team's local store", people.readText())
+            assertTrue("the downloaded faces stay", faces.exists())
+            assertFalse("the work not yet sent stays", outbox())
+        }
+    }
+
+    /** P135: the server refuses the token (401) and there is nothing to renew it: the server's word, the faces go. */
+    @Test
+    fun aServerRefusalWithoutARenewalTokenEndsTheSignInAndTakesTheFaces() = Pretend().use { server ->
+        withFacesAndNoRenewalToken(server) { account, _, faces, outbox ->
+            server.valid.clear()
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertFalse("the downloaded faces go", faces.exists())
+            assertTrue("the wipe hooks ran", outbox())
+        }
+    }
+
     /** B1: after the sign-out for too long unused, signing in again lets the person in for good. */
     @Test
     fun s34AfterTheUnusedSignOutSigningInAgainKeepsThePersonIn() = Pretend().use { server ->
